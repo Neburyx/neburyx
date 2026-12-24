@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ASK_SAVED_PATTERN_NOTE, ASSISTANT_NOT_ANSWERED_SENTENCE, ASSISTANT_REFUSAL_SENTENCES, ASSISTANT_TOO_LARGE_SENTENCE, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { BODY, MESSAGE, answerOf, offerOf, ok, refusalOf, rig } from '../testing/assistant-rig.js';
+import { BODY, MESSAGE, answerOf, offerOf, ok, refusalOf, rig, routeAsk } from '../testing/assistant-rig.js';
 import { ROUTER_AUDIT_ACTION, ROUTER_PROMPT_VERSION } from './router.js';
 
 const PATTERN = offerOf('11111111-1111-4111-8111-111111111111', 'Mine');
@@ -18,6 +18,13 @@ describe('an assistant turn: the checks before the model', () => {
     const { route, request, fixture } = await rig({ readable: 'investigation' });
     expect(await codeOf(route.handler(request()))).toBe('NOT_FOUND');
     expect(fixture.calls).toHaveLength(0);
+  });
+
+  it('does not answer a source lost in the middle of a turn as nothing found', async () => {
+    const lost = await rig({ reply: routeAsk('shared', { id: 'A-1' }), run: () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) });
+    expect(await codeOf(lost.route.handler(lost.request(BODY, { sourceReadable: async () => false })))).toBe('NOT_FOUND');
+    const held = await rig({ reply: routeAsk('shared', { id: 'A-1' }), run: () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) });
+    expect(await answerOf(held.route.handler(held.request(BODY, { sourceReadable: async () => true })))).toMatchObject({ status: 'answered', route: 'ask', answer: { refused: { cause: 'nothing-found' } } });
   });
 
   it('checks the source and the investigation of the request, in that order', async () => {

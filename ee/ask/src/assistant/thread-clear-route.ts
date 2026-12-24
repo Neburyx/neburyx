@@ -1,4 +1,5 @@
 import { ASSISTANT_CLEAR_OUTCOME_HEADER, ASSISTANT_CLEAR_OUTCOME_UNKNOWN, ExtensionRefusal, type AuditEvent, assistantThreadClearRequestSchema, assistantThreadClearResponseSchema, copyToNotesParamsSchema, type AssistantThreadClearResponse, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { requireThreadSource } from './thread-delivery.js';
 import { AssistantThreadOutcomeUnknownError, type AssistantThreadStore } from './thread-store.js';
 
 const CLEAR_URL = '/v1/assistant/investigations/:id/thread/clear';
@@ -27,7 +28,7 @@ export interface ThreadClearRouteOptions {
 }
 
 /**
- * Clears the caller's own thread of one of their investigations and the text of the model calls of their runs of it. The investigation is the caller's or the answer is `NOT_FOUND` before the handler runs, and the thread is found by the caller's own id, so another person's thread is never touched.
+ * Clears the caller's own thread of one of their investigations and the text of the model calls of their runs of it. The investigation is the caller's or the answer is `NOT_FOUND` before the handler runs, so is one on a source they may no longer read, and the thread is found by the caller's own id, so another person's thread is never touched.
  * Nothing of the source is read. A store that fails ends in the application's fixed `INTERNAL_ERROR`, nothing is deleted (the transaction was rolled back) unless the commit itself failed, which the response says by a header, and the log holds the investigation's id only.
  */
 export function createAssistantThreadClearRoute(options: ThreadClearRouteOptions): ExtensionRoute {
@@ -44,6 +45,7 @@ export function createAssistantThreadClearRoute(options: ThreadClearRouteOptions
       const { investigation } = request;
       const store = options.threads();
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+      await requireThreadSource(request, THREAD_CLEAR_ACTION, investigation);
       try {
         const cleared = await store.clearOwn(investigation.id, request.principalId);
         await writeEvent(request, investigation, 'success', cleared);

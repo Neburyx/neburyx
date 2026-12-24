@@ -119,6 +119,16 @@ test.describe('the Assistant panel', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 
+  test('shows the question of an earlier answer made under other access, and in its place that access changed, with no sources or count', async ({ page }) => {
+    await openWorkspace(page, { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, { turns: [{ id: '0192f000-0000-7000-8000-000000000001', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'view', outcome: 'answered', question: 'What is connected to this account?', accessChanged: true }], earlierTurns: 0, previousThreadClearedAt: null });
+    await open(page);
+    await expect(panel(page).getByText('What is connected to this account?')).toBeVisible();
+    await expect(panel(page).getByText('Your access changed since this answer was made, so it is not shown.')).toBeInViewport();
+    await expect(panel(page).getByRole('button', { name: /Sources/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await test.info().attach('access-changed-panel', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+
   test('shows the new-thread card of an investigation that was closed and reopened', async ({ page }) => {
     await openWorkspace(page, { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, { turns: [], earlierTurns: 0, previousThreadClearedAt: '2026-11-18T12:00:00.000Z' });
     await open(page);

@@ -1707,6 +1707,16 @@
               }
             }
           },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "415": {
             "description": "The body is not JSON: UNSUPPORTED_MEDIA_TYPE",
             "content": {
@@ -1828,6 +1838,16 @@
           },
           "404": {
             "description": "The source is not configured or not the caller's: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -2006,7 +2026,7 @@
       "get": {
         "operationId": "readAssistantThread",
         "summary": "The caller's own thread of an investigation: each turn with its question and answer, as the mask allows",
-        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Answers the caller's own thread of one of their investigations: for each turn its order, time, route, outcome, cause, intent, the number of things it cited and the number of reads. For a person the policy masks, a turn not stored with the mask on keeps its question, and has no answer and neither of the two numbers. It holds the question as the person typed it and the answer item by item (the text, segments that name an element and a property in place of a value the mask may hide, or a marker that the item is withheld), and no hash, token or run id; the query mask says whether the mask is on for the caller, the policy turns it on for a person it masks, and under it an item that may hold a sensitive value is withheld; a thread is cleared when the investigation is closed, archived or deleted, and is never used for training. The answer holds the most recent turns of the thread (100 by default, a setting) and earlierTurns, how many older ones there are (nothing stored is trimmed; the bound only limits what one answer and the panel hold). previousThreadClearedAt says when the caller's previous thread was cleared, when they have no thread since; it is null otherwise. epoch is the count a turn of the caller reads before it starts: it rises when the caller clears their thread and when the investigation is closed, archived or deleted, so a window can tell that a turn it holds began before one of them.",
+        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Answers the caller's own thread of one of their investigations: for each turn its order, time, route, outcome, cause, intent, the number of things it cited and the number of reads. A turn made under another access to the source than the person holds now keeps its id, order, time, route, outcome and question, with accessChanged true, and has no answer and neither of the two numbers. For a person the policy masks, a turn not stored with the mask on keeps its question, and has no answer and neither of the two numbers. It holds the question as the person typed it and the answer item by item (the text, segments that name an element and a property in place of a value the mask may hide, or a marker that the item is withheld), and no hash, token or run id; the query mask says whether the mask is on for the caller, the policy turns it on for a person it masks, and under it an item that may hold a sensitive value is withheld; a thread is cleared when the investigation is closed, archived or deleted, and is never used for training. The answer holds the most recent turns of the thread (100 by default, a setting) and earlierTurns, how many older ones there are (nothing stored is trimmed; the bound only limits what one answer and the panel hold). previousThreadClearedAt says when the caller's previous thread was cleared, when they have no thread since; it is null otherwise. epoch is the count a turn of the caller reads before it starts: it rises when the caller clears their thread and when the investigation is closed, archived or deleted, so a window can tell that a turn it holds began before one of them.",
         "parameters": [
           {
             "name": "id",
@@ -2061,7 +2081,7 @@
             "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
-            "description": "The investigation does not exist or is not the caller's: NOT_FOUND",
+            "description": "The investigation does not exist, is not the caller's, or is on a source the caller may no longer read: NOT_FOUND",
             "content": {
               "application/json": {
                 "schema": {
@@ -3420,7 +3440,7 @@
       "post": {
         "operationId": "clearAssistantThread",
         "summary": "Clear the caller's own thread of an investigation",
-        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Takes no member in its body (the body is `{}`; an absent body, a body that is not an object or an object with a member is INVALID_REQUEST and nothing is deleted). Checks that the investigation is the caller's, then in one transaction deletes the caller's own thread of it with every turn, and blanks the text sent to the model and the reply of every model call of the caller's runs of that investigation (the rows, counts, tokens and statuses stay); no other person's thread and no other investigation is touched, and nothing is read from or written to the source, the graph, the notes or the views. `cleared` is true when a thread was deleted and false when the caller had none; both are success, so the call is safe to repeat. The answer holds no text and no count of turns.",
+        "description": "With no AI provider, with every AI feature off or with the assistant off this path answers 403 with the reason ai-off. Takes no member in its body (the body is `{}`; an absent body, a body that is not an object or an object with a member is INVALID_REQUEST and nothing is deleted). Checks that the investigation is the caller's and that they may still read its source (one since removed from the configuration included), then in one transaction deletes the caller's own thread of it with every turn, and blanks the text sent to the model and the reply of every model call of the caller's runs of that investigation (the rows, counts, tokens and statuses stay); no other person's thread and no other investigation is touched, and nothing is read from or written to the source, the graph, the notes or the views. `cleared` is true when a thread was deleted and false when the caller had none; both are success, so the call is safe to repeat. The answer holds no text and no count of turns.",
         "parameters": [
           {
             "name": "id",
@@ -3483,7 +3503,7 @@
             "description": "The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
-            "description": "The investigation does not exist or is not the caller's: NOT_FOUND",
+            "description": "The investigation does not exist, is not the caller's, or is on a source the caller may no longer read: NOT_FOUND",
             "content": {
               "application/json": {
                 "schema": {
@@ -23248,6 +23268,10 @@
                     "blocks"
                   ],
                   "additionalProperties": false
+                },
+                "accessChanged": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [

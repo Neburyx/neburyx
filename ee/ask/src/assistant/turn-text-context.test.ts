@@ -115,7 +115,7 @@ describe('the stored text of the thread given to the loop, by the real route', (
   });
 
   it.each([
-    ['another decision', 'investigator.g1.s0.m0'],
+    ['another decision on the source', 'investigator.g2.s1.m0'],
     ['no recorded version', undefined],
   ])('gives the model nothing under the mask of a turn made under %s', async (_name, recorded) => {
     const seed = [stored(recorded === undefined ? {} : { policyVersion: recorded })];

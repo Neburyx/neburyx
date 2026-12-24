@@ -353,6 +353,14 @@
   font-size: var(--font-size-small);
 }
 
+.assistant-stored-hidden {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
 .assistant-stored-list {
   display: flex;
   flex-direction: column;

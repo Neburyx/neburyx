@@ -1,17 +1,18 @@
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
-import type { AskClassification, AskClassifier } from '@neburyx/contracts';
+import { communityDecision, type AskClassification, type AskClassifier } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent } from '../seams/seams.js';
+import type { AuditEvent, Seams } from '../seams/seams.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { startSearchApp, widget } from '../testing/search-app.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 
 afterAll(removeAskFolders);
 
-const INTENTS = { widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } } };
+const INTENTS = { widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } }, widgetDegree: { parameters: ['id'], template: 'degree-preview', settings: { ref: { entityType: 'widget', stableId: '$id' } } } };
 const post = (app: Awaited<ReturnType<typeof startSearchApp>>['app'], url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: JSON.stringify(payload), headers: { 'content-type': 'application/json' } });
 
-async function started(classification: AskClassification, options: { readonly previewOn?: boolean; readonly sourceIds?: readonly string[]; readonly features?: { ask?: boolean; summary?: boolean } } = {}) {
+async function started(classification: AskClassification, options: { readonly previewOn?: boolean; readonly sourceIds?: readonly string[]; readonly features?: { ask?: boolean; summary?: boolean }; /** Runs while the model classifies. */ readonly classifying?: () => void; readonly policy?: NonNullable<Parameters<typeof startSearchApp>[0]>['policy']; readonly element?: NonNullable<Parameters<typeof startSearchApp>[0]>['element']; readonly declaredTypesOf?: NonNullable<Parameters<typeof startSearchApp>[0]>['declaredTypesOf'] } = {}) {
   const extension = createEnterpriseExtension(options.features === undefined ? {} : { features: options.features });
   const folder = makeAskFolder(['demo'], INTENTS);
   const configured = await extension.configure?.({ preview: true }, { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: folder }, { sourceIds: options.sourceIds ?? ['demo'] });
@@ -19,9 +20,9 @@ async function started(classification: AskClassification, options: { readonly pr
   const events: AuditEvent[] = [];
   const asked: unknown[] = [];
   extension.attachDurableAudit?.({ record: async (event: AuditEvent) => void events.push(event) });
-  const classifier: AskClassifier = { availability: () => ({ available: true }), classify: async (input) => (asked.push(input), classification) };
+  const classifier: AskClassifier = { availability: () => ({ available: true }), classify: async (input) => (asked.push(input), options.classifying?.(), classification) };
   const seams = { ...communitySeams(), audit: { record: async (event: AuditEvent) => void events.push(event) }, readAudit: { record: async (event: AuditEvent) => void events.push(event) }, askClassifier: classifier };
-  const rig = await startSearchApp({ rows: [widget(1)], appOptions: { extension, previewOn: options.previewOn ?? true, seams } });
+  const rig = await startSearchApp({ rows: [widget(1)], ...(options.element === undefined ? {} : { element: options.element }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), appOptions: { extension, previewOn: options.previewOn ?? true, seams: { ...seams, ...(options.policy === undefined ? {} : { policy: options.policy }) } } });
   return { ...rig, extension, events, asked };
 }
 
@@ -89,6 +90,95 @@ describe('a question through the real mount of the enterprise extension', () => 
       const answer = await post(app, url, { sourceId: 'demo', question: 'q', intent: 'x', entities: {}, continueToken: `1.${'a'.repeat(64)}` });
       expect([answer.statusCode, answer.json().error.code]).toEqual([403, 'ACCESS_DENIED']);
     }
+    await app.close();
+  });
+});
+
+describe('a question whose access changes while it runs', () => {
+  const QUESTION = { sourceId: 'demo', question: 'Show widget W-001' };
+  const CLASSIFIED: AskClassification = { ok: true, intent: 'widgetById', entities: { id: 'W-001' } };
+  /** A person whose grants counter and whose grant on the source a case moves. */
+  function person() {
+    const held = { counter: 1, allowed: true };
+    return { held, policy: versionedPolicy(() => held.counter, () => held.allowed) };
+  }
+  const closing = (events: readonly AuditEvent[]) => events.filter((event) => event.action === 'ask.question').map((event) => [event.result, event.detail !== undefined && 'askRun' in event.detail ? event.detail.askRun?.cause : undefined]);
+  const reads = (calls: readonly { readonly templateId: string }[]) => calls.map((call) => call.templateId).filter((id) => id === 'entity-load' || id === 'entity-load-many');
+
+  it('is answered, and reads as before, while nothing changes', async () => {
+    const { policy } = person();
+    const { app, events } = await started(CLASSIFIED, { policy });
+    expect((await post(app, '/v1/ask', QUESTION)).statusCode).toBe(200);
+    expect(closing(events)).toEqual([['success', undefined]]);
+    await app.close();
+  });
+
+  it.each([
+    ['before the value written for it is looked up', 'classifying', []],
+    ['between the lookup and the read that answers it', 'element', ['entity-load-many']],
+  ] as const)('is CONFLICT read-access-changed, with nothing of the result, when access changes %s', async (_name, when, read) => {
+    const { held, policy } = person();
+    const change = () => void (held.counter = 2);
+    const { app, events, executor } = await started(CLASSIFIED, { policy, ...(when === 'classifying' ? { classifying: change } : { element: () => (change(), undefined) }) });
+    const answer = await post(app, '/v1/ask', QUESTION);
+    expect([answer.statusCode, answer.json().error.code, answer.json().error.details, answer.json().error.retryable]).toEqual([409, 'CONFLICT', { reason: 'read-access-changed' }, true]);
+    expect(answer.body).not.toContain('W-001');
+    expect(reads(executor.calls)).toEqual(read);
+    expect(closing(events)).toEqual([['refused', 'read-access-changed']]);
+    await app.close();
+  });
+
+  it.each([
+    ['before the lookup', 'classifying'],
+    ['between the lookup and the read that answers it', 'element'],
+  ] as const)('is refused as a source the person may not read, never as nothing found, when the grant ends %s', async (_name, when) => {
+    const { held, policy } = person();
+    const end = () => void (held.allowed = false);
+    const { app, events } = await started(CLASSIFIED, { policy, ...(when === 'classifying' ? { classifying: end } : { element: () => (end(), undefined) }) });
+    const answer = await post(app, '/v1/ask', QUESTION);
+    expect([answer.statusCode, answer.json().error.code]).toEqual([404, 'NOT_FOUND']);
+    expect(events.filter((event) => event.result === 'denied')).toHaveLength(1);
+    expect(closing(events)).toEqual([['failed', 'not-found']]);
+    await app.close();
+  });
+
+  /** A person whose decision hides a type, or masks values, from the moment a case says, with or without a new version. */
+  function narrowing() {
+    const held = { hidden: false, masked: false };
+    const policy: Seams['policy'] = {
+      authorizeSource: () => Promise.resolve({ allowed: true }),
+      decidePerson: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1' }),
+      decideSource: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, maskSensitive: held.masked, restrictedEntityTypes: held.hidden ? ['widget'] : [], policyVersion: `investigator.g1.s0.m${held.masked ? 1 : 0}` }),
+    };
+    return { held, policy };
+  }
+  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() });
+  const refusedAsChanged = (answer: { statusCode: number; json(): { error: { code: string; details: unknown } } }) => expect([answer.statusCode, answer.json().error.code, answer.json().error.details]).toEqual([409, 'CONFLICT', { reason: 'read-access-changed' }]);
+
+  it.each([
+    ['its type is hidden under the same version', 'hidden', 'widgetById'],
+    ['the masking of values changes', 'masked', 'widgetById'],
+    ['its type is hidden before its count is previewed', 'hidden', 'widgetDegree'],
+  ] as const)('is CONFLICT read-access-changed, never nothing found, when %s', async (_name, change, intent) => {
+    const { held, policy } = narrowing();
+    const { app, events, executor } = await started({ ok: true, intent, entities: { id: 'W-001' } }, { policy, declaredTypesOf, element: () => (((held[change] = true)), undefined) });
+    refusedAsChanged(await post(app, '/v1/ask', QUESTION));
+    expect(reads(executor.calls)).toEqual(['entity-load-many']);
+    expect(closing(events)).toEqual([['refused', 'read-access-changed']]);
+    await app.close();
+  });
+
+  it('refuses a count it holds from an earlier question, when access changes after the value was looked up', async () => {
+    const { held, policy } = person();
+    let changing = false;
+    const { app, events, executor } = await started({ ok: true, intent: 'widgetDegree', entities: { id: 'W-001' } }, { policy, element: () => (changing && (held.counter = 2), undefined) });
+    expect((await post(app, '/v1/ask', QUESTION)).statusCode).toBe(200);
+    const readsBefore = executor.calls.length;
+    changing = true;
+    refusedAsChanged(await post(app, '/v1/ask', QUESTION));
+    // only the lookup read the source: the held count was never served under the new access
+    expect(executor.calls.slice(readsBefore).map((call) => call.templateId).filter((id) => id !== 'schema-indexes')).toEqual(['entity-load-many']);
+    expect(closing(events)).toEqual([['success', undefined], ['refused', 'read-access-changed']]);
     await app.close();
   });
 });

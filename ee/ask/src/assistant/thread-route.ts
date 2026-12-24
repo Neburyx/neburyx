@@ -2,7 +2,7 @@ import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchem
 import { z } from 'zod';
 import { recordLostAccess } from '../agent-run/lost-access.js';
 import { holdsUnmaskedTurns, presentThread } from './thread-present.js';
-import { THREAD_READ_ACTION, storeThreadDelivery } from './thread-delivery.js';
+import { THREAD_READ_ACTION, requireThreadSource, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadStore } from './thread-store.js';
 
 /** Whether the caller's mask is on for this read: `mask=true`; absent or `false` is off. */
@@ -22,7 +22,7 @@ export interface ThreadRouteOptions {
 
 /**
  * The caller's own thread of one of their investigations: what kind of turn each was and how it ended, never a hash, a reference, a token or a run id. The investigation is the caller's or the answer is `NOT_FOUND`
- * before the handler runs, and the thread is found by the caller's own id, so another person's thread is never read. A store that cannot read ends in the application's fixed `INTERNAL_ERROR`, and the log holds the investigation's id only.
+ * before the handler runs, so is one on a source they may no longer read, and the thread is found by the caller's own id, so another person's thread is never read. A store that cannot read ends in the application's fixed `INTERNAL_ERROR`, and the log holds the investigation's id only.
  */
 export function createAssistantThreadRoute(options: ThreadRouteOptions): ExtensionRoute {
   return {
@@ -38,6 +38,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
       const { investigation } = request;
       const store = options.threads();
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+      await requireThreadSource(request, THREAD_READ_ACTION, investigation);
       let presented: AssistantThreadResponse;
       let heldBack = false;
       try {

@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
 import { AppError, RequestCancelled, errorResponse, errorStatus } from '../errors.js';
+import { underOneDecision } from '../gate/one-decision.js';
 import { noteWithheld, replayDelivery, replayRefusal } from '../audit/delivery.js';
 import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
@@ -179,7 +180,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const unmarkedRunner = signal === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId, signal });
             const askRunner = unmarkedRunner === undefined ? undefined : markAskRunner(unmarkedRunner);
             return {
-              ...(mount.idempotency === undefined ? {} : { policyVersion: sourceVersionFor(mount.idempotency, principal), sourceReadable: sourceReadableOf(mount.idempotency, principal), mayReveal: mayRevealOf(mount.idempotency, principal), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
+              ...(mount.idempotency === undefined ? {} : { policyVersion: sourceVersionFor(mount.idempotency, principal), sourceReadable: sourceReadableOf(mount.idempotency, principal), mayReveal: mayRevealOf(mount.idempotency, principal), sourceGranted: sourceGrantedOf(mount.idempotency, principal), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
               ...(askSourceReadable === undefined ? {} : { askSourceReadable }),
               ...(askPatterns === undefined ? {} : { askPatterns }),
               ...(askPatternFind === undefined ? {} : { askPatternFind }),
@@ -275,7 +276,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           const produce = async (emit?: (name: string, members: unknown) => void): Promise<unknown> => {
           let reply: unknown;
           try {
-            reply = await route.handler(emit === undefined ? build() : { ...build(), emit });
+            const handle = () => route.handler(emit === undefined ? build() : { ...build(), emit });
+            reply = await (route.oneDecision === true ? underOneDecision(handle) : handle());
           } catch (error) {
             const refusal = parseExtensionRefusal(error);
             // the application's own tools throw its errors: they keep their code
@@ -404,6 +406,10 @@ function mayRevealOf(idempotency: ExtensionIdempotency, principal: Principal): (
     // a person nothing masks reads the values with no grant to reveal them
     return decision.allowed && (!decision.maskSensitive || decision.mayReveal === true);
   };
+}
+
+function sourceGrantedOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
+  return async (sourceId) => (await sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf)).allowed;
 }
 
 function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<string> {

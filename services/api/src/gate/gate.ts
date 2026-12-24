@@ -5,6 +5,7 @@ import { AdapterError } from '../sources/errors.js';
 import { COMMUNITY_POLICY_VERSION, type AuditDetail, type PolicyDecision } from '@neburyx/contracts';
 import { sourceDecisionOf } from '../identity/source-decision.js';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
+import { holdDecision } from './one-decision.js';
 import { viewChanged } from './planned-from.js';
 import { isRevealed } from '../masking/reveal-permit.js';
 import { personOfRead } from '../seams/work-person.js';
@@ -70,7 +71,9 @@ function restrictionFor(deps: GateDeps, request: InternalRequest, system: boolea
 
 /** A source refused altogether is left to the authorize stage, which answers it as one that is not there. */
 function refuseAnotherView(request: GateRequest, context: GateContext): void {
-  if (request.plannedFrom === undefined || context.refused === true) return;
+  if (context.refused === true) return;
+  if (!context.system) holdDecision(context.sourceId, context);
+  if (request.plannedFrom === undefined) return;
   if (viewChanged(request.plannedFrom, context)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
 }
 
@@ -420,6 +423,7 @@ export function createGates(gateDeps: GateDeps): { readonly gate: Gate; readonly
         const decision = await sourceDecisionOf(deps.seams.policy, { principal: await personOfRead(request.principal), sourceId: request.sourceId }, deps.declaredTypesOf);
         if (!decision.allowed) return undefined;
         const narrowedBy = restrictionOf(decision);
+        holdDecision(request.sourceId, { restriction: narrowedBy, policyVersion: decision.policyVersion });
         if (plannedFrom !== undefined && restrictionKeyOf(plannedFrom.restriction) !== restrictionKeyOf(narrowedBy)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
         try {
           return await readSchema(deps, { ...request, narrowedBy });

@@ -415,7 +415,7 @@ export function createMemoryAssistantThreadStore(options: { readonly failOn?: 'e
           ...(turn.intent === undefined ? {} : { intent: turn.intent }),
           citedElements: turn.citationRefs.length,
           steps: turn.steps,
-          ...(turn.question === undefined && turn.answer === undefined ? {} : { stored: { ...(turn.question === undefined ? {} : { question: turn.question }), ...(turn.maskOn === undefined ? {} : { maskOn: turn.maskOn }), ...(turn.answer === undefined ? {} : { answer: turn.answer }), ...(turn.sensitivityVersion === undefined ? {} : { sensitivityVersion: turn.sensitivityVersion }), ...(turn.policyVersion === undefined ? {} : { policyVersion: turn.policyVersion }) } }),
+          ...(turn.question === undefined && turn.answer === undefined && turn.policyVersion === undefined ? {} : { stored: { ...(turn.question === undefined ? {} : { question: turn.question }), ...(turn.maskOn === undefined ? {} : { maskOn: turn.maskOn }), ...(turn.answer === undefined ? {} : { answer: turn.answer }), ...(turn.sensitivityVersion === undefined ? {} : { sensitivityVersion: turn.sensitivityVersion }), ...(turn.policyVersion === undefined ? {} : { policyVersion: turn.policyVersion }) } }),
         })),
         earlierTurns: first,
         previousThreadClearedAt: thread === undefined && when !== undefined ? when.toISOString() : null,

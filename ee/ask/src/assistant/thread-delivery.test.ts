@@ -38,7 +38,7 @@ function writer(mode: 'ok' | 'rejects' | 'held'): Writer {
 const sign = (text: string): string => createHmac('sha256', 'a-test-key').update(text).digest('hex');
 const named: ChatInvestigation = { id: INVESTIGATION, title: TITLE, caseRef: null, sourceId: 'demo', sourceAlias: 'demo', sourceState: 'available' };
 const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest =>
-  ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', investigation: { id: INVESTIGATION, sourceId: 'demo' }, query: assistantThreadListQuerySchema.parse({}), signText: sign, listVersion: () => Promise.resolve('access-1'), signal: new AbortController().signal, chatInvestigations: async () => [named], audit: { record: () => Promise.resolve() }, ...over }) as unknown as ExtensionRequest;
+  ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', investigation: { id: INVESTIGATION, sourceId: 'demo' }, query: assistantThreadListQuerySchema.parse({}), sourceGranted: async () => true, signText: sign, listVersion: () => Promise.resolve('access-1'), signal: new AbortController().signal, chatInvestigations: async () => [named], audit: { record: () => Promise.resolve() }, ...over }) as unknown as ExtensionRequest;
 
 async function seeded() {
   const store = createMemoryAssistantThreadStore();

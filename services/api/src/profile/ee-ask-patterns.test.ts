@@ -6,6 +6,7 @@ import type { AuditEvent } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 import { linkedRow } from '../testing/linked-entities-fixtures.js';
 import { oneStepRow } from '../testing/pattern-fixtures.js';
 import { DEFINITION, OTHER_IDENTITY, patternApp, type PatternApp } from '../testing/saved-pattern-rig.js';
@@ -46,7 +47,7 @@ afterAll(async () => {
 });
 
 /** The application with the real enterprise extension (its own classifier and provider, the model stand-in behind it) and a person who has saved patterns; another person has a shared and a private one on the same source. */
-async function started(options: { readonly heavy?: boolean } = {}) {
+async function started(options: { readonly heavy?: boolean; readonly policy?: NonNullable<Parameters<typeof patternApp>[0]>['policy'] } = {}) {
   received.length = 0;
   replies = [];
   const extension = createEnterpriseExtension({ modelBaseUrl: baseUrl });
@@ -56,7 +57,7 @@ async function started(options: { readonly heavy?: boolean } = {}) {
   const heavyProbe = { templateId: 'pattern', read: () => ({ anchorFound: true, usable: true, matches: 1_000_000, bounded: false, notices: [] }) };
   const stored: AuditEvent[] = [];
   extension.attachDurableAudit?.({ record: (event) => (stored.push(event), Promise.resolve()) });
-  const context = await patternApp({ answer: answerRows, extension, ...(options.heavy === true ? { probes: new Map([['pattern', heavyProbe]]) } : {}) });
+  const context = await patternApp({ answer: answerRows, extension, ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.heavy === true ? { probes: new Map([['pattern', heavyProbe]]) } : {}) });
   const other = await patternApp({ sharing: context.store, identity: OTHER_IDENTITY });
   const save = async (who: PatternApp, name: string, body: Record<string, unknown> = {}): Promise<string> => {
     const response = await who.app.inject({ method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', name, kind: 'definition', definition: DEFINITION, ...body }, headers: jsonHeaders });
@@ -161,6 +162,41 @@ describe('a question that names a saved pattern, through the real mount and the 
     expect(events).toHaveLength(2);
     expect(events.every((event) => event.sourceId === undefined)).toBe(true);
     expect(context.executor.calls.filter((call) => call.templateId === 'pattern')).toEqual([]);
+    await context.app.close();
+    await other.app.close();
+  });
+});
+
+/** A person whose access changes the moment a case's request reads the pattern it names. */
+function changingAccess() {
+  const held = { counter: 1 };
+  return { held, policy: versionedPolicy(() => held.counter) };
+}
+
+const closed = (events: readonly AuditEvent[], action: string) => events.filter((event) => event.action === action).map((event) => [event.result, event.detail !== undefined && 'askRun' in event.detail ? event.detail.askRun?.cause : undefined]);
+const patternReads = (calls: readonly ExecuteCall[]) => calls.filter((call) => call.templateId === 'pattern').length;
+
+describe('a Continue of a saved pattern whose access changes while it runs, through the real mount', () => {
+  it.each([
+    ['between the pattern it continues and the check of the source', 'readPattern'],
+    ['between the check of the source and the read', 'readRunnablePattern'],
+  ] as const)('is CONFLICT read-access-changed, audited as refused, and reads no page, when access changes %s', async (_name, read) => {
+    const { held, policy } = changingAccess();
+    const { ask, context, other, ownHeld, stored } = await started({ heavy: true, policy });
+    await ask('prime the catalog', '{"intent":null,"entities":{}}');
+    const heldKey = /pat_\d+(?=, named \\"OWN-HELD-NAME)/.exec(sentCatalog())?.[0] ?? '';
+    const stop = (await ask('Run my held pattern', JSON.stringify({ intent: 'saved-pattern', entities: { pattern: heldKey } }))).json() as { answered: { continueToken: string } };
+    const readsBefore = patternReads(context.executor.calls);
+    const original = context.store[read].bind(context.store);
+    context.store[read] = async (id, ownerId) => {
+      const row = await original(id, ownerId);
+      held.counter = 2;
+      return row;
+    };
+    const page = await context.app.inject({ method: 'POST', url: '/v1/ask/continue', payload: { sourceId: 'demo', intent: 'saved-pattern', entities: { pattern: ownHeld }, continueToken: stop.answered.continueToken }, headers: jsonHeaders });
+    expect([page.statusCode, page.json().error.code, page.json().error.details]).toEqual([409, 'CONFLICT', { reason: 'read-access-changed' }]);
+    expect(closed(stored, 'ask.continue')).toEqual([['refused', 'read-access-changed']]);
+    expect(patternReads(context.executor.calls)).toBe(readsBefore);
     await context.app.close();
     await other.app.close();
   });

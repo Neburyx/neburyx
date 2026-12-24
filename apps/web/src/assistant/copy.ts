@@ -158,6 +158,8 @@ export const ASSISTANT_COPY = {
   storedHeading: 'Earlier in this thread',
   storedNotice: 'Showing the earlier chat of this investigation. It is cleared when the investigation is closed.',
   storedWithheld: 'Masking is on, so this text is not shown.',
+  /** Stands for the answer of a turn made under other access to the source (frames N7e and N7f). */
+  storedAccessChanged: 'Your access changed since this answer was made, so it is not shown.',
   /** Stands for the element a reopened table was listed from when the read withheld its title. */
   storedAnchorWithheld: ASSISTANT_TABLE_ANCHOR_WITHHELD,
   valuesLoading: 'Reading the values of the earlier answers…',

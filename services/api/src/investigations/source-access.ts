@@ -10,6 +10,7 @@ import type { MappingModel, SourceModel } from '../mapping/model.js';
 import { isRevealed } from '../masking/reveal-permit.js';
 import type { RequestLimiter } from '../rate/request-limiter.js';
 import type { AuditEvent, AuditSink, Principal, Seams } from '../seams/seams.js';
+import { holdDecision } from '../gate/one-decision.js';
 
 const ENTITY_LOAD_AUDIT_ACTION = entityLoadTemplate.auditAction;
 /** A saved investigation, or a view of one, asked for by a person who no longer holds the grant on its source. */
@@ -169,6 +170,8 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     // asked for an ID no source has too, so that a policy that fails answers both alike
     const decision = await decisionOn(call);
     if (source === undefined || !decision.allowed) return refuse(call, source !== undefined);
+    // an answer can be made from this decision alone, a cached count or a refused type among them, so it is held as a read's is
+    holdDecision(call.sourceId, { restriction: restrictionOf(decision), policyVersion: decision.policyVersion });
     if (call.rate === 'count') admit(call);
     const masksValues = (asked: boolean): boolean => asked || (decision.maskSensitive && !isRevealed(decision, call.principal, call.sourceId, asked));
     const mark = deps.tags?.markOf(call.principal.id, decision, source);

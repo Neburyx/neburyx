@@ -17,7 +17,7 @@ interface CurrentPerson {
  * longer be read makes none. `built` is the gate of the person who made the request, and says only which members there are.
  */
 export function currentGate(built: RequestGate, { person, gateOf }: CurrentPerson): RequestGate {
-  const { askRunner, readElements, readSourceElements, askSourceReadable, investigationReadable, investigationIdentity, investigationAnchor, askPatterns, askPatternFind, policyVersion, sourceReadable, mayReveal, policyMasks } = built;
+  const { askRunner, readElements, readSourceElements, askSourceReadable, investigationReadable, investigationIdentity, investigationAnchor, askPatterns, askPatternFind, policyVersion, sourceReadable, mayReveal, sourceGranted, policyMasks } = built;
   /** Calls one member of the gate of the person as they are now, with the reads it starts made for the person as they are at each. */
   const now = <Answer>(call: (gate: RequestGate) => Promise<Answer>): Promise<Answer> => asWorkFor(person, async () => call(gateOf(await person())));
   const runnerNow = <Answer>(scope: AskRunScope, call: (runner: AskRunner) => Promise<Answer>): Promise<Answer> => now((gate) => call(required(gate.askRunner)(scope)));
@@ -46,6 +46,7 @@ export function currentGate(built: RequestGate, { person, gateOf }: CurrentPerso
     ...(policyVersion === undefined ? {} : { policyVersion: (sourceId) => now((gate) => required(gate.policyVersion)(sourceId)) }),
     ...(sourceReadable === undefined ? {} : { sourceReadable: (sourceId) => now((gate) => required(gate.sourceReadable)(sourceId)) }),
     ...(mayReveal === undefined ? {} : { mayReveal: (sourceId) => now((gate) => required(gate.mayReveal)(sourceId)) }),
+    ...(sourceGranted === undefined ? {} : { sourceGranted: (sourceId) => now((gate) => required(gate.sourceGranted)(sourceId)) }),
     ...(policyMasks === undefined ? {} : { policyMasks: () => now((gate) => required(gate.policyMasks)()) }),
   };
 }

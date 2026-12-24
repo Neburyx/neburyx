@@ -9,7 +9,7 @@ const OTHER = '0192f000-0000-7000-8000-000000000002';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
 const ELSEWHERE = '0192f000-0000-7000-8000-0000000000a2';
 const turn = (over: Partial<AssistantThreadTurnWrite> = {}): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 1, question: 'Who is connected?', maskOn: false, ...over });
-const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', investigation: { id: INVESTIGATION, sourceId: 'demo' }, signal: new AbortController().signal, audit: { record: () => Promise.resolve() }, askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('unused')) }, caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), renderForExport: () => ({ status: 'refused' }), summarize: () => Promise.reject(new Error('unused')), recordEarlyEnd: () => Promise.resolve() }, ...over });
+const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', investigation: { id: INVESTIGATION, sourceId: 'demo' }, sourceGranted: async () => true, signal: new AbortController().signal, audit: { record: () => Promise.resolve() }, askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('unused')) }, caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), renderForExport: () => ({ status: 'refused' }), summarize: () => Promise.reject(new Error('unused')), recordEarlyEnd: () => Promise.resolve() }, ...over });
 
 async function runWithText(runs: ReturnType<typeof createMemoryAssistantRunStore>, actorId: string, investigationId: string): Promise<void> {
   const id = crypto.randomUUID();
@@ -151,5 +151,18 @@ describe('the event of a clearing', () => {
     headers.length = 0;
     await expect(createAssistantThreadClearRoute({ threads: () => createMemoryAssistantThreadStore({ failOn: 'clear' }), logger: () => undefined }).handler(request)).rejects.toThrow('could not be cleared');
     expect(headers).toEqual([]);
+  });
+});
+
+describe('the clearing of the chat of a source the person may no longer read', () => {
+  it('is NOT_FOUND with one denied event, and nothing is deleted', async () => {
+    const threads = createMemoryAssistantThreadStore();
+    await threads.append(turn(), 0);
+    const events: AuditEvent[] = [];
+    const route = createAssistantThreadClearRoute({ threads: () => threads, logger: () => undefined });
+    await expect(route.handler(requestOf({ sourceGranted: async () => false, audit: { record: async (event) => void events.push(event) } }))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await threads.read(INVESTIGATION, PERSON, 100)).turns).toHaveLength(1);
+    expect(await threads.epoch(INVESTIGATION, PERSON)).toBe(0);
+    expect(events).toEqual([{ actorId: PERSON, actorRole: 'investigator', action: 'assistant.thread.cleared', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' }]);
   });
 });

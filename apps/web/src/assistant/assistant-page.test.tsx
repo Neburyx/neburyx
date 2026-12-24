@@ -131,6 +131,13 @@ describe('/assistant/{id}: asking', () => {
     expect(h.session.store.getState().turns.map((turn) => turn.message)).toEqual(['one thread']);
   });
 
+  it('shows on the page the question of a turn made under other access, and that access changed in place of its answer', async () => {
+    const hidden = { id: '0192f000-0000-7000-8000-000000000001', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'view' as const, outcome: 'answered' as const, question: 'Asked under other access', accessChanged: true as const };
+    setup(`/assistant/${INVESTIGATION_A}`, { thread: async () => ({ ok: true, value: { ...EMPTY, turns: [hidden] } }) });
+    expect(await screen.findByText('Asked under other access')).toBeTruthy();
+    expect(screen.getByText(ASSISTANT_COPY.storedAccessChanged)).toBeTruthy();
+  });
+
   it('refuses an empty message and a message over the limit with nothing sent', async () => {
     const h = setup(`/assistant/${INVESTIGATION_A}`, { assistant: 3 });
     const field = await screen.findByLabelText(ASSISTANT_COPY.fieldLabel);

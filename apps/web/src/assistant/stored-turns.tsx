@@ -72,7 +72,7 @@ export function StoredTurns({ turns, earlier, reads, drawsValues }: { readonly t
       {earlier > 0 ? <p className="ask-note">{earlierText(earlier)}</p> : null}
       <ol className="assistant-stored-list">
         {turns.map((turn) =>
-          turn.question === undefined && turn.answer === undefined ? (
+          turn.question === undefined && turn.answer === undefined && turn.accessChanged !== true ? (
             <li key={turn.seq} className="assistant-stored-row" aria-label={rowLabelOf(turn)}>
               <RowParts turn={turn} />
             </li>
@@ -84,7 +84,9 @@ export function StoredTurns({ turns, earlier, reads, drawsValues }: { readonly t
                   {turn.question}
                 </p>
               )}
-              {turn.answer === undefined ? (
+              {turn.accessChanged === true ? (
+                <p className="assistant-stored-hidden">{ASSISTANT_COPY.storedAccessChanged}</p>
+              ) : turn.answer === undefined ? (
                 <p className="assistant-stored-row" aria-label={rowLabelOf(turn)}>
                   <RowParts turn={turn} />
                 </p>

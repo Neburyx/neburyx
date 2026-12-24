@@ -18,6 +18,16 @@ export const policyVersionSchema = z.string().regex(/^(none|(administrator|inves
 /** The version of a signed-in person's decision on one source: the form a stored record of that decision states. */
 export const sourcePolicyVersionSchema = z.string().regex(/^(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)\.s[01]\.m[01]$/);
 
+/** What a version says a person may do on its source: every part of it but the count of their grants, which is one for the person and moves with a grant on any source. */
+export const allowanceOf = (version: string): string => version.replace(/\.g(0|[1-9][0-9]*)(?=\.|$)/, '');
+
+/**
+ * Whether something made for a person under `recorded` was made under what its source allows them `now`. With no sign-in (`none`) there is nothing to differ. A version that was not recorded, or cannot be told now,
+ * is not the same.
+ */
+export const sameAllowance = (recorded: string | undefined, now: string | undefined): boolean =>
+  now === COMMUNITY_POLICY_VERSION || (recorded !== undefined && now !== undefined && allowanceOf(recorded) === allowanceOf(now));
+
 /** The header that says the answer's request was read under the policy's masking floor, with the value `policy`. */
 export const MASK_FLOOR_HEADER = 'x-neburyx-mask-floor';
 

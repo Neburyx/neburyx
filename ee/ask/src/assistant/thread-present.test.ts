@@ -155,19 +155,63 @@ describe('what a read sends of a stored thread', () => {
   });
 });
 
-describe('a turn of a signed-in person made under another decision', () => {
+describe('a turn of a signed-in person made under other access to its source', () => {
   const now = 'investigator.g4.s0.m1';
+  const everything = (): StoredTurnText =>
+    writtenOff({
+      policyVersion: 'investigator.g4.s0.m1',
+      answer: {
+        model: 'a-model',
+        coverage: { retrieval: 'Two elements were read.', summary: 'Both were summarized.' },
+        screenings: [{ screeningId: '0192f000-0000-4000-8000-0000000000aa' }],
+        blocks: answer.blocks,
+      },
+    });
+  const marker = { id: '0192f000-0000-7000-8000-0000000000f1', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'view', outcome: 'answered', question: 'Who?', accessChanged: true };
 
-  it.each([['another version', { policyVersion: 'investigator.g3.s0.m1' }, now], ['no recorded version', {}, now], ['no current version', { policyVersion: now }, undefined]])('is withheld whatever the read asks of masking, with %s', (_name, recorded, current) => {
+  it.each([
+    ['the role changed', 'administrator.g4.s0.m1', now],
+    ['the sensitive grant changed', 'investigator.g4.s1.m1', now],
+    ['masking changed', 'investigator.g4.s0.m0', now],
+    ['a part a type rule adds changed', 'investigator.g4.s0.m1.r1', 'investigator.g4.s0.m1.r2'],
+    ['a type rule was added', 'investigator.g4.s0.m1', 'investigator.g4.s0.m1.r1'],
+    ['no version was recorded', undefined, now],
+    ['the version cannot be told now', now, undefined],
+    ['the turn was made with no sign-in', 'none', now],
+  ])('keeps the question, the time, the route and the outcome and says so, and sends nothing else, when %s', (_name, recorded, current) => {
     for (const mask of [true, false]) {
-      const shown = presentThread(read(turn(writtenOff(recorded))), mask, 'sv1:a', false, current);
-      expect(sentences(shown)).toEqual([{ state: 'withheld' }, { state: 'withheld' }, { state: 'withheld' }]);
-      expect(JSON.stringify(shown)).not.toMatch(/Jordan|Two items|holder|segments/u);
+      for (const floored of [true, false]) {
+        const stored = { ...everything(), policyVersion: recorded };
+        expect(presentThread(read(turn(stored)), mask, 'sv1:a', floored, current).turns).toStrictEqual([marker]);
+      }
     }
   });
 
-  it('is read as before under the decision it was made under', () => {
-    expect(sentences(presentThread(read(turn(writtenOff({ policyVersion: now }))), false, 'sv1:a', false, now))[2]).toEqual({ state: 'text', text: 'Jordan is listed.' });
+  it('says so of a turn that kept no text, and sends none of its counts, intent or cause', () => {
+    const bare = { ...turn({ policyVersion: 'investigator.g4.s0.m0' }), intent: 'widgetById', cause: 'nothing-found' };
+    const { question: _question, ...unasked } = marker;
+    expect(presentThread(read(bare), false, 'sv1:a', false, now).turns).toStrictEqual([unasked]);
+  });
+
+  it.each([
+    ['the same decision', 'investigator.g4.s0.m1'],
+    ['only grants of other sources changed', 'investigator.g9.s0.m1'],
+    ['a turn stored when the counter was lower', 'investigator.g0.s0.m1'],
+  ])('is drawn as before with %s', (_name, recorded) => {
+    const shown = presentThread(read(turn(writtenOff({ policyVersion: recorded }))), false, 'sv1:a', false, now);
+    expect(sentences(shown)[2]).toEqual({ state: 'text', text: 'Jordan is listed.' });
+    expect(shown.turns[0]).not.toHaveProperty('accessChanged');
+    expect(shown.turns[0]).toMatchObject({ citedElements: 1, steps: 0 });
+  });
+
+  it('is drawn again once every part is as it was', () => {
+    const stored = read(turn(writtenOff({ policyVersion: 'investigator.g4.s0.m0' })));
+    expect(presentThread(stored, false, 'sv1:a', false, 'investigator.g5.s1.m0').turns[0]).toHaveProperty('accessChanged', true);
+    expect(presentThread(stored, false, 'sv1:a', false, 'investigator.g6.s0.m0').turns[0]).toHaveProperty('answer');
+  });
+
+  it('is read as before with no sign-in, whatever was recorded', () => {
+    for (const recorded of [undefined, now]) expect(presentThread(read(turn(writtenOff({ policyVersion: recorded }))), false, 'sv1:a', false, 'none').turns[0]).toHaveProperty('answer');
   });
 });
 

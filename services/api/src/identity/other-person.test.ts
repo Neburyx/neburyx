@@ -12,6 +12,7 @@ import { baseSource, fileOf } from '../testing/mapping.js';
 afterAll(removeAgentBootFolders);
 
 const OWNED = '0192f000-0000-7000-8000-00000000bbbb';
+const OF_REMOVED = '0192f000-0000-7000-8000-00000000bbbc';
 const UNKNOWN = '0192f000-0000-7000-8000-00000000ffff';
 const RUN = '0192f000-0000-7000-8000-00000000dddd';
 const OTHER = { id: '0192f000-0000-7000-8000-0000000000c2', displayName: 'Second person', role: 'investigator' } as const;
@@ -25,8 +26,11 @@ async function withWorkOfTheLocalPerson() {
   store.investigations.push({ id: OWNED, sourceId: demo.id, sourceIdentityHash: identityHashOf(demo), ownerId: author.id, title: 'Of the local person', caseRef: null, startingEntityType: null, startingStableId: null, status: 'open', createdAt: '2026-12-01T10:00:00.000Z', lastEditedAt: '2026-12-01T10:00:00.000Z', closedAt: null, archivedAt: null, version: 1 });
   const documents = initialDraftDocuments({ entityType: 'TypeA', stableId: 'a-1' });
   store.drafts.push({ id: '0192f000-0000-7000-8000-00000000cccc', version: 1, notes: null, basedOnViewId: null, investigationId: OWNED, layout: documents.layout, queryContext: documents.queryContext, mappingHash: 'h' });
+  store.drafts.push({ id: '0192f000-0000-7000-8000-00000000cccd', version: 1, notes: null, basedOnViewId: null, investigationId: OF_REMOVED, layout: documents.layout, queryContext: documents.queryContext, mappingHash: 'h' });
   const threads = createMemoryAssistantThreadStore();
   await threads.append({ id: '0192f000-0000-7000-8000-00000000eeee', investigationId: OWNED, userId: author.id, at: new Date('2026-12-01T10:00:00Z'), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 1 }, await threads.epoch(OWNED, author.id));
+  store.investigations.push({ id: OF_REMOVED, sourceId: 'retired', sourceIdentityHash: identityHashOf(demo), ownerId: author.id, title: 'Of a source since removed', caseRef: null, startingEntityType: null, startingStableId: null, status: 'open', createdAt: '2026-12-01T10:00:00.000Z', lastEditedAt: '2026-12-01T10:00:00.000Z', closedAt: null, archivedAt: null, version: 1 });
+  await threads.append({ id: '0192f000-0000-7000-8000-00000000eeef', investigationId: OF_REMOVED, userId: author.id, at: new Date('2026-12-01T10:00:00Z'), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 1 }, await threads.epoch(OF_REMOVED, author.id));
   const listCalls: string[] = [];
   const lists: SavedListStore = {
     transaction: async () => {
@@ -83,6 +87,14 @@ describe('another person\'s investigation, on the routes an extension adds', () 
     await app.close();
   });
 
+  it('lets its own person read and clear the thread of a source that has since been removed', async () => {
+    const { app, ask } = await withWorkOfTheLocalPerson();
+    const read = await ask('author', thread(OF_REMOVED));
+    expect([read.status, read.body.turns?.length]).toEqual([200, 1]);
+    expect(await ask('author', clear(OF_REMOVED))).toMatchObject({ status: 200, body: { cleared: true } });
+    await app.close();
+  });
+
   it('lets its own person read and clear the thread, read the notes and reach the saved list', async () => {
     const { app, ask, author, listCalls } = await withWorkOfTheLocalPerson();
     const listed = async (who: 'author' | 'other') => {
@@ -90,7 +102,7 @@ describe('another person\'s investigation, on the routes an extension adds', () 
       expect(answer.status).toBe(200);
       return assistantThreadListResponseSchema.parse(answer.body).items.map((item) => item.investigationId);
     };
-    expect(await listed('author')).toEqual([OWNED]);
+    expect([...(await listed('author'))].sort()).toEqual([OWNED, OF_REMOVED]);
     expect(await listed('other')).toEqual([]);
     const read = await ask('author', thread(OWNED));
     expect([read.status, read.body.turns?.length]).toEqual([200, 1]);

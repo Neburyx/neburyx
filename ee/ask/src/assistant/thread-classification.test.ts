@@ -23,7 +23,7 @@ const lostQueue = (lost: AuditEvent[]): AuditSink => ({
 });
 
 const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest =>
-  ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', investigation: { id: INVESTIGATION, sourceId: 'demo' }, body: { investigationIds: [INVESTIGATION, OTHER_INVESTIGATION] }, signal: new AbortController().signal, chatInvestigations: async (ids: readonly string[]) => ids.map(named), audit: lostQueue([]), ...over }) as unknown as ExtensionRequest;
+  ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', investigation: { id: INVESTIGATION, sourceId: 'demo' }, sourceGranted: async () => true, body: { investigationIds: [INVESTIGATION, OTHER_INVESTIGATION] }, signal: new AbortController().signal, chatInvestigations: async (ids: readonly string[]) => ids.map(named), audit: lostQueue([]), ...over }) as unknown as ExtensionRequest;
 
 describe('the classification of the bookkeeping routes of the thread', () => {
   it('lists exactly the fields the answer schemas hold, so a field added to an answer fails here until it is classified', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { roleSchema } from './me.js';
-import { CAPABILITIES, communityDecision, policyDecisionSchema, policyVersionSchema, rolePolicyDecisionSchema } from './policy.js';
+import { CAPABILITIES, allowanceOf, communityDecision, policyDecisionSchema, policyVersionSchema, rolePolicyDecisionSchema, sameAllowance } from './policy.js';
 
 const allowed = { ...communityDecision(), policyVersion: 'viewer.g0' };
 
@@ -53,5 +53,29 @@ describe('the policy decision', () => {
     expect(decision.restrictedRelationshipTypes).toEqual([]);
     expect(decision.policyVersion).toBe('none');
     expect(policyDecisionSchema.safeParse(decision).success).toBe(true);
+  });
+});
+
+describe('the allowance a policy version states', () => {
+  it('is every part but the count of the person\u2019s grants', () => {
+    expect(allowanceOf('viewer.g12.s0.m1')).toBe('viewer.s0.m1');
+    expect(allowanceOf('investigator.g0')).toBe('investigator');
+    expect(allowanceOf('investigator.g3.s1.m0.r7')).toBe('investigator.s1.m0.r7');
+    expect(allowanceOf('none')).toBe('none');
+  });
+
+  it.each([
+    ['viewer.g1.s0.m1', 'viewer.g2.s0.m1', true],
+    ['viewer.g1.s0.m1', 'investigator.g1.s0.m1', false],
+    ['viewer.g1.s0.m1', 'viewer.g1.s1.m1', false],
+    ['viewer.g1.s0.m1', 'viewer.g1.s0.m0', false],
+    [undefined, 'viewer.g1.s0.m1', false],
+    ['viewer.g1.s0.m1', undefined, false],
+    [undefined, undefined, false],
+    ['none', 'viewer.g1.s0.m1', false],
+    [undefined, 'none', true],
+    ['viewer.g1.s0.m1', 'none', true],
+  ])('of what was made under %s is the one now under %s: %s', (recorded, now, same) => {
+    expect(sameAllowance(recorded, now)).toBe(same);
   });
 });

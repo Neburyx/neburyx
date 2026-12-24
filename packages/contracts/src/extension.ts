@@ -206,6 +206,8 @@ export interface ExtensionRequest {
   readonly sourceReadable?: (sourceId: string) => Promise<boolean>;
   /** Whether the policy lets the caller read the source without the mask now: nothing masks them, or they may turn the mask off. Asks for no values and records nothing. */
   readonly mayReveal?: (sourceId: string) => Promise<boolean>;
+  /** Whether the caller holds the grant of the source now, whether or not it is still configured: for what was stored about a source that has been removed. Reads no source and records nothing. */
+  readonly sourceGranted?: (sourceId: string) => Promise<boolean>;
   /**
    * The elements of a view read again through the gate, for the caller and this request: the investigation must be the caller's and for the source, or the read is `NOT_FOUND`, as is a source the caller may not read. The references are
    * read through the reader the exports use, with the mask of the request: what the person may not export is left out, and the answer says how many references did not resolve, whether anything was left out and how many relationships are not yet retrieved.
@@ -293,7 +295,7 @@ export interface SchemaReadCount {
 }
 
 /** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */
-export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'mayReveal' | 'policyMasks'>;
+export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'mayReveal' | 'sourceGranted' | 'policyMasks'>;
 
 
 /** How a unit is given: a fixed text, or the property that holds it. */
@@ -489,6 +491,8 @@ export interface ExtensionRoute {
   readonly refusalAction?: string;
   /** The reason of the `ACCESS_DENIED` when the person's access changed while an answer with values was made, so it is not given. */
   readonly lostAccessReason?: AccessDeniedReason;
+  /** Every read the handler makes of a source is made under one decision, its first: a later read under another access is `CONFLICT`, `read-access-changed`, so no answer mixes two. */
+  readonly oneDecision?: true;
   /** A route that may send events before its answer to a client that asked for a stream. Never together with `idempotent`: the application refuses to start. */
   readonly stream?: ExtensionRouteStream;
   /** False when the feature of the route is switched off: the application then reads nothing of the request, as with the switch off, and the handler gives the refusal. Absent, the route is live. */

@@ -138,6 +138,7 @@ describe('the gate of work that outlives its request', () => {
       policyVersion: answering('policyVersion'),
       sourceReadable: answering('sourceReadable'),
       mayReveal: answering('mayReveal'),
+      sourceGranted: answering('sourceGranted'),
       policyMasks: answering('policyMasks'),
     };
   };
@@ -160,6 +161,7 @@ describe('the gate of work that outlives its request', () => {
       gate.policyVersion?.('s'),
       gate.sourceReadable?.('s'),
       gate.mayReveal?.('s'),
+      gate.sourceGranted?.('s'),
       gate.policyMasks?.(),
     ]);
   };

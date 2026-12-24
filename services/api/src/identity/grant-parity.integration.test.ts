@@ -104,6 +104,8 @@ const SAVED_WORK: readonly InvestigationCase[] = [
   { label: 'POST /v1/investigations/:id/views/:viewId/delete', send: (id) => post(`/v1/investigations/${id}/views/${VIEW}/delete`, {}, { 'if-match': '"1"' }) },
   { label: 'POST /v1/investigations/:id/views/:viewId/restore', send: (id) => ({ method: 'POST', url: `/v1/investigations/${id}/views/${VIEW}/restore`, headers: { 'if-match': '"1"' } }) },
   { label: 'GET /v1/investigations/:id/draft/ai-notes', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}/draft/ai-notes?mask=true` }) },
+  { label: 'GET /v1/assistant/investigations/:id/thread', send: (id) => ({ method: 'GET', url: `/v1/assistant/investigations/${id}/thread` }) },
+  { label: 'POST /v1/assistant/investigations/:id/thread/clear', send: (id) => post(`/v1/assistant/investigations/${id}/thread/clear`, {}) },
 ];
 const REACHES_SOURCE = 'reaches the source through the check of the host (`access.require` or the `sourceReadable` of the extension mount); no case here, so it is not proved end to end';
 
@@ -152,8 +154,6 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/investigations/:id/checked-list': OWN_WORK,
   'GET /v1/investigations/:id/evidence-packs': OWN_WORK,
   'GET /v1/investigations/:id/screenings/:screeningId': OWN_WORK,
-  'GET /v1/assistant/investigations/:id/thread': OWN_WORK,
-  'POST /v1/assistant/investigations/:id/thread/clear': OWN_WORK,
   'GET /v1/agent/investigations/:id/runs/:runId': OWN_WORK,
   'GET /v1/agent/investigations/:id/runs/:runId/checked-list': OWN_WORK,
   'GET /v1/agent/investigations/:id/runs/:runId/continuation': OWN_WORK,
@@ -392,5 +392,24 @@ describe('a saved investigation of a source with no grant', () => {
     expect(ungranted).toEqual(plain(await installation.call(person, open(NO_SUCH))));
     expect(ungranted.status).toBe(404);
     expect(installation.executor.calls.length).toBe(reads);
+  });
+});
+
+describe('the chat of a source that has since been removed', () => {
+  it('is read and cleared by a signed-in person who holds its grant, with no denied event', async () => {
+    const { installation, person, grant } = await setUp();
+    await grant();
+    const made = await installation.call(person, post('/v1/investigations', { sourceId: KNOWN, entity: { sourceId: KNOWN, ...WIDGET } }));
+    expect(made.statusCode, made.body).toBe(201);
+    const id = String((made.json() as { investigation: { id: string } }).investigation.id);
+    await installation.sql("INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('retired', 'retired', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')");
+    await installation.sql("INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, 'retired', $1)", [person.userId]);
+    await installation.sql("UPDATE investigations SET source_id = 'retired' WHERE id = $1", [id]);
+    const before = (await deniedEvents(installation, person)).length;
+    const read = await installation.call(person, { method: 'GET', url: `/v1/assistant/investigations/${id}/thread` });
+    expect(read.statusCode, read.body).toBe(200);
+    const cleared = await installation.call(person, post(`/v1/assistant/investigations/${id}/thread/clear`, {}));
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect(await deniedEvents(installation, person)).toHaveLength(before);
   });
 });

@@ -260,6 +260,76 @@ describe('a run the gate refuses', () => {
   });
 });
 
+describe('the one access of a question', () => {
+  it('is declared by both routes, so the application holds one decision for every read of them', async () => {
+    const { route, continueRoute } = await rig();
+    expect([route.oneDecision, continueRoute.oneDecision]).toEqual([true, true]);
+  });
+
+  const CHANGED: AskRun = { status: 'refused', refusal: { code: 'CONFLICT', reason: 'read-access-changed' } };
+  const audited = (events: readonly AuditEvent[]) => events.map((event) => [event.result, detailOf(event)['outcome'], detailOf(event)['cause']]);
+
+  it('audits a run refused for changed access as refused with its cause, and keeps its row as one the gate failed', async () => {
+    const { route, request, events, rows } = await rig({ run: () => CHANGED });
+    expect(await refusalOf(route.handler(request(ASK)))).toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(audited(events)).toEqual([['refused', 'refused', 'read-access-changed']]);
+    expect(rows).toEqual([expect.objectContaining({ outcome: 'failed', rowCount: 0 })]);
+  });
+
+  it('audits a continued run refused for changed access the same way', async () => {
+    const { route, continueRoute, request, events, rows } = await rig({ run: (continuing) => (continuing ? CHANGED : { status: 'ok', result: heavyResult() }) });
+    const { answered } = (await route.handler(request(ASK))) as { answered: { continueToken: string; entities: Record<string, string> } };
+    events.length = 0;
+    expect(await refusalOf(continueRoute.handler(request({ sourceId: SOURCE, intent: 'shared', entities: answered.entities, continueToken: answered.continueToken })))).toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(audited(events)).toEqual([['refused', 'refused', 'read-access-changed']]);
+    expect(rows).toEqual([expect.objectContaining({ outcome: 'failed', rowCount: 0 })]);
+  });
+
+  it('audits a lookup refused for changed access the same way, and lets the error go on as it was', async () => {
+    const { route, request, events, rows, runs } = await rig({ types: ['widget'] });
+    const changed = Object.assign(new Error('changed'), { code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    await expect(route.handler(request(ASK, { readSourceElements: () => Promise.reject(changed) }))).rejects.toBe(changed);
+    expect(events.map((event) => [event.result, detailOf(event)['cause']])).toEqual([['refused', 'read-access-changed']]);
+    expect(rows).toEqual([expect.objectContaining({ outcome: 'failed' })]);
+    expect(runs).toEqual([]);
+  });
+
+  const changedError = () => Object.assign(new Error('changed'), { code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+
+  it('audits as refused a question whose saved patterns cannot be listed under the access it started with, and classifies nothing', async () => {
+    const { route, request, events, rows, classified } = await rig({ patterns: [] });
+    const changed = changedError();
+    await expect(route.handler(request(ASK, { askPatterns: () => Promise.reject(changed) }))).rejects.toBe(changed);
+    expect(audited(events)).toEqual([['refused', 'refused', 'read-access-changed']]);
+    expect([rows, classified]).toEqual([[], []]);
+  });
+
+  it('audits as refused a Continue whose source check finds the access changed, and runs nothing', async () => {
+    const { route, continueRoute, request, events, runs } = await rig({ run: () => ({ status: 'ok', result: heavyResult() }) });
+    const { answered } = (await route.handler(request(ASK))) as { answered: { continueToken: string; entities: Record<string, string> } };
+    events.length = 0;
+    const before = runs.length;
+    const changed = changedError();
+    await expect(continueRoute.handler(request({ sourceId: SOURCE, intent: 'shared', entities: answered.entities, continueToken: answered.continueToken }, { askSourceReadable: () => Promise.reject(changed) }))).rejects.toBe(changed);
+    expect(events.map((event) => [event.action, event.result, detailOf(event)['cause']])).toEqual([['ask.continue', 'refused', 'read-access-changed']]);
+    expect(runs).toHaveLength(before);
+  });
+
+  it('records a run as failed, and lets the failure go on, when whether the person may still read cannot be told', async () => {
+    const { route, request, events, rows } = await rig({ run: () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) });
+    const failure = new Error('the policy is down');
+    await expect(route.handler(request(ASK, { sourceReadable: () => Promise.reject(failure) }))).rejects.toBe(failure);
+    expect(events.map((event) => [event.result, detailOf(event)['cause']])).toEqual([['failed', 'internal-error']]);
+    expect(rows).toEqual([expect.objectContaining({ outcome: 'failed' })]);
+  });
+
+  it('answers NOT_FOUND of a source the person can no longer read as that, not as nothing found', async () => {
+    const { route, request, events } = await rig({ run: () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) });
+    expect(await refusalOf(route.handler(request(ASK, { sourceReadable: async () => false })))).toMatchObject({ code: 'NOT_FOUND' });
+    expect(events.map((event) => [event.result, detailOf(event)['cause']])).toEqual([['failed', 'not-found']]);
+  });
+});
+
 describe('what comes before a question is classified', () => {
   it('refuses a source the person may not read before the classifier is asked', async () => {
     const { route, request, classified, events } = await rig({ readable: false });

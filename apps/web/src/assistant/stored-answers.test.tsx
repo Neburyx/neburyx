@@ -77,6 +77,16 @@ describe('the answers of the stored turns, in the card of a live answer (frame A
     expect(screen.getAllByText(ASSISTANT_COPY.coverage)).toHaveLength(1);
   });
 
+  it('shows the question and that access changed in place of the answer, with no row, sources or count, also for a turn that kept no question', async () => {
+    await panel(thread([turn(1, { question: 'Asked under other access', citedElements: undefined, steps: undefined, accessChanged: true }), turn(2, { citedElements: undefined, steps: undefined, accessChanged: true })]));
+    expect(await screen.findByText('Asked under other access')).toBeTruthy();
+    expect(screen.getAllByText(ASSISTANT_COPY.storedAccessChanged)).toHaveLength(2);
+    expect(screen.queryByText(ASSISTANT_COPY.storedAnswered)).toBeNull();
+    expect(screen.queryByText(ASSISTANT_COPY.storedWithheld)).toBeNull();
+    expect(screen.queryByText(/sources?$/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Sources/ })).toBeNull();
+  });
+
   it('shows the masking notice in place of an item the read withheld and no text of it, and still shows the question and the rest of the turn', async () => {
     await panel(
       thread([

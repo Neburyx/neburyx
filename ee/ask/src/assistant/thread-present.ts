@@ -1,4 +1,4 @@
-import { SCREENING_LINE, type AssistantThreadResponse, type ReadAnswer, type StoredAnswer, type StoredTurnText } from '@neburyx/contracts';
+import { SCREENING_LINE, sameAllowance, type AssistantThreadResponse, type ReadAnswer, type StoredAnswer, type StoredTurnText } from '@neburyx/contracts';
 import type { AssistantThreadRead } from './thread-store.js';
 
 type StoredItem = StoredAnswer['blocks'][number] extends infer Block ? (Block extends { readonly items: readonly (infer Item)[] } ? Item : never) : never;
@@ -72,28 +72,28 @@ function presentAnswer(stored: StoredTurnText, maskNow: boolean, verified: boole
   };
 }
 
-/** `none` is only ever the version of a person no sign-in resolved, whose turns are held to none. A version that cannot be asked matches no turn. */
-const madeUnder = (stored: StoredTurnText, sourceVersion: string | undefined): boolean => sourceVersion === 'none' || (sourceVersion !== undefined && stored.policyVersion === sourceVersion);
-
 /** Whether the thread holds a turn known to have been written with the mask off, which a person the policy masks is shown less of. A turn that kept no mask is not known to be one. */
 export const holdsUnmaskedTurns = (read: AssistantThreadRead): boolean => read.turns.some(({ stored }) => stored?.maskOn === false);
 
 /**
- * The thread as it is sent: each turn with its question as typed (the person's own text; the mask does not change it) and its answer, item by item, as the mask asked for in this read and the sensitivity version of the mapping allow. A turn kept
- * before text was kept, or one with no answer, has no answer; a turn is verified only when its sensitivity version is known and equals the current one and it was made under the person's decision on the source as it is now. For a person the policy
- * masks (`floored`), a turn not stored as written with the mask on keeps its question and gives no answer and no count: either could confirm a value.
+ * The thread as it is sent: each turn with its question as typed (the person's own text; the mask does not change it) and its answer, item by item, as the mask asked for in this read and the sensitivity version of the mapping allow. A turn made under other
+ * access to the source than the person has now keeps its question, time, route and outcome and says that access changed, and nothing else of it is sent, the counts included. A turn kept before text was kept, or one with no answer, has no answer; a turn is
+ * verified only when its sensitivity version is known and equals the current one. For a person the policy masks (`floored`), a turn not stored as written with the mask on keeps its question and gives no answer and no count: either could confirm a value.
  */
 export function presentThread(read: AssistantThreadRead, maskNow: boolean, currentVersion: string | undefined, floored: boolean, sourceVersion: string | undefined): AssistantThreadResponse {
   return {
     turns: read.turns.map(({ stored, ...turn }) => {
+      if (!sameAllowance(stored?.policyVersion, sourceVersion)) {
+        const { id, seq, at, route, outcome } = turn;
+        return { id, seq, at, route, outcome, ...(stored?.question === undefined ? {} : { question: stored.question }), accessChanged: true };
+      }
       if (floored && stored?.maskOn !== true) {
         const { citedElements: _cited, steps: _steps, ...kept } = turn;
         return { ...kept, ...(stored?.question === undefined ? {} : { question: stored.question }) };
       }
       if (stored === undefined) return turn;
-      const verified = stored.sensitivityVersion !== undefined && currentVersion !== undefined && stored.sensitivityVersion === currentVersion && madeUnder(stored, sourceVersion);
-      // a turn made under another decision is shown as under the mask, whatever this read asks: nothing of it that needs the check is sent
-      const answer = presentAnswer(stored, maskNow || !madeUnder(stored, sourceVersion), verified);
+      const verified = stored.sensitivityVersion !== undefined && currentVersion !== undefined && stored.sensitivityVersion === currentVersion;
+      const answer = presentAnswer(stored, maskNow, verified);
       return { ...turn, ...(stored.question === undefined ? {} : { question: stored.question }), ...(answer === undefined ? {} : { answer }) };
     }),
     earlierTurns: read.earlierTurns,

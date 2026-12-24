@@ -120,7 +120,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
     runsAskedReads: true,
     note: 'each is written when the turn does that thing, and a turn always ends in `assistant.turn.closed`: a model call (route, agent, view, overview, summary), a step, a part of a streamed answer, earlier answer text given to the model, a run of Ask, a continue, a file query, a read by reference, and a confirmation that waits or is decided',
   },
-  'GET /v1/assistant/investigations/:id/thread': { releases: 'source', events: durable('assistant.thread.read') },
+  'GET /v1/assistant/investigations/:id/thread': { releases: 'source', events: [...durable('assistant.thread.read'), ...queued('assistant.thread.read')] },
   'GET /v1/assistant/threads': { releases: 'source', events: durable('assistant.thread.listed') },
   'POST /v1/assistant/threads/lookup': { releases: 'application', none: 'which of the named investigations have a thread of the person: identifiers only' },
   'POST /v1/assistant/investigations/:id/thread/clear': { releases: 'nothing', events: queued('assistant.thread.cleared') },

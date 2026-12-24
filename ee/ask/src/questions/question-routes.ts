@@ -340,7 +340,10 @@ export async function execute(run: Execution): Promise<AskAnswer> {
     unfit = run.continuing ? undefined : await refusalForUnfitValues(run, prepared.bindings ?? []);
   } catch (error) {
     // a lookup that fails (a source error, a timeout, the gate's refusal) is a run that failed: one event with the outcome and the cause of the error, never a value, and the error goes on as it was
-    await failedRun(run, error, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash }, Math.max(0, (options.now ?? Date.now)() - started), logger);
+    const elapsed = Math.max(0, (options.now ?? Date.now)() - started);
+    const detail = { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash };
+    if (isAccessChanged(error)) await changedRun(run, detail, elapsed, logger);
+    else await failedRun(run, error, detail, elapsed, logger);
     throw error;
   }
   if (unfit !== undefined) {
@@ -383,6 +386,18 @@ function causeOfError(error: unknown): NonNullable<AskRunAuditDetail['cause']> {
   return typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code) ? causeOfCode(code) : 'internal-error';
 }
 
+/** Whether an error is the gate's refusal of a read made under another access than the question started with. */
+function isAccessChanged(error: unknown): boolean {
+  const held = typeof error === 'object' && error !== null ? (error as { readonly code?: unknown; readonly reason?: unknown; readonly details?: { readonly reason?: unknown } }) : undefined;
+  return held?.code === 'CONFLICT' && (held.details?.reason ?? held.reason) === 'read-access-changed';
+}
+
+/** A question whose access changed while it ran: nothing of it is answered; the event says refused, and the row of the run is one the gate failed. */
+async function changedRun(run: Execution, detail: AskRunAuditDetail, elapsedMs: number, logger: ExtensionLogger | undefined): Promise<void> {
+  await writeEvent(run.options, run.request, run.action, 'refused', run.sourceId, { ...detail, outcome: 'refused', cause: 'read-access-changed' });
+  await writeRow(run.options.runs(), logger, { actorId: run.request.principalId, intent: run.intent, outcome: 'failed', rowCount: 0, elapsedMs });
+}
+
 /** A run that failed without being refused: one event of the question with the outcome `failed` and its cause, and the row of the run as failed. An event that cannot be written fails the call as the audit's own failure. */
 async function failedRun(run: Execution, error: unknown, detail: AskRunAuditDetail, elapsedMs: number, logger: ExtensionLogger | undefined): Promise<void> {
   await writeEvent(run.options, run.request, run.action, 'failed', run.sourceId, { ...detail, outcome: 'failed', cause: causeOfError(error) });
@@ -390,12 +405,23 @@ async function failedRun(run: Execution, error: unknown, detail: AskRunAuditDeta
 }
 
 /**
- * A run the gate refused: an anchor that is not there is an answer (nothing found). Any other is recorded as a failed run, audited and given back as the gate gives it. The event of a file query the gate refused by a
+ * A run the gate refused: an anchor that is not there is an answer (nothing found); a source the person may no longer read is not, though the gate answers both as not found. Any other is recorded as a failed run, audited and given back as the gate gives it. The event of a file query the gate refused by a
  * rule says refused, with that rule as the cause, so that a reader of the audit does not take a refusal on purpose for a fault; the row of the run knows no refusal and stays failed.
  */
 async function refusedRun(run: Execution, fields: ExtensionRefusalFields, detail: AskRunAuditDetail, elapsedMs: number, logger: ExtensionLogger | undefined): Promise<AskAnswer> {
-  if (fields.code === 'NOT_FOUND') {
+  let readable: boolean | undefined;
+  try {
+    readable = fields.code === 'NOT_FOUND' ? await run.request.sourceReadable?.(run.sourceId) : undefined;
+  } catch (error) {
+    await failedRun(run, error, detail, elapsedMs, logger);
+    throw error;
+  }
+  if (fields.code === 'NOT_FOUND' && readable !== false) {
     return releaseRefusal(run.options, run.request, run.action, run.sourceId, { ...detail, outcome: 'refused', cause: 'nothing-found' }, refusal('nothing-found', { intent: run.intent }));
+  }
+  if (isAccessChanged(fields)) {
+    await changedRun(run, detail, elapsedMs, logger);
+    throw new ExtensionRefusal(fields);
   }
   const rule = fields.code === 'INVALID_REQUEST' ? FILE_QUERY_REASONS.find((reason) => reason === fields.reason) : undefined;
   const outcome = rule === undefined ? ('failed' as const) : ('refused' as const);
@@ -409,6 +435,16 @@ async function refusedRun(run: Execution, fields: ExtensionRefusalFields, detail
   throw new ExtensionRefusal(fields);
 }
 
+/** A check a route makes before the run of its question: where it finds the access changed, the question is audited as refused for that, and the refusal goes on. */
+async function beforeRun<T>(options: QuestionRouteOptions, request: ExtensionRequest, action: string, sourceId: string, check: () => Promise<T>): Promise<T> {
+  try {
+    return await check();
+  } catch (error) {
+    if (isAccessChanged(error)) await writeEvent(options, request, action, 'refused', sourceId, { kind: 'template', outcome: 'refused', cause: 'read-access-changed' });
+    throw error;
+  }
+}
+
 export function createAskQuestionRoute(options: QuestionRouteOptions): ExtensionRoute {
   return {
     method: 'POST',
@@ -416,6 +452,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
     refusalAction: ASK_QUESTION_ACTION,
     permission: 'principal',
     capability: 'ai',
+    oneDecision: true,
     requestSchema: askQuestionRequestSchema,
     responseSchema: askAnswerSchema,
     async handler(request) {
@@ -428,7 +465,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
       }
       // the caller's own saved patterns, listed only for a source that has Ask; the classifier is shown their catalog and the route keeps the keys
       const { patterns } = gateClientOf(request);
-      const listing = patterns === undefined ? undefined : await patterns(body.sourceId);
+      const listing = patterns === undefined ? undefined : await beforeRun(options, request, ASK_QUESTION_ACTION, body.sourceId, () => patterns(body.sourceId));
       const built = listing === undefined ? undefined : buildPatternCatalog(listing);
       // the application's classifier: the one it was given, or the extension's own, or the Community default that says it is not available
       const { askClassifier: classifier } = request;
@@ -470,6 +507,7 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
     refusalAction: ASK_CONTINUE_ACTION,
     permission: 'principal',
     capability: 'ai',
+    oneDecision: true,
     requestSchema: askContinueRequestSchema,
     responseSchema: askAnswerSchema,
     async handler(request) {
@@ -494,7 +532,7 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
         await bookkeepEvent(options, request, ASK_CONTINUE_ACTION, undefined, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
         throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
       }
-      await capabilities.askSourceReadable(body.sourceId);
+      await beforeRun(options, request, ASK_CONTINUE_ACTION, body.sourceId, () => capabilities.askSourceReadable(body.sourceId));
       return execute({ request, capabilities, options, sourceId: body.sourceId, mask, intent: body.intent, entities: body.entities, continuing: true, action: ASK_CONTINUE_ACTION, ...(offer === undefined ? {} : { offer }) });
     },
   };

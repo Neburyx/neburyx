@@ -187,6 +187,8 @@ export const assistantThreadTurnSchema = z.strictObject({
   /** The question as the person typed it, for a turn that kept one; and the answer, item by item, in the state the mask and the sensitivity version allow. A turn stored before text was kept has neither. */
   question: z.string().max(THREAD_QUESTION_MAX).optional(),
   answer: readAnswerSchema.optional(),
+  /** The turn was made under other access to its source than the person has now: nothing of its answer is sent, nor its counts, intent or cause. */
+  accessChanged: z.literal(true).optional(),
 });
 
 /** How many of the most recent turns of a thread one read gives, and the most a setting may raise it to. Working limits, not taken from a source, to be measured with the other provisional settings; they bound the answer and what the panel draws and trim nothing that is stored. */
