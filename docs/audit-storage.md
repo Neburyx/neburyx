@@ -177,7 +177,7 @@ The script, in one transaction:
 - refuses to run when the table is not partitioned;
 - copies every event into a plain table, checks that the counts are equal, drops the partitioned table, and gives the plain table the name, the primary key, the indexes and the rights of the old layout (read for the roles that could read, and insert for the application role recorded at the first migration);
 - drops `audit_append`, `audit_create_partition`, `audit_partition_ensure`, `audit_drop_partition`, `audit_purge_pattern_events`, `audit_lock_key`, `audit_seals`, `audit_retention_state` and `pattern_history_purges`, and puts back the trigger function that refuses every removal of pattern history;
-- removes the five migration names from the history, so that running `neburyx migrate` again applies them again and keeps the events;
+- removes from the history the five migrations of the audit trail and the one added after them, so that running `neburyx migrate` again applies them again and keeps the events (the columns that later one added stay, with what they hold, and it adds only a missing one);
 - removes the jobs of the partitions, of the seals, of the retention and of the pattern history from the queue. It drops `audit_seals`, so the seals written so far are lost with it.
 
 ```sql
@@ -258,7 +258,7 @@ BEGIN
   DROP FUNCTION public.audit_lock_key();
   DROP TABLE public.audit_seals;
   DROP TABLE public.audit_retention_state;
-  DELETE FROM public.kysely_migration WHERE name IN ('0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention');
+  DELETE FROM public.kysely_migration WHERE name IN ('0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention', '0042-title-source-and-saved-access');
   IF to_regclass('graphile_worker._private_jobs') IS NOT NULL THEN
     DELETE FROM graphile_worker._private_jobs WHERE task_id IN (SELECT id FROM graphile_worker._private_tasks WHERE identifier IN ('audit-partitions', 'audit-seals', 'audit-retention', 'purge-pattern-history'));
   END IF;
