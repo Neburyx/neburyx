@@ -399,6 +399,19 @@ that are there.
 | evidence-packs | access changed since | `ee/evidence/src/pack-routes.test.ts` | refuses the %s under another version of the policy than the pack was captured under |
 | evidence-packs | access changed since | `ee/evidence/src/pack-routes.test.ts` | refuses the %s once the source of the investigation is another than the pack was captured from |
 | evidence-packs | access changed since | `services/api/src/evidence/pack-read-route.test.ts` | refuses the %s of a pack captured unmasked to a person the policy masks now |
+| oversight | source grant | `services/api/src/investigations/oversight-open.test.ts` | answers an unknown, a malformed, an own, a deleted and an ungranted one alike, and only the last with an event |
+| oversight | source grant | `services/api/src/investigations/oversight-list.test.ts` | counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number |
+| oversight | role | `services/api/src/investigations/oversight-open.test.ts` | refuses a person of the role %s, with a denied event and nothing of it |
+| oversight | role | `services/api/src/investigations/oversight-list.test.ts` | refuses a person of the role %s, with a denied event and nothing read |
+| oversight | hidden types | `services/api/src/investigations/oversight-open.test.ts` | holds nothing of a type restricted for the reader, and no sign that anything was left out |
+| oversight | hidden types | `services/api/src/investigations/oversight-list.test.ts` | withholds a row of a source on which a type is restricted for the reader |
+| oversight | derived links | `services/api/src/investigations/oversight-hidden-types.test.ts` | leaves out a derived link that passes through something hidden, and keeps the one that does not |
+| oversight | derived links | `services/api/src/investigations/oversight-hidden-types.test.ts` | leaves out a derived link whose support has since become hidden, and keeps its ends |
+| oversight | counts | `services/api/src/investigations/oversight-list.test.ts` | lists everyone's on the granted sources with the owner and the access, and no count of what a row holds |
+| oversight | counts | `services/api/src/investigations/oversight-open.test.ts` | holds the owner's name and no version, save, note, view name or count, and changes nothing stored |
+| oversight | masked values | `services/api/src/investigations/oversight-open.test.ts` | leaves the reads of its elements to be the reader's own reads, masked and audited as theirs |
+| oversight | conditions on a masked property | `services/api/src/investigations/oversight-open.test.ts` | leaves out a filter on personal data without listing it as dropped, and keeps the others |
+| oversight | access changed since | `services/api/src/investigations/oversight-list.test.ts` | refuses a cursor of the own list and one made before a grant changed |
 
 ## Run once per epic
 
@@ -450,14 +463,6 @@ that are there.
 | signed-and-deep-links | masked values | a named test of a masked value in what is answered |
 | signed-and-deep-links | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
 | signed-and-deep-links | access changed since | a named test of access that changes after something was made |
-| oversight | source grant | oversight is not built |
-| oversight | role | oversight is not built |
-| oversight | hidden types | oversight is not built |
-| oversight | derived links | oversight is not built |
-| oversight | counts | oversight is not built |
-| oversight | masked values | oversight is not built |
-| oversight | conditions on a masked property | oversight is not built |
-| oversight | access changed since | oversight is not built |
 
 ## Not applicable
 

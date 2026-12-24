@@ -74,8 +74,8 @@ export const PATHS: Readonly<Record<string, readonly string[]>> = {
   ],
   // a check of the signature and the expiry of a link into a source
   'signed-and-deep-links': ['POST /v1/auth/links/verify'],
-  // not built yet, so no route
-  oversight: [],
+  // another person's investigation; their list is the saved work's list with `oversight=true`
+  oversight: ['GET /v1/investigations/:id/oversight'],
 };
 
 const ACCOUNT = 'sign-in and a person’s own sign-in secrets: it reads the accounts, never a source';

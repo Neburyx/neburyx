@@ -6,7 +6,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { MappingModel } from '../mapping/model.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditSink, Seams } from '../seams/seams.js';
+import type { AuditSink, Principal, Seams } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from './app-store.js';
 import { plainNode } from './entity-fixtures.js';
 import { mappingOf } from './gate-fixtures.js';
@@ -99,6 +99,8 @@ export interface Options {
   readonly auditFails?: boolean;
   /** The policy the restriction is wrapped in. */
   readonly policy?: (restricting: Seams['policy']) => Seams['policy'];
+  /** Who is signed in; the local workspace's person where none is given. */
+  readonly person?: Principal;
 }
 
 export async function started(words: Words, hidden: Hidden, store: MemoryAppStore, options: Options = {}) {
@@ -108,8 +110,9 @@ export async function started(words: Words, hidden: Hidden, store: MemoryAppStor
   const declaredTypesOf = () => ({ entityTypes: new Set([words.plain, words.item, words.hidden]), relationshipTypes: new Set([words.knows, words.owns, words.keptIn, words.opens]) });
   const community = communitySeams();
   const refusingReads: AuditSink = { record: (event, recording) => (event.action === 'graph.read_refs' ? Promise.reject(new Error('the audit store is down')) : community.audit.record(event, recording)) };
+  const { person } = options;
   const restricting = restrictingPolicy({ [ME]: hidden });
-  const seams = { ...community, policy: options.policy?.(restricting) ?? restricting, ...(options.auditFails === true ? { audit: refusingReads, readAudit: refusingReads } : {}) };
+  const seams = { ...community, policy: options.policy?.(restricting) ?? restricting, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person) } }), ...(options.auditFails === true ? { audit: refusingReads, readAudit: refusingReads } : {}) };
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS, gate: testSourceGate(mapping, { executor, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS }).gate });
   const open = (entityType: string, stableId: string, caseRef: string) => app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', caseRef, entity: { sourceId: 'demo', entityType, stableId } } });
   const read = (id: string) => app.inject({ method: 'GET', url: `/v1/investigations/${id}` });

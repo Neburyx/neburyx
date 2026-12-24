@@ -24,8 +24,8 @@ describe('the routes of the application', () => {
     expect(documented.filter((route) => ROUTE_RULES[route] === undefined)).toEqual([]);
   });
 
-  it('give each read path but the one not built a route', () => {
-    expect(Object.entries(PATHS).filter(([, routes]) => routes.length === 0).map(([path]) => path)).toEqual(['oversight']);
+  it('give each read path a route', () => {
+    expect(Object.entries(PATHS).filter(([, routes]) => routes.length === 0).map(([path]) => path)).toEqual([]);
   });
 
   it('are reported when one is on no list, listed twice, listed and gone, or wrongly excused', () => {
