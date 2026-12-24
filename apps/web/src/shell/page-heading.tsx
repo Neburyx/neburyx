@@ -6,8 +6,8 @@ function sourceName(current: CurrentSource): string | undefined {
   return current.kind === 'bound' || current.kind === 'only' ? `${current.source.alias} · read-only` : undefined;
 }
 
-/** The source a page is about when it is not the one the shell has in view: a name to show with no badge, `null` for a page about no source the shell knows, or a source with its own badge. */
-export type HeadingSource = string | null | { readonly alias: string; readonly synthetic: boolean };
+/** The source a page is about when it is not the one the shell has in view: a name to show with no badge, `null` for a page about no source the shell knows, or a source with its own badge, `bare` where nothing is read from it and so the name says no `read-only`. */
+export type HeadingSource = string | null | { readonly alias: string; readonly synthetic: boolean; readonly bare?: true };
 
 /** `source` replaces the line about the source in view: a name to show in its place, or `null` for a page that is about no source the shell knows, so it shows none and no Synthetic data badge. */
 export function PageHeading({ title, description, source, tag, focused = false }: { readonly title: string; readonly description?: string; readonly source?: HeadingSource; readonly tag?: string; readonly focused?: boolean }) {
@@ -19,7 +19,7 @@ export function PageHeading({ title, description, source, tag, focused = false }
   const own = typeof source === 'object' && source !== null ? source : undefined;
   const synthetic = own !== undefined ? own.synthetic : source === undefined && showsSyntheticBadge;
   const inView = current === undefined ? undefined : sourceName(current);
-  const name = own !== undefined ? `${own.alias} · read-only` : source === undefined ? inView : typeof source === 'string' ? source : undefined;
+  const name = own !== undefined ? (own.bare === true ? own.alias : `${own.alias} · read-only`) : source === undefined ? inView : typeof source === 'string' ? source : undefined;
   return (
     <header className="page-heading">
       <div className="page-title">

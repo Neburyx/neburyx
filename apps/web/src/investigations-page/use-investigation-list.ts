@@ -78,7 +78,8 @@ function reduceList(state: ListState, action: Action): ListState {
     case 'more-answered':
       return { ...state, items: [...(state.items ?? []), ...action.items], matching: action.matching, nextCursor: action.nextCursor, loadingMore: false, failure: undefined, focusId: action.items[0]?.id, note: undefined };
     case 'failed':
-      return { ...state, loading: false, loadingMore: false, refocusFirst: false, failure: { where: action.where, failure: action.failure } };
+      // a refusal of oversight leaves nothing of it on the page
+      return { ...state, ...(state.oversight && action.failure.code === 'ACCESS_DENIED' ? { items: undefined, matching: undefined, nextCursor: null } : {}), loading: false, loadingMore: false, refocusFirst: false, failure: { where: action.where, failure: action.failure } };
     case 'replace-row':
       return { ...state, items: state.items?.map((item) => (item.id === action.item.id ? action.item : item)) };
     case 'remove-row': {

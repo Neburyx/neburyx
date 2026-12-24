@@ -530,6 +530,43 @@
   color: var(--color-icon);
 }
 
+.refused-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-10);
+  box-sizing: border-box;
+  width: min(var(--refused-source-width), 100%);
+  padding: var(--space-24);
+  border: var(--border-width) solid var(--color-workspace-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-muted);
+}
+
+.refused-source-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-dialog-title);
+  font-weight: 600;
+  line-height: var(--line-height);
+}
+
+.refused-source-lock {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  color: var(--color-icon);
+}
+
+.refused-source-text {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height);
+}
+
 /* the detail of one evidence pack: a drawer from the right over a dimmed page, with its own scroll and a fixed foot */
 .evidence-drawer-scrim {
   position: fixed;

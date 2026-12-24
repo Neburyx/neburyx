@@ -1,5 +1,5 @@
-import { useLayoutEffect } from 'react';
-import { useParams } from 'react-router';
+import { useLayoutEffect, useState } from 'react';
+import { useLocation, useParams } from 'react-router';
 import type { ApiClient } from '../api/client.js';
 import { MappingChangeBanner } from '../draft/mapping-banner.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
@@ -16,10 +16,12 @@ import { WorkspaceShell } from '../workspace/workspace-shell.js';
 import { AttemptedSource } from './attempted-source.js';
 import { InvestigationMessage } from './investigation-message.js';
 import { NOT_FOUND_TEXT, NOT_FOUND_TITLE, OPENING, TRY_AGAIN } from './messages.js';
+import { oversightRowOf } from './oversight-row.js';
 import { dropOutsideReads } from './outside-reads.js';
+import { RefusedSource } from './refused-source.js';
 import { useOpenInvestigation } from './use-open-investigation.js';
 
-/** Leaving the page, or another address of it, leaves nothing of the investigation behind: it is never the current one and there is nothing to resume. */
+/** Leaving the page, another address of it, or no longer being an Administrator leaves nothing of the investigation behind: it is never the current one and there is nothing to resume. */
 function useLeftBehind(client: ApiClient, investigationId: string | undefined): void {
   const state = useClientState();
   useLayoutEffect(() => {
@@ -39,9 +41,12 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
   const shell = useShellData();
   const person = answeredData(shell.me);
   const reviewer = person !== undefined && person.identityMode !== 'none' && person.principal.role === 'administrator';
-  useLeftBehind(client, investigationId);
+  useLeftBehind(client, reviewer ? investigationId : undefined);
   const { status, again } = useOpenInvestigation(client, investigationId, reviewer ? person.principal.id : undefined, { oversight: true });
   const maskNotice = useMaskFailureNotice(client);
+  const row = oversightRowOf(useLocation().state);
+  // read as the page is opened: a source that is lost is not listed afterwards
+  const [synthetic] = useState(() => answeredData(shell.sources)?.items.some((source) => source.id === row?.sourceId && source.synthetic) === true);
   if (person !== undefined && !reviewer) {
     return (
       <PageFrame>
@@ -49,6 +54,9 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
       </PageFrame>
     );
   }
+  // the person's record, read after the refusal, no longer names the source of the row that was chosen; no other refusal says why
+  const refusedSource = status.kind === 'not-found' && status.takesFocus !== true && row !== undefined && person !== undefined && !person.sources.some((source) => source.sourceId === row.sourceId) ? row : undefined;
+  if (refusedSource !== undefined) return <RefusedSource row={refusedSource} synthetic={synthetic} />;
   if (status.kind === 'not-found') return <InvestigationMessage title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT} source={null} attempted={status.sourceId} focused={status.takesFocus === true} />;
   const failure = status.kind === 'failed' ? status.failure : person === undefined ? retainedFailure(shell.me) : undefined;
   const retry = (): void => {

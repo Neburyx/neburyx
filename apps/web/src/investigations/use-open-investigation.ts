@@ -59,7 +59,9 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
     }
     const controller = new AbortController();
     setStatus({ kind: 'loading' });
-    void (oversight ? openOversight : openById)(client, state, investigationId, { principalId, viewOnly, signedIn, ...(signedIn && readMe !== undefined ? { readMe } : {}) }, controller.signal).then((outcome) => {
+    void (oversight ? openOversight : openById)(client, state, investigationId, { principalId, viewOnly, signedIn, ...(signedIn && readMe !== undefined ? { readMe } : {}) }, controller.signal).then(async (outcome) => {
+      // why another person's investigation was refused is in the person's record, so it is read before anything is said: a source or a role they no longer have
+      if (oversight && outcome.kind === 'failed' && (outcome.failure.code === 'NOT_FOUND' || outcome.failure.code === 'ACCESS_DENIED') && !controller.signal.aborted) await readMe?.();
       if (controller.signal.aborted) return;
       if (outcome.kind === 'held') {
         // the open was given up (another took its place): the address goes back to the investigation that stayed on screen, which is no longer being left
@@ -74,7 +76,7 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
         const lostWhileShown = droppedShown.current === investigationId;
         setStatus(outcome.failure.code === 'NOT_FOUND' ? { kind: 'not-found', ...tried, ...(lostWhileShown ? { takesFocus: true as const } : {}) } : { kind: 'failed', failure: outcome.failure, ...tried });
         // a signed-in person who no longer finds an investigation may have lost a source, which what they may do says
-        if (outcome.failure.code === 'NOT_FOUND' && signedIn) reloadMe();
+        if (outcome.failure.code === 'NOT_FOUND' && signedIn && !oversight) reloadMe();
       }
     });
     return () => controller.abort();

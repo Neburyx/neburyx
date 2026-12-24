@@ -9,6 +9,7 @@ import { REMOVED_CHIP, REPOINTED_CHIP } from '../lifecycle/copy.js';
 import { COLUMN_ACTIONS, COLUMN_COUNTS, COLUMN_COUNTS_LOADED, COLUMN_EDITED, COLUMN_ENTITY, COLUMN_OWNER, COLUMN_SOURCE, COLUMN_TITLE, COUNTS_NOT_AVAILABLE, OPEN, OPEN_READ_ONLY, TABLE_CAPTION } from './copy.js';
 import { labelOf, type Labels } from './use-row-labels.js';
 import { isOversightRow, NO_ROW_LEFT, type ListRow } from './use-investigation-list.js';
+import { oversightRowState } from '../investigations/oversight-row.js';
 import { oversightPathOf } from '../shell/navigation.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
 
@@ -129,7 +130,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
                 </td>
                 <td className="investigations-actions">
                   {isOversightRow(item) ? (
-                    <Link to={item.access === 'oversight' ? oversightPathOf(item.id) : `${EXPLORE_PATH}/${item.id}`} data-investigation-link={item.id}>
+                    <Link to={item.access === 'oversight' ? oversightPathOf(item.id) : `${EXPLORE_PATH}/${item.id}`} state={item.access === 'oversight' && item.sourceState !== 'removed' ? oversightRowState(item) : undefined} data-investigation-link={item.id}>
                       {item.access === 'oversight' ? OPEN_READ_ONLY : OPEN}
                       <span className="visually-hidden">: {item.title}</span>
                     </Link>

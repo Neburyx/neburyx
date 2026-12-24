@@ -133,6 +133,12 @@ export function InvestigationsPage() {
   }, [location.pathname, location.search, location.state, navigate]);
   const [notice, setNotice] = useState<ApiFailure | undefined>(undefined);
   const { state } = list;
+  const { reloadMe } = shell;
+  // an Administrator who is one no longer is refused the list: the person's record, read again, says what they may see now
+  const refusedOversight = filters.oversight === true && state.failure?.failure.code === 'ACCESS_DENIED';
+  useEffect(() => {
+    if (refusedOversight) reloadMe();
+  }, [refusedOversight, reloadMe]);
   // the count of the Saved views tab is the list's last answer less the views deleted since
   useEffect(() => setViewsDeleted(0), [state.savedViews]);
   const profiles = useSourceProfiles(client, state.items);

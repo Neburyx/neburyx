@@ -322,6 +322,7 @@
   --assistant-page-compose-border: var(--color-tooltip-border);
   --assistant-page-send-surface: var(--color-surface-muted);
   --assistant-locked-width: 560px;
+  --refused-source-width: 560px;
   --assistant-locked-button-height: 37px;
   --assistant-page-send-border: var(--chat-list-rule);
   --new-chat-width: 400px;

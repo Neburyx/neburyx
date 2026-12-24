@@ -34,3 +34,7 @@ export const PROMPT_NOT_FOUND = 'That entity is not in the source.';
 export const PROMPT_SOURCE_SHAPE = 'The source ID starts with a letter or a digit and has only letters, digits, dots, dashes and underscores.';
 export const promptTooLong = (what: string, limit: number): string => `The ${what} is longer than ${limit} characters.`;
 export const PROMPT_LABELS = { form: 'Open a link', partsForm: 'Open by parts', link: 'Link', source: 'Source', entityType: 'Entity type', stableId: 'Stable ID', caseRef: 'Case reference (optional)' } as const;
+export const REFUSED_SOURCE_TITLE = 'This source is no longer granted to you';
+export const refusedSourceText = (title: string, caseRef: string | null, sourceName: string): string =>
+  `The investigation ${title}${caseRef === null ? '' : ` (${caseRef})`} is on ${sourceName}, whose grant was removed. It cannot be opened, even read-only. Grant the source again (the deployment guide shows how) to open it.`;
+export const BACK_TO_OVERSIGHT = 'Back to oversight';
