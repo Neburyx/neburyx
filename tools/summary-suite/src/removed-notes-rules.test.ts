@@ -69,7 +69,7 @@ describe('a rule of the storage of AI notes taken out of the product leaves a se
   });
 
   it('fails the suite when the source of the copy no longer checks the word list version of the token, and passes it with the product as it is', async () => {
-    const mutant = await mutatedModule('copy-route.ts', { name: 'the word list version at copy', from: 'if (!opened.ok || opened.payload.wordListVersion !== NOTES_WORD_LIST_VERSION) throw', to: 'if (!opened.ok) throw' });
+    const mutant = await mutatedModule('copy-route.ts', { name: 'the word list version at copy', from: 'if (!opened.ok || opened.payload.wordListVersion !== NOTES_WORD_LIST_VERSION) return', to: 'if (!opened.ok) return' });
     const token = sealToken(
       KEYS,
       {
