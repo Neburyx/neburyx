@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { communityDecision } from '@neburyx/contracts';
 import { z } from 'zod';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { plainNode } from '../testing/entity-fixtures.js';
 import type { Seams } from '../seams/seams.js';
 import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
-import { postMore, postSearch, searchMappingOf, startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
+import { answering, postMore, postSearch, searchMappingOf, startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { searchModelOf, type StoredNode, type StoredRelationship } from '../testing/search-fixtures.js';
 
@@ -129,7 +130,6 @@ describe('a search by a person a type is hidden from', () => {
     const mixed = await app(WITH_HIDDEN);
     await postSearch(mixed.app, { sourceId: 'demo', text: TEXT, startsWith: true });
     const data = mixed.executor.calls.filter((call) => call.templateId !== 'schema-indexes');
-    expect(new Set(data.map((call) => call.templateId))).toEqual(new Set(['entity-search', 'entity-related', 'relationship-evidence', 'entity-search-prefix', 'search-facets', 'entity-related-context']));
     const count = (cypher: string, pattern: RegExp): number => cypher.match(pattern)?.length ?? 0;
     for (const call of data) {
       // every node a statement matches by a label has its own condition
@@ -137,14 +137,54 @@ describe('a search by a person a type is hidden from', () => {
       expect(count(call.cypher, /AND NOT b:`Vault`/g)).toBe(count(call.cypher, /->\(b:/g));
       expect(call.cypher).not.toMatch(/\(\w:`Vault`\)|STORED_IN/);
     }
+    expect(new Set(data.map((call) => call.templateId))).toEqual(new Set(['entity-search', 'entity-related', 'relationship-evidence', 'entity-search-prefix', 'search-facets', 'entity-related-context']));
     await mixed.app.close();
   });
 
   it('refuses a filter on a hidden type as it refuses one on a type the source does not declare', async () => {
     const mixed = await app(WITH_HIDDEN);
     const answers = await Promise.all(['vault', 'unheard_of'].map((type) => postSearch(mixed.app, { sourceId: 'demo', text: TEXT, entityTypes: [type] })));
-    expect(answers.map((answer) => [answer.statusCode, answer.json<{ error: { code: string } }>().error.code])).toEqual([[400, 'INVALID_REQUEST'], [400, 'INVALID_REQUEST']]);
+    expect(answers.map((answer) => [answer.statusCode, answer.json<{ error?: { code: string } }>().error?.code])).toEqual([[400, 'INVALID_REQUEST'], [400, 'INVALID_REQUEST']]);
     expect(mixed.executor.calls).toEqual([]);
+    await mixed.app.close();
+  });
+
+  it('is refused, with nothing of the record, when a read returns a hidden record its statement should have left out', async () => {
+    const careless = await startSearchApp({
+      mapping,
+      declaredTypesOf,
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['vault'] } }),
+      respond: answering([plainNode(['Widget', 'Vault'], { widgetId: 'W-0', code: TEXT }, '4:s:0')]),
+    });
+    const answer = await postSearch(careless.app, { sourceId: 'demo', text: TEXT });
+    expect([answer.statusCode, answer.json<{ error?: { code: string } }>().error?.code]).toEqual([500, 'INTERNAL_ERROR']);
+    expect(answer.body).not.toContain('W-0');
+    await careless.app.close();
+  });
+
+  it('fails the group of a read that returns a relationship of a restricted type its statement should have left out', async () => {
+    const [from, to] = [plainNode(['Widget'], { widgetId: 'W-8' }, '4:s:8'), plainNode(['Widget'], { widgetId: 'W-9' }, '4:s:9')];
+    const kept = { $type: 'relationship', elementId: '5:r:9', type: 'STORED_IN', startElementId: '4:s:8', endElementId: '4:s:9', properties: { storeId: 'held', caseRef: TEXT } };
+    const nothing = answering([]);
+    const careless = await startSearchApp({
+      mapping,
+      declaredTypesOf,
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { relationshipTypes: ['STORED_IN'] } }),
+      respond: (call) => (call.templateId === 'relationship-evidence' ? Promise.resolve({ status: 'rows', rows: [{ r: kept, a: from, b: to }] }) : nothing(call)),
+    });
+    const answer = await postSearch(careless.app, { sourceId: 'demo', text: TEXT });
+    expect([answer.statusCode, answer.json<{ failures?: unknown }>().failures]).toEqual([200, [{ group: 'evidence', code: 'INTERNAL_ERROR' }]]);
+    expect(answer.body).not.toContain('W-8');
+    await careless.app.close();
+  });
+
+  it('refuses a next page asked with an exact match of a hidden type, before any read', async () => {
+    const mixed = await app(WITH_HIDDEN);
+    const first = (await postSearch(mixed.app, { sourceId: 'demo', text: TEXT })).json<{ related: { nextCursor?: string } }>();
+    const reads = mixed.executor.calls.length;
+    const answer = await postMore(mixed.app, { sourceId: 'demo', text: TEXT, group: 'related', cursor: first.related.nextCursor, exactRefs: [{ sourceId: 'demo', entityType: 'vault', stableId: 'V-1' }] });
+    expect([answer.statusCode, answer.json<{ error?: { code: string } }>().error?.code]).toEqual([400, 'INVALID_REQUEST']);
+    expect(mixed.executor.calls).toHaveLength(reads);
     await mixed.app.close();
   });
 

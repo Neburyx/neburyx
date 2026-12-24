@@ -1,10 +1,14 @@
 import { searchResultSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../errors.js';
+import type { Gate } from '../gate/types.js';
+import { createSourceAccess } from '../investigations/source-access.js';
 import { plainNode } from '../testing/entity-fixtures.js';
-import { gateRequest } from '../testing/gate.js';
+import { gateRequest, LOCAL_PRINCIPAL } from '../testing/gate.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { postSearch, searchCalls, searchMappingOf, startSearchApp, widget } from '../testing/search-app.js';
 import { searchModelOf } from '../testing/search-fixtures.js';
+import { createSearchService } from './search-service.js';
 
 const ANA = widget(1, { ownerName: 'Ana Silva' });
 const OVERLAP = widget(2, { widgetId: 'Ana Silva', ownerName: 'Bo Chen' });
@@ -63,6 +67,29 @@ describe('a masked field is not an oracle for the search', () => {
     expect(first.result.exact).not.toEqual(second.result.exact);
     expect(JSON.stringify(second.result)).toContain('Bo Chen');
     expect(JSON.stringify(first.result)).not.toContain('Bo Chen');
+  });
+});
+
+describe('the search service for a person the policy masks', () => {
+  it('refuses the type-ahead group before any read is asked of the gate, though the request asks for no mask', async () => {
+    const stop = () => Promise.reject(new Error('the reads are not the subject'));
+    const gate: Gate = { run: stop, runMany: stop, fileQuery: stop };
+    const access = createSourceAccess({ mapping: searchMappingOf(), seams: { policy: maskingPolicy(), audit: { record: () => Promise.resolve() } }, logger: { warn: () => undefined } });
+    const search = createSearchService({ gate, access }).search({ traceId: 'tr-test', principal: LOCAL_PRINCIPAL, sourceId: 'demo', text: 'Bo Chen', mask: false, startsWith: true });
+    expect(await search.then(() => 'answered', (error: unknown) => (error instanceof AppError ? error.code : 'a read was asked'))).toBe('INVALID_REQUEST');
+  });
+
+  it('plans no personal-data property, though the request asks for no mask', async () => {
+    const mapping = searchMappingOf();
+    const asked: unknown[] = [];
+    const stop = new Error('the reads are not the subject');
+    const fail = () => Promise.reject(stop);
+    const gate: Gate = { run: (request) => (asked.push(request.params), Promise.reject(stop)), runMany: fail, fileQuery: fail };
+    const access = createSourceAccess({ mapping, seams: { policy: maskingPolicy(), audit: { record: () => Promise.resolve() } }, logger: { warn: () => undefined } });
+    const search = createSearchService({ gate, access }).search({ traceId: 'tr-test', principal: LOCAL_PRINCIPAL, sourceId: 'demo', text: 'Bo Chen', mask: false });
+    await expect(search).rejects.toBe(stop);
+    expect(JSON.stringify(asked)).toContain('widgetId');
+    expect(JSON.stringify(asked)).not.toContain('ownerName');
   });
 });
 

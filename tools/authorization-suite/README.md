@@ -57,7 +57,11 @@ The command exits 0 only when every mutant that ran is caught.
 Add it to `src/mutants.ts`: the source files and the exact texts to replace, and for each case its read path, file,
 suite, title and the text of the assertion that fails when the check is gone. Each case is also a proved row of its
 path. Choose a change that shows what the check protects. A
-check that a second one repeats may only turn an answer into a refusal, which says less.
+check that a second one repeats may only turn an answer into a refusal, which says less: test it on one layer alone,
+with the gate called directly or the service over a stand-in gate.
+
+Every cell the register fills needs a mutant: `pnpm test` in this package fails and names a cell none of whose tests a
+mutant makes fail.
 
 `pnpm test` in this package checks, without running a mutant, that each one still matches its source and names tests
 that are there.
@@ -74,19 +78,46 @@ that are there.
 | Path | Concern | File | Test |
 |---|---|---|---|
 | search | source grant | `services/api/src/identity/grant-parity.integration.test.ts` | answers $label as a source that is not configured, and reads nothing |
+| search | source grant | `services/api/src/gate/search-exact.test.ts` | still refuses a principal the policy refuses without calling the executor |
 | search | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
 | search | role | `services/api/src/masking/sweep.test.ts` | every read a viewer can make |
+| search | role | `services/api/src/search/search-policy.test.ts` | is refused at the route, with no read |
 | search | hidden types | `services/api/src/search/search-hidden-types.test.ts` | answers %o as the source without the hidden records would, when one of them sorts before a full page |
 | search | hidden types | `services/api/src/search/search-hidden-types.test.ts` | names no hidden type in its notes of what could not be searched |
+| search | hidden types | `services/api/src/search/search-hidden-types.test.ts` | writes the condition into every branch of every search statement |
+| search | hidden types | `services/api/src/search/search-hidden-types.test.ts` | is refused, with nothing of the record, when a read returns a hidden record its statement should have left out |
+| search | hidden types | `services/api/src/search/search-policy.test.ts` | refuses a target of a type hidden from the person and reads no data |
 | search | hidden types | `services/api/src/search/search-degree-hidden-types.test.ts` | targets no degree property in %s, its related records and facets included |
+| search | hidden types | `services/api/src/search/search-hidden-types.test.ts` | fails the group of a read that returns a relationship of a restricted type its statement should have left out |
+| search | hidden types | `services/api/src/search/search-hidden-types.test.ts` | refuses a filter on a hidden type as it refuses one on a type the source does not declare |
+| search | hidden types | `services/api/src/search/search-hidden-types.test.ts` | refuses a next page asked with an exact match of a hidden type, before any read |
+| search | hidden types | `services/api/src/search/search-policy.test.ts` | records as denied a context read that names a record of a hidden type, and reads no data |
+| search | hidden types | `services/api/src/search/search-policy.test.ts` | answers a filter on the other type as one on a type the source does not declare, and reads nothing |
 | search | derived links | `services/api/src/search/search-hidden-types.test.ts` | names with a hit that stays shown no derived rule that ends at a hidden type |
 | search | counts | `services/api/src/search/search-hidden-types.test.ts` | leaves a restricted relationship type out of the evidence search, its pages, the counts and the context |
 | search | masked values | `services/api/src/search/search-pii.test.ts` | finds an entity by a property that is not personal data while masked, with its personal-data properties masked |
+| search | masked values | `services/api/src/search/search-policy.test.ts` | masks the rows for a person the policy masks, though the request asks for no mask |
+| search | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | search | masked values | `services/api/src/masking/sweep.test.ts` | every read a viewer can make |
+| search | masked values | `services/api/src/search/search-policy.test.ts` | masks the rows for a person who may reveal and has no reveal on record |
+| search | masked values | `services/api/src/search/search-unreferenced.test.ts` | has its personal-data properties and its title masked as a node is, when the search asks for masking |
 | search | conditions on a masked property | `services/api/src/search/search-pii.test.ts` | does not search a personal-data property while masked, and finds the entity by it when not masked |
+| search | conditions on a masked property | `services/api/src/search/search-more.test.ts` | names no personal-data property on an exact page of a masked search |
+| search | conditions on a masked property | `services/api/src/gate/search-prefix.test.ts` | refuses a target that names a personal-data property, reads nothing and records it as refused |
 | search | conditions on a masked property | `services/api/src/search/search-pii.test.ts` | refuses a run that names a personal-data property while masking is asked, reads nothing and records it as refused |
+| search | conditions on a masked property | `services/api/src/search/search-pii.test.ts` | plans no personal-data property, though the request asks for no mask |
+| search | conditions on a masked property | `services/api/src/search/search-pii.test.ts` | refuses the type-ahead group before any read is asked of the gate, though the request asks for no mask |
+| search | conditions on a masked property | `services/api/src/graph/changing-mask-reads.test.ts` | refuses the next page of the type-ahead group before any read |
 | search | access changed since | `services/api/src/search/search-hidden-types.test.ts` | is refused whichever single question after its first finds a type %s |
 | search | access changed since | `services/api/src/search/search-hidden-types.test.ts` | refuses the next page of %s the same way when a type is %s |
+| search | access changed since | `services/api/src/search/search-hidden-types.test.ts` | delivers nothing from a source the person was refused while it ran |
+| search | access changed since | `services/api/src/search/search-hidden-types.test.ts` | sends no records and no rule names once the access differs after the last read |
+| search | access changed since | `services/api/src/search/search-policy.test.ts` | refuses the cursor of a page made under another version of the policy for the person, and reads no data |
+| search | access changed since | `services/api/src/search/search-policy.test.ts` | refuses a read planned under masking that no longer holds, and reads no data |
+| search | access changed since | `services/api/src/search/search-hidden-types.test.ts` | answers a search that fails as a whole as a change when the access differs by then |
+| search | access changed since | `services/api/src/search/search-hidden-types.test.ts` | answers a next page of %s that fails as a whole the same way |
+| search | access changed since | `services/api/src/search/search-policy.test.ts` | refuses the cursor of a page made for another person of the same role and grants, and reads no data |
+| search | access changed since | `services/api/src/search/search-policy.test.ts` | refuses the cursor of a page read unmasked when the next page asks for the mask, and reads no data |
 
 ## Run once per epic
 
