@@ -105,6 +105,12 @@ export const EVIDENCE_REASON_SENTENCES: Readonly<Record<'not-configured' | 'key-
   'not-configured': 'No signing key and no place to keep packs are set up, so packs cannot be made.',
 };
 
+export const OPEN_READ_ONLY = 'Open read-only';
+export const OVERSIGHT_CHIP = 'Oversight (Administrator)';
+export const OVERSIGHT_NOTE = 'Every investigation on your granted sources.';
+export const OVERSIGHT_BANNER = "Oversight · read-only. No entity or relationship counts are shown. Opening another person's investigation is read-only and is recorded in the audit log.";
+export const OVERSIGHT_EMPTY_TITLE = 'No investigation on your granted sources';
+export const OVERSIGHT_EMPTY_TEXT = 'When someone opens an investigation on a source granted to you, it appears here for read-only oversight.';
 export const DELETED_CHIP = 'Deleted';
 export const retentionLine = (days: number): string => `Deleted ones stay restorable for ${days} days.`;
 export const DELETED_FOOTNOTE = 'Restoring puts an investigation back as it was, with its named views and notes. Views deleted earlier stay deleted.';

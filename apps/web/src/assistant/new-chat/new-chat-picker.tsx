@@ -5,7 +5,7 @@ import type { InvestigationListItem } from '@neburyx/contracts';
 import { useApiClient } from '../../api/client-context.js';
 import { offersRetry } from '../../failure-notice.js';
 import { ListFailure } from '../list-failure.js';
-import { useInvestigationList } from '../../investigations-page/use-investigation-list.js';
+import { ownRows, useInvestigationList } from '../../investigations-page/use-investigation-list.js';
 import { SEARCH_DEBOUNCE_MS } from '../../patterns/start-entity.js';
 import { ASSISTANT_PATH } from '../../shell/navigation.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../../lifecycle/copy.js';
@@ -114,7 +114,7 @@ export function NewChatPicker({ anchor, onClose }: NewChatPickerProps) {
   const waiting = state.items === undefined || state.loading;
   // a failed read of the list takes the earlier rows off the screen too: they cannot be highlighted, picked, asked about or followed by Show more
   const shown = !waiting && state.failure?.where !== 'first';
-  const rows = !shown ? [] : (state.items ?? []).filter((row) => row.status === 'open');
+  const rows = !shown ? [] : ownRows(state.items ?? []).filter((row) => row.status === 'open');
   const { chatOf, failed: lookupFailed, retry: retryLookup } = useChatsOf(rows.map((row) => row.id));
   const optionOf = (id: string): string => `${listId}-${id}`;
   /** The rows the highlight can stop on: those that can be picked. */

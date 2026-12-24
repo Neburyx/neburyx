@@ -4,7 +4,7 @@ import type { ApiClient } from '../api/client.js';
 import { boundedRead } from '../api/read-wait.js';
 
 /** The profile of each source of the rows, read once each, for the display name and the icon of an entity type; a source whose profile cannot be read has none, its rows show what is stored, and it is asked for again at the next read of the list. */
-export function useSourceProfiles(client: ApiClient, items: readonly InvestigationListItem[] | undefined): ReadonlyMap<string, SourceProfile> {
+export function useSourceProfiles(client: ApiClient, items: readonly Pick<InvestigationListItem, 'sourceId'>[] | undefined): ReadonlyMap<string, SourceProfile> {
   const [profiles, setProfiles] = useState<ReadonlyMap<string, SourceProfile>>(new Map());
   const asked = useRef(new Set<string>());
   const abort = useRef(new AbortController());

@@ -21,6 +21,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   expandResponseSchema,
   pathsResponseSchema,
   investigationListResponseSchema,
+  oversightListResponseSchema,
   ownedViewListResponseSchema,
   evidencePackListSchema,
   evidencePackStatusSchema,
@@ -142,6 +143,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type GraphNode,
   type Investigation,
   type InvestigationListResponse,
+  type OversightListResponse,
   type InvestigationResponse,
   type AiStatusResponse,
   type MeResponse,
@@ -217,6 +219,19 @@ export interface InvestigationPageQuery {
   readonly text?: string;
   readonly cursor?: string;
   readonly limit?: number;
+}
+
+function investigationPageUrl(query: InvestigationPageQuery, oversight = false): string {
+  const parts = [
+    ['oversight', oversight ? 'true' : undefined],
+    ['limit', query.limit === undefined ? undefined : String(query.limit)],
+    ['cursor', query.cursor],
+    ['status', query.status],
+    ['deleted', query.deleted === true ? 'true' : undefined],
+    ['source', query.sourceId],
+    ['q', query.text],
+  ].flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
+  return `/v1/investigations${parts.length === 0 ? '' : `?${parts.join('&')}`}`;
 }
 
 /** What became of a sign-out: `no-session` and `refused` are the server's answers for a session that is gone and for a proof that is not this session's. */
@@ -370,6 +385,8 @@ export interface ApiClient {
   listInvestigations(limit: number, signal?: AbortSignal): Promise<ApiResult<InvestigationListResponse>>;
   /** One page of the caller's investigations of one status, from the first page or from a cursor; `matching` is the exact number the filters select. */
   listInvestigationPage(query: InvestigationPageQuery, signal?: AbortSignal): Promise<ApiResult<InvestigationListResponse>>;
+  /** One page of everyone's investigations on the sources an Administrator holds a grant on; the server records the page. */
+  listOversightPage(query: Omit<InvestigationPageQuery, 'deleted'>, signal?: AbortSignal): Promise<ApiResult<OversightListResponse>>;
   /** One page of the named views of all the caller's investigations, newest first; `count` is the exact number of all of them. */
   /** Whether evidence packs can be used now, and the reason when they cannot. */
   evidencePackStatus(signal?: AbortSignal): Promise<ApiResult<EvidencePackStatus>>;
@@ -901,17 +918,8 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const named = answer.results.flatMap((entry) => [...entry.nodes.map((node) => node.ref.sourceId), ...entry.edges.flatMap((edge) => sourcesOfEdge(edge))]);
       return !sameRef(answer.ref, { sourceId: derived.sourceId, ...derived.ref }) || named.some((sourceId) => sourceId !== derived.sourceId) ? failed('SCHEMA_MISMATCH') : result;
     },
-    listInvestigationPage: (query, signal) => {
-      const parts = [
-        ['limit', query.limit === undefined ? undefined : String(query.limit)],
-        ['cursor', query.cursor],
-        ['status', query.status],
-        ['deleted', query.deleted === true ? 'true' : undefined],
-        ['source', query.sourceId],
-        ['q', query.text],
-      ].flatMap(([name, value]) => (value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`]));
-      return request(fetcher, `/v1/investigations${parts.length === 0 ? '' : `?${parts.join('&')}`}`, investigationListResponseSchema, signal);
-    },
+    listInvestigationPage: (query, signal) => request(fetcher, investigationPageUrl(query), investigationListResponseSchema, signal),
+    listOversightPage: (query, signal) => request(fetcher, investigationPageUrl(query, true), oversightListResponseSchema, signal),
     evidencePackStatus: (signal) => request(fetcher, '/v1/evidence-packs/status', evidencePackStatusSchema, signal),
     evidencePackSummary: (packId, signal, sourceId) => request(fetcher, `/v1/evidence-packs/${encodeURIComponent(packId)}`, evidencePackSummarySchema, signal, undefined, undefined, sourceId === undefined ? {} : { revealSource: sourceId }),
     downloadEvidencePack: (packId, signal, sourceId) => download(fetcher, `/v1/evidence-packs/${encodeURIComponent(packId)}/download`, signal, sourceId),

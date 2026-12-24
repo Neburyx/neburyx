@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import type { InvestigationListItem } from '@neburyx/contracts';
-import type { ApiClient, ApiFailure, InvestigationPageQuery } from '../api/client.js';
+import type { InvestigationListItem, InvestigationListResponse, OversightListItem, OversightListResponse } from '@neburyx/contracts';
+import type { ApiClient, ApiFailure, ApiResult, InvestigationPageQuery } from '../api/client.js';
 import { boundedRead } from '../api/read-wait.js';
 
 export interface ListFilters {
@@ -11,11 +11,22 @@ export interface ListFilters {
   readonly text: string | undefined;
   /** How many rows a page holds; absent, the server's default. */
   readonly limit?: number;
+  /** Everyone's investigations on the granted sources, read-only: an Administrator's list, never shown as their own. */
+  readonly oversight?: boolean;
 }
 
+export type ListRow = InvestigationListItem | OversightListItem;
+
+export const isOversightRow = (row: ListRow): row is OversightListItem => 'access' in row;
+
+/** The rows of the person's own list, for what only reads that one. */
+export const ownRows = (rows: readonly ListRow[]): InvestigationListItem[] => rows.filter((row): row is InvestigationListItem => !isOversightRow(row));
+
 interface ListState {
+  /** Which of the two lists this state is of. */
+  readonly oversight: boolean;
   /** What is shown: the rows of the pages read, kept while another list is being read or a read fails. */
-  readonly items: readonly InvestigationListItem[] | undefined;
+  readonly items: readonly ListRow[] | undefined;
   readonly matching: number | undefined;
   /** The library's named views, as the first page said; the tab of the saved views shows it. */
   readonly savedViews: number | undefined;
@@ -39,10 +50,10 @@ interface ListState {
 }
 
 type Action =
-  | { readonly type: 'first-started' }
-  | { readonly type: 'first-answered'; readonly items: readonly InvestigationListItem[]; readonly matching: number; readonly savedViews: number; readonly all: number | undefined; readonly nextCursor: string | null; readonly retentionDays: number }
+  | { readonly type: 'first-started'; readonly oversight: boolean }
+  | { readonly type: 'first-answered'; readonly items: readonly ListRow[]; readonly matching: number; readonly savedViews: number; readonly all: number | undefined; readonly nextCursor: string | null; readonly retentionDays: number }
   | { readonly type: 'more-started' }
-  | { readonly type: 'more-answered'; readonly items: readonly InvestigationListItem[]; readonly matching: number; readonly nextCursor: string | null }
+  | { readonly type: 'more-answered'; readonly items: readonly ListRow[]; readonly matching: number; readonly nextCursor: string | null }
   | { readonly type: 'failed'; readonly where: 'first' | 'more'; readonly failure: ApiFailure }
   | { readonly type: 'replace-row'; readonly item: InvestigationListItem }
   | { readonly type: 'remove-row'; readonly id: string; readonly note: string }
@@ -51,14 +62,17 @@ type Action =
 /** `focusId` when the row that took the focus was the last one: the caption of the table does. */
 export const NO_ROW_LEFT = '';
 
-const INITIAL: ListState = { items: undefined, matching: undefined, savedViews: undefined, all: undefined, answer: 0, nextCursor: null, retentionDays: undefined, loading: true, loadingMore: false, failure: undefined, focusId: undefined, note: undefined, refocusFirst: false };
+const INITIAL: ListState = { oversight: false, items: undefined, matching: undefined, savedViews: undefined, all: undefined, answer: 0, nextCursor: null, retentionDays: undefined, loading: true, loadingMore: false, failure: undefined, focusId: undefined, note: undefined, refocusFirst: false };
+
+/** Nothing of one list is kept for the other; what describes the person's own work stays. */
+const switchedTo = (state: ListState, oversight: boolean): ListState => (state.oversight === oversight ? state : { ...INITIAL, oversight, answer: state.answer, savedViews: state.savedViews, retentionDays: state.retentionDays });
 
 function reduceList(state: ListState, action: Action): ListState {
   switch (action.type) {
     case 'first-started':
-      return { ...state, loading: true, loadingMore: false, failure: undefined, note: state.refocusFirst ? state.note : undefined };
+      return { ...switchedTo(state, action.oversight), loading: true, loadingMore: false, failure: undefined, note: state.refocusFirst ? state.note : undefined };
     case 'first-answered':
-      return { items: action.items, matching: action.matching, savedViews: action.savedViews, all: action.all, answer: state.answer + 1, nextCursor: action.nextCursor, retentionDays: action.retentionDays, loading: false, loadingMore: false, failure: undefined, focusId: state.refocusFirst ? action.items[0]?.id : undefined, note: state.refocusFirst ? state.note : undefined, refocusFirst: false };
+      return { oversight: state.oversight, items: action.items, matching: action.matching, savedViews: action.savedViews, all: action.all, answer: state.answer + 1, nextCursor: action.nextCursor, retentionDays: action.retentionDays, loading: false, loadingMore: false, failure: undefined, focusId: state.refocusFirst ? action.items[0]?.id : undefined, note: state.refocusFirst ? state.note : undefined, refocusFirst: false };
     case 'more-started':
       return { ...state, loadingMore: true, failure: undefined };
     case 'more-answered':
@@ -95,7 +109,7 @@ export interface InvestigationList {
 }
 
 /** The pages of the caller's investigations for the filters given. A change of the filters reads the first page again and ignores what an earlier read answers late; the rows on screen stay until the new ones come. */
-export function useInvestigationList(client: ApiClient, filters: ListFilters): InvestigationList {
+export function useInvestigationList(client: ApiClient, filters: ListFilters, held = false): InvestigationList {
   const [state, dispatch] = useReducer(reduceList, INITIAL);
   const generation = useRef(0);
   const controller = useRef<AbortController | undefined>(undefined);
@@ -103,6 +117,15 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters): I
   const latest = useRef(state);
   latest.current = state;
   const { status, sourceId, text, deleted, limit } = filters;
+  const oversight = filters.oversight === true;
+
+  const readPage = useCallback(
+    (cursor: string | undefined, signal: AbortSignal): Promise<ApiResult<InvestigationListResponse | OversightListResponse>> => {
+      const query = { ...querySoFar({ status, sourceId, text, deleted, ...(limit === undefined ? {} : { limit }) }), ...(cursor === undefined ? {} : { cursor }) };
+      return oversight ? client.listOversightPage(query, signal) : client.listInvestigationPage(query, signal);
+    },
+    [client, status, sourceId, text, deleted, limit, oversight],
+  );
 
   const loadFirst = useCallback(() => {
     generation.current += 1;
@@ -111,44 +134,46 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters): I
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
-    dispatch({ type: 'first-started' });
-    void boundedRead((signal) => client.listInvestigationPage(querySoFar({ status, sourceId, text, deleted, ...(limit === undefined ? {} : { limit }) }), signal), abort.signal).then((result) => {
+    dispatch({ type: 'first-started', oversight });
+    void boundedRead((signal) => readPage(undefined, signal), abort.signal).then((result) => {
       if (generation.current !== mine) return;
       if (result.ok) dispatch({ type: 'first-answered', items: result.value.items, matching: result.value.matching.value, savedViews: result.value.counts.savedViews.count.value, all: result.value.counts.all?.value, nextCursor: result.value.nextCursor, retentionDays: result.value.retention.deletedInvestigationsDays });
       else dispatch({ type: 'failed', where: 'first', failure: result.failure });
     });
-  }, [client, status, sourceId, text, deleted, limit]);
+  }, [readPage, oversight]);
 
   useEffect(() => {
+    if (held) return undefined;
     loadFirst();
     return () => {
       generation.current += 1;
       controller.current?.abort();
     };
-  }, [loadFirst]);
+  }, [loadFirst, held]);
 
   useEffect(() => {
     if (state.refocusFirst && state.items?.length === 0 && !state.loading) loadFirst();
   }, [state.refocusFirst, state.items, state.loading, loadFirst]);
 
   const showMore = useCallback(() => {
-    const held = latest.current;
-    if (moreInFlight.current || held.loadingMore || held.loading || held.nextCursor === null) return;
+    const shown = latest.current;
+    if (moreInFlight.current || shown.loadingMore || shown.loading || shown.nextCursor === null) return;
     moreInFlight.current = true;
     const mine = generation.current;
-    const cursor = held.nextCursor;
+    const cursor = shown.nextCursor;
     dispatch({ type: 'more-started' });
-    void boundedRead((signal) => client.listInvestigationPage({ ...querySoFar({ status, sourceId, text, deleted, ...(limit === undefined ? {} : { limit }) }), cursor }, signal), controller.current?.signal).then((result) => {
+    void boundedRead((signal) => readPage(cursor, signal), controller.current?.signal).then((result) => {
       if (generation.current !== mine) return;
       moreInFlight.current = false;
       if (result.ok) dispatch({ type: 'more-answered', items: result.value.items, matching: result.value.matching.value, nextCursor: result.value.nextCursor });
       else if (result.failure.code === 'CURSOR_INVALIDATED') loadFirst();
       else dispatch({ type: 'failed', where: 'more', failure: result.failure });
     });
-  }, [client, status, sourceId, text, deleted, limit, loadFirst]);
+  }, [readPage, loadFirst]);
 
   return {
-    state,
+    // the rows of the other list are never drawn, not even before the new read starts
+    state: switchedTo(state, oversight),
     showMore,
     retry: loadFirst,
     replaceRow: useCallback((item) => dispatch({ type: 'replace-row', item }), []),

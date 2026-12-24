@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SourceSummary } from '@neburyx/contracts';
-import { ALL_SOURCES, ARCHIVED_HIDDEN, DELETED_CHIP, DELETED_FOOTNOTE, FILTERS_LABEL, retentionLine, SIGNED_IN_OPEN_NOTE, SOURCE_LABEL, STATUS_LABEL, STATUS_OPTIONS, TEXT_LABEL, TEXT_PLACEHOLDER, TEXT_TOO_SHORT } from './copy.js';
+import { ALL_SOURCES, ARCHIVED_HIDDEN, DELETED_CHIP, DELETED_FOOTNOTE, FILTERS_LABEL, OVERSIGHT_CHIP, OVERSIGHT_NOTE, retentionLine, SIGNED_IN_OPEN_NOTE, SOURCE_LABEL, STATUS_LABEL, STATUS_OPTIONS, TEXT_LABEL, TEXT_PLACEHOLDER, TEXT_TOO_SHORT } from './copy.js';
 import type { ListFilters } from './use-investigation-list.js';
 
 const TYPING_DELAY_MS = 300;
@@ -14,12 +14,14 @@ export interface FilterBarProps {
   readonly retentionDays?: number | undefined;
   /** Whether people sign in, so that the line under Open says whose investigations show counts. */
   readonly signedIn: boolean;
+  /** Whether the person may see everyone's investigations on their granted sources, so that the switch is offered. */
+  readonly oversight?: boolean;
   /** Controls that belong beside the filters, such as another chip. */
   readonly chips?: ReactNode;
 }
 
 /** Status, Source and a text box for a fragment of the title or the referral. Text is applied after a pause in typing and on Enter; one character is not sent. */
-export function FilterBar({ filters, sources, onChange, retentionDays, signedIn, chips }: FilterBarProps) {
+export function FilterBar({ filters, sources, onChange, retentionDays, signedIn, oversight = false, chips }: FilterBarProps) {
   const [typed, setTyped] = useState(filters.text ?? '');
   const statusId = useId();
   const sourceId = useId();
@@ -86,11 +88,18 @@ export function FilterBar({ filters, sources, onChange, retentionDays, signedIn,
           </p>
         ) : null}
       </div>
-      <button type="button" className="investigations-chip" aria-pressed={filters.deleted === true} onClick={() => onChange({ ...filters, deleted: filters.deleted === true ? undefined : true, status: 'open' })}>
+      <button type="button" className="investigations-chip" aria-pressed={filters.deleted === true} onClick={() => onChange({ ...filters, deleted: filters.deleted === true ? undefined : true, status: 'open', oversight: undefined })}>
         {DELETED_CHIP}
       </button>
+      {oversight ? (
+        <button type="button" className="investigations-chip" aria-pressed={filters.oversight === true} onClick={() => onChange(filters.oversight === true ? { ...filters, oversight: undefined } : { ...filters, oversight: true, deleted: undefined, status: filters.deleted === true ? 'open' : filters.status })}>
+          {OVERSIGHT_CHIP}
+        </button>
+      ) : null}
       {chips}
-      {filters.deleted === true ? (
+      {filters.oversight === true ? (
+        <p className="investigations-filter-note">{OVERSIGHT_NOTE}</p>
+      ) : filters.deleted === true ? (
         <p className="investigations-filter-note">{DELETED_FOOTNOTE}</p>
       ) : filters.status === 'open' ? (
         <p className="investigations-filter-note">{signedIn ? SIGNED_IN_OPEN_NOTE : `${ARCHIVED_HIDDEN}${retentionDays === undefined ? '' : ` ${retentionLine(retentionDays)}`}`}</p>

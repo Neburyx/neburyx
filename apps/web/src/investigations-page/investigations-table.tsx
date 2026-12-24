@@ -6,15 +6,16 @@ import { EXPLORE_PATH } from '../shell/navigation.js';
 import { CASE_REFERENCE_LABEL } from '../home/copy.js';
 import { utcDateTime } from '../views/format.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../lifecycle/copy.js';
-import { COLUMN_ACTIONS, COLUMN_COUNTS, COLUMN_COUNTS_LOADED, COLUMN_EDITED, COLUMN_ENTITY, COLUMN_OWNER, COLUMN_SOURCE, COLUMN_TITLE, COUNTS_NOT_AVAILABLE, TABLE_CAPTION } from './copy.js';
+import { COLUMN_ACTIONS, COLUMN_COUNTS, COLUMN_COUNTS_LOADED, COLUMN_EDITED, COLUMN_ENTITY, COLUMN_OWNER, COLUMN_SOURCE, COLUMN_TITLE, COUNTS_NOT_AVAILABLE, OPEN, OPEN_READ_ONLY, TABLE_CAPTION } from './copy.js';
 import { labelOf, type Labels } from './use-row-labels.js';
-import { NO_ROW_LEFT } from './use-investigation-list.js';
+import { isOversightRow, NO_ROW_LEFT, type ListRow } from './use-investigation-list.js';
+import { oversightPathOf } from '../shell/navigation.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
 
 const STATUS_CHIPS = { closed: 'Closed', archived: 'Archived' } as const;
 const SOURCE_CHIPS = { repointed: REPOINTED_CHIP, removed: REMOVED_CHIP } as const;
 
-function Entity({ item, profile, labels }: { readonly item: InvestigationListItem; readonly profile: SourceProfile | undefined; readonly labels: Labels }) {
+function Entity({ item, profile, labels }: { readonly item: ListRow; readonly profile: SourceProfile | undefined; readonly labels: Labels }) {
   const start = item.startingEntity;
   if (start === null) return null;
   const type = profile?.entityTypes.find((candidate) => candidate.type === start.entityType);
@@ -33,7 +34,7 @@ function Entity({ item, profile, labels }: { readonly item: InvestigationListIte
 }
 
 export interface InvestigationsTableProps extends Pick<RowMenuProps, 'onChanged' | 'onLeft' | 'onNotice' | 'client' | 'statusFilter' | 'onDeleted' | 'onGone' | 'onStale'> {
-  readonly items: readonly InvestigationListItem[];
+  readonly items: readonly ListRow[];
   readonly profiles: ReadonlyMap<string, SourceProfile>;
   readonly labels: Labels;
   readonly busy: boolean;
@@ -93,9 +94,13 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
               <tr key={item.id}>
                 <td>
                   <div className="investigations-title">
-                    <Link to={`${EXPLORE_PATH}/${item.id}`} data-investigation-link={item.id}>
-                      {item.title}
-                    </Link>
+                    {isOversightRow(item) ? (
+                      <span>{item.title}</span>
+                    ) : (
+                      <Link to={`${EXPLORE_PATH}/${item.id}`} data-investigation-link={item.id}>
+                        {item.title}
+                      </Link>
+                    )}
                     {item.status === 'open' ? null : <span className="badge">{STATUS_CHIPS[item.status]}</span>}
                     {item.sourceState === 'available' ? null : <span className="badge">{SOURCE_CHIPS[item.sourceState]}</span>}
                   </div>
@@ -114,7 +119,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
                 </td>
                 {owned ? <td>{item.owner?.name}</td> : null}
                 <td>
-                  {item.nodeCount === null || item.edgeCount === null ? (
+                  {isOversightRow(item) || item.nodeCount === null || item.edgeCount === null ? (
                     <span className="visually-hidden">{COUNTS_NOT_AVAILABLE}</span>
                   ) : (
                     <span>
@@ -123,7 +128,14 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
                   )}
                 </td>
                 <td className="investigations-actions">
-                  <RowMenu item={item} {...menu} />
+                  {isOversightRow(item) ? (
+                    <Link to={item.access === 'oversight' ? oversightPathOf(item.id) : `${EXPLORE_PATH}/${item.id}`} data-investigation-link={item.id}>
+                      {item.access === 'oversight' ? OPEN_READ_ONLY : OPEN}
+                      <span className="visually-hidden">: {item.title}</span>
+                    </Link>
+                  ) : (
+                    <RowMenu item={item} {...menu} />
+                  )}
                 </td>
               </tr>
             );

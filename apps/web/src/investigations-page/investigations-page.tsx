@@ -7,7 +7,7 @@ import { messageOf } from '../lifecycle/status-flow.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, usePeopleSignInWhenProvided, useShellData, useViewOnlyWhenProvided } from '../shell/shell-data.js';
-import { CANNOT_RESTORE, CLEAR_FILTERS, COULD_NOT_DOWNLOAD_PACK, COULD_NOT_READ, EMPTY, NO_DELETED, RESTORED, EVIDENCE_UNAVAILABLE_TAB, EVIDENCE_TAB_WHY, GO_HOME, LOADING, LOADING_MORE, MORE_FAILED, NO_MATCH, NOT_GRANTED_ADMINISTRATOR, NOT_GRANTED_OTHERS, NOT_GRANTED_TITLE, NOTHING_YET_START, NOTHING_YET_TITLE, NOTHING_YET_VIEWER, PAGE_DESCRIPTION, PAGE_TITLE, SHOW_MORE, TABS_LABEL, TAB_EVIDENCE_PACKS, TAB_INVESTIGATIONS, TAB_SAVED_VIEWS, TRY_AGAIN, showing, tabWithCount, VIEWS_FOOTNOTE } from './copy.js';
+import { CANNOT_RESTORE, CLEAR_FILTERS, COULD_NOT_DOWNLOAD_PACK, COULD_NOT_READ, EMPTY, NO_DELETED, OVERSIGHT_BANNER, OVERSIGHT_EMPTY_TEXT, OVERSIGHT_EMPTY_TITLE, RESTORED, EVIDENCE_UNAVAILABLE_TAB, EVIDENCE_TAB_WHY, GO_HOME, LOADING, LOADING_MORE, MORE_FAILED, NO_MATCH, NOT_GRANTED_ADMINISTRATOR, NOT_GRANTED_OTHERS, NOT_GRANTED_TITLE, NOTHING_YET_START, NOTHING_YET_TITLE, NOTHING_YET_VIEWER, PAGE_DESCRIPTION, PAGE_TITLE, SHOW_MORE, TABS_LABEL, TAB_EVIDENCE_PACKS, TAB_INVESTIGATIONS, TAB_SAVED_VIEWS, TRY_AGAIN, showing, tabWithCount, VIEWS_FOOTNOTE } from './copy.js';
 import { DeletedTable } from './deleted-table.js';
 import { EmptyPanel } from './empty-panel.js';
 import { useGrantCheck } from './use-grant-check.js';
@@ -20,7 +20,7 @@ import { saveFile } from '../exports/save-file.js';
 import { SavedViewsTab } from './saved-views-tab.js';
 import { useEvidencePacks } from './use-evidence-packs.js';
 import { Tabs } from './tabs.js';
-import { NO_ROW_LEFT, useInvestigationList, type ListFilters } from './use-investigation-list.js';
+import { NO_ROW_LEFT, ownRows, useInvestigationList, type ListFilters } from './use-investigation-list.js';
 import { useRowLabels } from './use-row-labels.js';
 import { useSourceProfiles } from './use-source-profiles.js';
 import { TableShape } from '../waiting.js';
@@ -39,10 +39,11 @@ function filtersOf(params: URLSearchParams): ListFilters {
   const status = deleted ? 'open' : (STATUSES.find((candidate) => candidate === params.get('status')) ?? 'open');
   const source = params.get('source');
   const text = params.get('q');
-  return { status, ...(deleted ? { deleted } : {}), sourceId: source === null || source === '' ? undefined : source, text: text === null || text.trim() === '' ? undefined : text };
+  return { status, ...(deleted ? { deleted } : {}), ...(!deleted && params.get('oversight') === '1' ? { oversight: true } : {}), sourceId: source === null || source === '' ? undefined : source, text: text === null || text.trim() === '' ? undefined : text };
 }
 
-const isDefault = (filters: ListFilters): boolean => filters.status === 'open' && filters.deleted !== true && filters.sourceId === undefined && filters.text === undefined;
+const isUnfiltered = (filters: ListFilters): boolean => filters.status === 'open' && filters.sourceId === undefined && filters.text === undefined;
+const isDefault = (filters: ListFilters): boolean => isUnfiltered(filters) && filters.deleted !== true && filters.oversight !== true;
 
 /** The note a deletion from the workspace left in the address state, to be said once on arrival. */
 function arrivalNoteOf(state: unknown): string | undefined {
@@ -112,12 +113,15 @@ export function InvestigationsPage() {
   }, [openPack]);
   const drawerPack = openPack === undefined ? undefined : packs.state.items?.find((item) => item.packId === openPack.packId);
   const packsCount = packs.state.count === undefined ? undefined : `${packs.state.count.value}${packs.state.count.quality === 'exact' ? '' : '+'}`;
-  const filters = useMemo(() => filtersOf(params), [params]);
-  const list = useInvestigationList(client, filters);
   const shell = useShellData();
   const sources = answeredData(shell.sources)?.items ?? [];
   const person = answeredData(shell.me);
   const role = person?.principal.role;
+  const administrator = signedIn && role === 'administrator';
+  const asked = useMemo(() => filtersOf(params), [params]);
+  // the switch of the address counts for an Administrator only; until who is asking is known, nothing is listed
+  const filters = useMemo(() => (asked.oversight === true && !administrator ? { ...asked, oversight: undefined } : asked), [asked, administrator]);
+  const list = useInvestigationList(client, filters, asked.oversight === true && person === undefined);
   const [onlySource, ...otherSources] = sources;
   const location = useLocation();
   const [viewsDeleted, setViewsDeleted] = useState(0);
@@ -133,7 +137,7 @@ export function InvestigationsPage() {
   useEffect(() => setViewsDeleted(0), [state.savedViews]);
   const profiles = useSourceProfiles(client, state.items);
   // a deleted investigation is not read from its source, so its row carries no label
-  const labels = useRowLabels(client, filters.deleted === true ? undefined : state.items, JSON.stringify([filters.status, filters.sourceId, filters.text]));
+  const labels = useRowLabels(client, filters.deleted === true ? undefined : state.items, JSON.stringify([filters.status, filters.sourceId, filters.text, filters.oversight]));
 
   const changeFilters = useCallback(
     (next: ListFilters): void => {
@@ -142,7 +146,8 @@ export function InvestigationsPage() {
       setParams(
         (held) => {
           const updated = new URLSearchParams(held);
-          for (const name of ['status', 'source', 'q', 'deleted']) updated.delete(name);
+          for (const name of ['status', 'source', 'q', 'deleted', 'oversight']) updated.delete(name);
+          if (next.oversight === true) updated.set('oversight', '1');
           if (next.deleted === true) updated.set('deleted', '1');
           else if (next.status !== 'open') updated.set('status', next.status);
           if (next.sourceId !== undefined) updated.set('source', next.sourceId);
@@ -168,7 +173,8 @@ export function InvestigationsPage() {
   };
 
   const items = state.items;
-  const grants = useGrantCheck(signedIn && state.all === 0 ? state.answer : undefined);
+  // an empty oversight list says nothing about the grants of a person who has investigations of their own
+  const grants = useGrantCheck(signedIn && (state.all === 0 || (filters.oversight === true && state.items?.length === 0)) ? state.answer : undefined);
   const notGranted = grants.status === 'read' && person?.sources.length === 0;
   const emptyMessage = useRef<HTMLParagraphElement>(null);
   const { focusId, focusTaken } = { focusId: state.focusId, focusTaken: list.focusTaken };
@@ -194,7 +200,8 @@ export function InvestigationsPage() {
         if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) hadFocus.current = false;
       }}
     >
-      {notGranted || (nothingYet && role !== 'administrator') ? null : <FilterBar filters={filters} sources={sources} onChange={changeFilters} retentionDays={state.retentionDays} signedIn={signedIn} />}
+      {notGranted || (nothingYet && role !== 'administrator') ? null : <FilterBar filters={filters} sources={sources} onChange={changeFilters} retentionDays={state.retentionDays} signedIn={signedIn} oversight={administrator} />}
+      {notGranted || filters.oversight !== true ? null : <p className="investigations-oversight-banner">{OVERSIGHT_BANNER}</p>}
       <p role="status" className="investigations-status">
         {statusText}
       </p>
@@ -253,7 +260,12 @@ export function InvestigationsPage() {
           <p className="investigations-footnote investigations-list-footnote">{VIEWS_FOOTNOTE}</p>
         </>
       ) : items.length === 0 ? (
-        state.loading || state.refocusFirst || state.failure !== undefined ? null : filters.deleted === true && filters.sourceId === undefined && filters.text === undefined ? (
+        state.loading || state.refocusFirst || state.failure !== undefined ? null : filters.oversight === true && isUnfiltered(filters) ? (
+          <>
+            <EmptyPanel title={OVERSIGHT_EMPTY_TITLE} text={OVERSIGHT_EMPTY_TEXT} hadFocus={hadFocus} />
+            <p className="investigations-footnote investigations-list-footnote">{VIEWS_FOOTNOTE}</p>
+          </>
+        ) : filters.deleted === true && filters.sourceId === undefined && filters.text === undefined ? (
           <p ref={emptyMessage} tabIndex={-1} className="investigations-empty">
             {NO_DELETED}
           </p>
@@ -264,7 +276,7 @@ export function InvestigationsPage() {
         ) : (
           <p ref={emptyMessage} tabIndex={-1} className="investigations-empty">
             {NO_MATCH}{' '}
-            <button type="button" className="secondary" onClick={() => changeFilters({ status: 'open', sourceId: undefined, text: undefined })}>
+            <button type="button" className="secondary" onClick={() => changeFilters({ status: 'open', sourceId: undefined, text: undefined, ...(filters.oversight === true ? { oversight: true } : {}) })}>
               {CLEAR_FILTERS}
             </button>
           </p>
@@ -273,7 +285,7 @@ export function InvestigationsPage() {
         <>
           {filters.deleted === true ? (
             <DeletedTable
-              items={items}
+              items={ownRows(items)}
               profiles={profiles}
               busy={state.loading}
               focusId={state.focusId}
