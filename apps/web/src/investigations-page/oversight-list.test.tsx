@@ -64,6 +64,26 @@ describe('the oversight list: who has it', () => {
     expect(route.queries).toEqual([]);
   });
 
+  it('says that who is asking could not be read, instead of waiting, and lists once a second read answers', async () => {
+    const route = oversight(everyone(2));
+    let reads = 0;
+    const person = me({ identityMode: 'user_based', edition: 'enterprise' });
+    const failed = { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' as const } };
+    const { client, recorded } = administrator(rowsOf(2), route, { getMe: async () => ((reads += 1), reads === 1 ? failed : { ok: true, value: person }) });
+    renderApp('/investigations?oversight=1', client);
+    const failure = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('.investigations-failure');
+      if (found === null) throw new Error('nothing says why');
+      return found;
+    });
+    expect(screen.queryByText('Loading investigations…')).toBeNull();
+    expect(document.querySelector('.investigations-panel [aria-busy="true"]')).toBeNull();
+    expect([recorded.pages, route.queries]).toEqual([[], []]);
+    await userEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    await screen.findByText('Theirs 1');
+    expect(recorded.pages).toEqual([]);
+  });
+
   it('lists nothing while who is asking is not known, and then what the address asks for', async () => {
     const route = oversight(everyone(2));
     let answer: (() => void) | undefined;

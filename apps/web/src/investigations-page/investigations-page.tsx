@@ -6,7 +6,7 @@ import { offersRetry, FailureNotice } from '../failure-notice.js';
 import { messageOf } from '../lifecycle/status-flow.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { PageHeading } from '../shell/page-heading.js';
-import { answeredData, usePeopleSignInWhenProvided, useShellData, useViewOnlyWhenProvided } from '../shell/shell-data.js';
+import { answeredData, usePeopleSignInWhenProvided, useShellData, useViewOnlyWhenProvided, retainedFailure } from '../shell/shell-data.js';
 import { CANNOT_RESTORE, CLEAR_FILTERS, COULD_NOT_DOWNLOAD_PACK, COULD_NOT_READ, EMPTY, NO_DELETED, OVERSIGHT_BANNER, OVERSIGHT_EMPTY_TEXT, OVERSIGHT_EMPTY_TITLE, RESTORED, EVIDENCE_UNAVAILABLE_TAB, EVIDENCE_TAB_WHY, GO_HOME, LOADING, LOADING_MORE, MORE_FAILED, NO_MATCH, NOT_GRANTED_ADMINISTRATOR, NOT_GRANTED_OTHERS, NOT_GRANTED_TITLE, NOTHING_YET_START, NOTHING_YET_TITLE, NOTHING_YET_VIEWER, PAGE_DESCRIPTION, PAGE_TITLE, SHOW_MORE, TABS_LABEL, TAB_EVIDENCE_PACKS, TAB_INVESTIGATIONS, TAB_SAVED_VIEWS, TRY_AGAIN, showing, tabWithCount, VIEWS_FOOTNOTE } from './copy.js';
 import { DeletedTable } from './deleted-table.js';
 import { EmptyPanel } from './empty-panel.js';
@@ -121,7 +121,10 @@ export function InvestigationsPage() {
   const asked = useMemo(() => filtersOf(params), [params]);
   // the switch of the address counts for an Administrator only; until who is asking is known, nothing is listed
   const filters = useMemo(() => (asked.oversight === true && !administrator ? { ...asked, oversight: undefined } : asked), [asked, administrator]);
-  const list = useInvestigationList(client, filters, asked.oversight === true && person === undefined);
+  const awaitingPerson = asked.oversight === true && person === undefined;
+  const list = useInvestigationList(client, filters, awaitingPerson);
+  // the list of everyone is held until who is asking is known; where that read failed, the page says so instead of waiting
+  const unidentified = awaitingPerson ? retainedFailure(shell.me) : undefined;
   const [onlySource, ...otherSources] = sources;
   const location = useLocation();
   const [viewsDeleted, setViewsDeleted] = useState(0);
@@ -190,7 +193,7 @@ export function InvestigationsPage() {
     focusTaken();
   }, [focusId, items, focusTaken, state.refocusFirst]);
   const statusText =
-    state.note ?? arrival ?? (items === undefined || grants.status === 'reading' ? (state.failure === undefined ? LOADING : '') : items.length === 0 || state.matching === undefined ? '' : showing(items.length, state.matching));
+    state.note ?? arrival ?? (items === undefined || grants.status === 'reading' ? (state.failure === undefined && unidentified === undefined ? LOADING : '') : items.length === 0 || state.matching === undefined ? '' : showing(items.length, state.matching));
 
   // a signed-in person with nothing at all, on the list they arrive at
   const nothingYet = signedIn && isDefault(filters) && grants.status === 'read' && !notGranted && items?.length === 0 && !state.loading && !state.refocusFirst && state.failure === undefined;
@@ -211,7 +214,7 @@ export function InvestigationsPage() {
       <p role="status" className="investigations-status">
         {statusText}
       </p>
-      {(items === undefined || grants.status === 'reading') && state.failure === undefined ? (
+      {(items === undefined || grants.status === 'reading') && state.failure === undefined && unidentified === undefined ? (
         <div aria-busy="true">
           <div className="loading-shape" aria-hidden="true">
             <TableShape rows={7} owned={signedIn && filters.deleted !== true} />
@@ -222,6 +225,17 @@ export function InvestigationsPage() {
         <p role="alert" className="investigations-notice">
           {messageOf(notice)}
         </p>
+      )}
+      {unidentified === undefined ? null : (
+        <div className="investigations-failure">
+          <p>{COULD_NOT_READ}</p>
+          <FailureNotice failure={unidentified} />
+          {offersRetry(unidentified) ? (
+            <button type="button" className="secondary" onClick={shell.reload}>
+              {TRY_AGAIN}
+            </button>
+          ) : null}
+        </div>
       )}
       {state.failure === undefined ? null : (
         <div className="investigations-failure">
