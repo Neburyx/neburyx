@@ -185,7 +185,6 @@ export interface ListPosition {
   readonly id: string;
 }
 
-/** Where a page of the deleted list starts: after the row deleted at `editedKey` (microsecond text) with this `id`. */
 /** The rows of a list whose generated title is not shown to the person asking: the text of a search is matched against what each row shows. */
 export interface WithheldRows {
   /** Every row of these sources. */
@@ -194,6 +193,7 @@ export interface WithheldRows {
   readonly current?: readonly { readonly sourceId: string; readonly identityHash: string }[];
 }
 
+/** Where a page of the deleted list starts: after the row deleted at `editedKey` (microsecond text) with this `id`. */
 interface DeletedListQuery {
   readonly withheld?: WithheldRows;
   readonly ownerId: string;

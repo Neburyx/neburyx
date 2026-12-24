@@ -22,7 +22,7 @@ describe('the keys derived from the reference key', () => {
   it('is deterministic, depends on the reference key and names each use by its own label', () => {
     expect(deriveReferenceKeys(master).filterHash.equals(deriveReferenceKeys(master).filterHash)).toBe(true);
     expect(deriveReferenceKeys(Buffer.alloc(32, 8)).filterHash.equals(deriveReferenceKeys(master).filterHash)).toBe(false);
-    expect(new Set(Object.values(KEY_LABELS)).size).toBe(4);
+    expect(new Set(Object.values(KEY_LABELS)).size).toBe(5);
   });
 
   it.each([0, 16, 31, 33, 64])('refuses a reference key of %i bytes', (length) => {

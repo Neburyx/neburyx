@@ -126,10 +126,10 @@ const openDraftSchema = z.strictObject({ version: z.number().int().min(1), notes
 const availableInvestigationSchema = investigationSchema.extend({ sourceState: z.literal('available') });
 const unavailableInvestigationSchema = investigationSchema.extend({ sourceState: z.enum(INVESTIGATION_SOURCE_STATES).exclude(['available']) });
 
-/** An investigation whose source is as it was comes with the entity that was read. One whose source is not (removed or pointing at another database) was resumed, and nothing was read from the source, so there is no entity. */
 /** For a signed-in person, the access an investigation was answered under, and whether what a page read of it under that access may be kept for another open. */
 const answeredUnder = { access: accessTagSchema.optional(), reusable: z.boolean().optional(), basis: draftBasisSchema.optional() };
 
+/** An investigation whose source is as it was comes with the entity that was read. One whose source is not (removed or pointing at another database) was resumed, and nothing was read from the source, so there is no entity. */
 export const openInvestigationResponseSchema = z.union([
   z.strictObject({ investigation: availableInvestigationSchema, created: z.boolean(), entity: nodeSchema, draft: openDraftSchema, ...answeredUnder }),
   z.strictObject({ investigation: unavailableInvestigationSchema, created: z.literal(false), draft: openDraftSchema, ...answeredUnder }),
