@@ -93,6 +93,12 @@ const refused = async (answer: Promise<{ status: number; body: { error?: { code:
   return [status, body.error?.code, Object.keys(body)];
 };
 
+/** The roles' policy with a type hidden from the reader on every source. */
+function restricting(): PolicyProvider {
+  const roles = createRolePolicy();
+  return { ...roles, decideSource: async (request) => { const decision = await roles.decideSource?.(request); if (decision === undefined) throw new Error('the role policy decides sources'); return decision.allowed ? { ...decision, restrictedEntityTypes: ['widget'] } : decision; } };
+}
+
 describe('who may ask for the oversight list', () => {
   it.each(['investigator', 'viewer'] as const)('refuses a person of the role %s, with a denied event and nothing read', async (role) => {
     const { get, refusals, events, reads } = await started([row('open', 1)], { person: { ...administrator, role } });
@@ -156,10 +162,21 @@ describe('the rows of the oversight list', () => {
   });
 
   it('withholds a row of a source on which a type is restricted for the reader', async () => {
-    const roles = createRolePolicy();
-    const policy: PolicyProvider = { ...roles, decideSource: async (request) => { const decision = await roles.decideSource?.(request); if (decision === undefined) throw new Error('the role policy decides sources'); return decision.allowed ? { ...decision, restrictedEntityTypes: ['widget'] } : decision; } };
-    const { list } = await started([row('open', 1, { titleSource: 'generated' })], { policy, declares: true });
+    const { list } = await started([row('open', 1, { titleSource: 'generated' })], { policy: restricting(), declares: true });
     expect((await list()).items).toEqual([expect.objectContaining({ title: 'Investigation', startingEntity: null })]);
+  });
+
+  it('matches a search of the oversight list against what each row shows, and counts the rows that match', async () => {
+    const hidden = row('open', 2, { title: 'Widget Alder', titleSource: 'generated' });
+    const typed = row('open', 1, { title: 'Cedar plan', titleSource: 'typed' });
+    const { list } = await started([hidden, typed], { policy: restricting(), declares: true });
+    const found = async (text: string) => {
+      const answer = await list(`&q=${text}`);
+      return [answer.items.map((item) => item.id), answer.matching.value];
+    };
+    expect(await found('alder')).toEqual([[], 0]);
+    expect(await found('investigation')).toEqual([[hidden.id], 1]);
+    expect(await found('cedar')).toEqual([[typed.id], 1]);
   });
 
   it('holds 25 rows a page and goes on from the cursor', async () => {

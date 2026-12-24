@@ -2,7 +2,7 @@ import { oversightOpenResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it } from 'vitest';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
-import { expectNoSecret, graphOf, HIDDEN_ID, saved, started, VOCABULARIES, type Options, type Words } from '../testing/reopen-rig.js';
+import { expectNoSecret, graphOf, saved, started, VOCABULARIES, type Options, type Words } from '../testing/reopen-rig.js';
 
 const administrator: Principal = { id: '00000000-0000-4000-8000-0000000000aa', displayName: 'Avery Quinn', role: 'administrator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
 
@@ -41,6 +41,5 @@ describe.each(VOCABULARIES)('an oversight open by a person who may not see $hidd
     const { open } = await opened({ graph });
     expect(open.layout.nodes.map((node) => node.id)).toEqual(['P-1', 'P-2']);
     expect(open.layout.edges.flatMap((edge) => (edge.ruleId === undefined ? [] : [edge.ruleId]))).toEqual([]);
-    expect(open.layout.nodes.map((node) => node.id)).not.toContain(HIDDEN_ID);
   });
 });

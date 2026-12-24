@@ -67,7 +67,7 @@ async function started(options: Options = {}) {
   const store = memoryStoreWith({ userNames: { [ADMIN]: 'Avery Quinn', [OTHER]: 'Maya Chen' } });
   const events: AuditEvent[] = [];
   const refusals: AuditEvent[] = [];
-  const person = options.person ?? administrator;
+  let person = options.person ?? administrator;
   const seams: Seams = {
     ...communitySeams(),
     ...(options.signedIn === false ? {} : { policy: options.policy ?? createRolePolicy(), principals: { resolve: () => Promise.resolve(person) } }),
@@ -105,7 +105,7 @@ async function started(options: Options = {}) {
     const held = store[name];
     if (typeof held === 'function') Object.assign(store, { [name]: (...args: unknown[]) => (asked.push(name), (held as (...passed: unknown[]) => unknown)(...args)) });
   }
-  return { app, store, events, refusals, executor, asked, save, view, get, open };
+  return { app, store, events, refusals, executor, asked, save, view, get, open, signIn: (next: Principal) => void (person = next) };
 }
 
 describe('who may open another person\'s investigation', () => {
@@ -240,7 +240,7 @@ describe('an open under oversight', () => {
     expect((await get()).text).not.toMatch(/widget|W-1|grade/);
   });
 
-  it('cancels the check of a restricted reader where the request goes away, and starts no other read', async () => {
+  it('cancels the check of a restricted reader where the request goes away', async () => {
     const roles = createRolePolicy();
     const policy: PolicyProvider = { ...roles, decideSource: async (request) => { const decision = await roles.decideSource?.(request); if (decision === undefined) throw new Error('the role policy decides sources'); return decision.allowed ? { ...decision, restrictedEntityTypes: ['widget'] } : decision; } };
     const reads: ExecuteCall[] = [];
@@ -261,6 +261,22 @@ describe('an open under oversight', () => {
     release();
     await app.close();
     expect(reads).toHaveLength(1);
+  });
+
+  it('judges each open by the access of that moment: none without the grant, and nothing of a type hidden since', async () => {
+    let hidden: string[] = [];
+    const roles = createRolePolicy();
+    const policy: PolicyProvider = { ...roles, decideSource: async (request) => { const decision = await roles.decideSource?.(request); if (decision === undefined) throw new Error('the role policy decides sources'); return decision.allowed ? { ...decision, restrictedEntityTypes: hidden } : decision; } };
+    const { save, get, open, signIn } = await started({ policy, declares: true, found: plainNode(['Gadget'], { gadgetId: 'gadget-one' }) });
+    await save({ nodes: [node('widget', 'W-1'), node('gadget', 'gadget-one')] });
+    expect((await open()).layout.nodes.map((entry) => entry.id)).toEqual(['W-1', 'gadget-one']);
+    signIn({ ...administrator, grantsVersion: 2, grants: [] });
+    const [lost, unknown] = [await get(), await get('0192f000-0000-7000-8000-000000000fff')];
+    expect([lost.status, lost.body.error?.code, lost.body.error?.message]).toEqual([404, unknown.body.error?.code, unknown.body.error?.message]);
+    signIn({ ...administrator, grantsVersion: 3 });
+    hidden = ['widget'];
+    expect((await open()).layout.nodes.map((entry) => entry.id)).toEqual(['gadget-one']);
+    expect((await get()).text).not.toMatch(/widget|W-1/);
   });
 
   it('answers only the source state, the case reference and a plain title for a source taken out of the configuration, reading nothing', async () => {
