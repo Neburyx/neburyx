@@ -40,6 +40,8 @@ for (const [sourceState, chip, headline, line] of STATES) {
     await expect(page.getByRole('banner', { name: 'Investigation' }).getByText('Read-only', { exact: true })).toBeVisible();
     await expect(page.getByText(/AC-\d/)).toHaveCount(0);
     for (const entry of await canvasOf(page).all()) await expect(entry).toHaveAttribute('data-drawn-entities', '0');
+    await expect(page.getByRole('group', { name: 'Graph scope' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Table', exact: true })).toBeVisible();
     const remove = banner.getByRole('button', { name: 'Delete' });
     await expect(remove).toHaveCount(sourceState === 'removed' ? 1 : 0);
     if (sourceState === 'removed') {

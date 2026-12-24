@@ -52,6 +52,7 @@ import { useTabGroups } from './use-tab-groups.js';
 import { useTableGrouping } from './use-table-grouping.js';
 import { carriedRows } from './group-tree.js';
 import type { TableGrouping } from '../state/presentation-state.js';
+import { useNothingAnswered } from '../workspace/use-nothing-answered.js';
 
 const TABS = 'table';
 const NO_ENTITY_ROWS: readonly EntityRow[] = [];
@@ -272,7 +273,8 @@ function OpenDrawer({ saySort, sayGroup, narrowingNote }: { readonly saySort: (s
   const entityNarrowing = useNarrowed(rows, entityColumnList, entityShown, narrowings.entities);
   const orderedRows = useMemo(() => sortedRows(entityNarrowing.narrowed, entityColumnList, sorts.entities), [entityNarrowing.narrowed, entityColumnList, sorts.entities]);
   const phase = useTablePhase();
-  const unready = phase.kind === 'ready' ? undefined : phase.kind === 'reading' ? 'reading' : 'unread';
+  const nothing = useNothingAnswered();
+  const unready = nothing ? 'unread' : phase.kind === 'ready' ? undefined : phase.kind === 'reading' ? 'reading' : 'unread';
   const tabs = [
     { id: 'entities', label: entitiesTab(unready ?? shown.nodes.length) },
     { id: 'relationships', label: relationshipsTab(unready ?? shown.edges.length) },

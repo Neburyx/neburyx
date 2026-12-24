@@ -15,6 +15,7 @@ import { leaveFocusAndFocusCanvas } from '../canvas/focus-commands.js';
 import { useUtcDay } from '../state/utc-day.js';
 import { isNotReadEdge, isNotReadNode } from '../draft/unmapped.js';
 import { isSourceChanged } from '../state/investigation-state.js';
+import { useNothingAnswered } from './use-nothing-answered.js';
 import { filteredOnlyCount, hiddenByFiltersLine, hiddenByShowOnlyLine, hiddenFromViewLine, outsideFocusLine, formatNumber, loadedBeforeChangeLine, loadedLine, notDrawnLine, remainderAfterChangeLine, remainderLine, savedLayoutLine, savedLayoutShownLine, shownCount, UNDO, UNDO_SHOW_ONLY, UNKNOWN_REMAINDER } from './scope-text.js';
 
 const NOTHING_ASKED: ReadableStore<RequestState<NotRetrieved>> = readable(createStore<RequestState<NotRetrieved>>({ phase: 'idle' }));
@@ -129,5 +130,7 @@ export function GraphScope() {
   const filtered = useMemo(() => filteredKeys(graph, typeFilter), [graph, typeFilter, day]);
   const shownOnly = useStoreSelector(showOnlyStepOf(state), (current) => current);
   const step = shownOnly === undefined ? undefined : { keys: shownOnly.keys, onUndo: () => undoShowOnlyAndFocusCanvas(state) };
-  return <GraphScopeLines step={step} savedLayout={savedLayout} sourceChanged={sourceChanged} graph={graph} hidden={hidden} filtered={filtered} outside={outside} notRetrieved={useNotRetrieved()} onShowHidden={() => showHiddenAndFocusCanvas(state)} onLeaveFocus={focusing ? () => leaveFocusAndFocusCanvas(state) : undefined} />;
+  const notRetrieved = useNotRetrieved();
+  if (useNothingAnswered()) return null;
+  return <GraphScopeLines step={step} savedLayout={savedLayout} sourceChanged={sourceChanged} graph={graph} hidden={hidden} filtered={filtered} outside={outside} notRetrieved={notRetrieved} onShowHidden={() => showHiddenAndFocusCanvas(state)} onLeaveFocus={focusing ? () => leaveFocusAndFocusCanvas(state) : undefined} />;
 }

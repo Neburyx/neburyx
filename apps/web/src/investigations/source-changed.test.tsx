@@ -15,6 +15,7 @@ import { me, renderApp, source, stubFactory } from '../test-utils.js';
 import { describeWalked } from '../canvas/walk.js';
 import { SEARCH_PANEL_COPY } from '../search/copy.js';
 import { INVESTIGATION_A, investigationOf } from './test-data.js';
+import { registerTable } from '../table/register-table.js';
 
 const ENTITY_TYPE = 'kind-a';
 const REPOINTED_TEXT = 'This source now points to a different database.';
@@ -325,12 +326,13 @@ describe('a removed source opens read-only on its saved layout, with Delete', ()
 });
 
 describe('a source that is gone, to a signed-in person', () => {
-  async function signedInTo(sourceState: 'repointed' | 'removed') {
+  async function signedInTo(sourceState: 'repointed' | 'removed', withTable = false) {
     const rig = rigFor(changed(sourceState), {}, sourceState === 'removed', true);
     const state = createClientState();
     const slots = createSlotRegistry();
     registerBuiltInSlots(slots);
     registerInvestigationMenu(slots, rig.client);
+    if (withTable) registerTable(slots);
     const tools = createToolRegistry();
     registerBuiltInTools(tools);
     renderApp(`/explore/${INVESTIGATION_A}`, rig.client, state, slots, undefined, undefined, tools);
@@ -352,5 +354,14 @@ describe('a source that is gone, to a signed-in person', () => {
     const { state } = await signedInTo('repointed');
     expect(within(screen.getByRole('region', { name: 'Request status' })).getByText(REPOINTED_TEXT)).toBeTruthy();
     expect(state.loadedGraph().nodes).toEqual([]);
+  });
+
+  it.each(['removed', 'repointed'] as const)('says no count of a %s source: no scope lines, and none on the table or its tabs', async (sourceState) => {
+    await signedInTo(sourceState, true);
+    expect(screen.queryByRole('group', { name: 'Graph scope' })).toBeNull();
+    const table = screen.getByRole('button', { name: 'Table' });
+    await userEvent.click(table);
+    expect(screen.getByRole('tab', { name: 'Entities' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Relationships' })).toBeTruthy();
   });
 });
