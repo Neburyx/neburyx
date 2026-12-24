@@ -7,6 +7,8 @@ export const AGENT_IMAGE = 'agent-image';
 
 /** Specs whose result depends on the width of the window (a region inside the window, boxes that must not overlap): they run at both widths. */
 export const WIDTH_DEPENDENT: readonly string[] = [
+  'access-changed.spec.ts',
+  'source-gone.spec.ts',
   'agent-run.spec.ts',
   'ai-header.spec.ts',
   'ai-viewer.spec.ts',
