@@ -13,6 +13,6 @@ export const ALLOWLIST: readonly AllowlistEntry[] = [
   { word: 'policy', reason: 'the policy seam of the gate, which decides authorization' },
   { word: 'network', reason: 'a key of the product\'s fixed icon set' },
   { word: 'phone', reason: 'one of the fixed classes of a pii field (name, email, phone, date, text), which picks the shape of its mask' },
-  { word: 'owner', paths: ['packages/contracts/src/investigations.ts', 'packages/contracts/src/investigations.test.ts', 'services/api/src/investigations/oversight-list.ts', 'services/api/src/investigations/oversight-list.test.ts', 'services/api/src/investigations/list-investigations.integration.test.ts'], reason: 'the access of a row of the oversight list that is the reader\'s own, not a property of a pack' },
+  { word: 'owner', paths: ['packages/contracts/src/investigations.ts', 'packages/contracts/src/investigations.test.ts', 'services/api/src/investigations/oversight-list.ts', 'services/api/src/investigations/oversight-list.test.ts', 'services/api/src/investigations/list-investigations.integration.test.ts', 'apps/web/src/investigations-page/oversight-list.test.tsx'], reason: 'the access of a row of the oversight list that is the reader\'s own, not a property of a pack' },
   { word: 'Account', paths: ['apps/web/src/account/copy.ts'], reason: 'the menu label of a person\'s own account, not the entity type of a pack' },
 ];
