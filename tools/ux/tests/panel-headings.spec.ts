@@ -59,6 +59,16 @@ for (const [name, open] of PANELS) {
   });
 }
 
+/** A pattern screen with a line under its title: the frame stands the cross at the middle of the two. */
+test('stands the cross of a pattern screen at the middle of its title and the line under it', async ({ page }) => {
+  await openOneEntity(page, SOURCE, 'AC-1');
+  await page.getByRole('button', { name: 'Patterns', exact: true }).click();
+  await page.locator('.floating-panel').getByRole('button', { name: 'New pattern' }).click();
+  const panel = page.locator('.floating-panel');
+  const [title, line, iconBox] = [await boxOf(panel.getByRole('heading', { level: 2 }).first()), await boxOf(panel.locator('.patterns-subhead')), await boxOf(panel.locator('.legend-close:visible .icon').first())];
+  expect(iconBox.y + iconBox.height / 2 - (title.y + line.y + line.height) / 2, 'the cross from the middle of the two lines').toBeCloseTo(0, 0);
+});
+
 test('draws the heading row of the Expand relationships panel 20 high with the cross 3 below its top and flush right', async ({ page }) => {
   await page.route((url) => url.pathname === '/v1/graph/preview-expansion', async (route) => {
     const body = route.request().postDataJSON() as { sourceId: string; ref: { entityType: string; stableId: string } };

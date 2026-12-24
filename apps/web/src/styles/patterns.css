@@ -50,7 +50,7 @@
 /* the close button stands beside the title and the line under it together */
 .patterns-head .legend-close {
   position: absolute;
-  top: calc(50% - var(--legend-close-size) / 2);
+  top: calc(50% - var(--panel-heading-height) / 2);
   right: var(--space-16);
 }
 
