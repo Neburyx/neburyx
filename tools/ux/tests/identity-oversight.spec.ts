@@ -1,4 +1,4 @@
-import { investigationResponseSchema, meResponseSchema, oversightListResponseSchema, oversightOpenResponseSchema } from '@neburyx/contracts';
+import { investigationListResponseSchema, investigationResponseSchema, meResponseSchema, oversightListResponseSchema, oversightOpenResponseSchema } from '@neburyx/contracts';
 import { expect, test, type Page } from '@playwright/test';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport, expectNoScroll } from './support/regions.ts';
@@ -17,6 +17,10 @@ const counted = (value: number, scope: string) => ({ value, quality: 'exact', sc
 interface Deployment {
   /** `false` once the Administrator's grant of the source was removed by the host command. */
   granted: boolean;
+  /** `false` where nobody has an investigation on the granted source. */
+  theirs: boolean;
+  /** `false` where the Administrator has none of their own. */
+  own: boolean;
   /** Every request that would write, as method and path. */
   readonly writes: string[];
 }
@@ -27,7 +31,7 @@ async function deployment(page: Page): Promise<Deployment> {
   const read = investigationResponseSchema.parse(await (await page.request.get(`/v1/investigations/${id}`)).json());
   const { version: _version, ...investigation } = read.investigation;
   const theirs = oversightOpenResponseSchema.parse({ investigation: { ...investigation, title: TITLE, caseRef: CASE, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout: read.draft.layout, queryContext: read.draft.queryContext });
-  const state: Deployment = { granted: true, writes: [] };
+  const state: Deployment = { granted: true, theirs: true, own: true, writes: [] };
   const context = page.context();
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
@@ -43,17 +47,22 @@ async function deployment(page: Page): Promise<Deployment> {
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: { ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, agent: { available: true } } }));
   await context.route((url) => url.pathname === '/v1/investigations' && url.searchParams.get('oversight') === 'true', (route) => {
-    const items = state.granted
+    const items = state.granted && state.theirs
       ? [{ id, title: TITLE, caseRef: CASE, status: 'open', sourceId: SOURCE, sourceAlias: SOURCE, sourceState: 'available', startingEntity: investigation.startingEntity, createdAt: investigation.createdAt, lastEditedAt: investigation.lastEditedAt, access: 'oversight', owner: { name: 'Maya Chen' } }]
       : [];
     const answer = oversightListResponseSchema.parse({
       items,
       nextCursor: null,
-      counts: { investigations: counted(items.length, 'investigations'), sources: counted(items.length, 'investigation-sources'), all: counted(1, 'all-investigations'), savedViews: { count: counted(0, 'named-views'), lastEditedAt: null } },
+      counts: { investigations: counted(items.length, 'investigations'), sources: counted(items.length, 'investigation-sources'), all: counted(state.own ? 1 : 0, 'all-investigations'), savedViews: { count: counted(0, 'named-views'), lastEditedAt: null } },
       matching: counted(items.length, 'investigations-matching'),
       retention: { deletedInvestigationsDays: 30 },
     });
     return route.fulfill({ json: answer });
+  });
+  await context.route((url) => url.pathname === '/v1/investigations' && url.searchParams.get('oversight') === null, (route) => {
+    if (state.own || route.request().method() !== 'GET') return route.fallback();
+    const none = investigationListResponseSchema.parse({ items: [], nextCursor: null, counts: { investigations: counted(0, 'investigations'), sources: counted(0, 'investigation-sources'), all: counted(0, 'all-investigations'), savedViews: { count: counted(0, 'named-views'), lastEditedAt: null } }, matching: counted(0, 'investigations-matching'), retention: { deletedInvestigationsDays: 30 } });
+    return route.fulfill({ json: none });
   });
   await context.route((url) => url.pathname === `/v1/investigations/${id}/oversight`, (route) =>
     state.granted ? route.fulfill({ json: theirs }) : route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'ux' } } }),
@@ -146,4 +155,39 @@ test('is no page for an address followed to an investigation that is not there',
   await page.goto('/explore/oversight/0198c0de-0000-7000-8000-000000000099');
   await expect(page.getByRole('heading', { name: 'Investigation not found' })).toBeVisible();
   await expect(page.getByText('This source is no longer granted to you')).toHaveCount(0);
+});
+
+test('says on an empty list of everyone that there is none on the granted sources', async ({ page }) => {
+  const state = await deployment(page);
+  state.theirs = false;
+  await page.goto('/investigations?oversight=1');
+  const panel = page.locator('.investigations-nothing');
+  await expect(panel.getByRole('heading', { name: 'No investigation on your granted sources' })).toBeVisible();
+  await expect(panel).toContainText('When someone opens an investigation on a source granted to you, it appears here for read-only oversight.');
+  const chip = page.getByRole('button', { name: 'Oversight (Administrator)' });
+  await chip.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expectFocusVisible(page);
+  await expectInsideViewport(page, { banner: page.getByText(LIST_BANNER), panel }, { bottom: true });
+});
+
+test('keeps the switch above the panel of an Administrator with no investigation of their own', async ({ page }) => {
+  const state = await deployment(page);
+  state.own = false;
+  await page.goto('/investigations');
+  const panel = page.locator('.investigations-nothing');
+  await expect(panel.getByRole('heading', { name: 'No investigations yet' })).toBeVisible();
+  const filters = page.getByRole('group', { name: 'Filter investigations' });
+  const above = await boxOf(filters);
+  // frame N10e: the filter row, then the panel 24 under it
+  expect(Math.round((await boxOf(panel)).y - (above.y + above.height))).toBe(24);
+  const chip = page.getByRole('button', { name: 'Oversight (Administrator)' });
+  await chip.focus();
+  await page.keyboard.press('Space');
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(chip).toBeFocused();
+  await expectFocusVisible(page);
+  await expect(panel).toHaveCount(0);
+  await expect(openOnRow(page)).toBeVisible();
 });
