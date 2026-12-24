@@ -159,7 +159,7 @@ async function showRefusedWork(client: ApiClient, state: ClientState, read: Inve
   const shown = show(state, investigation, access, restore.restored, context, mask, signal, save);
   if (shown.kind !== 'shown') return shown;
   applyPresentation(state, draft, restore.restored.nodes);
-  draftSyncOf(state, client).restoreFilters(investigation.id, draft.queryContext.filters);
+  draftSyncOf(state, client).restoreRefused(investigation.id, read.draft, draft.queryContext.filters);
   accessNoticesOf(state).set(read.accessChanged === true ? investigation.id : undefined);
   return shown;
 }

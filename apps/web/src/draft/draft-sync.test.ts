@@ -919,9 +919,26 @@ describe('a draft taken off the screen while it waited to be written', () => {
   it('writes the filters of work that is shown again, although nothing else of it differs', async () => {
     const { writes, state, sync } = signedInRig((call) => OK(call + 1));
     state.presentation.setMappedTypes({ entityTypes: ['type-a', 'type-b'], relationshipTypes: [] });
-    sync.restoreFilters(ID, { entityTypes: ['type-a'], relTypes: [], time: null, properties: [] });
+    sync.restoreRefused(ID, { version: 1, notes: null, basedOnViewId: null }, { entityTypes: ['type-a'], relTypes: [], time: null, properties: [] });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(writes.map((write) => write.body.queryContext.filters.entityTypes)).toEqual([['type-a']]);
+  });
+
+  it('takes up refused work on the version of the answer, where another write moved the version and left the items', async () => {
+    const tooMuch = fail({ code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 't', details: { reason: 'draft-over-read-limit' } });
+    const moved = fail({ code: 'CONFLICTED_VIEW_VERSION', message: 'x', retryable: false, traceId: 't' });
+    const { writes, move, state, sync } = signedInRig((call) => (call === 1 ? tooMuch : call === 2 ? moved : OK(6)));
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    move(2);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(sync.status.getState()).toEqual({ kind: 'conflict' });
+    const work = sync.refusedWork(ID, state.accessOf(ID) as string, 'b1');
+    expect(work?.layout.nodes.map((node) => node.x)).toEqual([2]);
+    sync.restoreRefused(ID, { version: 5, notes: null, basedOnViewId: null }, { entityTypes: [], relTypes: [], time: null, properties: [] });
+    expect(sync.status.getState()).toEqual({ kind: 'idle' });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(writes.at(-1)?.version).toBe(5);
   });
 
   it('is answered once a write that was going on has ended', async () => {

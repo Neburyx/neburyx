@@ -129,7 +129,10 @@ describe('signing out here', () => {
     expect(dropUnsaved).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['failed', 'conflict'] as const)('stays where the draft answers %s, and drops the changes when asked again', async (outcome) => {
+  it.each([
+    ['failed', [false, false, true]],
+    ['conflict', [false, false]],
+  ] as const)('stays where the draft answers %s, and drops only what still cannot be written when asked again', async (outcome, discards) => {
     const { draft, hold } = draftOf([outcome]);
     const first = attempt(draft);
     expect(await first.result).toBe('unsaved');
@@ -137,7 +140,7 @@ describe('signing out here', () => {
     expect(first.leave).not.toHaveBeenCalled();
     const second = attempt(draft);
     expect(await second.result).toBe('left');
-    expect(hold.mock.calls).toEqual([[{ discardPending: false }], [{ discardPending: true }]]);
+    expect(hold.mock.calls).toEqual(discards.map((discardPending) => [{ discardPending }]));
   });
 
   it('tells again of changes that cannot be saved once the draft was written in between', async () => {

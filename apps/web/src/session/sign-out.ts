@@ -57,7 +57,9 @@ function remember(draft: DraftSync): void {
 
 export async function signOutHere({ client, draft, principalId, atProvider, signInPath = SIGN_IN_PATH, channel, leave }: SignOutDeps): Promise<SignOutResult> {
   const discard = told.has(draft);
-  const held = await draft.hold({ discardPending: discard });
+  // what can still be written is written also after a warning: only what a write does not take is dropped
+  let held = await draft.hold({ discardPending: false });
+  if (discard && held.kind === 'failed') held = await draft.hold({ discardPending: true });
   const release = (): void => {
     if (held.kind === 'held') held.hold.release();
   };

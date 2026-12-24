@@ -165,8 +165,8 @@ export interface DraftSync {
   written(investigationId: string): Promise<ApiFailure | undefined>;
   /** The work the server would not keep of the investigation, where it was drawn under this access and from the read `basis` names. */
   refusedWork(investigationId: string, access: string, basis: string | undefined): Pick<DraftWriteRequest, 'layout' | 'queryContext'> | undefined;
-  /** Applies the filters of work that is shown again, once the mapping of its source is known. */
-  restoreFilters(investigationId: string, filters: QueryContextDocument['filters']): void;
+  /** Takes up work that is shown again: it is written on the version, notes and view of the answer, which holds the same stored items, and its filters are applied once the mapping of its source is known. */
+  restoreRefused(investigationId: string, stored: DraftAccepted, filters: QueryContextDocument['filters']): void;
   /** Whether a signed-in person's work is held only here for some investigation. */
   holdsUnsaved(): boolean;
   /** The person chose to go on without what is held: it no longer holds them back. */
@@ -466,9 +466,9 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     return 'failed';
   }
 
-  /** Holds the draft refused as too much; while one is held, a later one refused for any other reason takes its place, so that no older work is shown again. */
+  /** Holds the draft refused as too much; while one is held, a later one that will not be sent again takes its place, so that no older work is shown again. */
   const keepRefused = (session: Session, body: DraftWriteRequest, failure: ApiFailure, verdict: Verdict): void => {
-    if (tooMuchOf(failure) !== undefined || (session.tooMuch !== undefined && verdict === 'rejected')) session.tooMuch = body;
+    if (tooMuchOf(failure) !== undefined || (session.tooMuch !== undefined && (verdict === 'rejected' || verdict === 'conflict'))) session.tooMuch = body;
   };
 
   /**
@@ -479,6 +479,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     // a refusal that answers a draft session an adoption has replaced says nothing of the one that is held now
     if (sessions.get(id) !== session) return;
     sessions.delete(id);
+    noteCleared();
     // taking it off the screen must not send the draft once more
     session.writable = false;
     if (state.investigation.getState().id !== id) {
@@ -502,6 +503,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     session.refused = true;
     // a refusal that answers a draft session an adoption has replaced says nothing of the one that is held now
     if (sessions.get(id) !== session) return;
+    noteCleared();
     if (state.investigation.getState().id !== id) {
       sessions.delete(id);
       state.forget(id, { keepConcealed: true });
@@ -545,7 +547,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         return result.failure;
       }
       if (verdict === 'conflict') session.conflicted = true;
-      else if (verdict === 'deleted') session.writable = false;
+      // without sign-in the investigation is resumed without asking the server, and its next write is what says it is gone
+      else if (verdict === 'deleted' && session.basis !== undefined) session.writable = false;
       else if (verdict === 'access-changed') dropForAccessChange(id, session);
       else if (verdict === 'source-changed') refusedForSourceChange(id, session, result.failure);
       return undefined;
@@ -840,11 +843,16 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     },
     refusedWork(investigationId, access, basis) {
       const session = sessions.get(investigationId);
-      return basis !== undefined && session?.basis === basis && session.access === access && !session.conflicted ? session.tooMuch : undefined;
+      return basis !== undefined && session?.basis === basis && session.access === access ? session.tooMuch : undefined;
     },
-    restoreFilters(investigationId, filters) {
+    restoreRefused(investigationId, stored, filters) {
       const session = sessions.get(investigationId);
       if (session === undefined) return;
+      session.version = stored.version;
+      session.notes = stored.notes;
+      session.basedOnViewId = stored.basedOnViewId;
+      // another write moved the version and left the items: it is no conflict with the work shown
+      session.conflicted = false;
       session.pendingFilters = filters;
       session.filtersUnstored = true;
       handleChange();
