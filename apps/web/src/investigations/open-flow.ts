@@ -177,7 +177,9 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   const { investigation, draft, unmapped, access, reusable } = read.value;
   if (context.signedIn === true && state.holds(id)) {
     // what is held was read under the access it was opened with: under another, or where a type is hidden, it is dropped and the investigation opens as new
-    if (reusable !== true || access === undefined || state.accessOf(id) !== access) {
+    // work the server would not keep is nowhere else: it is shown again where the server answers the same read it was drawn from, access and items unchanged
+    const onlyHere = state.accessOf(id) === access && draftSyncOf(state, client).holdsRefused(id, read.value.basis);
+    if (!onlyHere && (reusable !== true || access === undefined || state.accessOf(id) !== access)) {
       draftSyncOf(state, client).discard(id);
       state.forget(id, { keepConcealed: true });
       dropOutsideReads(state);

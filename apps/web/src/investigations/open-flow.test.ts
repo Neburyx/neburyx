@@ -240,6 +240,30 @@ describe('opening again an investigation the session holds, for a signed-in pers
     expect(sent).toEqual(['write', 'read']);
   });
 
+  it.each([
+    ['the same read', 'b1', 'resumed'],
+    ['another read', 'b2', 'fresh'],
+  ] as const)('keeps work the server would not keep on screen again only where the server answers %s', async (_name, second, activation) => {
+    let basis = 'b1';
+    const { client: base } = knowing([A], {
+      saveDraft: async () => ({ ok: false, failure: { code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 'tr-9', details: { reason: 'draft-over-read-limit' } } }),
+    });
+    const answering = tagged(base, () => ({ access: 'first', reusable: false }));
+    const client: ApiClient = {
+      ...answering,
+      getInvestigation: async (id, signal) => {
+        const read = await answering.getInvestigation(id, signal);
+        return read.ok ? { ok: true, value: { ...read.value, basis } } : read;
+      },
+    };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    basis = second;
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation });
+    expect(state.presentation.view.getState().hidden.size).toBe(activation === 'resumed' ? 1 : 0);
+  });
+
   it('says access changed on a resume exactly when this answer does', async () => {
     let changed: boolean | undefined = true;
     const { client: base } = knowing([A, B]);

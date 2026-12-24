@@ -75,6 +75,8 @@ interface Session {
   sending: Promise<ApiFailure | undefined> | undefined;
   /** What such a write could not store: it is sent again before the server is asked for the investigation. */
   unsent: Watched | undefined;
+  /** The server would not keep as much as is drawn: what was drawn since the last save is held only here. */
+  tooMuch: boolean;
 }
 
 /** The draft of the investigation shown, as it would be written now. */
@@ -154,6 +156,8 @@ export interface DraftSync {
   needsSettle(): boolean;
   /** Waits for the write of a draft taken off the screen, sending once more what such a write could not store; answers the failure when it still cannot, and then the draft is kept. */
   written(investigationId: string): Promise<ApiFailure | undefined>;
+  /** Whether work the server would not keep is held for the investigation, drawn from the read `basis` names. */
+  holdsRefused(investigationId: string, basis: string | undefined): boolean;
   /** The draft of the investigation shown as it would be written now; none when it cannot be written. */
   snapshot(): Pick<DraftWriteRequest, 'layout' | 'queryContext'> | undefined;
   /** Keeps in the draft the items of `before` that a read did not give back, as a restore does, so that the next write does not drop them. */
@@ -183,6 +187,9 @@ export function unsavedChangesOf(state: ClientState): ReadableStore<boolean> {
 
 
 const realTimers: Timers = { setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), now: () => Date.now() };
+
+/** What the server said, where it refused a write as more than it would keep. */
+const tooMuchOf = (failure: ApiFailure): string | undefined => ('details' in failure && failure.details?.reason === 'draft-over-read-limit' ? failure.message : undefined);
 
 type WriteResult = 'saved' | 'conflict' | 'reopened' | 'failed' | 'skipped';
 
@@ -237,7 +244,9 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
 
   const setStatus = (next: DraftStatus): void => {
     const current = status.getState();
-    if (current.kind === next.kind && (current.kind !== 'failing' || next.kind !== 'failing' || current.stalled === next.stalled)) return;
+    if (current.kind === 'failing' && next.kind === 'failing' && current.stalled === next.stalled) return;
+    if (current.kind === 'rejected' && next.kind === 'rejected' && current.why === next.why) return;
+    if (current.kind === next.kind && current.kind !== 'failing' && current.kind !== 'rejected') return;
     status.setState(next);
   };
 
@@ -341,6 +350,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       session.basis = result.value.basis;
       session.lastJson = json;
       session.unsent = undefined;
+      session.tooMuch = false;
       if (stillShown) {
         endFailing();
         setStatus(IDLE);
@@ -360,6 +370,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       return 'saved';
     }
     again = false;
+    if (tooMuchOf(result.failure) !== undefined) session.tooMuch = true;
     const verdict = verdictOf(result.failure);
     if (verdict === 'read-only') {
       if (stillShown) {
@@ -416,7 +427,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       cancel();
       endFailing();
       // the one refusal the person can do something about says what that is
-      const why = 'details' in result.failure && result.failure.details?.reason === 'draft-over-read-limit' ? result.failure.message : undefined;
+      const why = tooMuchOf(result.failure);
       setStatus(verdict === 'rejected' && why !== undefined ? { kind: verdict, why } : { kind: verdict });
       return 'failed';
     }
@@ -498,8 +509,10 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         session.notes = result.value.notes;
         session.basis = result.value.basis;
         session.lastJson = json;
+        session.tooMuch = false;
         return undefined;
       }
+      if (tooMuchOf(result.failure) !== undefined) session.tooMuch = true;
       const verdict = verdictOf(result.failure);
       if (verdict === 'retry') {
         session.unsent = previous;
@@ -576,11 +589,15 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     if (shown.session.awaitingFit || shown.session.awaitingPlaces) absorbFit(shown.session, body, next);
     // the draft of a person who can save nothing is never held for a later write, so nothing is sent when another investigation takes its place
     watched = state.investigation.getState().record?.viewOnly === true ? undefined : { id: shown.id, session: shown.session, body, json: next };
+    const told = status.getState();
     if (next === shown.session.lastJson) {
       if (!retrying && !writing) cancel();
+      // what is drawn is what is stored again
+      if (told.kind === 'rejected') setStatus(IDLE);
+      shown.session.tooMuch = false;
       return;
     }
-    if (status.getState().kind === 'rejected') setStatus(IDLE);
+    if (told.kind === 'rejected' && told.why === undefined) setStatus(IDLE);
     if (readOnlyNow()) {
       // nothing is written for it any more, so no retry or failure is left to tell
       cancel();
@@ -637,7 +654,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     // a write refused because the source changed leaves the edit on screen and nothing to save, so leaving asks nothing
     if (state.investigation.getState().record?.writeRefused === true) return;
     const { concealed } = state.investigation.getState();
-    if (!differs() && !writing && (concealed === undefined || sessions.get(concealed)?.unsent === undefined)) return;
+    const held = concealed === undefined ? undefined : sessions.get(concealed);
+    if (!differs() && !writing && held?.unsent === undefined && held?.tooMuch !== true) return;
     event.preventDefault();
     Object.assign(event, { returnValue: '' });
   };
@@ -742,7 +760,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined, tooMuch: false };
       sessions.set(investigationId, adopted);
       if (state.investigation.getState().id === investigationId && adopted.writable) {
         applyFilters(adopted);
@@ -776,6 +794,10 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       const session = sessions.get(investigationId);
       if (session !== undefined && session.sending === undefined && session.unsent !== undefined) sendPrevious(session.unsent);
       return session?.sending;
+    },
+    holdsRefused(investigationId, basis) {
+      const session = sessions.get(investigationId);
+      return session?.tooMuch === true && basis !== undefined && session.basis === basis;
     },
     snapshot() {
       const shown = shownSession();

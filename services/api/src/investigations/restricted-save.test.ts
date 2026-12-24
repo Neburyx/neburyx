@@ -249,6 +249,20 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     await app.close();
   });
 
+  it('is never refused for what they were not shown: a save that adds nothing is taken at the limit', async () => {
+    const work = await saved(words);
+    const unrestricted = await on(work, words, {});
+    // 297 more beside the three of the draft that are not of the hidden type
+    expect((await unrestricted.save(await unrestricted.read(), withLoaded(297))).statusCode).toBe(200);
+    await unrestricted.app.close();
+    const graph = new Map([...graphOf(words), ...manyOf(297).map(({ id }) => [id, [words.Plain, words.Hidden]] as const)]);
+    const app = await on(work, words, restriction, { graph });
+    const before = holds(await whole(work, words));
+    expect((await app.save(await app.read())).statusCode).toBe(200);
+    expect(holds(await whole(work, words))).toEqual(before);
+    await app.app.close();
+  });
+
   it('is saved past that where the draft was past it already and they were shown an empty canvas', async () => {
     const work = await saved(words);
     const unrestricted = await on(work, words, {});
