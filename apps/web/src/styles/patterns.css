@@ -13,11 +13,13 @@
 
 /* The pattern screens alone: the path panel shares the class above. */
 .pattern-screens {
-  /* each turns large and negative where the room is too small, which leaves the footer or the heading in the flow, where pinned they would cover what stands between them */
-  --pinned-footer-room: calc((var(--floating-panel-height-limit, var(--full-height)) - 6 * var(--button-height)) * 1000);
+  /* Each room is huge and negative where the footer or the heading does not fit, which leaves it in the flow with no scroll padding, and huge and positive where it does, which pins it with all of its padding.
+     The height to spare is rounded down to whole steps and moved by half a step, so that a room is never near zero: there a pinned box would get no padding, and a panel's height may be any fraction. */
+  --pinned-footer-spare: calc(var(--floating-panel-height-limit, var(--full-height)) - 6 * var(--button-height));
+  --pinned-footer-room: calc((round(down, var(--pinned-footer-spare), var(--border-width)) + var(--border-width) / 2) * 1000000);
   /* the heading is pinned only where the footer's room is left beside its own height, which a long name makes tall */
   --pinned-head-outer: var(--pinned-head-height, calc(var(--panel-heading-height) + 2 * var(--space-12) + var(--border-width)));
-  --pinned-head-room: calc(var(--pinned-footer-room) - var(--pinned-head-outer) * 1000);
+  --pinned-head-room: calc((round(down, var(--pinned-footer-spare) - var(--pinned-head-outer), var(--border-width)) + var(--border-width) / 2) * 1000000);
   /* the floating panel sets only a largest height, so a percentage would not bind: without the limit here this box never scrolls and nothing pinned in it stays */
   max-height: calc(var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16))) - 2 * var(--border-width));
   /* inside the host's rounded border, so what is pinned does not paint over the corners */

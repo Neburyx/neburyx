@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 const write = (head: HTMLElement | null, box: HTMLElement | null): void => {
-  const height = head?.offsetHeight ?? 0;
-  if (height > 0) box?.style.setProperty('--pinned-head-height', `${height}px`);
+  const height = head?.getBoundingClientRect().height ?? 0;
+  // rounded up: a heading may be a fraction of a pixel taller than a whole figure, and the scroll padding must not be short of it
+  if (height > 0) box?.style.setProperty('--pinned-head-height', `${Math.ceil(height)}px`);
 };
 
 /**

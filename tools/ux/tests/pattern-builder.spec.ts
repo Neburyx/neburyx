@@ -315,6 +315,8 @@ test.describe('the heading and the footer of a pattern screen in a window too sh
       return { control: focused.textContent ?? focused.tagName, underHeading: head.getBoundingClientRect().bottom - box.top, underFooter: foot === undefined ? 0 : box.bottom - foot.getBoundingClientRect().top };
     });
 
+  const panelHeight = async (page: Page) => (await boxOf(panelOf(page))).height;
+
   /** Tabs from one end of the panel's body to the other and back: no focused control is behind the heading or the footer. */
   async function expectNothingFocusedHidden(page: Page): Promise<void> {
     let seen = 0;
@@ -329,8 +331,8 @@ test.describe('the heading and the footer of a pattern screen in a window too sh
         const hidden = await hiddenBy(page);
         if (hidden === undefined) continue;
         seen += 1;
-        expect(hidden.underHeading, `"${hidden.control}" is below the heading on ${key}`).toBeLessThanOrEqual(0.5);
-        expect(hidden.underFooter, `"${hidden.control}" is above the footer on ${key}`).toBeLessThanOrEqual(0.5);
+        expect(hidden.underHeading, `"${hidden.control}" is below the heading on ${key}, ${await panelHeight(page)} of panel`).toBeLessThanOrEqual(0.5);
+        expect(hidden.underFooter, `"${hidden.control}" is above the footer on ${key}, ${await panelHeight(page)} of panel`).toBeLessThanOrEqual(0.5);
       }
     }
     expect(seen, 'the walk reached controls of the body').toBeGreaterThan(3);
@@ -378,6 +380,40 @@ test.describe('the heading and the footer of a pattern screen in a window too sh
       expect(hidden?.underHeading).toBeLessThanOrEqual(0.5);
       expect(hidden?.underFooter).toBeLessThanOrEqual(0.5);
     });
+
+    for (const which of ['footer', 'heading'] as const) {
+      test(`pin and pad on one condition at, and beside, the height where the ${which} begins to be pinned`, async ({ page }) => {
+        test.slow();
+        // the height the styles go by, set to an exact figure, whole or not, since a layout may give any
+        const giveHeight = (height: number) =>
+          panelOf(page).evaluate((element, figure) => {
+            for (const property of ['max-height', '--floating-panel-height-limit']) element.style.setProperty(property, `${figure}px`, 'important');
+          }, height);
+        const actions = panelOf(page).locator('.pattern-editor-actions');
+        // the figure the styles go by for the heading, which is never less than its height
+        const headHeight = await panelOf(page).locator('.patterns-panel').evaluate((element) => Number.parseFloat(getComputedStyle(element).getPropertyValue('--pinned-head-height')));
+        // soft, so that the walk below still shows what a shorter figure hides
+        expect.soft(headHeight).toBeGreaterThanOrEqual((await boxOf(headOf(page))).height);
+        const footerStarts = 6 * 34;
+        const headingStarts = footerStarts + headHeight;
+        for (const beside of [-1, -0.5, 0, 0.5, 1]) {
+          const height = (which === 'footer' ? footerStarts : headingStarts) + beside;
+          const [headPinned, footerPinned] = [height >= headingStarts, height >= footerStarts];
+          await giveHeight(height);
+          await expect.poll(() => panelHeight(page)).toBeCloseTo(height, 1);
+          await test.step(`a panel of ${height}`, async () => {
+            await expectNothingFocusedHidden(page);
+            expect(await scrollPadding(page), `the scroll padding at ${height}`).toEqual([headPinned ? `${headHeight}px` : '0px', footerPinned ? '59px' : '0px']);
+            await scrollTo(page, 1);
+            if (headPinned) await expect(headingOf(page)).toBeInViewport({ ratio: 1 });
+            else await expect(headingOf(page)).not.toBeInViewport();
+            await scrollTo(page, 0);
+            if (footerPinned) await expect(actions).toBeInViewport({ ratio: 1 });
+            else await expect(actions).not.toBeInViewport();
+          });
+        }
+      });
+    }
 
     test('are left in the flow where there is no room to pin them, so the body can still be read', async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 300 });
