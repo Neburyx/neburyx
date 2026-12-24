@@ -58,3 +58,24 @@ export function restrictingPolicy(hidden: Readonly<Record<string, Hidden>>): Sea
     },
   };
 }
+
+/**
+ * A policy that reads everything until `arm` is called, still answers as before for the `whole` decisions after it, and answers every later one with `after`: what a change of access between two decisions
+ * of one request looks like. `ended` takes the source away.
+ */
+export function changingPolicy(after: Hidden | 'ended', whole = 1): { readonly policy: Seams['policy']; readonly arm: () => void } {
+  let decisionsAfterArm: number | undefined;
+  return {
+    arm: () => void (decisionsAfterArm = 0),
+    policy: {
+      authorizeSource: () => Promise.resolve({ allowed: true }),
+      decidePerson: () => Promise.resolve(communityDecision()),
+      decideSource: () => {
+        const changed = decisionsAfterArm !== undefined && decisionsAfterArm++ >= whole;
+        if (!changed) return Promise.resolve(communityDecision());
+        if (after === 'ended') return Promise.resolve({ allowed: false as const, reason: 'no-grant' as const });
+        return Promise.resolve({ ...communityDecision(), restrictedEntityTypes: [...(after.entityTypes ?? [])], restrictedRelationshipTypes: [...(after.relationshipTypes ?? [])] });
+      },
+    },
+  };
+}

@@ -275,7 +275,9 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       const { patternId, listVersion, ref, limit } = parsed.data;
       // the pattern is read from the live mapping: a list that is not the one the run is bound to is refused, and the pattern runs as the gate's own form of it, never as text the caller sent
       // the list is the one the person is offered, made from their view, so a hidden pattern is not in it and a change to one is no change to their list
-      const { view } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: patternTemplate.auditAction });
+      const { view, policyVersion, masksValues } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: patternTemplate.auditAction });
+      // the run makes its own decision, and refuses one that is not the one the pattern was chosen under
+      const plannedFrom = { restriction: view.restriction, mask: masksValues(base.mask), policyVersion };
       const offered = packPatternsOf(view.source);
       if (offered.version !== listVersion) throw new AppError('CONFLICT', { reason: 'pattern-changed' });
       const pattern = offered.patterns.find((entry) => entry.id === patternId);
@@ -283,11 +285,11 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       if (pattern.anchorType !== ref.entityType) throw new AppError('INVALID_REQUEST');
       const signal = base.signal === undefined ? {} : { signal: base.signal };
       if (pattern.form.kind === 'preset') {
-        const result = await services.templateRuns.run({ ...base, id: pattern.id, params: { ref, ...(limit === undefined ? {} : { limit }) }, continue: continuing });
+        const result = await services.templateRuns.run({ ...base, id: pattern.id, params: { ref, ...(limit === undefined ? {} : { limit }) }, continue: continuing, plannedFrom });
         return { templateId: PACK_PATTERN_TEMPLATE_ID, result };
       }
       if (services.patternRuns === undefined) throw new AppError('NOT_FOUND');
-      const result = await services.patternRuns.run({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, mask: base.mask, definition: pattern.form.definition, anchor: ref, limit, continue: continuing, ...signal });
+      const result = await services.patternRuns.run({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, mask: base.mask, definition: pattern.form.definition, anchor: ref, limit, continue: continuing, plannedFrom, ...signal });
       return { templateId: PACK_PATTERN_TEMPLATE_ID, result };
     }
     case 'entity': {
@@ -312,10 +314,10 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       if (!parsed.success) return undefined;
       const { ref, ruleId } = parsed.data;
       // a rule that goes through a hidden type is not one of the person's view, so it is named in no answer, an exact zero included
-      const { view } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: derivedRuleRunTemplate.auditAction });
+      const { view, policyVersion, masksValues } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: derivedRuleRunTemplate.auditAction });
       const rule = view.source.derived.find((candidate) => candidate.id === ruleId);
       if (rule === undefined) return undefined;
-      const answer = await services.derivedNeighbors.derive({ ...base, ...ref });
+      const answer = await services.derivedNeighbors.derive({ ...base, ...ref, plannedFrom: { restriction: view.restriction, mask: masksValues(base.mask), policyVersion } });
       const kept = answer.results.filter((result) => result.ruleId === ruleId);
       // a rule that gives no ends for this entity (its own type is another) answers with an exact zero, not an error
       const empty = { ruleId, ruleVersion: rule.ruleVersion, count: { quality: 'exact' as const, value: 0, scope: 'derived:neighbors' }, nodes: [], edges: [], warnings: [] };

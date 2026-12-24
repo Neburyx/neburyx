@@ -4,7 +4,8 @@ import { isNormalizedPattern } from '../gate/normalize/pattern.js';
 import { patternTemplate } from '../gate/templates/pattern.js';
 import { patternNoticesOf, patternCountQualityOf } from '../gate/templates/pattern-notices.js';
 import { patternRequestOf } from '../gate/templates/pattern-request.js';
-import type { Gate, GateRequest } from '../gate/types.js';
+import { viewChanged } from '../gate/planned-from.js';
+import type { Gate, GateRequest, PlannedFrom } from '../gate/types.js';
 import { continueLimitOf, gateRun, probeEstimateOf } from '../graph/template-run-service.js';
 import { defaultTemplateProbes, type TemplateProbe } from '../graph/template-probes.js';
 import { expandWindowInstantsOf } from '../graph/expand-window.js';
@@ -27,6 +28,8 @@ export interface PatternRunCall {
   /** The cursor of the page before: this page reads no estimate, never stops as heavy, and its count is a lower bound. */
   readonly cursor?: string | undefined;
   readonly signal?: AbortSignal | undefined;
+  /** The access the caller's own checks were made under: a run that finds another reads nothing and answers `CONFLICT`. */
+  readonly plannedFrom?: PlannedFrom;
 }
 
 export interface PatternRunService {
@@ -44,11 +47,14 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
   const probes = deps.probes ?? defaultTemplateProbes();
   return {
     async run(call) {
-      const { view, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction, rate: 'count' });
+      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, auditAction: patternTemplate.auditAction, rate: 'count' });
       const { source, allowlist } = view;
+      const masked = masksValues(call.mask);
+      const planned = { restriction: view.restriction, mask: masked, policyVersion };
+      // before anything is validated against the view: a definition is never called invalid for what the person lost while it was asked
+      if (call.plannedFrom !== undefined && viewChanged(call.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const claimed = typeof call.definition === 'object' && call.definition !== null && 'anchorType' in call.definition ? call.definition.anchorType : undefined;
       if (typeof claimed === 'string' && claimed !== call.anchor.entityType) throw new AppError('INVALID_REQUEST');
-      const masked = masksValues(call.mask);
       const problems = validatePattern(call.definition, source, { mask: masked });
       if (problems.length > 0) {
         if (problems.every((problem) => problem.code === 'too-many-hops' || problem.code === 'cycle-too-long')) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxHops: source.budgets.maxHops });
@@ -77,7 +83,7 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
       // a page above the source's `max_page` is refused by the run's own gate call before anything is read, so the estimate is not read first
       const aboveMaxPage = call.limit !== undefined && call.limit > source.budgets.maxPage;
       const limit = call.continue === true && !aboveMaxPage ? continueLimitOf(call.limit, source) : (call.limit ?? source.budgets.defaultPage);
-      const run: GateRequest = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, templateId: patternTemplate.id, params, limit, mask: call.mask, plannedFrom: { restriction: view.restriction, mask: masked }, ...(call.cursor === undefined ? {} : { cursor: call.cursor }), ...(call.signal === undefined ? {} : { signal: call.signal }) };
+      const run: GateRequest = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, templateId: patternTemplate.id, params, limit, mask: call.mask, plannedFrom: planned, ...(call.cursor === undefined ? {} : { cursor: call.cursor }), ...(call.signal === undefined ? {} : { signal: call.signal }) };
       const probe = call.continue === true || call.cursor !== undefined || aboveMaxPage ? undefined : probes.get(patternTemplate.id);
       if (probe !== undefined) {
         const { estimate, heavy, threshold, notices } = await probeEstimateOf(deps.gate, run, params, probe, source, allowlist, `${PATTERN_SCOPE}:estimate`);

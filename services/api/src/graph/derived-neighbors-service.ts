@@ -2,7 +2,8 @@ import { DERIVED_NEIGHBOR_CAP, type Count, type DerivedNeighborsResponse, type D
 import { AppError } from '../errors.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { DERIVED_RULE_RUN_ID, derivedRuleRunTemplate } from '../gate/templates/derived-rule-run.js';
-import type { Gate, GatePage, GateRequest } from '../gate/types.js';
+import { viewChanged } from '../gate/planned-from.js';
+import type { PlannedFrom, Gate, GatePage, GateRequest } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { Principal } from '../seams/seams.js';
 import { prunedRunOf } from './derived-prune.js';
@@ -15,6 +16,8 @@ interface DerivedNeighborsServiceRequest {
   readonly stableId: string;
   readonly mask: boolean;
   readonly signal?: AbortSignal;
+  /** The access the caller's own checks were made under: a run that finds another reads nothing and answers `CONFLICT`. */
+  readonly plannedFrom?: PlannedFrom;
 }
 
 export interface DerivedNeighborsService {
@@ -51,10 +54,12 @@ function resultOf(rule: { readonly id: string; readonly ruleVersion: number }, p
 export function createDerivedNeighborsService(deps: { readonly gate: Gate; readonly access: SourceAccess; readonly entities: EntityReader }): DerivedNeighborsService {
   return {
     async derive(request) {
-      const { view, masksValues } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: derivedRuleRunTemplate.auditAction, rate: 'count' });
+      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction: derivedRuleRunTemplate.auditAction, rate: 'count' });
       const { source, allowlist } = view;
       // every read of the request is made as it was planned, or refused: the count's quality is chosen from this view, and no answer mixes masked and unmasked values
-      const planned = { restriction: view.restriction, mask: masksValues(request.mask) };
+      const planned = { restriction: view.restriction, mask: masksValues(request.mask), policyVersion };
+      // a rule that left the view since the caller looked for it is never counted as none
+      if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       if (!allowlist.entityLabels.has(request.entityType)) throw new AppError('NOT_FOUND');
       const ref = { sourceId: request.sourceId, entityType: request.entityType, stableId: request.stableId };
       const rules = source.derived.filter((rule) => rule.from === request.entityType);

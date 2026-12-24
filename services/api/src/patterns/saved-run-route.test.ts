@@ -6,7 +6,7 @@ import { oneStepRow } from '../testing/pattern-fixtures.js';
 import { parseMapping } from '../mapping/load.js';
 import { DERIVED_RULE } from '../testing/derived-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
-import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
+import { changingPolicy, restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { codeOf, DEFINITION, OTHER_IDENTITY, PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, patternApp, SHARED_PRESET, type PatternApp } from '../testing/saved-pattern-rig.js';
 
 const KEY = 'a-key-of-sixteen-characters';
@@ -38,6 +38,42 @@ async function saved(context: PatternApp, body: Record<string, unknown> = { kind
   return (response.json() as { id: string }).id;
 }
 const lastRun = async (context: PatternApp, id: string) => (await context.store.readPattern(id, (await context.store.localPrincipal()).id))?.lastRunAt;
+
+describe('a saved run whose access changes between the checks made before it reads', () => {
+  const definition = { kind: 'definition', definition: DEFINITION };
+  const preset = { kind: 'preset-run', presetId: 'linked-makers', params: { maxHops: 1 } };
+  const changed = async (body: Record<string, unknown>, after: Parameters<typeof changingPolicy>[0]) => {
+    // the route asks once for what its idempotency key is bound to, then the saved run asks; the change comes before the run's own check
+    const { policy, arm } = changingPolicy(after, 2);
+    const declaredTypesOf = () => ({ entityTypes: new Set(PATTERN_ENTITIES.map((row) => row.type)), relationshipTypes: new Set(PATTERN_RELATIONSHIPS.map((row) => row.type)) });
+    const context = await started({ policy, declaredTypesOf });
+    const id = await saved(context, body);
+    arm();
+    return { context, response: await post(context, id, { anchor: ANCHOR }), id };
+  };
+
+  it.each([
+    ['a definition', definition, { relationshipTypes: ['LINKS'] }],
+    ['a saved preset run', preset, { entityTypes: ['maker'] }],
+    ['a definition a change of another type would leave as it is', definition, { entityTypes: ['tool'] }],
+  ])('answers %s as a conflict to try again, reading nothing, never as not valid or not there', async (_, body, after) => {
+    const { context, response, id } = await changed(body, after);
+    expect([response.statusCode, response.json()]).toMatchObject([409, { error: { code: 'CONFLICT', retryable: true, details: { reason: 'read-access-changed' } } }]);
+    expect(context.executor.calls).toEqual([]);
+    expect(await lastRun(context, id)).toBeNull();
+    // the retry answers under the new access
+    expect(codeOf(await post(context, id, { anchor: ANCHOR }, 'the-retry-of-that-run'))).not.toBe('CONFLICT');
+    await context.app.close();
+  });
+
+  it.each([['a definition', definition], ['a saved preset run', preset]])('answers %s as not there, with one denied event, when access to the source ends between them', async (_, body) => {
+    const { context, response } = await changed(body, 'ended');
+    expect([response.statusCode, codeOf(response)]).toEqual([404, 'NOT_FOUND']);
+    expect(context.audit.events.filter((event) => event.result === 'denied')).toHaveLength(1);
+    expect(context.executor.calls).toEqual([]);
+    await context.app.close();
+  });
+});
 
 describe('POST /v1/patterns/{id}/run', () => {
   it('runs a saved definition and answers what the run route answers, with the path of each match, and records the time of the run', async () => {

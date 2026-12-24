@@ -7,6 +7,11 @@ import { baseSource, fileOf, firstSource } from '../testing/mapping.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { createAskRunnerFactory, type AskRunnerServices } from './ask-runner.js';
 import { wholeViewsOf } from '../testing/source-access.js';
+import { createTemplateRunService } from '../graph/template-run-service.js';
+import { createSourceAccess } from '../investigations/source-access.js';
+import { createPatternRunService } from '../patterns/run-service.js';
+import { communitySeams } from '../seams/community-seams.js';
+import { changingPolicy } from '../testing/hidden-types-fixtures.js';
 
 const SOURCE = 'demo';
 const REF = { entityType: 'node_a', stableId: 'a-1' };
@@ -43,6 +48,32 @@ const refusalOf = async (answer: Promise<AskRun>) => {
   return settled.refusal;
 };
 
+describe('the run of a pack pattern whose access changes between the checks made before it reads', () => {
+  const changed = (after: Parameters<typeof changingPolicy>[0], patternId: string) => {
+    const { policy, arm } = changingPolicy(after);
+    const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) });
+    const views = createSourceAccess({ mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger: { warn: () => undefined } });
+    const run = vi.fn(() => Promise.reject(new Error('the source was read')));
+    const gate = { run } as never;
+    const services = { patternRuns: createPatternRunService({ gate, access: views }), templateRuns: createTemplateRunService({ gate, mapping, access: views }), mapping, views } as unknown as AskRunnerServices;
+    const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1' })({ sourceId: SOURCE, mask: true });
+    arm();
+    return { run, asked: () => runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion: VERSION, ref: REF } }) };
+  };
+
+  it.each(['reach-one', 'shared-one'])('answers that the access changed, and reads nothing (%s)', async (patternId) => {
+    const { asked, run } = changed({ relationshipTypes: ['LINKS'] }, patternId);
+    expect(await refusalOf(asked())).toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each(['reach-one', 'shared-one'])('answers not found when access to the source ends between them (%s)', async (patternId) => {
+    const { asked, run } = changed('ended', patternId);
+    expect(await refusalOf(asked())).toMatchObject({ code: 'NOT_FOUND' });
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
 describe('the run of a pack pattern (failure cases first)', () => {
   it('is refused when the list the run is bound to is not the mapping\'s, when no pattern of the list has the id, and when the start is not of the pattern\'s type, and nothing is run', async () => {
     const { calls, runner } = rig();
@@ -65,7 +96,7 @@ describe('the run of a pack pattern (failure cases first)', () => {
     const { calls, runner } = rig();
     const answer = await runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId: 'reach-one', listVersion: VERSION, ref: REF, limit: 25 } });
     expect(answer).toMatchObject({ status: 'ok', result: { templateId: PACK_PATTERN_TEMPLATE_ID, result: { status: 'ok', matches: [] } } });
-    expect(calls).toEqual([{ service: 'patternRuns', request: { traceId: 'tr-1', principal: principalFixture, sourceId: SOURCE, mask: true, definition: DEFINITION, anchor: REF, limit: 25, continue: false, signal } }]);
+    expect(calls).toEqual([{ service: 'patternRuns', request: { traceId: 'tr-1', principal: principalFixture, sourceId: SOURCE, mask: true, definition: DEFINITION, anchor: REF, limit: 25, continue: false, plannedFrom: { restriction: undefined, mask: true, policyVersion: 'none' }, signal } }]);
   });
 
   it('runs a preset of the pack as the template run of the preset, from the start, with the page', async () => {

@@ -69,8 +69,9 @@ export function createSavedPatternRunService(deps: {
     },
     async run(call) {
       const { pattern: row, principal } = call;
-      const { view } = await deps.access.requireView({ traceId: call.traceId, principal, sourceId: row.sourceId, auditAction: auditActionOf(row) });
+      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal, sourceId: row.sourceId, auditAction: auditActionOf(row) });
       const { source } = view;
+      const plannedFrom = { restriction: view.restriction, mask: masksValues(call.mask), policyVersion };
       // another person's withheld pattern is not there for this person; their own says why it cannot run, and nothing is read
       if (row.ownerId !== principal.id && isWithheld(row, view)) throw new AppError('NOT_FOUND');
       const availability = availabilityOf(row, source);
@@ -82,7 +83,7 @@ export function createSavedPatternRunService(deps: {
       const anchor = call.anchor ?? held;
       if (anchor === undefined || anchor.entityType !== startTypeOf(row, source)) throw new AppError('INVALID_REQUEST');
       if (row.kind !== 'definition' && call.cursor !== undefined) throw new AppError('INVALID_REQUEST');
-      const run = { traceId: call.traceId, principal, sourceId: row.sourceId, mask: call.mask, continue: call.continue, signal: call.signal };
+      const run = { traceId: call.traceId, principal, sourceId: row.sourceId, mask: call.mask, continue: call.continue, signal: call.signal, plannedFrom };
       const answer: SavedPatternRunResponse =
         row.kind === 'definition'
           ? await deps.patternRuns.run({ ...run, definition: row.definition, anchor, limit: call.limit, cursor: call.cursor })

@@ -728,8 +728,8 @@ const rateLimitedRefusalSchema = z.object({ name: named, code: z.literal('RATE_L
 const sourceUnavailableRefusalSchema = z
   .object({ name: named, code: z.literal('SOURCE_UNAVAILABLE'), reason: z.enum(SOURCE_UNAVAILABLE_REASONS), retryAfterMs: z.number().int().nonnegative().optional() })
   .refine((fields) => fields.retryAfterMs === undefined || fields.reason === 'repeated-timeouts', { message: 'only repeated-timeouts has a wait' });
-/** A refusal of a run names a reason about the saved pattern it names, a closed investigation, a run of the caller's still in progress (with its ID, and only then) or a list already saved (with the list and its time, and only then), no other reason of `CONFLICT`. */
-const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved', 'pack-id-taken'] as const;
+/** A refusal of a run names a reason about the saved pattern it names, access that changed while it was answered, a closed investigation, a run of the caller's still in progress (with its ID, and only then) or a list already saved (with the list and its time, and only then), no other reason of `CONFLICT`. */
+const EXTENSION_CONFLICT_REASONS = ['pattern-changed', 'pattern-unavailable', 'investigation-read-only', 'run-in-progress', 'record-no-longer-valid', 'run-not-ended', 'already-saved', 'pack-id-taken', 'read-access-changed'] as const;
 const conflictRefusalSchema = z
   .object({ name: named, code: z.literal('CONFLICT'), reason: z.enum(EXTENSION_CONFLICT_REASONS), runId: errorDetailsSchema.shape.runId, savedListId: errorDetailsSchema.shape.savedListId, savedAt: errorDetailsSchema.shape.savedAt })
   .refine((fields) => (fields.reason === 'run-in-progress') === (fields.runId !== undefined), { message: 'a run-in-progress refusal names the run, and nothing else does' })

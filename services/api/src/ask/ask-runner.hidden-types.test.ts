@@ -6,7 +6,8 @@ import type { SourceModel } from '../mapping/model.js';
 import { narrowSource } from '../mapping/narrow.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
 import { communitySeams } from '../seams/community-seams.js';
-import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
+import { changingPolicy, DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
+import { createDerivedNeighborsService } from '../graph/derived-neighbors-service.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { createAskRunnerFactory, type AskRunnerServices } from './ask-runner.js';
 
@@ -34,6 +35,30 @@ function rig(hidden: Hidden) {
   const support = () => runner.run({ templateId: 'derived-edge-support', params: { ruleId: 'through-item', ends: [REF, { entityType: 'person', stableId: 'p2' }] } });
   return { rule, pattern, derive, run, searched, resumed, support, read };
 }
+
+describe('an Ask run of a derived rule whose access changes between the checks made before it reads', () => {
+  const changed = (after: Parameters<typeof changingPolicy>[0]) => {
+    const { policy, arm } = changingPolicy(after);
+    const views = createSourceAccess({ mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
+    const runMany = vi.fn(() => Promise.reject(new Error('the source was read')));
+    const derivedNeighbors = createDerivedNeighborsService({ gate: { runMany } as never, access: views, entities: { read: runMany } as never });
+    const runner = createAskRunnerFactory({ derivedNeighbors, mapping, views } as unknown as AskRunnerServices)({ principal: principalFixture, traceId: 't' })({ sourceId: 'demo', mask: false });
+    arm();
+    return { runMany, asked: () => runner.run({ templateId: 'derived-rule-run', params: { ref: REF, ruleId: 'through-item' } }) };
+  };
+
+  it('answers that the access changed when the rule leaves the view between them, never an exact zero, and reads nothing', async () => {
+    const { asked, runMany } = changed({ entityTypes: ['item'] });
+    expect(await asked()).toMatchObject({ status: 'refused', refusal: { code: 'CONFLICT', reason: 'read-access-changed' } });
+    expect(runMany).not.toHaveBeenCalled();
+  });
+
+  it('answers not found when access to the source ends between them', async () => {
+    const { asked, runMany } = changed('ended');
+    expect(await asked()).toMatchObject({ status: 'refused', refusal: { code: 'NOT_FOUND' } });
+    expect(runMany).not.toHaveBeenCalled();
+  });
+});
 
 describe('an Ask run for a person a type is hidden from', () => {
   it('answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name', async () => {

@@ -6,7 +6,8 @@ import { LINKED_ENTITIES_ID, linkedEntitiesTemplate } from '../gate/templates/li
 import { LINKED_MAX_HOPS, linkedEntitiesRequestOf } from '../gate/templates/linked-entities-statement.js';
 import { SHARED_ATTRIBUTE_ID, sharedAttributeTemplate } from '../gate/templates/shared-attribute.js';
 import { sharedAttributeRequestOf } from '../gate/templates/shared-attribute-statement.js';
-import type { Gate, GatePage, GateRequest, Params, SourceAllowlist } from '../gate/types.js';
+import { viewChanged } from '../gate/planned-from.js';
+import type { Gate, GatePage, GateRequest, Params, PlannedFrom, SourceAllowlist } from '../gate/types.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel, PresetModel, SourceModel } from '../mapping/model.js';
 import type { Principal } from '../seams/seams.js';
@@ -24,6 +25,8 @@ interface TemplateRunServiceRequest {
   /** Continue a run that stopped as heavy: no estimate is read and the page is at most `HEAVY_CONTINUE_LIMIT`. */
   readonly continue?: boolean;
   readonly signal?: AbortSignal;
+  /** The access the caller's own checks were made under: a run that finds another reads nothing and answers `CONFLICT`. */
+  readonly plannedFrom?: PlannedFrom;
 }
 
 export interface TemplateRunService {
@@ -180,8 +183,11 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
     async run(request) {
       const mapped = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
       const auditAction = (mapped === undefined ? undefined : resolveId(mapped, request.id))?.auditAction ?? sharedAttributeTemplate.auditAction;
-      const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction, rate: 'count' });
+      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction, rate: 'count' });
       const { source, allowlist } = view;
+      const planned = { restriction: view.restriction, mask: masksValues(request.mask), policyVersion };
+      // before the preset is looked for in the view: a run is never answered as not there for what the person lost while it was asked
+      if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const resolved = resolveId(source, request.id);
       if (resolved === undefined) throw new AppError('NOT_FOUND');
       const { params, limit: asked } = resolved.templateId === LINKED_ENTITIES_ID ? linkedEntitiesParamsOf(request.params, resolved.preset, allowlist, source, now()) : sharedAttributeParamsOf(request.params, resolved.preset, allowlist, source, now());
@@ -189,7 +195,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
       // a page above the source's `max_page` is refused by the run's own gate call before anything is read, so the estimate is not read first
       const aboveMaxPage = requested !== undefined && requested > source.budgets.maxPage;
       const limit = request.continue === true && !aboveMaxPage ? continueLimitOf(requested, source) : asked;
-      const gateRequest: GateRequest = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, templateId: resolved.templateId, params, limit, mask: request.mask, plannedFrom: view, ...(request.signal === undefined ? {} : { signal: request.signal }) };
+      const gateRequest: GateRequest = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, templateId: resolved.templateId, params, limit, mask: request.mask, plannedFrom: planned, ...(request.signal === undefined ? {} : { signal: request.signal }) };
       // a hop count above what the template and the source allow is refused by the run's own gate call too, with nothing read for the estimate
       const hops = request.params['maxHops'];
       const aboveHopCap = resolved.templateId === LINKED_ENTITIES_ID && typeof hops === 'number' && hops > Math.min(LINKED_MAX_HOPS, source.budgets.maxHops);
