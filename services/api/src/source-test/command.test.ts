@@ -426,3 +426,71 @@ describe('a configuration or database problem', () => {
     expect(result.fake.drivers[0]?.closeCalls).toBe(1);
   });
 });
+
+describe('the event of the write probe', () => {
+  const READ_ONLY = { rows: [SERVER_ROW], privileges: [] };
+  const PROBE_ARGS = ['--name', 'alpha', '--write-probe'];
+  const NOT_RECORDED = 'the write probe did not run: its event could not be stored, and no write is tried without it\n';
+  const probeEvents = (audit: ReturnType<typeof createMemoryAuditStore>) => audit.events.filter((event) => event.action === 'source.write_probe');
+
+  /** A store that takes the events of the reads and answers the probe's own as `answer` says. */
+  function refusingTheProbe(answer: () => Promise<void>) {
+    const audit = createMemoryAuditStore();
+    const stored = audit.sink.record.bind(audit.sink);
+    audit.sink.record = (event, options) => (event.action === 'source.write_probe' ? answer() : stored(event, options));
+    return audit;
+  }
+
+  it('is stored before the write transaction is opened, with the person and the source and no detail', async () => {
+    const probes = fakeProbeDriver();
+    const audit = createMemoryAuditStore();
+    const storedAtOpen: number[] = [];
+    const result = await run(PROBE_ARGS, env(), READ_ONLY, {
+      openAuditStore: () => audit,
+      openProbeDriver: (settings) => {
+        storedAtOpen.push(probeEvents(audit).length);
+        return probes.factory(settings);
+      },
+    });
+    expect(result.code).toBe(0);
+    expect(storedAtOpen).toEqual([1]);
+    const principal = await result.store.localPrincipal();
+    expect(probeEvents(audit)).toEqual([{ actorId: principal.id, actorRole: principal.role, action: 'source.write_probe', result: 'success', sourceId: 'alpha', traceId: expect.stringMatching(/^tr-cli-\d+$/) }]);
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('MARKER_STORE_DOWN'))],
+    ['times out', () => new Promise<void>((_resolve, reject) => setTimeout(() => reject(new Error('MARKER_TIMEOUT')), 50))],
+  ])('opens no write transaction, says so and exits 1 when the store %s', async (_name, answer) => {
+    const probes = fakeProbeDriver();
+    const result = await run(PROBE_ARGS, env(), READ_ONLY, { openProbeDriver: probes.factory, openAuditStore: () => refusingTheProbe(answer) });
+    expect(result.code).toBe(1);
+    expect(result.err).toBe(NOT_RECORDED);
+    expect(result.out).toBe('');
+    expect(probes.settings).toEqual([]);
+    expect(probes.sessions).toEqual([]);
+    expect(result.store.checks).toEqual([]);
+  });
+
+  it.each([
+    ['without the flag', ['--name', 'alpha'], READ_ONLY],
+    ['for a server version outside the support matrix', PROBE_ARGS, { rows: [{ ...SERVER_ROW, version: '4.4.0' }], privileges: [] }],
+    ['for a source that did not answer', PROBE_ARGS, { beginError: neo4jError('ServiceUnavailable') }],
+  ] as const)('is not written %s', async (_name, args, behaviour) => {
+    const probes = fakeProbeDriver();
+    const result = await run(args, env(), behaviour, { openProbeDriver: probes.factory });
+    expect(probeEvents(result.audit)).toEqual([]);
+    expect(probes.settings).toEqual([]);
+  });
+
+  it.each([
+    ['the statement is accepted', {}],
+    ['the server refuses it', { runError: neo4jError('Neo.ClientError.Security.Forbidden') }],
+    ['it cannot be completed', { runError: neo4jError('Neo.TransientError.General.DatabaseUnavailable') }],
+    ['the rollback fails', { rollbackError: neo4jError('ServiceUnavailable') }],
+  ] as const)('says the same whatever the probe finds: %s', async (_name, behaviour) => {
+    const probes = fakeProbeDriver(behaviour);
+    const result = await run(PROBE_ARGS, env(), READ_ONLY, { openProbeDriver: probes.factory });
+    expect(probeEvents(result.audit).map(({ actorId: _actor, traceId: _trace, ...rest }) => rest)).toEqual([{ actorRole: (await result.store.localPrincipal()).role, action: 'source.write_probe', result: 'success', sourceId: 'alpha' }]);
+  });
+});

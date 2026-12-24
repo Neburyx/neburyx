@@ -673,7 +673,7 @@ The environment (the logins themselves, `DATABASE_URL`) is read at start and nee
 DATABASE_URL=… NEBURYX_CONFIG=… GRAPH_USER=… GRAPH_PASSWORD=… neburyx test-source --name my-graph
 ```
 
-`--write-probe` also tries to create one node in a transaction that is always rolled back, to confirm the login cannot write. Use it only in a test environment, never against a source you cannot afford to touch.
+`--write-probe` also tries to create one node in a transaction that is always rolled back, to confirm the login cannot write. Use it only in a test environment, never against a source you cannot afford to touch. The command records the event `source.write_probe` before it tries the write, and tries none when the event cannot be stored.
 
 It exits `0` for pass and warn; `1` for fail and for any configuration, mapping, database or run error; and `2` for a usage error or a source name that is not configured.
 

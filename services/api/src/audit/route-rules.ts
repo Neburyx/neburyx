@@ -134,7 +134,7 @@ export const COMMAND_RULES: Readonly<Record<string, AuditRule>> = {
   migrate: { releases: 'nothing', none: 'it makes the store an event would be written to' },
   init: { releases: 'source', none: 'it reads a source’s schema before any store is set up for the audit' },
   'test-source': { releases: 'source', events: durable('source.connectivity', 'source.capabilities', 'source.privileges', 'source.schema_tokens', 'source.schema_indexes', 'source.stable_id_duplicates', 'source.degree_probe') },
-  'test-source --write-probe': { releases: 'nothing', none: 'a write that is rolled back and reads nothing back: no event is written for it' },
+  'test-source --write-probe': { releases: 'nothing', events: durable('source.write_probe'), note: 'stored before the write transaction opens, so it says the probe was about to run; a probe that is not run writes nothing' },
   'source rebind': { releases: 'application', none: 'it moves saved investigations to the new identity of a source: no event is written for it' },
   'admin invite': { releases: 'application', events: privileged('user.invite') },
   'admin recovery-link': { releases: 'application', events: privileged('user.password_reset', 'user.authenticator_reset') },

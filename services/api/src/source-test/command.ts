@@ -47,6 +47,8 @@ const NEVER_LOG: GateLogger = { warn: () => undefined };
 class CommandFailure extends Error {}
 
 const IDENTITY_MESSAGE = 'the local identity is missing; start the API once so that it creates it\n';
+const WRITE_PROBE_AUDIT_ACTION = 'source.write_probe';
+const PROBE_NOT_RECORDED_MESSAGE = 'the write probe did not run: its event could not be stored, and no write is tried without it\n';
 
 
 function describeFailure(error: unknown): string {
@@ -195,7 +197,14 @@ export async function runTestSourceCommand(args: readonly string[], env: Readonl
       throw new CommandFailure(databaseMessage(error) ?? IDENTITY_MESSAGE);
     });
     const probed: { answer?: ProbeAnswer } = {};
+    const audit = auditStore.sink;
     const probe: WriteProbe = async (source, traceId) => {
+      // the one write this product makes to a source is on record before its transaction opens: it says the probe was about to run, not what it found
+      try {
+        await audit.record({ actorId: principal.id, actorRole: principal.role, action: WRITE_PROBE_AUDIT_ACTION, result: 'success', sourceId: source.id, traceId });
+      } catch {
+        throw new CommandFailure(PROBE_NOT_RECORDED_MESSAGE);
+      }
       // said before the probe opens its transaction, on the stream that is not the report
       io.stderr.write(`write probe: opening a write transaction on source ${source.id} and rolling it back\n`);
       probed.answer = await runWriteProbe(source, traceId, { env, logger: probeLogger, ...(io.openProbeDriver === undefined ? {} : { createDriver: io.openProbeDriver }) });
