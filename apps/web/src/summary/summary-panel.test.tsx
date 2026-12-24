@@ -13,6 +13,7 @@ import { edge, key, node, ref } from '../state/test-data.js';
 import { elementKey } from '../state/keys.js';
 import { FAILURE_KIND_TEXT } from './copy.js';
 import { SummaryPanel } from './summary-panel.js';
+import { AiPanelGate } from '../ai/ai-panel-gate.js';
 import { useSummary, type SummaryModel } from './use-summary.js';
 import { SummarySessionProvider, createSummarySession } from './summary-session.js';
 
@@ -323,6 +324,24 @@ describe('the summary panel: editable text', () => {
     expect(screen.getByText('Edited')).toBeTruthy();
     expect(screen.getByText('AI-drafted')).toBeTruthy();
     expect((screen.getByLabelText('Sentence 2').closest('li') as HTMLElement).querySelectorAll('button')).toHaveLength(1);
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it('keeps the draft and its edit across a second opening by a signed-in person, and sends nothing for it', async () => {
+    const h = harness(async () => ok(draft()));
+    render(
+      <ClientStateProvider state={h.state}>
+        <AiPanelGate close={() => undefined}>{h.tree(true)}</AiPanelGate>
+      </ClientStateProvider>,
+    );
+    await screen.findByRole('heading', { name: 'Draft' });
+    await userEvent.type(screen.getByLabelText('Sentence 2'), ' More.');
+    const edited = (screen.getByLabelText('Sentence 2') as HTMLTextAreaElement).value;
+    act(() => h.state.conceal('inv-1'));
+    expect(screen.queryByRole('heading', { name: 'Draft' })).toBeNull();
+    act(() => void h.state.resume('inv-1'));
+    expect((screen.getByLabelText('Sentence 2') as HTMLTextAreaElement).value).toBe(edited);
+    expect(screen.getByText('Edited')).toBeTruthy();
     expect(h.sent).toHaveLength(1);
   });
 

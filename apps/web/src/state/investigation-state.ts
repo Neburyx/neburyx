@@ -54,6 +54,8 @@ export interface InvestigationState {
   readonly edgeRefs: readonly EdgeRef[];
   /** Which opening of an investigation this is: it grows each time one is loaded, restored or the source is bound, never when its record or graph changes, so an answer to a read that began before an opening can tell that the investigation shown is not the one it was asked for. */
   readonly opened: number;
+  /** The investigation taken off the workspace while the server is asked about it, so that what is held beside the workspace for it, such as an AI panel's text, is kept until the answer. */
+  readonly concealed?: string;
 }
 
 export interface LoadedInvestigation {

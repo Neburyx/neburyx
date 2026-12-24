@@ -151,6 +151,8 @@ export function createClientState(): ClientState {
   const current = (held: InvestigationState): boolean => readFor(held.resultKeys, maskFor(held.sourceId));
   const setAside = new Map<string, SetAside>();
   // a workspace of no investigation is never set aside, so what only it held goes once something has taken its place
+  /** Ends the holding of an investigation taken off the workspace, so that what was kept beside it goes too. */
+  const letGoOfConcealed = (): void => investigation.restore({ id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
   /** Drops what was read for `left` and nothing held still shows. */
   const dropResults = (left: InvestigationState): void => {
     const held = [investigation.view.getState(), ...[...setAside.values()].map((entry) => entry.investigation)];
@@ -382,6 +384,7 @@ export function createClientState(): ClientState {
     forget(id) {
       const shown = investigation.view.getState();
       if (shown.id !== id) {
+        if (shown.concealed === id) letGoOfConcealed();
         const held = setAside.get(id);
         setAside.delete(id);
         if (held !== undefined) dropResults(held.investigation);
@@ -396,13 +399,17 @@ export function createClientState(): ClientState {
       const shown = investigation.view.getState();
       if (shown.id !== id) return;
       if (!rereading.getState()) setAside.set(id, { investigation: shown, presentation: presentation.snapshot() });
-      investigation.restore({ id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [] });
+      investigation.restore({ id: null, sourceId: null, record: null, resultKeys: [], nodeRefs: [], edgeRefs: [], concealed: id });
       rereading.setState(false);
       presentation.reset();
     },
     dropLostSources(listed) {
       const lost = (sourceId: string | null): sourceId is string => sourceId !== null && !listed.has(sourceId);
-      for (const [id, held] of setAside) if (lost(held.investigation.sourceId)) setAside.delete(id);
+      for (const [id, held] of setAside) {
+        if (!lost(held.investigation.sourceId)) continue;
+        setAside.delete(id);
+        if (investigation.view.getState().concealed === id) letGoOfConcealed();
+      }
       let shown = investigation.view.getState();
       if (shown.id === null && lost(shown.sourceId)) {
         presentation.reset();

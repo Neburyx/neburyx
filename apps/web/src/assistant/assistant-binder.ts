@@ -28,7 +28,8 @@ export function followClearNotice(state: ClientState, session: AssistantSession)
     listening = principalId;
     if (principalId === null) return;
     stop = notice.listen(principalId, (investigationId) => {
-      if (investigationId !== state.investigation.getState().id) return;
+      const { id, concealed } = state.investigation.getState();
+      if (investigationId !== (id ?? concealed)) return;
       // a read that is out began before the clearing and is dropped when it arrives; a thread that is shown stays on screen and is read again beside it
       session.invalidated.token += 1;
       const { kind } = session.stored.getState();
@@ -64,6 +65,8 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
   const syncThread = (): void => {
     const held = session.store.getState();
     const investigation = state.investigation.getState();
+    // nothing is decided while the server is asked about the investigation: its answer either brings it back or drops it
+    if (investigation.concealed !== undefined) return;
     // a closed, archived or reopened investigation starts a new thread: the server cleared its own, and what the panel holds goes with it
     const now = investigation.record?.status;
     if (now !== status) {
