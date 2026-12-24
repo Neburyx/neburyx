@@ -51,6 +51,10 @@
       "ignoreDependencies": ["@neburyx/contracts", "@neburyx/ee-ask", "@neburyx/ee-audit", "@neburyx/ee-auth", "@neburyx/ee-evidence", "@neburyx/ee-policy", "@neburyx/test-containers", "@neburyx/test-idp"]
     },
     "tools/test-register": {},
+    "tools/authorization-suite": {
+      // the configuration each run of a mutant is started with, named to the runner by path
+      "entry": ["src/mutation.config.ts"]
+    },
     "tools/save-suite": {
       // Imported by services/api source that this package compiles through a relative path; declared so that a build from a clean tree makes it first.
       "ignoreDependencies": ["@neburyx/test-containers", "@neburyx/test-neo4j"]
