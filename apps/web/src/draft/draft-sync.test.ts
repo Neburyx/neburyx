@@ -912,7 +912,7 @@ describe('a draft taken off the screen while it waited to be written', () => {
     move(2);
     state.conceal(ID);
     await sync.written(ID);
-    const work = sync.refusedWork(ID, state.accessOf(ID) as string, 'b1');
+    const work = sync.refusedWork(ID, state.accessOf(ID) as string, 'b1', false);
     expect(work?.layout.nodes.map((node) => node.x)).toEqual([2]);
   });
 
@@ -933,7 +933,7 @@ describe('a draft taken off the screen while it waited to be written', () => {
     move(2);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(sync.status.getState()).toEqual({ kind: 'conflict' });
-    const work = sync.refusedWork(ID, state.accessOf(ID) as string, 'b1');
+    const work = sync.refusedWork(ID, state.accessOf(ID) as string, 'b1', false);
     expect(work?.layout.nodes.map((node) => node.x)).toEqual([2]);
     sync.restoreRefused(ID, { version: 5, notes: null, basedOnViewId: null }, { entityTypes: [], relTypes: [], time: null, properties: [] }, 'b1');
     expect(sync.status.getState()).toEqual({ kind: 'idle' });
@@ -1149,7 +1149,7 @@ describe('the draft of a person something is hidden from', () => {
   const SHOWED_NOTHING = fail({ code: 'CONFLICTED_VIEW_VERSION', message: 'x', retryable: false, traceId: 't', details: { reason: 'read-showed-nothing' } });
 
   /** A rig whose writes take `took` each, over a draft adopted from a read of a person something is hidden from. */
-  function paced(took: number, answers: (call: number) => ApiResult<DraftWriteResponse> = (call) => OK(call + 1), options: { readonly paced?: boolean; readonly readEmpty?: boolean } = { paced: true }) {
+  function paced(took: number, answers: (call: number) => ApiResult<DraftWriteResponse> = (call) => OK(call + 1), options: { readonly paced?: boolean; readonly readEmpty?: boolean; readonly rehash?: boolean } = { paced: true }) {
     const made = rig(undefined, false);
     const started: number[] = [];
     const client = fakeClient({
@@ -1224,6 +1224,37 @@ describe('the draft of a person something is hidden from', () => {
     expect(made.started).toHaveLength(2);
   });
 
+  it('holds up no other draft', async () => {
+    const { state, sync, write, move, started } = paced(20_000);
+    await write();
+    const other = '0192f000-0000-7000-8000-0000000000b2';
+    const shown = state.investigation.getState();
+    state.show({ id: other, sourceId: 'demo', record: shown.record as NonNullable<typeof shown.record>, resultKeys: [key('demo')], nodeRefs: [...shown.nodeRefs], edgeRefs: [] }, [{ key: key('demo'), result: result('demo', ['A']) }]);
+    sync.adopt(other, { version: 1, notes: null, basedOnViewId: null, basis: 'b1', writable: true, paced: true });
+    move(2);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(started).toHaveLength(2);
+  });
+
+  it('does not wait on the write a changed mapping releases', async () => {
+    const { sync, write, started } = paced(20_000, undefined, { paced: true, rehash: true });
+    await write();
+    sync.releaseRehash(ID);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).toHaveLength(2);
+  });
+
+  it('keeps the person held where a retry, while they wait to leave, finds the read showed nothing', async () => {
+    const { sync, move } = paced(0, (call) => (call === 1 ? SERVER_DOWN : SHOWED_NOTHING), { paced: true, readEmpty: true });
+    move(1);
+    let answer: boolean | undefined;
+    void sync.settle().then((leave) => (answer = leave));
+    await vi.advanceTimersByTimeAsync(0);
+    sync.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([sync.status.getState().kind, sync.leaving.getState(), answer]).toEqual(['conflict', true, undefined]);
+  });
+
   it('holds the person who leaves work made from a read that showed nothing, until they say to go on without it', async () => {
     const { sync, move, asks } = paced(0, () => SHOWED_NOTHING, { paced: true, readEmpty: true });
     move(1);
@@ -1246,15 +1277,51 @@ describe('the draft of a person something is hidden from', () => {
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     move(2);
     const access = state.accessOf(ID) as string;
-    expect(sync.refusedWork(ID, access, 'b1')?.layout.nodes.map((node) => node.x)).toEqual([2]);
-    expect(sync.refusedWork(ID, access, 'b2')?.layout.nodes.map((node) => node.x)).toEqual([2]);
+    expect(sync.refusedWork(ID, access, 'b1', false)?.layout.nodes.map((node) => node.x)).toEqual([2]);
+    expect(sync.refusedWork(ID, access, 'b2', false)?.layout.nodes.map((node) => node.x)).toEqual([2]);
+  });
+
+  it('gives work back for another read that shows nothing, as after a check that ran out of time again', async () => {
+    const { state, sync, move } = paced(0, () => fail({ code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 't', details: { reason: 'draft-over-read-limit' } }));
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    const access = state.accessOf(ID) as string;
+    expect(sync.refusedWork(ID, access, 'b2', true)?.layout.nodes.map((node) => node.x)).toEqual([1]);
+    expect(sync.refusedWork(ID, access, 'b2', false)).toBeUndefined();
+    expect(sync.refusedWork(ID, 'another', 'b1', true)).toBeUndefined();
+  });
+
+  it('keeps holding work shown again when its next write is a conflict of another kind', async () => {
+    const { sync, move, asks } = paced(0, (call) => (call === 1 ? SHOWED_NOTHING : CONFLICT), { paced: true, readEmpty: true });
+    move(1);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    sync.restoreRefused(ID, { version: 5, notes: null, basedOnViewId: null }, { entityTypes: [], relTypes: [], time: null, properties: [] }, 'b2');
+    move(2);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect([sync.status.getState().kind, sync.holdsUnsaved(), asks()]).toEqual(['conflict', true, true]);
+  });
+
+  it('lets go once what was drawn is taken back, and holds again a change made after the person went on', async () => {
+    const { state, sync, move, asks } = paced(0, () => SHOWED_NOTHING, { paced: true, readEmpty: true });
+    const node = elementKey(ref('demo', 'type-a', 'A'));
+    state.presentation.pin([node]);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(sync.holdsUnsaved()).toBe(true);
+    state.presentation.unpin([node]);
+    expect([sync.holdsUnsaved(), sync.needsSettle(), asks()]).toEqual([false, false, false]);
+    state.presentation.pin([node]);
+    expect(sync.holdsUnsaved()).toBe(true);
+    sync.leaveAnyway();
+    expect(sync.holdsUnsaved()).toBe(false);
+    move(2);
+    expect(sync.holdsUnsaved()).toBe(true);
   });
 
   it('does not give work back for another read where the draft it was drawn on showed something', async () => {
     const { state, sync, move } = paced(0, () => SHOWED_NOTHING);
     move(1);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    expect(sync.refusedWork(ID, state.accessOf(ID) as string, 'b2')).toBeUndefined();
+    expect(sync.refusedWork(ID, state.accessOf(ID) as string, 'b2', false)).toBeUndefined();
   });
 
   it('writes held work on the version it was read at where the read is another, so that the server judges it', async () => {

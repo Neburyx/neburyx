@@ -84,6 +84,9 @@ function applyPresentation(state: ClientState, draft: InvestigationResponse['dra
   if (draft.layout.viewport !== undefined) state.presentation.setViewport(draft.layout.viewport);
 }
 
+/** Whether a stored draft, as it is answered, shows no item. */
+const showsNothing = ({ layout, queryContext }: InvestigationResponse['draft']): boolean => layout.nodes.length === 0 && queryContext.loaded.nodes.length === 0;
+
 /** The write that stores the draft under the current mapping waits until the banner has been shown, and is not made for an investigation that cannot be changed, or by a person who can save nothing. */
 function adoptDraft(state: ClientState, sync: ReturnType<typeof draftSyncOf>, read: InvestigationResponse, held: { readonly notes: string | null; readonly kept?: KeptItems; readonly filters?: QueryContextDocument['filters']; readonly carried?: CarriedContext }, viewOnly: boolean): void {
   const { investigation, draft, unmapped, mappingChange } = read;
@@ -92,7 +95,7 @@ function adoptDraft(state: ClientState, sync: ReturnType<typeof draftSyncOf>, re
   accessNoticesOf(state).set(read.accessChanged === true ? investigation.id : undefined);
   mappingNoticesOf(state).set(mappingChange === undefined ? undefined : { investigationId: investigation.id, droppedFilters: mappingChange.droppedFilters, hasUnmapped: (unmapped?.nodes.length ?? 0) + (unmapped?.edges.length ?? 0) > 0, canChange, ...(rehash ? { onShown: () => sync.releaseRehash(investigation.id) } : {}) });
   const basis = read.basis === undefined ? {} : { basis: read.basis };
-  const paced = read.reusable === false ? { paced: true, readEmpty: draft.layout.nodes.length === 0 && draft.queryContext.loaded.nodes.length === 0 } : {};
+  const paced = read.reusable === false ? { paced: true, readEmpty: showsNothing(draft) } : {};
   sync.adopt(investigation.id, { version: draft.version, basedOnViewId: draft.basedOnViewId, ...basis, ...paced, ...held, writable: true, ...(rehash ? { rehash: true } : {}) });
 }
 
@@ -201,7 +204,7 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   presence.fromRead(id, read.value.savedCheckedList, started);
   const { investigation, draft, unmapped, access, reusable } = read.value;
   // work the server would not keep is nowhere else: where the server answers the same access and the same read it was drawn from, it is shown again, read anew
-  const work = context.signedIn !== true || access === undefined || investigation.sourceState !== 'available' ? undefined : draftSyncOf(state, client).refusedWork(id, access, read.value.basis);
+  const work = context.signedIn !== true || access === undefined || investigation.sourceState !== 'available' ? undefined : draftSyncOf(state, client).refusedWork(id, access, read.value.basis, showsNothing(draft));
   if (work !== undefined) return showRefusedWork(client, state, read.value, work, context, signal);
   if (context.signedIn === true && state.holds(id)) {
     // what is held was read under the access it was opened with: under another, or where a type is hidden, it is dropped and the investigation opens as new

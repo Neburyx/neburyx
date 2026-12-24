@@ -87,7 +87,8 @@ interface Session {
   /** The held draft was made from a read that showed nothing: it holds the person who leaves, though the draft is conflicted. */
   heldConflict: boolean;
   readonly paced: boolean;
-  readonly readEmpty: boolean;
+  /** The draft was taken from a read that showed nothing, and no write of it has been stored since. */
+  readEmpty: boolean;
   /** The earliest a delayed write of this draft is made. */
   notBefore: number;
   /** The person chose to go on without saving it: it no longer holds them back. */
@@ -176,8 +177,8 @@ export interface DraftSync {
   needsSettle(): boolean;
   /** Waits for the write of a draft taken off the screen, sending once more what such a write could not store; answers the failure when it still cannot, and then the draft is kept. */
   written(investigationId: string): Promise<ApiFailure | undefined>;
-  /** The work the server would not keep of the investigation, where it was drawn under this access and from the read `basis` names, or on a read that showed nothing. */
-  refusedWork(investigationId: string, access: string, basis: string | undefined): Pick<DraftWriteRequest, 'layout' | 'queryContext'> | undefined;
+  /** The work the server would not keep of the investigation, where it was drawn under this access and from the read `basis` names, or where that read or this one (`readEmpty`) showed nothing. */
+  refusedWork(investigationId: string, access: string, basis: string | undefined, readEmpty: boolean): Pick<DraftWriteRequest, 'layout' | 'queryContext'> | undefined;
   /** Takes up work that is shown again: it is written on the notes and view of the answer, and on its version where `basis` is the read it was drawn from; its filters are applied once the mapping of its source is known. */
   restoreRefused(investigationId: string, stored: DraftAccepted, filters: QueryContextDocument['filters'], basis: string | undefined): void;
   /** Whether a signed-in person's work is held only here for some investigation. */
@@ -399,6 +400,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       session.unsent = undefined;
       session.refusedBody = undefined;
       session.heldConflict = false;
+      session.readEmpty = false;
       noteCleared();
       if (stillShown) {
         endFailing();
@@ -497,7 +499,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
 
   /** Holds the draft refused as too much, or as made from a read that showed nothing; while one is held, a later one that will not be sent again takes its place, so that no older work is shown again. */
   const keepRefused = (session: Session, body: DraftWriteRequest, failure: ApiFailure, verdict: Verdict): void => {
-    if (showedNothing(failure)) session.heldConflict = true;
+    // work already held stays the only copy of it also where the newer refusal is a conflict of another kind
+    if (showedNothing(failure) || (verdict === 'conflict' && session.refusedBody !== undefined)) session.heldConflict = true;
     if (tooMuchOf(failure) !== undefined || showedNothing(failure) || (session.refusedBody !== undefined && (verdict === 'rejected' || verdict === 'conflict'))) session.refusedBody = body;
   };
 
@@ -576,6 +579,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         session.basis = result.value.basis;
         session.lastJson = json;
         session.refusedBody = undefined;
+        session.readEmpty = false;
         noteCleared();
         return undefined;
       }
@@ -655,7 +659,15 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     if (state.rereading.getState()) return;
     // what is drawn after such a conflict is held as it is now, since no write of it follows
     const conflicted = currentId === null ? undefined : sessions.get(currentId);
-    if (conflicted?.conflicted === true && conflicted.heldConflict && state.investigation.getState().record !== null) conflicted.refusedBody = documentOf(conflicted);
+    if (conflicted?.conflicted === true && conflicted.heldConflict && state.investigation.getState().record !== null) {
+      const drawn = documentOf(conflicted);
+      const json = JSON.stringify(drawn);
+      if (json !== JSON.stringify(conflicted.refusedBody)) {
+        // taken back to what was read, nothing is left to hold; a change since the person said to go on is held again
+        conflicted.refusedBody = json === conflicted.lastJson ? undefined : drawn;
+        conflicted.abandoned = false;
+      }
+    }
     const shown = shownSession();
     if (shown === undefined) return;
     applyFilters(shown.session);
@@ -885,11 +897,11 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       if (session !== undefined && session.sending === undefined && session.unsent !== undefined) sendPrevious(session.unsent);
       return session?.sending;
     },
-    refusedWork(investigationId, access, basis) {
+    refusedWork(investigationId, access, basis, readEmpty) {
       const session = sessions.get(investigationId);
       if (basis === undefined || session === undefined || session.access !== access) return undefined;
-      // work drawn on an empty read is kept also when the read shows something now: its next write is then a conflict, and it is never dropped without a word
-      return session.basis === basis || (session.paced && session.readEmpty) ? session.refusedBody : undefined;
+      // where the read it was drawn on or the one made now shows nothing, the two differ for that alone and the work is kept: the server judges its next write, so that it is never dropped without a word
+      return session.basis === basis || (session.paced && (session.readEmpty || readEmpty)) ? session.refusedBody : undefined;
     },
     restoreRefused(investigationId, stored, filters, basis) {
       const session = sessions.get(investigationId);
