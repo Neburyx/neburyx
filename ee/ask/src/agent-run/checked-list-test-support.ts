@@ -113,7 +113,7 @@ export interface RigOptions {
   /** Whether the person may still read the source; they may when absent, and `unknown` is a check that cannot answer. */
   readonly readable?: boolean | 'unknown';
   /** Whether the person may read the source without the mask; absent, the host cannot say. */
-  readonly mayReveal?: boolean;
+  readonly mayReveal?: boolean | 'unknown';
   /** The queued audit writer rejects every event. */
   readonly queueFails?: boolean;
 }
@@ -160,7 +160,14 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     },
     packPatterns: () => options.patterns ?? PACK_A,
     policyMasks: async () => options.policyMasks === true,
-    ...(options.mayReveal === undefined ? {} : { mayReveal: async () => options.mayReveal === true }),
+    ...(options.mayReveal === undefined
+      ? {}
+      : {
+          mayReveal: async () => {
+            if (options.mayReveal === 'unknown') throw new Error('no decision');
+            return options.mayReveal === true;
+          },
+        }),
     audit,
     principalRole: 'investigator',
     traceId: 'trace-1',

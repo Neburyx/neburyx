@@ -204,7 +204,7 @@ export interface ExtensionRequest {
   readonly askSourceReadable?: (sourceId: string) => Promise<void>;
   /** Whether the caller may read the source now: it is configured and the policy allows it, the rule a replay of a stored answer is checked by. Reads no source and records nothing. */
   readonly sourceReadable?: (sourceId: string) => Promise<boolean>;
-  /** Whether the policy lets the caller read the source without the mask now. Asks for no values and records nothing. */
+  /** Whether the policy lets the caller read the source without the mask now: nothing masks them, or they may turn the mask off. Asks for no values and records nothing. */
   readonly mayReveal?: (sourceId: string) => Promise<boolean>;
   /**
    * The elements of a view read again through the gate, for the caller and this request: the investigation must be the caller's and for the source, or the read is `NOT_FOUND`, as is a source the caller may not read. The references are

@@ -391,7 +391,8 @@ function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principa
 function mayRevealOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
   return async (sourceId) => {
     const decision = await sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf);
-    return decision.allowed && decision.mayReveal === true;
+    // a person nothing masks reads the values with no grant to reveal them
+    return decision.allowed && (!decision.maskSensitive || decision.mayReveal === true);
   };
 }
 

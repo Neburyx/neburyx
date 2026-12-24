@@ -50,6 +50,9 @@ describe('showing a saved checked list to its saver', () => {
     const lost = showRig({ stored: { document, saverName: 'One' }, policyMasks: true, mayReveal: false });
     expect(((await lost.thrown()) as ExtensionRefusal).code).toBe('NOT_FOUND');
     expect(lost.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'denied', sourceId: SOURCE, resourceType: 'checked-list' })]);
+    const unwritten = showRig({ stored: { document, saverName: 'One' }, policyMasks: true, mayReveal: false, queueFails: true });
+    expect(((await unwritten.thrown()) as ExtensionRefusal).code).toBe('NOT_FOUND');
+    expect(unwritten.queued).toEqual([]);
   });
 
   it('writes no event for a list that is still shown when the source check throws', async () => {

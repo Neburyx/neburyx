@@ -195,6 +195,15 @@ describe('the event of a checked list that is read', () => {
     expect(r.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'failed', resourceRef: RUN })]);
   });
 
+  it('is one failed event when the check of the right to values throws, and the refusal stands with the event writer failing', async () => {
+    const r = rig(storeWith(finishedRun()), { policyMasks: true, mayReveal: 'unknown' });
+    await r.refusal();
+    expect(r.queued).toEqual([expect.objectContaining({ action: 'checked-list.read', result: 'failed', resourceRef: RUN })]);
+    const unwritten = rig(storeWith(finishedRun()), { policyMasks: true, mayReveal: false, queueFails: true });
+    expect(await unwritten.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
+    expect(unwritten.queued).toEqual([]);
+  });
+
   it('is one denied event for a list made with values that a person who lost the right to them is refused, and none while they hold it', async () => {
     const lost = rig(storeWith(finishedRun()), { policyMasks: true, mayReveal: false });
     expect(await lost.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });

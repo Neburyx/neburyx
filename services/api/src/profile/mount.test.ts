@@ -13,6 +13,7 @@ import { AppError } from '../errors.js';
 import { mountExtensionRoutes } from './mount.js';
 import { createLogger } from '../logger.js';
 import { permittedToReveal } from '../masking/reveal-permit.js';
+import { grantedOn, revealingPolicy } from '../testing/masking-policy.js';
 import { communityAskClassifier, communityCaseSummarizer, communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
 import { parseMapping } from '../mapping/load.js';
@@ -193,6 +194,27 @@ describe('an answer whose reader loses their access while it is made', () => {
     const response = await app.inject({ url: URL_OF_ROUTE, headers: { accept: EXTENSION_STREAM_MEDIA_TYPE } });
     expect(response.body).not.toContain('a value');
     expect(events.filter((event) => event.action === 'request.withheld')).toHaveLength(1);
+    await app.close();
+  });
+});
+
+describe('whether a handler is told the person may read without the mask', () => {
+  const mapping = parseMapping(fileOf(baseSource({ id: 'demo' })), 'neburyx.yaml');
+  const reader: Principal = { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person a1', role: 'investigator' };
+
+  it.each([
+    ['yes of a person nothing masks, who has no grant to turn a mask off', communitySeams().policy, reader, true],
+    ['yes of a masked person who may turn the mask off', revealingPolicy(), { ...reader, ...grantedOn(true) }, true],
+    ['no of a masked person who may not', revealingPolicy(), { ...reader, ...grantedOn(false) }, false],
+  ])('says %s', async (_case, policy, person, expected) => {
+    let told: boolean | undefined;
+    const { app } = await started(extensionOf(async (request) => ((told = await request.mayReveal?.('demo')), 'ok')), {
+      previewOn: true,
+      app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), policy, principals: { resolve: async () => person, current: async () => person } } },
+    });
+    const answer = await app.inject({ url: URL_OF_ROUTE });
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(told).toBe(expected);
     await app.close();
   });
 });
