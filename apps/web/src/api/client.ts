@@ -855,7 +855,8 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       const { investigation } = result.value;
       const startsAt = investigation.startingEntity;
       // a request that named the entity by a reference is answered with that same reference; one that named it by a raw value is answered with the canonical reference of the same source and entity type
-      const named = startsAt !== null && startsAt.entityType === open.entity.entityType && ('stableId' in open.entity ? startsAt.stableId === open.entity.stableId : true);
+      // none is answered only where no node is either: a person something is hidden from, reusing an investigation whose source changed
+      const named = startsAt === null ? !('entity' in result.value) : startsAt.entityType === open.entity.entityType && ('stableId' in open.entity ? startsAt.stableId === open.entity.stableId : true);
       const sameEntity = (node: ElementRef): boolean => node.sourceId === open.entity.sourceId && node.entityType === open.entity.entityType && ('stableId' in open.entity ? node.stableId === open.entity.stableId : startsAt !== null && node.stableId === startsAt.stableId);
       return investigation.sourceId !== open.sourceId || !named || ('entity' in result.value && !sameEntity(result.value.entity.ref)) ? failed('SCHEMA_MISMATCH') : result;
     },

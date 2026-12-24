@@ -1,4 +1,4 @@
-import type { ApiClient, ApiFailure } from '../api/client.js';
+import { ACCESS_CHANGED, type ApiClient, type ApiFailure } from '../api/client.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { replaceWithRead } from '../investigations/open-flow.js';
 import type { ClientState } from '../state/client-state.js';
@@ -17,10 +17,16 @@ export type RestoreOutcome =
   | { readonly kind: 'changed-elsewhere' }
   | { readonly kind: 'read-failed'; readonly failure: ApiFailure; readonly retry: () => Promise<RestoreOutcome> };
 
-async function showRestored(client: ApiClient, state: ClientState, id: string, signal: AbortSignal | undefined): Promise<RestoreOutcome> {
-  // what a reopen would show: the draft as the server holds it now, with the mapping change it may call for
+/** What a reopen would show: the draft as the server holds it now, with the mapping change it may call for. */
+async function readAndShow(client: ApiClient, state: ClientState, id: string, signal: AbortSignal | undefined) {
   const answer = await client.getInvestigation(id, signal);
-  const shown = answer.ok ? await replaceWithRead(client, state, answer.value, signal) : answer;
+  return answer.ok ? replaceWithRead(client, state, answer.value, signal) : answer;
+}
+
+async function showRestored(client: ApiClient, state: ClientState, id: string, signal: AbortSignal | undefined): Promise<RestoreOutcome> {
+  let shown = await readAndShow(client, state, id, signal);
+  // as for an open: where the access changed while it was read, everything read is discarded and it is read once more
+  if ('failure' in shown && shown.failure === ACCESS_CHANGED && signal?.aborted !== true) shown = await readAndShow(client, state, id, signal);
   if (signal?.aborted === true || state.investigation.getState().id !== id) {
     // the read was ended or another investigation is shown: the restored draft is on the server, so what is held of it is dropped and the next open reads it
     state.forget(id);

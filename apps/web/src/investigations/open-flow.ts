@@ -132,6 +132,12 @@ async function refusedByRecord(read: InvestigationResponse, context: OpenContext
 }
 
 /**
+ * For a person something is hidden from (an answer that may not be reused), the server read every item just before it answered: one that does not come back to the page's own read means what they may see
+ * changed between the two, so both are discarded and nothing says an item is missing.
+ */
+const shortOf = (answer: InvestigationResponse, missing: boolean): ApiFailure | undefined => (missing && answer.reusable === false ? ACCESS_CHANGED : undefined);
+
+/**
  * Opens an investigation by its ID. Where the access changed while it was read, everything read is discarded and it is opened once more; a second change is the failure.
  */
 export async function openById(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
@@ -176,13 +182,13 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   }
   const save: SaveState = read.value.save.state === 'saved' ? { kind: 'saved', at: read.value.save.savedAt } : { kind: 'unsaved' };
   if (investigation.sourceState !== 'available') return (await refusedByRecord(read.value, context)) ?? openSavedLayout(state, read.value, save, context, signal);
+  // none where the person is not answered the entity the investigation started from
   const start = investigation.startingEntity;
-  if (start === null) return mismatchIn(investigation.sourceId);
   const sync = draftSyncOf(state, client);
   const mask = state.maskFor(investigation.sourceId);
-  if (isOpeningDraft(draft, start) && !isUnmappedStart(unmapped, start)) {
+  if (start !== null && isOpeningDraft(draft, start) && !isUnmappedStart(unmapped, start)) {
     const entity = await client.getEntity({ sourceId: investigation.sourceId, entityType: start.entityType, stableId: start.stableId }, { mask }, signal);
-    if (!entity.ok) return failedIn(investigation.sourceId, entity.failure);
+    if (!entity.ok) return failedIn(investigation.sourceId, shortOf(read.value, entity.failure.code === 'NOT_FOUND') ?? entity.failure);
     if (entity.value.ref.sourceId !== investigation.sourceId) return mismatchIn(investigation.sourceId);
     if (entity.access !== access) return failedIn(investigation.sourceId, ACCESS_CHANGED);
     const refused = await refusedByRecord(read.value, context);
@@ -193,6 +199,8 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   }
   const restore = await readDraftItems(client, investigation.sourceId, mask, draft, unmapped, signal, { access });
   if (!restore.ok) return failedIn(investigation.sourceId, restore.failure);
+  const short = shortOf(read.value, restore.restored.someMissing);
+  if (short !== undefined) return failedIn(investigation.sourceId, short);
   const refused = await refusedByRecord(read.value, context);
   if (refused !== undefined) return refused;
   const { nodes, edges, kept, someMissing } = restore.restored;
@@ -270,6 +278,8 @@ export async function replaceWithRead(client: ApiClient, state: ClientState, ans
   const started = savedListPresenceOf(state).readStarted();
   const read = await readDraftItems(client, sourceId, mask, draft, unmapped, signal, { access: answer.access });
   if (!read.ok) return { kind: 'failed', failure: read.failure };
+  const short = shortOf(answer, read.restored.someMissing);
+  if (short !== undefined) return { kind: 'failed', failure: short };
   // another investigation may have taken the place of this one while it was read
   if (state.investigation.getState().id !== id) return { kind: 'failed', failure: { code: 'ABORTED' } };
   const { nodes, edges, kept, someMissing } = read.restored;

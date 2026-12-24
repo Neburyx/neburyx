@@ -1,6 +1,6 @@
 import { MAX_READ_REFS, type InvestigationResponse, type ReadRefsRequest } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiResult } from '../api/client.js';
+import { ACCESS_CHANGED, type ApiResult } from '../api/client.js';
 import { AUTOSAVE_DELAY_MS, draftSyncOf } from '../draft/draft-sync.js';
 import { createClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
@@ -293,5 +293,72 @@ describe('the saved state of an investigation that is opened', () => {
   it('shows Unsaved when the server says the draft equals no view, as when the view it was based on is gone', async () => {
     const state = await openedWith({ state: 'unsaved', savedAt: null });
     expect(state.investigation.getState().record?.save).toEqual({ kind: 'unsaved' });
+  });
+});
+
+/** A source that answers one investigation read after another, the last one again, and lacks `gone` for every read by reference. */
+function changing(answers: readonly Partial<InvestigationResponse>[], gone: readonly string[] = []) {
+  const reads: string[] = [];
+  const base = rig(draftOf(['A-1', 'B']), gone);
+  const { client } = knowing([], {
+    ...base.client,
+    getInvestigation: async (id) => {
+      reads.push(id);
+      const answer = answers[Math.min(reads.length, answers.length) - 1];
+      return { ok: true, value: { investigation, draft: draftOf(['A-1', 'B']), save: { state: 'unsaved', savedAt: null }, ...answer } };
+    },
+  });
+  return { client, reads, asked: base.asked };
+}
+
+const loadedIds = (state: ReturnType<typeof createClientState>) => state.loadedGraph().nodes.map((node) => node.ref.stableId);
+
+describe('opening an investigation the server answered without what the person may not see', () => {
+  const restricted = { access: undefined, reusable: false };
+  const unstarted = { ...investigation, title: 'Investigation', startingEntity: null };
+
+  it.each([
+    ['what is left of the draft', ['B'], ['B']],
+    ['an empty canvas', [], []],
+  ])('opens an answer with no starting entity, showing %s', async (_shown, stored, shown) => {
+    const { client, asked } = changing([{ investigation: unstarted, draft: draftOf(stored) }]);
+    const state = createClientState();
+    expect(await openById(client, state, INVESTIGATION_A, CONTEXT)).toEqual({ kind: 'shown', id: INVESTIGATION_A, activation: 'fresh' });
+    expect(loadedIds(state)).toEqual(shown);
+    expect(state.investigation.getState().record).toMatchObject({ title: 'Investigation', startingEntity: null });
+    expect(asked).toHaveLength(shown.length === 0 ? 0 : 1);
+  });
+
+  it('discards both and opens once more where its own read finds fewer, and says nothing is missing', async () => {
+    const { client, reads } = changing([restricted, { ...restricted, draft: draftOf(['A-1']) }], ['B']);
+    const state = createClientState();
+    expect(await openById(client, state, INVESTIGATION_A, CONTEXT)).toEqual({ kind: 'shown', id: INVESTIGATION_A, activation: 'fresh' });
+    expect(reads).toHaveLength(2);
+    expect(loadedIds(state)).toEqual(['A-1']);
+  });
+
+  it('fails, holding nothing, where the second read finds fewer too', async () => {
+    const { client, reads } = changing([restricted], ['B']);
+    const state = createClientState();
+    expect(await openById(client, state, INVESTIGATION_A, CONTEXT)).toEqual({ kind: 'failed', failure: ACCESS_CHANGED, sourceId: 'source-a' });
+    expect(reads).toHaveLength(2);
+    expect(state.investigation.getState().id).toBeNull();
+    expect(loadedIds(state)).toEqual([]);
+  });
+
+  it('opens once more where the one entity of a new draft is no longer found', async () => {
+    const { client, reads } = changing([{ ...restricted, draft: draftOf(['A-1']) }, { ...restricted, investigation: unstarted, draft: draftOf([]) }]);
+    const state = createClientState();
+    const gone: typeof client = { ...client, getEntity: async () => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'x', retryable: false, traceId: 't' } }) };
+    expect(await openById(gone, state, INVESTIGATION_A, CONTEXT)).toMatchObject({ kind: 'shown' });
+    expect(reads).toHaveLength(2);
+    expect(loadedIds(state)).toEqual([]);
+  });
+
+  it('still says an item is missing to a person nothing is hidden from', async () => {
+    const { client, reads } = changing([{ reusable: true }], ['B']);
+    const state = createClientState();
+    expect(await openById(client, state, INVESTIGATION_A, CONTEXT)).toMatchObject({ kind: 'shown', someMissing: true });
+    expect(reads).toHaveLength(1);
   });
 });

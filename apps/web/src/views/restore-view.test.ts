@@ -1,7 +1,7 @@
 import type { InvestigationResponse, ReadRefsRequest, RestoreViewResponse } from '@neburyx/contracts';
 import { mappingNoticesOf } from '../draft/mapping-notice.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiClient, ApiResult } from '../api/client.js';
+import { ACCESS_CHANGED, type ApiClient, type ApiResult } from '../api/client.js';
 import { AUTOSAVE_DELAY_MS, draftSyncOf } from '../draft/draft-sync.js';
 import { openById, openedKey } from '../investigations/open-flow.js';
 import { INVESTIGATION_A, investigationOf, knowing, nodeOf } from '../investigations/test-data.js';
@@ -38,14 +38,14 @@ interface Options {
   readonly readFails?: () => boolean;
   readonly saveDraft?: ApiClient['saveDraft'];
   readonly beforeRead?: () => Promise<void>;
-  readonly mapping?: Partial<Pick<InvestigationResponse, 'unmapped' | 'mappingChange'>>;
+  readonly mapping?: Partial<Pick<InvestigationResponse, 'unmapped' | 'mappingChange' | 'reusable'>>;
 }
 
 function rig(options: Options = {}) {
   const writes: { version: number; notes: string | null; body?: Parameters<ApiClient['saveDraft']>[2] }[] = [];
   const restores: number[] = [];
   const asked: ReadRefsRequest[] = [];
-  let served: Pick<InvestigationResponse, 'draft' | 'save'> & Partial<Pick<InvestigationResponse, 'unmapped' | 'mappingChange'>>;
+  let served: Pick<InvestigationResponse, 'draft' | 'save'> & Partial<Pick<InvestigationResponse, 'unmapped' | 'mappingChange' | 'reusable'>>;
   const opening = { version: 3, notes: 'old note', basedOnViewId: null, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [entry('A-1')], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [{ t: 'kind-a', id: 'A-1' }], edges: [] }, expansions: [], filters: NO_FILTERS } } satisfies InvestigationResponse['draft'];
   served = { draft: opening, save: { state: 'unsaved', savedAt: null } };
   const { client } = knowing([], {
@@ -336,5 +336,44 @@ describe('restoring a view into the draft', () => {
     expect(state.server.getState().results.size).toBe(0);
     expect(state.investigation.getState().id).toBe(INVESTIGATION_A);
     expect(state.loadedGraph().nodes).toEqual([]);
+  });
+});
+
+describe('restoring a view for a person something is hidden from', () => {
+  /** What the person's own read lacks on the first read by reference, and on every one with `always`. */
+  function short(always: boolean) {
+    const gone = ['B'];
+    let reads = 0;
+    const made = rig({
+      gone,
+      mapping: { reusable: false },
+      beforeRead: async () => {
+        reads += 1;
+        if (!always && reads === 2) gone.length = 0;
+      },
+    });
+    return { ...made, reads: () => reads };
+  }
+
+  async function opened(client: ApiClient) {
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, CONTEXT);
+    return state;
+  }
+
+  it('reads once more where its own read finds fewer, and says nothing is missing', async () => {
+    const { client, reads } = short(false);
+    const state = await opened(client);
+    expect(await restoreNamedView(client, state, VIEW)).toEqual({ kind: 'restored', someMissing: false });
+    expect(reads()).toBe(2);
+    expect(state.loadedGraph().nodes.map((node) => node.ref.stableId)).toEqual(['A-1', 'B', 'C']);
+  });
+
+  it('leaves the canvas as it was, with the failure and its retry, where the second read finds fewer too', async () => {
+    const { client, reads } = short(true);
+    const state = await opened(client);
+    expect(await restoreNamedView(client, state, VIEW)).toMatchObject({ kind: 'read-failed', failure: ACCESS_CHANGED });
+    expect(reads()).toBe(2);
+    expect(state.loadedGraph().nodes.map((node) => node.ref.stableId)).toEqual(['A-1']);
   });
 });
