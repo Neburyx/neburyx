@@ -766,7 +766,7 @@ describe('settling the draft before another investigation is opened', () => {
 });
 
 describe('a write refused because the draft would be too large to read again', () => {
-  it('says what to do about it', async () => {
+  it('says that the latest changes are not saved', async () => {
     const why = 'There is too much here to save. Your latest changes are not saved.';
     const { move, sync } = rig(() => fail({ code: 'INVALID_REQUEST', message: why, retryable: false, traceId: 't', details: { reason: 'draft-over-read-limit' } }));
     move(1);
@@ -939,6 +939,14 @@ describe('a draft taken off the screen while it waited to be written', () => {
     expect(sync.status.getState()).toEqual({ kind: 'idle' });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(writes.at(-1)?.version).toBe(5);
+  });
+
+  it('lets go of the investigation where the write sent off the screen finds it gone, so that it opens as new', async () => {
+    const { move, state, sync } = signedInRig(() => GONE);
+    move(1);
+    state.conceal(ID);
+    expect(await sync.written(ID)).toBeUndefined();
+    expect([state.holds(ID), state.investigation.getState().concealed, sync.stateOf(ID)]).toEqual([false, ID, undefined]);
   });
 
   it('is answered once a write that was going on has ended', async () => {

@@ -23,7 +23,7 @@ export const KEEPALIVE_LIMIT_BYTES = 60000;
 export type DraftStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'failing'; readonly stalled: boolean }
-  /** `why` is what the server said, where the person can act on it. */
+  /** `why` is what the server said, of the one refusal told in its words. */
   | { readonly kind: 'rejected'; readonly why?: string }
   /** The investigation was deleted (in another tab): nothing more is sent. */
   | { readonly kind: 'deleted' }
@@ -446,7 +446,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       if (verdict === 'deleted') session.writable = false;
       cancel();
       endFailing();
-      // the one refusal the person can do something about says what that is
+      // one refusal is told in the server's own words
       const why = tooMuchOf(result.failure);
       setStatus(verdict === 'rejected' && why !== undefined ? { kind: verdict, why } : { kind: verdict });
       return 'failed';
@@ -548,7 +548,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       }
       if (verdict === 'conflict') session.conflicted = true;
       // without sign-in the investigation is resumed without asking the server, and its next write is what says it is gone
-      else if (verdict === 'deleted' && session.basis !== undefined) session.writable = false;
+      // for a signed-in person it may be the grant that is gone: what is held of it goes, so that opening it again asks the server and adopts anew
+      else if (verdict === 'deleted' && session.basis !== undefined) dropForAccessChange(id, session);
       else if (verdict === 'access-changed') dropForAccessChange(id, session);
       else if (verdict === 'source-changed') refusedForSourceChange(id, session, result.failure);
       return undefined;
