@@ -211,8 +211,8 @@ function checkExtensionRows(inventory: readonly InventoryRow[], byPath: Readonly
   }
 }
 
-/** The calls that record the refusal of a request under the action they are given. */
-const REFUSAL_CALL = /\b(?:requireView|access\.require|changingPattern|patternWrite)\(\s*$/;
+/** The calls that record the refusal of a request under the action they are given, up to the object they are given, spread into another or not. */
+const REFUSAL_CALL = /\b(?:requireView|access\.require|changingPattern|patternWrite|refuseUnreadable|refuseType|refuseHidden|noteHidden)\(\s*(?:\{\s*\.\.\.)?$/;
 const REFUSAL_RESULT = /\bresult:\s*'(?:denied|refused|failed)'/;
 
 /** Where a file uses an action: its literal and each constant that names it, without the constant’s declaration and its import. */
@@ -221,6 +221,14 @@ function usesOf(text: string, action: string): readonly number[] {
   const constants = [...text.matchAll(new RegExp(String.raw`\b([A-Z][A-Z0-9_]*)\s*=\s*${literal}`, 'g'))].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
   const declares = (start: number, end: number): boolean => /=\s*$/.test(text.slice(0, start)) || /^\s*=(?!=)/.test(text.slice(end)) || /^\s*import\b/.test(text.slice(text.lastIndexOf('\n', start) + 1, start));
   return [literal, ...constants.map((name) => String.raw`\b${name}\b`)].flatMap((pattern) => [...text.matchAll(new RegExp(pattern, 'g'))].flatMap((match) => (declares(match.index, match.index + match[0].length) ? [] : [match.index])));
+}
+
+/** Whether the object literal that opens at `open` is held in a constant that is only ever passed to calls that refuse. */
+function heldForRefusals(text: string, open: number): boolean {
+  const name = /\bconst\s+(\w+)\s*=\s*$/.exec(text.slice(0, open))?.[1];
+  if (name === undefined) return false;
+  const passed = [...text.matchAll(new RegExp(String.raw`(?<=[(,]\s*|\.\.\.)${name}(?=\s*[,)}])`, 'g'))];
+  return passed.length > 0 && passed.every((use) => REFUSAL_CALL.test(text.slice(0, use.index)));
 }
 
 /** Whether the use at `index` is in an object literal that records a refusal: one given to a call that refuses, or one with the result of a refusal. */
@@ -234,7 +242,7 @@ function isRefusal(text: string, index: number): boolean {
     }
   }
   if (open < 0 || text.slice(open, index).includes(';')) return false;
-  return REFUSAL_CALL.test(text.slice(0, open)) || REFUSAL_RESULT.test(text.slice(open, callEnd(text, open + 1, ['{', '}'])));
+  return REFUSAL_CALL.test(text.slice(0, open)) || heldForRefusals(text, open) || REFUSAL_RESULT.test(text.slice(open, callEnd(text, open + 1, ['{', '}'])));
 }
 
 /** A row of a durable read whose action is only ever written for a refusal says the read is recorded when nothing records it. */

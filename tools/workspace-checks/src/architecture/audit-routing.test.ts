@@ -178,6 +178,9 @@ describe('a row of a durable read', () => {
     'await deps.access.requireView({ traceId, auditAction: LIST_AUDIT_ACTION });',
     "await deps.access.requireView({ traceId, auditAction: 'thing.list' });",
     "await deps.audit.record({ action: LIST_AUDIT_ACTION, result: 'denied', traceId });",
+    'return access.refuseUnreadable({ traceId, auditAction: LIST_AUDIT_ACTION });',
+    'const asked = { traceId, auditAction: LIST_AUDIT_ACTION };\nconst { view } = await deps.access.requireView(asked);\nawait deps.access.noteHidden(asked, view, named);',
+    "const call = { traceId, auditAction: LIST_AUDIT_ACTION };\nawait deps.access.requireView({ ...call, rate: 'count' });\nawait deps.access.refuseType(call, view);",
   ])('is reported when its action is only written for a refusal: %s', (body) => {
     expect(run(body)).toMatchObject([{ file: PATH, specifier: 'thing.list', reason: expect.stringContaining('only written for a refusal') }]);
   });
@@ -185,6 +188,7 @@ describe('a row of a durable read', () => {
   it('is accepted when the read is recorded, beside the refusal', () => {
     expect(run("await deps.access.requireView({ auditAction: LIST_AUDIT_ACTION });\nawait recordDelivery(sink, { action: LIST_AUDIT_ACTION, result: 'success' });")).toEqual([]);
     expect(run('await storeThreadDelivery(durable, request, LIST_AUDIT_ACTION, scope);')).toEqual([]);
+    expect(run('const asked = { traceId, auditAction: LIST_AUDIT_ACTION };\nawait deps.access.requireView(asked);\nawait deps.reader.read(asked);')).toEqual([]);
   });
 });
 
