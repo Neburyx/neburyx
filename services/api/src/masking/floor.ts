@@ -4,8 +4,9 @@ import { AppError } from '../errors.js';
 import { replacePrincipal, principalOf } from '../identity/request-principal.js';
 import { decidesOnSources, sourceDecisionOf } from '../identity/source-decision.js';
 import { personDecisionOf, type PolicyProvider } from '../seams/seams.js';
+import { restrictionOf } from '../mapping/narrow.js';
 import { permittedToReveal } from './reveal-permit.js';
-import type { RevealRecorder } from './reveal.js';
+import type { RevealedSource, RevealRecorder } from './reveal.js';
 
 /**
  * How the source of a request is told: a parameter of its path, its body, the reference in its path, or the record it names.
@@ -98,11 +99,11 @@ export function raiseMaskFloor(app: FastifyInstance, policy: PolicyProvider, rec
     if (reveal !== undefined && asksForValues(request, where)) {
       if (reveal.permitted) {
         // a file made with values writes an event for each time it is handed out
-        await recorder?.record(request, reveal.sourceId, reveal.policyVersion, from === 'export-file');
+        await recorder?.record(request, reveal, from === 'export-file');
         replacePrincipal(request, permittedToReveal(principalOf(request), reveal.sourceId, reveal.policyVersion));
         return;
       }
-      await recorder?.refused(request, reveal.sourceId);
+      await recorder?.refused(request, reveal);
     }
     // the client locks its own switch on this: nothing in the content of an answer says it
     const routeAsks = from === 'served-record' && person.allowed && person.mayReveal === true;
@@ -122,11 +123,12 @@ export function revealValuesOf(policy: PolicyProvider, recorder: RevealRecorder,
     if (!(sent.get(request)?.askedForValues ?? asksForValues(request, 'query'))) return false;
     const decision = await decidedBy(request, () => sourceDecisionOf(policy, { principal: principalOf(request), sourceId }, recorder.declaredTypesOf));
     if (!decision.allowed || decision.mayReveal === undefined) return false;
+    const revealed = { sourceId, policyVersion: decision.policyVersion, restriction: restrictionOf(decision) };
     if (!decision.mayReveal) {
-      await recorder.refused(request, sourceId);
+      await recorder.refused(request, revealed);
       return false;
     }
-    await recorder.record(request, sourceId, decision.policyVersion, true);
+    await recorder.record(request, revealed, true);
     return true;
   };
 }
@@ -148,7 +150,7 @@ function asksForValues(request: FastifyRequest, where: 'body' | 'query'): boolea
 }
 
 /** The source of the request, the version of the decision on it and what it says of a reveal; `undefined` when the route names none or the person may not read it. */
-async function decidedSource(from: SourceFrom, request: FastifyRequest, policy: PolicyProvider, recorder: RevealRecorder): Promise<{ readonly sourceId: string; readonly policyVersion: string; readonly mayReveal: boolean | undefined } | undefined> {
+async function decidedSource(from: SourceFrom, request: FastifyRequest, policy: PolicyProvider, recorder: RevealRecorder): Promise<(RevealedSource & { readonly mayReveal: boolean | undefined }) | undefined> {
   // a policy that can permit no reveal is not asked about the source a second time
   if (!decidesOnSources(policy)) return undefined;
   const named = await recorder.sourceOf(from, request);
@@ -156,7 +158,7 @@ async function decidedSource(from: SourceFrom, request: FastifyRequest, policy: 
   const { sourceId, configured } = named;
   // asked for an ID the mapping does not hold too, so that a policy that fails answers both alike
   const decision = await decidedBy(request, () => sourceDecisionOf(policy, { principal: principalOf(request), sourceId }, recorder.declaredTypesOf));
-  return configured && decision.allowed ? { sourceId, policyVersion: decision.policyVersion, mayReveal: decision.mayReveal } : undefined;
+  return configured && decision.allowed ? { sourceId, policyVersion: decision.policyVersion, mayReveal: decision.mayReveal, restriction: restrictionOf(decision) } : undefined;
 }
 
 /** Whether the floor turned on the mask of this request's body though it had not asked for it. */

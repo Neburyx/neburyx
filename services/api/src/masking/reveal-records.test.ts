@@ -1,11 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
+import { REVEAL_MARKER_HEADER } from '@neburyx/contracts';
+import Fastify from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { AuditEvent, AuditSink } from '../seams/seams.js';
+import { replacePrincipal } from '../identity/request-principal.js';
+import { parseMapping } from '../mapping/load.js';
+import type { AuditEvent, AuditSink, PolicyProvider } from '../seams/seams.js';
 import { selectiveWriter, startDeliveryRig } from '../testing/ai-delivery-rig.js';
 import { exportWebRoot } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { grantedOn, revealingPolicy } from '../testing/masking-policy.js';
-import { SENSITIVE_ACCESS_ACTION } from './reveal.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
+import { revealValuesOf } from './floor.js';
+import { createRevealRecorder, SENSITIVE_ACCESS_ACTION } from './reveal.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -82,5 +89,125 @@ describe('a read of what is kept of an investigation, by a person who may reveal
     const { rig, reveals } = await records(true);
     for (const url of ['/v1/edges/not-a-reference?mask=false', '/v1/source-links/eyJzb3VyY2VJZCI6ImRlbW8ifQ?mask=false']) expect((await reveals(url)).noted, url).toEqual([]);
     await rig.stop();
+  });
+});
+
+/** The role policy with the reveal on, which hides the types `hidden` holds at the time of the request. */
+function hidingPolicy(hidden: readonly string[]): PolicyProvider {
+  const policy = revealingPolicy();
+  return {
+    ...policy,
+    decideSource: async (request) => {
+      const decision = await policy.decideSource?.(request);
+      return decision?.allowed === true ? { ...decision, restrictedEntityTypes: [...hidden] } : { allowed: false, reason: 'no-grant' };
+    },
+  };
+}
+
+const DECLARED = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) });
+const revealEvents = (events: readonly AuditEvent[]) => events.filter((event) => event.action === SENSITIVE_ACCESS_ACTION).map((event) => [event.result, event.detail]);
+const fields = (...names: string[]) => ({ sensitiveAccess: { fields: names } });
+
+/** The application with an investigation open, then the types `hidden` holds hidden from the person at each read of its thread with values. */
+async function opened(viewSensitive: boolean) {
+  const events: AuditEvent[] = [];
+  const hidden: string[] = [];
+  const sink: AuditSink = { record: (event) => (events.push(event), Promise.resolve()) };
+  const person = { ...LOCAL_PRINCIPAL, ...grantedOn(viewSensitive) };
+  const rig = await startDeliveryRig(selectiveWriter(), {
+    policy: hidingPolicy(hidden),
+    principals: { resolve: () => Promise.resolve(person) },
+    auditMember: sink,
+    declaredTypesOf: DECLARED,
+    gadgetMapping: { pii: [{ property: 'bearerName', class: 'name' }] },
+  });
+  events.length = 0;
+  const read = (marker?: string) =>
+    rig.app.inject({ method: 'GET', url: `/v1/assistant/investigations/${rig.investigationId}/thread?mask=false`, headers: marker === undefined ? {} : { [REVEAL_MARKER_HEADER]: marker } });
+  return { rig, hidden, read, noted: () => revealEvents(events) };
+}
+
+async function listed(viewSensitive: boolean, hide: readonly string[]) {
+  const { rig, hidden, read, noted } = await opened(viewSensitive);
+  hidden.push(...hide);
+  await read();
+  await rig.stop();
+  return noted();
+}
+
+const TWO_TYPES = parseMapping(
+  fileOf(
+    baseSource({
+      id: 'demo',
+      entities: [
+        { type: 'widget', label: 'Widget', stable_id: 'widgetId', pii: [{ property: 'ownerName', class: 'name' }] },
+        { type: 'gadget', label: 'Gadget', stable_id: 'gadgetId', pii: [{ property: 'bearerName', class: 'name' }] },
+      ],
+      relationships: [],
+    }),
+  ),
+  'neburyx.yaml',
+);
+
+/** A route that asks for values only once it has found what it reads, as the routes of an evidence pack do. */
+async function listedLate(viewSensitive: boolean, hidden: readonly string[]) {
+  const events: AuditEvent[] = [];
+  const sink: AuditSink = { record: (event) => (events.push(event), Promise.resolve()) };
+  const policy = hidingPolicy(hidden);
+  const nothing = () => Promise.resolve(undefined);
+  const recorder = createRevealRecorder({
+    mapping: TWO_TYPES,
+    audit: sink,
+    refusals: sink,
+    logger: { warn: () => undefined },
+    records: { readExport: nothing, readInvestigation: nothing, readRunnablePattern: nothing, openApproval: () => undefined },
+    declaredTypesOf: DECLARED,
+  });
+  const app = Fastify();
+  app.addHook('onRequest', (request, _reply, done) => {
+    replacePrincipal(request, { ...LOCAL_PRINCIPAL, ...grantedOn(viewSensitive) });
+    done();
+  });
+  app.get('/held', async (request) => ({ values: await revealValuesOf(policy, recorder, request)('demo') }));
+  await app.inject({ method: 'GET', url: '/held?mask=false' });
+  await app.close();
+  return revealEvents(events);
+}
+
+describe('the fields a reveal event lists', () => {
+  const read = [
+    ['success', true],
+    ['denied', false],
+  ] as const;
+
+  it.each(read)('leave out a type hidden from the person, in the %s event', async (result, viewSensitive) => {
+    expect(await listed(viewSensitive, ['gadget'])).toEqual([[result, fields('widget.ownerName')]]);
+  });
+
+  it.each(read)('leave it out too where the route asks only after it has found what it reads, in the %s event', async (result, viewSensitive) => {
+    expect(await listedLate(viewSensitive, ['gadget'])).toEqual([[result, fields('widget.ownerName')]]);
+  });
+
+  it('are none when every type with such a field is hidden, and the read is still on record', async () => {
+    expect(await listed(true, ['widget', 'gadget'])).toEqual([['success', fields()]]);
+  });
+
+  it('are every field the mapping marks when nothing is hidden', async () => {
+    expect(await listed(true, [])).toEqual([['success', fields('gadget.bearerName', 'widget.ownerName')]]);
+  });
+
+  it('are on record again for the same turn of the switch once what is hidden has changed', async () => {
+    const { rig, hidden, read: readThread, noted } = await opened(true);
+    const marker = randomUUID();
+    hidden.push('gadget');
+    await readThread(marker);
+    await readThread(marker);
+    hidden.length = 0;
+    await readThread(marker);
+    await rig.stop();
+    expect(noted()).toEqual([
+      ['success', fields('widget.ownerName')],
+      ['success', fields('gadget.bearerName', 'widget.ownerName')],
+    ]);
   });
 });

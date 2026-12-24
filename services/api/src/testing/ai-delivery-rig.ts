@@ -12,6 +12,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import { createAgentScript } from './agent-script.js';
 import { makeAskFolder } from './ask-folder.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { el, startExportRig, widget as widgetRow } from './export-rig.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { typologyFile } from './assistant-turns.js';
@@ -158,6 +159,10 @@ export interface DeliveryRigOptions {
   readonly features?: { readonly ask: boolean; readonly summary: boolean; readonly assistant: boolean };
   /** A second source, `second`, mapped and asked about as `demo` is. */
   readonly secondSource?: boolean;
+  /** The types a policy may name for the mapping. */
+  readonly declaredTypesOf?: DeclaredTypesOf;
+  /** More of the second entity type's mapping. */
+  readonly gadgetMapping?: Readonly<Record<string, unknown>>;
   /** Answers a read of the source in place of the scripted answer, once the investigation is open. */
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome> | undefined;
   /** The application's audit member, in place of the list the rig keeps the events in. */
@@ -254,6 +259,8 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     ...(options.secondSource === true ? { secondSource: true } : {}),
     ...(options.principals === undefined ? {} : { principals: options.principals }),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
+    ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }),
+    ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }),
     ...(options.auditMember === undefined ? {} : { auditMember: options.auditMember }),
     links: ['L-1'],
     widgets: ['W-1', 'W-2'],

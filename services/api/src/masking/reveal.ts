@@ -4,12 +4,21 @@ import { z } from 'zod';
 import type { AppStore } from '../app-store.js';
 import { recordDelivery } from '../audit/delivery.js';
 import { principalOf } from '../identity/request-principal.js';
+import { sourceViewOf } from '../gate/source-view.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
+import { restrictionKeyOf, type Restriction } from '../mapping/narrow.js';
 import type { SourceFrom } from './floor.js';
 import { createRevealMarks } from './reveal-marks.js';
 
 export const SENSITIVE_ACCESS_ACTION = 'sensitive.access';
+
+/** The source a reveal is asked of, and what the decision on it says of the request's person. */
+export interface RevealedSource {
+  readonly sourceId: string;
+  readonly policyVersion: string;
+  readonly restriction: Restriction | undefined;
+}
 
 /** What the masking floor needs to permit a reveal: the source a request reads, and the event that must be stored first. */
 export interface RevealRecorder {
@@ -17,9 +26,9 @@ export interface RevealRecorder {
   /** The source the request reads, when it can be told before the handler runs. */
   sourceOf(from: SourceFrom, request: FastifyRequest): Promise<{ readonly sourceId: string; readonly configured: boolean } | undefined>;
   /** Stores the event of the reveal of this source, once for the turn of the switch the request names unless it is to have its own, or refuses the request with `AUDIT_UNAVAILABLE`. */
-  record(request: FastifyRequest, sourceId: string, policyVersion: string, ownEvent: boolean): Promise<void>;
+  record(request: FastifyRequest, source: RevealedSource, ownEvent: boolean): Promise<void>;
   /** Notes that a person asked for values of a source they may read and may not reveal. A loss of this event changes nothing: they are answered masked either way. */
-  refused(request: FastifyRequest, sourceId: string): Promise<void>;
+  refused(request: FastifyRequest, source: RevealedSource): Promise<void>;
 }
 
 /** The records a request may name, each read only as the person who names it may: what they may not have, or what does not exist, answers `undefined`. */
@@ -89,10 +98,10 @@ async function namedSource(from: SourceFrom, request: FastifyRequest, records: R
   return (await records.readRunnablePattern(id.data, principal.id))?.sourceId;
 }
 
-/** The keys the mapping marks `pii` on a source, as `<entity type>.<property>`: what a reveal of the source uncovers. */
-function revealedFieldsOf(mapping: MappingModel, sourceId: string): string[] {
+/** The keys the mapping marks `pii` on a source, as `<entity type>.<property>`: what a reveal of the source uncovers for this person, so nothing of what is hidden from them. */
+function revealedFieldsOf(mapping: MappingModel, { sourceId, restriction }: RevealedSource): string[] {
   const source = mapping.sources.find((each) => each.id === sourceId);
-  return (source?.entities ?? []).flatMap((entity) => entity.pii.map((property) => `${entity.type}.${property}`)).sort();
+  return (source === undefined ? [] : sourceViewOf(source, restriction).source.entities).flatMap((entity) => entity.pii.map((property) => `${entity.type}.${property}`)).sort();
 }
 
 const MARKER = z.uuid();
@@ -114,9 +123,9 @@ export function createRevealRecorder(deps: {
   readonly declaredTypesOf: DeclaredTypesOf | undefined;
 }): RevealRecorder {
   const marks = createRevealMarks();
-  const eventOf = (request: FastifyRequest, sourceId: string, result: 'success' | 'denied') => {
+  const eventOf = (request: FastifyRequest, source: RevealedSource, result: 'success' | 'denied') => {
     const principal = principalOf(request);
-    return { actorId: principal.id, actorRole: principal.role, action: SENSITIVE_ACCESS_ACTION, result, sourceId, traceId: request.id, detail: { sensitiveAccess: { fields: revealedFieldsOf(deps.mapping, sourceId) } } };
+    return { actorId: principal.id, actorRole: principal.role, action: SENSITIVE_ACCESS_ACTION, result, sourceId: source.sourceId, traceId: request.id, detail: { sensitiveAccess: { fields: revealedFieldsOf(deps.mapping, source) } } };
   };
   return {
     declaredTypesOf: deps.declaredTypesOf,
@@ -124,13 +133,13 @@ export function createRevealRecorder(deps: {
       const named = await namedSource(from, request, deps.records);
       return typeof named === 'string' ? { sourceId: named, configured: deps.mapping.sources.some((source) => source.id === named) } : undefined;
     },
-    async record(request, sourceId, policyVersion, ownEvent) {
+    async record(request, source, ownEvent) {
       const marker = ownEvent ? undefined : markerOf(request);
-      const key = marker === undefined ? undefined : JSON.stringify([principalOf(request).id, sourceId, policyVersion, marker]);
-      await marks.once(key, () => recordDelivery(deps.audit, eventOf(request, sourceId, 'success'), deps.logger));
+      const key = marker === undefined ? undefined : JSON.stringify([principalOf(request).id, source.sourceId, source.policyVersion, restrictionKeyOf(source.restriction), marker]);
+      await marks.once(key, () => recordDelivery(deps.audit, eventOf(request, source, 'success'), deps.logger));
     },
-    async refused(request, sourceId) {
-      await deps.refusals.record(eventOf(request, sourceId, 'denied')).catch(() => deps.logger.warn({ event: 'reveal.audit_failed', traceId: request.id }, 'the refusal of a reveal could not be stored'));
+    async refused(request, source) {
+      await deps.refusals.record(eventOf(request, source, 'denied')).catch(() => deps.logger.warn({ event: 'reveal.audit_failed', traceId: request.id }, 'the refusal of a reveal could not be stored'));
     },
   };
 }
