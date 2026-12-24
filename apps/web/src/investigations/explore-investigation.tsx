@@ -1,8 +1,6 @@
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { offersRetry, FailureNotice } from '../failure-notice.js';
-import { PageFrame } from '../shell/page-shell.js';
-import { PageHeading } from '../shell/page-heading.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
 import { useEffect, useState } from 'react';
 import { useClientState, useLoadedGraph, useVisibleGraph } from '../state/context.js';
@@ -12,8 +10,9 @@ import { ASSISTANT_COPY } from '../assistant/copy.js';
 import { useMaskFailureNotice } from '../workspace/mask-failure-notice.js';
 import { WorkspaceShell } from '../workspace/workspace-shell.js';
 import { AttemptedSource } from './attempted-source.js';
+import { InvestigationMessage } from './investigation-message.js';
 import { useStoreSelector } from '../state/store.js';
-import { BACK_TO_HOME, NOT_FOUND_TEXT, NOT_FOUND_TITLE, OPENING, openingOver, RESUMED, TRY_AGAIN } from './messages.js';
+import { NOT_FOUND_TEXT, NOT_FOUND_TITLE, OPENING, openingOver, RESUMED, TRY_AGAIN } from './messages.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
 import { useOpenInvestigation } from './use-open-investigation.js';
 import { SOME_ITEMS_UNAVAILABLE } from '../draft/copy.js';
@@ -27,20 +26,6 @@ import { restoreIntentOf } from '../investigations-page/restore-intent.js';
 import { viewNotLoaded } from '../investigations-page/copy.js';
 import { RestoreConfirm } from '../views/restore-confirm.js';
 import { TableCsvAnnouncer } from '../table/table-csv-section.js';
-
-function Message({ title, text, source, attempted, focused = false }: { readonly title: string; readonly text: string; readonly source: string | null; readonly attempted?: string | undefined; readonly focused?: boolean }) {
-  return (
-    <PageFrame>
-      <section>
-        <PageHeading title={title} description={text} source={source} focused={focused} />
-        {attempted === undefined ? null : <AttemptedSource sourceId={attempted} />}
-        <p>
-          <Link to="/">{BACK_TO_HOME}</Link>
-        </p>
-      </section>
-    </PageFrame>
-  );
-}
 
 /** The key of the element another window asked to have selected on arrival: carried in the navigation state, never in the address. */
 function selectKeyOf(state: unknown): string | undefined {
@@ -82,7 +67,7 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
   const restoredMissing = useStoreSelector(restoreNoticeOf(state).missing, (missing) => missing);
   const previousTitle = onScreen.id !== null && onScreen.id !== investigationId ? (onScreen.record?.title ?? null) : null;
   const missingShown = arrivalMissing !== undefined && arrivalMissing.investigationId === investigationId && !drawnKeys(arrivalGraph).has(arrivalMissing.key);
-  if (status.kind === 'not-found') return <Message title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT} source={null} attempted={status.sourceId} focused={status.takesFocus === true} />;
+  if (status.kind === 'not-found') return <InvestigationMessage title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT} source={null} attempted={status.sourceId} focused={status.takesFocus === true} />;
   const failure = status.kind === 'failed' ? status.failure : status.kind === 'loading' ? principalFailure : undefined;
   const retry = (): void => {
     if (principalId === undefined) shell.reload();

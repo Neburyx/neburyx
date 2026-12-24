@@ -50,7 +50,9 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
   const banner = useBanner();
   const status = useStoreSelector(state.investigation, (held) => held.record?.status);
   const sourceState = useStoreSelector(state.investigation, (held) => held.record?.sourceState);
-  const viewOnly = useStoreSelector(state.investigation, (held) => held.record?.viewOnly === true) || viewOnlyWorkspace;
+  // another person's investigation has a banner of its own, so only a changed source is said here
+  const viewOnly = useStoreSelector(state.investigation, (held) => held.record?.viewOnly === true && held.record.oversight !== true) || viewOnlyWorkspace;
+  const oversight = useStoreSelector(state.investigation, (held) => held.record?.oversight === true);
   const canDelete = useStoreSelector(state.investigation, (held) => held.record?.canDelete !== false);
   const notSaved = useStoreSelector(state.investigation, (held) => held.record?.writeRefused === true);
   const unsavedChanges = useStoreSelector(unsavedChangesOf(state), (value) => value);
@@ -71,7 +73,7 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
   useEffect(() => {
     const changed = sourceState !== undefined && sourceState !== 'available' ? sourceState : undefined;
     // for a person who can save nothing, what their access no longer shows is said before that they can only view
-    const cause = changed ?? (viewOnly ? (accessNotice ? undefined : 'view-only') : status === undefined || status === 'open' ? undefined : status);
+    const cause = changed ?? (viewOnly ? (accessNotice ? undefined : 'view-only') : oversight || status === undefined || status === 'open' ? undefined : status);
     if (cause === undefined) {
       if (holds.current) banner.setStanding(undefined);
       holds.current = false;
@@ -91,7 +93,7 @@ export function ReadOnlyBannerSync({ client, viewOnlyWorkspace = false }: { read
     }
     const reopen = [{ id: 'reopen', label: REOPEN, disabled: busy, primary: true, run: () => void changeStatus({ client, state, banner }, 'open') }];
     banner.setStanding({ ...standingBannerOf(cause as Exclude<InvestigationStatus, 'open'>, reopen, unsavedChanges), ...(announce ? { announce: true } : {}) });
-  }, [banner, canDelete, client, state, status, sourceState, viewOnly, busy, notSaved, unsavedChanges, accessNotice, signedIn]);
+  }, [banner, canDelete, client, state, status, sourceState, viewOnly, oversight, busy, notSaved, unsavedChanges, accessNotice, signedIn]);
   useEffect(() => () => { if (holds.current) banner.setStanding(undefined); }, [banner]);
   return deleting && isSourceChanged(sourceState) ? <WorkspaceDeleteDialog client={client} onClose={() => { refocus.current = true; setDeleting(false); }} /> : null;
 }

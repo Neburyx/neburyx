@@ -6,7 +6,9 @@ import type { ApiClient } from './api/client.js';
 import { ProfileProvider } from './canvas/profile-context.js';
 import { createProfileStore } from './canvas/profile-store.js';
 import { PageHeading } from './shell/page-heading.js';
-import { ASSISTANT_PATH, EXPLORE_PATH } from './shell/navigation.js';
+import { ASSISTANT_PATH, EXPLORE_PATH, OVERSIGHT_PATH } from './shell/navigation.js';
+import { NotFound } from './shell/not-found.js';
+import { OversightInvestigation } from './investigations/oversight-investigation.js';
 import { PageShell } from './shell/page-shell.js';
 import { SessionWatch } from './session/session-watch.js';
 import { InvitePage } from './invite/invite-page.js';
@@ -56,17 +58,6 @@ import { BareExplore } from './workspace/bare-explore.js';
 import { ShortcutSheet } from './workspace/shortcut-sheet.js';
 import { TourHost } from './tour/tour-host.js';
 import { workspaceOf } from './state/investigation-state.js';
-
-function NotFound() {
-  return (
-    <section>
-      <PageHeading title="Page not found" description="There is no page at this address." />
-      <p>
-        <Link to="/">Back to Home</Link>
-      </p>
-    </section>
-  );
-}
 
 function developmentRoutes(client: ApiClient): RouteObject[] {
   if (!__DEV_TOOLS__) return [];
@@ -225,6 +216,7 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
         { path: `${ASSISTANT_PATH}/:investigationId`, element: <AssistantPage client={client} /> },
         { path: EXPLORE_PATH, element: <BareExplore /> },
         { path: `${EXPLORE_PATH}/:investigationId`, element: <ExploreInvestigation client={client} /> },
+        { path: `${OVERSIGHT_PATH}/:investigationId`, element: <OversightInvestigation client={client} /> },
         ...workspaceDevelopmentRoutes(),
       ],
     },

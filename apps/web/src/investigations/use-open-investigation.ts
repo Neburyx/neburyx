@@ -6,7 +6,7 @@ import { EXPLORE_PATH } from '../shell/navigation.js';
 import { usePeopleSignInWhenProvided, useReadMeWhenProvided, useReloadMeWhenProvided, useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { droppedOf } from './dropped.js';
-import { openById } from './open-flow.js';
+import { openById, openOversight } from './open-flow.js';
 
 export type OpenStatus =
   | { readonly kind: 'loading' }
@@ -18,8 +18,9 @@ export type OpenStatus =
 /**
  * Opens the investigation of an address into the app-wide client state, as Explore's route does: the one held is shown at once (for a signed-in person, only once the server has answered for it), another is read through the API (so through the gate, with the person's masking switch) and the one on screen stays, identified as its own, until the new one is read. `again` reads it once more after a failure.
  * `heldPath` is where the address goes when the open was given up because another investigation took its place.
+ * With `oversight`, the address is of another person's investigation: it is read from the oversight route each time, and nothing held is shown.
  */
-export function useOpenInvestigation(client: ApiClient, investigationId: string | undefined, principalId: string | undefined, heldPath: (shownId: string | null) => string = (shownId) => (shownId === null ? '/' : `${EXPLORE_PATH}/${shownId}`)): { readonly status: OpenStatus; readonly again: () => void } {
+export function useOpenInvestigation(client: ApiClient, investigationId: string | undefined, principalId: string | undefined, { heldPath = (shownId) => (shownId === null ? '/' : `${EXPLORE_PATH}/${shownId}`), oversight = false }: { readonly heldPath?: (shownId: string | null) => string; readonly oversight?: boolean } = {}): { readonly status: OpenStatus; readonly again: () => void } {
   const state = useClientState();
   const navigate = useNavigate();
   const sync = draftSyncOf(state, client);
@@ -27,7 +28,7 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
   const signedIn = usePeopleSignInWhenProvided();
   const reloadMe = useReloadMeWhenProvided();
   const readMe = useReadMeWhenProvided();
-  const [status, setStatus] = useState<OpenStatus>(() => (!signedIn && investigationId !== undefined && state.holds(investigationId) ? { kind: 'ready' } : { kind: 'loading' }));
+  const [status, setStatus] = useState<OpenStatus>(() => (!signedIn && !oversight && investigationId !== undefined && state.holds(investigationId) ? { kind: 'ready' } : { kind: 'loading' }));
   const loadingNow = useRef(false);
   const droppedShown = useRef<string | undefined>(undefined);
   loadingNow.current = status.kind === 'loading';
@@ -52,13 +53,13 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
     if (investigationId === undefined || principalId === undefined) return undefined;
     // another investigation that is held is shown at once, unless the one on screen has changes to write first: the open then settles them
     const mustSettle = state.investigation.getState().id !== investigationId && sync.needsSettle();
-    if (!signedIn && !mustSettle && state.resume(investigationId) !== undefined) {
+    if (!signedIn && !oversight && !mustSettle && state.resume(investigationId) !== undefined) {
       setStatus({ kind: 'ready' });
       return undefined;
     }
     const controller = new AbortController();
     setStatus({ kind: 'loading' });
-    void openById(client, state, investigationId, { principalId, viewOnly, signedIn, ...(signedIn && readMe !== undefined ? { readMe } : {}) }, controller.signal).then((outcome) => {
+    void (oversight ? openOversight : openById)(client, state, investigationId, { principalId, viewOnly, signedIn, ...(signedIn && readMe !== undefined ? { readMe } : {}) }, controller.signal).then((outcome) => {
       if (controller.signal.aborted) return;
       if (outcome.kind === 'held') {
         // the open was given up (another took its place): the address goes back to the investigation that stayed on screen, which is no longer being left

@@ -16,6 +16,12 @@ export function bindLostSources(state: ClientState, client: ApiClient, shell: Re
   let named: ReadonlySet<string> = new Set();
   holdOutsideReads(state, purge);
   const ask = async (id: string): Promise<void> => {
+    // another person's investigation is answered by the oversight route alone: it is taken off the screen, and its page asks that one
+    if (state.investigation.getState().record?.oversight === true) {
+      state.conceal(id);
+      noteDropped(state, id);
+      return;
+    }
     const answer = await client.getInvestigation(id);
     if (answer.ok || state.investigation.getState().id !== id) return;
     if (answer.failure.code === 'NOT_FOUND') {

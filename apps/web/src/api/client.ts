@@ -22,6 +22,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   pathsResponseSchema,
   investigationListResponseSchema,
   oversightListResponseSchema,
+  oversightOpenResponseSchema,
   ownedViewListResponseSchema,
   evidencePackListSchema,
   evidencePackStatusSchema,
@@ -144,6 +145,7 @@ import { linkCheckResponseSchema, type LinkCheckRequest, type LinkCheckResponse,
   type Investigation,
   type InvestigationListResponse,
   type OversightListResponse,
+  type OversightOpenResponse,
   type InvestigationResponse,
   type AiStatusResponse,
   type MeResponse,
@@ -324,6 +326,8 @@ export interface ApiClient {
   /** Asks whether a deep link may be opened, before anything is read for it. Only where a sign-in mode is set. */
   verifyLink(request: LinkCheckRequest, signal?: AbortSignal): Promise<ApiResult<LinkCheckResponse>>;
   getInvestigation(id: string, signal?: AbortSignal): Promise<ApiResult<InvestigationResponse>>;
+  /** Another person's investigation as an Administrator is shown it, read-only; the server records each call, and answers `NOT_FOUND` for one's own. */
+  readOversight(id: string, signal?: AbortSignal): Promise<ApiResult<OversightOpenResponse>>;
   /** Replaces the caller's draft of an investigation when `version` is the draft's version; a stale one is refused as `CONFLICTED_VIEW_VERSION`. */
   saveDraft(id: string, version: number, draft: DraftWriteRequest, options?: { readonly signal?: AbortSignal; readonly keepalive?: boolean }): Promise<ApiResult<DraftWriteResponse>>;
   /** Closes, archives or reopens the caller's investigation when `expectedVersion` is its version; the answer names the investigation asked for. */
@@ -1001,6 +1005,10 @@ export function createApiClient(transport: Fetcher = (input, init) => fetch(inpu
       if (!result.ok) return result;
       const named = [...result.value.nodes.map((node) => node.ref.sourceId), ...result.value.edges.flatMap((edge) => sourcesOfEdge(edge)), ...result.value.missing.entities.map((ref) => ref.sourceId)];
       return named.some((sourceId) => sourceId !== refs.sourceId) ? failed('SCHEMA_MISMATCH') : result;
+    },
+    readOversight: async (id, signal) => {
+      const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(id)}/oversight`, oversightOpenResponseSchema, signal);
+      return result.ok && result.value.investigation.id !== id ? failed('SCHEMA_MISMATCH') : result;
     },
     getInvestigation: async (id, signal) => {
       const result = await request(fetcher, `/v1/investigations/${encodeURIComponent(id)}`, investigationResponseSchema, signal);

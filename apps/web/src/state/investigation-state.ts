@@ -28,6 +28,8 @@ export interface InvestigationRecord {
   readonly canDelete?: boolean;
   /** True for a person who may explore and save nothing: what is shown is not kept and no draft is written. */
   readonly viewOnly?: boolean;
+  /** True for another person's investigation that an Administrator reads: nothing of it is written, and it is read again on every showing. Such a record is view-only too. */
+  readonly oversight?: boolean;
 }
 
 export const isReadOnlyStatus = (status: InvestigationStatus): boolean => status !== 'open';

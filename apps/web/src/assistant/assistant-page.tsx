@@ -102,7 +102,7 @@ function OpenAssistantPage({ client }: { readonly client: ApiClient }) {
   const state = useClientState();
   const shell = useShellData();
   const principalId = answeredData(shell.me)?.principal.id;
-  const { status, again } = useOpenInvestigation(client, investigationId, principalId, (shownId) => (shownId === null ? '/' : `${ASSISTANT_PATH}/${encodeURIComponent(shownId)}`));
+  const { status, again } = useOpenInvestigation(client, investigationId, principalId, { heldPath: (shownId) => (shownId === null ? '/' : `${ASSISTANT_PATH}/${encodeURIComponent(shownId)}`) });
   const shownId = useStoreSelector(state.investigation, (investigation) => investigation.id);
   const session = assistantSessionOf(state);
   const newChat = useRef<HTMLButtonElement | null>(null);

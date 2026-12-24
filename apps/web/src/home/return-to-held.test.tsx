@@ -39,6 +39,7 @@ function recording(client: ApiClient) {
     putPreferences: (body, signal) => client.putPreferences(body, signal),
     getAiStatus: (signal) => (calls.push('getAiStatus'), client.getAiStatus(signal)),
     getSources: (signal) => (calls.push('getSources'), client.getSources(signal)),
+    readOversight: (id, signal) => (calls.push('readOversight'), client.readOversight(id, signal)),
     listOversightPage: (query, signal) => (calls.push('listOversightPage'), client.listOversightPage(query, signal)),
     getProfile: (sourceId, signal) => (calls.push(`getProfile ${sourceId}`), client.getProfile(sourceId, signal)),
     listTemplates: (sourceId, signal) => (calls.push('listTemplates'), client.listTemplates(sourceId, signal)),

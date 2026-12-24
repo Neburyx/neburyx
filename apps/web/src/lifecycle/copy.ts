@@ -28,6 +28,11 @@ export const SAVE_DISABLED_SOURCE = 'Not available while the source has changed.
 export const STANDING_BANNER_ID = 'investigation-read-only';
 
 export const VIEW_ONLY_PILL = 'Not saved · Viewer';
+export const OVERSIGHT_PILL = 'Oversight · read-only';
+export const OVERSIGHT_BANNER_LABEL = 'Oversight';
+export const OVERSIGHT_BANNER_CHIP = 'Oversight';
+export const OVERSIGHT_BANNER_HEADLINE = 'Read-only · oversight · this open is audited';
+export const OVERSIGHT_BANNER_TEXT = 'Some items may be hidden by your access.';
 export const VIEW_ONLY_CHIP = 'Viewer';
 export const VIEW_ONLY_HEADLINE = 'Your changes are not saved.';
 export const VIEW_ONLY_TEXT = 'Viewers can explore, but cannot save, export or use AI features.';

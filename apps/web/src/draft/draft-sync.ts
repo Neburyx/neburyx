@@ -322,7 +322,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
 
   const differs = (): boolean => {
     const shown = shownSession();
-    if (shown === undefined) return false;
+    // nothing of another person's investigation is ever kept, so nothing of it is unsaved
+    if (shown === undefined || state.investigation.getState().record?.oversight === true) return false;
     const live = liveDocumentOf(shown.id, shown.session);
     return live !== undefined && JSON.stringify(live) !== shown.session.lastJson;
   };
