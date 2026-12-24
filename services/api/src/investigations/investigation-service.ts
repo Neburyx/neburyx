@@ -8,7 +8,7 @@ import { decodeStored } from '../reference/stored-text.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { PlannedFrom } from '../gate/types.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
-import type { InvestigationRow, InvestigationStore, ListedInvestigation, StoredInvestigation } from '../db/investigations-repository.js';
+import type { InvestigationRow, InvestigationStore, LibraryReader, ListedInvestigation, StoredInvestigation } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { isKeyed, type EntityModel, type MappingModel, type SourceModel } from '../mapping/model.js';
@@ -234,7 +234,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return rows.map((row) => ({ ...shown(deps.mapping, deps.references, row, undefined, withheld.withholds(row) ? 'withheld' : undefined), sourceAlias: row.sourceAlias }));
   }
 
-  async function listDeletedOf(call: { readonly withheld: ReturnType<typeof withheldOf>; readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly retention: { readonly deletedInvestigationsDays: number }; readonly sourceId: string | undefined; readonly text: string | undefined; readonly sourceIds: readonly string[]; readonly liveSourceIds: readonly string[] }): Promise<InvestigationListResponse> {
+  async function listDeletedOf(call: { readonly withheld: ReturnType<typeof withheldOf>; readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly retention: { readonly deletedInvestigationsDays: number }; readonly sourceId: string | undefined; readonly text: string | undefined; readonly sourceIds: readonly string[]; readonly liveSourceIds: readonly string[]; readonly everySourceIds: readonly string[] | undefined }): Promise<InvestigationListResponse> {
     const { principal, limit, binding, sourceIds, liveSourceIds } = call;
     return deps.store.readLibrary(async (reader) => {
       const filters = { ownerId: principal.id, sourceIds, sourceId: call.sourceId, text: call.text, withheld: call.withheld.rows };
@@ -242,6 +242,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const matching = await reader.countDeletedMatching(filters);
       const counts = await reader.countInvestigations({ ownerId: principal.id, sourceIds: liveSourceIds });
       const views = await reader.countNamedViews({ ownerId: principal.id, sourceIds: liveSourceIds });
+      const all = await everyCountOf(reader, principal.id, call.everySourceIds);
       const page = found.slice(0, limit);
       const last = page.at(-1);
       return {
@@ -255,10 +256,16 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         counts: {
           investigations: { value: counts.investigations, quality: 'exact' as const, scope: 'investigations' as const },
           sources: { value: counts.sources, quality: 'exact' as const, scope: 'investigation-sources' as const },
+          ...all,
           savedViews: { count: { value: views.views, quality: 'exact' as const, scope: 'named-views' as const }, lastEditedAt: views.lastEditedAt },
         },
       };
     });
+  }
+
+  /** The `all` count of a signed-in person's answer; nothing where no one signs in. */
+  async function everyCountOf(reader: LibraryReader, ownerId: string, sourceIds: readonly string[] | undefined) {
+    return sourceIds === undefined ? {} : { all: { value: await reader.countEveryInvestigation({ ownerId, sourceIds }), quality: 'exact' as const, scope: 'all-investigations' as const } };
   }
 
   /** What of the starting entity the person still gets, asked before anything is written; `undefined` where nothing needs asking. */
@@ -441,14 +448,17 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const retention = { deletedInvestigationsDays: retentionOf(deps.mapping).deletedInvestigationsDays };
       // the policy may read the store, so no connection is held while it answers: the sources are read and decided first, and the snapshot then reads the rows, `matching` and the counts of those sources together
       const liveIds = await deps.store.readLibrary((reader) => reader.listInvestigationSourceIds(principal.id));
-      const deletedIds = deleted ? await deps.store.readLibrary((reader) => reader.listDeletedInvestigationSourceIds(principal.id)) : [];
+      const signedIn = principal.grantsVersion !== undefined;
+      // a signed-in person's answer counts their deleted investigations too, so the sources of those are decided as well
+      const deletedIds = deleted || signedIn ? await deps.store.readLibrary((reader) => reader.listDeletedInvestigationSourceIds(principal.id)) : [];
       const access = await deps.access.list({ principal, sourceIds: [...new Set([...liveIds, ...deletedIds])] });
       const readable = (ids: readonly string[]): string[] => access.sourceIds.filter((id) => ids.includes(id));
       const binding: CursorBinding = { source: null, principal: principal.id, policyVersion: access.version, filterHash: createHash('sha256').update(JSON.stringify([deleted ? 'deleted' : (status ?? 'open'), sourceId ?? null, text ?? null])).digest('hex'), sort: deleted ? DELETED_LIST_SORT : LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
       const position = cursor === undefined ? undefined : listPositionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
       const withheld = withheldOf(deps.mapping, principal, access);
-      if (deleted) return listDeletedOf({ withheld, principal, limit, position: position?.data, binding, retention, sourceId, text, sourceIds: readable(deletedIds), liveSourceIds: readable(liveIds) });
+      const everySourceIds = signedIn ? readable([...liveIds, ...deletedIds]) : undefined;
+      if (deleted) return listDeletedOf({ withheld, principal, limit, position: position?.data, binding, retention, sourceId, text, sourceIds: readable(deletedIds), liveSourceIds: readable(liveIds), everySourceIds });
       const sourceIds = readable(liveIds);
       return deps.store.readLibrary(async (reader) => {
         const filters = { ownerId: principal.id, sourceIds, status: status ?? 'open', sourceId, text, withheld: withheld.rows };
@@ -456,13 +466,14 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         const matching = await reader.countMatching(filters);
         const counts = await reader.countInvestigations({ ownerId: principal.id, sourceIds });
         const views = await reader.countNamedViews({ ownerId: principal.id, sourceIds });
+        const all = await everyCountOf(reader, principal.id, everySourceIds);
         const page = found.slice(0, limit);
         const last = page.at(-1);
-        const items = page.map((row: ListedInvestigation) => {
+        const items = page.map((row) => {
           const without = withheld.withholds(row);
           // counted on this source as it is now, under the access the person has now
           const countsShown = !without && sourceStateOf(deps.mapping, row) === 'available' && row.countsPolicyVersion === access.versionOf(row.sourceId);
-          return { ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), sourceAlias: row.sourceAlias, save: row.save, nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null };
+          return { ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), sourceAlias: row.sourceAlias, save: row.save, nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null, ...(signedIn ? { owner: { name: row.ownerName } } : {}) };
         });
         return {
           retention,
@@ -472,6 +483,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
           counts: {
             investigations: { value: counts.investigations, quality: 'exact' as const, scope: 'investigations' as const },
             sources: { value: counts.sources, quality: 'exact' as const, scope: 'investigation-sources' as const },
+            ...all,
             savedViews: { count: { value: views.views, quality: 'exact' as const, scope: 'named-views' as const }, lastEditedAt: views.lastEditedAt },
           },
         };

@@ -79,6 +79,8 @@ describe('the list of investigations', () => {
     ['no rows', { items: [], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: countsOf(0, 0) }],
     ['named views with the time of the newest', { items: [], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: { ...countsOf(0, 0), savedViews: { count: { value: 3, quality: 'exact', scope: 'named-views' }, lastEditedAt: '2026-11-05T12:30:00.000Z' } } }],
     ['a row of a source taken out of the configuration', { items: [{ ...listed, sourceState: 'removed' }], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: countsOf(1, 1) }],
+    ['a row that names its owner', { items: [{ ...listed, owner: { name: 'Avery Quinn' } }], nextCursor: null, matching: matchingOf(1), retention: { deletedInvestigationsDays: 30 }, counts: countsOf(1, 1) }],
+    ['the count of every investigation of a signed-in person', { items: [], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: { ...countsOf(0, 0), all: { value: 2, quality: 'exact', scope: 'all-investigations' } } }],
   ])('accepts %s', (_name, answer) => {
     expect(investigationListResponseSchema.safeParse(answer).success).toBe(true);
   });
@@ -102,6 +104,9 @@ describe('the list of investigations', () => {
     ['a count with no value', { items: [], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: { ...countsOf(0, 0), sources: { quality: 'unknown', scope: 'investigation-sources' } } }],
     ['a negative count', { items: [], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: { ...countsOf(0, 0), investigations: { value: -1, quality: 'exact', scope: 'investigations' } } }],
     ['an extra count', { items: [], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: { ...countsOf(0, 0), patterns: { value: 0, quality: 'exact', scope: 'patterns' } } }],
+    ['an owner with more than a name', { items: [{ ...listed, owner: { name: 'Avery Quinn', id: '0192f000-0000-7000-8000-000000000002' } }], nextCursor: null, matching: matchingOf(1), retention: { deletedInvestigationsDays: 30 }, counts: countsOf(1, 1) }],
+    ['an owner with no name', { items: [{ ...listed, owner: {} }], nextCursor: null, matching: matchingOf(1), retention: { deletedInvestigationsDays: 30 }, counts: countsOf(1, 1) }],
+    ['a count of every investigation that is not exact', { items: [], nextCursor: null, matching: matchingOf(0), retention: { deletedInvestigationsDays: 30 }, counts: { ...countsOf(0, 0), all: { value: 2, quality: 'lowerBound', scope: 'all-investigations' } } }],
   ])('refuses %s', (_name, answer) => {
     expect(investigationListResponseSchema.safeParse(answer).success).toBe(false);
   });

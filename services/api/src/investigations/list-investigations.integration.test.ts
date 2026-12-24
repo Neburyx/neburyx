@@ -9,8 +9,9 @@ import { uuidv7 } from '../identity/uuid.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { identityHashOf } from '../registry/identity-hash.js';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { communitySeams } from '../seams/community-seams.js';
-import type { Seams } from '../seams/seams.js';
+import type { Principal, Seams } from '../seams/seams.js';
 import { runCli } from '../testing/cli.js';
 import { rows } from '../testing/database.js';
 import { TestExecutor } from '../testing/gate.js';
@@ -43,7 +44,22 @@ afterAll(async () => {
   rmSync(webRoot, { recursive: true, force: true });
 });
 
-async function running(refused: readonly string[] = ['secret'], hooks: { afterDiscovery?: () => Promise<unknown>; betweenReads?: () => Promise<unknown>; connectionTimeoutMs?: number } = {}) {
+interface Session {
+  readonly role: 'administrator' | 'investigator' | 'viewer';
+  readonly grants: readonly string[];
+  /** The user signing in; absent, the installation's first one. */
+  readonly userId?: string;
+}
+
+const principalOf = (session: Session, ownerId: string, grantsVersion: number): Principal => ({ id: session.userId ?? ownerId, displayName: 'A name held by the session', role: session.role, grantsVersion, grants: session.grants.map((sourceId) => ({ sourceId, viewSensitive: false })) });
+
+const policyThatMayFail = (policy: Seams['policy'], fails: (() => boolean) | undefined): Seams['policy'] => {
+  const decideSource = policy.decideSource;
+  if (fails === undefined || decideSource === undefined) return policy;
+  return { ...policy, decideSource: (request) => (fails() ? Promise.reject(new Error('the policy could not answer')) : decideSource(request)) };
+};
+
+async function running(refused: readonly string[] = ['secret'], hooks: { afterDiscovery?: () => Promise<unknown>; betweenReads?: () => Promise<unknown>; connectionTimeoutMs?: number; signedIn?: Session; policyFails?: () => boolean } = {}) {
   const database: TestDatabase = await postgres.newDatabase();
   expect((await runCli(['migrate'], { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }).done).code).toBe(0);
   const opened = createAppStore(database.appUrl, () => undefined, { migrationsDirectory: SHIPPED, ...(hooks.connectionTimeoutMs === undefined ? {} : { connectionTimeoutMs: hooks.connectionTimeoutMs }) });
@@ -58,14 +74,19 @@ async function running(refused: readonly string[] = ['secret'], hooks: { afterDi
   await store.initialize();
   await store.syncSources(withRetired.sources);
   await store.syncSources(mapping.sources);
-  const seams: Seams = { ...communitySeams(), policy: { authorizeSource: async ({ sourceId }) => {
+  const open: Seams = { ...communitySeams(), policy: { authorizeSource: async ({ sourceId }) => {
       await hooks.afterDiscovery?.();
       return refused.includes(sourceId) ? { allowed: false, reason: 'not permitted' } : { allowed: true };
     } } };
+  let ownerId = '';
+  const person = hooks.signedIn;
+  let session = person;
+  let grantsVersion = 1;
+  const seams: Seams = person === undefined ? open : { ...open, policy: policyThatMayFail(createRolePolicy(), hooks.policyFails), principals: { resolve: () => Promise.resolve(principalOf(session ?? person, ownerId, grantsVersion)) } };
   const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), () => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1' })))));
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate });
   const [owner] = await rows(database.ownerUrl, `SELECT id FROM users WHERE issuer = 'local'`);
-  const ownerId = String(owner?.['id']);
+  ownerId = String(owner?.['id']);
   const list = async (query = '') => {
     const response = await app.inject({ method: 'GET', url: `/v1/investigations${query}` });
     return { status: response.statusCode, body: investigationListResponseSchema.parse(response.json()) };
@@ -87,12 +108,34 @@ async function running(refused: readonly string[] = ['secret'], hooks: { afterDi
     await rows(database.ownerUrl, `UPDATE investigations SET last_edited_at = $2, created_at = $3, status = $4, deleted_at = $5 WHERE id = $1`, [id, editedAt, '2026-11-05T09:00:00Z', overrides.status ?? 'open', overrides.deleted === true ? '2026-11-05T11:00:00Z' : null]);
     return id;
   }
-  return { database, app, store, ownerId, list, add };
+  /** Who the next requests are made by: another person, or the same one with other grants. */
+  const signIn = (next: Session) => {
+    session = next;
+    grantsVersion += 1;
+  };
+  return { database, app, store, ownerId, list, add, signIn };
 }
 
 const at = (minute: number): string => new Date(Date.UTC(2026, 10, 5, 12, minute)).toISOString();
 
 describe('the list of investigations against Postgres', () => {
+  it('names the owner of every row of a signed-in person as the store holds the name at that read, on every list, search and page', async () => {
+    const { database, app, add, list, ownerId } = await running([], { signedIn: { role: 'investigator', grants: ['demo'] } });
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'issuer', 'second', 'Maya Chen')`, [uuidv7()]);
+    await rows(database.ownerUrl, `UPDATE users SET display_name = 'Avery Quinn' WHERE id = $1`, [ownerId]);
+    await add('demo', at(1));
+    await add('demo', at(2));
+    await add('demo', at(3), { status: 'closed' });
+    await add('demo', at(4), { status: 'archived' });
+    const owners = async (query: string) => (await list(query)).body.items.map((item) => item.owner);
+    for (const query of ['?status=closed', '?status=archived', '?q=widget']) expect(await owners(query)).toEqual(query === '?q=widget' ? [{ name: 'Avery Quinn' }, { name: 'Avery Quinn' }] : [{ name: 'Avery Quinn' }]);
+    const first = await list('?limit=1');
+    expect(first.body.items.map((item) => item.owner)).toEqual([{ name: 'Avery Quinn' }]);
+    await rows(database.ownerUrl, `UPDATE users SET display_name = 'Avery Quinn-Lee' WHERE id = $1`, [ownerId]);
+    expect(await owners(`?limit=1&cursor=${encodeURIComponent(first.body.nextCursor ?? '')}`)).toEqual([{ name: 'Avery Quinn-Lee' }]);
+    await app.close();
+  });
+
   it('lists the owner\'s open investigations newest first, with the larger id first between equal times, and nobody else\'s', async () => {
     const { database, app, add, list } = await running();
     const [other] = await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'issuer', 'second', 'Second') RETURNING id`, [uuidv7()]);
@@ -619,5 +662,176 @@ describe('the named views across investigations against Postgres', () => {
     const without = ownedViewListResponseSchema.parse((await views(app)).body);
     expect({ items: without.items, count: without.count }).toEqual({ items: before.items, count: before.count });
     await app.close();
+  });
+});
+
+describe('the lists of signed-in people against Postgres', () => {
+  type Running = Awaited<ReturnType<typeof running>>;
+
+  async function secondUser(database: Running['database']): Promise<string> {
+    const id = uuidv7();
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'issuer', 'second', 'Maya Chen')`, [id]);
+    return id;
+  }
+
+  /** One investigation in each of the four lists, each with a named view, all titled "Widget ...". */
+  async function work(at: Running, sourceId: string, owner: string, from: number) {
+    const ids: Record<'open' | 'closed' | 'archived' | 'deleted', string> = { open: '', closed: '', archived: '', deleted: '' };
+    const viewIds: string[] = [];
+    for (const [index, kind] of (['open', 'closed', 'archived', 'deleted'] as const).entries()) {
+      const id = await at.add(sourceId, new Date(Date.UTC(2026, 10, 5, 12, from + index)).toISOString(), { owner, status: kind === 'deleted' ? 'open' : kind });
+      const viewId = uuidv7();
+      await rows(
+        at.database.ownerUrl,
+        `INSERT INTO saved_views (id, investigation_id, kind, name, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, created_at, updated_at)
+         SELECT $1, investigation_id, 'named', 'A view', layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, $3, $3 FROM saved_views WHERE investigation_id = $2 AND kind = 'draft'`,
+        [viewId, id, new Date(Date.UTC(2026, 10, 5, 13, from + index)).toISOString()],
+      );
+      if (kind === 'deleted') await rows(at.database.ownerUrl, `UPDATE investigations SET deleted_at = now(), purge_after = now() + interval '30 days', deleted_by = owner_id WHERE id = $1`, [id]);
+      else viewIds.unshift(viewId);
+      ids[kind] = id;
+    }
+    return { ids, viewIds };
+  }
+
+  const viewsAnswer = async (app: Running['app'], query = '') => {
+    const response = await app.inject({ method: 'GET', url: `/v1/views${query}` });
+    return { status: response.statusCode, body: response.json() };
+  };
+  const listedViews = async (app: Running['app']) => ownedViewListResponseSchema.parse((await viewsAnswer(app)).body);
+
+  /** What the four lists, a search and the saved views show. */
+  async function everything(at: Running) {
+    const shown: Record<string, unknown> = {};
+    for (const [name, query] of [['open', ''], ['closed', '?status=closed'], ['archived', '?status=archived'], ['deleted', '?deleted=true'], ['search', '?q=widget']] as const) {
+      const { body } = await at.list(query);
+      shown[name] = { ids: body.items.map((item) => item.id), matching: body.matching.value };
+      shown[`${name} counts`] = [body.counts.investigations.value, body.counts.sources.value, body.counts.savedViews.count.value];
+    }
+    const views = await listedViews(at.app);
+    return { ...shown, views: views.items.map((view) => view.id), viewCount: views.count.value };
+  }
+
+  const ownOnly = (made: Awaited<ReturnType<typeof work>>, sources = 1) => {
+    const { ids, viewIds } = made;
+    const counts = [1, sources, viewIds.length];
+    const one = (id: string) => ({ ids: [id], matching: 1 });
+    return { open: one(ids.open), closed: one(ids.closed), archived: one(ids.archived), deleted: one(ids.deleted), search: one(ids.open), 'open counts': counts, 'closed counts': counts, 'archived counts': counts, 'deleted counts': counts, 'search counts': counts, views: viewIds, viewCount: viewIds.length };
+  };
+
+  it('show an administrator and an investigator of one source only their own work', async () => {
+    const at = await running([], { signedIn: { role: 'administrator', grants: ['demo'] } });
+    const second = await secondUser(at.database);
+    const mine = await work(at, 'demo', at.ownerId, 0);
+    const theirs = await work(at, 'demo', second, 10);
+    expect(await everything(at)).toEqual(ownOnly(mine));
+    at.signIn({ role: 'investigator', grants: ['demo'], userId: second });
+    expect(await everything(at)).toEqual(ownOnly(theirs));
+    await at.app.close();
+  });
+
+  it('keep the investigations of a person who is now a viewer', async () => {
+    const at = await running([], { signedIn: { role: 'investigator', grants: ['demo'] } });
+    const mine = await work(at, 'demo', at.ownerId, 0);
+    at.signIn({ role: 'viewer', grants: ['demo'] });
+    expect(await everything(at)).toEqual(ownOnly(mine));
+    await at.app.close();
+  });
+
+  it.each([
+    ['a configured source', 'other', undefined],
+    ['a source taken out of the configuration', 'retired', undefined],
+    ['a source that now points elsewhere', 'other', 'demo'],
+  ] as const)('leave out everything of %s once its grant is removed, and end the pages minted before', async (_name, sourceId, madeOn) => {
+    const at = await running([], { signedIn: { role: 'investigator', grants: ['demo', sourceId] } });
+    const kept = await work(at, 'demo', at.ownerId, 0);
+    const lost = await at.add(sourceId, new Date(Date.UTC(2026, 10, 5, 12, 30)).toISOString(), madeOn === undefined ? {} : { model: madeOn });
+    await rows(
+      at.database.ownerUrl,
+      `INSERT INTO saved_views (id, investigation_id, kind, name, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, created_at, updated_at)
+       SELECT $1, investigation_id, 'named', 'A view', layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, $3, $3 FROM saved_views WHERE investigation_id = $2 AND kind = 'draft'`,
+      [uuidv7(), lost, '2026-11-05T14:00:00Z'],
+    );
+    const rowsCursor = (await at.list('?limit=1')).body.nextCursor;
+    const viewsCursor = ownedViewListResponseSchema.parse((await viewsAnswer(at.app, '?limit=1')).body).nextCursor;
+    expect((await at.list()).body.items.map((item) => item.id)).toEqual([lost, kept.ids.open]);
+
+    at.signIn({ role: 'investigator', grants: ['demo'] });
+    expect(await everything(at)).toEqual(ownOnly(kept));
+    for (const url of [`/v1/investigations?limit=1&cursor=${encodeURIComponent(rowsCursor ?? '')}`, `/v1/views?limit=1&cursor=${encodeURIComponent(viewsCursor ?? '')}`]) {
+      const response = await at.app.inject({ method: 'GET', url });
+      expect([response.statusCode, Object.keys(response.json()), response.json().error.code]).toEqual([409, ['error'], 'CURSOR_INVALIDATED']);
+    }
+    await at.app.close();
+  });
+
+  it.each([
+    ['taken out of the configuration', 'retired', undefined, 'removed'],
+    ['that now points elsewhere', 'other', 'demo', 'repointed'],
+  ] as const)('list a row of a source %s for a person who holds its grant, with nothing of the source to search for and nothing found by the owner\'s name', async (_name, sourceId, madeOn, state) => {
+    const at = await running([], { signedIn: { role: 'investigator', grants: [sourceId] } });
+    await rows(at.database.ownerUrl, `UPDATE users SET display_name = 'Avery Quinn' WHERE id = $1`, [at.ownerId]);
+    const id = await at.add(sourceId, new Date(Date.UTC(2026, 10, 5, 12)).toISOString(), madeOn === undefined ? {} : { model: madeOn });
+    await rows(at.database.ownerUrl, `UPDATE investigations SET title_source = 'generated' WHERE id = $1`, [id]);
+    const shown = async (query = '') => (await at.list(query)).body.items.map((item) => [item.title, item.sourceState, item.startingEntity, item.nodeCount, item.owner?.name]);
+    expect(await shown()).toEqual([['Investigation', state, null, null, 'Avery Quinn']]);
+    expect(await shown(`?q=${id.slice(-6)}`)).toEqual([]);
+    expect(await shown('?q=investigation')).toHaveLength(1);
+    expect(await shown('?q=avery')).toEqual([]);
+    await at.app.close();
+  });
+
+  const all = async (at: Running, query = '') => (await at.list(query)).body.counts.all?.value;
+
+  it('count for a signed-in person their open, closed, archived and restorable deleted investigations, on every list', async () => {
+    const at = await running([], { signedIn: { role: 'investigator', grants: ['demo'] } });
+    const second = await secondUser(at.database);
+    await work(at, 'demo', at.ownerId, 0);
+    await work(at, 'demo', second, 10);
+    for (const query of ['', '?status=closed', '?status=archived', '?deleted=true', '?q=nothing']) expect(await all(at, query), query).toBe(4);
+    await at.app.close();
+  });
+
+  it('count a person\'s only investigation when it is deleted, on a source with no other work, until it can no longer be restored', async () => {
+    const at = await running([], { signedIn: { role: 'investigator', grants: ['demo', 'other'] } });
+    const id = await at.add('other', new Date(Date.UTC(2026, 10, 5, 12)).toISOString());
+    await rows(at.database.ownerUrl, `UPDATE investigations SET deleted_at = now(), purge_after = now() + interval '30 days', deleted_by = owner_id WHERE id = $1`, [id]);
+    expect([(await at.list()).body.items, await all(at)]).toEqual([[], 1]);
+    await rows(at.database.ownerUrl, `UPDATE investigations SET deleted_at = now() - interval '31 days', purge_after = now() - interval '1 day' WHERE id = $1`, [id]);
+    expect(await all(at)).toBe(0);
+    await at.app.close();
+  });
+
+  it.each([
+    ['a configured source', 'other'],
+    ['a source taken out of the configuration', 'retired'],
+  ] as const)('count the investigations of %s only for a person who holds its grant', async (_name, sourceId) => {
+    const at = await running([], { signedIn: { role: 'investigator', grants: ['demo', sourceId] } });
+    await at.add(sourceId, new Date(Date.UTC(2026, 10, 5, 12)).toISOString());
+    expect(await all(at)).toBe(1);
+    at.signIn({ role: 'investigator', grants: ['demo'] });
+    expect(await all(at)).toBe(0);
+    await at.app.close();
+  });
+
+  it('count every investigation in the snapshot the rows are read in', async () => {
+    let between: () => Promise<unknown> = () => Promise.resolve();
+    const at = await running([], { signedIn: { role: 'investigator', grants: ['demo'] }, betweenReads: () => between() });
+    await at.add('demo', new Date(Date.UTC(2026, 10, 5, 12)).toISOString());
+    between = () => at.add('demo', new Date(Date.UTC(2026, 10, 5, 13)).toISOString(), { status: 'closed' });
+    expect(await all(at)).toBe(1);
+    await at.app.close();
+  });
+
+  it('answer INTERNAL_ERROR with no rows and no counts when the policy cannot answer', async () => {
+    let fails = false;
+    const at = await running([], { signedIn: { role: 'investigator', grants: ['demo'] }, policyFails: () => fails });
+    await work(at, 'demo', at.ownerId, 0);
+    fails = true;
+    for (const url of ['/v1/investigations', '/v1/investigations?deleted=true', '/v1/views']) {
+      const response = await at.app.inject({ method: 'GET', url });
+      expect([response.statusCode, Object.keys(response.json()), response.json().error.code], url).toEqual([500, ['error'], 'INTERNAL_ERROR']);
+    }
+    await at.app.close();
   });
 });

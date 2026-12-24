@@ -6,8 +6,9 @@ import type { InvestigationRow } from '../db/investigations-repository.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { identityHashOf } from '../registry/identity-hash.js';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent, Decision, PolicyProvider, Seams } from '../seams/seams.js';
+import type { AuditEvent, Decision, PolicyProvider, Principal, Seams } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryAppStore, memoryStoreWith, type MemoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import { TestExecutor } from '../testing/gate.js';
@@ -244,5 +245,79 @@ describe('the sources a person may read in the list', () => {
     expect(answer.body.error?.code).toBe('INTERNAL_ERROR');
     expect(answer.body.items).toBeUndefined();
     expect(answer.body.counts).toBeUndefined();
+  });
+});
+
+describe('the owner of each row', () => {
+  const person: Principal = { ...LOCAL_IDENTITY.principal, displayName: 'A name held by the session', role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'open', viewSensitive: false }, { sourceId: 'retired', viewSensitive: false }] };
+  const userNames = { [LOCAL_IDENTITY.principal.id]: 'Avery Quinn', [SECOND_USER]: 'Maya Chen' };
+
+  async function listing(seams: Seams) {
+    const store = memoryStoreWith({ userNames });
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { seams }).gate });
+    const rows = async (query = '') => {
+      const response = await app.inject({ method: 'GET', url: `/v1/investigations${query}` });
+      expect(response.statusCode, response.body).toBe(200);
+      return investigationListResponseSchema.parse(response.json()).items;
+    };
+    return { app, store, rows };
+  }
+  const signedInSeams = (): Seams => ({ ...communitySeams(), policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(person) } });
+
+  it('names the owner of each row of a signed-in person as the store holds the name, and nothing else of the owner', async () => {
+    const { app, store, rows } = await listing(signedInSeams());
+    store.investigations.push(row('open', 1), row('open', 2, { status: 'closed' }), row('open', 3, { ownerId: SECOND_USER }));
+    expect((await rows()).map((item) => item.owner)).toEqual([{ name: 'Avery Quinn' }]);
+    expect((await rows('?status=closed')).map((item) => item.owner)).toEqual([{ name: 'Avery Quinn' }]);
+    await app.close();
+  });
+
+  it('names the owner of a row whose values are withheld, and adds nothing else to it', async () => {
+    const { app, store, rows } = await listing(signedInSeams());
+    store.investigations.push(row('retired', 1), row('open', 2));
+    const [available, removed] = await rows();
+    expect(removed).toMatchObject({ sourceState: 'removed', title: 'Investigation', startingEntity: null, nodeCount: null, edgeCount: null, owner: { name: 'Avery Quinn' } });
+    expect(Object.keys(removed ?? {}).sort()).toEqual(Object.keys(available ?? {}).sort());
+    await app.close();
+  });
+
+  it('names no owner to a person no sign-in resolved, whatever the edition', async () => {
+    const { app, store, rows } = await listing(communitySeams());
+    store.deployment = () => Promise.resolve({ edition: 'enterprise', identityMode: 'none' });
+    store.investigations.push(row('open', 1));
+    expect((await rows()).map((item) => item.owner)).toEqual([undefined]);
+    await app.close();
+  });
+
+  it('names no owner on a deleted row', async () => {
+    const { app, store, rows } = await listing(signedInSeams());
+    const gone = row('open', 1);
+    store.investigations.push(gone);
+    expect((await app.inject({ method: 'DELETE', url: `/v1/investigations/${gone.id}`, headers: { 'if-match': '"1"' } })).statusCode).toBe(200);
+    expect((await rows('?deleted=true')).map((item) => item.owner)).toEqual([undefined]);
+    await app.close();
+  });
+});
+
+describe('the count of every investigation', () => {
+  const person: Principal = { ...LOCAL_IDENTITY.principal, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'open', viewSensitive: false }] };
+
+  async function answer(seams: Seams, query: string, rows: readonly InvestigationRow[]) {
+    const store = memoryAppStore();
+    store.investigations.push(...rows);
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { seams }).gate });
+    const response = await app.inject({ method: 'GET', url: `/v1/investigations${query}` });
+    await app.close();
+    return investigationListResponseSchema.parse(response.json()).counts;
+  }
+
+  it.each(['', '?status=closed', '?deleted=true', '?q=nothing'])('is given to a signed-in person with the list %s, over every status', async (query) => {
+    const rows = [row('open', 1), row('open', 2, { status: 'closed' }), row('open', 3, { status: 'archived' }), row('open', 4, { ownerId: SECOND_USER }), row('secret', 5)];
+    const counts = await answer({ ...communitySeams(), policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(person) } }, query, rows);
+    expect(counts.all).toEqual({ value: 3, quality: 'exact', scope: 'all-investigations' });
+  });
+
+  it.each(['', '?deleted=true'])('is not in the answer to %s where no one signs in', async (query) => {
+    expect(await answer(communitySeams(), query, [row('open', 1)])).not.toHaveProperty('all');
   });
 });

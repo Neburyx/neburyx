@@ -179,6 +179,11 @@ export interface ListedInvestigation extends InvestigationRow {
   readonly lastEditedKey: string;
 }
 
+/** A row of the open, closed and archived lists, with its owner's display name as the store holds it at the read. */
+export interface OwnedListedInvestigation extends ListedInvestigation {
+  readonly ownerName: string;
+}
+
 /** Where a page of the list starts: after the row last edited at `editedKey` (microsecond text) with this `id`. */
 export interface ListPosition {
   readonly editedKey: string;
@@ -255,9 +260,11 @@ interface NamedInvestigation extends InvestigationRow {
 export interface LibraryReader {
   listInvestigationSourceIds(ownerId: string): Promise<string[]>;
   readNamedInvestigations(query: NamedQuery): Promise<NamedInvestigation[]>;
-  listInvestigations(query: ListQuery): Promise<ListedInvestigation[]>;
+  listInvestigations(query: ListQuery): Promise<OwnedListedInvestigation[]>;
   countMatching(query: MatchQuery): Promise<number>;
   countInvestigations(query: CountQuery): Promise<InvestigationCounts>;
+  /** Those of every status, the deleted ones that can still be restored among them. */
+  countEveryInvestigation(query: CountQuery): Promise<number>;
   countNamedViews(query: CountQuery): Promise<NamedViewCounts>;
   listDeletedInvestigationSourceIds(ownerId: string): Promise<string[]>;
   listDeletedInvestigations(query: DeletedListQuery): Promise<ListedInvestigation[]>;
@@ -721,14 +728,15 @@ function containsPattern(text: string | undefined): string | null {
 
 const filterParameters = (query: MatchQuery) => [query.ownerId, [...query.sourceIds], query.status, query.sourceId ?? null, containsPattern(query.text), ...withheldParameters(query.withheld)];
 
-async function listInvestigations(db: pg.Pool | pg.PoolClient, query: ListQuery): Promise<ListedInvestigation[]> {
+async function listInvestigations(db: pg.Pool | pg.PoolClient, query: ListQuery): Promise<OwnedListedInvestigation[]> {
   const after = query.after;
-  const result = await db.query<ListedRecord>(
-    `SELECT ${QUALIFIED_COLUMNS}, s.alias AS source_alias, ${EDITED_KEY} AS last_edited_key,
+  const result = await db.query<ListedRecord & { owner_name: string }>(
+    `SELECT ${QUALIFIED_COLUMNS}, s.alias AS source_alias, u.display_name AS owner_name, ${EDITED_KEY} AS last_edited_key,
             draft.node_count, draft.edge_count, draft.counts_policy_version,
             CASE WHEN named.content_hash = draft.content_hash THEN named.created_at END AS saved_at
      FROM investigations i
      JOIN sources s ON s.id = i.source_id
+     JOIN users u ON u.id = i.owner_id
      LEFT JOIN saved_views draft ON draft.investigation_id = i.id AND draft.kind = 'draft' AND draft.created_by = i.owner_id
      LEFT JOIN saved_views named ON named.id = draft.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
      WHERE ${FILTER_WHERE}
@@ -740,6 +748,7 @@ async function listInvestigations(db: pg.Pool | pg.PoolClient, query: ListQuery)
   return result.rows.map((record) => ({
     ...rowOf(record),
     sourceAlias: record.source_alias,
+    ownerName: record.owner_name,
     save: record.saved_at === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: record.saved_at.toISOString() },
     nodeCount: record.node_count ?? 0,
     edgeCount: record.edge_count ?? 0,
@@ -775,6 +784,11 @@ async function countInvestigations(db: pg.Pool | pg.PoolClient, query: CountQuer
   const [row] = result.rows;
   if (row === undefined) throw new Error('the counts were not returned');
   return { investigations: row.investigations, sources: row.sources };
+}
+
+async function countEveryInvestigation(db: pg.Pool | pg.PoolClient, query: CountQuery): Promise<number> {
+  const result = await db.query<{ total: number }>(`SELECT count(*)::int AS total FROM investigations WHERE owner_id = $1 AND source_id = ANY($2::text[]) AND (deleted_at IS NULL OR purge_after > now())`, [query.ownerId, [...query.sourceIds]]);
+  return result.rows[0]?.total ?? 0;
 }
 
 async function countNamedViews(db: pg.Pool | pg.PoolClient, query: CountQuery): Promise<NamedViewCounts> {
@@ -873,6 +887,7 @@ export async function readLibrary<T>(pool: pg.Pool, read: (reader: LibraryReader
       readNamedInvestigations: (query) => readNamedInvestigations(client, query),
       countMatching: (query) => countMatching(client, query),
       countInvestigations: (query) => countInvestigations(client, query),
+      countEveryInvestigation: (query) => countEveryInvestigation(client, query),
       countNamedViews: (query) => countNamedViews(client, query),
       listDeletedInvestigationSourceIds: (ownerId) => listDeletedInvestigationSourceIds(client, ownerId),
       listDeletedInvestigations: (query) => listDeletedInvestigations(client, query),

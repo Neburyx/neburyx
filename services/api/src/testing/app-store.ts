@@ -7,7 +7,7 @@ import type { SourceRow } from '../db/sources-repository.js';
 import type { Identity } from '../identity/identity.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
 import { planStatusChange } from '../investigations/status-change.js';
-import { validatedDraft, type DeleteResult, type RestoreResult, type CreatedInvestigation, type DraftRow, type DraftWriteResult, type AiNotesAppendResult, type AiNotesReadResult, type StatusChangeResult, type TitleChangeResult, type InvestigationRow, type ListedInvestigation, type MatchQuery, type NewDraft, type NewInvestigation, type ReusableQuery, type StoredInvestigation, type WithheldRows } from '../db/investigations-repository.js';
+import { validatedDraft, type DeleteResult, type RestoreResult, type CreatedInvestigation, type DraftRow, type DraftWriteResult, type AiNotesAppendResult, type AiNotesReadResult, type StatusChangeResult, type TitleChangeResult, type InvestigationRow, type ListedInvestigation, type OwnedListedInvestigation, type MatchQuery, type NewDraft, type NewInvestigation, type ReusableQuery, type StoredInvestigation, type WithheldRows } from '../db/investigations-repository.js';
 import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
 import type { ViewDeleteResult, ViewListResult, ViewRenameResult, ViewRestoreResult, ViewSaveResult } from '../db/views-repository.js';
 import type { SourceModel } from '../mapping/model.js';
@@ -33,6 +33,8 @@ export interface MemoryAppStoreOptions extends MemoryPatternOptions {
   readonly failInvestigations?: boolean;
   readonly failStatusChange?: boolean;
   readonly failList?: boolean;
+  /** The display name of each user by ID; a user with no entry has the local workspace's. */
+  readonly userNames?: Readonly<Record<string, string>>;
   readonly failCounts?: boolean;
   /** The identity hash each source row holds, by source ID; a source with no entry holds whatever hash is asked about. */
   readonly storedIdentityHashes?: Readonly<Record<string, string>>;
@@ -492,8 +494,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
           if (options.failList === true) return Promise.reject(new Error('the investigations could not be read'));
           const keyOf = (row: InvestigationRow): string => `${row.lastEditedAt.slice(0, -1)}000Z`;
           const after = query.after;
-          const listed: ListedInvestigation[] = matching(query)
-            .map((row) => ({ ...row, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, save: { state: 'unsaved' as const, savedAt: null }, ...(drafts.find((draft) => draft.investigationId === row.id)?.counts ?? { nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none' }), lastEditedKey: keyOf(row) }))
+          const listed: OwnedListedInvestigation[] = matching(query)
+            .map((row) => ({ ...row, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, ownerName: options.userNames?.[row.ownerId] ?? LOCAL_IDENTITY.principal.displayName, save: { state: 'unsaved' as const, savedAt: null }, ...(drafts.find((draft) => draft.investigationId === row.id)?.counts ?? { nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none' }), lastEditedKey: keyOf(row) }))
             .sort((left, right) => (left.lastEditedKey < right.lastEditedKey ? 1 : left.lastEditedKey > right.lastEditedKey ? -1 : left.id < right.id ? 1 : -1))
             .filter((row) => after === undefined || row.lastEditedKey < after.editedKey || (row.lastEditedKey === after.editedKey && row.id < after.id));
           return Promise.resolve(listed.slice(0, query.limit));
@@ -509,6 +511,11 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
           if (options.failCounts === true) return Promise.reject(new Error('the counts could not be read'));
           const counted = snapshot.filter((row) => row.ownerId === query.ownerId && row.status === 'open' && query.sourceIds.includes(row.sourceId));
           return Promise.resolve({ investigations: counted.length, sources: new Set(counted.map((row) => row.sourceId)).size });
+        },
+        countEveryInvestigation: (query) => {
+          if (options.failCounts === true) return Promise.reject(new Error('the counts could not be read'));
+          const restorable = (id: string): boolean => (deletedAt.get(id)?.purgeAfter ?? '') > new Date().toISOString();
+          return Promise.resolve(investigations.filter((row) => row.ownerId === query.ownerId && query.sourceIds.includes(row.sourceId) && (!deletedAt.has(row.id) || restorable(row.id))).length);
         },
         countNamedViews: () => {
           if (options.failCounts === true) return Promise.reject(new Error('the counts could not be read'));

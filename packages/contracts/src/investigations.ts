@@ -82,7 +82,7 @@ export const investigationSaveSchema = z.discriminatedUnion('state', [z.strictOb
 /** The starting entity of a list row; a deleted row holds its type only, since nothing is read for it and its identifier is not shown. */
 const listStartingEntitySchema = z.strictObject({ entityType: text, stableId: text.optional() });
 
-export const investigationListItemSchema = investigationSchema.omit({ startingEntity: true }).extend({ startingEntity: listStartingEntitySchema.nullable(), sourceAlias: text, save: investigationSaveSchema, nodeCount: z.number().int().nonnegative().nullable(), edgeCount: z.number().int().nonnegative().nullable(), deletedAt: z.iso.datetime().optional(), purgeAfter: z.iso.datetime().optional() });
+export const investigationListItemSchema = investigationSchema.omit({ startingEntity: true }).extend({ startingEntity: listStartingEntitySchema.nullable(), sourceAlias: text, save: investigationSaveSchema, nodeCount: z.number().int().nonnegative().nullable(), edgeCount: z.number().int().nonnegative().nullable(), deletedAt: z.iso.datetime().optional(), purgeAfter: z.iso.datetime().optional(), owner: z.strictObject({ name: text }).optional() });
 
 /** The most investigations one call of `chatInvestigations` names: the chunk a list of chats asks the application about. */
 export const CHAT_INVESTIGATION_IDS_MAX = 200;
@@ -93,10 +93,11 @@ export type ChatInvestigation = z.infer<typeof chatInvestigationSchema>;
 
 const exactCountOf = <S extends string>(scope: S) => z.strictObject({ value: z.number().int().nonnegative(), quality: z.literal('exact'), scope: z.literal(scope) });
 
-/** Postgres counts over the same investigations the list shows, whatever the `limit`: `sources` counts every source among them, a source no longer in the configuration too; `savedViews` counts their named views, with the newest `updated_at` among them or `null` when there is none. */
+/** Postgres counts over the same investigations the list shows, whatever the `limit`: `sources` counts every source among them, a source no longer in the configuration too; `savedViews` counts their named views, with the newest `updated_at` among them or `null` when there is none. `all`, given for a signed-in person, counts theirs of every status, the deleted ones that can still be restored among them, on every source whose grant they hold. */
 export const investigationListCountsSchema = z.strictObject({
   investigations: exactCountOf('investigations'),
   sources: exactCountOf('investigation-sources'),
+  all: exactCountOf('all-investigations').optional(),
   savedViews: z.strictObject({ count: exactCountOf('named-views'), lastEditedAt: z.iso.datetime().nullable() }),
 });
 
