@@ -195,7 +195,7 @@ describe('the identity mode of a database', () => {
     for (const [id, kind, name] of [['0192f000-0000-7000-8000-0000000000c1', 'draft', null], ['0192f000-0000-7000-8000-0000000000c2', 'named', 'Synthetic view']] as const) {
       await rows(database.ownerUrl, `INSERT INTO saved_views (id, investigation_id, kind, name, notes, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by) VALUES ($1, $2, $3, $4, 'a synthetic note', '{"nodes":[]}', '{}', 'm', 'c', 2, 1, 'p1', $5)`, [id, investigation, kind, name, user]);
     }
-    const work = async () => JSON.stringify({ investigations: await rows(database.ownerUrl, 'SELECT * FROM investigations ORDER BY id'), views: await rows(database.ownerUrl, 'SELECT * FROM saved_views ORDER BY id') });
+    const work = async () => ({ investigations: await rows(database.ownerUrl, 'SELECT * FROM investigations ORDER BY id'), views: await rows(database.ownerUrl, 'SELECT * FROM saved_views ORDER BY id') });
     const before = await work();
 
     const upgraded = await runCli(['migrate'], { DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }).done;
@@ -204,8 +204,9 @@ describe('the identity mode of a database', () => {
     expect(result.exitCode).toBe(0);
     await stopApi(result);
 
-    expect(await work()).toBe(before);
-    expect(JSON.parse(before).views).toHaveLength(2);
+    // the upgrade adds its new columns empty and changes nothing else
+    expect(await work()).toEqual({ investigations: before.investigations.map((row) => ({ ...row, title_source: null })), views: before.views.map((row) => ({ ...row, saved_access: null })) });
+    expect(before.views).toHaveLength(2);
     expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual([{ identity_mode: 'none' }]);
     expect(await rows(database.ownerUrl, 'SELECT id, role FROM users')).toEqual([{ id: user, role: 'administrator' }]);
   });

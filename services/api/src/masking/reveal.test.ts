@@ -1,5 +1,5 @@
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { nodeSchema, type ResolvedPrincipal } from '@neburyx/contracts';
+import { entityReadResponseSchema, type ResolvedPrincipal } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createEntityReader } from '../entities/entity-reader.js';
 import { createSourceAccess } from '../investigations/source-access.js';
@@ -11,7 +11,7 @@ import { SENSITIVE_ACCESS_ACTION } from './reveal.js';
 
 afterAll(removeRevealRig);
 
-const maskedBy = (body: unknown) => nodeSchema.parse(body).properties.filter((property) => property.masked === true).map((property) => property.maskedBy);
+const maskedBy = (body: unknown) => entityReadResponseSchema.parse(body).properties.filter((property) => property.masked === true).map((property) => property.maskedBy);
 
 describe('an entity read by a person who may reveal on the source', () => {
   it('holds the values when the request says mask=false, after the event of the reveal', async () => {

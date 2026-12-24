@@ -100,6 +100,7 @@ describe('the investigations and saved_views tables', () => {
       'purge_after timestamp with time zone null',
       'deleted_by uuid null',
       'version integer not null',
+      'title_source text null',
     ]);
     expect(await columnsOf('saved_views')).toEqual([
       'id uuid not null',
@@ -123,6 +124,7 @@ describe('the investigations and saved_views tables', () => {
       'deleted_at timestamp with time zone null',
       'deleted_by uuid null',
       'deletion_note text null',
+      'saved_access jsonb null',
     ]);
   });
 

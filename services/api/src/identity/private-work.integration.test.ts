@@ -137,7 +137,7 @@ async function madeBy(installation: Installation, person: Session, name: string)
   for (const url of [`/v1/exports/${exportId}/download`, `${investigation}/checked-list`, `/v1/evidence-packs/${packId}/download`]) await made({ method: 'GET', url });
 
   const now = await read(investigationId);
-  return { investigationId, investigationVersion: now.investigation.version, viewId: view.id, viewVersion: view.version, exportId, patternId, packId, runId, unsavedRunId, deletedInvestigation, draft: now.draft };
+  return { investigationId, investigationVersion: now.investigation.version, viewId: view.id, viewVersion: view.version, exportId, patternId, packId, runId, unsavedRunId, deletedInvestigation, draft: now.draft, ...(now.basis === undefined ? {} : { basis: now.basis }) };
 }
 
 const answerOf = (response: LightMyRequestResponse) => {
