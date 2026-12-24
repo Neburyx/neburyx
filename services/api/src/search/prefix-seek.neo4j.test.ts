@@ -1,6 +1,10 @@
 import neo4j from 'neo4j-driver';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { prefixUpperBoundOf, searchPrefixTemplate } from '../gate/templates/search-prefix.js';
+import { allowlistFromMapping } from '../gate/allowlist.js';
+import { createTemplateCatalog } from '../gate/catalog.js';
+import { renderTemplate } from '../gate/render.js';
+import { SEARCH_PREFIX_ID, searchPrefixTemplate } from '../gate/templates/search-prefix.js';
+import { baseSource, firstSource, load } from '../testing/mapping.js';
 import { runAdmin, runAll, startNeo4j, NEO4J_SERIES, type RunningNeo4j } from '../testing/neo4j-server.js';
 
 let server: RunningNeo4j;
@@ -66,14 +70,17 @@ interface PageRead {
   readonly next: { readonly value: string; readonly after: string } | undefined;
 }
 
-/** One page of the paged prefix statement as the gate compiles it, for each property of the label as one target, read from the cursor given. */
-async function pagedPage(label: string, properties: readonly string[], text: string, cursor: { readonly value: string; readonly after: string } | null): Promise<PageRead> {
-  const branches = properties.map((property) => (searchPrefixTemplate.searchBranches?.value ?? '').replaceAll('@label', label).replaceAll('@property', property).replaceAll('@entityType', "'t'"));
-  const cypher = searchPrefixTemplate.cypher.replace('@searchBranches(targets)', branches.join(' UNION '));
-  const parameters = { text, limit: neo4j.int(LIMIT), cursor, upper: prefixUpperBoundOf(text) };
+/** One page of the paged prefix statement as the gate writes it, for each property of the label as one target, read from the cursor given. */
+async function pagedPage(label: string, properties: readonly [string, ...string[]], text: string, cursor: { readonly value: string; readonly after: string } | null): Promise<PageRead> {
+  const source = firstSource(load(baseSource({ entities: [{ type: 't', label, stable_id: properties[0], search: properties }], relationships: [] })));
+  const targets = properties.map((property) => ({ entityType: 't', property, match: 'value' }));
+  const template = createTemplateCatalog({ templates: [searchPrefixTemplate] }).find(SEARCH_PREFIX_ID);
+  if (template === undefined) throw new Error('no template');
+  const rendered = renderTemplate(template, template.paramsSchema.parse({ text, targets }), allowlistFromMapping(source), LIMIT);
+  const parameters = { ...rendered.parameters, limit: neo4j.int(LIMIT), cursor };
   const session = server.admin.session({ database: server.database });
   try {
-    const profiled = await session.run(`PROFILE ${cypher}`, parameters);
+    const profiled = await session.run(`PROFILE ${rendered.cypher}`, parameters);
     const rows = profiled.records;
     const last = rows[LIMIT - 1];
     const next = rows.length > LIMIT && last !== undefined ? { value: String(last.get('matched')), after: String(last.get('n').elementId) } : undefined;
