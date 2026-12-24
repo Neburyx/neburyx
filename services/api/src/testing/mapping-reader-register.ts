@@ -87,7 +87,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/identity/access-tag.ts': identity(0, 'takes the database and the mapping of a source into a keyed hash, which names nothing'),
   'services/api/src/identity/mode.ts': operator(2, 'whether every source is synthetic, which decides how sign-in may be set up'),
   'services/api/src/init/bare-source.ts': operator(0, 'writes the first mapping file from the command line'),
-  'services/api/src/investigations/investigation-service.ts': view(7, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation')),
+  'services/api/src/investigations/investigation-service.ts': view(8, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation')),
   'services/api/src/investigations/mapping-change.ts': stored(5, 'says what of a saved draft the mapping no longer holds, when a saved investigation or view is opened again'),
   'services/api/src/investigations/owned-view-service.ts': identity(0, 'hands the mapping to the rule for saved work of a source that changed'),
   'services/api/src/investigations/restricted-view.ts': view(12, api('investigations/hidden-types-reopen.test.ts', 'holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out')),

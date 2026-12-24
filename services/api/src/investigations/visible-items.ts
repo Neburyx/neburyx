@@ -57,10 +57,10 @@ const UNCHECKABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY', 'QUERY_TIMEOUT
 const CHECK_DEADLINE_MS = 30_000;
 const BUSY_PAUSE_MS = 500;
 
-const outOfTime = new WeakSet<AppError>();
+class CheckOutOfTime extends AppError {}
 
 /** Whether a failure told by `onUnchecked` is the check's own deadline passing with no read of it having failed. */
-export const ranOutOfTime = (failure: AppError): boolean => outOfTime.has(failure);
+export const ranOutOfTime = (failure: AppError): boolean => failure instanceof CheckOutOfTime;
 
 const entityKey = (entityType: string, stableId: string): string => JSON.stringify([entityType, stableId]);
 const storedEdgeKey = (edge: StoredEdge): string => {
@@ -211,9 +211,7 @@ export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => 
         if (call.signal?.aborted === true) throw new RequestCancelled();
         if (deadline.aborted) {
           if (busy !== undefined) return unchecked(busy);
-          const failure = new AppError('QUERY_TIMEOUT', { timeoutMs });
-          outOfTime.add(failure);
-          return unchecked(failure);
+          return unchecked(new CheckOutOfTime('QUERY_TIMEOUT', { timeoutMs }));
         }
         try {
           const request = { sourceId, entities: chunk.entities, edges: chunk.stored, aggregates: chunk.aggregates, derived: chunk.derived };
