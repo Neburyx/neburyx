@@ -48,7 +48,9 @@ describe('patterns over another person\'s investigation', () => {
     await openPatterns();
     await settle();
     for (const name of ['Mine', 'Theirs', 'Fan-out']) expect(screen.getByText(name)).toBeTruthy();
-    for (const more of screen.queryAllByRole('button', { name: /^More: / })) {
+    const menus = screen.getAllByRole('button', { name: /^More: / });
+    expect(menus.map((more) => more.getAttribute('aria-label')?.replace('More: ', '')).sort()).toEqual(['Fan-out', 'Mine', 'Theirs']);
+    for (const more of menus) {
       await userEvent.click(more);
       expect(screen.getAllByRole('menuitem').map((entry) => entry.textContent)).toEqual(['Run']);
       await userEvent.keyboard('{Escape}');

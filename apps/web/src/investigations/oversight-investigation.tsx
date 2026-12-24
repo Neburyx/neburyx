@@ -52,7 +52,9 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
   // until the answer arrives the graph on screen is the person's own: it is named, and what became of its saving is still said
   const onScreen = useStoreSelector(state.investigation, (held) => held);
   const ownTitle = onScreen.id !== null && onScreen.id !== investigationId && onScreen.record?.oversight !== true ? (onScreen.record?.title ?? null) : null;
+  const draftKind = useStoreSelector(sync.status, (current) => current.kind);
   const ownShown = onScreen.record?.oversight !== true;
+  const ownUnsaved = ownShown && draftKind !== 'idle' && draftKind !== 'conflict';
   // read as the page is opened: a source that is lost is not listed afterwards
   const [synthetic] = useState(() => answeredData(shell.sources)?.items.some((source) => source.id === row?.sourceId && source.synthetic) === true);
   if (person !== undefined && !reviewer) {
@@ -89,7 +91,7 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
           ) : maskNotice
         }
         busy={status.kind === 'loading' && failure === undefined}
-        status={ownShown ? <>{statusLine}<DraftStatusLine sync={sync} /></> : statusLine}
+        status={ownUnsaved ? <>{statusLine}<DraftStatusLine sync={sync} /></> : statusLine}
       />
       {ownShown ? <DraftAnnouncer sync={sync} /> : null}
       <TableCsvAnnouncer />

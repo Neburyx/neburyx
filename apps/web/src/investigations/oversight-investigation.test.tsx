@@ -48,6 +48,8 @@ describe('/explore/oversight/{id}: before the answer', () => {
     const again = await screen.findByRole('button', { name: TRY_AGAIN });
     expect(title()).toBeNull();
     expect(screen.queryByText(HEADLINE)).toBeNull();
+    // with nothing to say about one's own draft, no bar is drawn under the failure
+    expect(document.querySelector('.status-strip')).toBeNull();
     fails = false;
     await userEvent.click(again);
     await shown();
