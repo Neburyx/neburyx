@@ -54,6 +54,8 @@ function show(state: ClientState, investigation: Investigation, access: string |
       { ...(access === undefined ? {} : { access }), id: investigation.id, sourceId: investigation.sourceId, record: { title: investigation.title, caseRef: investigation.caseRef, status: investigation.status, readOnly: readOnlyOf(investigation.status, investigation.sourceState) || context.viewOnly === true, ...(context.viewOnly === true ? { viewOnly: true, canDelete: false } : {}), ...(context.oversight === true ? { oversight: true } : {}), sourceState: investigation.sourceState, startingEntity: investigation.startingEntity === null ? null : { entityType: investigation.startingEntity.entityType, stableId: investigation.startingEntity.stableId }, version: investigation.version, save }, resultKeys: [key], nodeRefs: items.nodes.map((node) => node.ref), edgeRefs: items.edges.map((edge) => edge.ref) },
       [{ key, result: { sourceId: investigation.sourceId, nodes: [...items.nodes], edges: [...items.edges] } }],
     );
+    // in the same step as the showing, so a panel opened while the answer was awaited is closed too, and a failed open leaves one's own panels alone
+    if (context.oversight === true) closeAiPanels(state);
     return { kind: 'shown', id: investigation.id, activation };
   } catch (error) {
     if (error instanceof StateError) return error.code === 'MASK_CHANGED' ? { kind: 'failed', failure: { code: 'ABORTED' } } : mismatchIn(investigation.sourceId);
@@ -284,7 +286,6 @@ export async function openOversight(client: ApiClient, state: ClientState, id: s
     state.forget(id);
     if (!(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
     if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
-    closeAiPanels(state);
     const answer = await client.readOversight(id, signal);
     if (!answer.ok) return { kind: 'failed', failure: answer.failure };
     const { investigation, layout, queryContext, unmapped, mappingChange, access, reusable } = answer.value;

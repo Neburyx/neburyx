@@ -81,7 +81,8 @@ export function AssistantPage({ client }: { readonly client: ApiClient }) {
 /** `/assistant`: with an investigation held in this window the page of that investigation; with none, the way to open one. */
 function HeldAssistantEntry() {
   const state = useClientState();
-  const held = useStoreSelector(state.investigation, (investigation) => investigation.id);
+  // another person's investigation, still held as the page is left, has no Assistant of one's own to go on to
+  const held = useStoreSelector(state.investigation, (investigation) => (investigation.record?.oversight === true ? null : investigation.id));
   if (held !== null) return <Navigate to={`${ASSISTANT_PATH}/${encodeURIComponent(held)}`} replace />;
   return (
     <PageFrame>

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { browserAgentRunOptions, bindAgentRun } from '../agent-run/agent-binder.js';
 import { registerAiControls } from '../ai/register-ai-controls.js';
+import { ASSISTANT_COPY } from '../assistant/copy.js';
 import type { ApiClient } from '../api/client.js';
 import { registerExport } from '../exports/register-export.js';
 import { registerInvestigationMenu } from '../lifecycle/register-menu.js';
@@ -11,7 +12,8 @@ import { aiStatus, renderApp, stubFactory } from '../test-utils.js';
 import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { createSlotRegistry } from '../workspace/slots.js';
-import { oversightClient } from './oversight-test-data.js';
+import { openingOver } from './messages.js';
+import { oversightClient, oversightOf, THEIRS } from './oversight-test-data.js';
 import { INVESTIGATION_A, INVESTIGATION_B } from './test-data.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
@@ -21,14 +23,14 @@ const WORDS = 'Not available in oversight. You can explore, but cannot save, exp
 /** Every call that would save, export or send another person's work to a model. */
 const FORBIDDEN = [
   'saveDraft', 'saveView', 'listViews', 'restoreView', 'renameView', 'deleteView', 'renameInvestigation', 'changeInvestigationStatus', 'deleteInvestigation', 'createExport', 'downloadExport', 'createEvidencePack',
-  'ask', 'askContinue', 'assistantTurn', 'assistantThread', 'summarize', 'copyToNotes', 'readAiNotes', 'readScreening', 'getAgentPlan', 'startAgentRun', 'getAgentRunStatus', 'getSavedCheckedList', 'saveCheckedList', 'savePattern',
+  'ask', 'askContinue', 'assistantTurn', 'assistantThread', 'summarize', 'copyToNotes', 'readAiNotes', 'readScreening', 'getAgentPlan', 'startAgentRun', 'getAgentRunStatus', 'getSavedCheckedList', 'saveCheckedList', 'savePattern', 'copyPattern', 'changePattern', 'deletePattern',
   'lookupDestinations', 'lookupPrepare', 'lookupSend',
 ] as const satisfies readonly (keyof ApiClient)[];
 
 /** The workspace with the header controls the app registers, over a client that notes every call of the list above. */
-function workspace(path: string) {
+function workspace(path: string, overrides: Partial<ApiClient> = {}) {
   const made: string[] = [];
-  const { client: base } = oversightClient({ getAiStatus: async () => ({ ok: true, value: { ...aiStatus({ ask: true, summary: true, assistant: 200 }), agent: { available: true } } }) });
+  const { client: base } = oversightClient({ getAiStatus: async () => ({ ok: true, value: { ...aiStatus({ ask: true, summary: true, assistant: 200 }), agent: { available: true } } }), ...overrides });
   const client = { ...base };
   for (const name of FORBIDDEN) {
     const call = base[name] as (...args: readonly unknown[]) => unknown;
@@ -96,5 +98,45 @@ describe('the controls of an oversight open', () => {
     expect([view.askOpen, view.assistantOpen, view.summaryOpen, view.agentOpen]).toEqual([false, false, false, false]);
     // what was left unsaved of one's own is written as it is left
     expect(made.filter((call) => call !== `saveDraft ${INVESTIGATION_A}`)).toEqual([]);
+  });
+
+  it.each(['setAskOpen', 'setSummaryOpen', 'setAssistantOpen', 'setAgentOpen'] as const)('closes a panel opened by %s while the answer was still awaited, and sends nothing of theirs to a model', async (open) => {
+    let answer = (): void => undefined;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const { router, state, made } = workspace(`/explore/${INVESTIGATION_A}`, { readOversight: async () => held.then(() => ({ ok: true as const, value: oversightOf(THEIRS.investigation) })) });
+    await screen.findByRole('heading', { name: 'My own case', level: 1 });
+    await act(async () => router.navigate(`/explore/oversight/${INVESTIGATION_B}`));
+    expect((await screen.findByText(openingOver('My own case'))).getAttribute('role')).toBe('status');
+    act(() => state.presentation[open](true));
+    await act(async () => undefined);
+    made.length = 0;
+    await act(async () => answer());
+    await screen.findByRole('heading', { name: 'Their case', level: 1 });
+    const view = state.presentation.view.getState();
+    expect([view.askOpen, view.assistantOpen, view.summaryOpen, view.agentOpen]).toEqual([false, false, false, false]);
+    expect(made.filter((call) => call !== `saveDraft ${INVESTIGATION_A}`)).toEqual([]);
+  });
+
+  it('shuts a panel that something opens over the other person\'s investigation, the screening one included', async () => {
+    const { state, made } = workspace(`/explore/oversight/${INVESTIGATION_B}`);
+    await screen.findByRole('heading', { name: 'Their case', level: 1 });
+    act(() => {
+      state.presentation.openScreening('0192f000-0000-7000-8000-00000000abcd');
+      state.presentation.setAgentOpen(true);
+    });
+    await act(async () => undefined);
+    const view = state.presentation.view.getState();
+    expect([view.agentOpen, view.screeningId]).toEqual([false, undefined]);
+    expect(screen.queryByRole('button', { name: 'Saved checked list' })).toBeNull();
+    expect(made).toEqual([]);
+  });
+
+  it('goes to the Assistant page from an oversight open with nothing held, and asks nothing of theirs', async () => {
+    const { router, made } = workspace(`/explore/oversight/${INVESTIGATION_B}`);
+    await screen.findByRole('heading', { name: 'Their case', level: 1 });
+    await act(async () => router.navigate('/assistant'));
+    expect(await screen.findByRole('heading', { name: ASSISTANT_COPY.pageNeedsInvestigationTitle })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/assistant');
+    expect(made).toEqual([]);
   });
 });
