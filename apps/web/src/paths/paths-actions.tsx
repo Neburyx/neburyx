@@ -51,7 +51,7 @@ export function bindPathsActions(state: ClientState, menus: MenuRegistry, select
     menus.register('node', {
       id: 'paths-from-here',
       label: PATHS_ACTIONS.fromHere,
-      icon: <span className="icon icon-stand-in-menu-route" aria-hidden="true" />,
+      icon: <span className="icon icon-paths" aria-hidden="true" />,
       group: MENU_GROUP.node.paths,
       order: MENU_ORDER.node.findPathsFromHere,
       binding: 'find-paths',
@@ -64,7 +64,7 @@ export function bindPathsActions(state: ClientState, menus: MenuRegistry, select
     menus.register('node', {
       id: 'paths-to-here',
       label: PATHS_ACTIONS.toHere,
-      icon: <span className="icon icon-stand-in-menu-route" aria-hidden="true" />,
+      icon: <span className="icon icon-paths" aria-hidden="true" />,
       group: MENU_GROUP.node.paths,
       order: MENU_ORDER.node.findPathsTo,
       state: (context) => offeredWhen(context.state, entityOf(context) !== undefined),
@@ -76,7 +76,7 @@ export function bindPathsActions(state: ClientState, menus: MenuRegistry, select
     menus.register('relationship', {
       id: 'paths-between-endpoints',
       label: PATHS_ACTIONS.betweenEndpoints,
-      icon: <span className="icon icon-stand-in-menu-route" aria-hidden="true" />,
+      icon: <span className="icon icon-paths" aria-hidden="true" />,
       group: MENU_GROUP.relationship.endpoints,
       order: MENU_ORDER.relationship.findPathsBetween,
       state: (context) => offeredWhen(context.state, endsOfRelationship(context) !== undefined),
