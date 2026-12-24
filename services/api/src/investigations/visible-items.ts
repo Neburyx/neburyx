@@ -151,7 +151,7 @@ export function startOf(references: StoredReferences, { sourceId, startingEntity
 }
 
 /** What one statement of each kind of a check is reckoned to take; a statement of entities or of stored relationships reads up to a page of one type. */
-const STATEMENT_MS = { entities: 50, stored: 50, aggregate: 40, derived: 21 } as const;
+const STATEMENT_MS = { entities: 25, stored: 25, aggregate: 25, derived: 25 } as const;
 
 /** The time the check of these items is reckoned to take, from the statements it would run; `page` is the most references one statement reads. */
 export function checkCostOf(sourceId: string, items: StoredItems, page: number): number {

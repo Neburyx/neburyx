@@ -142,6 +142,7 @@ export const HIDDEN_READ_REGISTER: Readonly<Record<string, ReadRow>> = {
   'edge-load-many': user([failsClosed, batched], { 'many edges': [{ type: 'OWNS', from: 'person', to: 'item', refs: [{ stableId: 'o1' }] }, 2] }),
   'aggregate-sample': user([failsClosed, edgeAnswer], { 'a timed type': [{ type: 'KNOWS', ends }, 2], 'members with no usable stable ID': [{ type: 'OWNS', ends: [person('p1'), { sourceId: 'demo', entityType: 'item', stableId: 'i2' }] }, 2] }),
   'aggregate-summary': user([batched], { 'a timed type': [{ type: 'KNOWS', ends }, 2], 'members with no usable stable ID': [{ type: 'OWNS', ends: [person('p1'), { sourceId: 'demo', entityType: 'item', stableId: 'i2' }] }, 2] }),
+  'aggregate-presence': user([batched], { 'a timed type': [{ type: 'KNOWS', ends }, 2], 'members with no usable stable ID': [{ type: 'OWNS', ends: [person('p1'), { sourceId: 'demo', entityType: 'item', stableId: 'i2' }] }, 2] }),
 
   'degree-preview-bounded': user([{ file: 'graph/degree-hidden-types.test.ts', title: 'counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node' }], { 'every pair': [anchor, 5] }),
   'expand-neighbors': user([failsClosed, expanded], {
@@ -183,7 +184,7 @@ export const RELATIONSHIP_ONLY_CASES: readonly (readonly [id: string, params: ob
  */
 export const MATCH_SITES: Readonly<Record<string, number>> = {
   'render.ts': 4,
-  'templates/aggregate-statement.ts': 4,
+  'templates/aggregate-statement.ts': 5,
   'templates/degree-probe.ts': 1,
   'templates/derived-rule-statement.ts': 10,
   'templates/entity-load-many.ts': 1,

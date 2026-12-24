@@ -7,7 +7,7 @@ import { canonicalJson } from '../gate/cursor/binding.js';
 import { isAggregateSample, isAggregateSummary } from '../gate/normalize/aggregate.js';
 import { isNormalizedSupports } from '../gate/normalize/derived-run.js';
 import { isNormalizedEvidence, type Normalized } from '../gate/normalize/index.js';
-import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
+import { AGGREGATE_PRESENCE_ID, AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID, isAggregatePresence } from '../gate/templates/aggregate-evidence.js';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
 import { EDGE_LOAD_MANY_ID } from '../gate/templates/edge-load-many.js';
 import { ENTITY_LOAD_MANY_ID } from '../gate/templates/entity-load-many.js';
@@ -141,15 +141,19 @@ export function createReadRefsService(deps: ReadRefsDeps): ReadRefsService {
         deps.gate,
         asked.map(({ aggregate }) => ({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId, templateId, params: { type: aggregate.type, ends: [aggregate.from, aggregate.to] }, limit, mask: request.mask === true, plannedFrom: call.plannedFrom, ...(call.signal === undefined ? {} : { signal: call.signal }), ...(call.readLog === undefined ? {} : { readLog: call.readLog }) })),
       );
+    if (call.presenceOnly === true) {
+      const answered = await ask(AGGREGATE_PRESENCE_ID, 1, mapped);
+      const there = new Set(mapped.filter((_ref, index) => {
+        const [item] = answered[index]?.items ?? [];
+        return isAggregatePresence(item) && item.aggregatePresent;
+      }));
+      return { edges: [], missing: refs.filter((ref) => !there.has(ref)), unanswered: there.size };
+    }
     const sampled = await ask(AGGREGATE_SAMPLE_ID, 1, mapped);
     const present = mapped.filter(({ aggregate }, index) => {
       const [item] = sampled[index]?.items ?? [];
       return isAggregateSample(item) && item.aggregateSample.rows.length > 0 && item.nodes.some((node) => sameEntity(node.ref, aggregate.from)) && item.nodes.some((node) => sameEntity(node.ref, aggregate.to));
     });
-    if (call.presenceOnly === true) {
-      const there = new Set(present);
-      return { edges: [], missing: refs.filter((ref) => !there.has(ref)), unanswered: present.length };
-    }
     const summaries = await ask(AGGREGATE_SUMMARY_ID, 1, present);
     const found = new Map<AggregateEdgeRef, GraphEdge>();
     present.forEach((ref, index) => {

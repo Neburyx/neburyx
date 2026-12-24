@@ -9,6 +9,7 @@ import { integerCandidateOf } from './stable-id.js';
 
 export const AGGREGATE_SAMPLE_ID = 'aggregate-sample';
 export const AGGREGATE_SUMMARY_ID = 'aggregate-summary';
+export const AGGREGATE_PRESENCE_ID = 'aggregate-presence';
 
 const endSchema = z.strictObject({ sourceId: z.string().min(1), entityType: z.string().min(1), stableId: referenceValueSchema });
 
@@ -49,6 +50,16 @@ function normalizeSummary(rows: readonly Row[]): readonly Item[] {
   return [{ ...normalizeAggregateSummary(rows) }];
 }
 
+interface AggregatePresence {
+  readonly aggregatePresent: boolean;
+}
+
+export const isAggregatePresence = (item: unknown): item is AggregatePresence => typeof item === 'object' && item !== null && 'aggregatePresent' in item;
+
+function normalizePresence(rows: readonly Row[]): readonly Item[] {
+  return [{ aggregatePresent: rows.length > 0 }];
+}
+
 const shared = { version: '1', paramsSchema, scope: 'user', paged: false, rows: 'one', entityParams: [], referenceLists: ['ends'], relationshipParams: [], indexNeeds, usedProperties, refsOf } as const;
 
 /**
@@ -72,4 +83,15 @@ export const aggregateSummaryTemplate: TemplateDefinition = {
   cypher: '@aggregateRead(type)',
   aggregateRead: { typeParam: 'type', endsParam: 'ends', form: 'summary' },
   normalize: normalizeSummary,
+};
+
+/** Reads only whether one aggregate still has a member, for a check of stored items: nothing of a member or of its ends is returned. Audited as the sample it stands in for. */
+export const aggregatePresenceTemplate: TemplateDefinition = {
+  ...shared,
+  id: AGGREGATE_PRESENCE_ID,
+  auditAction: 'edge.aggregate_sample',
+  cypher: '@aggregateRead(type)',
+  aggregateRead: { typeParam: 'type', endsParam: 'ends', form: 'presence' },
+  usedProperties: () => [],
+  normalize: normalizePresence,
 };

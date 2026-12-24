@@ -194,9 +194,9 @@ export interface Template {
    * The aggregate templates' own declaration, for no other template: a statement that reads the relationships of one type between two entities that no stable ID tells apart (for a type that has a `stable_id`, those whose ID cannot be used).
    * The Cypher is the one marker `@aggregateRead(<type parameter>)`; the type is named in the request and checked, with the entity types of the two ends (the list parameter `endsParam`, the mapping row's `from`, then its `to`), against the mapping,
    * and the gate writes the whole statement from that row. `sample` returns one row holding both ends and at most `$limit` members as their observed time and mapped properties only (never a relationship, so no element ID); `summary` returns one row
-   * with the count and the earliest and latest observed time of every member. Every name is quoted from the allowlist and the request holds values only.
+   * with the count and the earliest and latest observed time of every member; `presence` returns a row when there is a member, and nothing of it. Every name is quoted from the allowlist and the request holds values only.
    */
-  readonly aggregateRead?: { readonly typeParam: string; readonly endsParam: string; readonly form: 'sample' | 'summary' };
+  readonly aggregateRead?: { readonly typeParam: string; readonly endsParam: string; readonly form: 'sample' | 'summary' | 'presence' };
   /**
    * The file-query template's own declaration, for no other template: a read whose statement is the query of an intent of the operator's Ask folder, never text of a request or of the template (its `cypher` is empty).
    * The request names the intent (`intentParam`) and gives the entities' values as text (`valuesParam`); the gate finds the query by the request's source and the intent's name, checks it again, and

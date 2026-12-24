@@ -28,6 +28,7 @@ export const LOOKUP_INVENTORY: Record<string, Record<string, unknown>> = {
   'derived-edge-support': { ruleId: 'shared-tool', ends: [end('A-1'), end('A-2')] },
   'aggregate-sample': { type: 'USES_TOOL', ends: [end('A-1'), end('D-1', 'tool')] },
   'aggregate-summary': { type: 'USES_TOOL', ends: [end('A-1'), end('D-1', 'tool')] },
+  'aggregate-presence': { type: 'USES_TOOL', ends: [end('A-1'), end('D-1', 'tool')] },
   'entity-related-context': { hits: [ref('A-1')], exact: [ref('A-2')] },
 };
 
@@ -72,6 +73,7 @@ export const LOOKUP_SHAPES: readonly (readonly [string, string, Record<string, u
   ['expand count filtered', 'expand-count', { ...COUNT, filters: [regionIs] }],
   ['aggregate sample of a type with an ID', 'aggregate-sample', { type: 'LINKS', ends: ENDS }],
   ['aggregate summary of a type with an ID', 'aggregate-summary', { type: 'LINKS', ends: ENDS }],
+  ['aggregate presence of a type with an ID', 'aggregate-presence', { type: 'LINKS', ends: ENDS }],
   ['aggregate summary of the pair with no ID on a member', 'aggregate-summary', { type: 'USES_TOOL', ends: [end('A-1'), end('D-1', 'tool')] }],
   ['pattern with a neighbor condition', 'pattern', patternParams([step({ conditions: [regionIs] })])],
   ['pattern with a relationship condition', 'pattern', patternParams([step({ conditions: [laneIs] })])],

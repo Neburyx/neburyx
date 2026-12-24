@@ -230,6 +230,7 @@ describe('the templates of the shipped catalog', () => {
       'linked-entities-count': 'cut means a lower bound',
       'pattern-count': 'cut means a lower bound',
       'derived-edge-support': 'cut means a lower bound',
+      'aggregate-presence': 'one row',
       'aggregate-sample': 'one row',
       'aggregate-summary': 'one row',
     });

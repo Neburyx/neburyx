@@ -4,7 +4,7 @@ import type { SourceAllowlist } from '../types.js';
 import { kindRank, supported, usable } from './expand-statement.js';
 import { predicateRead } from './predicate-read.js';
 
-export type AggregateForm = 'sample' | 'summary';
+export type AggregateForm = 'sample' | 'summary' | 'presence';
 
 /*
  * Measured through the gate on the dev Neo4j 5.26 server with 100,000 members between two nodes (read timeout 5,000 ms): the count with the earliest and latest time 102 to 148 ms, the sample ordered by
@@ -26,7 +26,8 @@ export const samplePropertyKey = sampleKey;
  * The statement of an aggregate read: both ends are found by their stable IDs (the first node by element ID, as the entity read finds it), then the relationships of the mapping row between them. For a type with a `stable_id` the members are
  * those whose ID cannot be used, as the expansion's aggregate branch reads them. The `sample` form returns one row, both ends and at most `$limit` members as a map of their observed time and the named properties, ordered by the observed
  * time (newest first, values of different kinds never compared, a member with no usable time last, ties by element ID) when the row maps one and in no order the product chose otherwise (the first members the source returns), and never a relationship; the `summary` form returns one row, the count and the
- * earliest and latest observed time of every member. The end references are the parameter `$ends`, a list of two (the row's `from`, then its `to`).
+ * earliest and latest observed time of every member. The `presence` form returns one row when there is a member and none when there is not, stops at the first one and returns no property and no count; it finds its ends and picks its
+ * members by the text the other forms use. The end references are the parameter `$ends`, a list of two (the row's `from`, then its `to`).
  */
 export function aggregateStatementOf(allowlist: SourceAllowlist, type: unknown, from: unknown, to: unknown, form: AggregateForm): string {
   const row = allowlist.relationshipRows.find((candidate) => candidate.type === type && candidate.from === from && candidate.to === to);
@@ -39,6 +40,8 @@ export function aggregateStatementOf(allowlist: SourceAllowlist, type: unknown, 
     `MATCH (a:${quoteName(fromLabel)}) USING INDEX SEEK a:${quoteName(fromLabel)}(${quoteName(fromId)}) WHERE a.${quoteName(fromId)} IN [$ends[0].stableId, $ends[0].stableInteger]${andVisible('a', allowlist)} WITH a ORDER BY elementId(a) LIMIT 1`,
     `MATCH (b:${quoteName(toLabel)}) USING INDEX SEEK b:${quoteName(toLabel)}(${quoteName(toId)}) WHERE b.${quoteName(toId)} IN [$ends[1].stableId, $ends[1].stableInteger]${andVisible('b', allowlist)} WITH a, b ORDER BY elementId(b) LIMIT 1`,
   ];
+  // no order here: ordering the members reads every one of them before the first is known
+  if (form === 'presence') return [...anchors, `CALL { WITH a, b MATCH ${pattern}${members} RETURN true AS present LIMIT $limit }`, 'RETURN present'].join('\n');
   const observed = row.observedAt === undefined ? undefined : `r.${quoteName(row.observedAt)}`;
   if (form === 'summary') {
     const times = observed === undefined ? 'null AS first, null AS last' : `min(CASE WHEN ${supported(observed)} THEN ${observed} END) AS first, max(CASE WHEN ${supported(observed)} THEN ${observed} END) AS last`;

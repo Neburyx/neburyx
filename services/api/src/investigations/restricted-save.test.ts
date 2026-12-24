@@ -1,7 +1,7 @@
 import { investigationResponseSchema, type InvestigationResponse } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
-import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
+import { AGGREGATE_PRESENCE_ID, AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import type { Seams } from '../seams/seams.js';
 import type { Hidden } from '../testing/hidden-types-fixtures.js';
 import { documentsOf, graphOf, mappingFor, saved, started, VOCABULARIES, type Options } from '../testing/reopen-rig.js';
@@ -308,24 +308,24 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     const { app, read, save, stored, executor } = await restricted();
     const from = await read();
     const before = stored();
-    expect(errorOf(await save(from, withAggregates(400)))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
+    expect(errorOf(await save(from, withAggregates(600)))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
     expect(stored()).toEqual(before);
-    expect((await save(from, withAggregates(300))).statusCode).toBe(200);
+    expect((await save(from, withAggregates(500))).statusCode).toBe(200);
     // a check asks only whether an aggregate is there: its members are never counted
     const run = new Set(executor.calls.map((call) => call.templateId));
-    expect([run.has(AGGREGATE_SAMPLE_ID), run.has(AGGREGATE_SUMMARY_ID)]).toEqual([true, false]);
+    expect([AGGREGATE_PRESENCE_ID, AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID].map((id) => run.has(id))).toEqual([true, false, false]);
     await app.close();
   });
 
   it('never refuses removing or moving in a draft that is past the budget already, and refuses adding to it', async () => {
     const work = await saved(words);
     const unrestricted = await on(work, words, {});
-    expect((await unrestricted.save(await unrestricted.read(), withAggregates(400))).statusCode).toBe(200);
+    expect((await unrestricted.save(await unrestricted.read(), withAggregates(650))).statusCode).toBe(200);
     await unrestricted.app.close();
     // the aggregates are not found by the source here, so the person is shown none of them and they are kept
     const app = await on(work, words, restriction);
     const from = await app.read();
-    expect(errorOf(await app.save(from, withAggregates(450)))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
+    expect(errorOf(await app.save(from, withAggregates(700)))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
     const removed = await app.save(from, ({ queryContext }) => ({ queryContext: { ...queryContext, expansions: [] } }));
     expect(removed.statusCode).toBe(200);
     await app.app.close();

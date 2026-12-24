@@ -157,10 +157,10 @@ describe('the stored items read again for a person something is hidden from', ()
   });
 
   it('reckons the cost of a check by the statements it would run', () => {
-    expect(checkCostOf('demo', items(120), 50)).toBe(3 * 50);
-    expect(checkCostOf('demo', items(2, [...storedEdges(60), ...rules(10)]), 50)).toBe(50 + 2 * 50 + 10 * 21);
+    expect(checkCostOf('demo', items(120), 50)).toBe(3 * 25);
+    expect(checkCostOf('demo', items(2, [...storedEdges(60), ...rules(10)]), 50)).toBe(25 + 2 * 25 + 10 * 25);
     const aggregated = [{ t: 'KNOWS' }];
-    expect(checkCostOf('demo', items(2, aggregated), 50)).toBe(50 + 40);
+    expect(checkCostOf('demo', items(2, aggregated), 50)).toBe(25 + 25);
   });
 
   it.each(['AUDIT_UNAVAILABLE', 'CONFLICT', 'NOT_FOUND', 'RATE_LIMITED', 'INTERNAL_ERROR'] as const)('pass on a refusal with %s', async (code) => {

@@ -14,7 +14,7 @@ import { patternCountTemplate } from './templates/pattern-count.js';
 import { patternTemplate } from './templates/pattern.js';
 import { sharedAttributeTemplate } from './templates/shared-attribute.js';
 import { sharedAttributeCountTemplate } from './templates/shared-attribute-count.js';
-import { aggregateSampleTemplate, aggregateSummaryTemplate } from './templates/aggregate-evidence.js';
+import { aggregatePresenceTemplate, aggregateSampleTemplate, aggregateSummaryTemplate } from './templates/aggregate-evidence.js';
 import { edgeLoadTemplate } from './templates/edge-load.js';
 import { edgeLoadManyTemplate } from './templates/edge-load-many.js';
 import { entityLoadTemplate } from './templates/entity-load.js';
@@ -35,7 +35,7 @@ import { stableIdDuplicatesTemplate } from './templates/stable-id-duplicates.js'
 import { fileQueryTemplate } from './templates/file-query.js';
 
 export function defaultCatalogTemplates(): readonly TemplateDefinition[] {
-  return [fileQueryTemplate, connectivityTemplate, capabilitiesTemplate, privilegesTemplate, schemaTokensTemplate, schemaIndexesTemplate, schemaDraftTokensTemplate, schemaDraftIndexesTemplate, schemaDraftConstraintsTemplate, stableIdDuplicatesTemplate, degreeProbeTemplate, degreePreviewBoundedTemplate, degreePreviewCheapTemplate, entityLoadTemplate, entityLoadManyTemplate, edgeLoadTemplate, edgeLoadManyTemplate, expandNeighborsTemplate, expandCountTemplate, searchExactTemplate, searchRelatedTemplate, searchEvidenceTemplate, searchFacetsTemplate, searchPrefixTemplate, relatedContextTemplate, derivedRuleRunTemplate, sharedAttributeTemplate, sharedAttributeCountTemplate, linkedEntitiesTemplate, linkedEntitiesCountTemplate, shortestPathsTemplate, shortestPathsCountTemplate, patternCountTemplate, patternTemplate, derivedEdgeSupportTemplate, aggregateSampleTemplate, aggregateSummaryTemplate];
+  return [fileQueryTemplate, connectivityTemplate, capabilitiesTemplate, privilegesTemplate, schemaTokensTemplate, schemaIndexesTemplate, schemaDraftTokensTemplate, schemaDraftIndexesTemplate, schemaDraftConstraintsTemplate, stableIdDuplicatesTemplate, degreeProbeTemplate, degreePreviewBoundedTemplate, degreePreviewCheapTemplate, entityLoadTemplate, entityLoadManyTemplate, edgeLoadTemplate, edgeLoadManyTemplate, expandNeighborsTemplate, expandCountTemplate, searchExactTemplate, searchRelatedTemplate, searchEvidenceTemplate, searchFacetsTemplate, searchPrefixTemplate, relatedContextTemplate, derivedRuleRunTemplate, sharedAttributeTemplate, sharedAttributeCountTemplate, linkedEntitiesTemplate, linkedEntitiesCountTemplate, shortestPathsTemplate, shortestPathsCountTemplate, patternCountTemplate, patternTemplate, derivedEdgeSupportTemplate, aggregateSampleTemplate, aggregateSummaryTemplate, aggregatePresenceTemplate];
 }
 
 export function defaultCatalog(): TemplateCatalog {

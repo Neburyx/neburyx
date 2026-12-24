@@ -3,14 +3,16 @@ import { AppError } from '../errors.js';
 import { parseMapping } from '../mapping/load.js';
 import { account, DERIVED_ENTITIES, device } from '../testing/derived-fixtures.js';
 import { makeToken } from '../reference/token.js';
-import { gateRequest, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
+import { gateRequest, LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { onlineIndexesOf, withOnlineIndexes } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { CatalogError, createTemplateCatalog, type TemplateDefinition } from './catalog.js';
 import type { ExecuteCall, ExecuteOutcome } from './executor.js';
 import { isAggregateSample, isAggregateSummary } from './normalize/aggregate.js';
-import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID, aggregateSampleTemplate, aggregateSummaryTemplate } from './templates/aggregate-evidence.js';
+import { communitySeams } from '../seams/community-seams.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
+import { AGGREGATE_PRESENCE_ID, AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID, aggregatePresenceTemplate, aggregateSampleTemplate, aggregateSummaryTemplate, isAggregatePresence } from './templates/aggregate-evidence.js';
 import { kindRank, supported } from './templates/expand-statement.js';
 
 const ROW = { type: 'USES_TOOL', from: 'maker', to: 'tool', observed_at: 'seenAt', filterable: ['remark', 'seenAt', 'recordId'], evidence: ['recordId'] };
@@ -89,6 +91,62 @@ describe('the statement of an aggregate read', () => {
     expect(dataCalls(executor, AGGREGATE_SAMPLE_ID)[0]?.parameters).toMatchObject({ limit: 25 });
     expect(dataCalls(executor, AGGREGATE_SAMPLE_ID)[0]?.parameters).not.toHaveProperty('type');
     expect(dataCalls(executor, AGGREGATE_SAMPLE_ID)[0]?.accessMode).toBe('READ');
+  });
+});
+
+/** A gate for a person the type `secret` is hidden from, and the calls its statements make. */
+function restrictedRig(row: Record<string, unknown>) {
+  const entities = [...DERIVED_ENTITIES, { type: 'secret', label: 'Secret', stable_id: 'secretId' }];
+  const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities, relationships: [row] })), 'neburyx.yaml');
+  const [source] = mapping.sources;
+  if (source === undefined) throw new Error('the mapping has no source');
+  const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve({ status: 'rows', rows: [] })));
+  const community = communitySeams();
+  const seams = { ...community, policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: ['secret'] } }) };
+  const declaredTypesOf = () => ({ entityTypes: new Set(entities.map((entity) => entity.type)), relationshipTypes: new Set([String(row['type'])]) });
+  const parts = testSourceGate(mapping, { executor, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS });
+  const read = (templateId: string) => parts.gate.run(gateRequest({ sourceId: 'demo', templateId, params, limit: 1, indexes: { sourceId: source.id, entries: onlineIndexesOf(source).map((entry) => ({ ...entry })) } as never }));
+  return { read, executor };
+}
+
+describe('the statement that asks only whether an aggregate has a member', () => {
+  const UNTIMED = { type: 'USES_TOOL', from: 'maker', to: 'tool', filterable: ['remark'] };
+  /** The two lookups of the ends and the text that picks the members, up to what is done with them. */
+  const chosen = (cypher: string) => {
+    const [from, to, members] = cypher.split('\n');
+    return [from, to, members?.split(/ WITH r| RETURN true/)[0]];
+  };
+
+  it.each([
+    ['a timed row', ROW, false],
+    ['a row with no observed time', UNTIMED, false],
+    ['a type that has a stable_id', { ...ROW, stable_id: 'useId' }, false],
+    ['a person a type is hidden from', ROW, true],
+    ['a person a type is hidden from, over a type that has a stable_id', { ...ROW, stable_id: 'useId' }, true],
+  ])('finds the ends and picks the members by the text of the sample, and orders and returns none of them, for %s', async (_name, row, restricted) => {
+    const { read, executor } = restricted ? restrictedRig(row) : rig(undefined, mappingOf(row));
+    await read(AGGREGATE_SAMPLE_ID, params, 1);
+    await read(AGGREGATE_PRESENCE_ID, params, 1);
+    const [sample, presence] = [AGGREGATE_SAMPLE_ID, AGGREGATE_PRESENCE_ID].map((id) => dataCalls(executor, id)[0]);
+    expect(chosen(presence?.cypher ?? '')).toEqual(chosen(sample?.cypher ?? ''));
+    expect(presence?.cypher.includes('NOT a:`Secret`')).toBe(restricted);
+    expect(presence?.cypher.split('\n').slice(2)).toEqual([expect.stringMatching(/^CALL \{ WITH a, b MATCH \(a\)-\[r:`USES_TOOL`\]->\(b\)( WHERE NOT .+)? RETURN true AS present LIMIT \$limit \}$/), 'RETURN present']);
+    expect(presence?.parameters['ends']).toEqual(sample?.parameters['ends']);
+    expect(presence?.accessMode).toBe('READ');
+  });
+
+  it('answers that there is a member only for a row, and refuses a second one', async () => {
+    const answered = async (rows: Record<string, unknown>[]) => {
+      const [item] = (await rig(() => ({ status: 'rows', rows })).read(AGGREGATE_PRESENCE_ID, params, 1)).items;
+      return isAggregatePresence(item) ? item.aggregatePresent : 'no answer';
+    };
+    expect([await answered([{ present: true }]), await answered([])]).toEqual([true, false]);
+    expect(await codeOf(rig(() => ({ status: 'rows', rows: [{ present: true }, { present: true }] })).read(AGGREGATE_PRESENCE_ID, params, 1))).not.toBe('ok');
+  });
+
+  it('is audited as the sample it stands in for and reads no property', () => {
+    expect(aggregatePresenceTemplate.auditAction).toBe(aggregateSampleTemplate.auditAction);
+    expect(aggregatePresenceTemplate.usedProperties?.(params, undefined)).toEqual([]);
   });
 });
 
@@ -184,7 +242,7 @@ describe('the catalog\'s check of an aggregate template', () => {
   };
 
   it('accepts both templates as declared', () => {
-    expect(() => createTemplateCatalog({ templates: [aggregateSampleTemplate, aggregateSummaryTemplate] })).not.toThrow();
+    expect(() => createTemplateCatalog({ templates: [aggregateSampleTemplate, aggregateSummaryTemplate, aggregatePresenceTemplate] })).not.toThrow();
   });
 
   it.each([
