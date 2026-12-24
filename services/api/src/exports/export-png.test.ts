@@ -199,7 +199,7 @@ describe('the same key on a png export', () => {
     await rig.stop();
   });
 
-  it('answers ACCESS_DENIED to a replay once the policy denies the source', async () => {
+  it('answers NOT_FOUND to a replay once the policy denies the source', async () => {
     let denied = false;
     const rig = await startExportRig({ deny: () => denied });
     const investigation = await rig.open();
@@ -207,7 +207,7 @@ describe('the same key on a png export', () => {
     await rig.create(investigation.id, view('png'), key);
     denied = true;
     const replay = await rig.create(investigation.id, view('png'), key);
-    expect(replay.statusCode).toBe(403);
+    expect(replay.statusCode).toBe(404);
     expect(replay.json()).not.toHaveProperty('header');
     await rig.stop();
   });

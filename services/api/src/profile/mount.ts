@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
 import { AppError, RequestCancelled, errorResponse, errorStatus } from '../errors.js';
-import { noteWithheld, replayDelivery } from '../audit/delivery.js';
+import { noteWithheld, replayDelivery, replayRefusal } from '../audit/delivery.js';
 import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
 import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
@@ -32,6 +32,8 @@ interface ExtensionIdempotency {
   readonly stillReadable: (sourceId: string) => Promise<boolean>;
   /** Where the event of a stored answer handed out again goes: the durable sink of reads. */
   readonly replayAudit: AuditSink;
+  /** Where the event of a refused replay goes: the queue. */
+  readonly refusalAudit: AuditSink;
 }
 
 export interface ExtensionMount {
@@ -356,8 +358,11 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               sourceId,
               key,
               fingerprint: fingerprintOf({ method: route.method, path: path ?? '', query, body: replayedBodyOf(request) }),
-              stillReadable: async () => (await idempotency.stillReadable(sourceId)) && (recheck === undefined || (await recheck(build()))),
+              traceId: request.id,
+              sourceConfigured: () => idempotency.stillReadable(sourceId),
+              ...(recheck === undefined ? {} : { stillReadable: () => recheck(build()) }),
               onReplay: replayDelivery({ sink: idempotency.replayAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
+              onRefused: replayRefusal({ sink: idempotency.refusalAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
             },
             async () => {
               const value = await produce();

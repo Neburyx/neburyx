@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { errorResponseSchema, exportFileSchema, exportSchema, type AuditEvent, type CaseSummarizer } from '@neburyx/contracts';
+import { communityDecision, errorResponseSchema, exportFileSchema, exportSchema, type AuditEvent, type CaseSummarizer } from '@neburyx/contracts';
 import { renderForExport, sealToken } from '@neburyx/ee-ask';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { expireExports, purgeDeletedInvestigations, removePurgedFiles } from '../jobs/maintenance.js';
@@ -14,6 +14,8 @@ import { rigStores, startRig } from '../testing/investigation-rig.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
 import { communitySeams } from '../seams/community-seams.js';
+import { notingRefusals } from '../seams/refusal-note.js';
+import { DECLARED, hiddenMapping, restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { webRoot } from '../testing/start-api.js';
 import { createExportFileStore } from './store.js';
 
@@ -166,6 +168,53 @@ describe('exports against Postgres', () => {
     const later = await create(opened.investigation.id, key);
     expect(later.headers['idempotent-replay']).toBeUndefined();
     expect(await rows(rig.database.ownerUrl, `SELECT 1 FROM exports`)).toHaveLength(2);
+  });
+
+  it('keeps with a stored refusal what its denied event named, and answers one stored without the columns as before, with no denied event', async () => {
+    const events: AuditEvent[] = [];
+    const audit = { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) };
+    const { rig, principal, create } = await running({ seams: { ...communitySeams(), audit, readAudit: audit } });
+    const opened = await rig.open();
+    const key = `key-${randomUUID()}`;
+    await create(opened.investigation.id, key);
+    const columns = () => rows(rig.database.ownerUrl, 'SELECT refusal_access, refusal_event FROM export_idempotency');
+    const denied = () => events.filter((event) => event.result === 'denied').map((event) => event.action);
+    // the statement of the release before, which writes an answer only on a row it claimed itself
+    await rows(rig.database.ownerUrl, `UPDATE export_idempotency SET state = 'done', status_code = 404, response = '{"error":{"code":"NOT_FOUND"}}'::jsonb`);
+    expect(await columns()).toEqual([{ refusal_access: null, refusal_event: null }]);
+    expect((await create(opened.investigation.id, key)).statusCode).toBe(404);
+    expect(denied()).toEqual([]);
+    const named = { action: 'entity.load', resourceType: 'investigation', resourceRef: opened.investigation.id };
+    await rig.store.finishIdempotent(principal, key, 404, {}, named);
+    expect(await columns()).toEqual([{ refusal_access: true, refusal_event: named }]);
+    expect((await create(opened.investigation.id, key)).statusCode).toBe(404);
+    expect(denied()).toEqual(['entity.load']);
+    await rig.store.finishIdempotent(principal, key, 400, {});
+    expect(await columns()).toEqual([{ refusal_access: false, refusal_event: null }]);
+    await rig.store.finishIdempotent(principal, key, 201, {});
+    expect(await columns()).toEqual([{ refusal_access: null, refusal_event: null }]);
+  });
+
+  it('stores of a denied event nothing that names a record or a hidden type, and nothing the person typed, and removes it with the answer', async () => {
+    const events: AuditEvent[] = [];
+    const audit = notingRefusals({ record: (event: AuditEvent) => Promise.resolve(void events.push(event)) });
+    const policy = { ...restrictingPolicy({}), decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: ['vault'], restrictedRelationshipTypes: [] }) };
+    const rig = await startRig(postgres, hiddenMapping(), { declaredTypesOf: DECLARED, seams: { ...communitySeams(), policy, audit, readAudit: audit } });
+    const record = 'RAW-STABLE-ID-7731';
+    const typed = 'typed-by-the-person-5512';
+    const run = (url: string, payload: object) => rig.app.inject({ method: 'POST', url, headers: { 'idempotency-key': `key-${randomUUID()}` }, payload });
+    const template = await run('/v1/templates/shared-attribute/run', { sourceId: 'demo', params: { ref: { entityType: 'vault', stableId: record }, attributeType: 'item', via: 'OWNS' } });
+    const definition = { anchorType: 'person', steps: [{ relationshipTypes: ['OPENS'], direction: 'out', arrivesAt: 'vault', conditions: [{ on: 'neighbor', property: 'name', op: 'eq', value: typed }] }] };
+    const pattern = await run('/v1/patterns/run', { sourceId: 'demo', definition, anchor: { entityType: 'person', stableId: record } });
+    expect([template.statusCode, pattern.statusCode]).toEqual([404, 400]);
+    const stored = await rows(rig.database.ownerUrl, 'SELECT refusal_event FROM export_idempotency ORDER BY created_at');
+    expect(stored).toEqual([{ refusal_event: { action: 'entity.shared_attribute_run' } }, { refusal_event: { action: 'pattern.run' } }]);
+    expect(events.filter((event) => event.result === 'denied')).toHaveLength(2);
+    for (const marker of [record, typed, 'vault']) expect(JSON.stringify(stored)).not.toContain(marker);
+    // the columns are the row's own: what removes an answer past its window removes them with it
+    await rows(rig.database.ownerUrl, `UPDATE export_idempotency SET created_at = now() - interval '25 hours'`);
+    await expireExports({ store: rig.store, exports: rig.store, files: createExportFileStore(mkdtempSync(join(tmpdir(), 'nbx-exports-it-'))), audit, logger: silent });
+    expect(await rows(rig.database.ownerUrl, 'SELECT 1 FROM export_idempotency')).toEqual([]);
   });
 
   it('gives CONFLICT for the same key with another body, and for a call that is still running', async () => {

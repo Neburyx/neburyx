@@ -45,13 +45,14 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       recheck: async (request) => {
         if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') return false;
         const { investigationReadable } = gateClientOf(request);
-        if (!request.caseSummarizer.availability().available || investigationReadable === undefined) return false;
+        if (!request.caseSummarizer.availability().available || investigationReadable === undefined) return 'unavailable';
         const body = summaryRequestSchema.parse(request.body);
         try {
           await investigationReadable(body.investigationId, body.sourceId);
           return true;
         } catch {
-          return false;
+          // the source was judged before this: what is left is an investigation gone or changed, which is no refusal of access
+          return 'unavailable';
         }
       },
       retryable: (answer) => summaryResponseSchema.safeParse(answer).data?.status === 'failed' || summaryResponseSchema.safeParse(answer).data?.status === 'timeLimit',

@@ -379,7 +379,7 @@ describe('the same key', () => {
     await rig.stop();
   });
 
-  it('answers ACCESS_DENIED to a replay once the source is no longer readable, and returns nothing stored', async () => {
+  it('answers NOT_FOUND to a replay once the source is no longer readable, and returns nothing stored', async () => {
     let denied = false;
     const rig = await startExportRig({ deny: () => denied });
     const investigation = await rig.open();
@@ -387,8 +387,8 @@ describe('the same key', () => {
     await rig.create(investigation.id, body(), key);
     denied = true;
     const replay = await rig.create(investigation.id, body(), key);
-    expect(replay.statusCode).toBe(403);
-    expect(replay.json()).toMatchObject({ error: { code: 'ACCESS_DENIED' } });
+    expect(replay.statusCode).toBe(404);
+    expect(replay.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
     expect(replay.json()).not.toHaveProperty('id');
     await rig.stop();
   });

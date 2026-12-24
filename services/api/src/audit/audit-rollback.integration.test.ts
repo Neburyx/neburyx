@@ -98,6 +98,19 @@ describe('the rollback script of docs/audit-storage.md', () => {
     }
   });
 
+  it('takes the migration of the replayed refusals out of the history too, and the next migrate applies it again and changes no stored value', async () => {
+    const database = await upgraded();
+    const owner = '0192f000-0000-7000-8000-0000000000e1';
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'local', 'local', 'Local user')`, [owner]);
+    await rows(database.ownerUrl, `INSERT INTO export_idempotency (user_id, key, fingerprint, policy_version, state, status_code, response, refusal_access, refusal_event) VALUES ($1, 'kept-refusal-key-01', 'f', 'none', 'done', 404, '{}'::jsonb, true, '{"action":"entity.load"}'::jsonb)`, [owner]);
+    const applied = async () => (await rows(database.ownerUrl, `SELECT name FROM kysely_migration WHERE name = '0043-replayed-refusals'`)).length;
+    expect(await rollback(database)).toBe('rolled back');
+    expect(await applied()).toBe(0);
+    expect((await migratePlain(database)).code).toBe(0);
+    expect(await applied()).toBe(1);
+    expect(await rows(database.ownerUrl, 'SELECT refusal_access, refusal_event FROM export_idempotency')).toEqual([{ refusal_access: true, refusal_event: { action: 'entity.load' } }]);
+  });
+
   it('refuses a second run and changes nothing', async () => {
     const database = await upgraded();
     expect(await rollback(database)).toBe('rolled back');

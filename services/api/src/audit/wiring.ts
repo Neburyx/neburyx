@@ -3,6 +3,7 @@ import { createAuditQueue, type AuditLogger, type AuditQueue } from './queue.js'
 import type { AuditSettings, AuditSinkName } from './settings.js';
 import { createAuditStore, type AuditStore } from './store-sink.js';
 import { createStdoutSink } from './stdout-sink.js';
+import { notingRefusals } from '../seams/refusal-note.js';
 
 /** The counts of every queue of the process added together. */
 export function combinedCounts(counters: readonly (() => AuditCounts)[]): AuditCounts {
@@ -49,8 +50,8 @@ export function wireAudit(input: AuditWiringInput): AuditWiring {
   const copyQueue = stdoutSink === undefined ? undefined : createAuditQueue({ sinks: [{ name: 'stdout', sink: stdoutSink }], settings: input.settings, logger: input.logger });
   return {
     queue,
-    audit: queue.sink,
-    readAudit: {
+    audit: notingRefusals(queue.sink),
+    readAudit: notingRefusals({
       async record(event, options) {
         await input.store.sink.record(event, options);
         if (copyQueue === undefined) return;
@@ -58,7 +59,7 @@ export function wireAudit(input: AuditWiringInput): AuditWiring {
         if (options?.transaction === undefined) await copyQueue.sink.record(event);
         else options.transaction.afterCommit?.(() => void copyQueue.sink.record(event));
       },
-    },
+    }),
     privilegedAudit: input.store.sink,
     copyQueue,
   };

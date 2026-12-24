@@ -1,3 +1,4 @@
+import type { DeniedEvent } from '../seams/refusal-note.js';
 import type { AuditTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import { inTransaction } from './investigations-repository.js';
@@ -61,7 +62,7 @@ interface ExpiredExport {
 
 export type IdempotencyStart =
   | { readonly outcome: 'new' }
-  | { readonly outcome: 'replay'; readonly statusCode: number; readonly response: unknown; readonly policyVersion: string }
+  | { readonly outcome: 'replay'; readonly statusCode: number; readonly response: unknown; readonly policyVersion: string; readonly denied?: DeniedEvent }
   | { readonly outcome: 'conflict' };
 
 interface IdempotencyKeyCall {
@@ -99,7 +100,8 @@ export interface ExportStore {
   /** Forgets a key whose file is gone. */
   forgetFileCleanup(storageKey: string): Promise<void>;
   startIdempotent(call: IdempotencyKeyCall): Promise<IdempotencyStart>;
-  finishIdempotent(userId: string, key: string, statusCode: number, response: unknown): Promise<void>;
+  /** `denied` is the `denied` event the answer was made with; absent when it had none. */
+  finishIdempotent(userId: string, key: string, statusCode: number, response: unknown, denied?: DeniedEvent): Promise<void>;
   /** Forgets a key whose first call ended in a server error, so a retry runs again. */
   forgetIdempotent(userId: string, key: string): Promise<void>;
   /** Removes the keys older than 24 hours; answers how many. */
@@ -266,18 +268,21 @@ export function createExportStore(pool: pg.Pool): ExportStore {
           [call.userId, call.key, call.fingerprint, call.policyVersion],
         );
         if (inserted.rowCount === 1) return { outcome: 'new' } as const;
-        const found = await client.query<{ fingerprint: string; policy_version: string; state: 'running' | 'done'; status_code: number | null; response: unknown }>(
-          `SELECT fingerprint, policy_version, state, status_code, response FROM export_idempotency WHERE user_id = $1 AND key = $2`,
+        const found = await client.query<{ fingerprint: string; policy_version: string; state: 'running' | 'done'; status_code: number | null; response: unknown; refusal_access: boolean | null; refusal_event: DeniedEvent | null }>(
+          `SELECT fingerprint, policy_version, state, status_code, response, refusal_access, refusal_event FROM export_idempotency WHERE user_id = $1 AND key = $2`,
           [call.userId, call.key],
         );
         const [held] = found.rows;
         if (held === undefined || held.fingerprint !== call.fingerprint || held.state === 'running' || held.status_code === null) return { outcome: 'conflict' } as const;
-        return { outcome: 'replay', statusCode: held.status_code, response: held.response, policyVersion: held.policy_version } as const;
+        const denied = held.refusal_access === true && held.refusal_event !== null ? { denied: held.refusal_event } : {};
+        return { outcome: 'replay', statusCode: held.status_code, response: held.response, policyVersion: held.policy_version, ...denied } as const;
       });
     },
 
-    async finishIdempotent(userId, key, statusCode, response) {
-      await pool.query(`UPDATE export_idempotency SET state = 'done', status_code = $3, response = $4::jsonb WHERE user_id = $1 AND key = $2`, [userId, key, statusCode, JSON.stringify(response)]);
+    async finishIdempotent(userId, key, statusCode, response, denied) {
+      // both columns are written with every answer, so a row never keeps what described another answer; an answer that is no refusal has neither
+      const access = denied !== undefined ? true : statusCode >= 400 ? false : null;
+      await pool.query(`UPDATE export_idempotency SET state = 'done', status_code = $3, response = $4::jsonb, refusal_access = $5, refusal_event = $6::jsonb WHERE user_id = $1 AND key = $2`, [userId, key, statusCode, JSON.stringify(response), access, denied === undefined ? null : JSON.stringify(denied)]);
     },
 
     async forgetIdempotent(userId, key) {

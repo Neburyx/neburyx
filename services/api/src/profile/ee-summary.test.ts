@@ -214,7 +214,7 @@ describe('POST /v1/summary and its Idempotency-Key', () => {
     await post(rig, rig.body, key);
     allowed = false;
     const replay = await post(rig, rig.body, key);
-    expect(replay.statusCode).toBe(403);
+    expect(replay.statusCode).toBe(404);
     await rig.rig.stop();
   });
 
@@ -445,13 +445,18 @@ describe('POST /v1/summary: a replay is authorized like a new call, and a failur
     const rig = await appOf({ summarizer });
     const key = freshKey();
     await post(rig, rig.body, key);
+    const replayed = () => rig.events.filter((event) => event.action === 'request.replay' && event.result === 'denied');
     available = false;
     expect((await post(rig, rig.body, key)).statusCode).toBe(403);
+    // a feature that is off is no matter of the person's access
+    expect(replayed()).toEqual([]);
     available = true;
     const [row] = rig.rig.store.investigations;
     if (row === undefined) throw new Error('no investigation');
     rig.rig.store.investigations[0] = { ...row, ownerId: 'someone-else' };
     expect((await post(rig, rig.body, key)).statusCode).toBe(403);
+    // nor is an investigation that is gone
+    expect(replayed()).toEqual([]);
     await rig.rig.stop();
   });
 

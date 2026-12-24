@@ -278,7 +278,7 @@ describe('an idempotent saved run', () => {
     await context.app.close();
   });
 
-  it('answers NOT_FOUND for a replay after the pattern was made private again, ACCESS_DENIED after its source left the mapping, and CONFLICT after the policy changed', async () => {
+  it('answers NOT_FOUND for a replay after the pattern was made private again, NOT_FOUND after its source left the mapping, and CONFLICT after the policy changed', async () => {
     const context = await started();
     const id = await saved(context);
     const principal = (await context.store.localPrincipal());
@@ -299,7 +299,7 @@ describe('an idempotent saved run', () => {
     const elsewhere = parseMapping(fileOf(baseSource({ id: 'elsewhere', entities: PATTERN_ENTITIES, relationships: PATTERN_RELATIONSHIPS, derived: [DERIVED_RULE], patterns: [SHARED_PRESET] })), 'neburyx.yaml');
     const after = await started({ sharing: gone.store, mapping: elsewhere });
     const denied = await post(after, goneId, { anchor: ANCHOR });
-    expect({ status: denied.statusCode, code: codeOf(denied) }).toEqual({ status: 403, code: 'ACCESS_DENIED' });
+    expect({ status: denied.statusCode, code: codeOf(denied) }).toEqual({ status: 404, code: 'NOT_FOUND' });
     await gone.app.close();
     await after.app.close();
     let version = 1;

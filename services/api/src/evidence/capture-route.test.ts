@@ -128,7 +128,28 @@ describe('POST /v1/investigations/{id}/evidence-packs, the refusals', () => {
       const denied = { action: 'evidence.pack.create', result: 'denied', sourceId: 'demo', resourceType: 'investigation', resourceRef: investigation.id, detail: { evidencePackAccess: { cause: 'role' } } };
       await vi.waitFor(() => expect(rig.events.filter((event) => event.action === 'evidence.pack.create')).toHaveLength(3));
       for (const event of rig.events.filter((entry) => entry.action === 'evidence.pack.create')) expect(event).toMatchObject(denied);
+      // the check that records the role refusal of a repeat is its one writer
+      expect(rig.events.filter((event) => event.action === 'request.replay')).toEqual([]);
+      // the row of the refused call keeps what its event named: the application's own id of the investigation, the action and the cause, and nothing of the view that was sent
+      const kept = rig.store.exports.keys.find((entry) => entry.key === 'capture-key-viewer-00001-abc');
+      expect(kept?.denied).toEqual({ action: 'evidence.pack.create', resourceType: 'investigation', resourceRef: investigation.id, detail: { evidencePackAccess: { cause: 'role' } } });
+      expect(JSON.stringify(kept?.denied)).not.toContain('W-1');
     }
+    await rig.stop();
+  });
+
+  it('records nothing denied for a repeat refused because packs are switched off since, which is no matter of the person\'s access', async () => {
+    let off = false;
+    const { rig, capture } = await started({
+      get unavailable() {
+        return off ? ('not-configured' as const) : undefined;
+      },
+    });
+    const investigation = await rig.open();
+    expect((await capture(investigation.id, view, 'capture-key-switched-0001-abc')).statusCode).toBe(201);
+    off = true;
+    expect(errorOf(await capture(investigation.id, view, 'capture-key-switched-0001-abc')).code).toBe('ACCESS_DENIED');
+    expect(rig.events.filter((event) => event.result === 'denied')).toEqual([]);
     await rig.stop();
   });
 

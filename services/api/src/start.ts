@@ -480,7 +480,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     if (storeProblems.length > 0) throw new StartupStop(storeProblems.map((problem) => `invalid configuration: ${problem}`).join('\n'));
     const audit = wireAudit({ sinkNames: config.auditSinks, store: auditStore, settings: auditSettingsOf(config), logger: io.logger });
     auditQueue = audit.queue;
-    mounted?.attachAudit?.(audit.queue.sink);
+    mounted?.attachAudit?.(audit.audit);
     mounted?.attachDurableAudit?.(audit.readAudit);
     // the history of the patterns is written in every edition, through a queue of its own
     historyQueue = createEventQueue<PatternEvent>({
@@ -550,7 +550,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       agentOnly,
       // where no extension is loaded the status says why the agent is not there: the build has no agent code, or its switch is off
       agentUnavailable: extension !== undefined ? undefined : loader === undefined ? 'not in this build' : agentSettings.agent === 'off' ? 'switched off' : undefined,
-      extensionAudit: audit.queue.sink,
+      extensionAudit: audit.audit,
       patternHistory: historyQueue.sink,
       auditCounts: () => combinedCounts(queues),
       edition: decision.state === 'on' ? 'enterprise' : 'community',

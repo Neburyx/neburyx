@@ -1,8 +1,12 @@
 import { communityDecision } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import { replayRefusal } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import type { Principal } from '../seams/seams.js';
+import { notingRefusals } from '../seams/refusal-note.js';
 import { runOnce } from './idempotency.js';
+
+type Refused = { readonly event: { readonly action: string } | undefined; readonly sourceConfigured: boolean };
 
 const principal = { id: 'u-1', role: 'investigator' } as unknown as Principal;
 
@@ -13,7 +17,7 @@ function deps(started: { outcome: 'replay'; statusCode: number; response: unknow
   };
 }
 
-const call = (onReplay?: () => Promise<void>) => ({ principal, sourceId: 'demo', key: 'k'.repeat(16), fingerprint: 'f', stillReadable: async () => true, ...(onReplay === undefined ? {} : { onReplay }) });
+const call = (onReplay?: () => Promise<void>, onRefused: (refused: Refused) => void = () => undefined) => ({ traceId: 't', principal, sourceId: 'demo', key: 'k'.repeat(16), fingerprint: 'f', sourceConfigured: async () => true, stillReadable: async (): Promise<boolean | 'unavailable'> => true, onRefused, ...(onReplay === undefined ? {} : { onReplay }) });
 const never = (): Promise<never> => Promise.reject(new Error('the work must not run on a replay'));
 
 describe('a stored answer made before the version of the source was kept', () => {
@@ -56,7 +60,145 @@ describe('runOnce on a replay', () => {
     expect((await runOnce(refusal, call(onReplay), never, () => undefined)).statusCode).toBe(404);
     expect(onReplay).not.toHaveBeenCalled();
     const denied = { ...deps({ outcome: 'replay', statusCode: 200, response: {}, policyVersion: 'none' }), policy: { authorizeSource: async () => ({ allowed: false as const, reason: 'no' }) } };
-    await expect(runOnce(denied, call(onReplay), never, () => undefined)).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await expect(runOnce(denied, call(onReplay), never, () => undefined)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(onReplay).not.toHaveBeenCalled();
+  });
+});
+
+describe('a repeated request that is refused', () => {
+  const noPolicy = { authorizeSource: async () => ({ allowed: false as const, reason: 'no' }) };
+  const kept = (statusCode: number, action?: string, policyVersion = 'none') => ({ outcome: 'replay' as const, statusCode, response: { kept: statusCode }, policyVersion, ...(action === undefined ? {} : { denied: { action } }) });
+
+  async function repeated(started: ReturnType<typeof kept>, over: Partial<ReturnType<typeof call>> & { readonly policy?: typeof noPolicy } = {}) {
+    const refused: Refused[] = [];
+    const { policy, ...changed } = over;
+    const held = { ...deps(started), ...(policy === undefined ? {} : { policy }) };
+    const answer = await runOnce(held, { ...call(undefined, (told) => void refused.push(told)), ...changed }, never, () => undefined).then(
+      (made) => ({ statusCode: made.statusCode, body: made.body }),
+      (error: unknown) => ({ error: (error as AppError).code }),
+    );
+    return { answer, refused };
+  }
+  const told = (action: string | undefined, sourceConfigured = true) => [{ event: action === undefined ? undefined : { action }, sourceConfigured }];
+
+  it('answers a stored refusal of access as it was and records it under its own action again', async () => {
+    expect(await repeated(kept(404, 'entity.load'))).toEqual({ answer: { statusCode: 404, body: { kept: 404 } }, refused: told('entity.load') });
+  });
+
+  it('answers it the same when the source is still not readable, which is the version it was stored under', async () => {
+    expect(await repeated(kept(404, 'entity.load', 'refused'), { policy: noPolicy })).toEqual({ answer: { statusCode: 404, body: { kept: 404 } }, refused: told('entity.load') });
+  });
+
+  it('answers a stored success as a source that is not there once the source is not readable, with a denied replay', async () => {
+    expect(await repeated(kept(200), { policy: noPolicy })).toEqual({ answer: { error: 'NOT_FOUND' }, refused: told(undefined) });
+    expect(await repeated(kept(200), { sourceConfigured: async () => false })).toEqual({ answer: { error: 'NOT_FOUND' }, refused: told(undefined, false) });
+  });
+
+  it('answers ACCESS_DENIED for another loss, returned or thrown by the check, with a denied replay', async () => {
+    expect(await repeated(kept(200), { stillReadable: async () => false })).toEqual({ answer: { error: 'ACCESS_DENIED' }, refused: told(undefined) });
+    expect(await repeated(kept(200), { stillReadable: () => Promise.reject(new AppError('ACCESS_DENIED')) })).toEqual({ answer: { error: 'ACCESS_DENIED' }, refused: told(undefined) });
+  });
+
+  it('records nothing when the check of the other loss fails for another reason', async () => {
+    expect(await repeated(kept(200), { stillReadable: () => Promise.reject(new AppError('INTERNAL_ERROR')) })).toEqual({ answer: { error: 'INTERNAL_ERROR' }, refused: [] });
+  });
+
+  it('sends a stored refusal that was not for access again with no event, whatever the check of another loss says', async () => {
+    expect(await repeated(kept(400))).toEqual({ answer: { statusCode: 400, body: { kept: 400 } }, refused: [] });
+    expect(await repeated(kept(400), { stillReadable: async () => false })).toEqual({ answer: { statusCode: 400, body: { kept: 400 } }, refused: [] });
+  });
+
+  it.each([400, 404])('answers a stored %i alike whether or not it was one of access, once the source is lost or gone, so a repeat tells nothing the first answer did not', async (status) => {
+    for (const lost of [{ policy: noPolicy }, { sourceConfigured: async () => false }]) {
+      const [marked, unmarked] = [await repeated(kept(status, 'pattern.run'), lost), await repeated(kept(status), lost)];
+      expect(marked.answer).toEqual({ error: 'NOT_FOUND' });
+      expect(unmarked.answer).toEqual(marked.answer);
+    }
+  });
+
+  it.each([400, 404])('answers a stored %i alike whether or not it was one of access, once the policy changed', async (status) => {
+    const [marked, unmarked] = [await repeated(kept(status, 'pattern.run', 'g1')), await repeated(kept(status, undefined, 'g1'))];
+    expect(marked.answer).toEqual({ error: 'CONFLICT' });
+    expect(unmarked.answer).toEqual(marked.answer);
+  });
+
+  it('records a lost source under the refusal it repeats only where the answer is the same not-found, and as a refused replay where a stored answer is not sent', async () => {
+    const gone = { sourceConfigured: async () => false };
+    expect((await repeated(kept(404, 'entity.load'), gone)).refused).toEqual(told('entity.load', false));
+    expect((await repeated(kept(200, 'pattern.run'), gone)).refused).toEqual(told(undefined, false));
+    expect((await repeated(kept(403, 'entity.load'), gone)).refused).toEqual(told(undefined, false));
+  });
+
+  it('leaves the event to a check that records its own refusal, and records nothing for a loss that is not of access', async () => {
+    const sink = notingRefusals({ record: () => Promise.resolve() });
+    const own = async () => {
+      await sink.record({ actorId: 'u-1', actorRole: 'viewer', action: 'evidence.pack.create', result: 'denied', traceId: 't' });
+      return false;
+    };
+    expect(await repeated(kept(200), { stillReadable: own })).toEqual({ answer: { error: 'ACCESS_DENIED' }, refused: [] });
+    expect(await repeated(kept(200), { stillReadable: async () => 'unavailable' as const })).toEqual({ answer: { error: 'ACCESS_DENIED' }, refused: [] });
+  });
+
+  it('records a stored success that held a denied event again', async () => {
+    expect(await repeated(kept(200, 'pattern.run'))).toEqual({ answer: { statusCode: 200, body: { kept: 200 } }, refused: told('pattern.run') });
+  });
+
+  it('keeps with the answer what the denied event of the work named, and none where it recorded none', async () => {
+    const sink = notingRefusals({ record: () => Promise.resolve() });
+    const finished = async (result: 'denied' | 'refused', fails: boolean) => {
+      const store = { startIdempotent: vi.fn(async () => ({ outcome: 'new' as const })), finishIdempotent: vi.fn(async () => undefined), forgetIdempotent: vi.fn(async () => undefined) };
+      const work = async () => {
+        await sink.record({ actorId: 'u-1', actorRole: 'investigator', action: 'entity.load', result, sourceId: 'demo', resourceType: 'investigation', resourceRef: 'i-1', traceId: 't' });
+        if (fails) throw new AppError('NOT_FOUND');
+        return { statusCode: 200, body: {}, replayed: false };
+      };
+      await runOnce({ ...deps(kept(200)), store }, call(), work, () => ({ statusCode: 404, body: {} })).catch(() => undefined);
+      return store.finishIdempotent.mock.calls[0]?.slice(2);
+    };
+    const named = { action: 'entity.load', resourceType: 'investigation', resourceRef: 'i-1' };
+    expect(await finished('denied', true)).toEqual([404, {}, named]);
+    expect(await finished('denied', false)).toEqual([200, {}, named]);
+    expect(await finished('refused', true)).toEqual([404, {}, undefined]);
+    expect(await finished('refused', false)).toEqual([200, {}, undefined]);
+  });
+
+  it('keeps no event that work the answer only started wrote under a trace of its own', async () => {
+    const sink = notingRefusals({ record: () => Promise.resolve() });
+    const storedUnder = async (traceId: string) => {
+      const store = { startIdempotent: vi.fn(async () => ({ outcome: 'new' as const })), finishIdempotent: vi.fn(async () => undefined), forgetIdempotent: vi.fn(async () => undefined) };
+      const work = async () => {
+        await sink.record({ actorId: 'u-1', actorRole: 'investigator', action: 'entity.load', result: 'denied', traceId });
+        return { statusCode: 200, body: {}, replayed: false };
+      };
+      await runOnce({ ...deps(kept(200)), store }, call(), work, () => undefined);
+      return store.finishIdempotent.mock.calls[0]?.slice(2);
+    };
+    expect(await storedUnder('run-7')).toEqual([200, {}, undefined]);
+    expect(await storedUnder('t')).toEqual([200, {}, { action: 'entity.load' }]);
+  });
+});
+
+describe('the event of a refused replay', () => {
+  const input = { route: 'template.run', traceId: 't', principal: { id: 'u-1', role: 'investigator' as const }, sourceId: 'demo' };
+
+  it('is that of the refusal it repeats, or says a replay was refused and on which route, with the source only where it is configured', () => {
+    const events: unknown[] = [];
+    const told = replayRefusal({ ...input, sink: { record: (event) => Promise.resolve(void events.push(event)) }, logger: { warn: () => undefined } });
+    told({ event: { action: 'entity.load', resourceType: 'investigation', resourceRef: 'i-1', detail: { evidencePackAccess: { cause: 'role' } } }, sourceConfigured: true });
+    told({ event: undefined, sourceConfigured: false });
+    expect(events).toEqual([
+      { actorId: 'u-1', actorRole: 'investigator', action: 'entity.load', resourceType: 'investigation', resourceRef: 'i-1', detail: { evidencePackAccess: { cause: 'role' } }, result: 'denied', sourceId: 'demo', traceId: 't' },
+      { actorId: 'u-1', actorRole: 'investigator', action: 'request.replay', result: 'denied', resourceType: 'template.run', traceId: 't' },
+    ]);
+  });
+
+  it('is not waited for, and its loss is logged by its action and trace only', async () => {
+    const warned: object[] = [];
+    let reject: (error: Error) => void = () => undefined;
+    const record = () => new Promise<void>((_resolve, fail) => (reject = fail));
+    replayRefusal({ ...input, sink: { record }, logger: { warn: (fields) => void warned.push(fields) } })({ event: { action: 'entity.load' }, sourceConfigured: true });
+    expect(warned).toEqual([]);
+    reject(new Error('down'));
+    await vi.waitFor(() => expect(warned).toEqual([{ event: 'delivery.audit_failed', action: 'entity.load', traceId: 't' }]));
   });
 });

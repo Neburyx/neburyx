@@ -1,3 +1,4 @@
+import type { DeniedEvent } from '../seams/refusal-note.js';
 import type { ExportRow, ExportStore, ExportWithInvestigation, IdempotencyStart } from '../db/exports-repository.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { MEMORY_TRANSACTION } from './memory-transaction.js';
@@ -14,6 +15,7 @@ interface KeyEntry {
   readonly createdAt: number;
   state: 'running' | 'done';
   statusCode?: number;
+  denied?: DeniedEvent;
   response?: unknown;
 }
 
@@ -136,14 +138,16 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
         return Promise.resolve<IdempotencyStart>({ outcome: 'new' });
       }
       if (current.fingerprint !== call.fingerprint || current.state === 'running' || current.statusCode === undefined) return Promise.resolve<IdempotencyStart>({ outcome: 'conflict' });
-      return Promise.resolve<IdempotencyStart>({ outcome: 'replay', statusCode: current.statusCode, response: current.response, policyVersion: current.policyVersion });
+      return Promise.resolve<IdempotencyStart>({ outcome: 'replay', statusCode: current.statusCode, response: current.response, policyVersion: current.policyVersion, ...(current.denied === undefined ? {} : { denied: current.denied }) });
     },
-    finishIdempotent: (userId, key, statusCode, response) => {
+    finishIdempotent: (userId, key, statusCode, response, denied) => {
       const held = keys.find((entry) => entry.userId === userId && entry.key === key);
       if (held !== undefined) {
         held.state = 'done';
         held.statusCode = statusCode;
         held.response = response;
+        if (denied === undefined) delete held.denied;
+        else held.denied = denied;
       }
       return Promise.resolve();
     },

@@ -13,6 +13,7 @@ import { parseMapping } from '../mapping/load.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { queuedAudit } from './queued-audit.js';
 import { communitySeams } from '../seams/community-seams.js';
+import { notingRefusals } from '../seams/refusal-note.js';
 import type { AuditEvent, AuditSink, Seams } from '../seams/seams.js';
 import type { AppStore } from '../app-store.js';
 import type { ServerSettings } from '../identity/server-settings.js';
@@ -213,10 +214,10 @@ export async function startExportRig(options: ExportRigOptions = {}) {
       } }),
     },
     coordinator: defaults.coordinator,
-    audit: options.auditMember ?? (options.directAudit === true ? stored : queued.audit),
+    audit: notingRefusals(options.auditMember ?? (options.directAudit === true ? stored : queued.audit)),
     privilegedAudit: stored,
     // a test that builds its own audit member keeps the reads on it too
-    readAudit: options.auditMember ?? stored,
+    readAudit: notingRefusals(options.auditMember ?? stored),
   };
   const forbidExport = (items: readonly Record<string, unknown>[], context: Parameters<typeof redactItems>[1]) =>
     redactItems(

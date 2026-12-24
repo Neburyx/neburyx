@@ -258,8 +258,8 @@ describe('a Viewer running a pattern', () => {
       expect(context.audit.events.filter((event) => event.result === 'denied')).toHaveLength(denials + 1);
     }
     const replay = await run(context, SHARED, { anchor: ANCHOR, limit: 1 });
-    expect(replay.statusCode).toBe(403);
-    expect(codeOf(replay)).toBe('ACCESS_DENIED');
+    expect(replay.statusCode).toBe(404);
+    expect(codeOf(replay)).toBe('NOT_FOUND');
     expect(replay.json()).not.toHaveProperty('matches');
     expect(context.executor.calls).toHaveLength(reads);
     await context.app.close();

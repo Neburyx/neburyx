@@ -323,7 +323,7 @@ describe('a replay of an export after the person\'s access changed', () => {
 
   it.each([
     ['CONFLICT once the version changed', 409, { code: 'CONFLICT' }, two],
-    ['ACCESS_DENIED once the access to the source was removed', 403, { code: 'ACCESS_DENIED' }, two],
+    ['NOT_FOUND once the access to the source was removed', 404, { code: 'NOT_FOUND' }, two],
   ])('answers %s, and sends no stored answer', async (_name, status, error, body) => {
     const access = { version: 1, removed: false };
     const rig = await startExportRig({ grantsVersion: () => access.version, deny: () => access.removed });

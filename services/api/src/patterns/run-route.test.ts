@@ -246,13 +246,13 @@ describe('an idempotent pattern run', () => {
     await app.close();
   });
 
-  it('answers ACCESS_DENIED for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed', async () => {
+  it('answers NOT_FOUND for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed', async () => {
     let allowed = true;
     const withdrawn = await started({ rows: [oneStepRow('W-1', 'W-2')], authorize: () => allowed });
     expect((await post(withdrawn.app, request())).statusCode).toBe(200);
     allowed = false;
     const replay = await post(withdrawn.app, request());
-    expect({ status: replay.statusCode, code: codeOf(replay) }).toEqual({ status: 403, code: 'ACCESS_DENIED' });
+    expect({ status: replay.statusCode, code: codeOf(replay) }).toEqual({ status: 404, code: 'NOT_FOUND' });
     await withdrawn.app.close();
     let version = 1;
     const changed = await started({ rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => version });

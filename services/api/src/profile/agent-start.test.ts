@@ -592,14 +592,14 @@ describe('a retried start never runs twice (failure cases first)', () => {
     await rig.stop();
   });
 
-  it('keeps apart a replay after the investigation was lost (NOT_FOUND), after the source was lost (ACCESS_DENIED) and after the policy changed (CONFLICT), and runs nothing', async () => {
+  it('keeps apart a replay after the investigation was lost (NOT_FOUND), after the source was lost (NOT_FOUND) and after the policy changed (CONFLICT), and runs nothing', async () => {
     const denied = { now: false };
     const policy = { now: 1 };
     const lostSource = await agentRig({ deny: () => denied.now, grantsVersion: () => policy.now });
     const key = newKey();
     await lostSource.start(undefined, key);
     denied.now = true;
-    expectRefusal(await lostSource.start(undefined, key), 403, 'ACCESS_DENIED', false);
+    expectRefusal(await lostSource.start(undefined, key), 404, 'NOT_FOUND', false);
     denied.now = false;
     policy.now = 2;
     expectRefusal(await lostSource.start(undefined, key), 409, 'CONFLICT', false);

@@ -10,6 +10,7 @@ import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import type { MappingModel } from '../mapping/model.js';
 import { communitySeams } from '../seams/community-seams.js';
+import { notingRefusals } from '../seams/refusal-note.js';
 import type { AuditEvent, Seams } from '../seams/seams.js';
 import { memoryAppStore } from './app-store.js';
 import { entityRows, plainNode } from './entity-fixtures.js';
@@ -90,7 +91,7 @@ export async function startSearchApp(options: SearchAppOptions = {}) {
   const defaults = communitySeams();
   const lines: string[] = [];
   const audit = options.audit ?? { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) };
-  const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit, readAudit: options.readAudit ?? audit };
+  const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit: notingRefusals(audit), readAudit: notingRefusals(options.readAudit ?? audit) };
   const schemaReads = options.schemaReadTally ?? createSchemaReadTally();
   const parts = testSourceGate(mapping, {
     executor,

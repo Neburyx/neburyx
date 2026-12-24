@@ -1,4 +1,5 @@
 import type { AuditEvent, AuditSink } from '@neburyx/contracts';
+import { withRefusalNote, type RefusalNote } from '../seams/refusal-note.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditStore } from './store-sink.js';
 import { stopQueues, wireAudit } from './wiring.js';
@@ -81,6 +82,17 @@ describe('where the audit events go', () => {
       const wiring = wireAudit({ sinkNames, store: storeOf(recorder().sink), settings: SETTINGS, logger, stdout: recorder().sink });
       expect(wiring.privilegedAudit).not.toBe(wiring.queue.sink);
       expect(wiring.readAudit).not.toBe(wiring.queue.sink);
+    }
+  });
+
+  it('tells the answer being made of a denied event handed to either member, and of no other result', async () => {
+    const wiring = wireAudit({ sinkNames: ['postgres'], store: storeOf(recorder().sink), settings: SETTINGS, logger });
+    for (const member of [wiring.audit, wiring.readAudit]) {
+      const note: RefusalNote = { traceId: event.traceId };
+      await withRefusalNote(note, () => member.record(event));
+      expect(note.denied).toBeUndefined();
+      await withRefusalNote(note, () => member.record({ ...event, result: 'denied' }));
+      expect(note.denied).toEqual({ action: 'graph.expand' });
     }
   });
 });

@@ -103,12 +103,13 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
           await recordRoleRefusal(request, deps);
           return false;
         }
-        if (!deps.current().ready || request.investigation === undefined || request.investigationReadable === undefined) return false;
+        if (!deps.current().ready || request.investigation === undefined || request.investigationReadable === undefined) return 'unavailable';
         try {
           await request.investigationReadable(request.investigation.id, request.investigation.sourceId);
           return true;
         } catch {
-          return false;
+          // the source was judged before this: what is left is an investigation gone or changed, which is no refusal of access
+          return 'unavailable';
         }
       },
     },

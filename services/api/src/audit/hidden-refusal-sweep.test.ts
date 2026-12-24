@@ -266,6 +266,40 @@ describe.each([
   });
 });
 
+describe.each([
+  ['a template run from a hidden anchor', post('/v1/templates/shared-attribute/run', { sourceId: 'demo', params: { ref: ref('vault'), attributeType: 'item', via: 'OWNS' } }, KEY), 404, 'entity.shared_attribute_run'],
+  ['a pattern run that arrives at a hidden type', post('/v1/patterns/run', { sourceId: 'demo', definition: definition('vault', 'OPENS'), anchor: { entityType: 'person', stableId: 'p1' } }, KEY), 400, 'pattern.run'],
+] as const)('a repeat of %s', (_name, request, status, action) => {
+  it('answers as the first did and records the same denied event again, with the writers working or failing', async () => {
+    const rig = await started(restricted());
+    const [first, second] = [await rig.answer(request), await rig.answer(request)];
+    expect(second).toEqual(first);
+    expect(first.status).toBe(status);
+    expect(rig.events).toEqual([rig.events[0], { ...rig.events[0], traceId: expect.any(String) }]);
+    expect(recorded(rig.events)).toEqual([[action, 'denied'], [action, 'denied']]);
+    await rig.app.close();
+    let working = true;
+    const failing = await started(restricted(), { record: () => (working ? Promise.resolve() : Promise.reject(new Error('the writer is down'))) }, { readAudit: quiet });
+    const before = await failing.answer(request);
+    working = false;
+    expect(await failing.answer(request)).toEqual(before);
+    await failing.app.close();
+  });
+});
+
+describe('a repeat of a refused pattern run after the person lost the source', () => {
+  it.each(['vault', 'nothing'])('answers not found, whether the type it named, %s, is hidden from them or not declared', async (type) => {
+    const base = restricted();
+    let lost = false;
+    const rig = await started({ ...base, decideSource: (request) => (lost ? Promise.resolve({ allowed: false as const, reason: 'no-grant' as const }) : (base.decideSource?.(request) ?? Promise.reject(new Error('the policy decides on sources')))) });
+    const request = post('/v1/patterns/run', { sourceId: 'demo', definition: definition(type, 'OPENS'), anchor: { entityType: 'person', stableId: 'p1' } }, KEY);
+    expect((await rig.answer(request)).status).toBe(400);
+    lost = true;
+    expect(await rig.answer(request)).toEqual({ status: 404, body: { code: 'NOT_FOUND', details: undefined } });
+    await rig.app.close();
+  });
+});
+
 describe('a stored thing that names a type hidden since', () => {
   it('answers a saved pattern run, a preset run and a derived edge without waiting for the queued writer', async () => {
     const hidden: Record<string, Hidden> = {};

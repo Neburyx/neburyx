@@ -173,8 +173,8 @@ describe('every entry point asks the one resolver', () => {
 
   it('the replay of an idempotent call', async () => {
     const store = { startIdempotent: () => Promise.resolve({ outcome: 'replay' as const, statusCode: 200, response: {}, policyVersion: 'v' }), finishIdempotent: () => Promise.resolve(), forgetIdempotent: () => Promise.resolve() };
-    const replay = runOnce({ store, policy: broken }, { principal: signedIn, sourceId: 'demo', key: 'k'.repeat(16), fingerprint: 'f', stillReadable: () => Promise.resolve(true) }, () => Promise.reject(new Error('the work must not run')), () => undefined);
-    await expect(replay).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    const replay = runOnce({ store, policy: broken }, { traceId: 't', principal: signedIn, sourceId: 'demo', key: 'k'.repeat(16), fingerprint: 'f', sourceConfigured: () => Promise.resolve(true), onRefused: () => undefined }, () => Promise.reject(new Error('the work must not run')), () => undefined);
+    await expect(replay).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('the export download and the source check of an extension', async () => {

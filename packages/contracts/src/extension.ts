@@ -495,8 +495,11 @@ export interface ExtensionRoute {
   readonly idempotent?: {
     /** The source the request is about: from the body, or, for a route that declares an `investigation`, the source of that investigation, which is given here. */
     readonly sourceOf: (body: unknown, investigation?: { readonly id: string; readonly sourceId: string }) => string;
-    /** Asked before a stored answer is replayed, with the request as it is now: false refuses the replay as a lost access, so a replay is authorized like a new call. */
-    readonly recheck?: (request: ExtensionRequest) => Promise<boolean>;
+    /**
+     * Asked before a stored answer is replayed, with the request as it is now, so a replay is authorized like a new call. False refuses the replay as a lost access, and the refusal is recorded `denied` unless the check recorded it
+     * itself. `unavailable` refuses it the same way for a reason that is not the person's access, such as a feature that is off, and records nothing.
+     */
+    readonly recheck?: (request: ExtensionRequest) => Promise<boolean | 'unavailable'>;
     /** True for an answer that must not be kept, such as the failure of a provider: a retry with the key runs again. */
     readonly retryable?: (answer: unknown) => boolean;
     /** Called when the handler's answer was made and could not be stored for replay, before the caller is answered `INTERNAL_ERROR`: the key is forgotten, so a retry runs the handler again. A rejection is logged and changes nothing. */
