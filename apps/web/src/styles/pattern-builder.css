@@ -99,7 +99,7 @@
 .pattern-editor-actions {
   position: sticky;
   /* over the panel's own padding, as the margin below is, so nothing shows under the footer */
-  bottom: calc(var(--space-16) * -1);
+  bottom: min(calc(var(--space-16) * -1), var(--pinned-footer-room));
   display: flex;
   justify-content: space-between;
   gap: var(--space-8);

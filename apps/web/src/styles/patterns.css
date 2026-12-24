@@ -4,6 +4,8 @@
   flex-direction: column;
   gap: var(--space-12);
   padding: var(--space-16);
+  /* below six button heights of room a footer would cover what it stands under: this turns large and negative there, which leaves the footer in the flow, and large and positive with room */
+  --pinned-footer-room: calc((var(--floating-panel-height-limit, var(--full-height)) - 6 * var(--button-height)) * 1000);
   /* the floating panel sets only a largest height, so a percentage would not bind: without the limit here this box never scrolls and a pinned footer in it never sticks */
   max-height: calc(var(--floating-panel-height-limit, calc(var(--full-height) - var(--header-height) - 2 * var(--space-16))) - 2 * var(--border-width));
   box-sizing: border-box;
@@ -14,9 +16,9 @@
   font-size: var(--font-size-body);
 }
 
-/* a control the keyboard reaches is brought up above the pinned footer, not under it */
-.patterns-panel:has(.run-footer, .pattern-editor-actions) {
-  scroll-padding-bottom: calc(var(--button-height) + 2 * var(--space-12) + var(--border-width));
+/* a control the keyboard reaches is brought up above the pinned footer, not under it; a screen kept out of view has no footer to clear, and with no room the negative figure is held at zero */
+.patterns-panel:has(.run-footer:not([hidden] *), .pattern-editor-actions:not([hidden] *)) {
+  scroll-padding-bottom: min(calc(var(--button-height) + 2 * var(--space-12) + var(--border-width)), var(--pinned-footer-room));
 }
 
 .patterns-cards {
@@ -372,7 +374,7 @@
 
 .run-footer {
   position: sticky;
-  bottom: calc(var(--space-16) * -1);
+  bottom: min(calc(var(--space-16) * -1), var(--pinned-footer-room));
   display: flex;
   flex-wrap: wrap;
   align-items: center;

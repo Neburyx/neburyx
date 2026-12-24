@@ -259,36 +259,64 @@ test.describe('conditions and a window in the builder', () => {
 test.describe('the footer of a pattern screen in a window too short for it', () => {
   test.use({ viewport: { width: 1280, height: 560 } });
 
-  test('stays at the foot of the panel while the builder and the preview scroll above it, and covers nothing', async ({ page }) => {
+  // whichever boxes of the panel scroll: the footer is judged by what is seen
+  const boxesOf = (page: Page) => panelOf(page).locator('.panel-content, .patterns-panel');
+  const scrollTo = (page: Page, end: boolean) => boxesOf(page).evaluateAll((elements, toEnd) => elements.forEach((element) => (element.scrollTop = toEnd ? element.scrollHeight : 0)), end);
+  const scrolledBy = (page: Page) => boxesOf(page).evaluateAll((elements) => Math.max(...elements.map((element) => element.scrollTop)));
+  const scrollPadding = (page: Page) => panelOf(page).locator('.patterns-panel').evaluate((element) => getComputedStyle(element).scrollPaddingBottom);
+  const bottomOf = async (locator: Locator) => {
+    const box = await boxOf(locator);
+    return box.y + box.height;
+  };
+
+  /** The whole footer stands on the panel's bottom border, at the top of the scroll and at its end, and the last line stands above it. */
+  async function expectFooterAtTheFoot(page: Page, footer: Locator, lastLine: Locator): Promise<void> {
+    for (const end of [false, true]) {
+      await scrollTo(page, end);
+      await expect(footer).toBeInViewport({ ratio: 1 });
+      const below = (await bottomOf(panelOf(page))) - (await bottomOf(footer));
+      expect(below, 'the footer is inside the panel').toBeGreaterThanOrEqual(0);
+      expect(below, 'nothing shows under the footer').toBeLessThan(1.5);
+    }
+    expect(await scrolledBy(page), 'the body scrolled').toBeGreaterThan(0);
+    await expect(lastLine).toBeInViewport({ ratio: 1 });
+    expect(await bottomOf(lastLine), 'the last line is not behind the footer').toBeLessThanOrEqual((await boxOf(footer)).y);
+  }
+
+  test.beforeEach(async ({ page }) => {
     await openOneEntity(page, SOURCE, 'AC-1');
     await openPatternList(page);
     await buildTwoSteps(page);
-    // whichever boxes of the panel scroll: the footer is judged by what is seen
-    const boxes = page.locator('aside.floating-panel').locator('.panel-content, .patterns-panel');
-    const builder = builderOf(page);
-    const cancel = builder.getByRole('button', { name: 'Cancel' });
-    const preview = builder.getByRole('button', { name: 'Preview' });
-    const scrollTo = (end: boolean) => boxes.evaluateAll((elements, toEnd) => elements.forEach((element) => (element.scrollTop = toEnd ? element.scrollHeight : 0)), end);
+  });
 
-    expect(await boxes.evaluateAll((elements) => elements.some((element) => element.scrollHeight > element.clientHeight)), 'the panel has more than it can show').toBe(true);
-    await scrollTo(false);
-    await expect(cancel).toBeInViewport({ ratio: 1 });
-    await expect(preview).toBeInViewport({ ratio: 1 });
+  test('stays at the foot of the panel while the builder and the preview scroll above it, and covers nothing', async ({ page }) => {
+    const builder = builderOf(page);
+    const actions = panelOf(page).locator('.pattern-editor-actions');
+    await expectFooterAtTheFoot(page, actions, builder.getByText(/^Checked by the source at/));
 
     // a control the keyboard reaches is brought up above the footer, not left under it
+    await scrollTo(page, false);
     const arrives = stepOf(page, 2).getByLabel('Arrives at');
     await arrives.focus();
-    expect((await boxOf(arrives)).y + (await boxOf(arrives)).height).toBeLessThanOrEqual((await boxOf(preview)).y);
+    expect(await bottomOf(arrives)).toBeLessThanOrEqual((await boxOf(actions)).y);
 
-    await scrollTo(true);
-    const checked = builder.getByText(/^Checked by the source at/);
-    await expect(checked).toBeInViewport({ ratio: 1 });
-    expect((await boxOf(checked)).y + (await boxOf(checked)).height).toBeLessThanOrEqual((await boxOf(preview)).y);
-
-    await preview.click();
-    const run = panelOf(page).getByRole('button', { name: 'Run pattern' });
+    await builder.getByRole('button', { name: 'Preview' }).click();
     await expect(panelOf(page).getByText('Follows USES_DEVICE outgoing to a device.')).toBeVisible();
-    await scrollTo(false);
-    await expect(run).toBeInViewport({ ratio: 1 });
+    await expectFooterAtTheFoot(page, panelOf(page).locator('.run-footer:visible'), panelOf(page).getByRole('button', { name: /^Save pattern/ }));
+
+    // the result has no footer, and the builder kept out of view behind it asks for no room
+    await panelOf(page).getByRole('button', { name: 'Run pattern' }).click();
+    await expect(panelOf(page).getByRole('heading', { name: 'Pattern result' })).toBeVisible();
+    expect(await scrollPadding(page)).toBe('auto');
+  });
+
+  test('is left in the flow where there is no room to pin it, so the body can still be read', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 300 });
+    const preview = builderOf(page).getByRole('button', { name: 'Preview' });
+    await scrollTo(page, false);
+    await expect(preview).not.toBeInViewport();
+    expect(await scrollPadding(page)).toBe('0px');
+    await scrollTo(page, true);
+    await expect(preview).toBeInViewport({ ratio: 1 });
   });
 });
