@@ -137,9 +137,9 @@ describe('a stored pack served through the real application on Postgres', () => 
     expect((await app.get('legacy-1')).json()).toMatchObject({ error: { details: { reason: 'pack-source-changed' } } });
     expect((await app.get('no-zip-1')).json()).toMatchObject({ error: { details: { reason: 'pack-access-changed' } } });
     const refused = await events(env, 'evidence.pack.read', 3);
-    const causes = refused.filter((row) => row['result'] === 'refused').map((row) => (row['detail'] as { evidencePackAccess: { cause: string } }).evidencePackAccess.cause);
+    const causes = refused.filter((row) => row['result'] === 'denied').map((row) => (row['detail'] as { evidencePackAccess: { cause: string } }).evidencePackAccess.cause);
     expect(causes).toEqual(expect.arrayContaining(['source-changed', 'legacy-record']));
-    expect((await events(env, 'evidence.pack.download', 3)).filter((row) => row['result'] === 'refused')).toHaveLength(3);
+    expect((await events(env, 'evidence.pack.download', 3)).filter((row) => row['result'] === 'denied')).toHaveLength(3);
   });
 });
 
@@ -164,7 +164,7 @@ describe('a source that is re-pointed and then rebound', () => {
     expect(afterRebind.statusCode).toBe(403);
     expect(afterRebind.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'pack-source-changed' } } });
     expect(afterRebind.headers['content-disposition']).toBeUndefined();
-    const refusals = (await events(env, 'evidence.pack.download', 3)).filter((row) => row['result'] === 'refused');
+    const refusals = (await events(env, 'evidence.pack.download', 3)).filter((row) => row['result'] === 'denied');
     expect(refusals).toHaveLength(2);
     expect(refusals[1]).toMatchObject({ resource_ref: investigation.id, detail: { evidencePackAccess: { cause: 'source-changed' } } });
 

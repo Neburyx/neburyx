@@ -82,8 +82,8 @@ describe('a person who lost the grant on the source', () => {
     expect((response.json() as { error: { code: string } }).error.code).toBe('ACCESS_DENIED');
     expect(suite.rig.executor.calls.length).toBe(sourceReads);
     expect(calls).not.toContain('read');
-    await vi.waitFor(() => expect(suite.rig.events.some((event) => event.action === 'evidence.pack.download' && event.result === 'refused')).toBe(true));
-    expect(suite.rig.events.find((event) => event.action === 'evidence.pack.download' && event.result === 'refused')).toMatchObject({ sourceId: 'demo', detail: { evidencePackAccess: { cause: 'grant' } } });
+    await vi.waitFor(() => expect(suite.rig.events.some((event) => event.action === 'evidence.pack.download' && event.result === 'denied')).toBe(true));
+    expect(suite.rig.events.find((event) => event.action === 'evidence.pack.download' && event.result === 'denied')).toMatchObject({ sourceId: 'demo', detail: { evidencePackAccess: { cause: 'grant' } } });
     await suite.rig.stop();
   });
 });
