@@ -1,11 +1,14 @@
 import type { MeResponse } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ApiClient } from '../api/client.js';
+import { bindAssistantPanel } from '../assistant/assistant-binder.js';
+import { createAssistantSession } from '../assistant/assistant-session.js';
 import { failure } from '../patterns/patterns-kit.js';
 import type { ShellData } from '../shell/shell-data.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
 import { createStore, readable } from '../state/store.js';
+import { createPanelRegistry } from '../workspace/panel-registry.js';
 import { droppedOf } from './dropped.js';
 import { bindLostSources } from './lost-sources.js';
 import { openById } from './open-flow.js';
@@ -57,6 +60,27 @@ describe('a source the record of a signed-in person no longer names', () => {
     expect(state.loadedGraph().nodes).toEqual([]);
     expect(resultsOf(state)).toEqual(['source-a']);
     expect(droppedOf(state).getState()).toEqual({ id: INVESTIGATION_B, times: 1 });
+  });
+
+  it.each(['NETWORK_UNAVAILABLE', 'AUDIT_UNAVAILABLE', 'INTERNAL_ERROR'] as const)('takes the investigation on screen off it after %s, keeping it and the typed message for the next answer', async (code) => {
+    const { client: base } = knowing([A, B]);
+    let failing = false;
+    const { state, record } = await holding({ getInvestigation: (id, signal) => (failing ? Promise.resolve({ ok: false as const, failure: failure(code) }) : base.getInvestigation(id, signal)) });
+    const session = createAssistantSession(null);
+    const unbind = bindAssistantPanel(state, createPanelRegistry(), session);
+    session.store.setState({ ...session.store.getState(), input: 'not sent yet' });
+    failing = true;
+    record(['source-a']);
+    await settled();
+    expect(state.investigation.getState()).toMatchObject({ id: null, concealed: INVESTIGATION_B });
+    expect(state.loadedGraph().nodes).toEqual([]);
+    expect(state.holds(INVESTIGATION_B)).toBe(true);
+    expect(droppedOf(state).getState()).toEqual({ id: INVESTIGATION_B, times: 1 });
+    expect(session.store.getState()).toMatchObject({ input: 'not sent yet', investigationId: INVESTIGATION_B });
+    failing = false;
+    expect(await openById(base, state, INVESTIGATION_B, CONTEXT)).toMatchObject({ kind: 'shown' });
+    expect(session.store.getState()).toMatchObject({ input: 'not sent yet', investigationId: INVESTIGATION_B });
+    unbind();
   });
 
   it('leaves an open tab as it was where the server still answers the investigation', async () => {

@@ -8,8 +8,8 @@ import { holdOutsideReads } from './outside-reads.js';
 
 /**
  * For a signed-in person, each time their record is read: what is held of a source an earlier record named and this one does not is dropped, and `purge` runs, for the reads held outside the
- * client state. The investigation on screen is asked about first, since a source that was removed from the configuration, with the grant still held, leaves an open tab as it was; any other answer
- * drops it too, and its page asks again and shows what the server says.
+ * client state. The investigation on screen is asked about first, since a source that was removed from the configuration, with the grant still held, leaves an open tab as it was. When it is not
+ * found it is dropped too; after any other failure it is taken off the screen and kept. In both cases its page asks again and shows what the server says.
  */
 export function bindLostSources(state: ClientState, client: ApiClient, shell: ReadableStore<ShellData>, purge: () => void): void {
   let followed: unknown;
@@ -18,9 +18,13 @@ export function bindLostSources(state: ClientState, client: ApiClient, shell: Re
   const ask = async (id: string): Promise<void> => {
     const answer = await client.getInvestigation(id);
     if (answer.ok || state.investigation.getState().id !== id) return;
-    draftSyncOf(state, client).discard(id);
-    state.forget(id);
-    state.unbindSource();
+    if (answer.failure.code === 'NOT_FOUND') {
+      draftSyncOf(state, client).discard(id);
+      state.forget(id);
+      state.unbindSource();
+    }
+    // no other failure says the grant is gone: nothing of it is drawn, and what the page holds of it, with the text of its panels, is kept until the server answers
+    else state.conceal(id);
     noteDropped(state, id);
   };
   const check = (): void => {

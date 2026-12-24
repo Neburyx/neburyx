@@ -400,4 +400,26 @@ describe('/explore/{id} of a source the person loses while the page is open', ()
     expect(state.server.getState().results.size).toBe(0);
     expect(screen.queryByText('kind-a A-1')).toBeNull();
   });
+
+  it('draws nothing of it after a failed ask, and shows it again on Try again once the server answers', async () => {
+    let sources = ['source-a'];
+    let failing = false;
+    const { client: base } = knowing([A]);
+    const { client } = knowing([A], {
+      getMe: async () => ({ ok: true, value: listed(...sources) }),
+      getInvestigation: (id, signal) => (failing ? Promise.resolve({ ok: false as const, failure: failure('INTERNAL_ERROR') }) : base.getInvestigation(id, signal)),
+    });
+    const state = createClientState();
+    renderApp(`/explore/${INVESTIGATION_A}`, client, state);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    sources = [];
+    failing = true;
+    act(() => state.lockMask('another-source'));
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText('kind-a A-1')).toBeNull();
+    expect(state.investigation.getState().id).toBeNull();
+    failing = false;
+    await userEvent.click(again);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+  });
 });

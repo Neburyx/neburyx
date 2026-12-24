@@ -9,6 +9,9 @@ import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, ope
 import { openById, openEntity, openedKey } from './open-flow.js';
 import { me } from '../test-utils.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
+import { bindAssistantPanel } from '../assistant/assistant-binder.js';
+import { createAssistantSession } from '../assistant/assistant-session.js';
+import { createPanelRegistry } from '../workspace/panel-registry.js';
 
 const CONTEXT = { principalId: 'principal-1', mask: false };
 const MASKED = { principalId: 'principal-1', mask: true };
@@ -167,15 +170,20 @@ describe('opening again an investigation the session holds, for a signed-in pers
     expect(state.investigation.getState().id).toBe(shown === 'A' ? null : INVESTIGATION_B);
   });
 
-  it.each(['NETWORK_UNAVAILABLE', 'AUDIT_UNAVAILABLE', 'INTERNAL_ERROR'] as const)('shows nothing held after %s and keeps it for the next try', async (code) => {
+  it.each(['NETWORK_UNAVAILABLE', 'AUDIT_UNAVAILABLE', 'INTERNAL_ERROR'] as const)('shows nothing held after %s and keeps it, with the typed message, for the next try', async (code) => {
     let failing = true;
     const { client, state, key } = await holding('A', async () => (failing ? { ok: false, failure: { code, message: 'No.', retryable: true, traceId: 'tr-9' } } : tagged(knowing([A]).client, () => ({ access: 'first', reusable: true })).getInvestigation(INVESTIGATION_A)));
+    const session = createAssistantSession(null);
+    const unbind = bindAssistantPanel(state, createPanelRegistry(), session);
+    session.store.setState({ ...session.store.getState(), input: 'not sent yet' });
     expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed', failure: { code } });
     expect(state.investigation.getState().id).toBeNull();
     expect(state.loadedGraph().nodes).toEqual([]);
     failing = false;
     expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'resumed' });
     expect([...state.presentation.view.getState().hidden]).toEqual([key]);
+    expect(session.store.getState()).toMatchObject({ input: 'not sent yet', investigationId: INVESTIGATION_A });
+    unbind();
   });
 
   it('opens it as new, keeping nothing of what was held, when it is answered under another access', async () => {
