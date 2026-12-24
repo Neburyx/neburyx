@@ -39,6 +39,24 @@ const resultsOf = (state: ClientState): readonly string[] => [...state.server.ge
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('a source the record of a signed-in person no longer names', () => {
+  it('takes another person\'s investigation off the screen and names it to its page, asking no route for it; one whose grant is held stays', async () => {
+    const asked: string[] = [];
+    const { client: base } = knowing([A, B]);
+    const { state, record } = await holding({ getInvestigation: (id, signal) => (asked.push(id), base.getInvestigation(id, signal)) });
+    const held = state.investigation.getState().record;
+    if (held === null) throw new Error('nothing is shown');
+    state.describeInvestigation({ ...held, readOnly: true, viewOnly: true, oversight: true });
+    asked.length = 0;
+    record(['source-a', 'source-b']);
+    await settled();
+    expect([state.investigation.getState().concealed, droppedOf(state).getState()]).toEqual([undefined, undefined]);
+    record(['source-a']);
+    await settled();
+    expect(state.investigation.getState().concealed).toBeDefined();
+    expect(droppedOf(state).getState()?.id).toBe(INVESTIGATION_B);
+    expect(asked).toEqual([]);
+  });
+
   it('drops the investigations set aside and everything read of it, and leaves the other sources', async () => {
     const { state, record } = await holding();
     expect(resultsOf(state)).toEqual(['source-a', 'source-b']);
