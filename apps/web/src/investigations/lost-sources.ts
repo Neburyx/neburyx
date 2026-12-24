@@ -3,6 +3,7 @@ import { draftSyncOf } from '../draft/draft-sync.js';
 import { answeredData, type ShellData } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
 import { createStore, readable, type ReadableStore, type Store } from '../state/store.js';
+import { holdOutsideReads } from './outside-reads.js';
 
 /** The investigation whose page has to ask for it again, with a count so that the same one can be named twice. */
 interface Dropped {
@@ -31,6 +32,7 @@ export const droppedOf = (state: ClientState): ReadableStore<Dropped | undefined
 export function bindLostSources(state: ClientState, client: ApiClient, shell: ReadableStore<ShellData>, purge: () => void): void {
   let followed: unknown;
   let named: ReadonlySet<string> = new Set();
+  holdOutsideReads(state, purge);
   const ask = async (id: string): Promise<void> => {
     const answer = await client.getInvestigation(id);
     if (answer.ok || state.investigation.getState().id !== id) return;

@@ -116,6 +116,7 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
   SCHEMA_MISMATCH: said('The answer was not in the form expected.', 'close'),
   ABORTED: said('The request was cancelled.'),
   UNEXPECTED_FAILURE: said('Something went wrong.', 'try-again'),
+  ACCESS_CHANGED: said('Your access changed while this was being read.', 'try-again'),
 };
 
 /** A failure in words. `source` is the name of the source the person works on, which the four sentences about a source state use. */

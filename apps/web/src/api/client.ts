@@ -186,12 +186,15 @@ export type Fetcher = (input: string, init?: FetchInit) => Promise<Response>;
 type ServerFailure = ErrorResponse['error'];
 
 export interface ClientFailure {
-  readonly code: 'NETWORK_UNAVAILABLE' | 'UNREADABLE_RESPONSE' | 'SCHEMA_MISMATCH' | 'ABORTED' | 'UNEXPECTED_FAILURE';
+  readonly code: 'NETWORK_UNAVAILABLE' | 'UNREADABLE_RESPONSE' | 'SCHEMA_MISMATCH' | 'ABORTED' | 'UNEXPECTED_FAILURE' | 'ACCESS_CHANGED';
 }
 
 export type ApiFailure = ClientFailure | ServerFailure;
 
-const CLIENT_FAILURE_CODES: ReadonlySet<string> = new Set<ClientFailure['code']>(['NETWORK_UNAVAILABLE', 'UNREADABLE_RESPONSE', 'SCHEMA_MISMATCH', 'ABORTED', 'UNEXPECTED_FAILURE']);
+/** The page's own finding that a read was made under other access than the answer it belongs to. */
+export const ACCESS_CHANGED: ApiFailure = { code: 'ACCESS_CHANGED' };
+
+const CLIENT_FAILURE_CODES: ReadonlySet<string> = new Set<ClientFailure['code']>(['NETWORK_UNAVAILABLE', 'UNREADABLE_RESPONSE', 'SCHEMA_MISMATCH', 'ABORTED', 'UNEXPECTED_FAILURE', 'ACCESS_CHANGED']);
 
 /** Whether the failure is an answer of the server, which says what it did, and not a failure of the client or the network, after which what the server did is not known. */
 export const isServerFailure = (failure: ApiFailure): failure is ServerFailure => !CLIENT_FAILURE_CODES.has(failure.code);
@@ -295,7 +298,8 @@ export interface ApiClient {
   readScreening(investigationId: string, screeningId: string, mask: boolean, signal?: AbortSignal): Promise<ApiResult<ScreeningResponse>>;
   testSource(sourceId: string, signal?: AbortSignal): Promise<ApiResult<SourceTestReport>>;
   /** One entity of a source, without its neighbors; `mask` asks for the personal-data fields to be masked. */
-  getEntity(ref: ElementRef, options?: { readonly mask?: boolean }, signal?: AbortSignal): Promise<ApiResult<GraphNode>>;
+  /** `access` is what a signed-in person's read was made under, beside the node. */
+  getEntity(ref: ElementRef, options?: { readonly mask?: boolean }, signal?: AbortSignal): Promise<ApiResult<GraphNode> & { readonly access?: string }>;
   /** One stored edge of a source with its evidence, by the reference the client holds; `mask` asks for the end titles to be masked. The answer names the edge asked for, or it is refused. */
   getEdge(ref: EdgeReadRef, options?: { readonly mask?: boolean }, signal?: AbortSignal): Promise<ApiResult<EdgeDetail>>;
   /** One entity of a source by a reference or a raw value in a request body, for an ID that a path cannot carry; a raw value of a keyed type is accepted only unmasked. */
@@ -727,10 +731,10 @@ export interface ApiClientOptions {
 }
 
 /** The node of an entity answer without the access it was read under, which is no part of the node and is never sent back. */
-function nodeOnly(result: ApiResult<EntityReadResponse>): ApiResult<GraphNode> {
+function nodeOnly(result: ApiResult<EntityReadResponse>): ApiResult<GraphNode> & { readonly access?: string } {
   if (!result.ok) return result;
-  const { access: _access, ...node } = result.value;
-  return { ...result, value: node };
+  const { access, ...node } = result.value;
+  return { ...result, value: node, ...(access === undefined ? {} : { access }) };
 }
 
 export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false, onMaskFloor, reveal }: ApiClientOptions = {}): ApiClient {

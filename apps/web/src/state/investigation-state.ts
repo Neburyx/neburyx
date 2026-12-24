@@ -39,7 +39,11 @@ export const isSourceChanged = (sourceState: InvestigationSourceState | undefine
 export const readOnlyOf = (status: InvestigationStatus, sourceState?: InvestigationSourceState): boolean => isReadOnlyStatus(status) || isSourceChanged(sourceState);
 
 /** Which workspace is shown: the investigation's ID, or, for a graph that belongs to none, which opening of it this is. */
-export const workspaceOf = (held: Pick<InvestigationState, 'id' | 'opened'>): string | number => held.id ?? held.opened;
+export const workspaceOf = (held: Pick<InvestigationState, 'id' | 'opened' | 'access' | 'reading'>): string | number => {
+  if (held.id === null) return held.opened;
+  // read under other access, or read anew after it was dropped, it is another workspace: nothing kept beside the earlier one is read for it
+  return held.access === undefined && held.reading === undefined ? held.id : JSON.stringify([held.id, held.access ?? null, held.reading ?? 0]);
+};
 
 /** Whether an export of the investigation is dimmed: an export reads the source, so a changed source blocks it, while a closed or archived investigation still exports. */
 export const exportBlockedOf = (record: Pick<InvestigationRecord, 'sourceState'> | null): boolean => record !== null && isSourceChanged(record.sourceState);
@@ -56,6 +60,10 @@ export interface InvestigationState {
   readonly opened: number;
   /** The investigation taken off the workspace while the server is asked about it, so that what is held beside the workspace for it, such as an AI panel's text, is kept until the answer. */
   readonly concealed?: string;
+  /** The access a signed-in person's items were read under, to compare with what the server answers when the investigation is opened again. */
+  readonly access?: string;
+  /** How often this investigation had been dropped when it was read; absent for none. */
+  readonly reading?: number;
 }
 
 export interface LoadedInvestigation {
@@ -65,6 +73,8 @@ export interface LoadedInvestigation {
   readonly resultKeys: readonly QueryKey[];
   readonly nodeRefs: readonly ElementRef[];
   readonly edgeRefs: readonly EdgeRef[];
+  readonly access?: string;
+  readonly reading?: number;
 }
 
 export interface InvestigationStore {
@@ -114,7 +124,8 @@ export function createInvestigationStore(): InvestigationStore {
       if (sourceId === null) throw new StateError('NO_SOURCE_BOUND');
       const named = [...resultKeys.map((key) => key.sourceId), ...nodeRefs.map((ref) => ref.sourceId), ...edgeRefs.flatMap(sourcesOfEdgeRef)];
       if (named.some((name) => name !== sourceId)) throw new StateError('SOURCE_MISMATCH');
-      store.setState({ id: store.getState().id, sourceId, record, resultKeys, nodeRefs, edgeRefs, opened: store.getState().opened });
+      const { id, opened, access, reading } = store.getState();
+      store.setState({ id, sourceId, record, resultKeys, nodeRefs, edgeRefs, opened, ...(access === undefined ? {} : { access }), ...(reading === undefined ? {} : { reading }) });
     },
   };
 }

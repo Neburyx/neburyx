@@ -39,7 +39,7 @@ describe('the notice of a failure', () => {
 });
 
 describe('whether a failed read offers Try again', () => {
-  const OFFERS: readonly FailureCode[] = ['QUERY_TIMEOUT', 'SOURCE_BUSY', 'SOURCE_UNAVAILABLE', 'RATE_LIMITED', 'EXPORT_FAILED', 'INTERNAL_ERROR', 'AUDIT_UNAVAILABLE', 'NETWORK_UNAVAILABLE', 'UNREADABLE_RESPONSE', 'UNEXPECTED_FAILURE'];
+  const OFFERS: readonly FailureCode[] = ['QUERY_TIMEOUT', 'SOURCE_BUSY', 'SOURCE_UNAVAILABLE', 'RATE_LIMITED', 'EXPORT_FAILED', 'INTERNAL_ERROR', 'AUDIT_UNAVAILABLE', 'NETWORK_UNAVAILABLE', 'UNREADABLE_RESPONSE', 'UNEXPECTED_FAILURE', 'ACCESS_CHANGED'];
 
   it.each(FAILURE_CODES_WITH_WORDS)('follows what the sentence of %s tells the person to do', (code) => {
     expect(offersRetry(failureOf(code))).toBe(OFFERS.includes(code));

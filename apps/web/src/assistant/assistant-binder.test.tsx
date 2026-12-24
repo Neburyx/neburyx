@@ -70,6 +70,13 @@ describe('the thread and the typed message across a second opening by a signed-i
     expect(session.store.getState()).toMatchObject({ input: 'not sent yet', epoch, investigationId: 'i-1' });
   });
 
+  it('are kept when what was read is dropped and it is read anew under another access', () => {
+    const { state, session } = concealedWithText();
+    state.forget('i-1', { keepConcealed: true });
+    state.show({ id: 'i-1', sourceId: 'a', record, resultKeys: [], nodeRefs: [], edgeRefs: [], access: 'second' }, []);
+    expect(session.store.getState().input).toBe('not sent yet');
+  });
+
   it('go when the investigation is not found', () => {
     const { state, session } = concealedWithText();
     state.forget('i-1');

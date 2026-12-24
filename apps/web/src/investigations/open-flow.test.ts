@@ -1,17 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import type { ApiClient } from '../api/client.js';
+import type { MeResponse } from '@neburyx/contracts';
+import type { ApiClient, ApiResult } from '../api/client.js';
 import { createClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { elementKey } from '../state/keys.js';
 import { edge } from '../state/test-data.js';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, openedOf, type KnownInvestigation } from './test-data.js';
 import { openById, openEntity, openedKey } from './open-flow.js';
+import { me } from '../test-utils.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
 
 const CONTEXT = { principalId: 'principal-1', mask: false };
 const MASKED = { principalId: 'principal-1', mask: true };
 const A = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1', { caseRef: 'CASE-1' }), node: nodeOf('source-a', 'kind-a', 'A-1') };
 const B = { investigation: investigationOf(INVESTIGATION_B, 'source-b', 'kind-a', 'C-1'), node: nodeOf('source-b', 'kind-a', 'C-1') };
+
+/** A client that answers as a signed-in deployment does: every read under the access `now` says, the record naming both sources under it. */
+function tagged(client: ApiClient, now: () => { readonly access: string; readonly reusable: boolean }): ApiClient {
+  return {
+    ...client,
+    getInvestigation: async (id, signal) => {
+      const read = await client.getInvestigation(id, signal);
+      return read.ok ? { ok: true, value: { ...read.value, ...now() } } : read;
+    },
+    getEntity: async (ref, options, signal) => ({ ...(await client.getEntity(ref, options, signal)), access: now().access }),
+    readRefs: async (request, signal) => {
+      const read = await client.readRefs(request, signal);
+      return read.ok ? { ok: true, value: { ...read.value, access: now().access } } : read;
+    },
+  };
+}
 
 describe('opening an investigation by its identifier', () => {
   it('reads the investigation and its first entity, then shows both with the record in the header and the entity as the whole graph', async () => {
@@ -108,7 +126,8 @@ describe('opening again an investigation the session holds, for a signed-in pers
   async function holding(shown: 'A' | 'B', answer?: () => Promise<Awaited<ReturnType<ApiClient['getInvestigation']>>>) {
     const { client: base, calls } = knowing([A, B]);
     let gone = false;
-    const client: ApiClient = { ...base, getInvestigation: (id, signal) => (gone && id === INVESTIGATION_A && answer !== undefined ? answer() : base.getInvestigation(id, signal)) };
+    const answering = tagged(base, () => ({ access: 'first', reusable: true }));
+    const client: ApiClient = { ...answering, getInvestigation: (id, signal) => (gone && id === INVESTIGATION_A && answer !== undefined ? answer() : answering.getInvestigation(id, signal)) };
     const state = createClientState();
     await openById(client, state, INVESTIGATION_A, SIGNED);
     const [node] = state.loadedGraph().nodes;
@@ -140,7 +159,7 @@ describe('opening again an investigation the session holds, for a signed-in pers
 
   it.each(['A', 'B'] as const)('drops what is held of it when the server answers that there is none (on screen: %s)', async (shown) => {
     const { client, state } = await holding(shown, async () => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-9' } }));
-    const [resultKey] = [openedKey('source-a', CONTEXT.principalId, INVESTIGATION_A, false)];
+    const [resultKey] = [openedKey('source-a', CONTEXT.principalId, INVESTIGATION_A, false, 'first')];
     expect(state.server.get(resultKey)).toBeDefined();
     expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed', failure: { code: 'NOT_FOUND' } });
     expect(state.holds(INVESTIGATION_A)).toBe(false);
@@ -150,13 +169,87 @@ describe('opening again an investigation the session holds, for a signed-in pers
 
   it.each(['NETWORK_UNAVAILABLE', 'AUDIT_UNAVAILABLE', 'INTERNAL_ERROR'] as const)('shows nothing held after %s and keeps it for the next try', async (code) => {
     let failing = true;
-    const { client, state, key } = await holding('A', async () => (failing ? { ok: false, failure: { code, message: 'No.', retryable: true, traceId: 'tr-9' } } : knowing([A]).client.getInvestigation(INVESTIGATION_A)));
+    const { client, state, key } = await holding('A', async () => (failing ? { ok: false, failure: { code, message: 'No.', retryable: true, traceId: 'tr-9' } } : tagged(knowing([A]).client, () => ({ access: 'first', reusable: true })).getInvestigation(INVESTIGATION_A)));
     expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed', failure: { code } });
     expect(state.investigation.getState().id).toBeNull();
     expect(state.loadedGraph().nodes).toEqual([]);
     failing = false;
     expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'resumed' });
     expect([...state.presentation.view.getState().hidden]).toEqual([key]);
+  });
+
+  it('opens it as new, keeping nothing of what was held, when it is answered under another access', async () => {
+    let now = { access: 'first', reusable: true };
+    const { client: base, calls } = knowing([A]);
+    const client = tagged(base, () => now);
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    now = { access: 'second', reusable: true };
+    const reads = calls.getEntity.length;
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'fresh' });
+    expect(calls.getEntity.length).toBe(reads + 1);
+    expect(state.presentation.view.getState().hidden.size).toBe(0);
+    expect(state.accessOf(INVESTIGATION_A)).toBe('second');
+    expect([...state.server.getState().results.values()]).toHaveLength(1);
+  });
+
+  it('opens it as new every time where a type is hidden from the person, and where an answer carries no access', async () => {
+    for (const now of [{ access: 'first', reusable: false }, { access: undefined as unknown as string, reusable: true }]) {
+      const { client: base, calls } = knowing([A]);
+      const client = tagged(base, () => now);
+      const state = createClientState();
+      await openById(client, state, INVESTIGATION_A, SIGNED);
+      const reads = calls.getEntity.length;
+      expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'fresh' });
+      expect(calls.getEntity.length).toBe(reads + 1);
+    }
+  });
+
+  const recordOf = (access: string): ApiResult<MeResponse> => ({ ok: true, value: me({ identityMode: 'sso', sources: [{ sourceId: 'source-a', viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true, access }] }) });
+
+  it('discards what was read and opens once more when an item was read under another access, and fails when it differs again', async () => {
+    const { client: base } = knowing([A]);
+    let reads = 0;
+    const once: ApiClient = { ...tagged(base, () => ({ access: 'first', reusable: true })), getEntity: async (ref, options, signal) => ({ ...(await base.getEntity(ref, options, signal)), access: (reads += 1) === 1 ? 'other' : 'first' }) };
+    const state = createClientState();
+    expect(await openById(once, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown', activation: 'fresh' });
+    expect(reads).toBe(2);
+
+    const always: ApiClient = { ...tagged(base, () => ({ access: 'first', reusable: true })), getEntity: async (ref, options, signal) => ({ ...(await base.getEntity(ref, options, signal)), access: 'other' }) };
+    const again = createClientState();
+    expect(await openById(always, again, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed', failure: { code: 'ACCESS_CHANGED' } });
+    expect(again.loadedGraph().nodes).toEqual([]);
+    expect(again.server.getState().results.size).toBe(0);
+  });
+
+  it('reads the record again before anything is drawn, and draws nothing where it names the source under another access or cannot be read', async () => {
+    const { client: base } = knowing([A]);
+    const client = tagged(base, () => ({ access: 'first', reusable: true }));
+    const answered = async (...records: readonly ApiResult<MeResponse>[]) => {
+      const state = createClientState();
+      let asked = 0;
+      const outcome = await openById(client, state, INVESTIGATION_A, { ...SIGNED, readMe: async () => records[Math.min(asked++, records.length - 1)] as ApiResult<MeResponse> });
+      return { outcome, asked, state };
+    };
+    expect((await answered(recordOf('first'))).outcome).toMatchObject({ kind: 'shown' });
+    const moved = await answered(recordOf('other'), recordOf('first'));
+    expect([moved.outcome.kind, moved.asked]).toEqual(['shown', 2]);
+    const still = await answered(recordOf('other'));
+    expect(still.outcome).toMatchObject({ kind: 'failed', failure: { code: 'ACCESS_CHANGED' } });
+    expect(still.state.loadedGraph().nodes).toEqual([]);
+    const unread = await answered({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } });
+    expect(unread.outcome).toMatchObject({ kind: 'failed', failure: { code: 'NETWORK_UNAVAILABLE' } });
+    expect(unread.state.loadedGraph().nodes).toEqual([]);
+  });
+
+  it('opens a removed source whose grant is held, though the record no longer names it', async () => {
+    const removed = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1', { sourceState: 'removed' }), node: A.node };
+    const { client, calls } = knowing([removed]);
+    const state = createClientState();
+    const nothing: ApiResult<MeResponse> = { ok: true, value: me({ identityMode: 'sso', sources: [] }) };
+    expect(await openById(tagged(client, () => ({ access: 'first', reusable: true })), state, INVESTIGATION_A, { ...SIGNED, readMe: async () => nothing })).toMatchObject({ kind: 'shown' });
+    expect(calls.getEntity).toHaveLength(0);
   });
 
   it('asks nothing where people do not sign in', async () => {

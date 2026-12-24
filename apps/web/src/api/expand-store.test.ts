@@ -38,6 +38,36 @@ function rig(reply: (body: ExpandRequest, at: number) => ApiResult<ExpandRespons
 }
 const ok = (value: ExpandResponse): ApiResult<ExpandResponse> => ({ ok: true, value });
 
+describe('an expansion asked before the investigation was dropped and read anew', () => {
+  it.each([
+    ['under another access', 'first', 'second'],
+    ['under the same access', 'first', 'first'],
+    ['where nobody signs in', undefined, undefined],
+  ])('adds nothing when its answer arrives, and leaves no state behind (%s)', async (_, before, after) => {
+    let release: (value: ApiResult<ExpandResponse>) => void = () => undefined;
+    const client = fakeClient({ expandNeighbors: () => new Promise<ApiResult<ExpandResponse>>((resolve) => (release = resolve)) });
+    const state = createClientState();
+    const read = (access: string | undefined) => {
+      state.bindSource('a');
+      const record = { title: 't', caseRef: null, status: 'open', readOnly: false, sourceState: 'available', save: { kind: 'unsaved' }, version: 1 } as const;
+      state.show({ id: 'i-1', sourceId: 'a', record, resultKeys: [], nodeRefs: [anchor], edgeRefs: [], ...(access === undefined ? {} : { access }) }, [
+        { key: { sourceId: 'a', principalId: 'person', policyVersion: access ?? 'community', filterHash: 'none', params: 'open:i-1', mask: false }, result: { sourceId: 'a', nodes: [nodeOf('type-a', 'n1')], edges: [] } },
+      ]);
+    };
+    read(before);
+    const store = createExpandStore(client, state, () => 'person');
+    const asked = store.expand(anchor, ['kind-b']);
+    state.conceal('i-1');
+    state.forget('i-1', { keepConcealed: true });
+    read(after);
+    expect(store.of(anchor).status).toBe('idle');
+    release(ok(answer('r1', 'v1.c.m')));
+    expect(await asked).toBe('stale');
+    expect(state.loadedGraph().edges).toHaveLength(0);
+    expect(store.of(anchor).status).toBe('idle');
+  });
+});
+
 describe('a page size on an expansion', () => {
   it('sends no limit until the person has set one, from every way of asking', async () => {
     const { asked, store } = rig((_, at) => ok(answer(`r${at}`, 'v1.c.m')));

@@ -76,8 +76,13 @@ export interface ClientState {
   showUnsaved(loaded: Omit<LoadedInvestigation, 'id'>, results: readonly { readonly key: QueryKey; readonly result: GraphResult }[]): void;
   /** Replaces the graph and the presentation of the investigation shown with an investigation of the same ID that is already read, all at once: nothing of the old graph or of its positions, pins, hidden items and filters is kept. Refused when anything named belongs to another source. */
   replace(loaded: LoadedInvestigation, results: readonly { readonly key: QueryKey; readonly result: GraphResult }[]): void;
-  /** Drops an investigation the session holds, the one shown as well, so that opening it again reads it anew; when it is the one shown, nothing is shown afterwards. */
-  forget(id: string): void;
+  /** The access the held investigation was read under, for a signed-in person. */
+  accessOf(id: string): string | undefined;
+  /**
+   * Drops an investigation the session holds, the one shown as well, so that opening it again reads it anew; when it is the one shown, nothing is shown afterwards. With `keepConcealed`, what is kept
+   * beside an investigation the server is being asked about stays, for one that is read anew and not lost.
+   */
+  forget(id: string, options?: { readonly keepConcealed?: boolean }): void;
   /** Takes the investigation off the workspace while the server is asked about it, and keeps it held, so that `resume` brings it back as it was left. One whose items are being read again is not held and is only taken off. */
   conceal(id: string): void;
   /**
@@ -163,6 +168,11 @@ export function createClientState(): ClientState {
     if (left.id === null) dropResults(left);
   };
   // IDs only, so it is kept when what was read of an investigation is dropped
+  const drops = new Map<string, number>();
+  const numbered = (loaded: LoadedInvestigation): LoadedInvestigation => {
+    const reading = drops.get(loaded.id);
+    return reading === undefined ? loaded : { ...loaded, reading };
+  };
   const sourceByInvestigation = new Map<string, string>();
   investigation.view.subscribe(() => {
     const { id, sourceId } = investigation.view.getState();
@@ -346,7 +356,7 @@ export function createClientState(): ClientState {
       }
       // a table opened on an empty workspace, as while this investigation was read after a reload, shows no other rows to take away
       const keepTableOpen = shown.id === null && shown.nodeRefs.length === 0 && shown.edgeRefs.length === 0 && presentation.view.getState().tableOpen;
-      investigation.load(loaded);
+      investigation.load(numbered(loaded));
       rereading.setState(false);
       presentation.reset();
       if (keepTableOpen) presentation.setTableOpen(true);
@@ -377,14 +387,16 @@ export function createClientState(): ClientState {
       // checks the sources named by the investigation before anything is stored
       createInvestigationStore().load(loaded);
       for (const { key, result } of results) server.put(key, result);
-      investigation.load(loaded);
+      investigation.load(numbered(loaded));
       rereading.setState(false);
       presentation.reset();
     },
-    forget(id) {
+    accessOf: (id) => (investigation.view.getState().id === id ? investigation.view.getState() : setAside.get(id)?.investigation)?.access,
+    forget(id, options) {
+      drops.set(id, (drops.get(id) ?? 0) + 1);
       const shown = investigation.view.getState();
       if (shown.id !== id) {
-        if (shown.concealed === id) letGoOfConcealed();
+        if (shown.concealed === id && options?.keepConcealed !== true) letGoOfConcealed();
         const held = setAside.get(id);
         setAside.delete(id);
         if (held !== undefined) dropResults(held.investigation);

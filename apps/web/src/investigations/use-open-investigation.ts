@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
-import { usePeopleSignInWhenProvided, useReloadMeWhenProvided, useViewOnlyWhenProvided } from '../shell/shell-data.js';
+import { usePeopleSignInWhenProvided, useReadMeWhenProvided, useReloadMeWhenProvided, useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { droppedOf } from './lost-sources.js';
 import { openById } from './open-flow.js';
@@ -26,6 +26,7 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
   const [attempt, setAttempt] = useState(0);
   const signedIn = usePeopleSignInWhenProvided();
   const reloadMe = useReloadMeWhenProvided();
+  const readMe = useReadMeWhenProvided();
   const [status, setStatus] = useState<OpenStatus>(() => (!signedIn && investigationId !== undefined && state.holds(investigationId) ? { kind: 'ready' } : { kind: 'loading' }));
   const loadingNow = useRef(false);
   const droppedShown = useRef<string | undefined>(undefined);
@@ -57,7 +58,7 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
     }
     const controller = new AbortController();
     setStatus({ kind: 'loading' });
-    void openById(client, state, investigationId, { principalId, viewOnly, signedIn }, controller.signal).then((outcome) => {
+    void openById(client, state, investigationId, { principalId, viewOnly, signedIn, ...(signedIn && readMe !== undefined ? { readMe } : {}) }, controller.signal).then((outcome) => {
       if (controller.signal.aborted) return;
       if (outcome.kind === 'held') {
         // the open was given up (another took its place): the address goes back to the investigation that stayed on screen, which is no longer being left

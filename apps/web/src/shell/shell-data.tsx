@@ -1,6 +1,6 @@
-import { createContext, useContext, type ReactNode, useEffect } from 'react';
+import { createContext, useContext, type ReactNode, useEffect, useMemo } from 'react';
 import type { AiStatusResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
-import type { ApiClient } from '../api/client.js';
+import type { ApiClient, ApiResult } from '../api/client.js';
 import { peopleSignIn } from '../session/identity-mode.js';
 import { boundedRead } from '../api/read-wait.js';
 import { createRequestStore } from '../api/request-store.js';
@@ -127,6 +127,26 @@ export function usePatternRoleWhenProvided(): PatternRole {
 export function useReloadMeWhenProvided(): () => void {
   const store = useContext(ShellDataContext);
   return () => store?.getState().reloadMe();
+}
+
+/** Asks for the person's record again and answers once it is here, after everyone who follows the shell data has been told. */
+function readMeNow(store: ReadableStore<ShellData>): Promise<ApiResult<MeResponse>> {
+  return new Promise((resolve) => {
+    const unsubscribe = store.subscribe(() => {
+      const { me } = store.getState();
+      if (me.phase === 'idle' || me.phase === 'loading') return;
+      unsubscribe();
+      const failure = retainedFailure(me);
+      resolve(failure === undefined && me.phase === 'ready' ? { ok: true, value: me.data } : { ok: false, failure: failure ?? { code: 'UNEXPECTED_FAILURE' } });
+    });
+    store.getState().reloadMe();
+  });
+}
+
+/** `readMeNow` on a page with shell data, and nothing on one without. */
+export function useReadMeWhenProvided(): (() => Promise<ApiResult<MeResponse>>) | undefined {
+  const store = useContext(ShellDataContext);
+  return useMemo(() => (store === undefined ? undefined : () => readMeNow(store)), [store]);
 }
 
 export type AiFeature = 'ask' | 'summary' | 'assistant';
