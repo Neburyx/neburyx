@@ -258,7 +258,8 @@ test.describe('the Assistant panel', () => {
 
   test('sends the keys of the elements selected on the canvas with a typed message, each message with the selection it was typed with, and the page stays inside the window at the width of each project', async ({ page }) => {
     await openWorkspace(page);
-    await openWithDraft(page, ['AC-1', 'AC-2'], (index) => ({ x: -index * 200, y: index * 120 }));
+    // the second account stands far enough to the left that the inspector, which floats beside the panel, does not cover it
+    await openWithDraft(page, ['AC-1', 'AC-2'], (index) => ({ x: -index * 320, y: index * 120 }));
     await page.reload();
     await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '2');
     const sent = await answerWith(page, REFUSE);
