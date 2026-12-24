@@ -206,6 +206,7 @@ describe('a stored answer replayed for a repeated request', () => {
 const CASES_ELSEWHERE: Readonly<Record<string, string>> = {
   'file-query': 'read through the runner of Ask, unit and mounted, in ask/file-query-bound.test.ts',
   'degree-preview-cheap': 'the degree preview a source whose probe found the count cheap reads, by the normalizer of the bounded preview read above; it answers counts, never a value',
+  'aggregate-presence': 'asked by the check of stored items only; it answers whether a member is there, never a value (gate/aggregate-evidence.test.ts)',
   'entity-related-context': 'answers the places of a hit and an exact match and a relationship type name, never a value; its normalizer refuses any other column (gate/related-context.test.ts)',
 };
 
