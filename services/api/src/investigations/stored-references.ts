@@ -4,7 +4,7 @@ import { isKeyed, type EntityModel, type MappingModel, type SourceModel } from '
 import type { ReferenceKeys } from '../reference/keys.js';
 import { looksLikeToken, makeToken, readToken } from '../reference/token.js';
 import { decodeStored, encodeStored } from '../reference/stored-text.js';
-import { isStorableText } from '../reference/well-formed.js';
+import { isStorableText, storableOf } from '../reference/well-formed.js';
 
 type Ref = { readonly t: string; readonly id: string };
 type EdgeEnds = { readonly t: string; readonly from: Ref; readonly to: Ref; readonly id?: string | undefined };
@@ -172,7 +172,8 @@ export function createStoredReferences(mapping: MappingModel, keys: ReferenceKey
       const raw = rawValue(row.sourceId, row.startingEntityType, row.startingStableId);
       if (type === undefined || raw === undefined) return row.title;
       const name = type.display.name ?? type.label;
-      return generatedFrom(row.title, raw) ? name : row.title;
+      // a title was built with a stand-in for each character PostgreSQL cannot hold, so the value is looked for as it was written there
+      return generatedFrom(row.title, storableOf(raw)) ? name : row.title;
     },
   };
 }

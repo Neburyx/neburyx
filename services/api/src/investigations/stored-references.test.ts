@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { MAX_TITLE_LENGTH } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
@@ -6,6 +7,7 @@ import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { encodeStored } from '../reference/stored-text.js';
 import { makeToken } from '../reference/token.js';
+import { storableOf } from '../reference/well-formed.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
@@ -14,7 +16,7 @@ import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
-import { initialDraftDocuments } from './draft.js';
+import { defaultTitle, initialDraftDocuments } from './draft.js';
 import { createStoredReferences } from './stored-references.js';
 
 const webRoot = makeWebRoot();
@@ -73,6 +75,14 @@ describe('stored references of a type that is keyed now', () => {
     expect(refs.title({ ...row, startingStableId: token })).toBe('Handle');
     expect(refs.title({ ...row, title: 'My own title' })).toBe('My own title');
     expect(createStoredReferences(mappingOf(false), TEST_REFERENCE_KEYS).title(row)).toBe(row.title);
+  });
+
+  it.each([['a NUL', '\u0000'], ['an unpaired high surrogate', '\ud800'], ['an unpaired low surrogate', '\udc00']])('knows a generated title of an ID that holds %s, whole or cut, though the title holds a stand-in for it', (_name, unstorable) => {
+    const id = `555-${unstorable}-0100`;
+    const row = (title: string, stableId: string) => ({ sourceId: 'demo', title, startingEntityType: 'phone', startingStableId: encodeStored(stableId) });
+    expect(refs.title(row(defaultTitle('Handle', storableOf(id), MAX_TITLE_LENGTH), id))).toBe('Handle');
+    const long = `${id}-${'9'.repeat(MAX_TITLE_LENGTH)}`;
+    expect(refs.title(row(defaultTitle('Handle', storableOf(long), MAX_TITLE_LENGTH), long))).toBe('Handle');
   });
 });
 
