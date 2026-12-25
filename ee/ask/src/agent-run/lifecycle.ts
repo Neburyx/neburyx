@@ -336,7 +336,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
   }
 
   /**
-   * The reaper: ends every run whose lease has lapsed (of one person when given), and reports once the runs whose closing event could not be stored. It runs when a person starts a run, when a lapsed run is read, at start-up and from an expiry pass; the database clock decides what has lapsed.
+   * The reaper: ends every run whose lease has lapsed (of one person when given), and reports once the runs whose closing event could not be stored. It runs when a person starts a run, when a lapsed run is read or cancelled and from an expiry pass; the database clock decides what has lapsed.
    * Answers how many runs it ended.
    */
   async function reap(userId?: string): Promise<number> {
@@ -391,7 +391,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
   /**
    * The removal of the rows past their expiry. A row goes only after its `agent.run.expired` event is stored on the durable writer (a run that ended with its record cleared stored it then; a kept record, reason `retention`, stores it here), a failed audit run also has its `agent.run.unconfirmed`
-   * stored first, and the removal and the hook's rows are one transaction. A row whose event could not be stored stays, and the next start-up, start or read tries again; one failure event is queued for the pass. There is no timer.
+   * stored first, and the removal and the hook's rows are one transaction. A row whose event could not be stored stays, and the next start, end or read of a run tries again; one failure event is queued for the pass. There is no timer.
    * Answers how many runs it removed.
    */
   async function expire(): Promise<number> {

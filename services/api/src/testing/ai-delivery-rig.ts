@@ -164,6 +164,8 @@ export interface DeliveryRigOptions {
   readonly auditMember?: AuditSink;
   /** The name each widget holds. */
   readonly name?: (id: string) => string;
+  /** Intents of the Ask folder beside the two the rig always has. */
+  readonly moreIntents?: Readonly<Record<string, unknown>>;
   /** The identity of the connection the investigation was opened on, as a checked list is bound to it. */
   readonly sourceIdentity?: string;
   readonly logLines?: string[];
@@ -229,7 +231,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     {},
     {
       NEBURYX_ASK_API_KEY: 'not-a-real-key',
-      NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(sourceIds, INTENTS),
+      NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(sourceIds, { ...INTENTS, ...options.moreIntents }),
       NEBURYX_ASK_MAX_RETRIES: '0',
       NEBURYX_ASSISTANT_MAX_STEPS: String(options.maxSteps ?? 4),
       NEBURYX_ASSISTANT_TYPOLOGY_FILE: typologyFile(),

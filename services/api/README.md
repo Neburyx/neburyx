@@ -61,15 +61,16 @@ in the same change, its row, its line in [docs/audit-events.md](../../docs/audit
 - a route or command with no row, a row for one that is gone, or a row naming an event the guide does not list on that
   path: `src/audit/route-rules.test.ts`;
 - an event written in the code with no line in the guide: the audit routing check of `tools/workspace-checks`;
-- a row with no scenario, a named event its scenario does not write, an event a request or a command writes that its row
-  leaves out, or a stored event that holds a value: `src/audit/marker-sweep.test.ts`;
+- a row with no scenario, a named event its scenario does not write, an event of a success that a request, a run or a
+  command writes and its row leaves out, or a stored event that holds a value: `src/audit/marker-sweep.test.ts`;
 - a route that hands out source data after a durable event and has no case of being refused when it cannot be stored:
   `src/audit/durable-release.test.ts`;
 - a route of an extension that takes an idempotency key and whose row leaves out `request.replay`:
   `src/audit/route-rules.test.ts`.
 
-The sweep compares only what its scenarios drive. A branch of a route that no scenario takes, such as a repeated key or
-a person something is hidden from, is held to its row once a scenario takes it.
+The sweep compares only what its scenarios drive. A branch of a route that no scenario takes, such as a start entity with
+no neighbors or a person something is hidden from, is held to its row once a scenario takes it. The events of refusals
+are not in the table.
 
 **Probes.** `GET /healthz` answers `{ "status": "ok" }` while the process runs. `GET /readyz` answers
 200 `{ "status": "ready", "checks": { "database": "ok", "migrations": "ok", "auditAppend": "ok" }, "sources": { "reachable": 1, "unreachable": 0, "unknown": 0 }, "audit": { "written": 0, "failed": 0, "dropped": 0, "queued": 0 }, "auditPartitions": { "usable": 3, "status": "ok" }, "auditRetention": { "status": "off", "blockedMonths": null } }` when the API can reach

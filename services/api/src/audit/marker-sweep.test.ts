@@ -84,6 +84,7 @@ const RULES = { ...ROUTE_RULES, ...COMMAND_RULES };
 /** The test that proves, over Postgres, what the sign-in routes and the account and grant commands record. */
 const POSTGRES_PROOF = 'services/api/src/identity/account-event-markers.integration.test.ts';
 
+const TURN_PROOF = 'ee/ask/src/assistant/turn-ask.test.ts';
 const NEEDS_SIGN_IN_TABLES = `its event is written in the transaction of the account and session tables, which need Postgres; ${POSTGRES_PROOF} proves it`;
 const NEEDS_ACCOUNT_TABLES = `the host command writes its event in the transaction of the account tables, which need Postgres; ${POSTGRES_PROOF} proves it`;
 const NEEDS_DATABASE = 'writes no event, and needs a database or a source before it does anything';
@@ -116,6 +117,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(NEEDS_ACCOUNT_TABLES, 'grant', 'admin.grants.update'),
   ...because(NEEDS_ACCOUNT_TABLES, 'revoke', 'admin.grants.update'),
   ...because('the stand-in source of the probe’s run answers no schema, so the test stops before it looks for duplicates; the row of test-source proves the event', 'test-source --write-probe', 'source.stable_id_duplicates'),
+  ...because(`a heavy step of this turn waits for a decision, so it offers no continue; ${TURN_PROOF} proves it`, 'POST /v1/assistant/turns', 'assistant.continue'),
   ...because('a denial is recorded with the result refused', 'POST /v1/lookup/deny', 'lookup.approval'),
   ...because('only a stored investigation of a source that changed is answered with no read; investigations/resume-and-read.test.ts pins the event', 'POST /v1/investigations', 'investigation.open'),
 };
@@ -197,11 +199,16 @@ const inventedSource = marked('source');
 const oneHop = { anchorType: 'widget', steps: [{ relationshipTypes: ['MADE_FROM'], direction: 'out', arrivesAt: 'gadget' }] };
 const inventedHop = { anchorType: marked('type'), steps: [{ relationshipTypes: [marked('REL')], direction: 'out', arrivesAt: marked('type') }] };
 
+/** A widget the source finds no neighbor of. */
+const LONE = marked('W-lone');
+
 const widgetNode = sourceNode(['Widget'], { widgetId: 'W-1' }, 'e-w');
 const gadgetNode = sourceNode(['Gadget'], { gadgetId: 'GD-1' }, 'e-g');
 const storedRow = { r: plainRelationship('MADE_FROM', widgetNode, gadgetNode, { linkId: 'L-1', recordId: 'R-1' }, 'e-l'), a: widgetNode, b: gadgetNode };
 
 function graphSource(call: ExecuteCall): Promise<ExecuteOutcome> {
+  const alone = (call.templateId.startsWith('expand') || call.templateId === 'derived-rule-run') && JSON.stringify(call.parameters).includes('W-lone');
+  if (alone) return Promise.resolve({ status: 'rows', rows: [] });
   if (call.templateId === 'edge-load') return Promise.resolve({ status: 'rows', rows: [storedRow] });
   const refs = call.parameters['refs'];
   if (call.templateId === 'edge-load-many' && Array.isArray(refs)) return Promise.resolve({ status: 'rows', rows: refs.map((_ref, i) => ({ i, dup: false, ...storedRow })) });
@@ -284,6 +291,7 @@ async function sweepGraph(): Promise<void> {
   await scenario('POST /v1/graph/expand', async () => {
     ok(await post('/v1/graph/expand', { sourceId: FUZZ_SOURCE, ref, neighborTypes: ['gadget'], direction: 'out' }));
     await post('/v1/graph/expand', { sourceId: FUZZ_SOURCE, ref, relTypes: [marked('REL')], neighborTypes: [marked('type')] });
+    ok(await post('/v1/graph/expand', { sourceId: FUZZ_SOURCE, ref: { entityType: 'widget', stableId: LONE }, neighborTypes: ['gadget'], direction: 'out' }));
   });
   await scenario('POST /v1/graph/preview-expansion', async () => {
     await post('/v1/graph/preview-expansion', { sourceId: FUZZ_SOURCE, ref });
@@ -292,6 +300,7 @@ async function sweepGraph(): Promise<void> {
   await scenario('POST /v1/graph/derived-neighbors', async () => {
     ok(await post('/v1/graph/derived-neighbors', { sourceId: FUZZ_SOURCE, ref }));
     await post('/v1/graph/derived-neighbors', { sourceId: FUZZ_SOURCE, ref: invented });
+    ok(await post('/v1/graph/derived-neighbors', { sourceId: FUZZ_SOURCE, ref: { entityType: 'widget', stableId: LONE } }));
   });
   await scenario('POST /v1/graph/coverage', async () => {
     ok(await post('/v1/graph/coverage', { sourceId: FUZZ_SOURCE, entities: [{ ref: entity, loadedRelationships: 0, loadedQuality: 'exact' }] }));
@@ -367,11 +376,17 @@ async function sweepEvidenceGroup(): Promise<void> {
   const gadgetEnd = { elementId: '4:e:2', label: 'Gadget', properties: { gadgetId: marked('GD-1') } };
   const record = marked('record');
   const relationships = Array.from({ length: 30 }, (_, index) => ({ elementId: `5:e:${String(index).padStart(3, '0')}`, type: 'SEEN_WITH', from: widgetEnd, to: gadgetEnd, properties: { recordId: record, seenAt: `2026-03-01T10:${String(index).padStart(2, '0')}:00Z` } }));
-  const mapping = searchMappingOf({ entities: RELATED_ENTITIES, relationships: [{ type: 'SEEN_WITH', from: 'widget', to: 'gadget', observed_at: 'seenAt', evidence: ['recordId'] }] });
-  const rig = await startSearchApp({ mapping, respond: searchModelOf([widgetEnd, gadgetEnd], () => undefined, relationships), audit: log.sink, readAudit: log.sink });
+  // a type with no relationship, whose preview reads the node in place of a count
+  const island = { type: 'island', label: 'Island', stable_id: 'islandId' };
+  const islandId = marked('I-1');
+  const mapping = searchMappingOf({ entities: [...RELATED_ENTITIES, island], relationships: [{ type: 'SEEN_WITH', from: 'widget', to: 'gadget', observed_at: 'seenAt', evidence: ['recordId'] }] });
+  const searched = searchModelOf([widgetEnd, gadgetEnd], () => undefined, relationships);
+  const respond = (call: ExecuteCall) => (call.templateId === 'entity-load' && call.cypher.includes('`Island`') ? Promise.resolve(entityRows(plainNode(['Island'], { islandId }))) : searched(call));
+  const rig = await startSearchApp({ mapping, respond, audit: log.sink, readAudit: log.sink });
   closing.push(() => rig.app.close());
   const found = searchResultSchema.parse(ok(await send(rig.app, 'POST', '/v1/search/entities', { sourceId: 'demo', text: record })).json());
   await scenario('POST /v1/search/entities/more', async () => ok(await send(rig.app, 'POST', '/v1/search/entities/more', { sourceId: 'demo', text: record, group: 'evidence', cursor: found.evidence.nextCursor ?? '' })));
+  await scenario('POST /v1/graph/preview-expansion', async () => ok(await send(rig.app, 'POST', '/v1/graph/preview-expansion', { sourceId: 'demo', ref: { entityType: 'island', stableId: islandId } })));
 }
 
 // a screening is stored by a turn of the assistant; here one is put in the store as a turn leaves it, and read back through the real route, gate and reader
@@ -475,6 +490,7 @@ async function sweepEvidence(): Promise<void> {
 /** Answers the loads of the widgets whose stable IDs hold the marker; the rig answers every other read. */
 function markedWidgets(call: ExecuteCall): Promise<ExecuteOutcome> | undefined {
   const row = (id: string) => widget(id, marked('shown text'), { note: marked('property') });
+  if (call.templateId === 'file-query') return Promise.resolve({ status: 'rows', rows: [{ n: row('W-1') }] });
   if (call.templateId === 'entity-load' && String(call.parameters['stableId']).includes(MARKER)) return Promise.resolve({ status: 'rows', rows: [{ n: row(String(call.parameters['stableId'])) }] });
   const ids = idsOf(call);
   if (call.templateId !== 'entity-load-many' || !ids.some((id) => id.includes(MARKER))) return undefined;
@@ -482,7 +498,7 @@ function markedWidgets(call: ExecuteCall): Promise<ExecuteOutcome> | undefined {
 }
 
 async function sweepAi(): Promise<void> {
-  const rig = await startDeliveryRig({ sink: log.sink }, { agent: true, auditMember: log.sink, queued: log.sink, principals, name: (id) => marked(`shown text of ${id}`), answer: markedWidgets, sourceIdentity: marked('identity') });
+  const rig = await startDeliveryRig({ sink: log.sink }, { agent: true, auditMember: log.sink, queued: log.sink, principals, name: (id) => marked(`shown text of ${id}`), answer: markedWidgets, sourceIdentity: marked('identity'), moreIntents: { byText: { parameters: ['id'], query: 'MATCH (n:Widget) WHERE n.widgetId = $id RETURN n LIMIT 5' } } });
   log.add(rig.events);
   closing.push(rig.stop);
   const { app, investigationId: id } = rig;
@@ -509,6 +525,8 @@ async function sweepAi(): Promise<void> {
     expect(ok(await rig.ask(`Show widget ${W9}, ${marked('question')}`)).json()).toMatchObject({ answered: { outcome: 'complete' } });
     rig.stub.script(JSON.stringify({ intent: marked('intent'), entities: { id: marked('value') } }));
     await rig.ask(marked('question with no intent'));
+    rig.stub.script(JSON.stringify({ intent: 'byText', entities: { id: 'W-1' } }));
+    ok(await rig.ask(`Find widget W-1 by text, ${marked('question')}`));
   });
   await scenario('POST /v1/ask/continue', async () => {
     rig.stub.script(JSON.stringify({ intent: 'sharedGadget', entities: { id: 'W-1' } }));
@@ -534,6 +552,30 @@ async function sweepAi(): Promise<void> {
     rig.stub.script(ROUTE_TO_W1, DONE, JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] }));
     expect(ok(await rig.turn(`Which widgets are shown? ${marked('message')}`)).json()).toMatchObject({ status: 'answered' });
     await rig.threadWritten(1);
+
+    const asked = (value: object) => JSON.stringify(value);
+    const inView = { viewElementKeys: [entityViewKey(el('widget', 'W-1')), entityViewKey(el('widget', 'W-2'))] };
+    const sentences = (cites: string) => asked({ sentences: [{ text: 'Widget W-1 is listed.', cites: [cites] }] });
+    const turn = async (message: string, over: Record<string, unknown> = {}, stream = false) => ok(await rig.turn(`${message} ${marked('message')}`, over, stream));
+
+    rig.stub.script(ROUTE_TO_W1, DONE, sentences('r1'));
+    await turn('Which widgets are shown again?', {}, true);
+    rig.stub.script(asked({ route: 'ask', intent: 'byText', entities: { id: 'W-1' } }), DONE, sentences('r1'));
+    await turn('Find widget W-1 by text');
+    // the overview beside a refused verdict draws the connections of what is shown, so a relationship is shown
+    const linked = JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'widget', 'gadget', 'L-1']);
+    rig.stub.script(asked({ route: 'refuse', cause: 'verdict' }), sentences('e1'));
+    await turn('Is widget W-1 a fraud?', { viewElementKeys: [...inView.viewElementKeys, linked] });
+    rig.stub.script(ROUTE_TO_W1, asked({ tool: 'ai-summary', values: {} }), SUMMARY, DONE, sentences('r1'));
+    await turn('Summarize what is shown', inView);
+    rig.stub.script(SUMMARY);
+    const drafted = summaryResponseSchema.parse(ok(await rig.summary()).json());
+    if (drafted.status !== 'ok') throw new Error('the summary was not drafted');
+    rig.stub.script(asked({ route: 'view' }), sentences('n1'));
+    await turn('Describe these widgets', { ...inView, summaryToken: drafted.summaryToken });
+    rig.stub.script(ROUTE_TO_W1, asked({ tool: 'sharedGadget', values: { id: 'W-1' } }), DONE, sentences('r1'));
+    const waiting = (await turn('Show W-1 and the widgets that share a gadget with it')).json<{ pendingId: string; plan: unknown }>();
+    await turn('Show W-1 and the widgets that share a gadget with it', { confirmation: { pendingId: waiting.pendingId, plan: waiting.plan, decision: 'confirm' } });
   });
   await scenario('GET /v1/assistant/investigations/:id/thread', async () => expect(ok(await rig.get(rig.threadUrl)).body).toContain(marked('message')));
   await scenario('GET /v1/assistant/threads', async () => ok(await rig.get('/v1/assistant/threads')));
@@ -785,8 +827,10 @@ const excepted = (rule: string): boolean => namedBy(rule).length > 0 && namedBy(
 const uncovered = (rules: readonly string[]): string[] => rules.filter((rule) => !ran.has(rule) && !(rule in NO_SCENARIO) && !excepted(rule));
 const leaksOf = (events: readonly AuditEvent[]): string[] => events.flatMap((event) => markerPaths(event, MARKERS).map((path) => `${event.action} ${path}`));
 
-/** The gate reads a source's indexes for whichever request needs them first, and records that read; no row names it for that. */
+/** The gate reads a source's indexes for whichever request needs them first, and records that read; no row that reads a source names it for that. */
 const THE_GATES_SCHEMA_READ = 'source.schema_indexes';
+/** Written before any read of a person who asks for values without the mask, by whichever route reads the source for them. */
+const THE_REVEAL = 'sensitive.access';
 /** What a read by references writes of its own, its counts among them; `graph.read_refs` in a row stands for these. */
 const BY_REFERENCE = ['entity.load', 'edge.load', 'edge.aggregate_sample', 'edge.aggregate_summary', 'edge.derived_support', 'entity.degree_preview'];
 /** The routes that run one named read: their events are the ones a route that runs asked reads may write. */
@@ -806,8 +850,16 @@ const NAMED_READ_ROUTES = [
 function allowedOf(rule: AuditRule | undefined, rules: Readonly<Record<string, AuditRule>>): ReadonlySet<string> {
   const names = (each: AuditRule | undefined) => (each !== undefined && 'events' in each ? each.events.map((event) => event.name) : []);
   const named = names(rule);
-  const asked = rule?.runsAskedReads === true ? NAMED_READ_ROUTES.flatMap((route) => names(rules[route])) : [];
-  return new Set([THE_GATES_SCHEMA_READ, ...named, ...asked, ...(named.includes('graph.read_refs') ? BY_REFERENCE : [])]);
+  const asked = rule?.runsAskedReads === true ? NAMED_READ_ROUTES.flatMap((route) => names(rules[route])).filter((name) => name !== 'request.replay') : [];
+  // a row that records nothing is allowed nothing
+  const gates = named.length === 0 ? [] : [THE_GATES_SCHEMA_READ, ...(rule?.releases === 'source' ? [THE_REVEAL] : [])];
+  return new Set([...gates, ...named, ...asked, ...(named.includes('graph.read_refs') ? BY_REFERENCE : [])]);
+}
+
+/** An event of a run carries the run's own trace and no request's: it is held to the row of the route that writes it. */
+function routeOf(event: AuditEvent): string | undefined {
+  if (!event.traceId.startsWith('run-')) return routeOfTrace.get(event.traceId);
+  return event.action === 'agent.run.decision' ? 'POST /v1/agent/investigations/:id/runs/:runId/continuation' : 'POST /v1/agent/investigations/:id/runs';
 }
 
 const delivered = (events: readonly AuditEvent[]): AuditEvent[] => events.filter((event) => event.result === 'success' || event.result === 'partial');
@@ -834,23 +886,24 @@ describe('what every route and command records', () => {
   it('names in the row of a route every event it writes when it does what it is for, and in the row of a command', () => {
     const everything = delivered(log.all());
     const byRoute = everything.flatMap((event) => {
-      const rule = routeOfTrace.get(event.traceId);
+      const rule = routeOf(event);
       return rule === undefined ? [] : [[rule, event] as const];
     });
     const byCommand = Object.keys(COMMAND_RULES).flatMap((rule) => delivered(ran.get(rule) ?? []).map((event) => [rule, event] as const));
     expect(byRoute.length).toBeGreaterThan(200);
     expect(unlisted([...byRoute, ...byCommand], RULES)).toEqual([]);
 
-    // what was written outside a request, by a job, a command or a run that goes on after its answer, is named somewhere
+    // what was written outside a request and outside a run, by a job or a command, is named somewhere
     const somewhere = new Set(Object.values(RULES).flatMap((rule) => [...allowedOf(rule, RULES)]));
-    expect([...new Set(everything.filter((event) => !routeOfTrace.has(event.traceId) && !somewhere.has(event.action)).map((event) => event.action))]).toEqual([]);
+    expect([...new Set(everything.filter((event) => routeOf(event) === undefined && !somewhere.has(event.action)).map((event) => event.action))]).toEqual([]);
 
-    // a row that loses an event is found
-    const route = 'POST /v1/investigations/:id/status';
-    const rule = RULES[route];
-    if (rule === undefined || !('events' in rule)) throw new Error(`no events: ${route}`);
-    const without = { ...RULES, [route]: { ...rule, events: rule.events.filter((event) => event.name !== 'graph.read_refs') } };
-    expect(unlisted(byRoute, without)).toContain(`${route} > graph.read_refs`);
+    // a row that loses an event is found, whether a request or a run wrote it
+    for (const [route, lost] of [['POST /v1/investigations/:id/status', 'graph.read_refs'], ['POST /v1/agent/investigations/:id/runs', 'agent.run.closed']] as const) {
+      const rule = RULES[route];
+      if (rule === undefined || !('events' in rule)) throw new Error(`no events: ${route}`);
+      const without = { ...RULES, [route]: { ...rule, events: rule.events.filter((event) => event.name !== lost) } };
+      expect(unlisted(byRoute, without)).toContain(`${route} > ${lost}`);
+    }
   });
 
   it('records no open of an investigation for the list of them or for the details of an export', () => {
@@ -873,6 +926,9 @@ describe('what every route and command records', () => {
     const postgres = readFileSync(join(repoRoot, POSTGRES_PROOF), 'utf8');
     expect(provedBy(POSTGRES_PROOF).length).toBeGreaterThan(0);
     expect(provedBy(POSTGRES_PROOF).filter(([rule]) => !postgres.includes(`'${rule}'`))).toEqual([]);
+    const turns = readFileSync(join(repoRoot, TURN_PROOF), 'utf8');
+    expect(provedBy(TURN_PROOF).length).toBeGreaterThan(0);
+    expect(provedBy(TURN_PROOF).filter(([, event]) => !turns.includes(`eventOfAction(r.events, '${event}')).toBeDefined()`))).toEqual([]);
   });
 
   it('keeps no marker in any stored event, whichever writer took it', () => {

@@ -11,7 +11,7 @@ interface RuleEvent {
  * stored-answer list that decides it. The events of refusals are not listed. `note` says when a listed event is not written. `refusesHidden` is set where
  * the route itself sees to the record of a refusal of a source or a type hidden from the person: it writes it, or tells the gate that the request names one. A read by references also writes the gate’s own
  * events (`entity.load`, `edge.load`, the other edge actions and `entity.degree_preview` for its counts), for which its `graph.read_refs` stands. Any first read of a source also writes `source.schema_indexes`,
- * which no other row names. `runsAskedReads` is set where a question or a plan names the reads that run: each writes the event of the route that runs it by itself, and those are not listed again.
+ * which only the rows of the source test name, and a signed-in person who asks a route for values without the mask has `sensitive.access` written first. `runsAskedReads` is set where a question or a plan names the reads that run: each writes the event of the route that runs it by itself, and those are not listed again.
  */
 export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type'; readonly runsAskedReads?: true } & ({ readonly events: readonly RuleEvent[] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
 
@@ -61,9 +61,9 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/source-links/:ref': { releases: 'source', events: durable('source.link', 'entity.load', 'edge.load'), refusesHidden: 'type' },
   'POST /v1/search/entities': { releases: 'source', events: durable('entity.search', 'entity.search_facets', 'entity.search_context', 'entity.search_evidence', 'entity.search_related'), refusesHidden: 'type' },
   'POST /v1/search/entities/more': { releases: 'source', events: durable('entity.search', 'entity.search_context', 'entity.search_evidence', 'entity.search_related'), refusesHidden: 'type' },
-  'POST /v1/graph/expand': { releases: 'source', events: durable('graph.expand'), refusesHidden: 'type' },
-  'POST /v1/graph/preview-expansion': { releases: 'source', events: durable('entity.degree_preview'), refusesHidden: 'type' },
-  'POST /v1/graph/derived-neighbors': { releases: 'source', events: durable('entity.derived_rule_run'), refusesHidden: 'type' },
+  'POST /v1/graph/expand': { releases: 'source', events: durable('graph.expand', 'entity.load'), refusesHidden: 'type', note: '`entity.load` is written when the expand finds nothing and the start is read to say whether it is there' },
+  'POST /v1/graph/preview-expansion': { releases: 'source', events: durable('entity.degree_preview', 'entity.load'), refusesHidden: 'type', note: '`entity.load` is written for a type with no mapped relationship, whose start is read in place of a count' },
+  'POST /v1/graph/derived-neighbors': { releases: 'source', events: durable('entity.derived_rule_run', 'entity.load'), refusesHidden: 'type', note: '`entity.load` is written when no rule finds a neighbor and the start is read to say whether it is there' },
   'POST /v1/graph/coverage': { releases: 'source', events: durable('entity.degree_preview'), refusesHidden: 'type' },
   'POST /v1/graph/paths': { releases: 'source', events: durable('graph.shortest_paths_count', 'graph.shortest_paths_run'), refusesHidden: 'type' },
   'POST /v1/graph/read-refs': { releases: 'source', events: durable('graph.read_refs') },
@@ -108,10 +108,18 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/evidence-packs/:id/download': { releases: 'source', events: durable('evidence.pack.download') },
   'GET /v1/investigations/:id/screenings/:screeningId': { releases: 'source', events: durable('graph.read_refs', 'screening.read') },
 
-  'POST /v1/ask': { releases: 'source', events: durable('ask.classify', 'ask.question', 'graph.read_refs'), runsAskedReads: true },
+  'POST /v1/ask': { releases: 'source', events: durable('ask.classify', 'ask.question', 'graph.read_refs', 'ask.file_query'), runsAskedReads: true, note: '`ask.file_query` is written when the question names a query of the operator’s own folder' },
   'POST /v1/ask/continue': { releases: 'source', events: durable('ask.continue'), runsAskedReads: true },
   'POST /v1/summary': { releases: 'source', events: [...durable('graph.read_refs', 'ai.case-summary', 'request.replay'), ...queued('ai.case-summary.closed')] },
-  'POST /v1/assistant/turns': { releases: 'source', events: durable('assistant.route', 'assistant.agent', 'assistant.turn.step', 'assistant.ask', 'graph.read_refs', 'assistant.turn.closed'), runsAskedReads: true, note: 'which of them a turn writes depends on what it does; it always ends in the closing one' },
+  'POST /v1/assistant/turns': {
+    releases: 'source',
+    events: [
+      ...durable('assistant.route', 'assistant.agent', 'assistant.view', 'assistant.overview', 'assistant.turn.step', 'assistant.turn.part', 'assistant.thread.context', 'assistant.ask', 'assistant.continue', 'ask.file_query', 'graph.read_refs', 'ai.case-summary', 'assistant.turn.closed'),
+      ...queued('assistant.confirmation', 'ai.case-summary.closed'),
+    ],
+    runsAskedReads: true,
+    note: 'each is written when the turn does that thing, and a turn always ends in `assistant.turn.closed`: a model call (route, agent, view, overview, summary), a step, a part of a streamed answer, earlier answer text given to the model, a run of Ask, a continue, a file query, a read by reference, and a confirmation that waits or is decided',
+  },
   'GET /v1/assistant/investigations/:id/thread': { releases: 'source', events: durable('assistant.thread.read') },
   'GET /v1/assistant/threads': { releases: 'source', events: durable('assistant.thread.listed') },
   'POST /v1/assistant/threads/lookup': { releases: 'application', none: 'which of the named investigations have a thread of the person: identifiers only' },
@@ -119,7 +127,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/investigations/:id/draft/ai-notes': { releases: 'source', events: durable('graph.read_refs', 'ai.notes.read') },
   'POST /v1/investigations/:id/draft/ai-notes': { releases: 'source', events: [...durable('ai.case-summary.copy_attempted'), ...queued('ai.case-summary.copied')] },
   'GET /v1/agent/plan': { releases: 'application', none: 'the steps a run would take: no source is read' },
-  'POST /v1/agent/investigations/:id/runs': { releases: 'source', events: durable('agent.run.started', 'graph.read_refs', 'agent.run.closed', 'agent.run.expired', 'request.replay'), runsAskedReads: true, note: 'the run reads and ends after the request is answered, so its reads and its closing event follow the answer. `agent.run.expired` is written when the record of a run goes: at the end of one with no result, and past its expiry when the API starts, a run starts or one is read' },
+  'POST /v1/agent/investigations/:id/runs': { releases: 'source', events: durable('agent.run.started', 'assistant.turn.step', 'graph.read_refs', 'agent.run.closed', 'agent.run.expired', 'request.replay'), runsAskedReads: true, note: 'the run reads and ends after the request is answered, so its steps, its reads and its closing event follow the answer. `agent.run.expired` is written when the record of a run goes: at the end of one with no result, and past its expiry when a run starts, ends or is read' },
   [`GET ${AGENT_RUN}`]: { releases: 'source', none: 'counts of the steps only, which the events of the run and of its reads already record' },
   [`GET ${AGENT_RUN}/result`]: { releases: 'source', events: durable('graph.read_refs', 'agent.run.result.read') },
   [`GET ${AGENT_RUN}/checked-list`]: { releases: 'source', events: durable('graph.read_refs', 'checked-list.read') },
