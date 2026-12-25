@@ -108,7 +108,7 @@ interface Reply {
   readonly body: string;
 }
 
-type Send = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) => Promise<Reply>;
+type Send = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object, extra?: Readonly<Record<string, string>>) => Promise<Reply>;
 type Ask = (send: Send) => Promise<Reply>;
 
 /** An application database whose recorded rules are those of the file the latest start was given, so that two starts of one test share what was saved. */
@@ -221,10 +221,10 @@ async function application(options: Starting = {}) {
     await vi.waitFor(() => expect(completed()).toBeGreaterThan(before), { timeout: 10_000 });
     return reply;
   };
-  const as = (who: Role): Send => async (method, url, payload) => {
+  const as = (who: Role): Send => async (method, url, payload, extra = {}) => {
     role = who;
     sent += 1;
-    const headers = { host: HOST, 'idempotency-key': `key-${String(sent).padStart(16, '0')}` };
+    const headers = { host: HOST, 'idempotency-key': `key-${String(sent).padStart(16, '0')}`, ...extra };
     if (options.cancelling !== undefined && sent > options.cancelling.after) return overConnection(method, url, headers, payload === undefined ? '' : JSON.stringify(payload));
     const response = await result.app.inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
     return { status: response.statusCode, body: response.body };
@@ -415,8 +415,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'POST /v1/assistant/investigations/:id/thread/clear': 'AI features are not part of this composition',
   'POST /v1/lookup/send': 'sends only what an approval of prepare holds, and prepare has its cases',
   'POST /v1/lookup/deny': 'records that an approval was not used: reads no source',
-  'GET /v1/views': 'lists saved views by the names and notes their authors typed: holds no type name',
-  'GET /v1/investigations/:id/views': 'lists saved views by the names and notes their authors typed: holds no type name',
+  'GET /v1/investigations/:id/views': 'lists the views of one investigation by the names and notes their authors typed: holds nothing of the source',
   'GET /v1/exports/:id': 'the state of a stored file: what it holds was read by the export, which has its case',
   'GET /v1/exports/:id/download': 'a stored file: what it holds was read by the export, which has its case',
   'PUT /v1/investigations/:id/draft': 'writes stored work: reads no source',
@@ -433,7 +432,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
 };
 
 /** The listings and the open of saved work, which have their own case below. */
-const SAVED_WORK = ['GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/patterns'];
+const SAVED_WORK = ['GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/patterns', 'GET /v1/views'];
 
 describe('the routes of the application', () => {
   it('has a case for every registered route, or says why it needs none', async () => {
@@ -537,7 +536,9 @@ describe('saved work made before the rule', () => {
     const before = await application({ rules: plain, database: shared });
     const send = before.as(who);
     const opened = await send('POST', '/v1/investigations', { sourceId: 'demo', entity: element('vault', 'v-secret') });
-    const { investigation } = z.object({ investigation: created }).parse(JSON.parse(opened.body));
+    const { investigation, draft } = z.object({ investigation: created, draft: z.object({ version: z.number() }) }).parse(JSON.parse(opened.body));
+    const view = await send('POST', `/v1/investigations/${investigation.id}/views`, { name: 'Mine so far', notes: null }, { 'if-match': `"${String(draft.version)}"` });
+    expect(view.status, view.body).toBe(201);
     const saved = [
       await send('POST', '/v1/patterns', save('First', { kind: 'definition', definition: steps('OWNS', 'vault'), anchor: P1 })),
       await send('POST', '/v1/patterns', save('Second', { kind: 'definition', definition: steps('KNOWS', 'person'), anchor: P1 })),
@@ -551,9 +552,9 @@ describe('saved work made before the rule', () => {
 
     const after = await application({ database: shared });
     const listed = after.as(who);
-    const answers = [await listed('GET', '/v1/investigations'), await listed('GET', `/v1/investigations/${investigation.id}`), await listed('GET', '/v1/patterns?sourceId=demo')];
+    const answers = [await listed('GET', '/v1/investigations'), await listed('GET', `/v1/investigations/${investigation.id}`), await listed('GET', '/v1/views'), await listed('GET', '/v1/patterns?sourceId=demo')];
     await after.app.close();
-    expect(answers.map(({ status }) => status)).toEqual([200, 200, 200]);
+    expect(answers.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
     return answers.map(({ body }) => body);
   }
 
@@ -561,6 +562,8 @@ describe('saved work made before the rule', () => {
     const [restricted, free] = [await listedAfter('investigator'), await listedAfter('administrator')];
     for (const body of restricted) expect(body).not.toMatch(HIDDEN);
     for (const body of free) expect(body).toMatch(HIDDEN);
+    // the view is listed for both, under a title that names its start only for the person with no rule
+    expect([restricted[2], free[2]].map((body) => body?.includes('Mine so far'))).toEqual([true, true]);
     expect(restricted.at(-1)).not.toContain('Offered');
     expect(free.at(-1)).toContain('Offered');
   });
