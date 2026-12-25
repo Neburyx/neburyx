@@ -10,9 +10,10 @@ interface RuleEvent {
  * What a route or a host command hands out, and the record it leaves when it does what it is for: the events, why there is none, or the entry of the
  * stored-answer list that decides it. The events of refusals are not listed. `note` says when a listed event is not written. `refusesHidden` is set where
  * the route itself sees to the record of a refusal of a source or a type hidden from the person: it writes it, or tells the gate that the request names one. A read by references also writes the gate’s own
- * events (`entity.load`, `edge.load` and the other edge actions), for which its `graph.read_refs` stands.
+ * events (`entity.load`, `edge.load`, the other edge actions and `entity.degree_preview` for its counts), for which its `graph.read_refs` stands. Any first read of a source also writes `source.schema_indexes`,
+ * which no other row names. `runsAskedReads` is set where a question or a plan names the reads that run: each writes the event of the route that runs it by itself, and those are not listed again.
  */
-export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type' } & ({ readonly events: readonly RuleEvent[] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
+export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type'; readonly runsAskedReads?: true } & ({ readonly events: readonly RuleEvent[] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
 
 const durable = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'durable' }));
 const privileged = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'privileged' }));
@@ -26,6 +27,7 @@ const AVAILABILITY = 'which features are available';
 const NOTHING_READ = 'it answers from the mapping and the definition: no source is read';
 
 const AGENT_RUN = '/v1/agent/investigations/:id/runs/:runId';
+const SOURCE_TEST_READS = durable('source.capabilities', 'source.privileges', 'source.schema_tokens', 'source.schema_indexes', 'source.stable_id_duplicates', 'source.degree_probe');
 
 /** Every registered route. A `HEAD` route follows its `GET` and has no row; the web build's file routes are not API routes and have none either. */
 export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
@@ -49,14 +51,14 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
 
   'GET /v1/sources': { releases: 'source', storedAnswer: 'sources.stored-check' },
   'GET /v1/sources/:id/profile': { releases: 'application', none: 'the mapping of the source: no source is read', refusesHidden: 'source' },
-  'POST /v1/sources/:id/test': { releases: 'source', events: durable('source.capabilities', 'source.privileges', 'source.schema_tokens', 'source.schema_indexes', 'source.stable_id_duplicates', 'source.degree_probe') },
+  'POST /v1/sources/:id/test': { releases: 'source', events: SOURCE_TEST_READS },
   'GET /v1/templates': { releases: 'application', none: 'the built-in templates a source supports: no source is read', refusesHidden: 'source' },
   'POST /v1/templates/:id/run': { releases: 'source', events: durable('entity.shared_attribute_count', 'entity.shared_attribute_run', 'entity.linked_entities_count', 'entity.linked_entities_run', 'request.replay'), refusesHidden: 'type' },
   'GET /v1/watchlists': { releases: 'application', none: 'the names of the registered watchlists: no source is read' },
   'GET /v1/entities/:sourceId/:entityType/:stableId': { releases: 'source', events: durable('entity.load') },
   'POST /v1/entities/lookup': { releases: 'source', events: durable('entity.load') },
   'GET /v1/edges/:ref': { releases: 'source', events: durable('edge.load', 'edge.aggregate_summary', 'edge.aggregate_sample', 'edge.derived_support'), refusesHidden: 'type' },
-  'GET /v1/source-links/:ref': { releases: 'source', events: durable('source.link'), refusesHidden: 'type' },
+  'GET /v1/source-links/:ref': { releases: 'source', events: durable('source.link', 'entity.load', 'edge.load'), refusesHidden: 'type' },
   'POST /v1/search/entities': { releases: 'source', events: durable('entity.search', 'entity.search_facets', 'entity.search_context', 'entity.search_evidence', 'entity.search_related'), refusesHidden: 'type' },
   'POST /v1/search/entities/more': { releases: 'source', events: durable('entity.search', 'entity.search_context', 'entity.search_evidence', 'entity.search_related'), refusesHidden: 'type' },
   'POST /v1/graph/expand': { releases: 'source', events: durable('graph.expand'), refusesHidden: 'type' },
@@ -72,11 +74,11 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
 
   'POST /v1/investigations': { releases: 'source', events: durable('entity.load', 'investigation.open'), refusesHidden: 'type' },
   'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list', note: 'with `oversight=true` it writes `investigation.list.oversight`, on the durable path, before the page is answered' },
-  'GET /v1/investigations/:id': { releases: 'source', events: durable('investigation.open') },
+  'GET /v1/investigations/:id': { releases: 'source', events: durable('investigation.open', 'graph.read_refs'), note: 'the read event is written only for a person something is hidden from, whose stored elements are read again for the answer' },
   'GET /v1/investigations/:id/oversight': { releases: 'source', events: durable('investigation.open.oversight') },
   'PUT /v1/investigations/:id': { releases: 'application', events: durable('graph.read_refs'), note: 'the read event is written only for a person something is hidden from, whose start is read again for the answer; the rename itself writes none: a person’s new title for their own investigation changes nothing kept of the case and releases nothing' },
   'DELETE /v1/investigations/:id': { releases: 'application', events: privileged('investigation.delete') },
-  'POST /v1/investigations/:id/status': { releases: 'application', events: privileged('investigation.close', 'investigation.archive', 'investigation.reopen') },
+  'POST /v1/investigations/:id/status': { releases: 'application', events: [...privileged('investigation.close', 'investigation.archive', 'investigation.reopen'), ...durable('graph.read_refs')], note: 'the read event is written only for a person something is hidden from, whose start is read again for the answer' },
   'POST /v1/investigations/:id/restore': { releases: 'source', events: [...privileged('investigation.restore'), ...durable('graph.read_refs')], note: 'the read is written only for a person something is hidden from, whose stored elements are read again before the restore' },
   'PUT /v1/investigations/:id/draft': { releases: 'application', events: durable('graph.read_refs'), note: 'written only for a person something is hidden from, whose save reads the stored and the sent elements again; anyone else’s autosave writes nothing: it is written again and again as the person works, and the named views kept from it are recorded' },
   'GET /v1/views': { releases: 'source', none: VIEW_LIST },
@@ -96,35 +98,35 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/patterns/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay'), refusesHidden: 'type' },
   'POST /v1/patterns/:id/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay'), refusesHidden: 'type' },
 
-  'POST /v1/investigations/:id/exports': { releases: 'source', events: [...durable('graph.read_refs', 'entity.degree_preview'), ...privileged('export.create')] },
+  'POST /v1/investigations/:id/exports': { releases: 'source', events: [...durable('graph.read_refs', 'entity.degree_preview', 'request.replay'), ...privileged('export.create')] },
   'GET /v1/exports/:id': { releases: 'application', storedAnswer: 'exports.metadata' },
   'GET /v1/exports/:id/download': { releases: 'source', events: privileged('export.download') },
   'GET /v1/evidence-packs': { releases: 'source', none: PACK_LIST },
   'GET /v1/investigations/:id/evidence-packs': { releases: 'source', none: PACK_LIST },
-  'POST /v1/investigations/:id/evidence-packs': { releases: 'source', events: [...durable('graph.read_refs'), ...privileged('evidence.pack.create')] },
+  'POST /v1/investigations/:id/evidence-packs': { releases: 'source', events: [...durable('graph.read_refs', 'request.replay'), ...privileged('evidence.pack.create')] },
   'GET /v1/evidence-packs/:id': { releases: 'source', events: durable('evidence.pack.read') },
   'GET /v1/evidence-packs/:id/download': { releases: 'source', events: durable('evidence.pack.download') },
   'GET /v1/investigations/:id/screenings/:screeningId': { releases: 'source', events: durable('graph.read_refs', 'screening.read') },
 
-  'POST /v1/ask': { releases: 'source', events: durable('ask.classify', 'ask.question') },
-  'POST /v1/ask/continue': { releases: 'source', events: durable('ask.continue') },
-  'POST /v1/summary': { releases: 'source', events: durable('ai.case-summary') },
-  'POST /v1/assistant/turns': { releases: 'source', events: durable('assistant.turn.closed') },
+  'POST /v1/ask': { releases: 'source', events: durable('ask.classify', 'ask.question', 'graph.read_refs'), runsAskedReads: true },
+  'POST /v1/ask/continue': { releases: 'source', events: durable('ask.continue'), runsAskedReads: true },
+  'POST /v1/summary': { releases: 'source', events: [...durable('graph.read_refs', 'ai.case-summary', 'request.replay'), ...queued('ai.case-summary.closed')] },
+  'POST /v1/assistant/turns': { releases: 'source', events: durable('assistant.route', 'assistant.agent', 'assistant.turn.step', 'assistant.ask', 'graph.read_refs', 'assistant.turn.closed'), runsAskedReads: true, note: 'which of them a turn writes depends on what it does; it always ends in the closing one' },
   'GET /v1/assistant/investigations/:id/thread': { releases: 'source', events: durable('assistant.thread.read') },
   'GET /v1/assistant/threads': { releases: 'source', events: durable('assistant.thread.listed') },
   'POST /v1/assistant/threads/lookup': { releases: 'application', none: 'which of the named investigations have a thread of the person: identifiers only' },
   'POST /v1/assistant/investigations/:id/thread/clear': { releases: 'nothing', events: queued('assistant.thread.cleared') },
-  'GET /v1/investigations/:id/draft/ai-notes': { releases: 'source', events: durable('ai.notes.read') },
+  'GET /v1/investigations/:id/draft/ai-notes': { releases: 'source', events: durable('graph.read_refs', 'ai.notes.read') },
   'POST /v1/investigations/:id/draft/ai-notes': { releases: 'source', events: [...durable('ai.case-summary.copy_attempted'), ...queued('ai.case-summary.copied')] },
   'GET /v1/agent/plan': { releases: 'application', none: 'the steps a run would take: no source is read' },
-  'POST /v1/agent/investigations/:id/runs': { releases: 'source', events: durable('agent.run.started', 'agent.run.closed') },
+  'POST /v1/agent/investigations/:id/runs': { releases: 'source', events: durable('agent.run.started', 'graph.read_refs', 'agent.run.closed', 'agent.run.expired', 'request.replay'), runsAskedReads: true, note: 'the run reads and ends after the request is answered, so its reads and its closing event follow the answer. `agent.run.expired` is written when the record of a run goes: at the end of one with no result, and past its expiry when the API starts, a run starts or one is read' },
   [`GET ${AGENT_RUN}`]: { releases: 'source', none: 'counts of the steps only, which the events of the run and of its reads already record' },
   [`GET ${AGENT_RUN}/result`]: { releases: 'source', events: durable('graph.read_refs', 'agent.run.result.read') },
   [`GET ${AGENT_RUN}/checked-list`]: { releases: 'source', events: durable('graph.read_refs', 'checked-list.read') },
   [`POST ${AGENT_RUN}/cancel`]: { releases: 'source', none: 'asks a run to stop: the end of the run is recorded by its closing event' },
   [`GET ${AGENT_RUN}/continuation`]: { releases: 'source', none: 'the step that waits for a decision: nothing is read from the source for the answer' },
   [`POST ${AGENT_RUN}/continuation`]: { releases: 'application', events: durable('agent.run.decision') },
-  'POST /v1/investigations/:id/checked-lists': { releases: 'application', events: privileged('checked-list.save') },
+  'POST /v1/investigations/:id/checked-lists': { releases: 'application', events: [...durable('graph.read_refs'), ...privileged('checked-list.save')] },
   'GET /v1/investigations/:id/checked-list': { releases: 'source', events: durable('graph.read_refs', 'checked-list.read') },
 };
 
@@ -133,8 +135,8 @@ export const COMMAND_RULES: Readonly<Record<string, AuditRule>> = {
   api: { releases: 'nothing', events: privileged('investigation.purge', 'pattern.purge', 'evidence.pack.purge'), note: 'the routes have their own rows; these are the events of the scheduled removals' },
   migrate: { releases: 'nothing', none: 'it makes the store an event would be written to' },
   init: { releases: 'source', none: 'it reads a source’s schema before any store is set up for the audit' },
-  'test-source': { releases: 'source', events: durable('source.capabilities', 'source.privileges', 'source.schema_tokens', 'source.schema_indexes', 'source.stable_id_duplicates', 'source.degree_probe') },
-  'test-source --write-probe': { releases: 'nothing', events: durable('source.write_probe'), note: 'stored before the write transaction opens, so it says the probe was about to run; a probe that is not run writes nothing' },
+  'test-source': { releases: 'source', events: SOURCE_TEST_READS },
+  'test-source --write-probe': { releases: 'source', events: [...SOURCE_TEST_READS, ...durable('source.write_probe')], note: 'the test of the source, then the probe’s own event, stored before the write transaction opens, so it says the probe was about to run; a probe that is not run writes none' },
   'source rebind': { releases: 'application', events: privileged('source.rebind'), note: 'a rebind that changes nothing, or is refused, writes nothing' },
   'admin invite': { releases: 'application', events: privileged('user.invite') },
   'admin recovery-link': { releases: 'application', events: privileged('user.password_reset', 'user.authenticator_reset') },

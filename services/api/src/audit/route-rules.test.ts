@@ -78,6 +78,8 @@ const extensionCommands = composeProfileExtensions([createIdentityExtension(), c
 const commandNames = commandNamesOf(COMMANDS, extensionCommands);
 
 let routes: RegisteredRoute[] = [];
+/** The routes of the extensions that answer a repeated idempotency key from the stored answer. */
+let keyedRoutes: readonly string[] = [];
 /** The action each route of the AI extension names for a refused read, read from the started extension. */
 let refusalActions: Readonly<Record<string, string>> = {};
 
@@ -97,6 +99,7 @@ async function signInAppOf(mode: 'sso' | 'user_based') {
 
 beforeAll(async () => {
   const withAi = await boot({ ...PROVIDER, [AGENT_ENABLED_VARIABLE]: 'on', NEBURYX_CONFIG: withSource, NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) }, { appStore: memoryAppStore() });
+  keyedRoutes = (withAi.extension.routeGroups ?? []).flatMap((group) => group.routes.filter((route) => route.idempotent !== undefined).map((route) => `${route.method} ${route.url}`));
   refusalActions = Object.fromEntries((withAi.extension.routeGroups ?? []).flatMap((group) => group.routes.flatMap((route) => (route.refusalAction === undefined ? [] : [[`${route.method} ${route.url}`, route.refusalAction]]))));
   const apps = [await appWith({}), await signInAppOf('sso'), await signInAppOf('user_based'), appOf(withAi)];
   routes = apps.flatMap((app) => registeredRoutesOf(app));
@@ -167,6 +170,16 @@ describe('the written audit rule of each route', () => {
       'GET /v1/b: releases source data with no event and no reason',
       'GET /v1/c: names no event',
     ]);
+  });
+
+  it('names the event of a repeat on every route of an extension that takes a key', () => {
+    const all = [...keyedRoutes, ...(createEvidenceExtension().routeGroups ?? []).flatMap((group) => group.routes.filter((route) => route.idempotent !== undefined).map((route) => `${route.method} ${route.url}`))];
+    expect(all.length).toBeGreaterThanOrEqual(3);
+    const without = all.filter((key) => {
+      const rule = ROUTE_RULES[key];
+      return rule === undefined || !('events' in rule) || !rule.events.some((event) => event.name === 'request.replay');
+    });
+    expect(without).toEqual([]);
   });
 
   it('takes the reason of a stored answer from the list, and asks for an event once the list records it', () => {

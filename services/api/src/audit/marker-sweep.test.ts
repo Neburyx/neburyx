@@ -1,3 +1,4 @@
+import { subscribe } from 'node:diagnostics_channel';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,7 @@ import { createScreeningRoute, createScreeningStore } from '@neburyx/ee-ask';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { createCaptureRoute, createListRoutes, createPackDownloadRoute, createPackReadRoute, purgeExpiredPacks } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
+import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { assembleGate } from '../gate/assemble.js';
@@ -71,7 +73,7 @@ import { testSourceGate } from '../testing/source-gate.js';
 import { fittingIndexes } from '../testing/fitting-schema.js';
 import { fittingSchemaAnswer, SERVER_ROW, serverExecutor } from '../testing/source-tester.js';
 import { makeWebRoot } from '../testing/web-root.js';
-import { COMMAND_RULES, ROUTE_RULES } from './route-rules.js';
+import { COMMAND_RULES, ROUTE_RULES, type AuditRule } from './route-rules.js';
 
 /** The title value the pack rig gives every element it holds: a second marker. */
 const PACK_TITLE = 'Hn604918273546';
@@ -113,11 +115,24 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(NEEDS_ACCOUNT_TABLES, 'admin break-glass', 'user.break_glass.create', 'user.break_glass.replace', 'user.break_glass.unlock'),
   ...because(NEEDS_ACCOUNT_TABLES, 'grant', 'admin.grants.update'),
   ...because(NEEDS_ACCOUNT_TABLES, 'revoke', 'admin.grants.update'),
+  ...because('the stand-in source of the probe’s run answers no schema, so the test stops before it looks for duplicates; the row of test-source proves the event', 'test-source --write-probe', 'source.stable_id_duplicates'),
   ...because('a denial is recorded with the result refused', 'POST /v1/lookup/deny', 'lookup.approval'),
   ...because('only a stored investigation of a source that changed is answered with no read; investigations/resume-and-read.test.ts pins the event', 'POST /v1/investigations', 'investigation.open'),
 };
 
 const log = eventLog();
+/** The route each trace ID was asked of, so that an event is held to the row of the request that wrote it and not of a scenario that sent several. */
+const routeOfTrace = new Map<string, string>();
+const announces = (message: unknown): message is { readonly fastify: FastifyInstance } => typeof message === 'object' && message !== null && 'fastify' in message;
+// Fastify announces every application it makes here, those of the rigs too
+subscribe('fastify.initialization', (message) => {
+  if (!announces(message)) return;
+  message.fastify.addHook('onResponse', (request, _reply, done) => {
+    const { url } = request.routeOptions;
+    if (url !== undefined) routeOfTrace.set(request.id, `${request.method === 'HEAD' ? 'GET' : request.method} ${url}`);
+    done();
+  });
+});
 /** The events of each rule's own scenario. */
 const ran = new Map<string, AuditEvent[]>();
 /** The events of the requests made of each route with markers in its address, query, headers and body. */
@@ -437,7 +452,10 @@ async function sweepEvidence(): Promise<void> {
   const packs = `/v1/investigations/${investigation.id}/evidence-packs`;
   let packId = '';
   await scenario('POST /v1/investigations/:id/evidence-packs', async () => {
-    const captured = ok(await send(app, 'POST', packs, { entities: [el('widget', marked('W-7')), el('widget', marked('W-8'))] }, keyed()));
+    const body = { entities: [el('widget', marked('W-7')), el('widget', marked('W-8'))] };
+    const key = keyed();
+    const captured = ok(await send(app, 'POST', packs, body, key));
+    ok(await send(app, 'POST', packs, body, key));
     packId = captured.json<{ packId: string }>().packId;
     await send(app, 'POST', packs, { entities: [el(marked('type'), marked('id'))] }, keyed());
   });
@@ -475,7 +493,9 @@ async function sweepAi(): Promise<void> {
   let exportId = '';
   await scenario('POST /v1/investigations/:id/exports', async () => {
     const body = { kind: 'view', format: 'json', entities: [el('widget', 'W-1'), el('widget', W9)], edges: [linkRef('L-1')] };
-    exportId = exportSchema.parse(ok(await send(app, 'POST', `${investigation}/exports`, body, keyed())).json()).id;
+    const key = keyed();
+    exportId = exportSchema.parse(ok(await send(app, 'POST', `${investigation}/exports`, body, key)).json()).id;
+    ok(await send(app, 'POST', `${investigation}/exports`, body, key));
     await send(app, 'POST', `${investigation}/exports`, { ...body, entities: [el(marked('type'), W9)], aggregates: [aggregateRef(marked('from'), marked('to'))] }, keyed());
   });
   await scenario('GET /v1/exports/:id', async () => ok(await send(app, 'GET', `/v1/exports/${exportId}`)));
@@ -499,7 +519,9 @@ async function sweepAi(): Promise<void> {
   let token = '';
   await scenario('POST /v1/summary', async () => {
     rig.stub.script(SUMMARY);
-    const drafted = summaryResponseSchema.parse(ok(await rig.summary()).json());
+    const key = 'sweep-summary-key-0000000001';
+    const drafted = summaryResponseSchema.parse(ok(await rig.summary(key)).json());
+    ok(await rig.summary(key));
     if (drafted.status !== 'ok') throw new Error(`the summary was not drafted: ${drafted.status}`);
     token = drafted.summaryToken;
   });
@@ -522,7 +544,10 @@ async function sweepAi(): Promise<void> {
   let runId = '';
   await scenario('GET /v1/agent/plan', async () => ok(await rig.get('/v1/agent/plan')));
   await scenario('POST /v1/agent/investigations/:id/runs', async () => {
-    const started = ok(await rig.post(runs, { sourceId: 'demo', selection: [entityViewKey(el('widget', W9))] }, keyed()));
+    const body = { sourceId: 'demo', selection: [entityViewKey(el('widget', W9))] };
+    const key = keyed();
+    const started = ok(await rig.post(runs, body, key));
+    ok(await rig.post(runs, body, key));
     runId = agentRunStartResponseSchema.parse(started.json()).runId;
     const ended: readonly string[] = AGENT_RUN_ENDED_STATES;
     await vi.waitFor(async () => expect(ended).toContain(agentRunStatusResponseSchema.parse((await rig.get(`${runs}/${runId}`)).json()).state), { timeout: 10_000 });
@@ -544,16 +569,22 @@ async function sweepDecision(pack: Pack): Promise<void> {
   log.add(rig.durable);
   log.add(rig.app.events);
   closing.push(rig.stop);
-  const runId = await rig.begin();
+  let runId = '';
+  await scenario('POST /v1/agent/investigations/:id/runs', async () => {
+    runId = await rig.begin();
+    await vi.waitFor(async () => expect((await rig.status(runId)).state).toBe('waiting'), { timeout: 10_000 });
+  });
   const url = `${rig.url}/${runId}/continuation`;
-  await vi.waitFor(async () => expect((await rig.status(runId)).state).toBe('waiting'), { timeout: 10_000 });
   await scenario('GET /v1/agent/investigations/:id/runs/:runId/continuation', async () => ok(await send(rig.app.app, 'GET', url)));
   await scenario('POST /v1/agent/investigations/:id/runs/:runId/continuation', async () => {
     await rig.decide(runId, 'decline');
     await send(rig.app.app, 'POST', url, { waitId: marked('wait'), decision: marked('decision') });
   });
-  await send(rig.app.app, 'POST', `${rig.url}/${runId}/cancel`, {});
-  await rig.ended(runId);
+  // a run that ends with no result has its record removed there and then, with the event that says so
+  await scenario('POST /v1/agent/investigations/:id/runs', async () => {
+    await send(rig.app.app, 'POST', `${rig.url}/${runId}/cancel`, {});
+    await rig.ended(runId);
+  });
 }
 
 async function sweepLookup(webRoot: string): Promise<void> {
@@ -754,6 +785,39 @@ const excepted = (rule: string): boolean => namedBy(rule).length > 0 && namedBy(
 const uncovered = (rules: readonly string[]): string[] => rules.filter((rule) => !ran.has(rule) && !(rule in NO_SCENARIO) && !excepted(rule));
 const leaksOf = (events: readonly AuditEvent[]): string[] => events.flatMap((event) => markerPaths(event, MARKERS).map((path) => `${event.action} ${path}`));
 
+/** The gate reads a source's indexes for whichever request needs them first, and records that read; no row names it for that. */
+const THE_GATES_SCHEMA_READ = 'source.schema_indexes';
+/** What a read by references writes of its own, its counts among them; `graph.read_refs` in a row stands for these. */
+const BY_REFERENCE = ['entity.load', 'edge.load', 'edge.aggregate_sample', 'edge.aggregate_summary', 'edge.derived_support', 'entity.degree_preview'];
+/** The routes that run one named read: their events are the ones a route that runs asked reads may write. */
+const NAMED_READ_ROUTES = [
+  'GET /v1/entities/:sourceId/:entityType/:stableId',
+  'GET /v1/edges/:ref',
+  'POST /v1/search/entities',
+  'POST /v1/graph/expand',
+  'POST /v1/graph/preview-expansion',
+  'POST /v1/graph/derived-neighbors',
+  'POST /v1/graph/paths',
+  'POST /v1/graph/coverage',
+  'POST /v1/templates/:id/run',
+  'POST /v1/patterns/run',
+];
+
+function allowedOf(rule: AuditRule | undefined, rules: Readonly<Record<string, AuditRule>>): ReadonlySet<string> {
+  const names = (each: AuditRule | undefined) => (each !== undefined && 'events' in each ? each.events.map((event) => event.name) : []);
+  const named = names(rule);
+  const asked = rule?.runsAskedReads === true ? NAMED_READ_ROUTES.flatMap((route) => names(rules[route])) : [];
+  return new Set([THE_GATES_SCHEMA_READ, ...named, ...asked, ...(named.includes('graph.read_refs') ? BY_REFERENCE : [])]);
+}
+
+const delivered = (events: readonly AuditEvent[]): AuditEvent[] => events.filter((event) => event.result === 'success' || event.result === 'partial');
+
+/** The events a row leaves out: each as the rule and the action. Refusals are not listed in the table, so only what was delivered is held to it. */
+function unlisted(written: readonly (readonly [string, AuditEvent])[], rules: Readonly<Record<string, AuditRule>>): string[] {
+  const out = written.filter(([rule, event]) => !allowedOf(rules[rule], rules).has(event.action)).map(([rule, event]) => `${rule} > ${event.action}`);
+  return [...new Set(out)].sort();
+}
+
 describe('what every route and command records', () => {
   it('has a scenario or a reason for every rule', () => {
     expect(uncovered(Object.keys(RULES))).toEqual([]);
@@ -765,6 +829,28 @@ describe('what every route and command records', () => {
   it('holds every event of every rule, written as a success or a partial one', () => {
     const missing = Object.keys(RULES).flatMap((rule) => namedBy(rule).filter((event) => !succeeded(ran.get(rule) ?? []).has(event)).map((event) => `${rule} > ${event}`));
     expect(missing.filter((each) => !(each in NOT_WRITTEN))).toEqual([]);
+  });
+
+  it('names in the row of a route every event it writes when it does what it is for, and in the row of a command', () => {
+    const everything = delivered(log.all());
+    const byRoute = everything.flatMap((event) => {
+      const rule = routeOfTrace.get(event.traceId);
+      return rule === undefined ? [] : [[rule, event] as const];
+    });
+    const byCommand = Object.keys(COMMAND_RULES).flatMap((rule) => delivered(ran.get(rule) ?? []).map((event) => [rule, event] as const));
+    expect(byRoute.length).toBeGreaterThan(200);
+    expect(unlisted([...byRoute, ...byCommand], RULES)).toEqual([]);
+
+    // what was written outside a request, by a job, a command or a run that goes on after its answer, is named somewhere
+    const somewhere = new Set(Object.values(RULES).flatMap((rule) => [...allowedOf(rule, RULES)]));
+    expect([...new Set(everything.filter((event) => !routeOfTrace.has(event.traceId) && !somewhere.has(event.action)).map((event) => event.action))]).toEqual([]);
+
+    // a row that loses an event is found
+    const route = 'POST /v1/investigations/:id/status';
+    const rule = RULES[route];
+    if (rule === undefined || !('events' in rule)) throw new Error(`no events: ${route}`);
+    const without = { ...RULES, [route]: { ...rule, events: rule.events.filter((event) => event.name !== 'graph.read_refs') } };
+    expect(unlisted(byRoute, without)).toContain(`${route} > graph.read_refs`);
   });
 
   it('records no open of an investigation for the list of them or for the details of an export', () => {
