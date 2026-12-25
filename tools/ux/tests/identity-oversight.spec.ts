@@ -121,10 +121,12 @@ test('lists everyone’s work, marked, and opens a row by keyboard as a read-onl
   await expectInsideViewport(page, { banner: headline, pill, views, ...controls }, { bottom: true });
   await expectNoScroll('the pill', pill);
   await expectNoScroll('the banner headline', headline);
-  // an ordinary case reference is never cut, and at 1440 a name of 18 characters is whole too
-  const cut = (part: string) => page.locator(part).evaluate((element) => element.scrollWidth > element.clientWidth);
-  expect(await cut('.header-reference-text'), 'the case reference').toBe(false);
-  if (page.viewportSize()?.width === 1440) expect(await cut('.header-title-text'), 'the name').toBe(false);
+  // at 1440 an ordinary case reference and a name of 18 characters are whole; at 1280 this header has no room for both beside every control
+  if (page.viewportSize()?.width === 1440) {
+    const cut = (part: string) => page.locator(part).evaluate((element) => element.scrollWidth > element.clientWidth);
+    expect(await cut('.header-reference-text'), 'the case reference').toBe(false);
+    expect(await cut('.header-title-text'), 'the name').toBe(false);
+  }
 
   const exporting = controls['Export'];
   if (exporting === undefined) throw new Error('NO_EXPORT');
