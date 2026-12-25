@@ -1266,11 +1266,13 @@ export function buildOpenApiDocument(
         get: {
           operationId: 'getExport',
           summary: 'The state of an export the caller requested',
-          description: 'Answers the export whatever its status (pending, ready, failed, expired), without its storage key or hash. Another person\'s export, an unknown ID and an export of a deleted investigation are one answer: NOT_FOUND.',
+          description: 'Answers the export whatever its status (pending, ready, failed, expired), without its storage key or hash. Another person\'s export, an unknown ID and an export of a deleted investigation are one answer: NOT_FOUND. An export whose file the caller would be refused at download (without mask=false) is refused the same way, with no name and no size; nothing is deleted or expired, and the refusal is recorded as export.download denied.',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           responses: {
             '200': { description: 'The export', content: jsonBody('Export') },
+            '403': { description: 'ACCESS_DENIED with details.reason access-changed, export-source-changed or export-not-allowed', content: jsonBody('ErrorResponse') },
             '404': { description: 'No such export of this caller', content: jsonBody('ErrorResponse') },
+            '500': { description: 'INTERNAL_ERROR: what the person may do could not be read', content: jsonBody('ErrorResponse') },
           },
         },
       },

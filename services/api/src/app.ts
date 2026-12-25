@@ -1051,7 +1051,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const params = profileParamsSchema.safeParse(request.params);
         if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
         const principal = principalOf(request);
-        return exportRecordSchema.parse(await exportService.get({ principal: principal, id: params.data.id }));
+        return exportRecordSchema.parse(await exportService.get({ traceId: request.id, principal: principal, id: params.data.id }));
       });
 
       app.get('/v1/exports/:id/download', { exposeHeadRoute: false, config: { permission: 'principal', changesOnRead: true } }, async (request, reply) => {

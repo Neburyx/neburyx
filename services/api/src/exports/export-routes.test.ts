@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exportFileSchema, exportSchema } from '@neburyx/contracts';
+import { CAPABILITIES, communityDecision, exportFileSchema, exportSchema, type PolicyProvider } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { el, exportWebRoot, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
+import { grantedOn, revealingPolicy } from '../testing/masking-policy.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -394,4 +395,90 @@ describe('the same key with a mask', () => {
       await rig.stop();
     },
   );
+});
+
+describe('GET /v1/exports/{id} of a file the person may no longer download', () => {
+  interface Held {
+    allowed: boolean;
+    exports: boolean;
+    version: string;
+  }
+  /** One decision the test changes: the grant, the Export capability and the version of the person. */
+  const held = (): Held => ({ allowed: true, exports: true, version: 'investigator.g1' });
+  const policyOf = (access: Held): PolicyProvider => {
+    const person = () => ({ ...communityDecision(), sensitiveGrant: false, policyVersion: access.version, capabilities: CAPABILITIES.filter((capability) => access.exports || capability !== 'export') });
+    return {
+      authorizeSource: () => Promise.resolve(access.allowed ? { allowed: true } : { allowed: false, reason: 'no' }),
+      decidePerson: () => Promise.resolve(person()),
+      decideSource: () => Promise.resolve(access.allowed ? { ...person(), policyVersion: `${access.version}.s0.m0` } : { allowed: false, reason: 'no-grant' }),
+    };
+  };
+
+  const changes: readonly (readonly [string, string, (access: Held, rig: ExportRig) => void])[] = [
+    ['the grant on the source was removed', 'access-changed', (access) => { access.allowed = false; }],
+    ['the person\'s role changed', 'access-changed', (access) => { access.version = 'administrator.g1'; }],
+    ['the person\'s grants changed', 'access-changed', (access) => { access.version = 'investigator.g2'; }],
+    ['the person lost the Export capability', 'export-not-allowed', (access) => { access.exports = false; }],
+    ['the source was re-pointed', 'export-source-changed', (_access, rig) => {
+      const [row] = rows(rig);
+      if (row === undefined) throw new Error('the rig holds an export');
+      rows(rig)[0] = { ...row, sourceIdentityHash: 'another-database' };
+    }],
+  ];
+
+  it.each(changes)('tells neither the name nor the size when %s, records it once and leaves the file and its row', async (_name, refusal, change) => {
+    const access = held();
+    const rig = await startExportRig({ policy: policyOf(access) });
+    const { response } = await made(rig);
+    const record = exportSchema.parse(response.json());
+    change(access, rig);
+    const kept = { ...rows(rig)[0] };
+    const files = await rig.files.list();
+    const events = rig.events.length;
+    const refused = await rig.get(record.id);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: refusal } } });
+    expect(refused.body).not.toContain(record.filename);
+    expect(refused.body).not.toContain(String(record.sizeBytes));
+    expect(rig.events.slice(events).filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'denied', sourceId: 'demo', detail: { export: { format: 'json', refusal } } })]);
+    expect(rows(rig)[0]).toEqual(kept);
+    expect(await rig.files.list()).toEqual(files);
+    await rig.stop();
+  });
+
+  it('answers the record as before while nothing changed, and records nothing', async () => {
+    const rig = await startExportRig({ policy: policyOf(held()) });
+    const { response } = await made(rig);
+    const record = exportSchema.parse(response.json());
+    const events = rig.events.length;
+    expect((await rig.get(record.id)).json()).toEqual(record);
+    expect(rig.events.slice(events)).toEqual([]);
+    await rig.stop();
+  });
+
+  it('refuses the details of a file with values to a request that may not have them now, and keeps the file', async () => {
+    const rig = await startExportRig({ policy: revealingPolicy(), principal: () => grantedOn(true) });
+    const investigation = await rig.open();
+    const record = exportSchema.parse((await rig.create(investigation.id, { ...two, mask: false })).json());
+    const refused = await rig.get(record.id);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(refused.body).not.toContain(record.filename);
+    expect(rows(rig)[0]).toMatchObject({ status: 'ready' });
+    expect((await rig.download(record.id, false)).statusCode).toBe(200);
+    await rig.stop();
+  });
+
+  it('still refuses when the event cannot be queued', async () => {
+    const access = held();
+    const rig = await startExportRig({ policy: policyOf(access), failAudit: (action) => action === 'export.download', directAudit: true });
+    const { response } = await made(rig);
+    const record = exportSchema.parse(response.json());
+    access.version = 'investigator.g2';
+    const refused = await rig.get(record.id);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(refused.body).not.toContain(record.filename);
+    await rig.stop();
+  });
 });
