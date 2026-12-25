@@ -1,6 +1,8 @@
+import { commitTransaction, TransactionNotCommittedError, type AuditTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import { z } from 'zod';
 import { RULE_ROLES, type EffectiveRules } from '../mapping/type-rules.js';
+import { ruleChangesOf, type RuleChange } from '../type-rules/changes.js';
 
 const names = z.array(z.string());
 const sourceRules = z.partialRecord(z.enum(RULE_ROLES), z.strictObject({ entities: names, labels: names, relationships: names }));
@@ -9,4 +11,42 @@ const sourceRules = z.partialRecord(z.enum(RULE_ROLES), z.strictObject({ entitie
 export async function readRecordedTypeRules(db: pg.Pool | pg.PoolClient): Promise<EffectiveRules> {
   const result = await db.query<{ source_id: string; rules: unknown }>('SELECT source_id, rules FROM recorded_type_rules');
   return Object.fromEntries(result.rows.map((row) => [row.source_id, sourceRules.parse(row.rules)]));
+}
+
+/** Called inside the transaction of a record that changes something; when it rejects, nothing is recorded. */
+export type BeforeRecordCommit = (changes: readonly RuleChange[], transaction: AuditTransaction) => Promise<void>;
+
+/** The COMMIT was sent and its answer never came: the change and what was written with it may both be stored, or neither. */
+export class RecordOutcomeUnknownError extends Error {}
+
+/**
+ * Records the rules the file has for each of `sourceIds`, one row a source and none where it hides nothing, and leaves every other source's row. In one transaction, one run at a time, it compares with
+ * what is recorded, writes the sources that differ and what `beforeCommit` writes, and answers with those changes; it writes nothing when none differs.
+ */
+export async function recordTypeRules(db: pg.Pool, file: EffectiveRules, sourceIds: readonly string[], beforeCommit: BeforeRecordCommit): Promise<readonly RuleChange[]> {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    // the table and not its rows: a first run has no row to lock. Plain reads are not held up.
+    await client.query('LOCK TABLE recorded_type_rules IN EXCLUSIVE MODE');
+    const changes = ruleChangesOf(await readRecordedTypeRules(client), file, sourceIds);
+    for (const { sourceId, after } of changes) {
+      if (after === undefined) await client.query('DELETE FROM recorded_type_rules WHERE source_id = $1', [sourceId]);
+      else await client.query('INSERT INTO recorded_type_rules (source_id, rules) VALUES ($1, $2::jsonb) ON CONFLICT (source_id) DO UPDATE SET rules = excluded.rules', [sourceId, JSON.stringify(after)]);
+    }
+    if (changes.length > 0) await beforeCommit(changes, client);
+    try {
+      await commitTransaction(client);
+    } catch (error) {
+      if (changes.length === 0 || error instanceof TransactionNotCommittedError) throw error;
+      throw new RecordOutcomeUnknownError();
+    }
+    return changes;
+  } catch (error) {
+    // A failed rollback must not hide the error that caused it; the connection is released either way.
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }

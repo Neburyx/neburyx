@@ -1,11 +1,11 @@
 export const COMMANDS = ['api', 'migrate', 'test-source', 'source', 'init', 'type-rules'] as const;
 export type Command = (typeof COMMANDS)[number];
 
-export const USAGE = 'usage: neburyx api | migrate | test-source --name <source> [--write-probe] | source rebind <source> [--confirm <source>] | init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>] | type-rules\n';
+export const USAGE = 'usage: neburyx api | migrate | test-source --name <source> [--write-probe] | source rebind <source> [--confirm <source>] | init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>] | type-rules [record]\n';
 export const INIT_USAGE = 'usage: neburyx init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>]\n';
 export const SOURCE_REBIND_USAGE = 'usage: neburyx source rebind <source> [--confirm <source>]\n';
 export const TEST_SOURCE_USAGE = 'usage: neburyx test-source --name <source> [--write-probe]\n';
-export const TYPE_RULES_USAGE = 'usage: neburyx type-rules\n';
+export const TYPE_RULES_USAGE = 'usage: neburyx type-rules [record]\n';
 
 export function parseCommand(args: readonly string[]): Command | undefined {
   const [word] = args;

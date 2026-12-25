@@ -2,12 +2,17 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { auditDetailSchema, isAuditDetailOf, type AuditEvent, type AuditTransaction } from '@neburyx/contracts';
+import type pg from 'pg';
 import { stringify } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
+import { RecordOutcomeUnknownError, recordTypeRules } from '../db/type-rules-repository.js';
 import { effectiveRulesOf, type EffectiveRules } from '../mapping/type-rules.js';
-import { parseMapping } from '../mapping/load.js';
+import { MAX_MAPPING_BYTES, parseMapping } from '../mapping/load.js';
 import { hiddenSource } from '../testing/hidden-types-fixtures.js';
+import { largestTypeRules } from '../testing/largest-type-rules.js';
 import { baseSource, type Json } from '../testing/mapping.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { runTypeRulesCommand, type TypeRulesIo } from './command.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'type-rules-'));
@@ -70,9 +75,9 @@ const noLeak = (result: Run) => {
 const sectionOf = (out: string, source: string): string => new RegExp(`^source ${source}\\n((?:  .*\\n)*)`, 'm').exec(out)?.[1] ?? '';
 
 describe('wrong usage and settings', () => {
-  it.each([[['record']], [['extra']], [['--help']]])('answers %j with the usage, opening nothing', async (args) => {
+  it.each([[['extra']], [['--help']], [['record', 'extra']], [['record', '--force']], [['--record']], [['Record']]])('answers %j with the usage, opening nothing', async (args) => {
     const result = await run(environment(fileText(RULE)), {}, args);
-    expect(result).toMatchObject({ code: 2, out: '', err: 'usage: neburyx type-rules\n', opened: 0 });
+    expect(result).toMatchObject({ code: 2, out: '', err: 'usage: neburyx type-rules [record]\n', opened: 0 });
   });
 
   it.each(['DATABASE_URL', 'NEBURYX_CONFIG'])('fails without %s, naming it', async (name) => {
@@ -117,7 +122,7 @@ describe('a file with no rule and no auth.mode', () => {
     const result = await run(environment(fileText(undefined, {}, {})), recordedOf(RULE));
     expect(result.code).toBe(0);
     expect(result.out).toContain('viewer (not as recorded): nothing hidden\n');
-    expect(result.out).toContain('the file is not what is recorded\n');
+    expect(result.out).toContain('the file is not what is recorded: neburyx type-rules record puts it in force\n');
   });
 });
 
@@ -190,7 +195,7 @@ describe('the comparison', () => {
     const differ = [...sectionOf(result.out, 'demo').matchAll(/^ {2}(\w+) \(not as recorded\)/gm)].map((match) => match[1]);
     expect(differ).toEqual(differing);
     expect(sectionOf(result.out, 'plain')).not.toContain('not as recorded');
-    expect(result.out).toContain('the file is not what is recorded\n');
+    expect(result.out).toContain('the file is not what is recorded: neburyx type-rules record puts it in force\n');
   });
 
   it('leaves the record of a source the file does not name out of the comparison', async () => {
@@ -213,5 +218,278 @@ describe('the comparison', () => {
     await new Promise((resolve) => server.close(resolve));
     expect(result.code).toBe(0);
     expect(connections).toBe(0);
+  });
+});
+
+/** Stands in for the application database under the repository itself: what a transaction writes is kept only by its COMMIT. */
+function fakeDatabase(initial: EffectiveRules, commit: () => { readonly command: string } = () => ({ command: 'COMMIT' })) {
+  let kept: Record<string, unknown> = structuredClone(initial);
+  let staged: Record<string, unknown> = {};
+  const statements: string[] = [];
+  const client = {
+    query(text: string, values: readonly string[] = []) {
+      statements.push(text.split(' ').slice(0, 2).join(' '));
+      if (text === 'BEGIN') staged = structuredClone(kept);
+      else if (text.startsWith('SELECT source_id')) return Promise.resolve({ rows: Object.entries(staged).map(([source_id, rules]) => ({ source_id, rules })) });
+      else if (text.startsWith('DELETE')) delete staged[values[0] ?? ''];
+      else if (text.startsWith('INSERT INTO recorded_type_rules')) staged[values[0] ?? ''] = JSON.parse(values[1] ?? '');
+      else if (text === 'COMMIT') {
+        const answer = commit();
+        if (answer.command === 'COMMIT') kept = staged;
+        return Promise.resolve(answer);
+      }
+      return Promise.resolve({ rows: [] });
+    },
+    release: () => undefined,
+  };
+  return { pool: { connect: () => Promise.resolve(client) } as unknown as pg.Pool, client, statements, rows: () => kept };
+}
+
+interface Recording {
+  readonly code: number;
+  readonly out: string;
+  readonly err: string;
+  readonly events: readonly AuditEvent[];
+  readonly transactions: readonly (AuditTransaction | undefined)[];
+  readonly closed: readonly string[];
+}
+
+/** `refuseFrom` is the number of the first event the writer refuses, counted from 1. */
+async function record(env: Record<string, string | undefined>, database: ReturnType<typeof fakeDatabase> | { readonly failure: Error }, refuseFrom = Number.POSITIVE_INFINITY): Promise<Recording> {
+  let out = '';
+  let err = '';
+  const audit = createMemoryAuditStore();
+  const transactions: (AuditTransaction | undefined)[] = [];
+  const closed: string[] = [];
+  const code = await runTypeRulesCommand(['record'], env, {
+    stdout: { write: (text) => (out += text) },
+    stderr: { write: (text) => (err += text) },
+    openRecorder: () => ({
+      recordRules: (file, sourceIds, beforeCommit) => ('failure' in database ? Promise.reject(database.failure) : recordTypeRules(database.pool, file, sourceIds, beforeCommit)),
+      close: () => Promise.resolve(void closed.push('database')),
+    }),
+    openAuditStore: () => ({
+      ...audit,
+      sink: {
+        record(event, options) {
+          transactions.push(options?.transaction);
+          audit.failWrites = transactions.length >= refuseFrom;
+          return audit.sink.record(event, options);
+        },
+      },
+      close: () => Promise.resolve(void closed.push('audit')),
+    }),
+  });
+  return { code, out, err, events: audit.events, transactions, closed };
+}
+
+const recordNoLeak = (result: Recording) => {
+  for (const marker of LEAKS) expect(result.out + result.err + JSON.stringify(result.events)).not.toContain(marker);
+};
+
+/** A file whose second source hides a type too, so that a run has two sources to change. */
+const twoRuledSources = (): string =>
+  stringify({ auth: { mode: 'user_based' }, sources: [hiddenSource({ uri: URI, auth: AUTH, hidden_types: RULE }), hiddenSource({ id: 'second', uri: URI, auth: AUTH, hidden_types: { viewer: { entities: ['vault'] } } })] }, { aliasDuplicateObjects: false, blockQuote: false });
+
+const GONE: EffectiveRules = { gone: { viewer: { entities: ['x'], labels: ['X'], relationships: [] } } };
+
+describe('record refuses or fails, and records nothing', () => {
+  it('prints the fault of a refused file and opens no database', async () => {
+    const database = fakeDatabase({});
+    const result = await record(environment(fileText({ viewer: { entities: ['unknown_type'] } })), database);
+    expect(result).toMatchObject({ code: 1, out: '', events: [], closed: [] });
+    expect(result.err).toContain("names a type this source's mapping does not declare");
+    expect(database.statements).toEqual([]);
+    recordNoLeak(result);
+  });
+
+  it.each(['DATABASE_URL', 'NEBURYX_CONFIG'])('fails without %s, naming it', async (name) => {
+    const result = await record(environment(fileText(RULE), { [name]: undefined }), fakeDatabase({}));
+    expect(result).toMatchObject({ code: 1, out: '', events: [], closed: [] });
+    expect(result.err).toContain(name);
+  });
+
+  it('says that the database could not be reached, with no address or login', async () => {
+    const env = environment(fileText(RULE), { DATABASE_URL: 'postgres://app_user:MARKER_DB_PASSWORD@127.0.0.1:1/neburyx' });
+    let out = '';
+    let err = '';
+    const code = await runTypeRulesCommand(['record'], env, { stdout: { write: (text) => (out += text) }, stderr: { write: (text) => (err += text) } });
+    expect({ code, out, err }).toEqual({ code: 1, out: '', err: 'nothing was recorded: the database could not be reached\n' });
+  });
+
+  it.each([
+    ['a database that is not migrated', Object.assign(new Error('MARKER relation does not exist'), { code: '42P01' }), 'nothing was recorded: the database schema is behind this version; run neburyx migrate\n'],
+    ['any other failure', new Error('MARKER at db.example.test'), 'nothing was recorded: the rules could not be recorded\n'],
+    ['a commit that was never answered', new RecordOutcomeUnknownError(), 'whether the rules were recorded is not known: run neburyx type-rules to compare\n'],
+  ])('says so of %s', async (_name, failure, sentence) => {
+    const result = await record(environment(fileText(RULE)), { failure });
+    expect(result).toMatchObject({ code: 1, out: '', events: [], err: sentence, closed: ['audit', 'database'] });
+  });
+
+  it.each([
+    ['the first event', 1],
+    ['the second event, after the first was written', 2],
+  ])('rolls the whole record back when %s cannot be stored', async (_name, refuseFrom) => {
+    const database = fakeDatabase(GONE);
+    const result = await record(environment(twoRuledSources()), database, refuseFrom);
+    expect(result).toMatchObject({ code: 1, out: '', err: 'nothing was recorded: the event of the change could not be stored\n' });
+    expect(database.rows()).toEqual(GONE);
+    expect(database.statements).toContain('ROLLBACK');
+    expect(database.statements).not.toContain('COMMIT');
+  });
+
+  it('records nothing when the database answers the commit with a rollback', async () => {
+    const database = fakeDatabase({}, () => ({ command: 'ROLLBACK' }));
+    const result = await record(environment(fileText(RULE)), database);
+    expect(result).toMatchObject({ code: 1, out: '', err: 'nothing was recorded: the rules could not be recorded\n' });
+    expect(database.rows()).toEqual({});
+  });
+
+  it('does not claim that nothing was recorded when the commit gets no answer', async () => {
+    const database = fakeDatabase({}, () => {
+      throw new Error('Connection terminated unexpectedly');
+    });
+    const result = await record(environment(fileText(RULE)), database);
+    expect(result).toMatchObject({ code: 1, out: '', err: 'whether the rules were recorded is not known: run neburyx type-rules to compare\n' });
+  });
+
+  it('fails on a recorded row it cannot read, and writes over nothing', async () => {
+    const unreadable = { demo: { viewer: { other: [] } } } as unknown as EffectiveRules;
+    const database = fakeDatabase(unreadable);
+    const result = await record(environment(fileText(RULE)), database);
+    expect(result).toMatchObject({ code: 1, out: '', events: [], err: 'nothing was recorded: the rules could not be recorded\n' });
+    expect(database.rows()).toEqual(unreadable);
+  });
+});
+
+describe('record', () => {
+  it('records every source of the file on a first run, one event a source that hides something, in the transaction of the record, and keeps the record of a source the file does not name', async () => {
+    const database = fakeDatabase(GONE);
+    const result = await record(environment(fileText(RULE)), database);
+    expect(result).toMatchObject({ code: 0, err: '', closed: ['audit', 'database'] });
+    expect(database.rows()).toEqual({ ...GONE, ...recordedOf(RULE) });
+    expect(database.statements.slice(0, 3)).toEqual(['BEGIN', 'LOCK TABLE', 'SELECT source_id,']);
+    expect(database.statements.at(-1)).toBe('COMMIT');
+    expect(result.transactions).toEqual([database.client]);
+    expect(result.events).toEqual([
+      {
+        actorId: 'system',
+        actorRole: 'system',
+        action: 'source.type_rules.record',
+        result: 'success',
+        sourceId: 'demo',
+        traceId: expect.stringMatching(/^tr-cli-\d+$/),
+        detail: {
+          typeRules: {
+            investigator: { hidden: { entities: [], relationships: ['KNOWS'] }, shown: { entities: [], relationships: [] } },
+            viewer: { hidden: { entities: ['member', 'person'], relationships: ['OWNS'] }, shown: { entities: [], relationships: [] } },
+          },
+        },
+      },
+    ]);
+    expect(result.out).toBe(
+      [
+        'source demo',
+        '  administrator: no change',
+        '  investigator:',
+        '    newly hidden: relationship types KNOWS',
+        '    newly shown: nothing',
+        '  viewer:',
+        '    newly hidden: entity types member, person; labels Person; relationship types OWNS',
+        '    newly shown: nothing',
+        'source plain',
+        '  administrator: no change',
+        '  investigator: no change',
+        '  viewer: no change',
+        'recorded: restart every process with this file',
+        '',
+      ].join('\n'),
+    );
+    recordNoLeak(result);
+  });
+
+  it('records a rule that was changed, with what each role gains and loses', async () => {
+    const database = fakeDatabase(recordedOf(RULE));
+    const result = await record(environment(fileText({ viewer: { entities: ['item'], relationships: ['OWNS', 'OPENS'] } })), database);
+    expect(result.code).toBe(0);
+    expect(result.events.map((event) => event.detail)).toEqual([
+      {
+        typeRules: {
+          investigator: { hidden: { entities: [], relationships: [] }, shown: { entities: [], relationships: ['KNOWS'] } },
+          viewer: { hidden: { entities: ['item'], relationships: ['OPENS'] }, shown: { entities: ['member', 'person'], relationships: [] } },
+        },
+      },
+    ]);
+    expect(result.out).toContain('  viewer:\n    newly hidden: entity types item; labels Item; relationship types OPENS\n    newly shown: entity types member, person; labels Person\n');
+  });
+
+  it('takes the row of a source whose rules were all removed, and audits it', async () => {
+    const database = fakeDatabase({ ...GONE, ...recordedOf(RULE) });
+    const result = await record(environment(fileText(undefined, {}, {})), database);
+    expect(result).toMatchObject({ code: 0, err: '' });
+    expect(database.rows()).toEqual(GONE);
+    expect(result.events.map((event) => [event.sourceId, event.detail])).toEqual([
+      [
+        'demo',
+        {
+          typeRules: {
+            investigator: { hidden: { entities: [], relationships: [] }, shown: { entities: [], relationships: ['KNOWS'] } },
+            viewer: { hidden: { entities: [], relationships: [] }, shown: { entities: ['member', 'person'], relationships: ['OWNS'] } },
+          },
+        },
+      ],
+    ]);
+  });
+
+  it('records and audits a change of labels alone, naming the role and no type', async () => {
+    const renamed = { entities: [{ type: 'person', label: 'Human', stable_id: 'id', search: ['id'] }, { type: 'member', label: 'Human', stable_id: 'memberId' }, { type: 'item', label: 'Item', stable_id: 'id', search: ['id'] }, { type: 'vault', label: 'Vault', stable_id: 'id', search: ['id'] }] };
+    const database = fakeDatabase(recordedOf(RULE));
+    const result = await record(environment(fileText(RULE, renamed)), database);
+    expect(result.code).toBe(0);
+    expect(database.rows()).toEqual(recordedOf(RULE, renamed));
+    const none = { entities: [], relationships: [] };
+    expect(result.events.map((event) => event.detail)).toEqual([{ typeRules: { viewer: { hidden: none, shown: none } } }]);
+    expect(result.out).toContain('newly hidden: labels Human\n    newly shown: labels Person\n');
+  });
+
+  it.each([
+    ['the file is what is recorded', RULE, recordedOf(RULE)],
+    ['there is no rule and no record', undefined, {}],
+    ['only a source the file does not name has a record', undefined, GONE],
+  ])('says that nothing changes and writes nothing when %s', async (_name, rule, recorded) => {
+    const database = fakeDatabase(recorded);
+    const result = await record(environment(fileText(rule)), database);
+    expect(result).toMatchObject({ code: 0, err: '', out: 'nothing changes: the file is what is recorded\n', events: [] });
+    expect(database.rows()).toEqual(recorded);
+    expect(database.statements.filter((statement) => /^(INSERT|DELETE|UPDATE)/.test(statement))).toEqual([]);
+  });
+
+  it('writes one event for each source that changes, and none for one that does not', async () => {
+    const both = await record(environment(twoRuledSources()), fakeDatabase({}));
+    expect(both.events.map((event) => event.sourceId)).toEqual(['demo', 'second']);
+    const one = await record(environment(twoRuledSources()), fakeDatabase(recordedOf(RULE)));
+    expect(one.events.map((event) => event.sourceId)).toEqual(['second']);
+  });
+});
+
+describe('the event of the largest rule a file may hold', () => {
+  const ROLES = ['administrator', 'investigator', 'viewer'] as const;
+
+  it('fits the audit detail, with every name newly hidden and every name of the file before newly shown', async () => {
+    const before = largestTypeRules('b', { uri: URI, auth: AUTH });
+    const after = largestTypeRules('a', { uri: URI, auth: AUTH });
+    expect(Buffer.byteLength(after.text)).toBeGreaterThan(MAX_MAPPING_BYTES * 0.75);
+    const database = fakeDatabase(effectiveRulesOf(parseMapping(before.text, 'neburyx.yaml')));
+    const result = await record(environment(after.text), database);
+    expect(result).toMatchObject({ code: 0, err: '' });
+    const [event] = result.events;
+    const detail = auditDetailSchema.parse(event?.detail);
+    if (!('typeRules' in detail)) throw new Error('the detail is not of a change of rules');
+    expect(isAuditDetailOf(event?.action ?? '', detail)).toBe(true);
+    for (const role of ROLES) {
+      expect(detail.typeRules[role]?.hidden.entities).toHaveLength(after.entities.length);
+      expect(detail.typeRules[role]?.shown.entities).toHaveLength(before.entities.length);
+      expect(detail.typeRules[role]?.hidden.relationships).toEqual([...after.relationships].sort());
+    }
   });
 });

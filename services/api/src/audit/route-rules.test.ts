@@ -70,7 +70,7 @@ const unlistedEventsOf = (rules: Rules): string[] =>
 /** The words of each command: the built-in ones, each command of the extensions and each account command under `admin`. */
 function commandNamesOf(builtIn: readonly string[], commands: readonly ExtensionCommand[]): string[] {
   return [
-    ...builtIn.flatMap((word) => (word === 'source' ? ['source rebind'] : word === 'test-source' ? [word, `${word} --write-probe`] : [word])),
+    ...builtIn.flatMap((word) => (word === 'source' ? ['source rebind'] : word === 'test-source' ? [word, `${word} --write-probe`] : word === 'type-rules' ? [word, `${word} record`] : [word])),
     ...commands.flatMap((command) => (command.name === 'admin' ? command.usage.split('\n').map((line) => line.split(' ').slice(0, 2).join(' ')) : [command.name])),
   ];
 }
@@ -197,7 +197,7 @@ describe('the written audit rule of each route', () => {
 
 describe('the written audit rule of each command', () => {
   it('has a row for every command, and no row for another', () => {
-    expect(commandNames).toEqual(expect.arrayContaining(['api', 'source rebind', 'test-source --write-probe', 'admin break-glass', 'grant', 'verify-audit', 'verify-pack']));
+    expect(commandNames).toEqual(expect.arrayContaining(['api', 'source rebind', 'test-source --write-probe', 'type-rules record', 'admin break-glass', 'grant', 'verify-audit', 'verify-pack']));
     expect(namesWithoutRule(commandNames, COMMAND_RULES)).toEqual([]);
     expect(rulesWithout(commandNames, COMMAND_RULES)).toEqual([]);
   });

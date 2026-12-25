@@ -21,11 +21,11 @@ describe('parseCommand', () => {
   });
 
   it('prints the usage line the image documents', () => {
-    expect(USAGE).toBe('usage: neburyx api | migrate | test-source --name <source> [--write-probe] | source rebind <source> [--confirm <source>] | init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>] | type-rules\n');
+    expect(USAGE).toBe('usage: neburyx api | migrate | test-source --name <source> [--write-probe] | source rebind <source> [--confirm <source>] | init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>] | type-rules [record]\n');
     expect(INIT_USAGE).toBe('usage: neburyx init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>]\n');
     expect(SOURCE_REBIND_USAGE).toBe('usage: neburyx source rebind <source> [--confirm <source>]\n');
     expect(TEST_SOURCE_USAGE).toBe('usage: neburyx test-source --name <source> [--write-probe]\n');
-    expect(TYPE_RULES_USAGE).toBe('usage: neburyx type-rules\n');
+    expect(TYPE_RULES_USAGE).toBe('usage: neburyx type-rules [record]\n');
   });
 });
 

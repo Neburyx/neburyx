@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync } from 'node:fs';
+import { MAX_MAPPING_BYTES } from '@neburyx/contracts';
 import { LineCounter, parseDocument, type Document } from 'yaml';
 import type { ZodIssue } from 'zod';
 import { buildMapping } from './build.js';
@@ -8,7 +9,7 @@ import type { MappingModel } from './model.js';
 import { mappingFileSchema } from './schema.js';
 import { subsetProblems } from './subset.js';
 
-export const MAX_MAPPING_BYTES = 1024 * 1024;
+export { MAX_MAPPING_BYTES };
 
 const MAX_IDENTIFIER_LENGTH = 80;
 const MAX_ICON_LENGTH = 40;

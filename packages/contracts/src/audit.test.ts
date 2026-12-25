@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { z } from 'zod';
-import { ASSISTANT_STEP_CODES, ASSISTANT_STEP_OUTCOMES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isAuditDetailOf, isTokenCount, auditTransaction, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
+import { ASSISTANT_STEP_CODES, ASSISTANT_STEP_OUTCOMES, MAX_MAPPING_BYTES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isAuditDetailOf, isTokenCount, auditTransaction, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
 
 const SHA = 'a'.repeat(64);
 
@@ -494,6 +494,27 @@ describe('what waits for the commit of a transaction', () => {
     held.transaction.afterCommit?.(() => ran.push('next'));
     expect(() => held.committed('COMMIT')).not.toThrow();
     expect(ran).toEqual(['copy', 'next']);
+  });
+});
+
+describe('the detail of a change of recorded type rules', () => {
+  const none = { entities: [], relationships: [] };
+  const change = { hidden: { entities: ['member'], relationships: ['OWNS'] }, shown: none };
+  const accepts = (typeRules: unknown) => auditDetailSchema.safeParse({ typeRules }).success;
+
+  it('holds for each role the type names newly hidden and newly shown, and nothing else', () => {
+    const typeRules = { viewer: change, investigator: { hidden: none, shown: none } };
+    expect(auditDetailSchema.parse({ typeRules })).toEqual({ typeRules });
+    for (const wrong of [{}, { auditor: change }, { viewer: { hidden: none } }, { viewer: { ...change, labels: ['Person'] } }, { viewer: { hidden: { ...none, labels: [] }, shown: none } }, { viewer: { hidden: { entities: [''], relationships: [] }, shown: none } }]) expect(accepts(wrong)).toBe(false);
+    expect(auditDetailSchema.safeParse({ typeRules, sourceId: 'demo' }).success).toBe(false);
+  });
+
+  it('takes a name, and a list of names, as long as a mapping file may be, and none longer', () => {
+    const hidden = (entities: readonly string[]) => ({ viewer: { hidden: { entities, relationships: [] }, shown: none } });
+    expect(accepts(hidden(['a'.repeat(MAX_MAPPING_BYTES)]))).toBe(true);
+    expect(accepts(hidden(['a'.repeat(MAX_MAPPING_BYTES + 1)]))).toBe(false);
+    expect(accepts(hidden(Array.from({ length: MAX_MAPPING_BYTES }, () => 'a')))).toBe(true);
+    expect(accepts(hidden(Array.from({ length: MAX_MAPPING_BYTES + 1 }, () => 'a')))).toBe(false);
   });
 });
 

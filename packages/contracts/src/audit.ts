@@ -416,9 +416,22 @@ export const retentionAuditDetailSchema = z.union([
 /** What a rebind of a source left: the identity, as a keyed hash, that its investigations have now, how many were changed, and the identities they had before, the first ten of them, with how many there were. */
 const rebindAuditDetailSchema = z.strictObject({ identityHash: sha256Hex, investigations: wholeCount, oldIdentityHashes: z.array(sha256Hex).max(10), oldIdentityHashCount: wholeCount });
 
-/** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
+/** The most bytes a mapping file may hold: the load refuses a larger one. */
+export const MAX_MAPPING_BYTES = 1024 * 1024;
+
+// the load caps neither a type name nor the number of types, only the file: each name and each distinct name takes a byte of it at least
+const typeNamesSchema = z.array(z.string().min(1).max(MAX_MAPPING_BYTES)).max(MAX_MAPPING_BYTES);
+const typesOfRuleSchema = z.strictObject({ entities: typeNamesSchema, relationships: typeNamesSchema });
+/** For each role a change of a source's recorded type rules touched, the type names it newly hides and newly shows. A role whose rule changed only in the labels it covers has empty lists. */
+const typeRulesAuditDetailSchema = z
+  .partialRecord(roleSchema, z.strictObject({ hidden: typesOfRuleSchema, shown: typesOfRuleSchema }))
+  .refine((roles) => Object.keys(roles).length > 0, { message: 'a change names a role' });
+export type TypeRulesAuditDetail = z.infer<typeof typeRulesAuditDetailSchema>;
+
+/** The per-action fields of an audit event, one shape at a time: every shape holds counts, codes and names from the mapping only. */
 export const auditDetailSchema = z.union([
   z.strictObject({ rebind: rebindAuditDetailSchema }),
+  z.strictObject({ typeRules: typeRulesAuditDetailSchema }),
   z.strictObject({ retention: retentionAuditDetailSchema }),
   z.strictObject({ roleChange: roleChangeAuditDetailSchema }),
   z.strictObject({ link: z.strictObject({ outcome: linkOutcomeSchema }) }),
@@ -467,6 +480,8 @@ export const auditDetailSchema = z.union([
 export type AuditDetail =
   /** What a rebind of a source changed: keyed identity hashes and counts, never an address or a name. */
   | { readonly rebind: z.infer<typeof rebindAuditDetailSchema>; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never; }
+  /** The type names a change of a source's recorded rules newly hides from and newly shows each role. */
+  | { readonly typeRules: TypeRulesAuditDetail; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** How the check of a deep link went: the outcome only, never the link. */
   | { readonly link: { readonly outcome: LinkOutcome }; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** What the retention removed: a month, counts and a code only. */

@@ -147,6 +147,7 @@ export const COMMAND_RULES: Readonly<Record<string, AuditRule>> = {
   'test-source --write-probe': { releases: 'source', events: [...SOURCE_TEST_READS, ...durable('source.write_probe')], note: 'the test of the source, then the probe’s own event, stored before the write transaction opens, so it says the probe was about to run; a probe that is not run writes none' },
   'source rebind': { releases: 'application', events: privileged('source.rebind'), note: 'a rebind that changes nothing, or is refused, writes nothing' },
   'type-rules': { releases: 'application', none: 'it compares the mapping file with the recorded rules and changes nothing: no source is read' },
+  'type-rules record': { releases: 'application', events: privileged('source.type_rules.record'), note: 'one for each source whose recorded rules change; a run that changes nothing, or is refused, writes nothing' },
   'admin invite': { releases: 'application', events: privileged('user.invite') },
   'admin recovery-link': { releases: 'application', events: privileged('user.password_reset', 'user.authenticator_reset') },
   'admin disable': { releases: 'application', events: privileged('user.disable', 'user.invite.revoke') },
