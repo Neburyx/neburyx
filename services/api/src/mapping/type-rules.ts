@@ -78,13 +78,38 @@ export function buildTypeRules(raw: RawTypeRules | undefined, declared: { readon
   return Object.keys(rules).length === 0 ? undefined : rules;
 }
 
-/** What the mapping hides from a role on a source, with every type that shares a label with a named one. Read from the model at each call, so a live mapping answers with what the process holds now. */
+/** What a role's rule hides on a source, with all it takes with it. Every list is sorted, so that two rules that hide the same read the same. */
+export interface EffectiveRule {
+  readonly entities: readonly string[];
+  readonly labels: readonly string[];
+  readonly relationships: readonly string[];
+}
+
+/** The one definition of what a rule hides: the named entity types, every type that shares a label with one, the labels of those types and the named relationship types. */
+export function effectiveRuleOf(entities: readonly EntityModel[], rule: TypeRuleModel): EffectiveRule {
+  const { labels, types } = hiddenByLabel(entities, rule.entities);
+  return { entities: [...types].sort(), labels: [...labels].sort(), relationships: [...rule.relationships].sort() };
+}
+
+export type EffectiveRules = Readonly<Record<string, Readonly<Partial<Record<(typeof RULE_ROLES)[number], EffectiveRule>>>>>;
+
+/** The effective rules of every source of a mapping that hides anything, by source and role. */
+export function effectiveRulesOf(mapping: MappingModel): EffectiveRules {
+  return Object.fromEntries(mapping.sources.flatMap((source) => {
+    const rules = mapping.typeRules !== undefined && Object.hasOwn(mapping.typeRules, source.id) ? mapping.typeRules[source.id] : undefined;
+    if (rules === undefined) return [];
+    return [[source.id, Object.fromEntries(RULE_ROLES.flatMap((role) => (rules[role] === undefined ? [] : [[role, effectiveRuleOf(source.entities, rules[role])] as const])))] as const];
+  }));
+}
+
+/** What the mapping hides from a role on a source. Read from the model at each call, so a live mapping answers with what the process holds now. */
 export function typeRestrictionsIn(mapping: MappingModel): TypeRestrictionsOf {
   return (sourceId, role) => {
     const rules = mapping.typeRules;
     const rule = rules !== undefined && Object.hasOwn(rules, sourceId) ? rules[sourceId]?.[role] : undefined;
     const source = mapping.sources.find((each) => each.id === sourceId);
     if (rule === undefined || source === undefined) return undefined;
-    return { entityTypes: [...hiddenByLabel(source.entities, rule.entities).types], relationshipTypes: rule.relationships };
+    const hidden = effectiveRuleOf(source.entities, rule);
+    return { entityTypes: hidden.entities, relationshipTypes: hidden.relationships };
   };
 }
