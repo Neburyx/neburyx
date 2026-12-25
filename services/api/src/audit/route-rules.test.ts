@@ -45,7 +45,8 @@ const namesWithoutRule = (names: readonly string[], rules: Rules): string[] => n
 const routeOf = (entry: PersistedPayload): string => entry.route.replace(/\{([A-Za-z]+)\}/g, ':$1');
 
 function faultOf(name: string, rule: AuditRule, payloads: readonly PersistedPayload[]): string | undefined {
-  if ('events' in rule) return rule.events.length === 0 ? 'names no event' : undefined;
+  if ('events' in rule && rule.events.length === 0) return 'names no event';
+  if ('events' in rule && rule.storedAnswer === undefined) return undefined;
   const unexplained = rule.releases === 'source' ? 'releases source data with no event and no reason' : 'has no event and no reason';
   if ('none' in rule) {
     if (payloads.some((entry) => routeOf(entry) === name)) return 'writes a reason of its own for a stored answer';

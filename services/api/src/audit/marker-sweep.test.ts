@@ -25,6 +25,7 @@ import { createScreeningRoute, createScreeningStore } from '@neburyx/ee-ask';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { createCaptureRoute, createListRoutes, createPackDownloadRoute, createPackReadRoute, purgeExpiredPacks } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
@@ -43,6 +44,7 @@ import { runTestSourceCommand } from '../source-test/command.js';
 import { createSourceTester } from '../source-test/tester.js';
 import { SCHEMA_INDEXES_ID } from '../gate/templates/schema-indexes.js';
 import { communitySeams } from '../seams/community-seams.js';
+import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { packRig } from '../testing/agent-pack-rig.js';
 import { removeAgentBootFolders } from '../testing/agent-boot.js';
 import { DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
@@ -451,6 +453,38 @@ async function sweepInvestigations(): Promise<void> {
   await scenario('POST /v1/investigations/:id/restore', async () => ok(await send(app, 'POST', `${url}/restore`, { expectedVersion: version })));
 }
 
+const OVERSEER = '0192f000-0000-7000-8000-000000000009';
+
+// an Administrator, whom a type is hidden from, reads another person's investigation, so the stored elements are read again for them
+async function sweepOversight(): Promise<void> {
+  const grants = [{ sourceId: 'demo', viewSensitive: true }];
+  let signedIn: Principal = { ...person, role: 'investigator', grantsVersion: 1, grants };
+  const roles = createRolePolicy();
+  const policy: PolicyProvider = {
+    ...roles,
+    decideSource: async (request) => {
+      const decision = await roles.decideSource?.(request);
+      if (decision === undefined) throw new Error('the role policy decides sources');
+      return decision.allowed && request.principal.id === OVERSEER ? { ...decision, restrictedEntityTypes: ['gadget'] } : decision;
+    },
+  };
+  const rig = await startExportRig({
+    policy,
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) }),
+    principals: { resolve: () => Promise.resolve(signedIn), current: () => Promise.resolve(signedIn) },
+    auditMember: log.sink,
+    widgets: () => true,
+    name: () => marked('shown text'),
+  });
+  log.add(rig.events);
+  closing.push(rig.stop);
+  const { app } = rig;
+  const opened = openInvestigationResponseSchema.parse(ok(await send(app, 'POST', '/v1/investigations', { sourceId: 'demo', entity: el('widget', marked('W-5')), caseRef: marked('overseen') })).json()).investigation;
+  signedIn = { ...signedIn, id: OVERSEER, role: 'administrator' };
+  await scenario('GET /v1/investigations', async () => expect(ok(await send(app, 'GET', `/v1/investigations?oversight=true&source=demo&q=${MARKER}`)).body).toContain(marked('overseen')));
+  await scenario('GET /v1/investigations/:id/oversight', async () => ok(await send(app, 'GET', `/v1/investigations/${opened.id}/oversight`)));
+}
+
 async function sweepEvidence(): Promise<void> {
   const store = createStubEvidencePackStore();
   const deps = { current: () => ({ ready: true as const, store, signer: testSigner }), durable: () => log.sink, logger: () => undefined };
@@ -799,6 +833,7 @@ beforeAll(async () => {
   await sweepGraph();
   await sweepEvidenceGroup();
   await sweepInvestigations();
+  await sweepOversight();
   await sweepScreening();
   await sweepEvidence();
   await sweepAi();

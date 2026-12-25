@@ -8,12 +8,12 @@ interface RuleEvent {
 
 /**
  * What a route or a host command hands out, and the record it leaves when it does what it is for: the events, why there is none, or the entry of the
- * stored-answer list that decides it. The events of refusals are not listed. `note` says when a listed event is not written. `refusesHidden` is set where
+ * stored-answer list that decides it. A row with that entry and events writes them for what a parameter adds. The events of refusals are not listed. `note` says when a listed event is not written. `refusesHidden` is set where
  * the route itself sees to the record of a refusal of a source or a type hidden from the person: it writes it, or tells the gate that the request names one. A read by references also writes the gate’s own
  * events (`entity.load`, `edge.load`, the other edge actions and `entity.degree_preview` for its counts), for which its `graph.read_refs` stands. Any first read of a source also writes `source.schema_indexes`,
  * which only the rows of the source test name, and a signed-in person who may see values and asks a route for them without the mask has `sensitive.access` written first, once for each turn of the mask switch. `runsAskedReads` is set where a question or a plan names the reads that run: each writes the event of the route that runs it by itself, and those are not listed again.
  */
-export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type'; readonly runsAskedReads?: true } & ({ readonly events: readonly RuleEvent[] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
+export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type'; readonly runsAskedReads?: true } & ({ readonly events: readonly RuleEvent[]; readonly storedAnswer?: PersistedPayload['id'] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
 
 const durable = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'durable' }));
 const privileged = (...names: string[]): RuleEvent[] => names.map((name) => ({ name, path: 'privileged' }));
@@ -73,9 +73,9 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/lookup/deny': { releases: 'nothing', events: queued('lookup.approval') },
 
   'POST /v1/investigations': { releases: 'source', events: durable('entity.load', 'investigation.open'), refusesHidden: 'type' },
-  'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list', note: 'with `oversight=true` it writes `investigation.list.oversight`, on the durable path, before the page is answered' },
+  'GET /v1/investigations': { releases: 'source', storedAnswer: 'investigations.list', events: durable('investigation.list.oversight'), note: 'written only with `oversight=true`, for an Administrator, before the page is answered; the person’s own list writes nothing' },
   'GET /v1/investigations/:id': { releases: 'source', events: durable('investigation.open', 'graph.read_refs'), note: 'the read event is written only for a person something is hidden from, whose stored elements are read again for the answer' },
-  'GET /v1/investigations/:id/oversight': { releases: 'source', events: durable('investigation.open.oversight') },
+  'GET /v1/investigations/:id/oversight': { releases: 'source', events: durable('investigation.open.oversight', 'graph.read_refs'), note: 'the read event is written only for an Administrator something is hidden from, whose stored elements are read again for the answer' },
   'PUT /v1/investigations/:id': { releases: 'application', events: durable('graph.read_refs'), note: 'the read event is written only for a person something is hidden from, whose start is read again for the answer; the rename itself writes none: a person’s new title for their own investigation changes nothing kept of the case and releases nothing' },
   'DELETE /v1/investigations/:id': { releases: 'application', events: privileged('investigation.delete') },
   'POST /v1/investigations/:id/status': { releases: 'application', events: [...privileged('investigation.close', 'investigation.archive', 'investigation.reopen'), ...durable('graph.read_refs')], note: 'the read event is written only for a person something is hidden from, whose start is read again for the answer' },
