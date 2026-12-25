@@ -465,7 +465,10 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
       const investigation = await rig.open();
       const response = await capture(investigation.id, { ...view, aggregates, viewImage: base64(png()) });
       expect(response.statusCode, response.body).toBe(201);
-      expect((await packOf(store, response)).files.has('view.png')).toBe(kept);
+      const { bytes, files } = await packOf(store, response);
+      expect(files.has('view.png')).toBe(kept);
+      // a picture left out is stated by the manifest, so the offline check passes the pack and reports no damage
+      expect(verifyPack(bytes, testPublicKeyPem)).toMatchObject({ ok: true, report: { imagePresent: kept } });
       await rig.stop();
     });
 

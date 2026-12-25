@@ -2311,7 +2311,7 @@ A pack is a zip of stored (uncompressed) entries with a fixed timestamp, so the 
 | `counts` | The lines of `elements.jsonl` by kind, and the number of references in the `evidenceRefs` lists of `evidence.jsonl` (a repeated text counts each time). |
 | `completeness` | `partial` is true when any read was cut short at its limit in a way that may leave out something; `partialQueryLines` lists those lines of `queries.jsonl` (counted from 1; absent when none); `unavailableEvidenceRefs` lists the stored relationships whose evidence should exist and could not be had, each as the unpadded base64url of the JSON of its reference, which decodes to the `edgeRef` of exactly one line of `evidence.jsonl`; `notRetrieved` is the count of what the capture could not retrieve around the elements, with its quality (`exact`, `estimated`, `lowerBound`, `unknown`) and scope, taken from previews the application already had. |
 | `objects` | The files besides the manifest and the checksums, with media types; nothing else (no encryption key reference). |
-| `absent` | Only when no picture was drawn: `[{ "path": "view.png", "reason": "not-drawn" }]`. It is derived from the files, so a pack cannot both hold the picture and call it absent. |
+| `absent` | Only when the pack holds no picture (none was drawn, or it was not kept): `[{ "path": "view.png", "reason": "not-drawn" }]`. It is derived from the files, so a pack cannot both hold the picture and call it absent. |
 | `retention` | Always class `customer-default` and `legalHold: false`. The application sets no hold and no other class. |
 | `generator` | `neburyxVersion` is the text `unversioned`; the build carries no version of its own to write. |
 

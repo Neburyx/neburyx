@@ -291,6 +291,15 @@ describe.each(['read', 'download'] as const)('the %s route for a person a type i
     expect(r.written).toEqual([]);
   });
 
+  it('refuses a pack with a picture in the words of any lost access, changes nothing stored, and serves it where nothing is hidden', async () => {
+    const r = await rig({ built: { viewImage: Buffer.from('a picture') } });
+    const before = await r.store.readRecord('pack-1');
+    expect(await refusalOf(r[route].handler(r.request(answering('checked'))))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+    expect(await r.store.readRecord('pack-1')).toEqual(before);
+    await r[route].handler(r.request());
+    expect(r.written).toHaveLength(1);
+  });
+
   it('serves a pack whose count of what was not retrieved is unknown', async () => {
     const r = await rig({ hooks: answering('checked'), built: { manifest: { ...input().manifest, completeness: { partial: false, unavailableEvidenceRefs: [], notRetrieved: { quality: 'unknown', scope: 'coverage' } } } } });
     await served(r);
