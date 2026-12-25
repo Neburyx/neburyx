@@ -260,7 +260,7 @@ describe('POST /v1/lookup/prepare for a person with a hidden type', () => {
     expect(asked.statusCode).toBe(404);
     expect(withoutTrace(asked)).toBe(withoutTrace(unknown));
     for (const rig of [hidden, undeclared]) {
-      expect(rig.events.map((event) => [event.action, event.result])).toEqual([['lookup.approval', 'denied']]);
+      expect(rig.events.map((event) => [event.action, event.result])).toEqual([['lookup.prepare', 'denied']]);
       expect(rig.executor.calls).toEqual([]);
     }
     for (const made of approvals) expect(made).not.toHaveBeenCalled();

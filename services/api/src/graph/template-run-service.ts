@@ -35,6 +35,8 @@ export interface TemplateRunService {
 }
 
 const SCOPE = 'template:shared-attribute';
+/** A run of a name the source has no template for, refused before anything says so: no template's action fits it. */
+const UNRESOLVED_AUDIT_ACTION = 'entity.template_run';
 const LINKED_SCOPE = 'template:linked-entities';
 
 interface Resolved {
@@ -183,7 +185,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
   return {
     async run(request) {
       const mapped = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      const auditAction = (mapped === undefined ? undefined : resolveId(mapped, request.id))?.auditAction ?? sharedAttributeTemplate.auditAction;
+      const auditAction = (mapped === undefined ? undefined : resolveId(mapped, request.id))?.auditAction ?? UNRESOLVED_AUDIT_ACTION;
       const call = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction };
       const { view, policyVersion, masksValues } = await deps.access.requireView({ ...call, rate: 'count' });
       const { source, allowlist } = view;

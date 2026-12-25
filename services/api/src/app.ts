@@ -68,7 +68,7 @@ import { createInvestigationService } from './investigations/investigation-servi
 import { createOversightList } from './investigations/oversight-list.js';
 import { createOversightOpen } from './investigations/oversight-open.js';
 import { createCaptureReader, sourceDatabaseOf } from './graph/capture-reader.js';
-import { createElementsReader, createInvestigationCheck, createInvestigationIdentity, createSourceElementsReader } from './graph/elements-reader.js';
+import { SOURCE_READ_AUDIT_ACTION, createElementsReader, createInvestigationCheck, createInvestigationIdentity, createSourceElementsReader } from './graph/elements-reader.js';
 import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
 import { createDraftBasis } from './investigations/draft-basis.js';
@@ -1050,8 +1050,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const answer = await expansions.expand({ traceId: request.id, principal: principal, sourceId, entityType: ref.entityType, stableId: ref.stableId, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', signal: signalOf(request), ...(filters === undefined ? {} : { filters }), ...(rank === undefined ? {} : { rank }), ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }), ...(cursors === undefined ? {} : { cursors }), mask: mask === true });
       return expandResponseSchema.parse(answer);
     });
-    askSourceChecks.current = ({ principal, traceId }) => async (sourceId) => {
-      await access.require({ traceId, principal, sourceId, auditAction: 'ask.question' });
+    askSourceChecks.current = ({ principal, traceId, auditAction = SOURCE_READ_AUDIT_ACTION }) => async (sourceId) => {
+      await access.require({ traceId, principal, sourceId, auditAction });
     };
     askPatternLists.current = createAskPatternLister({ store: options.store, access });
     askPatternFinders.current = createAskPatternFinder({ store: options.store, access });

@@ -111,6 +111,7 @@ export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionR
   return {
     method: 'GET',
     url: SCREENING_URL,
+    refusalAction: 'screening.read',
     permission: 'principal',
     capability: 'ai',
     params: screeningParamsSchema,

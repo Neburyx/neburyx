@@ -143,6 +143,7 @@ export function createAgentRunResultRoute(options: AgentRunResultOptions): Exten
   return {
     method: 'GET',
     url: '/v1/agent/investigations/:id/runs/:runId/result',
+    refusalAction: 'agent.run.result.read',
     permission: 'principal',
     capability: 'ai',
     params: agentRunStatusParamsSchema,

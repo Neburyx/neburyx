@@ -485,6 +485,8 @@ export interface ExtensionRoute {
    * is valid; every refusal and every invalid answer is the ordinary error answer, with no attachment header and no byte of the file. Only for a `GET` route with neither a stream nor idempotency: the application refuses to start otherwise.
    */
   readonly download?: true;
+  /** The action under which a refusal of this route's own reads of a source or its elements is recorded, those of work it starts too; absent, that of the read by references. */
+  readonly refusalAction?: string;
   /** The reason of the `ACCESS_DENIED` when the person's access changed while an answer with values was made, so it is not given. */
   readonly lostAccessReason?: AccessDeniedReason;
   /** A route that may send events before its answer to a client that asked for a stream. Never together with `idempotent`: the application refuses to start. */

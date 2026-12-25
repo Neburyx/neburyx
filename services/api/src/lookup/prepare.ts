@@ -15,6 +15,7 @@ import type { LookupRegistry } from './registry.js';
 import type { LookupRunning } from './running.js';
 
 const LOOKUP_APPROVAL_AUDIT_ACTION = 'lookup.approval';
+const LOOKUP_PREPARE_AUDIT_ACTION = 'lookup.prepare';
 
 interface PrepareCall {
   readonly traceId: string;
@@ -57,7 +58,7 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
       const { sourceId } = stored.investigation;
       const { entityType, stableId } = request.ref;
       // a type the person may not see is not there, whether or not a destination takes it: asked before the destination says what it takes
-      const asked = { traceId: call.traceId, principal, sourceId, auditAction: LOOKUP_APPROVAL_AUDIT_ACTION };
+      const asked = { traceId: call.traceId, principal, sourceId, auditAction: LOOKUP_PREPARE_AUDIT_ACTION };
       const { view } = await deps.access.requireView(asked);
       if (view.restriction !== undefined && !view.source.entities.some((entity) => entity.type === entityType)) await deps.access.refuseHidden(asked);
       if (!destination.fields.some((field) => field.entityType === entityType)) throw new AppError('INVALID_REQUEST', { reason: 'lookup-entity-not-taken' });

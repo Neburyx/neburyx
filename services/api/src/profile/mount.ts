@@ -52,9 +52,9 @@ export interface ExtensionMount {
   readonly currentPrincipal?: (principalId: string) => Promise<Principal | undefined>;
   /** Reads the elements of a view again for one request, bound to its caller, its trace ID and its abort signal; absent, a route that reads elements refuses. */
   readonly readCaptureFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readCapture'];
-  readonly readElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readElements'];
+  readonly readElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal ; readonly auditAction?: string}) => ExtensionRequest['readElements'];
   /** Reads the elements of a source again for one request with no investigation (Ask's route), bound to its caller, its trace ID and its abort signal; absent, a route that reads them refuses. */
-  readonly readSourceElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['readSourceElements'];
+  readonly readSourceElementsFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal ; readonly auditAction?: string}) => ExtensionRequest['readSourceElements'];
   /** Whether the caller still has the investigation of a view and its source, for one request; absent, a route that asks it refuses. */
   readonly investigationReadableFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationReadable'];
   /** The identity of the source of the caller's investigation as the application holds it now, after the checks of `investigationReadable`; absent, a route that compares it refuses. */
@@ -75,7 +75,7 @@ export interface ExtensionMount {
   /** The runner of Ask for one request, bound to its caller, its trace ID and its abort signal; absent, a route that runs Ask refuses. */
   readonly askRunnerFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['askRunner'];
   /** Whether the caller may read a source, for one request; absent, a route that asks it refuses. */
-  readonly askSourceReadableFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['askSourceReadable'];
+  readonly askSourceReadableFor?: (context: { readonly principal: Principal; readonly traceId: string ; readonly auditAction?: string}) => ExtensionRequest['askSourceReadable'];
   /** The saved patterns the caller may run on a source, for one request; absent, no saved pattern is offered to Ask. */
   readonly askPatternsFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['askPatterns'];
   /** One saved pattern by its id, for one request; absent, a run that names a pattern is refused. */
@@ -163,12 +163,13 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             }
           }
           const catalogs = await mount.catalogsFor?.(principal);
+          const refusedAs = route.refusalAction === undefined ? {} : { auditAction: route.refusalAction };
           /** The members that reach the gate or read the caller's records, bound to this caller and to a trace and a signal: the request's own, or those of work that outlives it (`gateFor`). */
           const gateOf = (principal: Principal, traceId: string, signal: AbortSignal | undefined): RequestGate => {
-            const askSourceReadable = mount.askSourceReadableFor?.({ principal, traceId });
-            const unmarkedElements = signal === undefined ? undefined : mount.readElementsFor?.({ principal, traceId, signal });
+            const askSourceReadable = mount.askSourceReadableFor?.({ principal, traceId, ...refusedAs });
+            const unmarkedElements = signal === undefined ? undefined : mount.readElementsFor?.({ principal, traceId, signal, ...refusedAs });
             const readElements = unmarkedElements === undefined ? undefined : markReadElements(unmarkedElements);
-            const unmarkedSourceElements = signal === undefined ? undefined : mount.readSourceElementsFor?.({ principal, traceId, signal });
+            const unmarkedSourceElements = signal === undefined ? undefined : mount.readSourceElementsFor?.({ principal, traceId, signal, ...refusedAs });
             const readSourceElements = unmarkedSourceElements === undefined ? undefined : markReadElements(unmarkedSourceElements);
             const investigationReadable = mount.investigationReadableFor?.({ principal, traceId });
             const investigationIdentity = mount.investigationIdentityFor?.({ principal, traceId });

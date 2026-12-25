@@ -158,6 +158,7 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
   return {
     method: 'POST',
     url: '/v1/investigations/:id/checked-lists',
+    refusalAction: 'checked-list.save',
     permission: 'principal',
     capability: 'ai',
     params: savedCheckedListParamsSchema,
@@ -299,6 +300,7 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
   return {
     method: 'GET',
     url: '/v1/investigations/:id/checked-list',
+    refusalAction: 'checked-list.read',
     permission: 'principal',
     capability: 'ai',
     params: savedCheckedListParamsSchema,

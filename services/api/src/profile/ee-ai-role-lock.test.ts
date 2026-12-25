@@ -259,6 +259,27 @@ describe('the Assistant and a role that may not use AI features', () => {
   });
 });
 
+describe('a source the person may no longer read', () => {
+  async function actionOfRefusal(call: () => Promise<Answer>): Promise<string> {
+    const since = marks();
+    const { traceId } = errorResponseSchema.parse((await call()).json()).error;
+    const refused = since().events.filter((event) => event.result === 'denied');
+    expect(refused).toMatchObject([{ actorId: person.id, sourceId: 'demo', traceId }]);
+    return refused[0]?.action ?? '';
+  }
+
+  it('is recorded under the action of the route that asked: a summary, a question and a turn each their own', async () => {
+    person.granted = false;
+    const actions: Record<string, string> = {};
+    for (const [label, call] of [
+      ['a summary', () => rig.summary()],
+      ['a question', () => rig.ask('Which widget is W-1?')],
+      ['a turn', () => rig.turn('What is in view?')],
+    ] as const) actions[label] = await actionOfRefusal(call);
+    expect(actions).toEqual({ 'a summary': 'ai.case-summary.read', 'a question': 'ask.question', 'a turn': 'assistant.turn.closed' });
+  });
+});
+
 const runsUrl = (of: DeliveryRig) => `/v1/agent/investigations/${of.investigationId}/runs`;
 const startRun = (of: DeliveryRig, key: string) => of.post(runsUrl(of), { sourceId: 'demo', selection: [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })] }, { 'idempotency-key': key });
 const stateOf = async (runId: string): Promise<string> => agentRunStatusResponseSchema.parse((await rig.get(`${runsUrl(rig)}/${runId}`)).json()).state;

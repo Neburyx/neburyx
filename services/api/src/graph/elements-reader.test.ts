@@ -142,6 +142,26 @@ describe('the reader of the elements of a source', () => {
   });
 });
 
+describe('the action a refused read of elements is recorded under', () => {
+  const asking = (asked: string[]) => ({
+    require: async (call: Parameters<SourceAccess['requireView']>[0]) => (asked.push(call.auditAction ?? ''), Promise.reject(new AppError('NOT_FOUND'))),
+    requireView: async (call: Parameters<SourceAccess['requireView']>[0]) => (asked.push(call.auditAction ?? ''), Promise.reject(new AppError('NOT_FOUND'))),
+  });
+  const shownReader = reader(async () => Promise.reject(new Error('nothing is read for a refused source')));
+
+  it.each([
+    ['the route’s own where it names one', 'screening.read', 'screening.read'],
+    ['that of the read by references where it names none', undefined, 'graph.read_refs'],
+  ])('is %s, for the elements of a view and for those of a source', async (_name, auditAction, recorded) => {
+    const asked: string[] = [];
+    const deps = { shownReader, access: asking(asked), principal, traceId: 't', signal: new AbortController().signal, ...(auditAction === undefined ? {} : { auditAction }) };
+    await expect(createElementsReader({ ...deps, mapping: MAPPING, investigations: investigations() })(scope, refs)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(createSourceElementsReader(deps)({ sourceId: 'demo', mask: false }, refs)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(new Set(asked)).toEqual(new Set([recorded]));
+    expect(asked.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('the identity of the source of an investigation', () => {
   const identity = (state: 'available' | 'repointed' = 'available', sourceId = 'demo') => createInvestigationIdentity({ investigations: investigations(state, sourceId), principal, sourceIdentityHash: (id) => `hash-of-${id}` });
 

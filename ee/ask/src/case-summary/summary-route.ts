@@ -6,6 +6,7 @@ import type { TokenKeys } from './token-keys.js';
 import { SUMMARY_CLOSING_ACTION, SummaryHandled, auditInvestigationOf, elementCountOf, elementsHashOf } from './summarizer.js';
 
 const SUMMARY_URL = '/v1/summary';
+const SUMMARY_READ_AUDIT_ACTION = 'ai.case-summary.read';
 
 type EarlyOutcome = 'tooLarge' | 'read-failed' | 'cancelled' | 'error' | 'unavailable';
 
@@ -37,6 +38,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
   return {
     method: 'POST',
     url: SUMMARY_URL,
+    refusalAction: SUMMARY_READ_AUDIT_ACTION,
     permission: 'principal',
     capability: 'ai',
     requestSchema: summaryRequestSchema,

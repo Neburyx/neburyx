@@ -413,6 +413,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
   return {
     method: 'POST',
     url: ASK_QUESTION_URL,
+    refusalAction: ASK_QUESTION_ACTION,
     permission: 'principal',
     capability: 'ai',
     requestSchema: askQuestionRequestSchema,
@@ -466,6 +467,7 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
   return {
     method: 'POST',
     url: ASK_CONTINUE_URL,
+    refusalAction: ASK_CONTINUE_ACTION,
     permission: 'principal',
     capability: 'ai',
     requestSchema: askContinueRequestSchema,

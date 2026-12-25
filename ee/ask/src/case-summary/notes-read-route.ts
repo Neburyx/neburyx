@@ -1,6 +1,6 @@
 import { AI_NOTES_MAX_ENTRIES, AI_NOTES_MAX_SENTENCES, ExtensionRefusal, aiNotesQuerySchema, aiNotesResponseSchema, copyToNotesParamsSchema, type AiNotesCapability, type AiNotesResponse, type AuditSink, type ExtensionRequest, type ExtensionRoute, type SummaryReading, type ElementsScope, type ElementRefs } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
-import { storeNotesRead } from './notes-delivery.js';
+import { NOTES_READ_ACTION, storeNotesRead } from './notes-delivery.js';
 import { parseStoredEntry, rebuildEntry, refsOf, type RebuiltEntry, type StoredEntry } from './notes-rebuild.js';
 
 const READ_URL = '/v1/investigations/:id/draft/ai-notes';
@@ -60,6 +60,7 @@ export function createReadAiNotesRoute(options: { readonly maxRefs: () => number
   return {
     method: 'GET',
     url: READ_URL,
+    refusalAction: NOTES_READ_ACTION,
     permission: 'principal',
     capability: 'ai',
     params: copyToNotesParamsSchema,

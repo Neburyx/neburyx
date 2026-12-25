@@ -482,6 +482,7 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
   return {
     method: 'GET',
     url: '/v1/agent/investigations/:id/runs/:runId/checked-list',
+    refusalAction: 'checked-list.read',
     permission: 'principal',
     capability: 'ai',
     params: agentCheckedListParamsSchema,

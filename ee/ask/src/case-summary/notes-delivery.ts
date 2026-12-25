@@ -1,7 +1,7 @@
 import type { AuditSink, ExtensionRequest } from '@neburyx/contracts';
 import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 
-const NOTES_READ_ACTION = 'ai.notes.read';
+export const NOTES_READ_ACTION = 'ai.notes.read';
 const COPY_ATTEMPTED_ACTION = 'ai.case-summary.copy_attempted';
 
 /** The event of a delivery of AI notes, with no detail, stored on the durable writer before the notes are released; a writer that is not attached, that rejects or that times out refuses the read. */

@@ -31,6 +31,7 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
   return {
     method: 'POST',
     url: COPY_URL,
+    refusalAction: 'ai.case-summary.copied',
     permission: 'principal',
     capability: 'ai',
     params: copyToNotesParamsSchema,

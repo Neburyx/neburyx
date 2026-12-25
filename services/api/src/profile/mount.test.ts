@@ -560,6 +560,30 @@ describe('the refusals of a read of the gate', () => {
   });
 });
 
+describe('the action a route names for the refusals of its own reads', () => {
+  async function contextsOf(refusalAction?: string): Promise<unknown[]> {
+    const app = Fastify();
+    const contexts: unknown[] = [];
+    const given = (context: object) => (contexts.push({ ...context, principal: undefined, traceId: undefined, signal: undefined }), undefined);
+    resolvePrincipals(app, { resolve: async () => ({ id: 'p-1', displayName: 'Synthetic Person', role: 'investigator' }) }, { record: async () => undefined });
+    const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ method: 'GET', url: URL_OF_ROUTE, permission: 'principal', responseSchema: z.unknown(), handler: async () => 'ok', ...(refusalAction === undefined ? {} : { refusalAction }) }] }] };
+    mountExtensionRoutes(app, extension, { previewOn: true, audit: { record: async () => undefined }, askClassifier: communityAskClassifier, caseSummarizer: communityCaseSummarizer, signalOf: () => new AbortController().signal, askSourceReadableFor: given, readElementsFor: given, readSourceElementsFor: given });
+    await app.inject({ url: URL_OF_ROUTE });
+    await app.close();
+    return contexts;
+  }
+
+  it('is given to the check of the source and to both readers of its elements', async () => {
+    const named = await contextsOf('probe.read');
+    expect(named).toHaveLength(3);
+    for (const context of named) expect(context).toMatchObject({ auditAction: 'probe.read' });
+  });
+
+  it('is not made up where the route names none', async () => {
+    for (const context of await contextsOf()) expect(context).not.toHaveProperty('auditAction');
+  });
+});
+
 describe('the check of the source that an extension is given', () => {
   async function seenWith(askSourceReadableFor: Parameters<typeof mountExtensionRoutes>[2]['askSourceReadableFor']): Promise<ExtensionRequest | undefined> {
     const app = Fastify();

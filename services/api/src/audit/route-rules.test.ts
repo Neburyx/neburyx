@@ -78,6 +78,8 @@ const extensionCommands = composeProfileExtensions([createIdentityExtension(), c
 const commandNames = commandNamesOf(COMMANDS, extensionCommands);
 
 let routes: RegisteredRoute[] = [];
+/** The action each route of the AI extension names for a refused read, read from the started extension. */
+let refusalActions: Readonly<Record<string, string>> = {};
 
 const appWith = (more: Partial<AppOptions>) =>
   buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: testSourceGate(mapping).gate, exportFiles: createExportFileStore(exportDirectory), extension: createEvidenceExtension(), previewOn: true, ...more });
@@ -94,12 +96,9 @@ async function signInAppOf(mode: 'sso' | 'user_based') {
 }
 
 beforeAll(async () => {
-  const apps = [
-    await appWith({}),
-    await signInAppOf('sso'),
-    await signInAppOf('user_based'),
-    appOf(await boot({ ...PROVIDER, [AGENT_ENABLED_VARIABLE]: 'on', NEBURYX_CONFIG: withSource, NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) }, { appStore: memoryAppStore() })),
-  ];
+  const withAi = await boot({ ...PROVIDER, [AGENT_ENABLED_VARIABLE]: 'on', NEBURYX_CONFIG: withSource, NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) }, { appStore: memoryAppStore() });
+  refusalActions = Object.fromEntries((withAi.extension.routeGroups ?? []).flatMap((group) => group.routes.flatMap((route) => (route.refusalAction === undefined ? [] : [[`${route.method} ${route.url}`, route.refusalAction]]))));
+  const apps = [await appWith({}), await signInAppOf('sso'), await signInAppOf('user_based'), appOf(withAi)];
   routes = apps.flatMap((app) => registeredRoutesOf(app));
   await Promise.all(apps.map((app) => app.close()));
 }, 60_000);
@@ -108,6 +107,33 @@ afterAll(() => {
   rmSync(webRoot, { recursive: true, force: true });
   rmSync(exportDirectory, { recursive: true, force: true });
   removeAgentBootFolders();
+});
+
+describe('the action of a refused read of an extension route', () => {
+  it('is named by each route that reads a source or its elements again', () => {
+    expect(refusalActions).toEqual({
+      'POST /v1/ask': 'ask.question',
+      'POST /v1/ask/continue': 'ask.continue',
+      'POST /v1/summary': 'ai.case-summary.read',
+      'POST /v1/assistant/turns': 'assistant.turn.closed',
+      'GET /v1/investigations/:id/draft/ai-notes': 'ai.notes.read',
+      'POST /v1/investigations/:id/draft/ai-notes': 'ai.case-summary.copied',
+      'GET /v1/investigations/:id/screenings/:screeningId': 'screening.read',
+      'POST /v1/agent/investigations/:id/runs': 'agent.run.closed',
+      'GET /v1/agent/investigations/:id/runs/:runId/result': 'agent.run.result.read',
+      'GET /v1/agent/investigations/:id/runs/:runId/checked-list': 'checked-list.read',
+      'POST /v1/investigations/:id/checked-lists': 'checked-list.save',
+      'GET /v1/investigations/:id/checked-list': 'checked-list.read',
+    });
+  });
+
+  it('is one of the events its route’s rule names, the summary’s read excepted, whose success is that of the gate', () => {
+    const outside = Object.entries(refusalActions).filter(([route, action]) => {
+      const rule = ROUTE_RULES[route];
+      return rule === undefined || !('events' in rule) || !rule.events.some((event) => event.name === action);
+    });
+    expect(outside).toEqual([['POST /v1/summary', 'ai.case-summary.read']]);
+  });
 });
 
 describe('the written audit rule of each route', () => {

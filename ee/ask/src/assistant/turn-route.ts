@@ -61,7 +61,7 @@ import type { TokenKeys } from '../case-summary/token-keys.js';
 import type { AssistantThreadStore } from './thread-store.js';
 import type { AssistantSettings } from './settings.js';
 import { verdictRefusal } from './verdict-overview.js';
-import { noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
+import { TURN_CLOSED_ACTION, noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
 import { auditConfirmation, openDecision, waitingAnswer, type WaitContext } from './confirmation.js';
 import type { AssistantPendingStore } from './pending-store.js';
 import { countWords } from './words.js';
@@ -542,6 +542,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   return {
     method: 'POST',
     url: TURNS_URL,
+    refusalAction: TURN_CLOSED_ACTION,
     permission: 'principal',
     capability: 'ai',
     requestSchema: assistantTurnRequestSchema,
