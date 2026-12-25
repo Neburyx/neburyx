@@ -72,6 +72,7 @@
  * One row of every part of the header, so that a narrow header takes room from them in one order, each part no further than its floor:
  * the title, then a long case reference, then the note of the pill, then the state of the source line and the end of the source's name, and a case reference of the ordinary length last of all.
  * A source that is connected is the exception: "· connected" goes before anything else, as it takes only room the row has to spare.
+ * Under 1440, "Investigations /" goes next, whole, before any of these parts is cut (see the rules for `data-short` below).
  * The shrink weights are far apart, as flexbox scales them by each part's width, so that a later part gives way by less than a layout unit while an earlier one can.
  */
 .header-bar {
@@ -290,6 +291,24 @@
   flex: 0 0 max-content;
   width: 0;
   min-width: 0;
+}
+
+/*
+ * Under the width of the wider drawing, "Investigations /" gives way while the header is short of room: after "· connected", which then stays gone, and before the name is cut.
+ * The rail leads to the list as well.
+ */
+@media (width < 1440px) {
+  .header-bar[data-short] .header-identity nav {
+    display: none;
+  }
+
+  .header-bar[data-short] .header-identity > nav + * {
+    margin-left: 0;
+  }
+
+  .header-bar[data-short] .header-source .source-status-connected {
+    flex-basis: 100%;
+  }
 }
 
 .header-badge {

@@ -4,7 +4,7 @@ import type { AssistantTable } from "@neburyx/contracts";
 import type { CitationEntry } from "../summary/summary-model.js";
 import { cellOf, columnKinds, headerOf } from "./table-format.js";
 import { ASSISTANT_COPY, droppedRowsText, foldedRowsText, moreNotShownText, selectRowLabel, showSourceLabel } from "./copy.js";
-import { cuts, textWidthOf } from "./cut-text.js";
+import { cuts, textWidthOf } from "../cut/cut-text.js";
 
 const TABLE_FOLD_ABOVE = 10;
 const TABLE_FOLD_HEAD = 3;

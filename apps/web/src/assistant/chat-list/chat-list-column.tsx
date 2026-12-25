@@ -7,7 +7,7 @@ import { SEARCH_DEBOUNCE_MS } from '../../patterns/start-entity.js';
 import { ASSISTANT_PATH } from '../../shell/navigation.js';
 import { useClientState } from '../../state/context.js';
 import { useStoreSelector } from '../../state/store.js';
-import { cuts } from '../cut-text.js';
+import { cuts } from '../../cut/cut-text.js';
 import { ListFailure } from '../list-failure.js';
 import { useAssistantSession } from '../assistant-session.js';
 import { groupChats } from './chat-groups.js';

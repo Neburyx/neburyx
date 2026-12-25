@@ -10,7 +10,7 @@ import { AssistantSessionProvider, createAssistantSession } from '../assistant-s
 import { ChatListColumn } from './chat-list-column.js';
 
 const cutNow = vi.hoisted(() => ({ value: true }));
-vi.mock('../cut-text.js', () => ({ cuts: () => cutNow.value, textWidthOf: () => 0 }));
+vi.mock('../../cut/cut-text.js', () => ({ cuts: () => cutNow.value, textWidthOf: () => 0 }));
 
 afterEach(cleanup);
 
