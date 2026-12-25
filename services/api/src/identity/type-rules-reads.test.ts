@@ -108,7 +108,7 @@ interface Reply {
   readonly body: string;
 }
 
-type Send = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object, extra?: Readonly<Record<string, string>>) => Promise<Reply>;
+type Send = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object, extra?: Readonly<Record<string, string>>) => Promise<Reply>;
 type Ask = (send: Send) => Promise<Reply>;
 
 /** An application database whose recorded rules are those of the file the latest start was given, so that two starts of one test share what was saved. */
@@ -119,7 +119,9 @@ function database() {
       return held;
     },
   });
-  return { store, record: (rules: EffectiveRules): void => void (held = rules) };
+  // where the files of exports are kept, which outlive a start as the database does
+  const exports = mkdtempSync(join(folder, 'exports-'));
+  return { store, exports, record: (rules: EffectiveRules): void => void (held = rules) };
 }
 
 interface Starting {
@@ -179,9 +181,8 @@ async function application(options: Starting = {}) {
   const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
   const lines: string[] = [];
   const errors: string[] = [];
-  const { store, record } = options.database ?? database();
+  const { store, exports, record } = options.database ?? database();
   record(held);
-  const exports = mkdtempSync(join(folder, 'exports-'));
   const result = await start(
     { DATABASE_URL, NEBURYX_CONFIG: file, NEBURYX_LOOKUP_CONFIG: lookupFile, ...TOTP_ENVIRONMENT, DEMO_USER: 'u', DEMO_PASSWORD: 'p' },
     {
@@ -406,40 +407,103 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'GET /v1/watchlists': 'the version and size of each approved list: of no source and no type',
   'GET /v1/evidence-packs/status': 'whether packs can be made: reads no source',
   'POST /v1/investigations/:id/evidence-packs': 'the evidence extension is not part of this composition, so nothing is captured',
-  'GET /v1/evidence-packs': 'packs are stored work, and this composition keeps none',
-  'GET /v1/investigations/:id/evidence-packs': 'packs are stored work, and this composition keeps none',
-  'GET /v1/evidence-packs/:id': 'packs are stored work, and this composition keeps none',
-  'GET /v1/evidence-packs/:id/download': 'packs are stored work, and this composition keeps none',
+  'GET /v1/evidence-packs': 'this composition keeps no packs; a pack made before a rule belongs to adding a rule to a deployment (stored work made before the rule)',
+  'GET /v1/investigations/:id/evidence-packs': 'this composition keeps no packs; a pack made before a rule belongs to adding a rule to a deployment (stored work made before the rule)',
+  'GET /v1/evidence-packs/:id': 'this composition keeps no packs; a pack made before a rule belongs to adding a rule to a deployment (stored work made before the rule)',
+  'GET /v1/evidence-packs/:id/download': 'this composition keeps no packs; a pack made before a rule belongs to adding a rule to a deployment (stored work made before the rule)',
   'POST /v1/assistant/turns': 'AI features are not part of this composition',
-  'GET /v1/assistant/investigations/:id/thread': 'AI features are not part of this composition',
+  'GET /v1/assistant/investigations/:id/thread': 'AI features are not part of this composition; a thread kept before a rule belongs to adding a rule to a deployment (stored work made before the rule)',
   'POST /v1/assistant/investigations/:id/thread/clear': 'AI features are not part of this composition',
-  'POST /v1/lookup/send': 'sends only what an approval of prepare holds, and prepare has its cases',
+  'POST /v1/lookup/send': 'sends only what an approval of prepare holds, and prepare has its cases; an approval given before a rule belongs to adding a rule to a deployment (stored work made before the rule)',
   'POST /v1/lookup/deny': 'records that an approval was not used: reads no source',
   'GET /v1/investigations/:id/views': 'lists the views of one investigation by the names and notes their authors typed: holds nothing of the source',
-  'GET /v1/exports/:id': 'the state of a stored file: what it holds was read by the export, which has its case',
-  'GET /v1/exports/:id/download': 'a stored file: what it holds was read by the export, which has its case',
-  'PUT /v1/investigations/:id/draft': 'writes stored work: reads no source',
-  'PUT /v1/investigations/:id': 'renames stored work: reads no source',
-  'POST /v1/investigations/:id/status': 'changes stored work: reads no source',
-  'DELETE /v1/investigations/:id': 'deletes stored work: reads no source',
-  'POST /v1/investigations/:id/restore': 'restores stored work: reads no source',
-  'DELETE /v1/patterns/:id': 'deletes stored work: reads no source',
-  'POST /v1/patterns/:id/copy': 'copies stored work: reads no source',
-  'POST /v1/investigations/:id/views': 'writes stored work: reads no source',
-  'PUT /v1/investigations/:id/views/:viewId': 'renames stored work: reads no source',
-  'POST /v1/investigations/:id/views/:viewId/delete': 'deletes stored work: reads no source',
-  'POST /v1/investigations/:id/views/:viewId/restore': 'restores stored work: reads no source',
+  'GET /v1/exports/:id': 'answers with the state, format, name and size of a file, and nothing that is in it',
+  'DELETE /v1/investigations/:id': 'answers with the identifier, version and dates of what was deleted, and nothing saved in it',
+  'DELETE /v1/patterns/:id': 'answers with the identifier, version and dates of what was deleted, and nothing saved in it',
+  'POST /v1/investigations/:id/views': 'answers with the name, notes and title the request typed, identifiers, versions and times: nothing the view holds',
+  'PUT /v1/investigations/:id/views/:viewId': 'answers with the name and notes of the view, which its author typed, who saved it and when: nothing the view holds',
+  'POST /v1/investigations/:id/views/:viewId/delete': 'answers with identifiers, versions, dates and how many views are left: nothing the view held',
 };
 
-/** The listings and the open of saved work, which have their own case below. */
-const SAVED_WORK = ['GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/patterns', 'GET /v1/views'];
+/** The routes whose cases are over work saved before the rule, besides the ones of `OVER_SAVED`. */
+const SAVED_WORK = ['GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/patterns', 'GET /v1/views', 'PUT /v1/investigations/:id/draft'];
+
+const created = z.object({ id: z.string() });
+const ifMatch = (version: number): Readonly<Record<string, string>> => ({ 'if-match': `"${String(version)}"` });
+
+/** The work one person saved on the file without the rule: an investigation that starts at a vault, with a view and a file of it, and patterns through what the rule hides; and a pattern another person offers. */
+async function savedBefore(who: Role) {
+  const shared = database();
+  const before = await application({ rules: plain, database: shared });
+  const send = before.as(who);
+  const save = (name: string, over: object) => ({ sourceId: 'demo', name, ...over });
+  const answeredAs = async <Shape>(shape: z.ZodType<Shape>, reply: Promise<Reply>): Promise<Shape> => {
+    const { status, body } = await reply;
+    expect(status, body).toBeLessThan(300);
+    return shape.parse(JSON.parse(body));
+  };
+
+  const { investigation } = await answeredAs(z.object({ investigation: z.object({ id: z.string(), version: z.number() }), draft: z.object({ version: z.number() }) }), send('POST', '/v1/investigations', { sourceId: 'demo', entity: element('vault', 'v-secret') }));
+  const { view, draft } = await answeredAs(z.object({ view: created, draft: z.object({ version: z.number() }) }), send('POST', `/v1/investigations/${investigation.id}/views`, { name: 'Mine so far', notes: null }, ifMatch(1)));
+  const file = await answeredAs(created, send('POST', `/v1/investigations/${investigation.id}/exports`, { kind: 'view', format: 'json', entities: [element('vault', 'v-secret')], edges: [] }));
+  const pattern = await answeredAs(created, send('POST', '/v1/patterns', save('First', { kind: 'definition', definition: steps('OWNS', 'vault'), anchor: P1 })));
+  await answeredAs(created, send('POST', '/v1/patterns', save('Second', { kind: 'definition', definition: steps('KNOWS', 'person'), anchor: P1 })));
+  await answeredAs(created, send('POST', '/v1/patterns', save('Third', { kind: 'preset-run', presetId: 'own-vault', params: {} })));
+  const other = before.as('administrator');
+  const offered = await answeredAs(created, other('POST', '/v1/patterns', save('Offered', { kind: 'definition', definition: steps('OWNS', 'vault') })));
+  await answeredAs(created, other('PUT', `/v1/patterns/${offered.id}`, { expectedVersion: 1, visibility: 'shared' }));
+  await before.app.close();
+  return { shared, investigation, draftVersion: draft.version, viewId: view.id, exportId: file.id, patternId: pattern.id, offeredId: offered.id };
+}
+
+type Made = Awaited<ReturnType<typeof savedBefore>>;
+type OnSaved = (send: Send, made: Made) => Promise<Reply>;
+
+/** The same person's answer once the rule is there. */
+async function onceRuled(who: Role, ask: OnSaved) {
+  const made = await savedBefore(who);
+  const after = await application({ database: made.shared });
+  const reply = await ask(after.as(who), made);
+  await after.app.close();
+  return { ...reply, made };
+}
+
+const removed = async (send: Send, { investigation }: Made): Promise<void> => {
+  const reply = await send('DELETE', `/v1/investigations/${investigation.id}`, undefined, ifMatch(investigation.version));
+  expect(reply.status, reply.body).toBe(200);
+};
+const NO_SUCH_ID = '0192f000-0000-7000-8000-00000000dead';
+
+interface Changed {
+  readonly route: string;
+  readonly name: string;
+  readonly ask: OnSaved;
+  /** The status of the restricted person's answer. */
+  readonly status: number;
+  /** The same request with an ID nothing is saved under, which a refusal must equal. */
+  readonly unknown?: OnSaved;
+}
+
+/** Requests over work saved before the rule whose answer holds what was saved. */
+const OVER_SAVED: readonly Changed[] = [
+  { route: 'PUT /v1/investigations/:id', name: 'the rename of an investigation', status: 200, ask: (send, { investigation }) => send('PUT', `/v1/investigations/${investigation.id}`, { title: 'Renamed', expectedVersion: investigation.version }) },
+  { route: 'POST /v1/investigations/:id/status', name: 'the close of an investigation', status: 200, ask: (send, { investigation }) => send('POST', `/v1/investigations/${investigation.id}/status`, { status: 'closed', expectedVersion: investigation.version }) },
+  { route: 'GET /v1/investigations', name: 'the list of deleted investigations', status: 200, ask: async (send, made) => (await removed(send, made), send('GET', '/v1/investigations?deleted=true')) },
+  { route: 'POST /v1/investigations/:id/restore', name: 'the restore of a deleted investigation', status: 200, ask: async (send, made) => (await removed(send, made), send('POST', `/v1/investigations/${made.investigation.id}/restore`, { expectedVersion: made.investigation.version + 1 })) },
+  { route: 'POST /v1/investigations/:id/views/:viewId/restore', name: 'the restore of a view', status: 200, ask: (send, { investigation, viewId, draftVersion }) => send('POST', `/v1/investigations/${investigation.id}/views/${viewId}/restore`, undefined, ifMatch(draftVersion)) },
+  { route: 'POST /v1/patterns/:id/copy', name: 'the copy of a pattern', status: 404, ask: (send, { patternId }) => send('POST', `/v1/patterns/${patternId}/copy`), unknown: (send) => send('POST', `/v1/patterns/${NO_SUCH_ID}/copy`) },
+  { route: 'POST /v1/patterns/:id/copy', name: 'the copy of a pattern another person offers', status: 404, ask: (send, { offeredId }) => send('POST', `/v1/patterns/${offeredId}/copy`), unknown: (send) => send('POST', `/v1/patterns/${NO_SUCH_ID}/copy`) },
+  { route: 'PUT /v1/patterns/:id', name: 'the rename of a pattern', status: 404, ask: (send, { patternId }) => send('PUT', `/v1/patterns/${patternId}`, { expectedVersion: 1, name: 'Renamed' }) },
+  { route: 'POST /v1/patterns/:id/run', name: 'the run of a saved pattern', status: 200, ask: (send, { patternId }) => send('POST', `/v1/patterns/${patternId}/run`, {}) },
+  { route: 'GET /v1/exports/:id/download', name: 'the download of a file', status: 403, ask: (send, { exportId }) => send('GET', `/v1/exports/${exportId}/download`) },
+];
 
 describe('the routes of the application', () => {
   it('has a case for every registered route, or says why it needs none', async () => {
     const started = await application();
     const registered = [...new Set(registeredRoutesOf(started.app).filter(({ method }) => method !== 'HEAD').map(({ method, url }) => `${method} ${url}`))];
     await started.app.close();
-    const cased = new Set([...SHOWN.map(({ route }) => route), ...NAMED.map(({ route }) => route), ...SAVED_WORK]);
+    const cased = new Set([...SHOWN.map(({ route }) => route), ...NAMED.map(({ route }) => route), ...OVER_SAVED.map(({ route }) => route), ...SAVED_WORK]);
     expect(registered.filter((route) => !cased.has(route) && NO_CASE[route] === undefined)).toEqual([]);
     expect([...cased, ...Object.keys(NO_CASE)].filter((route) => !registered.includes(route))).toEqual([]);
     expect([...cased].filter((route) => NO_CASE[route] !== undefined)).toEqual([]);
@@ -526,30 +590,10 @@ describe('the counts of a restricted person', () => {
   });
 });
 
-describe('saved work made before the rule', () => {
-  const save = (name: string, over: object) => ({ sourceId: 'demo', name, ...over });
-  const created = z.object({ id: z.string() });
-
-  /** An investigation that starts at a vault and patterns through it, saved on the file without the rule by one person, and the names listed for them once the rule is there. */
+describe('work saved before the rule', () => {
+  /** The names listed for one person, and their investigation as it opens, once the rule is there. */
   async function listedAfter(who: Role) {
-    const shared = database();
-    const before = await application({ rules: plain, database: shared });
-    const send = before.as(who);
-    const opened = await send('POST', '/v1/investigations', { sourceId: 'demo', entity: element('vault', 'v-secret') });
-    const { investigation, draft } = z.object({ investigation: created, draft: z.object({ version: z.number() }) }).parse(JSON.parse(opened.body));
-    const view = await send('POST', `/v1/investigations/${investigation.id}/views`, { name: 'Mine so far', notes: null }, { 'if-match': `"${String(draft.version)}"` });
-    expect(view.status, view.body).toBe(201);
-    const saved = [
-      await send('POST', '/v1/patterns', save('First', { kind: 'definition', definition: steps('OWNS', 'vault'), anchor: P1 })),
-      await send('POST', '/v1/patterns', save('Second', { kind: 'definition', definition: steps('KNOWS', 'person'), anchor: P1 })),
-      await send('POST', '/v1/patterns', save('Third', { kind: 'preset-run', presetId: 'own-vault', params: {} })),
-    ];
-    expect(saved.map(({ status }) => status)).toEqual([201, 201, 201]);
-    const other = before.as('administrator');
-    const offered = await other('POST', '/v1/patterns', save('Offered', { kind: 'definition', definition: steps('OWNS', 'vault') }));
-    expect((await other('PUT', `/v1/patterns/${created.parse(JSON.parse(offered.body)).id}`, { expectedVersion: 1, visibility: 'shared' })).status).toBe(200);
-    await before.app.close();
-
+    const { shared, investigation } = await savedBefore(who);
     const after = await application({ database: shared });
     const listed = after.as(who);
     const answers = [await listed('GET', '/v1/investigations'), await listed('GET', `/v1/investigations/${investigation.id}`), await listed('GET', '/v1/views'), await listed('GET', '/v1/patterns?sourceId=demo')];
@@ -566,6 +610,36 @@ describe('saved work made before the rule', () => {
     expect([restricted[2], free[2]].map((body) => body?.includes('Mine so far'))).toEqual([true, true]);
     expect(restricted.at(-1)).not.toContain('Offered');
     expect(free.at(-1)).toContain('Offered');
+  });
+
+  it.each(OVER_SAVED)('answers $name of a restricted person with nothing hidden, where a person with no rule is answered with it', async ({ ask, status, unknown }) => {
+    const [restricted, free] = [await onceRuled('investigator', ask), await onceRuled('administrator', ask)];
+    expect(restricted.status, restricted.body).toBe(status);
+    expect(restricted.body).not.toMatch(HIDDEN);
+    expect(free.status, free.body).toBeLessThan(300);
+    expect(free.body).toMatch(HIDDEN);
+    if (unknown !== undefined) expect(comparable(restricted)).toEqual(comparable(await onceRuled('investigator', unknown)));
+  });
+
+  it('answers the draft save of a restricted person with nothing hidden, and keeps what the draft held', async () => {
+    const made = await savedBefore('investigator');
+    const path = `/v1/investigations/${made.investigation.id}`;
+    const opening = z.object({ draft: z.object({ version: z.number(), layout: z.looseObject({}), queryContext: z.looseObject({}), notes: z.string().nullable() }), basis: z.string() });
+    const after = await application({ database: made.shared });
+    const send = after.as('investigator');
+    const { draft, basis } = opening.parse(JSON.parse((await send('GET', path)).body));
+    const { version, layout, queryContext } = draft;
+    const written = await send('PUT', `${path}/draft`, { layout, queryContext, notes: 'Looked again', basis }, ifMatch(version));
+    await after.app.close();
+    expect(written.status, written.body).toBe(200);
+    expect(written.body).not.toMatch(HIDDEN);
+
+    // the answer holds no document, so what the save was of is read where no rule is
+    const again = await application({ rules: plain, database: made.shared });
+    const kept = await again.as('investigator')('GET', path);
+    await again.app.close();
+    expect(kept.body).toContain('Looked again');
+    expect(kept.body).toMatch(HIDDEN);
   });
 });
 
