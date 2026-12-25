@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { investigationResponseSchema, type ProfileExtension } from '@neburyx/contracts';
 import { expect } from 'vitest';
 import { buildApp } from '../app.js';
@@ -118,15 +119,16 @@ export async function started(words: Words, hidden: Hidden, store: MemoryAppStor
   const executor = new TestExecutor(withOnlineIndexes(firstSource(mapping), (call) => (call.templateId.endsWith('-load-many') ? (options.readBy?.(call, () => source(call)) ?? (options.outcome === undefined ? source(call) : Promise.resolve(options.outcome))) : source(call))));
   const declaredTypesOf = () => ({ entityTypes: new Set([words.plain, words.item, words.hidden]), relationshipTypes: new Set([words.knows, words.owns, words.keptIn, words.opens]) });
   const community = communitySeams();
-  const refusingReads: AuditSink = { record: (event, recording) => (event.action === 'graph.read_refs' ? Promise.reject(new Error('the audit store is down')) : community.audit.record(event, recording)) };
+  const checked = checkedAuditSink(community.audit);
+  const refusingReads: AuditSink = { record: (event, recording) => (event.action === 'graph.read_refs' ? Promise.reject(new Error('the audit store is down')) : checked.record(event, recording)) };
   const { person } = options;
   const restricting = restrictingPolicy({ [ME]: hidden });
   const { events } = options;
   const collecting = (sink: AuditSink): AuditSink => (events === undefined ? sink : { record: (event, recording) => (events.push(event), sink.record(event, recording)) });
   const seams = {
     ...community,
-    audit: collecting(community.audit),
-    ...(community.readAudit === undefined ? {} : { readAudit: collecting(community.readAudit) }),
+    audit: collecting(checked),
+    ...(community.readAudit === undefined ? {} : { readAudit: collecting(checkedAuditSink(community.readAudit)) }),
     policy: options.policy?.(restricting) ?? restricting,
     ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person) } }),
     ...(options.auditFails === true ? { audit: refusingReads, readAudit: refusingReads } : {}),

@@ -1,3 +1,4 @@
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { ExtensionRefusal, agentCheckedListResponseSchema, entityViewKey, type AgentCheckedListResponse, type AuditEvent, type AgentRunEntry, type ElementRefs, type ExtensionRequest, type PackPatternList, type StoredElements, type SummaryReading } from '@neburyx/contracts';
 import { viewKeysOf } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCheckedListRoute } from './checked-list.js';
@@ -174,9 +175,9 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     return options.events === undefined || options.events === 'none' ? { started: undefined, closed: undefined, steps: [], duplicateSteps: 0 } : options.events;
   };
   const delivered: AuditEvent[] = [];
-  const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
+  const durable = () => checkedAuditSink({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
   const queued: AuditEvent[] = [];
-  const audit = { record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) };
+  const audit = checkedAuditSink({ record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) });
   const route = createAgentRunCheckedListRoute({ store, durable, bindingsOf, ...(options.events === 'none' ? {} : { runEvents }) });
   const investigationId = options.investigationId ?? INVESTIGATION;
   const hidden = options.hidden ?? new Set<string>();
