@@ -6,7 +6,9 @@ import type { InvestigationStore } from '../db/investigations-repository.js';
 import { AppError } from '../errors.js';
 import { sourceStateOf } from '../investigations/investigation-service.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
-import { checkLimitPassed } from '../investigations/visible-items.js';
+import type { ReadRefsService } from '../graph/read-refs-service.js';
+import { restrictionOf, type Restriction } from '../mapping/narrow.js';
+import { checkLimitPassed, createReferenceCheck } from '../investigations/visible-items.js';
 import { sourceChangedRefusal } from '../investigations/read-only.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
@@ -17,7 +19,7 @@ import { hasRevealPermit, isRevealPermitted } from '../masking/reveal-permit.js'
 import { personDecisionOf, type AuditEvent, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
-import { namedElementsOf, rowReferencesOf } from './held-references.js';
+import { apiReferencesOf, namedElementsOf, rowReferencesOf } from './held-references.js';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from './limits.js';
 import { exportHeaderOf } from './header.js';
 import { exportJsonOf } from './json-file.js';
@@ -41,8 +43,10 @@ interface Deps {
   readonly reader: ShownReader;
   readonly mapping: MappingModel;
   readonly access: SourceAccess;
-  /** Puts a reference into the form a row keeps. */
-  readonly references: Pick<StoredReferences, 'toStored'>;
+  /** Puts a reference into the form a row keeps, and a row's back into the form it is read by. */
+  readonly references: Pick<StoredReferences, 'toStored' | 'entityId'>;
+  /** Reads what a file holds again, for a download by a person a type is hidden from. */
+  readonly readRefs: ReadRefsService;
   readonly policy: PolicyProvider;
   readonly declaredTypesOf?: DeclaredTypesOf | undefined;
   /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
@@ -76,10 +80,16 @@ interface ExportDownload {
 export interface ExportService {
   create(call: CreateExportCall): Promise<CreateExportResponse>;
   get(call: { readonly traceId: string; readonly principal: Principal; readonly id: string }): Promise<ExportRecord>;
-  download(call: { readonly traceId: string; readonly principal: Principal; readonly id: string }): Promise<ExportDownload>;
+  download(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal }): Promise<ExportDownload>;
 }
 
 type DownloadRefusal = 'access-changed' | 'export-source-changed' | 'export-not-allowed';
+
+/** What the person may have of a file of theirs: what a type hidden from them now is, and the version they were judged under. */
+interface Servable {
+  readonly restriction: Restriction | undefined;
+  readonly policyVersion: string;
+}
 
 /** Why the person may not have a file now. `keepsFile`: a request that asks for its values may still have it. */
 interface Refusal {
@@ -199,6 +209,7 @@ interface KeptFile {
 
 export function createExportService(deps: Deps): ExportService {
   const now = deps.clock ?? (() => new Date());
+  const checkReferences = createReferenceCheck({ access: deps.access, readRefs: deps.readRefs });
 
   /** A failing audit sink fails the call closed: nothing is kept or handed out that the audit does not know of. */
   async function record(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly action: string; readonly detail: { readonly format: 'json' | 'csv' | 'png'; readonly kind?: 'table-csv'; readonly tab?: TableTab; readonly rows?: number; readonly columns?: number; readonly entities?: number; readonly relationships?: number; readonly maskedFields?: number; readonly summary?: { readonly runId: string; readonly kept: number; readonly dropped: number } } }, transaction?: AuditTransaction): Promise<void> {
@@ -225,8 +236,8 @@ export function createExportService(deps: Deps): ExportService {
     await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: 'denied', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal } } });
   }
 
-  /** Why this person may not have the bytes of a file of theirs as things stand now, asked of the download and of the file's own record alike; `undefined` when they may. */
-  async function refusalOf(principal: Principal, row: ExportRow, investigation: { readonly sourceId: string; readonly ownerId: string }): Promise<Refusal | undefined> {
+  /** Why this person may not have the bytes of a file of theirs as things stand now, asked of the download and of the file's own record alike; no source is read. */
+  async function judge(principal: Principal, row: ExportRow, investigation: { readonly sourceId: string; readonly ownerId: string }): Promise<Refusal | Servable> {
     const deletes = (reason: DownloadRefusal): Refusal => ({ reason, keepsFile: false });
     const source = deps.mapping.sources.find((candidate) => candidate.id === investigation.sourceId);
     // an export made before the identity was recorded cannot be shown to come from the source as it is, so it is refused
@@ -251,7 +262,30 @@ export function createExportService(deps: Deps): ExportService {
       // one who may still reveal only did not ask: nothing is handed out, and the file is kept for a request that does
       return { reason: 'access-changed', keepsFile: decision.mayReveal === true };
     }
-    return undefined;
+    return { restriction: restrictionOf(decision), policyVersion: decision.policyVersion };
+  }
+
+  /**
+   * For a person a type is hidden from, everything the file names is read again: an element that no longer comes back to them, or a row that does not say what its file holds, refuses the file. A source that gives no
+   * answer refuses this request alone, and the file is kept.
+   */
+  async function stillHeld(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, sourceId: string, restriction: Restriction, policyVersion: string, held: StoredElements | null): Promise<boolean> {
+    if (held === null) return false;
+    let failure: AppError | undefined;
+    const [result] = await checkReferences({
+      traceId: call.traceId,
+      principal: call.principal,
+      sourceId,
+      restriction,
+      judgedUnder: policyVersion,
+      copies: [apiReferencesOf(deps.references, held)],
+      ...(call.signal === undefined ? {} : { signal: call.signal }),
+      onUnchecked: (error) => {
+        failure = error;
+      },
+    });
+    if (failure !== undefined) throw failure;
+    return result === 'checked';
   }
 
   /** A refused download: unless a request that asks for the values may still have the file, it is deleted and the export expired, and the refusal stands whatever becomes of the event. */
@@ -351,7 +385,7 @@ export function createExportService(deps: Deps): ExportService {
       filename: tableExportFilename(exportedAt),
       masked: plannedFrom.mask,
       maskedFields: read.maskedFields,
-      named: namedElementsOf(read.nodes, read.edges),
+      named: namedElementsOf(read.nodes, read.edges, { supports: false }),
       restricted: facts.restricted,
       detail: { format: 'csv', kind: 'table-csv', tab: request.tab, rows: built.rows, columns: columns.length, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields },
     });
@@ -399,7 +433,8 @@ export function createExportService(deps: Deps): ExportService {
         filename: exportFilename(format, exportedAt),
         masked: plannedFrom.mask,
         maskedFields: read.maskedFields,
-        named: namedElementsOf(read.nodes, read.edges),
+        // only the JSON file writes the supports a derived relationship was made from
+        named: namedElementsOf(read.nodes, read.edges, { supports: format === 'json' }),
         restricted: facts.restricted,
         detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields, ...(included === undefined ? {} : { summary: { runId: included.runId, kept: included.kept, dropped: included.dropped } }) },
       });
@@ -412,10 +447,10 @@ export function createExportService(deps: Deps): ExportService {
       const { row, investigation } = found;
       const record = exportRecordOf(row);
       // its name and size are not told to a person its download would be refused; only a download deletes or expires
-      const refusal = await refusalOf(call.principal, row, investigation);
-      if (refusal === undefined) return record;
-      await recordDownloadRefusal(call, record, investigation.sourceId, refusal.reason);
-      throw new AppError('ACCESS_DENIED', { reason: refusal.reason });
+      const judged = await judge(call.principal, row, investigation);
+      if (!('reason' in judged)) return record;
+      await recordDownloadRefusal(call, record, investigation.sourceId, judged.reason);
+      throw new AppError('ACCESS_DENIED', { reason: judged.reason });
     },
 
     async download(call) {
@@ -430,8 +465,11 @@ export function createExportService(deps: Deps): ExportService {
       }
 
       const refusable = { ...row, storageKey: row.storageKey, format: row.format };
-      const refusal = await refusalOf(call.principal, row, investigation);
-      if (refusal !== undefined) return refuseDownload(call, refusable, investigation.sourceId, refusal);
+      const judged = await judge(call.principal, row, investigation);
+      if ('reason' in judged) return refuseDownload(call, refusable, investigation.sourceId, judged);
+      if (judged.restriction !== undefined && !(await stillHeld(call, investigation.sourceId, judged.restriction, judged.policyVersion, row.heldReferences))) {
+        return refuseDownload(call, refusable, investigation.sourceId, { reason: 'access-changed', keepsFile: false });
+      }
 
       const bytes = await deps.files.read(row.storageKey);
       if (bytes === undefined) {

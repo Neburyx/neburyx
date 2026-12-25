@@ -997,6 +997,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         mapping,
         access,
         references: createStoredReferences(mapping, referenceKeys),
+        readRefs,
         policy: seams.policy,
         declaredTypesOf: options.declaredTypesOf,
         stillAllowed,
@@ -1059,7 +1060,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const params = profileParamsSchema.safeParse(request.params);
         if (!entityQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
         const principal = principalOf(request);
-        const file = await exportService.download({ traceId: request.id, principal: principal, id: params.data.id });
+        const file = await exportService.download({ traceId: request.id, principal: principal, id: params.data.id, signal: signalOf(request) });
         return reply
           .header('content-type', file.contentType)
           .header('content-disposition', `attachment; filename="${file.filename}"`)

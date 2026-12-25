@@ -22,11 +22,11 @@ const convertedAll = ({ entities, relationships }: StoredElements, conversion: C
 
 const distinct = <T>(list: readonly T[]): T[] => [...new Map(list.map((entry) => [canonicalJson(entry), entry])).values()];
 
-/** Every element a file made from these items names: the entities, both ends of every relationship, the relationships and the supports a derived one names. */
-export function namedElementsOf(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): StoredElements {
+/** Every element a file made from these items names: the entities, both ends of every relationship and the relationships; `supports` adds the relationships a derived one names, for a file that writes them. */
+export function namedElementsOf(nodes: readonly GraphNode[], edges: readonly GraphEdge[], { supports }: { readonly supports: boolean }): StoredElements {
   return {
     entities: distinct([...nodes.map((node) => node.ref), ...edges.flatMap((edge) => [edge.from, edge.to])]),
-    relationships: distinct(edges.flatMap((edge) => [edge.ref, ...(edge.derivation?.supportingEdgeRefs ?? [])])),
+    relationships: distinct(edges.flatMap((edge) => [edge.ref, ...(supports ? (edge.derivation?.supportingEdgeRefs ?? []) : [])])),
   };
 }
 

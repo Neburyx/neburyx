@@ -179,7 +179,7 @@ const KEPT = derivedRef('same-gadget', 'W-1', 'W-2');
 const LEFT_OUT = derivedRef('same-gadget', 'W-1', 'W-3');
 const ENDS = [el('widget', 'W-1'), el('widget', 'W-2'), el('widget', 'W-3')];
 
-const ruledRig = (person: string) => startExportRig({ policy: restrictingPolicy({ [person]: { entityTypes: ['secret'] } }), declaredTypesOf: withSecret, derived: [SAME_GADGET_RULE], answer: leftOutForW3, widgets: ['W-1', 'W-2', 'W-3'] });
+const ruledRig = (person: string) => startExportRig({ policy: restrictingPolicy({ [person]: { entityTypes: ['secret'] } }), declaredTypesOf: withSecret, derived: [SAME_GADGET_RULE], answer: leftOutForW3, widgets: ['W-1', 'W-2', 'W-3'], links: ['W-1-GT-1', 'W-2-GT-1'] });
 
 describe('exports of a derived reference that its read leaves out', () => {
   it.each(['json', 'csv'] as const)('leave it out of a %s export of a view and keep the other', async (format) => {
@@ -382,5 +382,27 @@ describe('what is not yet retrieved, for a person a type is hidden from', () => 
     expect(await read(HIDDEN_LINKS)).toEqual([unknown, unknown]);
     const kept = { notRetrieved: { value: 9, quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 };
     expect(await read({})).toEqual([kept, kept]);
+  });
+});
+
+describe('a file made before an element it names was labelled as a hidden type', () => {
+  it('is refused and deleted: the read asked for the download leaves that element out', async () => {
+    let labelled = false;
+    const rig = await startExportRig({
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['gadget'] } }),
+      declaredTypesOf,
+      // the source answers as Neo4j would: a statement that leaves the hidden label out no longer matches a node that now carries it
+      answer: (call) => (labelled && call.templateId === 'entity-load-many' && call.cypher.includes('Gadget') ? { status: 'rows', rows: [] } : undefined),
+    });
+    const investigation = await rig.open();
+    const made = createExportResponseSchema.parse((await rig.create(investigation.id, view('json'))).json());
+    if (!('id' in made)) throw new Error('the export left no file');
+    labelled = true;
+    const response = await rig.download(made.id);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired' });
+    expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
   });
 });

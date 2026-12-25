@@ -13,6 +13,8 @@ import { communitySeams } from '../seams/community-seams.js';
 import { el, exportWebRoot, idsOf, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
+import type { ExecuteOutcome } from '../gate/executor.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -694,6 +696,106 @@ describe('calls that were killed, and the codes a retry meets', () => {
     await purgeDeletedInvestigations(purgeOf(rig, investigation.id));
     await removePurgedFiles(maintenance(rig));
     expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+});
+
+describe('the download of a file for a person a type is hidden from', () => {
+  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) });
+
+  /** A file made, and what the source and the audit do from then on. */
+  async function restricted() {
+    const after: { gone: Set<string>; fails: ExecuteOutcome | undefined; unrecorded: string } = { gone: new Set(), fails: undefined, unrecorded: '' };
+    const rig = await startExportRig({
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }),
+      declaredTypesOf,
+      widgets: (id) => !after.gone.has(id),
+      answer: (call) => (call.templateId === 'entity-load-many' ? after.fails : undefined),
+      failAudit: (action) => action === after.unrecorded,
+    });
+    const { record } = await ready(rig);
+    return { rig, after, record };
+  }
+
+  const reads = (rig: ExportRig): number => rig.executor.calls.filter((call) => call.templateId === 'entity-load-many').length;
+  const denied = (rig: ExportRig) => rig.events.filter((event) => event.action === 'export.download' && event.result === 'denied');
+
+  async function refusedAndDeleted(rig: ExportRig, id: string) {
+    const response = await rig.download(id);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(response.body).not.toContain('Ana Silva');
+    expect(firstRow(rig)).toMatchObject({ status: 'expired', storageKey: null });
+    expect(await rig.files.list()).toEqual([]);
+    expect(denied(rig)).toEqual([expect.objectContaining({ detail: { export: { format: 'json', refusal: 'access-changed' } } })]);
+  }
+
+  it('reads everything the file names again and serves it while all of it comes back', async () => {
+    const { rig, record } = await restricted();
+    const before = reads(rig);
+    expect((await rig.download(record.id)).statusCode).toBe(200);
+    expect(reads(rig)).toBeGreaterThan(before);
+    await rig.stop();
+  });
+
+  it('refuses and deletes a file that names an element the source no longer answers', async () => {
+    const { rig, after, record } = await restricted();
+    after.gone.add('W-2');
+    await refusedAndDeleted(rig, record.id);
+    await rig.stop();
+  });
+
+  it('refuses and deletes a file whose row does not say what it holds, with no read', async () => {
+    const { rig, record } = await restricted();
+    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: null };
+    const before = reads(rig);
+    await refusedAndDeleted(rig, record.id);
+    expect(reads(rig)).toBe(before);
+    await rig.stop();
+  });
+
+  it('refuses and deletes a file that names more than a check reads', async () => {
+    const { rig, record } = await restricted();
+    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: { entities: Array.from({ length: 301 }, (_unused, index) => el('widget', `W-${index}`)), relationships: [] } };
+    await refusedAndDeleted(rig, record.id);
+    await rig.stop();
+  });
+
+  it.each([
+    ['is unavailable', { status: 'unavailable', reason: 'database' }, 503, 'SOURCE_UNAVAILABLE'],
+    ['does not answer in time', { status: 'timeout' }, 504, 'QUERY_TIMEOUT'],
+  ] as const)('refuses for now and keeps the file when the source %s', async (_name, outcome, status, code) => {
+    const { rig, after, record } = await restricted();
+    after.fails = outcome;
+    const response = await rig.download(record.id);
+    expect(response.statusCode).toBe(status);
+    expect(response.json()).toMatchObject({ error: { code, retryable: true } });
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+    expect(await rig.files.list()).toHaveLength(1);
+    expect(denied(rig)).toEqual([]);
+    after.fails = undefined;
+    expect((await rig.download(record.id)).statusCode).toBe(200);
+    await rig.stop();
+  });
+
+  it.each(['graph.read_refs', 'export.download'])('hands nothing out and keeps the file when the %s event cannot be stored', async (action) => {
+    const { rig, after, record } = await restricted();
+    after.unrecorded = action;
+    const response = await rig.download(record.id);
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(response.body).not.toContain('Ana Silva');
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+    await rig.stop();
+  });
+
+  it('reads no source for a person nothing is hidden from, and serves a file whose row says nothing of what it holds', async () => {
+    const rig = await startExportRig();
+    const { record } = await ready(rig);
+    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: null };
+    const before = rig.executor.calls.length;
+    expect((await rig.download(record.id)).statusCode).toBe(200);
+    expect(rig.executor.calls.length).toBe(before);
     await rig.stop();
   });
 });
