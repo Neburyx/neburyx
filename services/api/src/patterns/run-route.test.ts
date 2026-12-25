@@ -290,6 +290,20 @@ describe('a pattern run whose estimate cannot be read', () => {
     await app.close();
   });
 
+  it('refuses the cursor of a page once the grants of the person change, and runs no statement', async () => {
+    let version = 1;
+    const rows = ['W-2', 'W-3', 'W-4'].map((end) => oneStepRow('W-1', end));
+    const { app, executor } = await started({ rows, grantsVersion: () => version, answer: withCount((call) => Promise.resolve({ status: 'rows', rows: rows.slice(0, call.rowLimit) })) });
+    const first = patternRunResponseSchema.parse((await post(app, request({ limit: 2 }), 'first-key-of-sixteen-chars')).json());
+    if (first.status !== 'ok') throw new Error('not ok');
+    const before = executor.calls.length;
+    version = 2;
+    const next = await post(app, request({ limit: 2, cursor: first.nextCursor }), 'second-key-of-sixteen-chars');
+    expect(codeOf(next) ?? 'answered').toBe('CURSOR_INVALIDATED');
+    expect(executor.calls).toHaveLength(before);
+    await app.close();
+  });
+
   it('pages by cursor: a next cursor in the answer, the next page from it with another key, no estimate, and a refusal of a cursor of another request', async () => {
     const rows = ['W-2', 'W-3', 'W-4'].map((end) => oneStepRow('W-1', end));
     const { app, executor } = await started({ rows, answer: withCount((call) => Promise.resolve({ status: 'rows', rows: rows.slice(0, call.rowLimit) })) });

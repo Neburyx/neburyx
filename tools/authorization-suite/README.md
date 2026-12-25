@@ -61,6 +61,8 @@ check that a second one repeats may only turn an answer into a refusal, which sa
 with the gate called directly or the service over a stand-in gate. Where no test can reach one layer without the
 other, one mutant takes both out and says why.
 
+The check of the rows a source returns has cases only for search and entity reads so far.
+
 Every cell the register fills needs a mutant: `pnpm test` in this package fails and names a cell none of whose tests a
 mutant makes fail.
 
@@ -166,6 +168,9 @@ that are there.
 | counts | counts | `services/api/src/graph/degree-hidden-types.test.ts` | leaves the count of a neighbor type unknown where its pair has several permitted neighbor types |
 | counts | counts | `services/api/src/graph/degree-preview-cache.test.ts` | counts nothing from a preview kept before the restriction, and reads nothing, even when the next decision the request asks for is unrestricted |
 | counts | counts | `services/api/src/graph/degree-preview-cache.test.ts` | is neither stored nor served while the decision restricts a type, which only a test policy does |
+| counts | counts | `services/api/src/count-register.test.ts` | has one row for every numeric field of the contract and every field that says more exists, and no row for a field that is gone |
+| counts | counts | `services/api/src/count-register.test.ts` | names for every count code and a test that are there |
+| counts | counts | `services/api/src/count-register.test.ts` | has a row for every number of a produced evidence capture and export file, and no row for one that is gone |
 | counts | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | counts | masked values | `services/api/src/graph/coverage-route.test.ts` | never serves a preview made under the other mask setting |
 | counts | access changed since | `services/api/src/graph/coverage-route.test.ts` | answers NOT_FOUND once the person may no longer read the source, and still answers after a failed mapping check |
@@ -202,6 +207,7 @@ that are there.
 | entity-and-edge-reads | source grant | `services/api/src/investigations/source-access.test.ts` | answers an entity read as an unconfigured source and as a missing entity, whatever the type and ID |
 | entity-and-edge-reads | source grant | `services/api/src/investigations/source-access.test.ts` | answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial |
 | entity-and-edge-reads | source grant | `services/api/src/masking/reveal.test.ts` | is refused as today, with nothing on record of a reveal, without a grant on the source, an Administrator too |
+| entity-and-edge-reads | source grant | `services/api/src/source-links/source-link-route.test.ts` | answers as for a source that is not configured, for an entity and for a record, with no address and no read |
 | entity-and-edge-reads | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
 | entity-and-edge-reads | role | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | entity-and-edge-reads | hidden types | `services/api/src/edges/edge-hidden-types.test.ts` | answers %s with NOT_FOUND, records the refusal and reads nothing |
@@ -260,6 +266,9 @@ that are there.
 | patterns-and-templates | source grant | `services/api/src/patterns/saved-pattern-viewer.test.ts` | refuses an Investigator without the grant as before, on their own pattern too |
 | patterns-and-templates | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
 | patterns-and-templates | role | `services/api/src/patterns/saved-pattern-viewer.test.ts` | is refused for %s, with or without the grant, and nothing is written |
+| patterns-and-templates | role | `services/api/src/patterns/saved-pattern-viewer.test.ts` | is refused for %s, leaves the table as it was and records it |
+| patterns-and-templates | role | `services/api/src/patterns/saved-pattern-viewer.test.ts` | refuses one who %s it, and leaves the table as it was |
+| patterns-and-templates | role | `services/api/src/patterns/saved-pattern-viewer.test.ts` | is answered as an Investigator is, for the list, a shared built pattern and its next page, and a shared preset run |
 | patterns-and-templates | role | `services/api/src/identity/route-capability-list.test.ts` | asks Save of every change of an investigation or a pattern and Export of an export |
 | patterns-and-templates | role | `services/api/src/identity/route-capability-list.test.ts` | is declared by the route, or the route is on the reviewed list with its reason |
 | patterns-and-templates | role | `services/api/src/patterns/saved-pattern-sharing-route.test.ts` | answers ACCESS_DENIED to another person for every change and a delete, in any order of checks, and changes nothing |
@@ -272,6 +281,8 @@ that are there.
 | patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | shows the person’s own pattern that reaches it by name only, as unavailable for a type the source does not declare |
 | patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | answers a change or a copy of the person’s own withheld pattern as not found, a run as unavailable with no read, and deletes it |
 | patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | is not answered to the person who just sent it |
+| patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | asks the store for no copy of a pattern that is withheld as it is read |
+| patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | has the store refuse a pattern that is withheld by the time it is copied, and answers it as not found |
 | patterns-and-templates | hidden types | `services/api/src/graph/template-run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
 | patterns-and-templates | hidden types | `services/api/src/patterns/run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
 | patterns-and-templates | counts | `services/api/src/graph/template-hidden-types.test.ts` | refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included |
@@ -296,7 +307,8 @@ that are there.
 | patterns-and-templates | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
 | patterns-and-templates | access changed since | `services/api/src/patterns/saved-run-route.test.ts` | answers %s as a conflict to try again, reading nothing, never as not valid or not there |
 | patterns-and-templates | access changed since | `services/api/src/patterns/masked-condition-route.test.ts` | refuses the run as changed, with no read, when masking of the source %s after it is planned |
-| patterns-and-templates | access changed since | `services/api/src/patterns/run-route.test.ts` | answers ACCESS_DENIED for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed |
+| patterns-and-templates | access changed since | `services/api/src/patterns/run-route.test.ts` | answers NOT_FOUND for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed |
+| patterns-and-templates | access changed since | `services/api/src/patterns/run-route.test.ts` | refuses the cursor of a page once the grants of the person change, and runs no statement |
 | patterns-and-templates | access changed since | `services/api/src/patterns/saved-run-service.test.ts` | says a replay may be answered only while the caller still finds the pattern and the source is still configured |
 | listings | source grant | `services/api/src/source-test/route.test.ts` | answers NOT_FOUND to a person who may not read the source, and tests nothing |
 | listings | source grant | `services/api/src/identity/me-capabilities.test.ts` | does not name a source to a person with no grant on it |
@@ -304,6 +316,7 @@ that are there.
 | listings | source grant | `services/api/src/registry/readable-descriptions.test.ts` | is answered 304 to a person who may read the source and sends it back, and not once they may not |
 | listings | source grant | `services/api/src/lookup/destinations-route.test.ts` | answers NOT_FOUND for a source that is not configured and for one the person may not read |
 | listings | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| listings | role | `services/api/src/identity/me-capabilities.test.ts` | asks the policy about no source for a person with no role |
 | listings | hidden types | `services/api/src/registry/hidden-profile.test.ts` | names no hidden type, row, rule, preset, style rule or excerpt line, and keeps the rest |
 | listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | counts what they may see and names no demo case of a hidden type |
 | listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | leaves out every finding, verdict and count of what they may not see, and stores all of it |
@@ -318,8 +331,14 @@ that are there.
 | listings | access changed since | `services/api/src/registry/readable-descriptions.test.ts` | is answered 304 to a person who may read the source and sends it back, and not once they may not |
 | listings | access changed since | `services/api/src/registry/hidden-profile.test.ts` | answers 304 to its own tag and 200 to the tag of another view |
 | outside-lookups | source grant | `services/api/src/lookup/prepare.test.ts` | refuses in front of the gate a person who may not read the source, whatever the gate would allow |
+| outside-lookups | source grant | `services/api/src/lookup/send.test.ts` | sends nothing for a person who may no longer read the source of what they approved |
+| outside-lookups | source grant | `services/api/src/lookup/send.test.ts` | prepares nothing and reads nothing under the role policy |
+| outside-lookups | source grant | `services/api/src/lookup/prepare.test.ts` | refuses at the gate a person it will not read for, whatever the check in front allows |
+| outside-lookups | source grant | `services/api/src/lookup/send.test.ts` | lets a person who may no longer read the source decline what they approved, without asking about the source |
 | outside-lookups | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
 | outside-lookups | role | `services/api/src/lookup/send.test.ts` | names neither a source nor a destination for a Viewer who sends an approval that is not theirs or not one |
+| outside-lookups | role | `services/api/src/lookup/send.test.ts` | refuses a Viewer a preparation before anything is read, and records what was asked |
+| outside-lookups | role | `services/api/src/lookup/send.test.ts` | refuses a person who became a Viewer the send of what they approved, sends nothing, and still lets them decline it |
 | outside-lookups | hidden types | `services/api/src/lookup/prepare.test.ts` | holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it |
 | outside-lookups | hidden types | `services/api/src/lookup/prepare.test.ts` | answers a hidden type as one the source does not declare where %s, with one denied event, no read and no approval |
 | outside-lookups | counts | `services/api/src/lookup/prepare.test.ts` | holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it |
@@ -331,9 +350,14 @@ that are there.
 | exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND |
 | exports | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
 | exports | role | `services/api/src/exports/export-download.test.ts` | refuses a Viewer a new export under the role policy, with no row and no file |
+| exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses a file to a person who lost the grant and is a Viewer now as access changed, and deletes it |
 | exports | role | `services/api/src/exports/table-export.test.ts` | is refused at create before anything is read, and the refusal is recorded |
+| exports | source grant | `services/api/src/exports/export-routes.test.ts` | answers %s, and sends no stored answer |
+| exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses a new export to a person with no grant on the source, with no row and no file |
+| exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses at the gate an export for a person it will not read for, whatever the check in front allows |
 | exports | role | `services/api/src/exports/export-routes.test.ts` | refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route |
 | exports | role | `services/api/src/exports/table-export.test.ts` | cannot download a file made before the requester became a Viewer: the file is deleted and the export expires |
+| exports | role | `services/api/src/exports/table-export.test.ts` | may still read the state of an export made before the requester became a Viewer |
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers %s as it answers one the source never declared, and asks nothing about it |
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | refuses a column of a property only a hidden type has as one no type has |
 | exports | derived links | `services/api/src/exports/export-hidden-types.test.ts` | leave it out of a %s export of a view and keep the other |
@@ -344,6 +368,7 @@ that are there.
 | exports | masked values | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
 | exports | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once masking begins: $name |
 | exports | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once a type becomes hidden: $name |
+| exports | access changed since | `services/api/src/exports/export-routes.test.ts` | answers %s, and sends no stored answer |
 | exports | access changed since | `services/api/src/exports/export-routes.test.ts` | refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route |
 | exports | access changed since | `services/api/src/exports/table-export.test.ts` | cannot download a file made before the requester became a Viewer: the file is deleted and the export expires |
 | exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND |
@@ -351,6 +376,9 @@ that are there.
 | exports | access changed since | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
 | evidence-packs | source grant | `ee/evidence/src/pack-routes.test.ts` | refuses the %s to a person who may not read the source any more, whatever version they are under |
 | evidence-packs | source grant | `services/api/src/evidence/list-route.test.ts` | lists no pack of an own investigation whose source can no longer be read, in the whole list or in its own list |
+| evidence-packs | source grant | `services/api/src/evidence/capture-route.test.ts` | refuses a person who may not read the source any more, with no read and no pack stored |
+| evidence-packs | source grant | `services/api/src/evidence/capture-route.test.ts` | refuses a person with no grant on the source under the role policy, with no read and no pack stored |
+| evidence-packs | source grant | `services/api/src/evidence/capture-route.test.ts` | refuses at the gate a person it will not read for, whatever the check in front allows, with no pack stored |
 | evidence-packs | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
 | evidence-packs | role | `services/api/src/evidence/capture-route.test.ts` | refuses a missing or malformed key, a body that is not valid and a viewer, and stores nothing |
 | evidence-packs | role | `services/api/src/evidence/capture-route.test.ts` | answers %s to a replay of a capture, with no stored answer and no second pack |

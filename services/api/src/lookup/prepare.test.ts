@@ -110,8 +110,8 @@ const bodyOf = (response: { body: string }) => JSON.parse(response.body) as { er
 const withoutTrace = (response: { body: string }) => JSON.stringify({ ...bodyOf(response), error: { ...(bodyOf(response).error ?? {}), traceId: '' } });
 
 describe('POST /v1/lookup/prepare', () => {
-  it('refuses a person who may not read the source with NOT_FOUND, with no read and no approval', async () => {
-    const rig = await started({ restricted: { mapping, policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) }, declaredTypesOf: () => ({ entityTypes: new Set(), relationshipTypes: new Set() }) } });
+  it('refuses at the gate a person it will not read for, whatever the check in front allows', async () => {
+    const rig = await started({ restricted: { mapping, policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) }, declaredTypesOf: () => ({ entityTypes: new Set(), relationshipTypes: new Set() }) }, inFront: communitySeams().policy });
     const response = await prepare(rig);
     expect(response.statusCode).toBe(404);
     expect(bodyOf(response)).not.toHaveProperty('approvalToken');

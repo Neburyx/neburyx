@@ -9,6 +9,7 @@ import { createLogger } from '../logger.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { communitySeams } from '../seams/community-seams.js';
 import { el, exportWebRoot, idsOf, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
@@ -242,6 +243,35 @@ describe('GET /v1/exports/{id}/download', () => {
     const { rig, who, refusedAndGone } = await madeBy(made);
     who.person = asked;
     await refusedAndGone();
+    await rig.stop();
+  });
+
+  it('refuses a file to a person who lost the grant and is a Viewer now as access changed, and deletes it', async () => {
+    const { rig, who, refusedAndGone } = await madeBy(signedIn());
+    who.person = signedIn({ role: 'viewer', grants: [] });
+    await refusedAndGone();
+    await rig.stop();
+  });
+
+  it('refuses a new export to a person with no grant on the source, with no row and no file', async () => {
+    const who = { person: signedIn() };
+    const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(who.person) } });
+    const { id } = await rig.open();
+    who.person = signedIn({ grants: [] });
+    const response = await rig.create(id, { kind: 'view', format: 'json', entities: [], edges: [], aggregates: [], derived: [] });
+    expect(response.statusCode).toBe(404);
+    expect(rig.store.exports.rows).toEqual([]);
+    await rig.stop();
+  });
+
+  it('refuses at the gate an export for a person it will not read for, whatever the check in front allows', async () => {
+    let denied = false;
+    const rig = await startExportRig({ gatePolicy: { ...communitySeams().policy, authorizeSource: () => Promise.resolve(denied ? { allowed: false, reason: 'no' } : { allowed: true }) } });
+    const { id } = await rig.open();
+    denied = true;
+    const response = await rig.create(id, { kind: 'view', format: 'json', entities: [el('widget', 'W-1')], edges: [], aggregates: [], derived: [] });
+    expect(response.statusCode).toBe(404);
+    expect(rig.store.exports.rows).toEqual([]);
     await rig.stop();
   });
 

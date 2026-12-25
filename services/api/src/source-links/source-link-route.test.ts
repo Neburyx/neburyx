@@ -52,7 +52,7 @@ const edgeRow = (type: string, properties: Record<string, unknown>) => ({ r: pla
 
 type Answer = ExecuteOutcome | ((call: ExecuteCall) => ExecuteOutcome);
 
-async function started(answer: Answer, options: { readonly auditFails?: boolean; readonly refusalsFail?: boolean; readonly policy?: PolicyProvider; readonly identity?: ReturnType<typeof sessionGuard> } = {}) {
+async function started(answer: Answer, options: { readonly auditFails?: boolean; readonly refusalsFail?: boolean; readonly policy?: PolicyProvider; /** A policy for the checks in front of the gate alone. */ readonly inFront?: PolicyProvider; readonly identity?: ReturnType<typeof sessionGuard> } = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), (call) => Promise.resolve(typeof answer === 'function' ? answer(call) : answer)));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
@@ -61,7 +61,7 @@ async function started(answer: Answer, options: { readonly auditFails?: boolean;
   const audit = sink;
   const seams = { policy: options.policy ?? defaults.policy, coordinator: defaults.coordinator, audit, readAudit: sink };
   const parts = testSourceGate(mapping, { executor, referenceKeys: keys, seams });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, referenceKeys: keys, seams, ...options.identity });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, referenceKeys: keys, seams: { ...seams, ...(options.inFront === undefined ? {} : { policy: options.inFront }) }, ...options.identity });
   const linkEvents = () => events.filter((event) => event.action === 'source.link');
   return { app, executor, events, linkEvents };
 }
@@ -265,7 +265,7 @@ describe('GET /v1/source-links/{ref} for an entity', () => {
 describe('GET /v1/source-links/{ref} for a person who may not read the source', () => {
   it('answers as for a source that is not configured, for an entity and for a record, with no address and no read', async () => {
     const refusing: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) };
-    const { app, executor } = await started(widgetAnswer, { policy: refusing });
+    const { app, executor } = await started(widgetAnswer, { inFront: refusing });
     const unconfigured = await get(app, `/v1/source-links/${encodeURIComponent(sourceLinkSegmentOf({ form: 'entity', ref: { sourceId: 'other', entityType: 'widget', stableId: 'W-1' } }))}`);
     for (const url of [entityUrl('widget', 'W-1'), edgeUrl(edgeRef(), '?record=R-1')]) {
       const response = await get(app, url);

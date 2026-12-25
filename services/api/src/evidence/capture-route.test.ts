@@ -3,9 +3,12 @@ import { crc32 } from 'node:zlib';
 import { communityDecision, edgeRefSegmentOf, evidencePackCreatedSchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackStore, type EvidenceUnavailableReason, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, EVIDENCE_PACK_CAPTURE_BODY_LIMIT, readPack, verifyPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
+import { communitySeams } from '../seams/community-seams.js';
 import type { PolicyProvider } from '../seams/seams.js';
+import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { derivedRef, el, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 
@@ -21,6 +24,8 @@ interface Setup {
   readonly noAudit?: boolean;
   readonly rig?: ExportRigOptions;
 }
+
+const refusingWhen = (denied: () => boolean): PolicyProvider => ({ ...communitySeams().policy, authorizeSource: () => Promise.resolve(denied() ? { allowed: false, reason: 'no' } : { allowed: true }) });
 
 async function started(setup: Setup = {}) {
   const store = setup.store ?? createStubEvidencePackStore();
@@ -87,9 +92,36 @@ describe('POST /v1/investigations/{id}/evidence-packs, the refusals', () => {
 
   it('refuses a person who may not read the source any more, with no read and no pack stored', async () => {
     let denied = false;
-    const { rig, store, capture } = await started({ rig: { deny: () => denied } });
+    const { rig, store, capture } = await started({ rig: { policy: refusingWhen(() => denied), gatePolicy: refusingWhen(() => false) } });
     const investigation = await rig.open();
     denied = true;
+    const before = rig.executor.calls.length;
+    const response = await capture(investigation.id);
+    expect(response.statusCode).toBe(404);
+    expect(rig.executor.calls.length).toBe(before);
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+    await rig.stop();
+  });
+
+  it('refuses at the gate a person it will not read for, whatever the check in front allows, with no pack stored', async () => {
+    let denied = false;
+    const { rig, store, capture } = await started({ rig: { gatePolicy: refusingWhen(() => denied) } });
+    const investigation = await rig.open();
+    denied = true;
+    const before = rig.executor.calls.length;
+    const response = await capture(investigation.id);
+    expect(response.statusCode).toBe(404);
+    expect(rig.executor.calls.length).toBe(before);
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+    await rig.stop();
+  });
+
+  it('refuses a person with no grant on the source under the role policy, with no read and no pack stored', async () => {
+    let grants = [{ sourceId: 'demo', viewSensitive: false }];
+    const person = () => Promise.resolve({ ...LOCAL_IDENTITY.principal, role: 'investigator' as const, grantsVersion: 0, grants });
+    const { rig, store, capture } = await started({ rig: { policy: createRolePolicy(), principals: { resolve: person } } });
+    const investigation = await rig.open();
+    grants = [];
     const before = rig.executor.calls.length;
     const response = await capture(investigation.id);
     expect(response.statusCode).toBe(404);

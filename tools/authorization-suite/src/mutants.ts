@@ -112,6 +112,24 @@ export const mutants: readonly Mutant[] = [
       suite: 'GET /v1/me capabilities',
       title: 'does not name a source to a person with no grant on it',
       failure: "expected [ { sourceId: 'alpha', viewSensitive: true, maskedByPolicy: true, canReveal",
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an outside lookup of a person with no grant on the source',
+      title: 'prepares nothing and reads nothing under the role policy',
+      failure: 'expected 200 to be 404',
+    }, {
+      path: 'exports',
+      file: 'services/api/src/exports/export-download.test.ts',
+      suite: 'GET /v1/exports/{id}/download',
+      title: 'refuses a new export to a person with no grant on the source, with no row and no file',
+      failure: 'expected 201 to be 404',
+    }, {
+      path: 'evidence-packs',
+      file: 'services/api/src/evidence/capture-route.test.ts',
+      suite: 'POST /v1/investigations/{id}/evidence-packs, the refusals',
+      title: 'refuses a person with no grant on the source under the role policy, with no read and no pack stored',
+      failure: 'expected 201 to be 404',
     }],
   },
   {
@@ -165,8 +183,8 @@ export const mutants: readonly Mutant[] = [
     id: 'search-reads-a-source-the-person-was-refused',
     edits: [{
       file: 'services/api/src/investigations/source-access.ts',
-      find: 'if (source === undefined || decision?.allowed !== true) return refuse(call, source !== undefined);',
-      replace: 'if (source === undefined || decision === undefined) return refuse(call, source !== undefined);',
+      find: 'if (source === undefined || !decision.allowed) return refuse(call, source !== undefined);',
+      replace: 'if (source === undefined) return refuse(call, source !== undefined);',
     }],
     cases: [{
       path: 'search',
@@ -228,6 +246,24 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/investigations/{id}/exports with format png',
       title: 'answers NOT_FOUND and audits a denial when the policy denies the source, reading nothing',
       failure: 'expected [] to deeply equal [ ObjectContaining {"result": "denied"} ]',
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'POST /v1/lookup/send',
+      title: 'sends nothing for a person who may no longer read the source of what they approved',
+      failure: 'expected 200 to be 409',
+    }, {
+      path: 'entity-and-edge-reads',
+      file: 'services/api/src/source-links/source-link-route.test.ts',
+      suite: 'GET /v1/source-links/{ref} for a person who may not read the source',
+      title: 'answers as for a source that is not configured, for an entity and for a record, with no address and no read',
+      failure: 'expected 302 to be 404',
+    }, {
+      path: 'evidence-packs',
+      file: 'services/api/src/evidence/capture-route.test.ts',
+      suite: 'POST /v1/investigations/{id}/evidence-packs, the refusals',
+      title: 'refuses a person who may not read the source any more, with no read and no pack stored',
+      failure: 'expected 409 to be 404',
     }],
   },
   {
@@ -283,6 +319,24 @@ export const mutants: readonly Mutant[] = [
       suite: 'a pattern run: the estimate of the pattern probe',
       title: 'answers not found, and runs nothing, when the gate denies the probe',
       failure: "expected undefined to be 'NOT_FOUND",
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/prepare.test.ts',
+      suite: 'POST /v1/lookup/prepare',
+      title: 'refuses at the gate a person it will not read for, whatever the check in front allows',
+      failure: 'expected 200 to be 404',
+    }, {
+      path: 'exports',
+      file: 'services/api/src/exports/export-download.test.ts',
+      suite: 'GET /v1/exports/{id}/download',
+      title: 'refuses at the gate an export for a person it will not read for, whatever the check in front allows',
+      failure: 'expected 201 to be 404',
+    }, {
+      path: 'evidence-packs',
+      file: 'services/api/src/evidence/capture-route.test.ts',
+      suite: 'POST /v1/investigations/{id}/evidence-packs, the refusals',
+      title: 'refuses at the gate a person it will not read for, whatever the check in front allows, with no pack stored',
+      failure: 'expected 201 to be 404',
     }],
   },
   {
@@ -600,6 +654,90 @@ export const mutants: readonly Mutant[] = [
       title: 'reaches the handler of POST /v1/graph/paths with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/patterns/run with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/templates/:id/run with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/patterns/:id/run with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/patterns/preview with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/patterns/validate with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/lookup/prepare with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/lookup/send with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'exports',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/investigations/:id/exports with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'exports',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of GET /v1/exports/:id/download with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
+    }, {
+      path: 'evidence-packs',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/investigations/:id/evidence-packs with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
+    }, {
+      path: 'evidence-packs',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of GET /v1/evidence-packs/:id with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
+    }, {
+      path: 'evidence-packs',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of GET /v1/evidence-packs/:id/download with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }],
   },
   {
@@ -663,6 +801,12 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/investigations/{id}/evidence-packs',
       title: 'records a masked capture, and the pack holds no unmasked name',
       failure: 'expected \'{"element":{"authorization":{"canExport":true,"canInspect":true},"display":{"tit',
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an outside lookup of a person the policy masks',
+      title: 'leaves the masked field out, whatever mask is asked, and sends only what was approved',
+      failure: "expected [] to include 'subject_name'",
     }],
   },
   {
@@ -730,7 +874,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/graph/template-run-route.test.ts',
       suite: 'the shared-attribute template by its own ID, and what the route refuses',
       title: 'masks the personal properties of the nodes when mask is asked, and refuses a masked run whose stop-list property is personal',
-      failure: 'expected { raw: { res: Response{ _events: { error: [Function wrapper] }, _eventsCount: 1',
+      failure: 'expected 404 to be 400',
     }],
   },
   {
@@ -760,6 +904,12 @@ export const mutants: readonly Mutant[] = [
       suite: 'GET /v1/patterns',
       title: 'refuses a cursor once the decision on its source changed, and gives the next page until then',
       failure: "expected undefined to be 'CURSOR_INVALIDATED",
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/patterns/run-route.test.ts',
+      suite: 'a pattern run whose estimate cannot be read',
+      title: 'refuses the cursor of a page once the grants of the person change, and runs no statement',
+      failure: "expected 'answered' to be 'CURSOR_INVALIDATED'",
     }],
   },
   {
@@ -2553,6 +2703,22 @@ export const mutants: readonly Mutant[] = [
       suite: 'what a route that changes an investigation or a pattern, or hands out a file, needs',
       title: 'is declared by the route, or the route is on the reviewed list with its reason',
       failure: "expected [ 'PUT /v1/patterns/:id', 'PUT /v1/patterns/:id' ] to deeply equal []",
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/patterns/saved-pattern-viewer.test.ts',
+      suite: 'what a Viewer may not do to a pattern of their own',
+      title: 'refuses one who renames it, and leaves the table as it was',
+      declared: 'refuses one who %s it, and leaves the table as it was',
+      row: "'renames'",
+      failure: 'expected [ 200, undefined ] to deeply equal',
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/patterns/saved-pattern-viewer.test.ts',
+      suite: 'what a Viewer may not do to a pattern of their own',
+      title: 'refuses one who shares it, and leaves the table as it was',
+      declared: 'refuses one who %s it, and leaves the table as it was',
+      row: "'shares'",
+      failure: 'expected [ 200, undefined ] to deeply equal',
     }],
   },
   {
@@ -2568,6 +2734,14 @@ export const mutants: readonly Mutant[] = [
       suite: 'what a route that changes an investigation or a pattern, or hands out a file, needs',
       title: 'is declared by the route, or the route is on the reviewed list with its reason',
       failure: "expected [ 'DELETE /v1/patterns/:id', 'DELETE /v1/patterns/:id' ] to deeply equal []",
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/patterns/saved-pattern-viewer.test.ts',
+      suite: 'what a Viewer may not do to a pattern of their own',
+      title: 'refuses one who deletes it, and leaves the table as it was',
+      declared: 'refuses one who %s it, and leaves the table as it was',
+      row: "'deletes'",
+      failure: 'expected [ 200, undefined ] to deeply equal',
     }],
   },
   {
@@ -2583,13 +2757,21 @@ export const mutants: readonly Mutant[] = [
       suite: 'what a route that changes an investigation or a pattern, or hands out a file, needs',
       title: 'is declared by the route, or the route is on the reviewed list with its reason',
       failure: "expected [ 'POST /v1/patterns/:id/copy', 'POST /v1/patterns/:id/copy' ] to deeply equal []",
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/patterns/saved-pattern-viewer.test.ts',
+      suite: 'what a Viewer may not do to a pattern of their own',
+      title: 'refuses one who copies it, and leaves the table as it was',
+      declared: 'refuses one who %s it, and leaves the table as it was',
+      row: "'copies'",
+      failure: 'expected [ 201, undefined ] to deeply equal',
     }],
   },
   {
     id: 'another-person-changes-a-shared-pattern',
     edits: [{
       file: 'services/api/src/patterns/saved-pattern-service.ts',
-      find: "if (row.ownerId !== principal.id) throw new AppError('ACCESS_DENIED');",
+      find: 'if (row.ownerId !== principal.id) return deps.access.refuseNotOwner(asked);',
       replace: '',
     }],
     cases: [{
@@ -2604,7 +2786,7 @@ export const mutants: readonly Mutant[] = [
     id: 'another-person-deletes-a-shared-pattern',
     edits: [{
       file: 'services/api/src/patterns/saved-pattern-service.ts',
-      find: "        if (isWithheld(row, view)) return refuseWithheld(asked, view, row);\n        throw new AppError('ACCESS_DENIED');",
+      find: '        if (isWithheld(row, view)) return refuseWithheld(asked, view, row);\n        return deps.access.refuseNotOwner(asked);',
       replace: '        if (isWithheld(row, view)) return refuseWithheld(asked, view, row);',
     }],
     cases: [{
@@ -2708,13 +2890,38 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
-    // the service judges the pattern before it asks the store and again on the row the store holds, and no test can reach one without the other
-    id: 'a-withheld-pattern-is-copied',
+    id: 'the-sources-of-a-person-with-no-role-are-decided',
+    edits: [{
+      file: 'services/api/src/app.ts',
+      find: 'principal.role === null ? new Map<string, never>() : readableSources(policy, mapping, principal, options.declaredTypesOf),',
+      replace: 'readableSources(policy, mapping, principal, options.declaredTypesOf),',
+    }],
+    cases: [{
+      path: 'listings',
+      file: 'services/api/src/identity/me-capabilities.test.ts',
+      suite: 'GET /v1/me capabilities',
+      title: 'asks the policy about no source for a person with no role',
+      failure: "expected [ 'alpha' ] to deeply equal []",
+    }],
+  },
+  {
+    id: 'a-withheld-pattern-is-asked-to-be-copied',
     edits: [{
       file: 'services/api/src/patterns/saved-pattern-service.ts',
       find: 'if (isWithheld(row, view)) return refuseWithheld(asked, view, row);\n      const { source } = view;',
       replace: 'const { source } = view;',
-    }, {
+    }],
+    cases: [{
+      path: 'patterns-and-templates',
+      file: 'services/api/src/patterns/saved-pattern-withheld.test.ts',
+      suite: 'a copy, judged as the pattern is read and again as the store copies it',
+      title: 'asks the store for no copy of a pattern that is withheld as it is read',
+      failure: "expected { code: 'NOT_FOUND', judged: [ false ] }",
+    }],
+  },
+  {
+    id: 'a-pattern-withheld-while-copied-is-copied',
+    edits: [{
       file: 'services/api/src/patterns/saved-pattern-service.ts',
       find: 'withheld = isWithheld(original, view) ? original : undefined;',
       replace: 'withheld = undefined;',
@@ -2722,9 +2929,9 @@ export const mutants: readonly Mutant[] = [
     cases: [{
       path: 'patterns-and-templates',
       file: 'services/api/src/patterns/saved-pattern-withheld.test.ts',
-      suite: 'direct requests about a withheld pattern',
-      title: 'answers every request about another person’s withheld shared pattern as not found, with nothing written or read',
-      failure: "expected [ undefined, 'NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND' ] to deeply equal",
+      suite: 'a copy, judged as the pattern is read and again as the store copies it',
+      title: 'has the store refuse a pattern that is withheld by the time it is copied, and answers it as not found',
+      failure: "judged: [ true ] }",
     }],
   },
   {
@@ -3026,10 +3233,10 @@ export const mutants: readonly Mutant[] = [
       path: 'patterns-and-templates',
       file: 'services/api/src/patterns/masked-condition-route.test.ts',
       suite: 'POST /v1/patterns/run with a condition on a masked property',
-      title: 'refuses the run as changed, with no read, when masking of the source begins after it is planned',
+      title: 'refuses the run as changed, with no read, when masking of the source ends after it is planned',
       declared: 'refuses the run as changed, with no read, when masking of the source %s after it is planned',
-      row: "'begins'",
-      failure: '{"error":{"code":"INVALID_REQUEST","message":"The request is not valid.","retryable":false',
+      row: "'ends'",
+      failure: 'expected 200 to be 409',
     }],
   },
   {
@@ -3083,15 +3290,23 @@ export const mutants: readonly Mutant[] = [
     id: 'a-replay-is-answered-after-access-is-gone',
     edits: [{
       file: 'services/api/src/exports/idempotency.ts',
-      find: "if (!decision.allowed || !(await call.stillReadable())) throw new AppError('ACCESS_DENIED');",
-      replace: '',
+      find: 'if (!decision.allowed || !configured) {',
+      replace: 'if (!configured) {',
     }],
     cases: [{
       path: 'patterns-and-templates',
       file: 'services/api/src/patterns/run-route.test.ts',
       suite: 'an idempotent pattern run',
-      title: 'answers ACCESS_DENIED for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed',
-      failure: "expected { status: 409, code: 'CONFLICT' } to deeply equal { status: 403, code",
+      title: 'answers NOT_FOUND for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed',
+      failure: "expected { status: 409, code: 'CONFLICT' } to deeply equal { status: 404, code",
+    }, {
+      path: 'exports',
+      file: 'services/api/src/exports/export-routes.test.ts',
+      suite: "a replay of an export after the person's access changed",
+      title: 'answers NOT_FOUND once the access to the source was removed, and sends no stored answer',
+      declared: 'answers %s, and sends no stored answer',
+      row: "'NOT_FOUND once the access to the source was removed'",
+      failure: 'expected 409 to be 404',
     }],
   },
   {
@@ -3102,10 +3317,18 @@ export const mutants: readonly Mutant[] = [
       replace: '',
     }],
     cases: [{
+      path: 'exports',
+      file: 'services/api/src/exports/export-routes.test.ts',
+      suite: "a replay of an export after the person's access changed",
+      title: 'answers CONFLICT once the version changed, and sends no stored answer',
+      declared: 'answers %s, and sends no stored answer',
+      row: "'CONFLICT once the version changed'",
+      failure: 'expected 201 to be 409',
+    }, {
       path: 'patterns-and-templates',
       file: 'services/api/src/patterns/run-route.test.ts',
       suite: 'an idempotent pattern run',
-      title: 'answers ACCESS_DENIED for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed',
+      title: 'answers NOT_FOUND for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed',
       failure: "expected { status: 200, code: undefined } to deeply equal { status: 409, code: 'CONFLICT",
     }],
   },
@@ -3149,8 +3372,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-refused-source-is-described',
     edits: [{
       file: 'services/api/src/registry/readable-sources.ts',
-      find: 'return decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;',
-      replace: 'return sourceViewOf(source, decision.allowed ? restrictionOf(decision) : undefined);',
+      find: 'return source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;',
+      replace: 'return source !== undefined ? sourceViewOf(source, decision.allowed ? restrictionOf(decision) : undefined) : undefined;',
     }],
     cases: [{
       path: 'listings',
@@ -3170,8 +3393,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-description-shows-hidden-types',
     edits: [{
       file: 'services/api/src/registry/readable-sources.ts',
-      find: 'return decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;',
-      replace: 'return decision.allowed ? sourceViewOf(source, undefined) : undefined;',
+      find: 'return source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;',
+      replace: 'return source !== undefined && decision.allowed ? sourceViewOf(source, undefined) : undefined;',
     }],
     cases: [{
       path: 'listings',
@@ -3332,16 +3555,11 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
-    // with either one of the two left, the answer still names no source
     id: 'a-person-with-no-role-is-told-the-sources',
     edits: [{
       file: 'services/api/src/app.ts',
       find: 'principal.role === null ? [] : options.store.listSources(),',
       replace: 'options.store.listSources(),',
-    }, {
-      file: 'services/api/src/app.ts',
-      find: 'principal.role === null ? new Map<string, never>() : readableSources(policy, mapping, principal, options.declaredTypesOf),',
-      replace: 'readableSources(policy, mapping, principal, options.declaredTypesOf),',
     }],
     cases: [{
       path: 'listings',
@@ -3446,23 +3664,18 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
-    // a refused decision has no policy version, so the version check refuses with the same words and no test can tell the two apart
     id: 'a-file-of-a-refused-source-is-downloaded',
     edits: [{
       file: 'services/api/src/exports/export-service.ts',
       find: "|| !decision.allowed) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');",
       replace: ") return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');",
-    }, {
-      file: 'services/api/src/exports/export-service.ts',
-      find: 'if (decision.policyVersion !== row.policyVersion) return',
-      replace: 'if (decision.allowed && decision.policyVersion !== row.policyVersion) return',
     }],
     cases: [{
       path: 'exports',
       file: 'services/api/src/exports/export-download.test.ts',
       suite: 'GET /v1/exports/{id}/download',
-      title: 'refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND',
-      failure: 'expected 200 to be 403',
+      title: 'refuses a file to a person who lost the grant and is a Viewer now as access changed, and deletes it',
+      failure: 'to match object',
     }],
   },
   {

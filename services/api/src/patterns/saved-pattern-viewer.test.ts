@@ -158,6 +158,17 @@ describe.each(CHANGES)('a Viewer who %s a pattern', (_name, action, request) => 
   });
 });
 
+describe('what a Viewer may not do to a pattern of their own', () => {
+  it.each([CHANGES[0], CHANGES[4], CHANGES[6], CHANGES[7]])('refuses one who %s it, and leaves the table as it was', async (_name, _action, request) => {
+    const context = await started({ role: 'viewer', granted: true });
+    const before = table(context);
+    const response = await context.app.inject(request(OWN));
+    expect([response.statusCode, reasonOf(response)]).toEqual([403, 'pattern-not-allowed']);
+    expect(table(context)).toBe(before);
+    await context.app.close();
+  });
+});
+
 describe('a policy that cannot answer', () => {
   const unable: PolicyProvider = { ...createRolePolicy(), decidePerson: () => Promise.reject(new Error('lookup failed')) };
 

@@ -61,6 +61,13 @@ describe('GET /v1/me capabilities', () => {
     expect(await sourcesOf(principal, createRolePolicy({ reveal: true }))).toEqual(answer(false, false));
   });
 
+  it('asks the policy about no source for a person with no role', async () => {
+    const asked: string[] = [];
+    const community = communitySeams().policy;
+    await meOf({ id: ID, displayName: 'A person', role: null }, [ALPHA], { authorizeSource: (request) => (asked.push(request.sourceId), community.authorizeSource(request)) });
+    expect(asked).toEqual([]);
+  });
+
   it('does not name a source to a person with no grant on it', async () => {
     expect(await sourcesOf({ ...person('administrator'), grants: [] }, createRolePolicy({ reveal: true }))).toEqual([]);
   });

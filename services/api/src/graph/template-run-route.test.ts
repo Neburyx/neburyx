@@ -190,7 +190,7 @@ describe('the shared-attribute template by its own ID, and what the route refuse
     await app.close();
     const personal = [{ type: 'maker', label: 'Maker', stable_id: 'makerId' }, { type: 'tool', label: 'Tool', stable_id: 'toolId', pii: [{ property: 'isCommon', class: 'text' }] }];
     const refused = await started({ mapping: sharedMappingOf({ entities: personal }) });
-    expect(await post(refused.app, SHARED_PRESET.id, { ...preset(), mask: true })).toMatchObject({ statusCode: 400 });
+    expect((await post(refused.app, SHARED_PRESET.id, { ...preset(), mask: true })).statusCode).toBe(400);
     expect(runs(refused.executor)).toHaveLength(0);
     await refused.app.close();
   });

@@ -1,8 +1,11 @@
 import { PATTERN_LIMITS, listedPatternSchema, patternListResponseSchema, savedPatternSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { AppError } from '../errors.js';
+import { createSourceAccess } from '../investigations/source-access.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { codeOf, DEFINITION, jsonHeaders, OTHER_IDENTITY, patternApp, SAVED_PATTERN_MAPPING, type PatternApp } from '../testing/saved-pattern-rig.js';
+import { createSavedPatternService } from './saved-pattern-service.js';
 
 const [SOURCE] = SAVED_PATTERN_MAPPING.sources;
 const declaredTypesOf = () => ({ entityTypes: new Set(SOURCE?.entities.map((entity) => entity.type)), relationshipTypes: new Set(SOURCE?.relationships.map((row) => row.type)) });
@@ -174,6 +177,41 @@ describe('direct requests about a withheld pattern', () => {
     expect(narrowed.audit.events.map((event) => [event.action, event.result])).toEqual([['pattern.copy', 'denied'], ['pattern.run', 'denied'], ['pattern.change', 'denied'], ['pattern.delete', 'denied']]);
     expect(asRows(other)).toBe(before);
     expect(narrowed.executor.calls).toEqual([]);
+  });
+});
+
+describe('a copy, judged as the pattern is read and again as the store copies it', () => {
+  async function copied(readDefinition: Record<string, unknown>, heldDefinition: Record<string, unknown>) {
+    const { whole } = await rig();
+    await save(whole, 'Links');
+    const [stored] = whole.store.patternRows;
+    if (stored === undefined) throw new Error('nothing was saved');
+    const judged: boolean[] = [];
+    const store = {
+      readRunnablePattern: () => Promise.resolve({ ...stored, definition: readDefinition }),
+      copyPattern: (command: { readonly accept: (row: typeof stored) => boolean }) => {
+        judged.push(command.accept({ ...stored, definition: heldDefinition }));
+        return Promise.resolve({ outcome: 'refused' });
+      },
+    };
+    const audit = { record: () => Promise.resolve() };
+    const logger = { warn: () => undefined };
+    const policy = restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: HIDDEN });
+    const access = createSourceAccess({ durableAudit: audit, mapping: SAVED_PATTERN_MAPPING, seams: { policy, audit }, declaredTypesOf, logger });
+    const service = createSavedPatternService({ store, mapping: SAVED_PATTERN_MAPPING, access, logger } as unknown as Parameters<typeof createSavedPatternService>[0]);
+    const code = await service.copy({ traceId: 'tr-copy', principal: LOCAL_IDENTITY.principal, id: stored.id }).then(
+      () => 'answered',
+      (error: unknown) => (error instanceof AppError ? error.code : 'failed'),
+    );
+    return { code, judged };
+  }
+
+  it('asks the store for no copy of a pattern that is withheld as it is read', async () => {
+    expect(await copied(TO_TOOL, TO_TOOL)).toEqual({ code: 'NOT_FOUND', judged: [] });
+  });
+
+  it('has the store refuse a pattern that is withheld by the time it is copied, and answers it as not found', async () => {
+    expect(await copied(DEFINITION, TO_TOOL)).toEqual({ code: 'NOT_FOUND', judged: [false] });
   });
 });
 

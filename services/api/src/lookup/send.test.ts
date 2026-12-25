@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { errorResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import { createSigner, deriveSigningKey } from '../ask/signing-key.js';
@@ -82,6 +83,8 @@ interface Options {
   readonly resolve?: (host: string) => Promise<readonly string[]>;
   /** The policy of the application and its gate; absent, the Community one. */
   readonly policy?: PolicyProvider;
+  /** A policy for the checks in front of the gate alone. */
+  readonly inFront?: PolicyProvider;
   /** Who makes the requests; absent, the local person. */
   readonly person?: () => Principal;
   /** What sends an approved lookup, in place of the product's own transport. */
@@ -107,7 +110,7 @@ async function started(options: Options = {}) {
   const store = options.store ?? seeded();
   const transport = options.transport ?? createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
   const { person } = options;
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
   return { app, store, queued, durable, lines, executor };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
@@ -278,8 +281,8 @@ describe('POST /v1/lookup/send', () => {
   it('sends nothing for a person who may no longer read the source of what they approved', async () => {
     reset();
     let denied = false;
-    const policy: PolicyProvider = { authorizeSource: (request) => (denied ? Promise.resolve({ allowed: false, reason: 'no' }) : communitySeams().policy.authorizeSource(request)) };
-    const rig = await started({ policy });
+    const inFront: PolicyProvider = { authorizeSource: (request) => (denied ? Promise.resolve({ allowed: false, reason: 'no' }) : communitySeams().policy.authorizeSource(request)) };
+    const rig = await started({ inFront });
     const prepared = await prepare(rig);
     const reads = rig.executor.calls.length;
     denied = true;
@@ -288,6 +291,21 @@ describe('POST /v1/lookup/send', () => {
     expect(errorOf(response).details).toEqual({ reason: 'lookup-changed' });
     expect(requestsToStandin()).toBe(0);
     expect(rig.executor.calls).toHaveLength(reads);
+  });
+
+  it('lets a person who may no longer read the source decline what they approved, without asking about the source', async () => {
+    reset();
+    let denied = false;
+    const asked: string[] = [];
+    const policy: PolicyProvider = { authorizeSource: (request) => (asked.push(request.sourceId), denied ? Promise.resolve({ allowed: false, reason: 'no' }) : communitySeams().policy.authorizeSource(request)) };
+    const rig = await started({ policy });
+    const prepared = await prepare(rig);
+    denied = true;
+    asked.length = 0;
+    const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: prepared.approvalToken } });
+    expect([response.statusCode, response.json()]).toEqual([200, { denied: true }]);
+    expect(asked).toEqual([]);
+    expect(requestsToStandin()).toBe(0);
   });
 
   it('sends exactly the prepared payload once, with the first record stored before the request and the second before the answer, and shows the result as outside material', async () => {
@@ -609,6 +627,16 @@ describe('a send whose caller closes the connection', () => {
     await expect.poll(() => standin.aborted.count).toBeGreaterThanOrEqual(1);
     await expect.poll(() => rig.durable.filter((event) => event.action === 'lookup.outcome').length).toBe(1);
     expect(rig.durable.find((event) => event.action === 'lookup.outcome')?.detail).toMatchObject({ lookup: { phase: 'outcome', outcome: 'cancelled' } });
+    await rig.app.close();
+  });
+});
+
+describe('an outside lookup of a person with no grant on the source', () => {
+  it('prepares nothing and reads nothing under the role policy', async () => {
+    const rig = await started({ policy: createRolePolicy(), person: () => ({ ...LOCAL_IDENTITY.principal, role: 'investigator', grantsVersion: 0, grants: [] }) });
+    const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare', payload: { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' }, mask: false } });
+    expect(response.statusCode).toBe(404);
+    expect(rig.executor.calls).toEqual([]);
     await rig.app.close();
   });
 });
