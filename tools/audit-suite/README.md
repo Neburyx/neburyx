@@ -14,7 +14,10 @@ the tests under `audit/`, the `migrate/audit-*`, `patterns/pattern-events*` and 
 
 An action must not take effect when its event cannot be stored. `src/privileged.ts` says which rows of the rule table
 and which scheduled jobs that holds for, and what proves each: a case here, in which the database refuses the event and
-the database and the files are compared before and after, or a test of its own that does the same. A test fails when a
+the database and the files are compared before and after, or a test of its own that does the same. Two rows are an
+exception: the rename of an investigation and the save of its draft write an event only for a person something is hidden
+from, and the application as it starts hides no type from anyone, so each is named by a unit test in which the writer
+refuses and not the database. A test fails once the application can hide a type. A test also fails when a
 marked row or job has neither, when a row with an event of its own, a `GET` aside, is classed neither as a change nor as
 a read, and when the application registers a job that is not listed.
 
@@ -62,7 +65,7 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-routes.integration.test.ts` | changes nothing for %s, and does it once the event is stored |
 | A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s ends in failure and changes nothing, and does it once the event is stored |
 | A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s removes nothing while its event is refused, and removes it once the event is stored |
-| A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-commands.integration.test.ts` | keeps test-source from the write probe while every append is refused |
+| A view event that cannot be stored fails no action | `tools/audit-suite/src/privileged-routes.integration.test.ts` | fails no save, rename or delete of a named view, and is only missing from the trail |
 
 ## Pending
 

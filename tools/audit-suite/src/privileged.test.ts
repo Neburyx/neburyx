@@ -15,7 +15,9 @@ const ciRuns: readonly string[] = Object.values(workflow.jobs).flatMap((job) => 
 const RUN_BY: readonly (readonly [RegExp, string])[] = [
   [/^services\/api\/src\/identity\/[^/]+\.integration\.test\.ts$/u, 'pnpm test:identity'],
   [/^services\/api\/src\/(audit\/[^/]+|patterns\/pattern-events[^/]*)\.integration\.test\.ts$/u, 'pnpm test:audit:postgres'],
-  [/^services\/api\/src\/migrate\/(?!audit-)[^/]+\.integration\.test\.ts$/u, 'pnpm test:integration'],
+  [/^services\/api\/src\/(migrate\/(?!audit-)|source-rebind\/)[^/]+\.integration\.test\.ts$/u, 'pnpm test:integration'],
+  // the two unit tests of the exception stated in privileged.ts, which one of the unit jobs of CI runs; no other unit test proves a row
+  [/^services\/api\/src\/investigations\/(hidden-types-reopen|restricted-save)\.test\.ts$/u, 'pnpm test:unit:${{ matrix.group }}'],
 ];
 
 describe('the reads that call the model service', () => {
@@ -28,6 +30,10 @@ describe('what a refused event must leave unchanged', () => {
   it('has a case or a named test for every marked row and job, and every other row with an event of its own is classed', () => {
     expect(markedProblems(HELD)).toEqual([]);
     expect(markedRows(HELD.rows, HELD.changes).length).toBeGreaterThan(15);
+  });
+
+  it('keeps the exception for reads of hidden types only while the application as it starts hides none', () => {
+    expect(read('services/api/src/start.ts'), 'a type can be hidden now: give the rename and the draft save their cases here').not.toContain('declaredTypesOf');
   });
 
   it('names only tests that are declared, always run and run by CI', () => {

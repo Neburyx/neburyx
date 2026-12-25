@@ -11,6 +11,7 @@ export const CLAIMS: readonly string[] = [
   'A month past its retention is removed only as recorded',
   'Pattern history past its retention is removed only as recorded',
   'A privileged action whose event is refused changes nothing',
+  'A view event that cannot be stored fails no action',
   'Every route and command writes the events its rule says',
   'No stored event holds a value, query text or an address',
 ];

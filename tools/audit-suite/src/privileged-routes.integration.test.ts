@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentRunStartResponseSchema, agentRunStatusResponseSchema, deleteInvestigationResponseSchema, entityViewKey, errorResponseSchema, exportSchema, investigationResponseSchema, lookupPrepareResponseSchema, openInvestigationResponseSchema, readyResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
+import { agentRunStartResponseSchema, agentRunStatusResponseSchema, deleteInvestigationResponseSchema, entityViewKey, errorResponseSchema, exportSchema, investigationResponseSchema, lookupPrepareResponseSchema, namedViewSchema, openInvestigationResponseSchema, readyResponseSchema, saveViewResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import { CLASSIFY_ONE, DONE, ROUTE_TO_W1 } from '../../../services/api/src/testing/ai-delivery-paths.js';
@@ -114,6 +114,8 @@ const versionsOf = async (world: World, id: string) => {
   const found = investigationResponseSchema.parse((await ok(world, { method: 'GET', url: `/v1/investigations/${id}` })).json());
   return { investigation: found.investigation.version, draft: found.draft.version };
 };
+
+const saveView = async (world: World, id: string) => saveViewResponseSchema.parse((await ok(world, post(`/v1/investigations/${id}/views`, { name: 'First view', notes: null }, ifMatch((await versionsOf(world, id)).draft)))).json());
 
 const startRun = async (world: World, id: string): Promise<string> => agentRunStartResponseSchema.parse((await ok(world, post(`/v1/agent/investigations/${id}/runs`, { sourceId: 'demo', selection: [entityViewKey(ANCHOR)] }, newKey()))).json()).runId;
 
@@ -351,6 +353,15 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
     },
   },
 
+  'POST /v1/investigations/:id/views/:viewId/restore': {
+    steps: async (world) => {
+      const id = await open(world);
+      const { view } = await saveView(world, id);
+      let version = 0;
+      return [{ events: ['investigation.view.restore'], arm: async () => void (version = (await versionsOf(world, id)).draft), send: () => world.app.call(world.session, { method: 'POST', url: `/v1/investigations/${id}/views/${view.id}/restore`, headers: ifMatch(version) }) }];
+    },
+  },
+
   'POST /v1/investigations/:id/draft/ai-notes': {
     steps: async (world) => {
       const id = await open(world);
@@ -454,4 +465,28 @@ describe('a route whose event the database refuses', () => {
   it.each(ROUTE_CASES)('changes nothing for %s, and does it once the event is stored', each);
 
   it.each(MODEL_CALL_READS)('releases nothing the model gave for %s, and answers once the event is stored', each);
+});
+
+describe('a queued event the database refuses', () => {
+  const VIEW_EVENTS = ['investigation.view.save', 'investigation.view.rename', 'investigation.view.delete'];
+
+  it('fails no save, rename or delete of a named view, and is only missing from the trail', async () => {
+    const app = await install('user_based', { env, modelUrl: stub.url });
+    const world: World = { app, session: await app.signIn(app.people.first) };
+    const id = await open(world);
+    await settled(app);
+    const restore = await refuseEvents(app.database, VIEW_EVENTS);
+
+    const { view } = await saveView(world, id);
+    const renamed = await ok(world, { method: 'PUT', url: `/v1/investigations/${id}/views/${view.id}`, headers: ifMatch(view.version), payload: { name: 'Second name' } });
+    await ok(world, post(`/v1/investigations/${id}/views/${view.id}/delete`, {}, ifMatch(namedViewSchema.parse(renamed.json()).version)));
+
+    await settled(app);
+    await restore();
+    expect(await countOfEvents(app.database, VIEW_EVENTS)).toBe(0);
+    // the count sees these events when they are stored
+    await saveView(world, id);
+    await settled(app);
+    expect(await countOfEvents(app.database, VIEW_EVENTS)).toBe(1);
+  });
 });

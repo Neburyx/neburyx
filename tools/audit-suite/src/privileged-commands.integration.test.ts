@@ -111,21 +111,24 @@ const COMMANDS: Readonly<Record<(typeof COMMAND_CASES)[number], () => Promise<vo
     const { run } = sourceTestCommand(app, folder);
     await prove(app, ['source.capabilities'], async () => (await run()) === 0);
   },
+  // what must not happen here is the write transaction, which no table shows
+  'test-source --write-probe': async () => {
+    const { app } = await installed();
+    const { run, probe } = sourceTestCommand(app, folder);
+    for (const refuse of [() => refuseEveryAppend(app.database), () => refuseEvents(app.database, ['source.write_probe'])]) {
+      const restore = await refuse();
+      expect(await run('--write-probe')).toBe(1);
+      expect(probe.sessions, 'a write transaction was opened with its event refused').toEqual([]);
+      await restore();
+    }
+    expect(await run('--write-probe')).toBe(0);
+    expect(probe.sessions.length).toBeGreaterThan(0);
+    expect(await countOfEvents(app.database, ['source.write_probe'])).toBe(1);
+  },
 };
 
 describe('a host command whose event the database refuses', () => {
   it.each(COMMAND_CASES)('%s ends in failure and changes nothing, and does it once the event is stored', async (name) => {
     await COMMANDS[name]();
-  });
-
-  it('keeps test-source from the write probe while every append is refused', async () => {
-    const { app } = await installed();
-    const { run, probe } = sourceTestCommand(app, folder);
-    const restore = await refuseEveryAppend(app.database);
-    expect(await run('--write-probe')).toBe(1);
-    expect(probe.sessions).toEqual([]);
-    await restore();
-    expect(await run('--write-probe')).toBe(0);
-    expect(probe.sessions.length).toBeGreaterThan(0);
   });
 });
