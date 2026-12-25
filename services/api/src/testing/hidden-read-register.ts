@@ -99,6 +99,11 @@ const sharedAnswer: Proof = { file: 'graph/template-hidden-types.test.ts', title
 const pathsAnswer: Proof = { file: 'graph/paths-hidden-types.test.ts', title: 'refuses a hidden label on each end before the choice among duplicates and on every node of the search' };
 const patternAnswer: Proof = { file: 'patterns/run-hidden-types.test.ts', title: 'refuse a hidden label on the anchor and on every node read by %s' };
 
+/** The same reads asked of the application as it starts, with a rule of the mapping file and the shipped policy. */
+export const RULE_FILE_SUITE = 'identity/type-rules-reads.test.ts';
+const ruledShown: Proof = { file: RULE_FILE_SUITE, title: 'holds nothing hidden in $name' };
+const ruledNamed: Proof = { file: RULE_FILE_SUITE, title: 'answers $name as one that does not exist' };
+
 const system = (reason: string, answer?: readonly Proof[]): ReadRow => ({ kind: 'system', reason, ...(answer === undefined ? {} : { answer }) });
 const user = (answer: readonly Proof[], cases: Readonly<Record<string, ReadCase>>): ReadRow => ({ kind: 'user', answer, cases });
 
@@ -126,26 +131,26 @@ export const HIDDEN_READ_REGISTER: Readonly<Record<string, ReadRow>> = {
   'stable-id-duplicates': system('checks the mapping against the whole source for its diagnostics; answers counts to the operator'),
   'degree-probe': system('learns how the server plans a count, from one node of the whole mapping; answers a plan, never a record'),
 
-  'entity-search': user([searched, nextPage], { 'exact values': [exact('value'), 2], 'exact text': [exact('text'), 2] }),
-  'entity-related': user([nextPage], { 'reference values': [referenced('value'), 1], 'reference text': [referenced('text'), 1] }),
-  'relationship-evidence': user([nextPage], { 'evidence values': [evidenced('value'), 2], 'evidence text': [evidenced('text'), 2] }),
-  'entity-search-prefix': user([searched, nextPage], {
+  'entity-search': user([searched, nextPage, ruledShown], { 'exact values': [exact('value'), 2], 'exact text': [exact('text'), 2] }),
+  'entity-related': user([nextPage, ruledShown], { 'reference values': [referenced('value'), 1], 'reference text': [referenced('text'), 1] }),
+  'relationship-evidence': user([nextPage, ruledShown], { 'evidence values': [evidenced('value'), 2], 'evidence text': [evidenced('text'), 2] }),
+  'entity-search-prefix': user([searched, nextPage, ruledShown], {
     'ordered values': [{ text: 'needle', targets: [{ entityType: 'person', property: 'id', match: 'value' }] }, 2],
     'unordered text': [{ text: 'needle', targets: [{ entityType: 'person', property: 'id', match: 'text' }] }, 1],
   }),
-  'search-facets': user([searched], { 'entity values': [entityProbe('value'), 2], 'entity text': [entityProbe('text'), 2], 'evidence values': [evidenceProbe('value'), 2], 'evidence text': [evidenceProbe('text'), 2] }),
-  'entity-related-context': user([{ file: 'search/search-hidden-types.test.ts', title: 'leaves a restricted relationship type out of the evidence search, its pages, the counts and the context' }], { 'both directions': [{ hits: [person('p2')], exact: [person('p1')] }, 4] }),
+  'search-facets': user([searched, ruledShown], { 'entity values': [entityProbe('value'), 2], 'entity text': [entityProbe('text'), 2], 'evidence values': [evidenceProbe('value'), 2], 'evidence text': [evidenceProbe('text'), 2] }),
+  'entity-related-context': user([{ file: 'search/search-hidden-types.test.ts', title: 'leaves a restricted relationship type out of the evidence search, its pages, the counts and the context' }, ruledShown], { 'both directions': [{ hits: [person('p2')], exact: [person('p1')] }, 4] }),
 
-  'entity-load': user([failsClosed, { file: 'gate/hidden-types.test.ts', title: 'answers NOT_FOUND for %s and reads nothing' }], { 'one entity': [anchor, 1] }),
-  'entity-load-many': user([failsClosed, { file: 'graph/read-refs-hidden-types.test.ts', title: 'asks nothing about a restricted reference and answers it as missing, in its place' }], { 'many entities': [{ entityType: 'person', refs: ends }, 1] }),
-  'edge-load': user([failsClosed, edgeAnswer], { 'one edge': [{ type: 'OWNS', from: 'person', to: 'item', stableId: 'o1' }, 2] }),
-  'edge-load-many': user([failsClosed, batched], { 'many edges': [{ type: 'OWNS', from: 'person', to: 'item', refs: [{ stableId: 'o1' }] }, 2] }),
-  'aggregate-sample': user([failsClosed, edgeAnswer], { 'a timed type': [{ type: 'KNOWS', ends }, 2], 'members with no usable stable ID': [{ type: 'OWNS', ends: [person('p1'), { sourceId: 'demo', entityType: 'item', stableId: 'i2' }] }, 2] }),
+  'entity-load': user([failsClosed, { file: 'gate/hidden-types.test.ts', title: 'answers NOT_FOUND for %s and reads nothing' }, ruledShown], { 'one entity': [anchor, 1] }),
+  'entity-load-many': user([failsClosed, { file: 'graph/read-refs-hidden-types.test.ts', title: 'asks nothing about a restricted reference and answers it as missing, in its place' }, ruledNamed], { 'many entities': [{ entityType: 'person', refs: ends }, 1] }),
+  'edge-load': user([failsClosed, edgeAnswer, ruledNamed], { 'one edge': [{ type: 'OWNS', from: 'person', to: 'item', stableId: 'o1' }, 2] }),
+  'edge-load-many': user([failsClosed, batched, ruledNamed], { 'many edges': [{ type: 'OWNS', from: 'person', to: 'item', refs: [{ stableId: 'o1' }] }, 2] }),
+  'aggregate-sample': user([failsClosed, edgeAnswer, ruledNamed], { 'a timed type': [{ type: 'KNOWS', ends }, 2], 'members with no usable stable ID': [{ type: 'OWNS', ends: [person('p1'), { sourceId: 'demo', entityType: 'item', stableId: 'i2' }] }, 2] }),
   'aggregate-summary': user([batched], { 'a timed type': [{ type: 'KNOWS', ends }, 2], 'members with no usable stable ID': [{ type: 'OWNS', ends: [person('p1'), { sourceId: 'demo', entityType: 'item', stableId: 'i2' }] }, 2] }),
   'aggregate-presence': user([batched], { 'a timed type': [{ type: 'KNOWS', ends }, 2], 'members with no usable stable ID': [{ type: 'OWNS', ends: [person('p1'), { sourceId: 'demo', entityType: 'item', stableId: 'i2' }] }, 2] }),
 
-  'degree-preview-bounded': user([{ file: 'graph/degree-hidden-types.test.ts', title: 'counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node' }], { 'every pair': [anchor, 5] }),
-  'expand-neighbors': user([failsClosed, expanded], {
+  'degree-preview-bounded': user([{ file: 'graph/degree-hidden-types.test.ts', title: 'counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node' }, ruledShown], { 'every pair': [anchor, 5] }),
+  'expand-neighbors': user([failsClosed, expanded, ruledShown], {
     'timed rows': [expand('person'), 5],
     'rows with and without a stable ID': [expand('item'), 3],
     'rows with no stable ID': [expand('vault'), 4],
@@ -154,18 +159,18 @@ export const HIDDEN_READ_REGISTER: Readonly<Record<string, ReadRow>> = {
     'ranked by the relationship': [expand('item', { rank: { on: 'relationship', property: 'weight', order: 'desc' } }), 5],
     'a window': [expand('person', window), 5],
   }),
-  'expand-count': user([expanded], { 'filters': [counted('item', { filters: [code] }), 2], 'a window': [counted('person', window), 3], 'a window over an untimed type': [counted('item', window), 2] }),
+  'expand-count': user([expanded, ruledShown], { 'filters': [counted('item', { filters: [code] }), 2], 'a window': [counted('person', window), 3], 'a window over an untimed type': [counted('item', window), 2] }),
 
-  'derived-rule-run': user([failsClosed, derivedAnswer, listedAsAnyone, chainsOnServer, routesOnServer], { 'a stop-listed middle': [{ ...anchor, ruleId: 'through-item' }, 5], 'two middles': [{ ...anchor, ruleId: 'through-vault' }, 7] }),
-  'derived-edge-support': user([failsClosed, derivedAnswer, readAsAnyone, chainsOnServer, routesOnServer], { 'a stop-listed middle': [{ ruleId: 'through-item', ends }, 4], 'two middles': [{ ruleId: 'through-vault', ends }, 5] }),
-  'shared-attribute': user([failsClosed, sharedAnswer], { 'no stop list': [shares('OWNS'), 3], 'a stop list': [shares('OPENS'), 4], 'a window': [shares('OPENS', window), 4] }),
-  'shared-attribute-count': user([sharedAnswer], { 'no stop list': [shares('OWNS'), 4], 'a stop list': [shares('OPENS'), 5], 'a window': [shares('OPENS', window), 5] }),
-  'linked-entities': user([failsClosed, linkedAnswer], { 'one hop': [linked({}), 2], 'two hops past a stop list': [linked({ maxHops: 2 }), 7], 'both directions': [linked({ direction: 'both', maxHops: 2 }), 7], 'a window': [linked({ maxHops: 2, ...window }), 7] }),
-  'linked-entities-count': user([linkedAnswer], { 'one hop': [linked({}), 2], 'two hops past a stop list': [linked({ maxHops: 2 }), 8], 'both directions': [linked({ direction: 'both', maxHops: 2 }), 8], 'a window': [linked({ maxHops: 2, ...window }), 8] }),
-  'shortest-paths': user([failsClosed, pathsAnswer], { 'along the direction': [paths('out'), 3], 'against it': [paths('in'), 3], 'either way': [paths('both'), 3] }),
-  'shortest-paths-count': user([pathsAnswer], { 'along the direction': [paths('out'), 4], 'against it': [paths('in'), 4], 'either way': [paths('both'), 4] }),
-  'pattern': user([failsClosed, patternAnswer], patternCases([2, 7, 6, 4, 2, 5])),
-  'pattern-count': user([patternAnswer], patternCases([2, 7, 6, 4, 2, 5])),
+  'derived-rule-run': user([failsClosed, derivedAnswer, listedAsAnyone, chainsOnServer, routesOnServer, ruledShown], { 'a stop-listed middle': [{ ...anchor, ruleId: 'through-item' }, 5], 'two middles': [{ ...anchor, ruleId: 'through-vault' }, 7] }),
+  'derived-edge-support': user([failsClosed, derivedAnswer, readAsAnyone, chainsOnServer, routesOnServer, ruledNamed], { 'a stop-listed middle': [{ ruleId: 'through-item', ends }, 4], 'two middles': [{ ruleId: 'through-vault', ends }, 5] }),
+  'shared-attribute': user([failsClosed, sharedAnswer, ruledShown], { 'no stop list': [shares('OWNS'), 3], 'a stop list': [shares('OPENS'), 4], 'a window': [shares('OPENS', window), 4] }),
+  'shared-attribute-count': user([sharedAnswer, ruledShown], { 'no stop list': [shares('OWNS'), 4], 'a stop list': [shares('OPENS'), 5], 'a window': [shares('OPENS', window), 5] }),
+  'linked-entities': user([failsClosed, linkedAnswer, ruledShown], { 'one hop': [linked({}), 2], 'two hops past a stop list': [linked({ maxHops: 2 }), 7], 'both directions': [linked({ direction: 'both', maxHops: 2 }), 7], 'a window': [linked({ maxHops: 2, ...window }), 7] }),
+  'linked-entities-count': user([linkedAnswer, ruledShown], { 'one hop': [linked({}), 2], 'two hops past a stop list': [linked({ maxHops: 2 }), 8], 'both directions': [linked({ direction: 'both', maxHops: 2 }), 8], 'a window': [linked({ maxHops: 2, ...window }), 8] }),
+  'shortest-paths': user([failsClosed, pathsAnswer, ruledShown], { 'along the direction': [paths('out'), 3], 'against it': [paths('in'), 3], 'either way': [paths('both'), 3] }),
+  'shortest-paths-count': user([pathsAnswer, ruledShown], { 'along the direction': [paths('out'), 4], 'against it': [paths('in'), 4], 'either way': [paths('both'), 4] }),
+  'pattern': user([failsClosed, patternAnswer, ruledShown], patternCases([2, 7, 6, 4, 2, 5])),
+  'pattern-count': user([patternAnswer, ruledShown], patternCases([2, 7, 6, 4, 2, 5])),
 };
 
 /** The type hidden alone in the cases below: a relationship type, which leaves every label visible, so the statements carry no condition and must not name it. */

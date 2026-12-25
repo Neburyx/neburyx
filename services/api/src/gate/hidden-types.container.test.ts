@@ -1,10 +1,15 @@
 import { rmSync } from 'node:fs';
 import { pathsResponseSchema, type PathsResponse } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import neo4j, { type Plan, type Session } from 'neo4j-driver';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
+import { declaredTypesIn, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { createLogger } from '../logger.js';
+import type { MappingModel } from '../mapping/model.js';
+import { typeRestrictionsIn } from '../mapping/type-rules.js';
 import { communitySeams } from '../seams/community-seams.js';
+import type { Seams } from '../seams/seams.js';
 import { createNeo4jExecutor } from '../sources/executor.js';
 import { prepareParameters } from '../sources/parameters.js';
 import { plainRow } from '../sources/plain-values.js';
@@ -201,6 +206,22 @@ function missingFrom(got: readonly string[], wanted: readonly string[]): readonl
   });
 }
 
+/** Who may read what on the source of one application. */
+type Access = (mapping: MappingModel) => { readonly policy: Seams['policy']; readonly declaredTypesOf: DeclaredTypesOf };
+
+const restricted = (hidden: Hidden): Access => () => ({ policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }), declaredTypesOf: DECLARED });
+
+/** The shipped role policy over the rules of the mapping, the local person standing in for an investigator. */
+const investigatorByRule: Access = (mapping) => {
+  const { decideSource } = createRolePolicy({ typeRestrictionsOf: typeRestrictionsIn(mapping) });
+  if (decideSource === undefined) throw new Error('the role policy decides no source');
+  const policy: Seams['policy'] = {
+    ...communitySeams().policy,
+    decideSource: ({ principal, ...asked }) => decideSource({ ...asked, principal: { ...principal, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: asked.sourceId, viewSensitive: false }] } }),
+  };
+  return { policy, declaredTypesOf: declaredTypesIn(mapping, Buffer.alloc(32, 1)) };
+};
+
 describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a real server', () => {
   let webRoot: string | undefined;
   let server: Neo4jContainer | undefined;
@@ -233,16 +254,17 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
     }
   });
 
-  /** The longest way through the application: the path route and the gate over the real adapter, for the local person with `hidden` restricted. */
-  async function pathsBetween(hidden: Hidden): Promise<PathsResponse> {
+  /** The longest way through the application: the path route and the gate over the real adapter, for the local person under `access`, on the file with `over`. */
+  async function pathsBetween(access: Access, over: Readonly<Record<string, unknown>> = {}): Promise<PathsResponse> {
     if (webRoot === undefined) throw new Error('there is no web root');
-    const mapping = hiddenMapping({ uri: server?.uri, database: 'neo4j', auth: { kind: 'basic', username_env: LOGIN.user, password_env: LOGIN.password }, entities: PATH_ENTITIES });
+    const mapping = hiddenMapping({ uri: server?.uri, database: 'neo4j', auth: { kind: 'basic', username_env: LOGIN.user, password_env: LOGIN.password }, entities: PATH_ENTITIES, ...over });
     const logger = createLogger({ write: () => undefined });
-    const seams = { ...communitySeams(), policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: hidden }) };
+    const { policy, declaredTypesOf } = access(mapping);
+    const seams = { ...communitySeams(), policy };
     const executor = createNeo4jExecutor({ sources: mapping.sources, env: { [LOGIN.user]: 'neo4j', [LOGIN.password]: server?.password ?? '' }, logger });
     try {
-      const parts = assembleGate({ mapping, seams, executor, logger, clock: () => Date.now(), declaredTypesOf: DECLARED, referenceKeys: TEST_REFERENCE_KEYS });
-      const app = await buildApp({ webRoot, logger, store: memoryAppStore(), mapping, declaredTypesOf: DECLARED, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
+      const parts = assembleGate({ mapping, seams, executor, logger, clock: () => Date.now(), declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS });
+      const app = await buildApp({ webRoot, logger, store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
       try {
         const end = (stableId: string) => ({ entityType: 'person', stableId });
         const response = await app.inject({ method: 'POST', url: '/v1/graph/paths', payload: { sourceId: 'demo', from: end('q1'), to: end('q2'), relTypes: ['KNOWS', 'OWNS'], maxHops: 3, limit: LIMIT, direction: 'both' } });
@@ -257,11 +279,18 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
   }
 
   it('find the longer visible path where the shortest one crosses a hidden record', async () => {
-    const [free, restricted] = [await pathsBetween({}), await pathsBetween({ entityTypes: ['vault'] })];
-    if (free.status !== 'ok' || restricted.status !== 'ok') throw new Error('a search was stopped as heavy');
+    const [free, narrowed] = [await pathsBetween(restricted({})), await pathsBetween(restricted({ entityTypes: ['vault'] }))];
+    if (free.status !== 'ok' || narrowed.status !== 'ok') throw new Error('a search was stopped as heavy');
     expect(free.paths.map((path) => path.hops)).toEqual([2]);
-    expect(restricted.paths.map((path) => path.steps.map((step) => step.to.stableId))).toEqual([['q3', 'q4', 'q2']]);
-    expect(restricted.nodes.map((found) => found.ref.stableId).sort()).toEqual(['q1', 'q2', 'q3', 'q4']);
+    expect(narrowed.paths.map((path) => path.steps.map((step) => step.to.stableId))).toEqual([['q3', 'q4', 'q2']]);
+    expect(narrowed.nodes.map((found) => found.ref.stableId).sort()).toEqual(['q1', 'q2', 'q3', 'q4']);
+  }, READS_LIMIT_MS);
+
+  it('find the same path for a role a rule of the mapping file hides the type from, under the shipped role policy', async () => {
+    const ruled = await pathsBetween(investigatorByRule, { hidden_types: { investigator: { entities: ['vault'] } } });
+    if (ruled.status !== 'ok') throw new Error('the search was stopped as heavy');
+    expect(ruled.paths.map((path) => path.steps.map((step) => step.to.stableId))).toEqual([['q3', 'q4', 'q2']]);
+    expect(ruled.nodes.map((found) => found.ref.stableId).sort()).toEqual(['q1', 'q2', 'q3', 'q4']);
   }, READS_LIMIT_MS);
 
   it('are planned with every read by an index that the statements of today have, and no scan they have not', async () => {

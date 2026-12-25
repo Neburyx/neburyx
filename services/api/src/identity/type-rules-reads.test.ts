@@ -1,0 +1,628 @@
+import { edgeRefSegmentOf, sourceLinkSegmentOf, type ProfileExtension } from '@neburyx/contracts';
+import { createPolicyExtension } from '@neburyx/ee-policy';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { stringify } from 'yaml';
+import { z } from 'zod';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { registeredRoutesOf } from '../app.js';
+import { assembleGate } from '../gate/assemble.js';
+import type { SourceGate, SourceGateOptions } from '../gate/source-gate.js';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { loadMappingFile } from '../mapping/load.js';
+import type { EffectiveRules } from '../mapping/type-rules.js';
+import { start } from '../start.js';
+import { memoryStoreWith } from '../testing/app-store.js';
+import { TestExecutor } from '../testing/gate.js';
+import { HIDDEN_READ_REGISTER, RULE_FILE_SUITE } from '../testing/hidden-read-register.js';
+import { portOf } from '../testing/raw-request.js';
+import { createIdentityExtension } from '../testing/identity-build.js';
+import { destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
+import { MEMORY_TRANSACTION } from '../testing/memory-transaction.js';
+import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
+import { RULED_SOURCE, ruledWorld } from '../testing/type-rules-world.js';
+import { makeWebRoot } from '../testing/web-root.js';
+import { ruleChangesOf } from '../type-rules/changes.js';
+import { runTypeRulesCommand } from '../type-rules/command.js';
+
+type Role = 'administrator' | 'investigator' | 'viewer';
+
+const RULE = { investigator: { entities: ['vault'], relationships: ['KNOWS'] } };
+/** Every name of what the rule hides: the types, what only they have, the rules and patterns through them and the values their elements hold. */
+const HIDDEN = /vault|stash|KNOWS|KEPT_IN|OPENS|known.people|acquainted|secret/iu;
+/** A type no rule names, hidden all the same because it has the label of one that is. */
+const SHARING = { type: 'stash', label: 'Vault', stable_id: 'stashId' };
+const DATABASE_URL = 'postgres://app_user@db.example.test:5432/neburyx';
+const HOST = 'localhost:8080';
+
+const folder = mkdtempSync(join(tmpdir(), 'nbx-ruled-reads-'));
+const webRoot = makeWebRoot();
+afterAll(() => {
+  for (const each of [folder, webRoot]) rmSync(each, { recursive: true, force: true });
+  removeLookupFolders();
+});
+
+function written(name: string, rule: typeof RULE | undefined, over: Readonly<Record<string, unknown>> = {}): string {
+  const file = join(folder, `${name}.yaml`);
+  const source = { ...RULED_SOURCE, ...over, ...(rule === undefined ? {} : { hidden_types: rule }) };
+  writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: `http://${HOST}` }, sources: [source] }, { aliasDuplicateObjects: false, blockQuote: false }));
+  return file;
+}
+
+/** What `neburyx type-rules record` leaves in a database that held nothing, for the start check of the application that follows. */
+async function recorded(file: string): Promise<EffectiveRules> {
+  let held: EffectiveRules = {};
+  const printed: string[] = [];
+  const exitCode = await runTypeRulesCommand(['record'], { DATABASE_URL, NEBURYX_CONFIG: file }, {
+    stdout: { write: (text) => printed.push(text) },
+    stderr: { write: (text) => printed.push(text) },
+    openRecorder: () => ({
+      recordRules: async (rules, sourceIds, beforeCommit) => {
+        const changes = ruleChangesOf(held, rules, sourceIds);
+        await beforeCommit(changes, MEMORY_TRANSACTION);
+        held = rules;
+        return changes;
+      },
+      close: () => Promise.resolve(),
+    }),
+    openAuditStore: () => createMemoryAuditStore(),
+  });
+  expect(exitCode, printed.join('')).toBe(0);
+  return held;
+}
+
+const lookupFile = makeLookupFile(
+  lookupFileText(
+    destinationOf({ id: 'people', fields: [{ entityType: 'person', property: 'name', parameter: 'person_name' }, { entityType: 'item', property: 'name', parameter: 'item_name' }] }),
+    destinationOf({ id: 'vaults', fields: [{ entityType: 'vault', property: 'name', parameter: 'vault_name' }] }),
+  ),
+);
+
+interface Recorded {
+  readonly file: string;
+  readonly held: EffectiveRules;
+}
+
+/** A file with the rule, recorded as the command records it; the same file without it; with pages of two; and with a second type on the hidden label. */
+let ruled: Recorded;
+let plain: Recorded;
+let paged: Recorded;
+let pagedPlain: Recorded;
+let sharing: Recorded;
+beforeAll(async () => {
+  const entities = RULED_SOURCE['entities'];
+  const record = async (file: string): Promise<Recorded> => ({ file, held: await recorded(file) });
+  ruled = await record(written('ruled', RULE));
+  plain = await record(written('plain', undefined));
+  paged = await record(written('paged', RULE, { budgets: { max_page: 2 } }));
+  pagedPlain = await record(written('paged-plain', undefined, { budgets: { max_page: 2 } }));
+  sharing = await record(written('sharing', RULE, { entities: [...(Array.isArray(entities) ? entities : []), SHARING] }));
+});
+
+interface Reply {
+  readonly status: number;
+  readonly body: string;
+}
+
+type Send = (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) => Promise<Reply>;
+type Ask = (send: Send) => Promise<Reply>;
+
+/** An application database whose recorded rules are those of the file the latest start was given, so that two starts of one test share what was saved. */
+function database() {
+  let held: EffectiveRules = {};
+  const store = memoryStoreWith({
+    get recordedRules() {
+      return held;
+    },
+  });
+  return { store, record: (rules: EffectiveRules): void => void (held = rules) };
+}
+
+interface Starting {
+  readonly rules?: Recorded;
+  /** Absent, a new one. */
+  readonly database?: ReturnType<typeof database>;
+  /** From the request after this many, every read of data is answered by `answer` in place of the source. */
+  readonly failing?: { readonly after: number; readonly answer: (call: ExecuteCall) => Promise<ExecuteOutcome> };
+  /** From the request after this many, the client closes the connection once the request reads data. */
+  readonly cancelling?: { readonly after: number; readonly reading: (call: ExecuteCall) => void };
+}
+
+/** The reads that check the source itself, which run at the start and on a source test and are made for no person. */
+const SYSTEM_READS = new Set(['capabilities', 'privileges', 'schema-tokens', 'degree-probe', 'stable-id-duplicates']);
+/** The check of which indexes are online, which every read of data waits for and which names no type. */
+const SCHEMA_READ = 'schema-indexes';
+
+/** The statements of the reads made for a request, with their parameters, in an order that does not depend on which finished first. */
+const sentBy = (calls: readonly ExecuteCall[]): readonly string[] => calls.filter((call) => !SYSTEM_READS.has(call.templateId)).map((call) => JSON.stringify([call.templateId, call.cypher, call.parameters])).sort();
+
+/** A condition a statement refuses a label with. */
+const REFUSAL = /NOT \w+:`|any\(n IN nodes|all\(x IN nodes/;
+
+/** The application as `neburyx start` builds it from the file: the shipped role policy, the start check and the real gate, over a source that answers each statement as it reads. */
+async function application(options: Starting = {}) {
+  const { file, held } = options.rules ?? ruled;
+  const [source] = loadMappingFile(file).sources;
+  if (source === undefined) throw new Error('the file has no source');
+  let role: Role = 'investigator';
+  const people: Readonly<Record<Role, string>> = { administrator: '0192f000-0000-7000-8000-0000000000a1', investigator: '0192f000-0000-7000-8000-0000000000a2', viewer: '0192f000-0000-7000-8000-0000000000a3' };
+  const principals = { resolve: () => Promise.resolve({ id: people[role], displayName: `Person ${role}`, role, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] }) };
+  // who a request is from is stood in for, so no sign-in is made; the policy is the shipped one
+  const identity = async (): Promise<ProfileExtension> => ({
+    ...createIdentityExtension(),
+    openStores: () => ({ close: () => Promise.resolve() }),
+    configure: () => Promise.resolve({ ok: true }),
+    principalResolver: () => principals,
+    requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: () => Promise.resolve(), sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),
+    policyProvider: createPolicyExtension().policyProvider,
+  });
+  const world = ruledWorld(source);
+  let sent = 0;
+  let abandon = (): void => undefined;
+  const isData = (call: ExecuteCall): boolean => !SYSTEM_READS.has(call.templateId) && call.templateId !== SCHEMA_READ;
+  const executor = new TestExecutor((call) => {
+    const { failing, cancelling } = options;
+    if (failing !== undefined && sent > failing.after && isData(call)) return failing.answer(call);
+    if (cancelling === undefined || sent <= cancelling.after || !isData(call)) return world.respond(call);
+    cancelling.reading(call);
+    // as the adapter ends a cancelled read: when the read's signal aborts, which the closed connection does
+    return new Promise((resolve) => {
+      if (call.signal?.aborted === true) return resolve({ status: 'cancelled' });
+      call.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' }), { once: true });
+      abandon();
+    });
+  });
+  const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
+  const lines: string[] = [];
+  const errors: string[] = [];
+  const { store, record } = options.database ?? database();
+  record(held);
+  const exports = mkdtempSync(join(folder, 'exports-'));
+  const result = await start(
+    { DATABASE_URL, NEBURYX_CONFIG: file, NEBURYX_LOOKUP_CONFIG: lookupFile, ...TOTP_ENVIRONMENT, DEMO_USER: 'u', DEMO_PASSWORD: 'p' },
+    {
+      stderr: { write: (text) => errors.push(text) },
+      logger: pino({ level: 'trace' }, { write: (line: string) => void lines.push(line) }),
+      defaultWebRoot: webRoot,
+      defaultExportDirectory: exports,
+      portOverride: 0,
+      openStore: () => store,
+      openAuditStore: () => createMemoryAuditStore(),
+      tasks: [],
+      extensionLoader: { load: () => Promise.resolve({ name: 'none', routeGroups: [] }), loadIdentity: identity },
+      openSourceGate,
+      startupProblem: () => undefined,
+      pingIntervalMs: 3_600_000,
+    },
+  );
+  if (!('app' in result)) throw new Error(errors.join(''));
+  lines.length = 0;
+  const completed = (): number => lines.filter((line) => line.includes('request.completed')).length;
+  /** Sends over a real connection, and closes it when the request reads data. */
+  const overConnection = async (method: string, url: string, headers: Record<string, string>, text: string): Promise<Reply> => {
+    const before = completed();
+    const reply = await new Promise<Reply>((resolve) => {
+      const request = httpRequest({ host: '127.0.0.1', port: portOf(result.app), method, path: url, headers: { ...headers, ...(text === '' ? {} : { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(text)) }) } }, (response) => {
+        const received: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => received.push(chunk));
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(received).toString('utf8') }));
+      });
+      request.on('error', () => undefined);
+      abandon = () => {
+        request.destroy();
+        resolve({ status: 0, body: '' });
+      };
+      request.end(text);
+    });
+    await vi.waitFor(() => expect(completed()).toBeGreaterThan(before), { timeout: 10_000 });
+    return reply;
+  };
+  const as = (who: Role): Send => async (method, url, payload) => {
+    role = who;
+    sent += 1;
+    const headers = { host: HOST, 'idempotency-key': `key-${String(sent).padStart(16, '0')}` };
+    if (options.cancelling !== undefined && sent > options.cancelling.after) return overConnection(method, url, headers, payload === undefined ? '' : JSON.stringify(payload));
+    const response = await result.app.inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
+    return { status: response.statusCode, body: response.body };
+  };
+  return { app: result.app, as, executor, lines, unanswered: world.unanswered };
+}
+
+/** What one person is answered on an application of their own, so that no count of one question reaches the next. */
+async function answered(who: Role, ask: Ask, options: Starting = {}) {
+  const started = await application(options);
+  const reply = await ask(started.as(who));
+  await started.app.close();
+  return { ...reply, statements: started.executor.calls, lines: started.lines, unanswered: [...started.unanswered] };
+}
+
+const DIFFERS = [
+  [/tr-[0-9a-f-]{36}/g, 'TRACE'],
+  [/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID'],
+  [/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, 'TIME'],
+  [/\d{8}T\d{6}Z/g, 'STAMP'],
+  [/"(elapsedMs|waitedMs)":\d+/g, '"$1":0'],
+  [/"(nextCursor|exactNextCursor|cursor|approvalToken|summaryToken|access|basis)":"[^"]*"/g, '"$1":"X"'],
+] as const;
+
+/** An answer without what differs between any two requests: identifiers, times and the signed text of cursors and approvals. */
+const comparable = ({ status, body }: Reply): Reply => ({ status, body: DIFFERS.reduce((text, [pattern, stands]) => text.replace(pattern, stands), body) });
+
+const ref = (entityType: string, stableId: string) => ({ entityType, stableId });
+const element = (entityType: string, stableId: string) => ({ sourceId: 'demo', entityType, stableId });
+const P1 = ref('person', 'p1');
+const stored = (type: string, to: string, stableId: string) => ({ sourceId: 'demo', type, from: 'person', to, stableId });
+const aggregate = (type: string, to: ReturnType<typeof element>) => ({ sourceId: 'demo', aggregate: { type, from: element('person', 'p1'), to } });
+const derived = (ruleId: string) => ({ sourceId: 'demo', derived: { ruleId, from: element('person', 'p1'), to: element('person', 'p2') } });
+const steps = (relationship: string, arrivesAt: string) => ({ anchorType: 'person', steps: [{ relationshipTypes: [relationship], direction: 'out', arrivesAt }] });
+
+const post = (url: string, payload: object): Ask => (send) => send('POST', url, payload);
+const get = (url: string): Ask => (send) => send('GET', url);
+const source = (url: string, payload: object): Ask => post(url, { sourceId: 'demo', ...payload });
+const entity = (entityType: string, stableId: string): Ask => get(`/v1/entities/demo/${entityType}/${stableId}`);
+const edge = (of: Parameters<typeof edgeRefSegmentOf>[0]): Ask => get(`/v1/edges/${edgeRefSegmentOf(of)}`);
+const link = (of: Parameters<typeof sourceLinkSegmentOf>[0], record?: string): Ask => get(`/v1/source-links/${sourceLinkSegmentOf(of)}${record === undefined ? '' : `?record=${record}`}`);
+const paths = (to: ReturnType<typeof ref>, relTypes: readonly string[]): Ask => source('/v1/graph/paths', { from: P1, to, relTypes, maxHops: 2, limit: 2 });
+const expand = (over: object): Ask => source('/v1/graph/expand', { ref: P1, neighborTypes: ['item'], ...over });
+const patternRun = (definition: object, anchor = P1): Ask => source('/v1/patterns/run', { definition, anchor });
+
+const investigationIdOf = async (send: Send): Promise<string> => {
+  const reply = await send('POST', '/v1/investigations', { sourceId: 'demo', entity: element('person', 'p1') });
+  return z.object({ investigation: z.object({ id: z.string() }) }).parse(JSON.parse(reply.body)).investigation.id;
+};
+const patternIdOf = async (send: Send, name: string, definition: object): Promise<string> => {
+  const reply = await send('POST', '/v1/patterns', { sourceId: 'demo', kind: 'definition', name, definition, anchor: P1 });
+  return z.object({ id: z.string() }).parse(JSON.parse(reply.body)).id;
+};
+const exported = (stableId: string): Ask => async (send) => send('POST', `/v1/investigations/${await investigationIdOf(send)}/exports`, { kind: 'view', format: 'json', entities: [element('person', 'p1'), element('item', stableId)], edges: [] });
+const prepared = (destinationId: string, entityType: string, stableId: string): Ask => async (send) => send('POST', '/v1/lookup/prepare', { investigationId: await investigationIdOf(send), destinationId, ref: ref(entityType, stableId) });
+const fromItem = { anchorType: 'item', steps: [{ relationshipTypes: ['OWNS'], direction: 'in', arrivesAt: 'person' }] };
+const changed = (definition: object): Ask => async (send) => send('PUT', `/v1/patterns/${await patternIdOf(send, 'Mine', steps('OWNS', 'item'))}`, { expectedVersion: 1, definition });
+
+interface Shown {
+  readonly route: string;
+  readonly name: string;
+  readonly ask: Ask;
+  /** Asked of the file whose pages hold two. */
+  readonly paged?: true;
+  /** The requests the question makes before the one it is about. */
+  readonly setUp?: number;
+  /** Saves before it reads, which a viewer may not. */
+  readonly saves?: true;
+}
+
+/** Reads and listings that name nothing hidden in the request, and whose answer holds it for a person nothing is hidden from. */
+const SHOWN: readonly Shown[] = [
+  { route: 'GET /v1/sources', name: 'the source list', ask: get('/v1/sources') },
+  { route: 'GET /v1/sources/:id/profile', name: 'the source profile', ask: get('/v1/sources/demo/profile') },
+  { route: 'POST /v1/sources/:id/test', name: 'the source test', ask: (send) => send('POST', '/v1/sources/demo/test') },
+  { route: 'GET /v1/templates', name: 'the template catalog', ask: get('/v1/templates?sourceId=demo') },
+  { route: 'GET /v1/lookup/destinations', name: 'the lookup destinations', ask: get('/v1/lookup/destinations?sourceId=demo') },
+  { route: 'POST /v1/search/entities', name: 'a search', ask: source('/v1/search/entities', { text: 'needle' }) },
+  { route: 'POST /v1/search/entities', name: 'a search as the person types', ask: source('/v1/search/entities', { text: 'needle', typeahead: true }) },
+  {
+    route: 'POST /v1/search/entities/more',
+    name: 'the next page of a search',
+    paged: true,
+    setUp: 1,
+    ask: async (send) => {
+      const first = await send('POST', '/v1/search/entities', { sourceId: 'demo', text: 'needle' });
+      const { exactNextCursor } = z.object({ exactNextCursor: z.string() }).parse(JSON.parse(first.body));
+      return send('POST', '/v1/search/entities/more', { sourceId: 'demo', text: 'needle', group: 'exact', cursor: exactNextCursor });
+    },
+  },
+  { route: 'POST /v1/graph/preview-expansion', name: 'a degree preview', ask: source('/v1/graph/preview-expansion', { ref: P1 }) },
+  { route: 'POST /v1/graph/expand', name: 'an expansion', ask: expand({ neighborTypes: ['item'] }) },
+  { route: 'POST /v1/graph/derived-neighbors', name: 'derived neighbors', ask: source('/v1/graph/derived-neighbors', { ref: P1 }) },
+  { route: 'POST /v1/graph/paths', name: 'shortest paths', ask: paths(ref('person', 'p2'), ['OWNS']) },
+  { route: 'POST /v1/templates/:id/run', name: 'a template run', ask: source('/v1/templates/shared-items/run', { params: { ref: P1 } }) },
+  { route: 'POST /v1/templates/:id/run', name: 'a run of linked entities', ask: source('/v1/templates/owned-items/run', { params: { ref: P1 } }) },
+  { route: 'POST /v1/graph/expand', name: 'a filtered expansion and its count', ask: expand({ filters: [{ on: 'neighbor', property: 'name', op: 'eq', value: { kind: 'text', value: 'needle' } }] }) },
+  { route: 'POST /v1/patterns/run', name: 'a pattern run', ask: patternRun(steps('OWNS', 'item')) },
+  {
+    route: 'POST /v1/patterns/:id/run',
+    name: 'a run of a saved pattern',
+    saves: true,
+    ask: async (send) => send('POST', `/v1/patterns/${await patternIdOf(send, 'Owned', steps('OWNS', 'item'))}/run`, {}),
+  },
+];
+
+interface Named {
+  readonly route: string;
+  readonly name: string;
+  readonly named: Ask;
+  /** The same request with a name no mapping declares, or an ID the source does not hold, in place of the hidden one. */
+  readonly unknown: Ask;
+  /** The words of the named request that stand for those of the other where an answer repeats its request. */
+  readonly same?: readonly (readonly [string, string])[];
+}
+
+const vaultAsUnheard = [['v-secret', 'v-none'], ['vault', 'unheard']] as const;
+const itemAsNone = [['i-secret', 'i-none']] as const;
+
+const NAMED: readonly Named[] = [
+  { route: 'GET /v1/entities/:sourceId/:entityType/:stableId', name: 'an entity of a hidden type', named: entity('vault', 'v-secret'), unknown: entity('unheard', 'v-secret') },
+  { route: 'GET /v1/entities/:sourceId/:entityType/:stableId', name: 'a hidden entity of a visible type', named: entity('item', 'i-secret'), unknown: entity('item', 'i-none') },
+  { route: 'POST /v1/entities/lookup', name: 'a lookup of a hidden type', named: source('/v1/entities/lookup', { ref: ref('vault', 'v-secret') }), unknown: source('/v1/entities/lookup', { ref: ref('unheard', 'v-secret') }) },
+  { route: 'POST /v1/entities/lookup', name: 'a lookup of a hidden entity', named: source('/v1/entities/lookup', { ref: ref('item', 'i-secret') }), unknown: source('/v1/entities/lookup', { ref: ref('item', 'i-none') }) },
+  { route: 'POST /v1/graph/preview-expansion', name: 'a degree preview of a hidden type', named: source('/v1/graph/preview-expansion', { ref: ref('vault', 'v-secret') }), unknown: source('/v1/graph/preview-expansion', { ref: ref('unheard', 'v-secret') }) },
+  { route: 'POST /v1/graph/preview-expansion', name: 'a degree preview of a hidden entity', named: source('/v1/graph/preview-expansion', { ref: ref('item', 'i-secret') }), unknown: source('/v1/graph/preview-expansion', { ref: ref('item', 'i-none') }) },
+  { route: 'POST /v1/graph/expand', name: 'an expansion to a hidden type', named: expand({ neighborTypes: ['vault'] }), unknown: expand({ neighborTypes: ['unheard'] }) },
+  { route: 'POST /v1/graph/expand', name: 'an expansion along a hidden relationship type', named: expand({ neighborTypes: ['person'], relTypes: ['KNOWS'] }), unknown: expand({ neighborTypes: ['person'], relTypes: ['UNHEARD'] }) },
+  { route: 'POST /v1/graph/expand', name: 'an expansion of a hidden entity', named: expand({ ref: ref('item', 'i-secret'), neighborTypes: ['person'] }), unknown: expand({ ref: ref('item', 'i-none'), neighborTypes: ['person'] }), same: itemAsNone },
+  { route: 'POST /v1/graph/derived-neighbors', name: 'derived neighbors of a hidden type', named: source('/v1/graph/derived-neighbors', { ref: ref('vault', 'v-secret') }), unknown: source('/v1/graph/derived-neighbors', { ref: ref('unheard', 'v-secret') }) },
+  { route: 'POST /v1/graph/paths', name: 'paths to a hidden type', named: paths(ref('vault', 'v-secret'), ['OWNS']), unknown: paths(ref('unheard', 'v-secret'), ['OWNS']) },
+  { route: 'POST /v1/graph/paths', name: 'paths along a hidden relationship type', named: paths(ref('person', 'p2'), ['KNOWS']), unknown: paths(ref('person', 'p2'), ['UNHEARD']) },
+  { route: 'POST /v1/graph/paths', name: 'paths to a hidden entity', named: paths(ref('item', 'i-secret'), ['OWNS']), unknown: paths(ref('item', 'i-none'), ['OWNS']) },
+  { route: 'POST /v1/templates/:id/run', name: 'a template that reaches a hidden type', named: source('/v1/templates/own-vault/run', { params: { ref: P1 } }), unknown: source('/v1/templates/unheard/run', { params: { ref: P1 } }) },
+  { route: 'POST /v1/templates/:id/run', name: 'a template along a hidden relationship type', named: source('/v1/templates/known-people/run', { params: { ref: P1 } }), unknown: source('/v1/templates/unheard/run', { params: { ref: P1 } }) },
+  { route: 'POST /v1/patterns/run', name: 'a pattern that arrives at a hidden type', named: patternRun(steps('OWNS', 'vault')), unknown: patternRun(steps('OWNS', 'unheard')) },
+  { route: 'POST /v1/patterns/run', name: 'a pattern along a hidden relationship type', named: patternRun(steps('KNOWS', 'person')), unknown: patternRun(steps('UNHEARD', 'person')) },
+  { route: 'POST /v1/patterns/run', name: 'a pattern from a hidden entity', named: patternRun(fromItem, ref('item', 'i-secret')), unknown: patternRun(fromItem, ref('item', 'i-none')), same: itemAsNone },
+  { route: 'POST /v1/patterns/validate', name: 'the check of a pattern that arrives at a hidden type', named: source('/v1/patterns/validate', { definition: steps('OWNS', 'vault') }), unknown: source('/v1/patterns/validate', { definition: steps('OWNS', 'unheard') }) },
+  { route: 'POST /v1/patterns/preview', name: 'the preview of a pattern that arrives at a hidden type', named: source('/v1/patterns/preview', { definition: steps('OWNS', 'vault') }), unknown: source('/v1/patterns/preview', { definition: steps('OWNS', 'unheard') }) },
+  { route: 'POST /v1/patterns', name: 'the save of a pattern that arrives at a hidden type', named: source('/v1/patterns', { kind: 'definition', name: 'Held', definition: steps('OWNS', 'vault') }), unknown: source('/v1/patterns', { kind: 'definition', name: 'Held', definition: steps('OWNS', 'unheard') }) },
+  { route: 'PUT /v1/patterns/:id', name: 'a change of a pattern to arrive at a hidden type', named: changed(steps('OWNS', 'vault')), unknown: changed(steps('OWNS', 'unheard')) },
+  { route: 'POST /v1/graph/read-refs', name: 'a read by the reference of a hidden entity', named: source('/v1/graph/read-refs', { entities: [element('item', 'i-secret')], edges: [] }), unknown: source('/v1/graph/read-refs', { entities: [element('item', 'i-none')], edges: [] }), same: itemAsNone },
+  { route: 'POST /v1/graph/read-refs', name: 'a read by the reference of a hidden type', named: source('/v1/graph/read-refs', { entities: [element('vault', 'v-secret')], edges: [] }), unknown: source('/v1/graph/read-refs', { entities: [element('unheard', 'v-none')], edges: [] }), same: vaultAsUnheard },
+  { route: 'POST /v1/graph/read-refs', name: 'a read by reference of a hidden relationship', named: source('/v1/graph/read-refs', { entities: [], edges: [stored('KNOWS', 'person', 'k-secret')] }), unknown: source('/v1/graph/read-refs', { entities: [], edges: [stored('UNHEARD', 'person', 'k-none')] }), same: [['k-secret', 'k-none'], ['KNOWS', 'UNHEARD']] },
+  { route: 'POST /v1/graph/coverage', name: 'the coverage of a hidden type', named: source('/v1/graph/coverage', { entities: [{ ref: element('vault', 'v-secret'), loadedRelationships: 0, loadedQuality: 'exact' }] }), unknown: source('/v1/graph/coverage', { entities: [{ ref: element('unheard', 'v-secret'), loadedRelationships: 0, loadedQuality: 'exact' }] }) },
+  { route: 'GET /v1/edges/:ref', name: 'a relationship of a hidden type', named: edge(stored('KNOWS', 'person', 'k-secret')), unknown: edge(stored('UNHEARD', 'person', 'k-secret')) },
+  { route: 'GET /v1/edges/:ref', name: 'a relationship to a hidden entity', named: edge(stored('OWNS', 'item', 'o-secret')), unknown: edge(stored('OWNS', 'item', 'o-none')) },
+  { route: 'GET /v1/edges/:ref', name: 'an aggregate that ends at a hidden type', named: edge(aggregate('OWNS', element('vault', 'v-secret'))), unknown: edge(aggregate('OWNS', element('unheard', 'v-secret'))) },
+  { route: 'GET /v1/edges/:ref', name: 'an aggregate that ends at a hidden entity', named: edge(aggregate('SAW', element('item', 'i-secret'))), unknown: edge(aggregate('SAW', element('item', 'i-none'))) },
+  { route: 'POST /v1/graph/read-refs', name: 'a read by reference of a relationship to a hidden entity', named: source('/v1/graph/read-refs', { entities: [], edges: [stored('OWNS', 'item', 'o-secret')] }), unknown: source('/v1/graph/read-refs', { entities: [], edges: [stored('OWNS', 'item', 'o-none')] }), same: [['o-secret', 'o-none']] },
+  { route: 'GET /v1/edges/:ref', name: 'a derived rule that passes through a hidden type', named: edge(derived('through-vault')), unknown: edge(derived('unheard')) },
+  { route: 'GET /v1/edges/:ref', name: 'a derived relationship supported through a hidden entity', named: edge(derived('through-item')), unknown: edge({ sourceId: 'demo', derived: { ruleId: 'through-item', from: element('person', 'p1'), to: element('person', 'p-none') } }) },
+  { route: 'GET /v1/source-links/:ref', name: 'the record link of a hidden type', named: link({ form: 'entity', ref: element('vault', 'v-secret') }), unknown: link({ form: 'entity', ref: element('unheard', 'v-secret') }) },
+  { route: 'GET /v1/source-links/:ref', name: 'the record link of a hidden entity', named: link({ form: 'entity', ref: element('item', 'i-secret') }), unknown: link({ form: 'entity', ref: element('item', 'i-none') }) },
+  { route: 'GET /v1/source-links/:ref', name: 'the record link of a hidden relationship type', named: link({ form: 'stored', ref: stored('KNOWS', 'person', 'k-secret') }, 'needle'), unknown: link({ form: 'stored', ref: stored('UNHEARD', 'person', 'k-secret') }, 'needle') },
+  { route: 'POST /v1/investigations', name: 'an investigation that starts at a hidden type', named: source('/v1/investigations', { entity: element('vault', 'v-secret') }), unknown: source('/v1/investigations', { entity: element('unheard', 'v-secret') }) },
+  { route: 'POST /v1/investigations', name: 'an investigation that starts at a hidden entity', named: source('/v1/investigations', { entity: element('item', 'i-secret') }), unknown: source('/v1/investigations', { entity: element('item', 'i-none') }) },
+  { route: 'POST /v1/investigations/:id/exports', name: 'an export that holds a hidden entity', named: exported('i-secret'), unknown: exported('i-none'), same: itemAsNone },
+  { route: 'POST /v1/lookup/prepare', name: 'a lookup of a hidden type', named: prepared('vaults', 'vault', 'v-secret'), unknown: prepared('vaults', 'unheard', 'v-secret') },
+  { route: 'POST /v1/lookup/prepare', name: 'a lookup of a hidden entity', named: prepared('people', 'item', 'i-secret'), unknown: prepared('people', 'item', 'i-none') },
+];
+
+/** The registered routes that have no case, and why none is needed. */
+const NO_CASE: Readonly<Record<string, string>> = {
+  'GET /healthz': 'liveness: reads no source and names no type',
+  'GET /readyz': 'readiness: reads no source and names no type',
+  'GET /v1/auth/sign-in': 'the facts of the sign-in page: reads no source',
+  'POST /v1/auth/logout': 'sign-in: reads no source',
+  'POST /v1/auth/local/links/redeem': 'sign-in: reads no source',
+  'POST /v1/auth/local/login': 'sign-in: reads no source',
+  'POST /v1/auth/local/mfa': 'sign-in: reads no source',
+  'POST /v1/me/password': 'sign-in: reads no source',
+  'POST /v1/auth/links/verify': 'sign-in: reads no source',
+  'GET /v1/me': 'the person, their capabilities and source IDs: holds no type name',
+  'GET /v1/me/preferences': 'display preferences: hold no type name',
+  'PUT /v1/me/preferences': 'display preferences: hold no type name',
+  'GET /v1/ai/status': 'whether AI is configured: reads no source',
+  'GET /v1/watchlists': 'the version and size of each approved list: of no source and no type',
+  'GET /v1/evidence-packs/status': 'whether packs can be made: reads no source',
+  'POST /v1/investigations/:id/evidence-packs': 'the evidence extension is not part of this composition, so nothing is captured',
+  'GET /v1/evidence-packs': 'packs are stored work, and this composition keeps none',
+  'GET /v1/investigations/:id/evidence-packs': 'packs are stored work, and this composition keeps none',
+  'GET /v1/evidence-packs/:id': 'packs are stored work, and this composition keeps none',
+  'GET /v1/evidence-packs/:id/download': 'packs are stored work, and this composition keeps none',
+  'POST /v1/assistant/turns': 'AI features are not part of this composition',
+  'GET /v1/assistant/investigations/:id/thread': 'AI features are not part of this composition',
+  'POST /v1/assistant/investigations/:id/thread/clear': 'AI features are not part of this composition',
+  'POST /v1/lookup/send': 'sends only what an approval of prepare holds, and prepare has its cases',
+  'POST /v1/lookup/deny': 'records that an approval was not used: reads no source',
+  'GET /v1/views': 'lists saved views by the names and notes their authors typed: holds no type name',
+  'GET /v1/investigations/:id/views': 'lists saved views by the names and notes their authors typed: holds no type name',
+  'GET /v1/exports/:id': 'the state of a stored file: what it holds was read by the export, which has its case',
+  'GET /v1/exports/:id/download': 'a stored file: what it holds was read by the export, which has its case',
+  'PUT /v1/investigations/:id/draft': 'writes stored work: reads no source',
+  'PUT /v1/investigations/:id': 'renames stored work: reads no source',
+  'POST /v1/investigations/:id/status': 'changes stored work: reads no source',
+  'DELETE /v1/investigations/:id': 'deletes stored work: reads no source',
+  'POST /v1/investigations/:id/restore': 'restores stored work: reads no source',
+  'DELETE /v1/patterns/:id': 'deletes stored work: reads no source',
+  'POST /v1/patterns/:id/copy': 'copies stored work: reads no source',
+  'POST /v1/investigations/:id/views': 'writes stored work: reads no source',
+  'PUT /v1/investigations/:id/views/:viewId': 'renames stored work: reads no source',
+  'POST /v1/investigations/:id/views/:viewId/delete': 'deletes stored work: reads no source',
+  'POST /v1/investigations/:id/views/:viewId/restore': 'restores stored work: reads no source',
+};
+
+/** The listings and the open of saved work, which have their own case below. */
+const SAVED_WORK = ['GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/patterns'];
+
+describe('the routes of the application', () => {
+  it('has a case for every registered route, or says why it needs none', async () => {
+    const started = await application();
+    const registered = [...new Set(registeredRoutesOf(started.app).filter(({ method }) => method !== 'HEAD').map(({ method, url }) => `${method} ${url}`))];
+    await started.app.close();
+    const cased = new Set([...SHOWN.map(({ route }) => route), ...NAMED.map(({ route }) => route), ...SAVED_WORK]);
+    expect(registered.filter((route) => !cased.has(route) && NO_CASE[route] === undefined)).toEqual([]);
+    expect([...cased, ...Object.keys(NO_CASE)].filter((route) => !registered.includes(route))).toEqual([]);
+    expect([...cased].filter((route) => NO_CASE[route] !== undefined)).toEqual([]);
+  });
+});
+
+describe('a request of a restricted person that names a hidden type or element', () => {
+  it.each(NAMED)('answers $name as one that does not exist', async ({ named, unknown, same = [] }) => {
+    const [asked, missing] = [await answered('investigator', named), await answered('investigator', unknown)];
+    const renamed = comparable({ status: asked.status, body: same.reduce((text, [from, to]) => text.replaceAll(from, to), asked.body) });
+    expect(renamed).toEqual(comparable(missing));
+    // the person nothing is hidden from is answered about it
+    const free = await answered('administrator', named);
+    expect(free.status, free.body).toBeLessThan(400);
+    expect(comparable(free)).not.toEqual(comparable(asked));
+    expect([asked.unanswered, free.unanswered]).toEqual([[], []]);
+  });
+});
+
+describe('a read or a listing of a restricted person', () => {
+  it.each(SHOWN)('holds nothing hidden in $name', async ({ ask, paged: small }) => {
+    const options = small === undefined ? {} : { rules: paged };
+    const [restricted, free] = [await answered('investigator', ask, options), await answered('administrator', ask, options)];
+    expect([restricted.status, free.status], `${restricted.body}\n${free.body}`).toEqual([200, 200]);
+    expect(restricted.body).not.toMatch(HIDDEN);
+    expect(free.body).toMatch(HIDDEN);
+    expect([restricted.unanswered, free.unanswered]).toEqual([[], []]);
+  });
+});
+
+/** The reads of the register a person asks for that no question above sends for a restricted person, and why. */
+const NOT_SENT: Readonly<Record<string, string>> = {
+  'file-query': 'the file configures no query of its own',
+  'degree-preview-cheap': 'never sent for a person something is hidden from',
+  'aggregate-summary': 'follows the sample of an aggregate, which finds no member where one end is hidden',
+  'aggregate-presence': 'checks items of saved work, which is not asked for here',
+};
+
+describe('the register of every read of the gate', () => {
+  it('names this suite on the rows of the reads the restricted person’s questions send, and on no other', async () => {
+    const sent = new Set<string>();
+    const questions = [...SHOWN.map(({ ask, paged: small }) => ({ ask, rules: small === undefined ? ruled : paged })), ...NAMED.map(({ named }) => ({ ask: named, rules: ruled }))];
+    for (const { ask, rules } of questions) for (const call of (await answered('investigator', ask, { rules })).statements) sent.add(call.templateId);
+    const asked = Object.entries(HIDDEN_READ_REGISTER).filter(([, row]) => row.kind !== 'system');
+    const named = asked.filter(([, row]) => row.answer?.some((proof) => proof.file === RULE_FILE_SUITE) === true).map(([id]) => id);
+    expect(named.filter((id) => !sent.has(id))).toEqual([]);
+    expect(asked.map(([id]) => id).filter((id) => !named.includes(id))).toEqual(Object.keys(NOT_SENT));
+    expect(Object.keys(NOT_SENT).filter((id) => sent.has(id))).toEqual([]);
+  }, 60_000);
+});
+
+describe('a type that only shares the label of a hidden one', () => {
+  const stash = (entityType: string): Ask => entity(entityType, 's1');
+
+  it('is hidden as the named one is, and listed for a person nothing is hidden from', async () => {
+    const options = { rules: sharing };
+    const [asked, missing] = [await answered('investigator', stash('stash'), options), await answered('investigator', stash('unheard'), options)];
+    expect(comparable(asked)).toEqual(comparable(missing));
+    const profiles = [await answered('investigator', get('/v1/sources/demo/profile'), options), await answered('administrator', get('/v1/sources/demo/profile'), options)];
+    expect(profiles.map(({ status }) => status)).toEqual([200, 200]);
+    expect(profiles.map(({ body }) => body.includes('stash'))).toEqual([false, true]);
+    expect(asked.statements.filter((call) => call.templateId === 'entity-load')).toEqual([]);
+  });
+});
+
+describe('the counts of a restricted person', () => {
+  const preview = source('/v1/graph/preview-expansion', { ref: P1 });
+  const coverage: Ask = async (send) => {
+    await preview(send);
+    return send('POST', '/v1/graph/coverage', { sourceId: 'demo', entities: [{ ref: element('person', 'p1'), loadedRelationships: 0, loadedQuality: 'exact' }] });
+  };
+
+  it('leave the hidden relationships out of the degree preview of an entity', async () => {
+    const counted = z.object({ total: z.object({ value: z.number() }) });
+    const totalOf = async (who: Role) => counted.parse(JSON.parse((await answered(who, preview)).body)).total.value;
+    // a call and an item owned and seen, against also the hidden relationship between people, the hidden item owned and seen and the vault owned and opened
+    expect([await totalOf('investigator'), await totalOf('administrator')]).toEqual([3, 8]);
+  });
+
+  it('give no number for what is left of an entity on the canvas, which a person with no rule is given', async () => {
+    const counted = z.object({ notRetrieved: z.object({ quality: z.string(), value: z.number().optional() }) });
+    const leftOf = async (who: Role) => counted.parse(JSON.parse((await answered(who, coverage)).body)).notRetrieved;
+    expect([await leftOf('investigator'), await leftOf('administrator')]).toEqual([{ quality: 'unknown' }, { quality: 'exact', value: 8 }]);
+  });
+});
+
+describe('saved work made before the rule', () => {
+  const save = (name: string, over: object) => ({ sourceId: 'demo', name, ...over });
+  const created = z.object({ id: z.string() });
+
+  /** An investigation that starts at a vault and patterns through it, saved on the file without the rule by one person, and the names listed for them once the rule is there. */
+  async function listedAfter(who: Role) {
+    const shared = database();
+    const before = await application({ rules: plain, database: shared });
+    const send = before.as(who);
+    const opened = await send('POST', '/v1/investigations', { sourceId: 'demo', entity: element('vault', 'v-secret') });
+    const { investigation } = z.object({ investigation: created }).parse(JSON.parse(opened.body));
+    const saved = [
+      await send('POST', '/v1/patterns', save('First', { kind: 'definition', definition: steps('OWNS', 'vault'), anchor: P1 })),
+      await send('POST', '/v1/patterns', save('Second', { kind: 'definition', definition: steps('KNOWS', 'person'), anchor: P1 })),
+      await send('POST', '/v1/patterns', save('Third', { kind: 'preset-run', presetId: 'own-vault', params: {} })),
+    ];
+    expect(saved.map(({ status }) => status)).toEqual([201, 201, 201]);
+    const other = before.as('administrator');
+    const offered = await other('POST', '/v1/patterns', save('Offered', { kind: 'definition', definition: steps('OWNS', 'vault') }));
+    expect((await other('PUT', `/v1/patterns/${created.parse(JSON.parse(offered.body)).id}`, { expectedVersion: 1, visibility: 'shared' })).status).toBe(200);
+    await before.app.close();
+
+    const after = await application({ database: shared });
+    const listed = after.as(who);
+    const answers = [await listed('GET', '/v1/investigations'), await listed('GET', `/v1/investigations/${investigation.id}`), await listed('GET', '/v1/patterns?sourceId=demo')];
+    await after.app.close();
+    expect(answers.map(({ status }) => status)).toEqual([200, 200, 200]);
+    return answers.map(({ body }) => body);
+  }
+
+  it('is listed and opened for a restricted person with nothing hidden named, and for a person with no rule as it was saved', async () => {
+    const [restricted, free] = [await listedAfter('investigator'), await listedAfter('administrator')];
+    for (const body of restricted) expect(body).not.toMatch(HIDDEN);
+    for (const body of free) expect(body).toMatch(HIDDEN);
+    expect(restricted.at(-1)).not.toContain('Offered');
+    expect(free.at(-1)).toContain('Offered');
+  });
+});
+
+describe('a role with no rule, and a file with no rule', () => {
+  it.each(SHOWN)('answer $name alike, with the same statements and no condition', async ({ ask, paged: small, saves }) => {
+    const [withRule, without] = small === undefined ? [ruled, plain] : [paged, pagedPlain];
+    const before = await answered('administrator', ask, { rules: without });
+    // without a rule the person the rule is for is answered as everyone is
+    const unruled = await answered('investigator', ask, { rules: without });
+    const free = await answered('administrator', ask, { rules: withRule });
+    const others = [[unruled, before], [free, before]];
+    if (saves === undefined) others.push([await answered('viewer', ask, { rules: withRule }), await answered('viewer', ask, { rules: without })]);
+
+    expect(sentBy(before.statements).filter((statement) => REFUSAL.test(statement))).toEqual([]);
+    for (const [asked, expected] of others) {
+      if (asked === undefined || expected === undefined) continue;
+      expect(comparable(asked)).toEqual(comparable(expected));
+      expect(sentBy(asked.statements)).toEqual(sentBy(expected.statements));
+    }
+  });
+});
+
+const FAILURES: readonly (readonly [string, (call: ExecuteCall) => Promise<ExecuteOutcome>])[] = [
+  ['cannot be reached', () => Promise.resolve({ status: 'unavailable', reason: 'unreachable' })],
+  ['times out', () => Promise.resolve({ status: 'timeout' })],
+  ['fails with an error that quotes the statement', (call) => Promise.reject(new Error(`the statement failed: ${call.cypher}`))],
+];
+
+describe('a source that fails a read of a restricted person', () => {
+  it.each(FAILURES)('leaves no hidden name in an answer or a log when it %s', async (_name, fail) => {
+    const failed: string[] = [];
+    const logged: string[] = [];
+    let refused = 0;
+    for (const { name, ask, paged: small, setUp = 0 } of SHOWN) {
+      const reply = await answered('investigator', ask, {
+        rules: small === undefined ? ruled : paged,
+        failing: { after: setUp, answer: (call) => (failed.push(call.cypher), fail(call)) },
+      });
+      expect(reply.body, name).not.toMatch(HIDDEN);
+      expect(reply.lines.join(''), name).not.toMatch(HIDDEN);
+      logged.push(...reply.lines);
+      if (reply.status >= 400) refused += 1;
+    }
+    // the statements that failed refuse the vault by its label, so a quote of one would have shown it
+    expect(failed.join('\n')).toContain('Vault');
+    expect([refused > 0, logged.length > 0]).toEqual([true, true]);
+  }, 60_000);
+});
+
+describe('a read of a restricted person that is cancelled', () => {
+  it('leaves no hidden name in an answer or a log', async () => {
+    const cancelled: string[] = [];
+    let completed = 0;
+    for (const { name, ask, paged: small, setUp = 0 } of SHOWN) {
+      const reply = await answered('investigator', ask, { rules: small === undefined ? ruled : paged, cancelling: { after: setUp, reading: (call) => void cancelled.push(call.cypher) } });
+      expect(reply.body, name).not.toMatch(HIDDEN);
+      expect(reply.lines.join(''), name).not.toMatch(HIDDEN);
+      completed += reply.lines.filter((line) => line.includes('request.completed')).length;
+    }
+    expect(cancelled.join('\n')).toContain('Vault');
+    expect(completed).toBeGreaterThan(0);
+  }, 60_000);
+});
