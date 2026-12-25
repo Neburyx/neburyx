@@ -26,10 +26,10 @@ describe('whether a stored pack states a figure of what it does not list', () =>
     return packHeldOf(bytes, manifestOf(bytes)).statesUnlistedCount;
   };
 
-  it('counts the picture of a view with an aggregate, which draws its member count', async () => {
+  it('counts any picture, since what a picture draws cannot be read from it', async () => {
     expect(await states({ ...over, viewImage: Buffer.from('a picture') })).toBe(true);
+    expect(await states({ viewImage: Buffer.from('a picture') })).toBe(true);
     expect(await states(over)).toBe(false);
-    expect(await states({ viewImage: Buffer.from('a picture') })).toBe(false);
   });
 });
 

@@ -447,7 +447,7 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
 
     it.each([
       ['leaves out the picture of a view with an aggregate, whose count the canvas draws, for a person a type is hidden from', ['secret'], [aggregateRef('W-1')], false],
-      ['keeps the picture of a view with no aggregate for a person a type is hidden from', ['secret'], [], true],
+      ['leaves out the picture of any view for a person a type is hidden from, as the canvas draws counts beside entities too', ['secret'], [], false],
       ['keeps the picture of a view with an aggregate where nothing is hidden', [], [aggregateRef('W-1')], true],
     ])('%s', async (_name, hidden, aggregates, kept) => {
       const policy: PolicyProvider = {

@@ -38,6 +38,8 @@ interface Options {
   readonly probeMatches?: number;
   readonly probeRow?: Record<string, unknown>;
   readonly probes?: ReadonlyMap<string, TemplateProbe>;
+  /** One store for two applications: two starts over one database. */
+  readonly store?: ReturnType<typeof memoryAppStore>;
 }
 
 async function started(options: Options = {}) {
@@ -57,7 +59,7 @@ async function started(options: Options = {}) {
     readAudit: { record: (event) => (options.replayRefused?.() === true && event.action === 'request.replay' ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },
   };
   const parts = testSourceGate(mapping, { executor, seams, ...(options.hide === undefined ? {} : { redact: hidingRedact(options.hide, redactItems) }) });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: options.store ?? memoryAppStore(), mapping, gate: parts.gate, seams, ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, executor, events };
 }
 
@@ -225,6 +227,18 @@ describe('an idempotent run', () => {
     expect({ status: response.statusCode, code: codeOf(response) }).toEqual({ status: 400, code: 'INVALID_REQUEST' });
     expect(runs(executor)).toHaveLength(0);
     await app.close();
+  });
+
+  it('is CONFLICT for a repeat after the source was re-pointed, and never answers from the other database\'s stored run', async () => {
+    const store = memoryAppStore();
+    const before = await started({ store, rows: [sharedRow({ match: 'O-1' })] });
+    expect((await post(before.app, SHARED_PRESET.id, preset())).statusCode).toBe(200);
+    const after = await started({ store, mapping: sharedMappingOf({ database: 'elsewhere' }), rows: [] });
+    const repeat = await post(after.app, SHARED_PRESET.id, preset());
+    expect([repeat.statusCode, codeOf(repeat)], repeat.body).toEqual([409, 'CONFLICT']);
+    expect(repeat.headers['idempotent-replay']).toBeUndefined();
+    await before.app.close();
+    await after.app.close();
   });
 
   it('answers the first answer again for the same key and the same request, with the replay header, and reads once', async () => {

@@ -7,6 +7,8 @@ export const SHARED_RELATIONSHIPS = [{ type: 'USES_TOOL', from: 'maker', to: 'to
 export const SHARED_PRESET = { id: 'shared-tools', name: 'Shared tools', template: 'shared-attribute', bind: { anchor: 'maker', attribute: 'tool', via: 'USES_TOOL' } };
 
 export interface SharedMappingOptions {
+  /** The database of the source, which is part of its identity. */
+  readonly database?: string;
   readonly entities?: readonly Record<string, unknown>[];
   readonly relationships?: readonly Record<string, unknown>[];
   readonly derived?: readonly Record<string, unknown>[];
@@ -19,6 +21,7 @@ export const sharedMappingOf = (options: SharedMappingOptions = {}) =>
     fileOf(
       baseSource({
         id: 'demo',
+        ...(options.database === undefined ? {} : { database: options.database }),
         entities: options.entities ?? DERIVED_ENTITIES,
         relationships: options.relationships ?? SHARED_RELATIONSHIPS,
         derived: options.derived ?? [DERIVED_RULE],
