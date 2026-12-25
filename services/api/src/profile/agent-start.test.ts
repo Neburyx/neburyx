@@ -878,6 +878,19 @@ describe('a run by a person a type is hidden from', () => {
     return { state, said, patterns: patterns.length, calls };
   }
 
+  it('gives a retried start the ID of the run it made, and starts no other', async () => {
+    const rig = await agentRig({ policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: ['gadget'] } }), declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) }) });
+    const key = newKey();
+    const first = await rig.start({ sourceId: SOURCE, selection: [W1] }, key);
+    await rig.ended((first.json() as { runId: string }).runId);
+    const again = await rig.start({ sourceId: SOURCE, selection: [W1] }, key);
+    expect(again.statusCode, again.body).toBe(first.statusCode);
+    expect(again.headers['idempotent-replay']).toBe('true');
+    expect(again.json()).toEqual(first.json());
+    expect(rig.runCount()).toBe(1);
+    await rig.stop();
+  });
+
   it('completes on the visible types with no model, and its status, checked list, result and record name nothing hidden', async () => {
     const cut = await runBy(['gadget']);
     expect(cut.patterns).toBe(0);

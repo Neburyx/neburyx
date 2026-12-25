@@ -84,7 +84,7 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
     // the run it starts keeps this: every read of the run is of the access its first was made under
     oneDecision: true,
     responseSchema: agentRunStartResponseSchema,
-    idempotent: { sourceOf: (body) => (body as AgentRunStartRequest).sourceId, notKept },
+    idempotent: { restricted: 'facts', sourceOf: (body) => (body as AgentRunStartRequest).sourceId, notKept },
     async handler(request: ExtensionRequest): Promise<AgentRunStartResponse> {
       const { investigation } = request;
       if (investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
