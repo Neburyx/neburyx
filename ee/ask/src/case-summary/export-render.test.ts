@@ -43,8 +43,8 @@ function sealed(sentences: { text: string; cites: string[] }[], over: Partial<Se
   );
 }
 
-const render = (token: string, view: SummaryReading, over: { policyVersion?: string; actorId?: string } = {}) =>
-  renderForExport(KEYS, { token, investigationId: INVESTIGATION, actorId: over.actorId ?? ME, policyVersion: over.policyVersion ?? 'p1', reading: view }, Date.now());
+const render = (token: string, view: SummaryReading, over: { policyVersion?: string; actorId?: string; restricted?: boolean } = {}) =>
+  renderForExport(KEYS, { token, investigationId: INVESTIGATION, actorId: over.actorId ?? ME, policyVersion: over.policyVersion ?? 'p1', reading: view, restricted: over.restricted ?? false }, Date.now());
 const textsOf = (outcome: ReturnType<typeof render>): string[] => (outcome.status === 'ok' ? outcome.section.sentences.map((sentence) => sentence.text) : ['REFUSED']);
 
 describe('the summary section of an export', () => {
@@ -94,6 +94,33 @@ describe('the summary section of an export', () => {
     expect(textsOf(render(maskedDraft, reading([maskedAna, BO])))).toEqual(['A••• S••• is linked to Bo Chen.']);
   });
 
+  it('leaves out, for a person something is hidden from, a sentence that states a number in words, whatever it cites', () => {
+    const view = reading([ANA, BO], [edge(undefined)]);
+    const token = sealed([{ text: 'Ana Silva is one of two names listed with Bo Chen.', cites: ['n1', 'n2'] }, { text: 'Bo Chen holds two links.', cites: ['e1'] }]);
+    expect(textsOf(render(token, view))).toEqual(['Ana Silva is one of two names listed with Bo Chen.', 'Bo Chen holds two links.']);
+    expect(textsOf(render(token, view, { restricted: true }))).toEqual([]);
+  });
+
+  it('keeps, for such a person, a sentence whose only digits are in the id or the title of what it cites, and not one that cites an element titled with a number alone', () => {
+    const titled = (title: string): SummaryReading => reading([node(W1, title), BO]);
+    const byTitle = sealed([{ text: 'Unit 42 is listed.', cites: ['n1'] }]);
+    expect(textsOf(render(byTitle, titled('Unit 42'), { restricted: true }))).toEqual(['Unit 42 is listed.']);
+    const byId = sealed([{ text: 'W-1 is listed.', cites: ['n1'] }]);
+    expect(textsOf(render(byId, titled('Ana Silva'), { restricted: true }))).toEqual(['W-1 is listed.']);
+    const bare = sealed([{ text: '42 is listed.', cites: ['n1'] }]);
+    expect(textsOf(render(bare, titled('42')))).toEqual(['42 is listed.']);
+    expect(textsOf(render(bare, titled('42'), { restricted: true }))).toEqual([]);
+  });
+
+  it('leaves out, for a person something is hidden from, a sentence that states a member count, and writes no coverage', () => {
+    const view = reading([ANA, BO], [edge({ quality: 'exact', value: 48, scope: 's' })]);
+    const token = sealed([{ text: 'Ana Silva is linked to Bo Chen.', cites: ['e1'] }, { text: 'The link shows 48 (exact) members.', cites: ['e1'] }]);
+    expect(textsOf(render(token, view))).toEqual(['Ana Silva is linked to Bo Chen.', 'The link shows 48 (exact) members.']);
+    const outcome = render(token, view, { restricted: true });
+    expect(outcome).toMatchObject({ status: 'ok', kept: 1, dropped: 1, section: { sentences: [{ text: 'Ana Silva is linked to Bo Chen.' }] } });
+    if (outcome.status === 'ok') expect(outcome.section).not.toHaveProperty('coverage');
+  });
+
   it('returns the section with no sentence and its coverage when every sentence is dropped', () => {
     const outcome = render(sealed([{ text: 'Ana Silva is listed.', cites: ['n1'] }]), reading([BO]));
     expect(outcome).toMatchObject({ status: 'ok', kept: 0, dropped: 1, section: { sentences: [], coverage: { summary: 'No sentence was kept.' } } });
@@ -104,7 +131,7 @@ describe('the summary section of an export', () => {
     expect(render(token, reading([ANA]), { actorId: 'someone' })).toEqual({ status: 'refused' });
     expect(render(token, reading([ANA]), { policyVersion: 'p2' })).toEqual({ status: 'refused' });
     expect(render('x.y', reading([ANA]))).toEqual({ status: 'refused' });
-    expect(renderForExport(KEYS, { token, investigationId: 'another', actorId: ME, policyVersion: 'p1', reading: reading([ANA]) }, Date.now())).toEqual({ status: 'refused' });
+    expect(renderForExport(KEYS, { token, investigationId: 'another', actorId: ME, policyVersion: 'p1', reading: reading([ANA]), restricted: false }, Date.now())).toEqual({ status: 'refused' });
   });
 
   it('is the one refusal when the library refuses the evidence of the check, so that no summary section is made', () => {

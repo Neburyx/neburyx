@@ -83,7 +83,7 @@ export function NotesSection({ copies, sourceId, request }: { readonly copies: n
               </li>
             ))}
           </ul>
-          <p className="summary-coverage">{entry.coverage}</p>
+          {entry.coverage === undefined ? null : <p className="summary-coverage">{entry.coverage}</p>}
         </section>
       ))}
     </details>

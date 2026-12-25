@@ -204,11 +204,11 @@ export function createExportService(deps: Deps): ExportService {
   }
 
   /** The summary section for the token of the request, from the export's own reading; every way it cannot be given is the one refusal, before any row or file exists. */
-  function renderSummary(call: CreateExportCall & { readonly request: ViewExportRequest }, policyVersion: string, read: ExportRead): { readonly section: ExportSummary; readonly runId: string; readonly kept: number; readonly dropped: number } {
+  function renderSummary(call: CreateExportCall & { readonly request: ViewExportRequest }, { policyVersion, restricted }: { readonly policyVersion: string; readonly restricted: boolean }, read: ExportRead): { readonly section: ExportSummary; readonly runId: string; readonly kept: number; readonly dropped: number } {
     const summarizer = deps.summarizer?.();
     const token = call.request.summaryToken;
     if (token === undefined || deps.previewOn !== true || summarizer === undefined || summarizer.renderForExport === undefined || !summarizer.availability().available) throw new AppError('ACCESS_DENIED', { reason: 'summary-refused' });
-    const outcome = summarizer.renderForExport({ token, investigationId: call.investigationId, actorId: call.principal.id, policyVersion, reading: { nodes: [...read.nodes], edges: [...read.edges], unresolved: read.unresolvedCount, omitted: read.omitted, notRetrieved: read.notRetrieved, uncounted: read.uncounted } });
+    const outcome = summarizer.renderForExport({ token, investigationId: call.investigationId, actorId: call.principal.id, policyVersion, restricted, reading: { nodes: [...read.nodes], edges: [...read.edges], unresolved: read.unresolvedCount, omitted: read.omitted, notRetrieved: read.notRetrieved, uncounted: read.uncounted } });
     if (outcome.status !== 'ok') throw new AppError('ACCESS_DENIED', { reason: 'summary-refused' });
     return outcome;
   }
@@ -311,7 +311,7 @@ export function createExportService(deps: Deps): ExportService {
       let included: ReturnType<typeof renderSummary> | undefined;
       if (request.summaryToken !== undefined) {
         try {
-          included = renderSummary({ ...call, request }, policyVersion, read);
+          included = renderSummary({ ...call, request }, { policyVersion, restricted: view.restriction !== undefined }, read);
         } catch (error) {
           // the refusal says nothing of which check failed
           await deps.refusalAudit.record({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: error instanceof AppError && error.code === 'ACCESS_DENIED' ? 'denied' : 'refused', sourceId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });

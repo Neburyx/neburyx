@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { aiNotesResponseSchema, copyToNotesResponseSchema, type AuditSink, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
+import { communityDecision, aiNotesResponseSchema, copyToNotesResponseSchema, type AuditSink, type CaseSummarizer, type ProfileExtension } from '@neburyx/contracts';
 import { createCopyToNotesRoute, createReadAiNotesRoute, sealToken } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
@@ -133,5 +133,76 @@ describe('copy to notes refuses what it must, through the real mount, and stores
     tokenOf(h.investigationId, LOCAL_IDENTITY.principal.id);
     expect(await textsOf(h)).toEqual([]);
     await h.rig.stop();
+  });
+});
+
+describe('AI notes of a source that cannot be read', () => {
+  async function held() {
+    const source: { fails: 'unavailable' | 'timeout' | 'audit' | undefined; reads: number } = { fails: undefined, reads: 0 };
+    const rig = await startExportRig({
+      extension,
+      previewOn: true,
+      caseSummarizer: summarizer,
+      widgets: ['W-1', 'W-2'],
+      name: (id) => `Widget ${id}`,
+      failAudit: () => source.fails === 'audit',
+      answer: (call) => {
+        if (!call.templateId.startsWith('entity-load')) return undefined;
+        source.reads += 1;
+        if (source.fails === 'unavailable') return { status: 'unavailable', reason: 'unreachable' };
+        return source.fails === 'timeout' ? { status: 'timeout' } : undefined;
+      },
+    });
+    const h = { rig, investigationId: (await rig.open()).id };
+    expect((await copy(h, tokenOf(h.investigationId, LOCAL_IDENTITY.principal.id))).statusCode).toBe(200);
+    return { h, source, before: await textsOf(h) };
+  }
+
+  it.each([
+    ['unavailable', 503, 'SOURCE_UNAVAILABLE'],
+    ['timeout', 504, 'QUERY_TIMEOUT'],
+    ['audit', 503, 'AUDIT_UNAVAILABLE'],
+  ] as const)('sends no sentence where the read is %s, and keeps the stored notes', async (fails, status, code) => {
+    const { h, source, before } = await held();
+    source.fails = fails;
+    const answer = await notes(h);
+    expect([answer.statusCode, answer.json<{ error: { code: string } }>().error.code]).toEqual([status, code]);
+    expect(answer.body).not.toMatch(/Widget W-[12] is/);
+    source.fails = undefined;
+    expect(await textsOf(h)).toEqual(before);
+    await h.rig.stop();
+  });
+
+  it.each([
+    ['re-pointed', { sourceIdentityHash: 'another-database' }, 409, 'CONFLICT'],
+    ['removed', { sourceId: 'gone' }, 409, 'CONFLICT'],
+  ])('sends no sentence of a source since %s and reads nothing of what stands there now', async (_name, change, status, code) => {
+    const { h, source } = await held();
+    Object.assign(h.rig.store.investigations[0] as object, change);
+    const reads = source.reads;
+    const answer = await notes(h);
+    expect([answer.statusCode, answer.json<{ error: { code: string } }>().error.code]).toEqual([status, code]);
+    expect(answer.body).not.toMatch(/Widget W-[12] is|sentences/);
+    expect(source.reads).toBe(reads);
+    await h.rig.stop();
+  });
+});
+
+describe('AI notes read by a person something is hidden from', () => {
+  const UNDER = 'investigator.g1.s0.m0';
+  const policy = {
+    authorizeSource: () => Promise.resolve({ allowed: true as const }),
+    decidePerson: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1' }),
+    decideSource: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, restrictedEntityTypes: ['gadget'], policyVersion: UNDER }),
+  };
+
+  it('are rebuilt through the mounted route with their sentences and no coverage line', async () => {
+    const rig = await startExportRig({ extension, previewOn: true, caseSummarizer: summarizer, widgets: ['W-1', 'W-2'], name: (id) => `Widget ${id}`, policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }) });
+    const h = { rig, investigationId: (await rig.open()).id };
+    expect((await copy(h, tokenOf(h.investigationId, LOCAL_IDENTITY.principal.id, { policyVersion: UNDER }))).statusCode).toBe(200);
+    const read = aiNotesResponseSchema.parse((await notes(h)).json());
+    expect(read.entries.map((entry) => entry.sentences.length)).toEqual([2]);
+    expect(read.entries[0]).not.toHaveProperty('coverage');
+    await rig.stop();
   });
 });

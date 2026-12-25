@@ -1,4 +1,4 @@
-import { holdsNumber } from '../case-summary/notes-rule.js';
+import { holdsNumber, statesNumber } from '../case-summary/notes-rule.js';
 import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, SCREENING_LINE, sameAllowance, type AssistantThreadResponse, type EdgeRef, type ElementRef, type ReadAnswer, type StoredAnswer, type StoredCheckResult, type StoredElements, type StoredTurnText } from '@neburyx/contracts';
 import type { AssistantThreadRead } from './thread-store.js';
 
@@ -122,20 +122,7 @@ interface Words {
 /** The words written of an item: its text, or what stands between the values bound into it. */
 const wordsOf = (item: Words): string => (item.form === 'bound' ? (item.segments ?? []).map((segment) => (typeof segment === 'object' && segment !== null && 'literal' in segment ? String(segment.literal) : ' ')).join('') : (item.text ?? ''));
 
-/** The identifiers of the elements an item cites that hold both a letter and a digit: names of elements that were read again, so that the digits in them state no number. */
-const citedIds = (cites: readonly unknown[]): string[] =>
-  (cites as readonly Ref[])
-    .flatMap((ref) => {
-      if ('stableId' in ref) return [ref.stableId];
-      const { from, to } = 'derived' in ref ? ref.derived : ref.aggregate;
-      return [from.stableId, to.stableId];
-    })
-    .filter((id) => /\p{L}/u.test(id) && /\p{N}/u.test(id))
-    .sort((a, b) => b.length - a.length);
-
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-
-const statesNumber = (item: Words, cites: readonly unknown[]): boolean => holdsNumber(citedIds(cites).reduce((words, id) => words.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped(id)}(?![\\p{L}\\p{N}])`, 'gu'), ' '), wordsOf(item)));
+const itemStatesNumber = (item: Words, cites: readonly unknown[]): boolean => statesNumber(wordsOf(item), cites as readonly Ref[]);
 
 /** A result card without what the masking froze as text: it names elements that no read can check. */
 function referencedOnly(card: StoredAskBlock): { readonly card: StoredAskBlock; readonly dropped: boolean } {
@@ -153,7 +140,7 @@ function withoutUnchecked(answer: StoredAnswer): { readonly answer?: StoredAnswe
   let leftOut = false;
   const checkable = <T extends Words & { readonly cites: readonly unknown[]; readonly by?: string }>(item: T): boolean => {
     const server = item.by === 'server' || (item.cites.length === 0 && SERVER_SENTENCES.has(item.text ?? ''));
-    const kept = server || (item.cites.length > 0 && !statesNumber(item, item.cites));
+    const kept = server || (item.cites.length > 0 && !itemStatesNumber(item, item.cites));
     leftOut ||= !kept;
     return kept;
   };
@@ -172,7 +159,7 @@ function withoutUnchecked(answer: StoredAnswer): { readonly answer?: StoredAnswe
     if (block.kind === 'table') {
       // the anchor is the title of an element the table was listed from, which no reference names
       const { droppedRows: _dropped, moreNotShown: _more, caption, ...table } = block;
-      const rows = table.rows.filter((row) => row.cites.length > 0 && !row.cells.some((cell) => statesNumber(cell, row.cites)));
+      const rows = table.rows.filter((row) => row.cites.length > 0 && !row.cells.some((cell) => itemStatesNumber(cell, row.cites)));
       leftOut ||= rows.length < table.rows.length;
       return rows.length === 0 ? [] : [{ ...table, ...(caption === undefined ? {} : { caption: caption.subject === undefined ? {} : { subject: caption.subject } }), rows }];
     }

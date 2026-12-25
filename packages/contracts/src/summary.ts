@@ -93,12 +93,12 @@ export const SUMMARY_TOKEN_LIFETIME_MS = 30 * 60 * 1000;
 
 const EXPORT_SUMMARY_MAX_SENTENCES = 12;
 
-/** The summary section of an export file: the label, the model, when it was drafted, the two parts of its coverage and the sentences that still hold, each with the elements it cites as they are in the same file. */
+/** The summary section of an export file: the label, the model, when it was drafted, the two parts of its coverage and the sentences that still hold, each with the elements it cites as they are in the same file. A file made by a person something is hidden from holds no coverage. */
 export const exportSummarySchema = z.strictObject({
   label: z.literal('AI-drafted'),
   model: text,
   generatedAt: z.iso.datetime(),
-  coverage: z.strictObject({ retrieval: text, summary: text }),
+  coverage: z.strictObject({ retrieval: text, summary: text }).optional(),
   sentences: z.array(z.strictObject({ text, cites: z.array(z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('entity'), ref: elementRefSchema }), z.strictObject({ kind: z.literal('relationship'), ref: edgeRefSchema })])).min(1) })).max(EXPORT_SUMMARY_MAX_SENTENCES),
 });
 
@@ -111,6 +111,8 @@ export interface CaseSummaryExportInput {
   readonly actorId: string;
   readonly policyVersion: string;
   readonly reading: SummaryReading;
+  /** Whether the person's access hides a type: every sentence that states a number, and the coverage, are then left out of the section. */
+  readonly restricted: boolean;
 }
 
 /** The section to write, with the id of the run and how many sentences were kept and dropped; or the one refusal, which says nothing of why. */

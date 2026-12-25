@@ -74,8 +74,8 @@ export interface RebuiltEntry {
   readonly generatedAt: string;
   readonly label: string;
   readonly sentences: readonly RebuiltSentence[];
-  /** What the viewer's re-read left out of the elements this summary was made from, counted from the entry's own elements. */
-  readonly coverage: string;
+  /** What the viewer's re-read left out of the elements this summary was made from, counted from the entry's own elements; none for a viewer something is hidden from. */
+  readonly coverage?: string;
 }
 
 const titleOf = (node: GraphNode): string => (node.display.title === '' ? node.ref.stableId : node.display.title);
@@ -95,8 +95,10 @@ const shownEndTitle = (nodes: ReadonlyMap<string, GraphNode>, ref: ElementRef): 
 /**
  * Rebuilds the sentences of an entry from what the viewer's own re-read returned: each placeholder is resolved for the viewer, with their masking, their member-count phrase and their quality label. A sentence that cites or names
  * an element the viewer cannot see, or whose count is not known or whose time field is absent for them, is left out, silently. The coverage line counts the elements this summary was made from that the viewer is shown.
+ * Where the viewer's access hides a type, a sentence that states a member count is left out too and there is no coverage line: neither figure can be checked against what they are shown.
  */
 export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): RebuiltEntry {
+  const restricted = reading.readUnder?.hiddenTypes !== undefined;
   const nodes = new Map(reading.nodes.map((node) => [canonicalText(node.ref), node]));
   const edges = new Map(reading.edges.map((edge) => [canonicalText(edge.ref), edge]));
   const node = (ref: ElementRef): GraphNode | undefined => nodes.get(canonicalText(ref));
@@ -142,6 +144,7 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
   };
   const sentences: RebuiltSentence[] = [];
   for (const sentence of entry.sentences) {
+    if (restricted && sentence.placeholders.some(({ descriptor }) => descriptor.kind === 'count')) continue;
     let rebuilt = sentence.text;
     let whole = !comparesPolicyMasked(sentence.placeholders);
     for (const placeholder of whole ? sentence.placeholders : []) {
@@ -173,5 +176,5 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
   const shown = entry.inputRefs.filter((sent) => (sent.kind === 'entity' ? node(sent.ref) !== undefined : edge(sent.ref) !== undefined)).length;
   const total = entry.inputRefs.length;
   const coverage = `${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} elements this summary was made from are shown to you${shown < total && reading.omitted ? ` · ${EXPORT_HIDDEN_NOTE}` : ''}`;
-  return { tokenId: entry.tokenId, modelRef: entry.modelRef, generatedAt: entry.generatedAt, label: entry.label, sentences, coverage };
+  return { tokenId: entry.tokenId, modelRef: entry.modelRef, generatedAt: entry.generatedAt, label: entry.label, sentences, ...(restricted ? {} : { coverage }) };
 }

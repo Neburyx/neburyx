@@ -86,7 +86,7 @@ function citeTextOf(cite: ExportSummary['sentences'][number]['cites'][number], e
 
 /** The third file of a CSV export that includes the summary: its header lines say what the file is, then one row for each sentence, every cell guarded as in the other files. */
 export function summaryCsvOf(header: ExportHeader, summary: ExportSummary, edges: readonly GraphEdge[]): Buffer {
-  const own: ExportHeader = { ...header, lines: [...header.lines, summary.label, `model: ${summary.model}`, `drafted: ${summary.generatedAt}`, `coverage: ${summary.coverage.retrieval}`, `coverage: ${summary.coverage.summary}`] };
+  const own: ExportHeader = { ...header, lines: [...header.lines, summary.label, `model: ${summary.model}`, `drafted: ${summary.generatedAt}`, ...(summary.coverage === undefined ? [] : [`coverage: ${summary.coverage.retrieval}`, `coverage: ${summary.coverage.summary}`])] };
   return fileOf(own, ['sentence', 'cites'], summary.sentences.map((sentence) => [sentence.text, sentence.cites.map((cite) => citeTextOf(cite, edges)).join(';')]));
 }
 

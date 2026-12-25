@@ -13,7 +13,7 @@ async function exported(text: string, cites: readonly string[], forExport = view
   const rig = startRig({ replies: [replyOf({ text, cites })] });
   const outcome = await rig.summarize(view);
   if (outcome.status !== 'ok' && outcome.status !== 'partial') throw new Error(`the click did not answer: ${outcome.status}`);
-  const answered = renderForExport(KEYS, { token: outcome.summaryToken, investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: VERSION, reading: forExport }, Date.now());
+  const answered = renderForExport(KEYS, { token: outcome.summaryToken, investigationId: INVESTIGATION, actorId: 'analyst-1', policyVersion: VERSION, reading: forExport, restricted: false }, Date.now());
   return answered.status === 'ok' ? answered.section.sentences.map((sentence) => sentence.text) : ['REFUSED'];
 }
 

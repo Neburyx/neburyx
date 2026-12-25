@@ -109,8 +109,8 @@ const aiNotesCitationSchema = z.strictObject({ kind: z.enum(['entity', 'relation
 
 const aiNotesSentenceSchema = z.strictObject({ text, citations: z.array(aiNotesCitationSchema) });
 
-/** One stored summary rebuilt for the viewer: the label, the model, when it was made, the sentences the viewer may see and a coverage line built for them; never stored. */
-const aiNotesEntrySchema = z.strictObject({ tokenId: text, label: z.literal('AI-drafted'), model: text, generatedAt: z.iso.datetime(), sentences: z.array(aiNotesSentenceSchema), coverage: text });
+/** One stored summary rebuilt for the viewer: the label, the model, when it was made, the sentences the viewer may see and a coverage line built for them; never stored. No coverage line is built for a viewer something is hidden from. */
+const aiNotesEntrySchema = z.strictObject({ tokenId: text, label: z.literal('AI-drafted'), model: text, generatedAt: z.iso.datetime(), sentences: z.array(aiNotesSentenceSchema), coverage: text.optional() });
 
 /** What the read answers: the entries in the order they were copied, and any entry that was not read, with a fixed reason. */
 export const aiNotesResponseSchema = z.strictObject({ entries: z.array(aiNotesEntrySchema), skipped: z.array(z.strictObject({ tokenId: text, reason: z.enum(['too-large', 'unreadable']) })) });

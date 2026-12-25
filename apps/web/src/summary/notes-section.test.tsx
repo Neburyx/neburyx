@@ -101,6 +101,15 @@ const openNotes = async (): Promise<void> => {
 };
 
 describe('the AI notes of a view in the summary panel', () => {
+  it('draws no coverage line, nor an empty one, where the server sends none', async () => {
+    const { coverage: _coverage, ...uncovered } = entry();
+    const rig = notesRig(async () => answer([uncovered]));
+    render(rig.tree(true));
+    await openNotes();
+    expect(await screen.findByText('ent-1 is linked to the same source.')).toBeTruthy();
+    expect(document.querySelectorAll('.summary-note-entry .summary-coverage')).toHaveLength(0);
+  });
+
   it('reads nothing until the section is opened, then shows each entry with its label, model, time, rebuilt sentences and coverage line', async () => {
     const h = notesRig(async () => answer());
     render(h.tree(true));

@@ -53,7 +53,7 @@ export async function rebuildNotesFor(input: { readonly aiNotes: AiNotesCapabili
 }
 
 /**
- * The route that reads the AI notes of the caller's draft: each entry rebuilt for them through the gate (see `rebuildNotesFor`), with a coverage line built for them.
+ * The route that reads the AI notes of the caller's draft: each entry rebuilt for them through the gate (see `rebuildNotesFor`), with a coverage line built for them where nothing is hidden from them.
  * The notes are released only after the event of the delivery is stored on the durable writer; with none attached, or when it cannot be stored, the read is refused with `AUDIT_UNAVAILABLE` and no sentence is returned.
  */
 export function createReadAiNotesRoute(options: { readonly maxRefs: () => number; readonly durable: () => AuditSink | undefined }): ExtensionRoute {
@@ -81,7 +81,7 @@ export function createReadAiNotesRoute(options: { readonly maxRefs: () => number
         return empty;
       }
       const answer: AiNotesResponse = {
-        entries: rebuilt.entries.map((entry) => ({ tokenId: entry.tokenId, label: 'AI-drafted' as const, model: entry.modelRef, generatedAt: entry.generatedAt, sentences: entry.sentences.map((sentence) => ({ text: sentence.text, citations: sentence.citations.map(({ shownTitle, titleCut, ends: _ends, ...citation }) => ({ ...citation, ...(titleCut === undefined ? {} : { title: shownTitle ?? citation.title, titleCut: { limitBytes: titleCut.limit } }) })) })), coverage: entry.coverage })),
+        entries: rebuilt.entries.map((entry) => ({ tokenId: entry.tokenId, label: 'AI-drafted' as const, model: entry.modelRef, generatedAt: entry.generatedAt, sentences: entry.sentences.map((sentence) => ({ text: sentence.text, citations: sentence.citations.map(({ shownTitle, titleCut, ends: _ends, ...citation }) => ({ ...citation, ...(titleCut === undefined ? {} : { title: shownTitle ?? citation.title, titleCut: { limitBytes: titleCut.limit } }) })) })), ...(entry.coverage === undefined ? {} : { coverage: entry.coverage }) })),
         skipped: [...rebuilt.skipped],
       };
       await storeNotesRead(options.durable, request, investigation);

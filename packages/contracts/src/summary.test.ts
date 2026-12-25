@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { copyToNotesRequestSchema, copyToNotesResponseSchema, summaryReadingSchema, summaryRequestSchema, summaryResponseSchema } from './summary.js';
+import { aiNotesResponseSchema } from './ai-notes.js';
+import { copyToNotesRequestSchema, copyToNotesResponseSchema, exportSummarySchema, summaryReadingSchema, summaryRequestSchema, summaryResponseSchema } from './summary.js';
 
 const entity = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 const coverage = { retrieval: '1 shown · 0 not yet retrieved (exact)', summary: 'The draft cites 1 of the 1 shown elements.' };
@@ -55,5 +56,16 @@ describe('the copy to notes schemas', () => {
       { copied: 0, notCopied: 4, alreadyCopied: false, version: 2, save: { state: 'saved', savedAt: '2026-11-15T10:00:00.000Z' } },
     ]) expect(copyToNotesResponseSchema.safeParse(answer).success).toBe(true);
     expect(copyToNotesResponseSchema.safeParse({ copied: 1, notCopied: 0, alreadyCopied: false, save }).success).toBe(false);
+  });
+});
+
+describe('a note and a summary of an export with no coverage', () => {
+  const at = '2026-11-15T10:00:00.000Z';
+
+  it('are read, and one stored with its coverage is still read', () => {
+    const note = { tokenId: 't', label: 'AI-drafted', model: 'm', generatedAt: at, sentences: [] };
+    const section = { label: 'AI-drafted', model: 'm', generatedAt: at, sentences: [] };
+    for (const held of [{}, { coverage: '1 of 1 elements' }]) expect(aiNotesResponseSchema.safeParse({ entries: [{ ...note, ...held }], skipped: [] }).success).toBe(true);
+    for (const held of [{}, { coverage }]) expect(exportSummarySchema.safeParse({ ...section, ...held }).success).toBe(true);
   });
 });

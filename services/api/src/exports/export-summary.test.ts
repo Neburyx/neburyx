@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exportFileSchema, exportSchema, type CaseSummarizer, type CaseSummaryExportInput, type GraphNode } from '@neburyx/contracts';
+import { communityDecision, exportFileSchema, exportSchema, type CaseSummarizer, type CaseSummaryExportInput, type GraphNode } from '@neburyx/contracts';
 import { renderForExport, sealToken } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -73,8 +73,8 @@ describe('an export that includes the AI case summary', () => {
     const file = exportFileSchema.parse(await fileOf(rig, response));
     expect(file.summary).toMatchObject({ label: 'AI-drafted', model: 'claude-sonnet-5-5' });
     expect(file.summary?.sentences.map((sentence) => sentence.text)).toEqual(['Widget one is linked to widget two.', 'Widget two is listed.']);
-    expect(file.summary?.coverage.summary).toBe('The draft cites 2 of the 2 shown elements.');
-    expect(file.summary?.coverage.retrieval).toMatch(/^2 shown/u);
+    expect(file.summary?.coverage?.summary).toBe('The draft cites 2 of the 2 shown elements.');
+    expect(file.summary?.coverage?.retrieval).toMatch(/^2 shown/u);
     const refs = new Set(file.entities.map((node) => JSON.stringify(node.ref)));
     for (const sentence of file.summary?.sentences ?? []) for (const cite of sentence.cites) expect(refs.has(JSON.stringify(cite.ref))).toBe(true);
     await rig.stop();
@@ -121,10 +121,10 @@ describe('an export that includes the AI case summary', () => {
     const only = { kind: 'view', format: 'json', entities: [W1] };
     const kept = exportFileSchema.parse(await fileOf(rig, await rig.create(id, { ...only, summaryToken: tokenOf(id, { sentences: [{ text: 'Widget one is listed.', cites: ['n1'] }, { text: 'Widget two is listed.', cites: ['n2'] }] }) })));
     expect(kept.summary?.sentences.map((sentence) => sentence.text)).toEqual(['Widget one is listed.']);
-    expect(kept.summary?.coverage.summary).toBe('The draft cites 1 of the 1 shown elements.');
+    expect(kept.summary?.coverage?.summary).toBe('The draft cites 1 of the 1 shown elements.');
     const none = exportFileSchema.parse(await fileOf(rig, await rig.create(id, { ...only, summaryToken: tokenOf(id) })));
     expect(none.summary?.sentences).toEqual([]);
-    expect(none.summary?.coverage.summary).toBe('No sentence was kept.');
+    expect(none.summary?.coverage?.summary).toBe('No sentence was kept.');
     await rig.stop();
   });
 });
@@ -305,6 +305,35 @@ describe('the AI summary of a person since made a Viewer, who keeps their grant 
     expect(files()).toEqual([]);
     const refused = rig.events.slice(before.events);
     expect(refused.map((event) => [event.action, event.result]).sort()).toEqual([['export.create', 'denied'], ['export.create', 'denied'], ['export.download', 'denied'], ['export.download', 'denied']]);
+    await rig.stop();
+  });
+});
+
+describe('an export that includes the summary, made by a person something is hidden from', () => {
+  const UNDER = 'investigator.g1.s0.m0';
+  const policy = {
+    authorizeSource: () => Promise.resolve({ allowed: true as const }),
+    decidePerson: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1' }),
+    decideSource: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, restrictedEntityTypes: ['gadget'], policyVersion: UNDER }),
+  };
+
+  it.each(['json', 'csv'] as const)('holds the sentences and no coverage line, as %s', async (format) => {
+    const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: true, caseSummarizer: summarizer(), widgets: ['W-1', 'W-2'], policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }) });
+    const { id } = await rig.open();
+    const response = await rig.create(id, { kind: 'view', format, entities: [W1, W2], summaryToken: tokenOf(id, { policyVersion: UNDER, sentences: [{ text: 'The records are linked.', cites: ['n1', 'n2'] }, { text: 'The record is listed.', cites: ['n2'] }] }) });
+    expect(response.statusCode).toBe(201);
+    const bytes = (await rig.download(exportSchema.parse(response.json()).id)).rawPayload;
+    if (format === 'json') {
+      const file = exportFileSchema.parse(JSON.parse(bytes.toString('utf8')));
+      expect(file.summary?.sentences).toHaveLength(2);
+      expect(file.summary).not.toHaveProperty('coverage');
+    } else {
+      const summary = unzipped(bytes).read('summary.csv');
+      expect(summary).toContain('The record is listed.');
+      // the file's own header keeps its line; the summary's two are left out
+      expect(summary.match(/# coverage:/gu)).toHaveLength(1);
+      expect(summary).not.toContain('The draft cites');
+    }
     await rig.stop();
   });
 });

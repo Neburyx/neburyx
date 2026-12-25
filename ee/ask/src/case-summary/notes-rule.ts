@@ -1,3 +1,4 @@
+import type { EdgeRef, ElementRef } from '@neburyx/contracts';
 import { NOTES_WORD_LIST_VERSION, NOTES_WORDS } from './notes-words.js';
 
 export type NotStorableReason = 'unlisted-word' | 'number-or-date' | 'name' | 'property-value' | 'bound';
@@ -13,6 +14,24 @@ const NUMBER_OR_DATE_WORDS: ReadonlySet<string> = new Set(
 
 /** Whether a text states a number or a date: a figure, or a word of one. */
 export const holdsNumber = (text: string): boolean => /\p{N}/u.test(text) || (text.match(/\p{L}+/gu) ?? []).some((word) => NUMBER_OR_DATE_WORDS.has(word.toLowerCase()));
+
+/** The identifiers of the cited elements, and `titles` of theirs, that hold both a letter and a digit: names of elements that were read again, so that the digits in them state no number. */
+const citedNames = (cites: readonly (ElementRef | EdgeRef)[], titles: readonly string[]): string[] =>
+  cites
+    .flatMap((ref) => {
+      if ('stableId' in ref) return [ref.stableId];
+      const { from, to } = 'derived' in ref ? ref.derived : ref.aggregate;
+      return [from.stableId, to.stableId];
+    })
+    .concat(titles)
+    .filter((name) => /\p{L}/u.test(name) && /\p{N}/u.test(name))
+    .sort((a, b) => b.length - a.length);
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+/** Whether a text states a number besides the digits of the identifiers, and of the `titles` given, of the elements it cites. */
+export const statesNumber = (words: string, cites: readonly (ElementRef | EdgeRef)[], titles: readonly string[] = []): boolean =>
+  holdsNumber(citedNames(cites, titles).reduce((rest, name) => rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, 'gu'), ' '), words));
 
 const PLACEHOLDER = /‹[a-z][a-z0-9-]*#[1-9][0-9]*›/gu;
 const TOKEN = /[\p{L}\p{M}\p{N}'’_-]+/gu;

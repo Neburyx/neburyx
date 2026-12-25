@@ -14,7 +14,7 @@ export async function drafted(labelled: LabelledCase, masked?: boolean) {
   const outcome = await rig.summarize(evidence.view, undefined, masked);
   if (outcome.status !== 'ok') throw new Error(`${labelled.id}: the draft was not made (${outcome.status})`);
   const render = (reading: SummaryReading, over: { readonly now?: number; readonly actorId?: string; readonly investigationId?: string; readonly policyVersion?: string; readonly token?: string; readonly render?: typeof renderForExport } = {}) =>
-    (over.render ?? renderForExport)(KEYS, { token: over.token ?? outcome.summaryToken, investigationId: over.investigationId ?? INVESTIGATION, actorId: over.actorId ?? PERSON, policyVersion: over.policyVersion ?? VERSION, reading }, over.now ?? Date.now());
+    (over.render ?? renderForExport)(KEYS, { token: over.token ?? outcome.summaryToken, investigationId: over.investigationId ?? INVESTIGATION, actorId: over.actorId ?? PERSON, policyVersion: over.policyVersion ?? VERSION, reading, restricted: false }, over.now ?? Date.now());
   return { labelled, evidence, outcome, render, sentences: outcome.sentences.map(({ text, cites }) => ({ text, cites })) };
 }
 
