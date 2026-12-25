@@ -44,7 +44,7 @@ import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
 import { readOfAnswer } from './reads.js';
-import { holdElements, holdMessage, toldValues } from './told.js';
+import { choiceValues, holdElements, holdMessage, toldValues } from './told.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
@@ -372,7 +372,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const view = readViewKeys(body.viewElementKeys, body.sourceId);
     const read = (refs: ElementRefs) => (readElements === undefined ? Promise.resolve({ nodes: [], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) : readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal }, refs));
     const candidates = await candidatesFor({ entityType, context, viewEntities: view.ok ? view.refs.entities : [], read });
-    return candidates.length === 0 || role === undefined ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, access, body, reply.intent, role, others, Object.keys(reply.elements ?? {}).filter((held) => !unheld.includes(held))));
+    return candidates.length === 0 || role === undefined ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, access, body, reply.intent, role, others, Object.keys(reply.elements ?? {}).filter((held) => held in others)));
   }
 
   /** Seals what a choice or a follow-up sends: the intent, the roles whose value is an element, the values, and the token that binds them to this person, investigation, intent definition, masking and access. */
@@ -683,13 +683,15 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
         }
         if (reply.route === 'clarify') {
           const found = candidatesOfReply(reply, routed, options.folder(), body.sourceId);
-          if (found !== undefined) {
+          const intent = options.folder()?.intent(body.sourceId, reply.intent);
+          const kept = found === undefined || intent === undefined ? undefined : choiceValues(request, body.sourceId, intent, reply.role, othersOfClarify(reply, routed));
+          if (kept !== undefined) {
             const unfit = await writtenValuesRefusal(request, body, reply.intent, reply.entities, AbortSignal.any([request.signal, deadline]), deadline);
             if (unfit !== undefined) return unfit;
           }
           let candidates: readonly Candidate[] | undefined;
           try {
-            candidates = found === undefined ? undefined : await titledFromView(found, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
+            candidates = found === undefined || kept === undefined ? undefined : await titledFromView(found, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
           } catch (error) {
             if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
             if (request.signal.aborted) throw new Error('the request was cancelled');
@@ -697,7 +699,9 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             if (unavailable === undefined) throw error;
             return unavailable;
           }
-          return candidates === undefined || candidates.length === 0 ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, access, body, reply.intent, reply.role, othersOfClarify(reply, routed), Object.keys(reply.elements ?? {})));
+          return kept === undefined || candidates === undefined || candidates.length === 0
+            ? refused('unplaced')
+            : clarificationAnswer(candidates, choicesOf(request, access, body, reply.intent, reply.role, kept, Object.keys(reply.elements ?? {}).filter((held) => held in kept)));
         }
         if (reply.route === 'view' || reply.route === 'meaning') {
           noteTurn({ route: 'view' });
@@ -739,11 +743,15 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
         const intentOfReply = options.folder()?.intent(body.sourceId, reply.intent);
         const resolved = entitiesOfReply(reply, routed, (role) => (intentOfReply === undefined ? undefined : roleEntityType(intentOfReply, role)));
         if (resolved.unheld !== undefined) {
+          // no choice is offered with a value the person does not hold, and such a value is not looked up
+          const [role] = resolved.unheld;
+          const kept = intentOfReply === undefined || role === undefined ? undefined : choiceValues(request, body.sourceId, intentOfReply, role, resolved.entities);
+          if (kept === undefined) return refused('unplaced');
           // a clarification is offered only for values that fit: the written ones are looked up first (a run that goes on is looked up where it is bound)
           const unfit = await writtenValuesRefusal(request, body, reply.intent, reply.entities, AbortSignal.any([request.signal, deadline]), deadline);
           if (unfit !== undefined) return unfit;
           try {
-            return await clarifyUnheld(request, access, reply, resolved.unheld, resolved.entities, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
+            return await clarifyUnheld(request, access, reply, resolved.unheld, kept, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
           } catch (error) {
             if (request.signal.aborted) throw new Error('the request was cancelled');
             const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);

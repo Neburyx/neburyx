@@ -1049,10 +1049,11 @@ describe('a written value that travels through a clarification', () => {
     await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2')] }));
     return t;
   };
+  const WRITTEN = 'and what links it to K-1?';
 
   it('offers no choice for an intent whose other written value is an element of another type: the refusal says so and nothing is read for the intent', async () => {
     const t = await clarified(['gadget/K-1']);
-    const answer = await t.send(FOLLOW_UP);
+    const answer = await t.send(WRITTEN);
     expect(answer).toMatchObject({ status: 'answered', route: 'ask', answer: { refused: { cause: 'value-not-fit', valueNotFit: { kind: 'other-type', needed: 'widget', found: 'gadget' } } } });
     expect(ranFor(t.rig)).toHaveLength(0);
   });
@@ -1060,7 +1061,7 @@ describe('a written value that travels through a clarification', () => {
   it('offers the choices when the written value fits, seals it, and reads it again when a choice is made: an element that is gone by then answers a value that does not fit, not an invalid choice, and nothing runs', async () => {
     const held = ['widget/K-1'];
     const t = await clarified(held);
-    const clarification = await t.send(FOLLOW_UP);
+    const clarification = await t.send(WRITTEN);
     if (clarification.status !== 'clarification') throw new Error('not a clarification');
     const choice = clarification.candidates[1]?.choice as AssistantChoice;
     expect(choice.entities).toEqual({ first: 'A-2', second: 'K-1' });
@@ -1074,7 +1075,7 @@ describe('a written value that travels through a clarification', () => {
 
   it('runs the intent after a choice when the written value still fits', async () => {
     const t = await clarified(['widget/K-1']);
-    const clarification = await t.send(FOLLOW_UP);
+    const clarification = await t.send(WRITTEN);
     if (clarification.status !== 'clarification') throw new Error('not a clarification');
     const answer = await answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice: clarification.candidates[1]?.choice }, { principalId: PERSON })));
     expect(ranFor(t.rig)[0]).toContain('K-1');
@@ -1097,5 +1098,76 @@ describe('the subject of a step for an id the model writes from the thread', () 
     const step = events.find((event) => event['phase'] === 'reading' && event['tool'] === 'byId');
     expect(step).toBeDefined();
     expect(step?.['subject']).toBe(subject);
+  });
+});
+
+// a choice sends the values back to the person, so it keeps only what they hold already: the model writes the values
+describe('the values a clarification sends back with each choice', () => {
+  const ref = (stableId: string) => ({ entityType: 'widget', stableId });
+  const INTENTS = {
+    shared: { parameters: ['id'], template: 'shared-attribute', settings: { ref: ref('$id'), attributeType: 'shape', via: 'USES_SHAPE' } },
+    paths: { parameters: ['from', 'to'], template: 'shortest-paths', settings: { ends: [ref('$from'), ref('$to')], relTypes: ['OWNS'], maxHops: 2, limit: 5 } },
+    ofKind: { parameters: ['id', 'kind'], template: 'shared-attribute', settings: { ref: ref('$id'), attributeType: '$kind', via: 'USES_SHAPE' } },
+  };
+  const gizmoHidden = { hiddenTypes: () => hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] }) };
+  const held = async (reply: FixtureReply) => {
+    const t = await follow(() => reply, { readNodes: everyone, intents: INTENTS });
+    await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2'), widget('W-7')] }));
+    return t;
+  };
+  const clarify = (intent: string, role: string, entities: Record<string, string>) => ok(JSON.stringify({ route: 'clarify', intent, role, entities, candidates: ['c1', 'c2'] }));
+  const unheldKey = (entities: Record<string, string>) => ok(JSON.stringify({ route: 'ask', intent: 'paths', entities, elements: { from: 'c99' } }));
+  const sent = (answer: Awaited<ReturnType<Follow['send']>>) => (answer.status === 'clarification' ? answer.candidates.map((candidate) => candidate.choice.entities) : []);
+
+  it.each([
+    ['the router asks for a choice', clarify('paths', 'from', { to: 'MARKED-NAME' })],
+    ['the router names a key that is not held', unheldKey({ to: 'MARKED-NAME' })],
+  ])('ends as unplaced, with the text in no answer, when another value is one the person does not hold and %s', async (_name, reply) => {
+    const t = await held(reply);
+    const answer = await t.send(FOLLOW_UP);
+    expect(answer).toMatchObject({ status: 'answered', route: 'refuse', cause: 'unplaced' });
+    expect(JSON.stringify(answer)).not.toContain('MARKED-NAME');
+    expect(t.rig.runs).toHaveLength(0);
+  });
+
+  it('does not look up a value the person does not hold', async () => {
+    for (const reply of [clarify('paths', 'from', { to: 'MARKED-NAME' }), unheldKey({ to: 'MARKED-NAME' })]) {
+      const t = await held(reply);
+      await t.send(FOLLOW_UP);
+      expect(JSON.stringify([t.rig.sourceReads, t.rig.elementReads])).not.toContain('MARKED-NAME');
+    }
+  });
+
+  it.each([
+    ['the person’s own question', 'Z-5', 'and what links it to Z-5?'],
+    ['an element of the thread', 'W-7', FOLLOW_UP],
+  ])('keeps a reference that stands in %s', async (_name, to, message) => {
+    for (const reply of [clarify('paths', 'from', { to }), unheldKey({ to })]) {
+      const t = await held(reply);
+      const entities = sent(await t.send(message));
+      expect(entities.length).toBeGreaterThan(1);
+      expect(entities.every((values) => values['to'] === to)).toBe(true);
+    }
+  });
+
+  it('keeps a type the person sees, though the question does not name it', async () => {
+    const t = await held(clarify('ofKind', 'id', { kind: 'shape' }));
+    const entities = sent(await t.send(FOLLOW_UP, gizmoHidden));
+    expect(entities.length).toBeGreaterThan(1);
+    expect(entities.every((values) => values['kind'] === 'shape')).toBe(true);
+  });
+
+  it('offers no choice that names a type hidden from the person', async () => {
+    const t = await held(clarify('ofKind', 'id', { kind: 'gizmo' }));
+    const answer = await t.send(FOLLOW_UP, gizmoHidden);
+    expect(answer).toMatchObject({ status: 'answered', route: 'refuse', cause: 'unplaced' });
+    expect(JSON.stringify(answer)).not.toContain('gizmo');
+  });
+
+  it('sends back no input the question type does not declare', async () => {
+    const t = await held(unheldKey({ to: 'A-2', note: 'MARKED-NAME' }));
+    const answer = await t.send(FOLLOW_UP);
+    expect(sent(answer).length).toBeGreaterThan(1);
+    expect(JSON.stringify(answer)).not.toContain('MARKED-NAME');
   });
 });
