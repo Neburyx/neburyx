@@ -108,6 +108,15 @@ const bodyOf = (response: { body: string }) => JSON.parse(response.body) as { er
 const withoutTrace = (response: { body: string }) => JSON.stringify({ ...bodyOf(response), error: { ...(bodyOf(response).error ?? {}), traceId: '' } });
 
 describe('POST /v1/lookup/prepare', () => {
+  it('refuses a person who may not read the source with NOT_FOUND, with no read and no approval', async () => {
+    const rig = await started({ restricted: { mapping, policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) }, declaredTypesOf: () => ({ entityTypes: new Set(), relationshipTypes: new Set() }) } });
+    const response = await prepare(rig);
+    expect(response.statusCode).toBe(404);
+    expect(bodyOf(response)).not.toHaveProperty('approvalToken');
+    expect(rig.executor.calls).toEqual([]);
+    await rig.app.close();
+  });
+
   it('refuses with AUDIT_UNAVAILABLE, with no payload and no approval, when the event of the subject’s read cannot be stored', async () => {
     const rig = await started({ readAudit: { record: () => Promise.reject(new Error('the audit store is down')) } });
     const response = await prepare(rig);

@@ -139,6 +139,7 @@ const requestsOf = (mask: { readonly mask?: false }): readonly (readonly [string
   ['the derived neighbors and the lookup of their anchor', post('/v1/graph/derived-neighbors', { sourceId: 'demo', ref, ...mask })],
   ['a read of references', post('/v1/graph/read-refs', { sourceId: 'demo', entities: [at('person', 'p1')], edges: [], aggregates: [AGGREGATE], derived: [], ...mask })],
   ['an aggregate relationship', (app) => app.inject({ method: 'GET', url: `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(AGGREGATE))}${mask.mask === false ? '?mask=false' : ''}` })],
+  ['an entity read', (app) => app.inject({ method: 'GET', url: `/v1/entities/demo/person/p1${mask.mask === false ? '?mask=false' : ''}` })],
   ['a search, with the context of its related hits', post('/v1/search/entities', { sourceId: 'demo', text: 'needle', ...mask })],
   ['a read of a stored relationship and a derived one', post('/v1/graph/read-refs', { sourceId: 'demo', entities: [], edges: [STORED], aggregates: [], derived: [DERIVED], ...mask })],
 ];

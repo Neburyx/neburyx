@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { pathsOkSchema, pathsResponseSchema } from '@neburyx/contracts';
+import { errorResponseSchema, pathsOkSchema, pathsResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildApp } from '../app.js';
@@ -12,7 +12,7 @@ import type { AuditEvent, Seams } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { LINKED_RELATIONSHIPS, linkedMappingOf } from '../testing/linked-entities-fixtures.js';
 import { makerNodes, PATHS_ENTITIES } from '../testing/paths-fixtures.js';
-import { TestExecutor } from '../testing/gate.js';
+import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -23,6 +23,8 @@ afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 interface Options {
   readonly rows?: readonly Record<string, unknown>[];
   readonly deny?: boolean;
+  /** The stable ID of a maker is personal data, so a reference holds a token in its place. */
+  readonly keyed?: boolean;
   readonly evidence?: boolean;
   /** The path read times out: with the rows it streamed, or with none. */
   readonly timeout?: 'with-rows' | 'no-rows';
@@ -32,7 +34,8 @@ interface Options {
 }
 
 async function started(options: Options = {}) {
-  const mapping = linkedMappingOf({ entities: PATHS_ENTITIES, ...(options.budgets === undefined ? {} : { budgets: options.budgets }), ...(options.evidence === true ? { relationships: LINKED_RELATIONSHIPS.map((relationship) => (relationship.type === 'LINKS' ? { ...relationship, evidence: ['recordId'] } : relationship)) } : {}) });
+  const entities = options.keyed === true ? PATHS_ENTITIES.map((entity) => (entity.type === 'maker' ? { ...entity, pii: [{ property: 'makerId', class: 'text' }] } : entity)) : PATHS_ENTITIES;
+  const mapping = linkedMappingOf({ entities, ...(options.budgets === undefined ? {} : { budgets: options.budgets }), ...(options.evidence === true ? { relationships: LINKED_RELATIONSHIPS.map((relationship) => (relationship.type === 'LINKS' ? { ...relationship, evidence: ['recordId'] } : relationship)) } : {}) });
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has no source');
   const probeRow = options.probe === undefined ? { toFound: true, fromDegree: 1, toDegree: 1 } : options.probe;
@@ -51,8 +54,8 @@ async function started(options: Options = {}) {
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (events.push(event), Promise.resolve()) },
   };
-  const parts = testSourceGate(mapping, { executor, seams });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams });
+  const parts = testSourceGate(mapping, { executor, seams, referenceKeys: TEST_REFERENCE_KEYS });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, referenceKeys: TEST_REFERENCE_KEYS });
   return { app, executor, events };
 }
 
@@ -194,6 +197,15 @@ const errorBodySchema = z.object({ error: z.object({ code: z.string(), details: 
 const errorOf = (response: { json(): unknown }) => errorBodySchema.parse(response.json()).error;
 
 describe('POST /v1/graph/paths refuses before any read', () => {
+  it('refuses an end given as the value of a keyed type and not as its token', async () => {
+    const { app, executor } = await started({ keyed: true });
+    const response = await post(app, ask());
+    expect(response.statusCode).toBe(400);
+    expect(errorResponseSchema.parse(response.json()).error.code).toBe('INVALID_REQUEST');
+    expect(reads(executor)).toEqual([]);
+    await app.close();
+  });
+
   it('refuses more hops than the source allows, up to and above the product ceiling, with the cap', async () => {
     const { app, executor, events } = await started({ rows: [] });
     for (const maxHops of [5, 9]) {

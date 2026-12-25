@@ -380,6 +380,21 @@ describe('POST /v1/graph/read-refs: aggregate and derived edges', () => {
     await app.close();
   });
 
+  it('lists as missing an aggregate that the gate takes one end out of after the read', async () => {
+    const { app } = await started({
+      mapping: derivedMapping,
+      hideNode: 'D-1',
+      answer: (call) => {
+        if (call.templateId === AGGREGATE_SAMPLE_ID) return { status: 'rows', rows: [sampleRow(3)] };
+        return { status: 'rows', rows: call.templateId === AGGREGATE_SUMMARY_ID ? [{ members: 3, first: time(1), last: time(3) }] : [] };
+      },
+    });
+    const body = readRefsResponseSchema.parse((await post(app, { sourceId: 'demo', aggregates: [aggregateRef('A-1')] })).json());
+    expect(body.edges).toEqual([]);
+    expect(body.missing.edges).toEqual([aggregateRef('A-1')]);
+    await app.close();
+  });
+
   it('returns a derived relationship with its rule and its supports, and lists one the rule no longer finds, or whose rule is gone, as missing', async () => {
     const { app, executor } = await started({ mapping: storedMapping, answer: (call) => (call.templateId === DERIVED_EDGE_SUPPORT_ID && JSON.stringify(call.parameters).includes('A-2') ? { status: 'rows', rows: [chain('A-1', 'A-2', 'D-1'), chain('A-1', 'A-2', 'D-2')] } : { status: 'rows', rows: [] }) });
     const gone = { sourceId: 'demo', derived: { ruleId: 'no-such-rule', from: end('A-1'), to: end('A-2') } };

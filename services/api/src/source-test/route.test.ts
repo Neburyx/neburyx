@@ -3,6 +3,7 @@ import pino from 'pino';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildOpenApiDocument, sourceTestReportSchema } from '@neburyx/contracts';
 import { buildApp } from '../app.js';
+import { communitySeams } from '../seams/community-seams.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { TestExecutor } from '../testing/gate.js';
@@ -21,6 +22,16 @@ async function appWith(mappingModel = mapping) {
 }
 
 describe('POST /v1/sources/{id}/test', () => {
+  it('answers NOT_FOUND to a person who may not read the source, and tests nothing', async () => {
+    const parts = fakeSourceTester(mapping);
+    const seams = { ...communitySeams(), policy: { authorizeSource: () => Promise.resolve({ allowed: false as const, reason: 'no' }) } };
+    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: parts.store, mapping, sourceTester: parts.tester, seams });
+    const response = await app.inject({ method: 'POST', url: '/v1/sources/alpha/test' });
+    expect(response.statusCode).toBe(404);
+    expect(parts.executor.calls).toEqual([]);
+    await app.close();
+  });
+
   it('answers 200 with a report that the schema accepts', async () => {
     const { app, executor } = await appWith();
     const response = await app.inject({ method: 'POST', url: '/v1/sources/alpha/test' });

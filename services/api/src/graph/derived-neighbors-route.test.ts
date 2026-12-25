@@ -211,6 +211,14 @@ describe('POST /v1/graph/derived-neighbors', () => {
 });
 
 describe('the failure paths of POST /v1/graph/derived-neighbors', () => {
+  it('answers NOT_FOUND to a person who may not read the source, also for an entity type with no rule', async () => {
+    const denied = await started({ deny: true });
+    const response = await post(denied.app, { sourceId: 'demo', ref: { entityType: 'tool', stableId: 'D-1' } });
+    expect(response.statusCode).toBe(404);
+    expect(denied.executor.calls).toEqual([]);
+    await denied.app.close();
+  });
+
   it.each([
     ['an unknown field', { ...anAccount, extra: 1 }],
     ['a rule named by the request', { ...anAccount, ruleId: 'shared-tool' }],

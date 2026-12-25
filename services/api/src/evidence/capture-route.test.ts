@@ -85,6 +85,19 @@ describe('POST /v1/investigations/{id}/evidence-packs, the refusals', () => {
     await rig.stop();
   });
 
+  it('refuses a person who may not read the source any more, with no read and no pack stored', async () => {
+    let denied = false;
+    const { rig, store, capture } = await started({ rig: { deny: () => denied } });
+    const investigation = await rig.open();
+    denied = true;
+    const before = rig.executor.calls.length;
+    const response = await capture(investigation.id);
+    expect(response.statusCode).toBe(404);
+    expect(rig.executor.calls.length).toBe(before);
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+    await rig.stop();
+  });
+
   it('refuses a missing or malformed key, a body that is not valid and a viewer, and stores nothing', async () => {
     const { rig, store, capture } = await started();
     const investigation = await rig.open();

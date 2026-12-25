@@ -3,11 +3,12 @@ import { patternRunResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import { redactItems } from '../gate/redact/index.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
 import { versionedPolicy } from '../testing/versioned-policy.js';
-import { DERIVED_RULE } from '../testing/derived-fixtures.js';
+import { DERIVED_RULE, hidingRedact } from '../testing/derived-fixtures.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { TestExecutor } from '../testing/gate.js';
 import { linkedMappingOf } from '../testing/linked-entities-fixtures.js';
@@ -29,6 +30,8 @@ interface Options {
   readonly audit?: Seams['audit'];
   /** Where the events of the reads go: the durable store, which a read waits for. */
   readonly readAudit?: Seams['readAudit'];
+  /** The stable ID of an entity the gate removes from what a read returned. */
+  readonly hide?: string;
 }
 
 async function started(options: Options = {}) {
@@ -42,7 +45,7 @@ async function started(options: Options = {}) {
   const audit = options.audit ?? defaults.audit;
   const readAudit = options.readAudit ?? audit;
   const seams = { ...defaults, policy, audit, readAudit };
-  const parts = testSourceGate(mapping, { executor, seams: { policy, coordinator: defaults.coordinator, audit, readAudit } });
+  const parts = testSourceGate(mapping, { executor, seams: { policy, coordinator: defaults.coordinator, audit, readAudit }, ...(options.hide === undefined ? {} : { redact: hidingRedact(options.hide, redactItems) }) });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
   return { app, executor };
 }
@@ -162,6 +165,17 @@ describe('POST /v1/patterns/run', () => {
     const { app, executor } = await started({ rows: [oneStepRow('W-1', 'W-2')] });
     expect((await post(app, request({ continue: true, limit: 40 }))).statusCode).toBe(200);
     expect(reads(executor)[0]?.parameters['limit']).toBe(25);
+    await app.close();
+  });
+});
+
+describe('a pattern run after the gate has hidden what the person may not see', () => {
+  it('leaves a hidden match out of the matches and out of the count', async () => {
+    const { app } = await started({ rows: [oneStepRow('W-1', 'W-2'), oneStepRow('W-1', 'W-3')], hide: 'W-2' });
+    const body = patternRunResponseSchema.parse((await post(app, request())).json());
+    if (body.status !== 'ok') throw new Error('not ok');
+    expect(body.matches.map((entry) => entry.match.stableId)).toEqual(['W-3']);
+    expect(body.count).toMatchObject({ value: 1, quality: 'exact' });
     await app.close();
   });
 });

@@ -275,6 +275,21 @@ describe('an outside lookup of a person who may reveal on the source', () => {
 });
 
 describe('POST /v1/lookup/send', () => {
+  it('sends nothing for a person who may no longer read the source of what they approved', async () => {
+    reset();
+    let denied = false;
+    const policy: PolicyProvider = { authorizeSource: (request) => (denied ? Promise.resolve({ allowed: false, reason: 'no' }) : communitySeams().policy.authorizeSource(request)) };
+    const rig = await started({ policy });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.length;
+    denied = true;
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).details).toEqual({ reason: 'lookup-changed' });
+    expect(requestsToStandin()).toBe(0);
+    expect(rig.executor.calls).toHaveLength(reads);
+  });
+
   it('sends exactly the prepared payload once, with the first record stored before the request and the second before the answer, and shows the result as outside material', async () => {
     reset();
     let seenAtFirst = -1;

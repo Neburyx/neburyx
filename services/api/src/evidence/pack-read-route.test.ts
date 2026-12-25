@@ -315,6 +315,29 @@ describe.each(['summary', 'download'] as const)('the refusals of the %s route, w
 });
 
 describe('a read of a pack that is served', () => {
+  it.each(['summary', 'download'] as const)('answers the %s of a pack to a Viewer with a refusal, before any byte is read', async (route) => {
+    routeUnderTest = route;
+    let role: 'investigator' | 'viewer' = 'investigator';
+    const { rig, read, fileReads } = await started({ rig: { principal: () => ({ role }) } });
+    role = 'viewer';
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).details).toEqual({ reason: 'pack-access-changed' });
+    expect(fileReads()).toBe(0);
+    await rig.stop();
+  });
+
+  it.each(['summary', 'download'] as const)('refuses the %s of a pack captured unmasked to a person the policy masks now', async (route) => {
+    routeUnderTest = route;
+    const floor = { on: false };
+    const { rig, read } = await started({ rig: { policy: maskingPolicy(() => floor.on) } });
+    floor.on = true;
+    const response = await read();
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).details).toMatchObject({ reason: 'pack-access-changed' });
+    await rig.stop();
+  });
+
   it('answers the summary with exactly its members, the private headers and the event stored before it', async () => {
     const { rig, packId, investigation, read, successes, reads, store } = await started();
     const before = reads();

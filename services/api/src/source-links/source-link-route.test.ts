@@ -262,6 +262,22 @@ describe('GET /v1/source-links/{ref} for an entity', () => {
   });
 });
 
+describe('GET /v1/source-links/{ref} for a person who may not read the source', () => {
+  it('answers as for a source that is not configured, for an entity and for a record, with no address and no read', async () => {
+    const refusing: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) };
+    const { app, executor } = await started(widgetAnswer, { policy: refusing });
+    const unconfigured = await get(app, `/v1/source-links/${encodeURIComponent(sourceLinkSegmentOf({ form: 'entity', ref: { sourceId: 'other', entityType: 'widget', stableId: 'W-1' } }))}`);
+    for (const url of [entityUrl('widget', 'W-1'), edgeUrl(edgeRef(), '?record=R-1')]) {
+      const response = await get(app, url);
+      expect(response.statusCode).toBe(404);
+      expect(response.headers['location']).toBeUndefined();
+      expect(pageWithoutTrace(response)).toBe(pageWithoutTrace(unconfigured));
+    }
+    expect(executor.calls).toEqual([]);
+    await app.close();
+  });
+});
+
 describe('GET /v1/source-links/{edgeRef}?record=', () => {
   it('redirects to the evidence template with the record percent-encoded and writes one source.link event of target evidence', async () => {
     const { app, linkEvents } = await started(rows(linkedEdge));
