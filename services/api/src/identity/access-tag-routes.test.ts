@@ -7,8 +7,9 @@ import { parseMapping } from '../mapping/load.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
+import { declaredTypesIn } from './source-decision.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
-import { TestExecutor } from '../testing/gate.js';
+import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -46,7 +47,7 @@ function policyOf(held: Held): PolicyProvider {
 }
 
 const widget = plainNode(['Widget'], { widgetId: 'W-1' });
-const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'vault']), relationshipTypes: new Set(['HOLDS']) });
+const declaredTypesOf = declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion);
 
 async function started({ signedIn = true }: { readonly signedIn?: boolean } = {}) {
   const held = initially();

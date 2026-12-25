@@ -224,3 +224,16 @@ describe('the request rate in the config hash', () => {
     expect(hashOf(baseSource({ budgets: { requests_per_minute: 120 } }))).toBe(hashOf(baseSource()));
   });
 });
+
+describe('the mapping hash and a type rule', () => {
+  // a change of the hash makes every agent run and checked list of the source stale, those of the roles the rule is not for included
+  it('is the same with a rule for one role as with none, and as with another rule', () => {
+    const hashWith = (hidden?: Json): string => {
+      const source = fullSource(hidden === undefined ? {} : { hidden_types: hidden });
+      const [built] = parseMapping(stringify({ auth: { mode: 'user_based' }, sources: [source] }, { aliasDuplicateObjects: false }), 'neburyx.yaml').sources;
+      return built?.configHash ?? 'no source';
+    };
+    expect(hashWith({ viewer: { entities: ['node_b'] } })).toBe(hashWith());
+    expect(hashWith({ viewer: { relationships: ['LINKS'] } })).toBe(hashWith());
+  });
+});

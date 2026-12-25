@@ -19,7 +19,7 @@ export interface RolePolicyOptions {
   readonly reveal?: boolean;
   /**
    * What the mapping hides from each role on each source. A policy given it restricts those types and says that it enforces the rules; one not given it says nothing, so a mapping with a rule does not start under it.
-   * This is an input of a decision that the policy version does not name: a stored record compares equal across a change of rules.
+   * The version this policy writes does not name what it restricts: the application ends it with a part that does, so that a record made under another rule does not compare equal.
    */
   readonly typeRestrictionsOf?: TypeRestrictionsOf;
 }

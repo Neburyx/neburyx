@@ -5,6 +5,7 @@ import { expect } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { MappingModel } from '../mapping/model.js';
+import { declaredTypesIn } from '../identity/source-decision.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditSink, Principal, Seams } from '../seams/seams.js';
@@ -117,7 +118,7 @@ export async function started(words: Words, hidden: Hidden, store: MemoryAppStor
   const mapping = options.mapping ?? mappingFor(words);
   const source = answering(words, options.graph ?? graphOf(words), options);
   const executor = new TestExecutor(withOnlineIndexes(firstSource(mapping), (call) => (call.templateId.endsWith('-load-many') ? (options.readBy?.(call, () => source(call)) ?? (options.outcome === undefined ? source(call) : Promise.resolve(options.outcome))) : source(call))));
-  const declaredTypesOf = () => ({ entityTypes: new Set([words.plain, words.item, words.hidden]), relationshipTypes: new Set([words.knows, words.owns, words.keptIn, words.opens]) });
+  const declaredTypesOf = declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion);
   const community = communitySeams();
   const checked = checkedAuditSink(community.audit);
   const refusingReads: AuditSink = { record: (event, recording) => (event.action === 'graph.read_refs' ? Promise.reject(new Error('the audit store is down')) : checked.record(event, recording)) };

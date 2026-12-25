@@ -5,7 +5,7 @@ import { communitySeams } from '../seams/community-seams.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { createSourceGate, type SourceGateOptions } from './source-gate.js';
 import { auditing, integerTemplate, markerTemplate, mappingOf, nodesTemplate, sourceWith } from '../testing/gate-fixtures.js';
-import { gateRequest, harness, LOCAL_PRINCIPAL, rowsOf, recordingObserver, TestExecutor } from '../testing/gate.js';
+import { gateRequest, harness, LOCAL_PRINCIPAL, rowsOf, recordingObserver, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import { rangeIndex, schemaAnswer } from '../testing/search-fixtures.js';
@@ -276,7 +276,7 @@ describe('the source gate of a running process', () => {
   };
 
   it('honors a restriction of a type the source declares, and refuses it when it was given no declared types', async () => {
-    expect(await read(declaredTypesIn(local))).toBe('SOURCE_UNAVAILABLE');
+    expect(await read(declaredTypesIn(local, TEST_REFERENCE_KEYS.ruleVersion))).toBe('SOURCE_UNAVAILABLE');
     expect(await read()).not.toBe('SOURCE_UNAVAILABLE');
   });
 });

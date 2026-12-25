@@ -87,7 +87,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/graph/template-run-service.ts': view(2, api('graph/template-hidden-types.test.ts', 'answers a restricted relationship type as an undeclared one')),
   'services/api/src/identity/access-tag.ts': identity(0, 'takes the database and the mapping of a source into a keyed hash, which names nothing'),
   'services/api/src/identity/mode.ts': operator(2, 'whether every source is synthetic, which decides how sign-in may be set up'),
-  'services/api/src/identity/source-decision.ts': identity(3, 'collects the names of the declared types of a source, which a decision that restricts some of them is checked against'),
+  'services/api/src/identity/source-decision.ts': identity(4, 'collects the names of the declared types of a source, which a decision that restricts some of them is checked against, and hashes under a key what such a decision hides'),
   'services/api/src/init/bare-source.ts': operator(0, 'writes the first mapping file from the command line'),
   'services/api/src/investigations/investigation-service.ts': view(9, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation'), api('investigations/hidden-types-title.test.ts', 'is made again without it when the investigation is opened from the entity')),
   'services/api/src/investigations/mapping-change.ts': stored(5, 'says what of a saved draft the mapping no longer holds, when a saved investigation or view is opened again'),

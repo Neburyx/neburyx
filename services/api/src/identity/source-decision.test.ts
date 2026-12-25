@@ -1,15 +1,21 @@
+import { createHmac } from 'node:crypto';
 import { rmSync } from 'node:fs';
-import { communityDecision, type PolicyDecision, type ProfileExtension } from '@neburyx/contracts';
+import { communityDecision, sourcePolicyVersionSchema, type PolicyDecision, type ProfileExtension } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { stringify } from 'yaml';
 import { z } from 'zod';
 import { runOnce } from '../exports/idempotency.js';
 import { createSourceAccess } from '../investigations/source-access.js';
+import { parseMapping } from '../mapping/load.js';
+import { RULE_REVISION, ruleDigestOf, typeRestrictionsIn } from '../mapping/type-rules.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
-import { LOCAL_PRINCIPAL } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { hiddenSource } from '../testing/hidden-types-fixtures.js';
 import { mappingOf } from '../testing/gate-fixtures.js';
-import { baseSource } from '../testing/mapping.js';
+import { baseSource, type Json } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { decisionMadeFor, declaredTypesIn, keepingDecisions, listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from './source-decision.js';
 
@@ -98,18 +104,25 @@ describe('the decision of a person on a source', () => {
   });
 
   it('may restrict a type the mapping declares, only when the declared types are given', async () => {
-    const declared: DeclaredTypesOf = () => ({ entityTypes: new Set(['item']), relationshipTypes: new Set(['HELD']) });
+    const declared: DeclaredTypesOf = () => ({ entityTypes: new Set(['item']), relationshipTypes: new Set(['HELD']), ruleDigestOf: () => '0123456789abcdef' });
     const restricted = () => onSource({ restrictedEntityTypes: ['item'], restrictedRelationshipTypes: ['HELD'] });
-    expect(await decide(roles(restricted), signedIn, declared)).toEqual(restricted());
+    expect(await decide(roles(restricted), signedIn, declared)).toEqual({ ...restricted(), policyVersion: 'investigator.g3.s0.m1.r0123456789abcdef' });
+    expect(await decide(roles(restricted))).toEqual(UNREADABLE);
     expect(await decide(roles(() => onSource({ restrictedEntityTypes: ['other'] })), signedIn, declared)).toEqual(UNREADABLE);
+  });
+
+  it('is refused for a signed-in person when the rule that restricts it cannot be named, so that no version leaves a rule out', async () => {
+    const unnamed: DeclaredTypesOf = () => ({ entityTypes: new Set(['item']), relationshipTypes: new Set() });
+    expect(await decide(roles(() => onSource({ restrictedEntityTypes: ['item'] })), signedIn, unnamed)).toEqual(UNREADABLE);
+    expect(await decide(roles(), signedIn, unnamed)).toEqual(onSource());
   });
 });
 
 describe('the declared types of a mapping', () => {
   it('are those of the source asked about, and none for a source the mapping does not hold', () => {
-    const declared = declaredTypesIn(mappingOf(baseSource()));
-    expect(declared('demo')).toEqual({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set(['LINKS']) });
-    expect(declared('other')).toEqual({ entityTypes: new Set(), relationshipTypes: new Set() });
+    const declared = declaredTypesIn(mappingOf(baseSource()), TEST_REFERENCE_KEYS.ruleVersion);
+    expect(declared('demo')).toMatchObject({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set(['LINKS']) });
+    expect(declared('other')).toMatchObject({ entityTypes: new Set(), relationshipTypes: new Set() });
   });
 });
 
@@ -271,5 +284,103 @@ describe('the decision the texts of an answer are taken from', () => {
     });
     await sourceDecisionOf(roles(), asked);
     expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
+  });
+});
+
+describe('the part of a version that names a rule', () => {
+  const KEY = TEST_REFERENCE_KEYS.ruleVersion;
+  const viewer: Principal = { ...LOCAL_PRINCIPAL, role: 'viewer', grantsVersion: 0, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+  const NAMED = /^viewer\.g0\.s0\.m1\.r[0-9a-f]{16}$/;
+
+  interface Asked {
+    readonly principal?: Principal;
+    readonly source?: Json;
+    readonly key?: Buffer;
+  }
+
+  /** The version of the person on `demo`, under the role policy and a file with this rule, both read afresh as a process reads them at its start. */
+  async function versionOf(rules: Json | undefined, { principal = viewer, source = {}, key = KEY }: Asked = {}): Promise<string> {
+    const file = { auth: { mode: 'user_based' }, sources: [hiddenSource({ ...source, ...(rules === undefined ? {} : { hidden_types: rules }) })] };
+    const mapping = parseMapping(stringify(file, { aliasDuplicateObjects: false }), 'neburyx.yaml');
+    const policy = createRolePolicy({ typeRestrictionsOf: typeRestrictionsIn(mapping) });
+    const decision = await sourceDecisionOf(policy, { principal, sourceId: 'demo' }, declaredTypesIn(mapping, key));
+    if (!decision.allowed) throw new Error(`refused: ${decision.reason}`);
+    return decision.policyVersion;
+  }
+  const partOf = async (version: Promise<string>): Promise<string | undefined> => /\.r[0-9a-f]{16}$/.exec(await version)?.[0];
+  const entitiesWith = (type: string, label: string): Json => ({ entities: (hiddenSource()['entities'] as Json[]).map((entity) => (entity['type'] === type ? { ...entity, label } : entity)) });
+  const vault = { viewer: { entities: ['vault'] } };
+
+  it.each([
+    ['no rule', undefined],
+    ['a rule for another role only', { investigator: { entities: ['vault'] } }],
+    ['a rule of empty lists', { viewer: { entities: [], relationships: [] } }],
+  ])('is absent with %s, and the version is as before', async (_name, rules) => {
+    expect(await versionOf(rules)).toBe('viewer.g0.s0.m1');
+  });
+
+  it('is 16 hex digits after the four parts, a form the contracts take, and the same from every process that reads the file', async () => {
+    const version = await versionOf(vault);
+    expect(version).toMatch(NAMED);
+    expect(sourcePolicyVersionSchema.safeParse(version).success).toBe(true);
+    expect(await versionOf(vault)).toBe(version);
+  });
+
+  it('is a keyed hash of the revision and of everything the rule hides, so that no one without the key can tell which names are hidden', async () => {
+    const version = await versionOf({ viewer: { entities: ['person'], relationships: ['OWNS', 'KNOWS'] } });
+    const facts = JSON.stringify([RULE_REVISION, ['member', 'person'], ['Person'], ['KNOWS', 'OWNS']]);
+    expect(version.endsWith(`.r${createHmac('sha256', KEY).update(facts).digest('hex').slice(0, 16)}`)).toBe(true);
+    expect(await partOf(versionOf(vault, { key: Buffer.alloc(32, 9) }))).not.toBe(await partOf(versionOf(vault)));
+  });
+
+  it('differs after a release raises the revision', () => {
+    const hidden = { entities: ['vault'], labels: ['Vault'], relationships: [] };
+    expect(ruleDigestOf(KEY, RULE_REVISION + 1, hidden)).not.toBe(ruleDigestOf(KEY, RULE_REVISION, hidden));
+  });
+
+  it('differs when a name is added or removed, and reads as before when the facts are as before', async () => {
+    const before = await versionOf(vault);
+    const added = await versionOf({ viewer: { entities: ['vault', 'item'] } });
+    const relationship = await versionOf({ viewer: { entities: ['vault'], relationships: ['KNOWS'] } });
+    const otherName = await versionOf({ viewer: { entities: ['item'] } });
+    expect(new Set([before, added, relationship, otherName, await versionOf(undefined)]).size).toBe(5);
+    expect(await versionOf(vault)).toBe(before);
+  });
+
+  it('does not change with the order of the names in the file', async () => {
+    const written = await versionOf({ viewer: { entities: ['vault', 'item'], relationships: ['OWNS', 'KNOWS'] } });
+    expect(await versionOf({ viewer: { entities: ['item', 'vault'], relationships: ['KNOWS', 'OWNS'] } })).toBe(written);
+  });
+
+  it('differs when a shared label changes what is hidden', async () => {
+    const rule = { viewer: { entities: ['person'] } };
+    expect(await versionOf(rule, { source: entitiesWith('member', 'Member') })).not.toBe(await versionOf(rule));
+    // hiding one of two types that share a label hides both, so naming the second changes nothing
+    expect(await versionOf({ viewer: { entities: ['member', 'person'] } })).toBe(await versionOf(rule));
+  });
+
+  it('differs when only the label of a hidden type changes, and not when the label of a visible one does', async () => {
+    const before = await versionOf(vault);
+    expect(await versionOf(vault, { source: entitiesWith('vault', 'Safe') })).not.toBe(before);
+    expect(await versionOf(vault, { source: entitiesWith('item', 'Thing') })).toBe(before);
+  });
+
+  it('stays while the grants counter moves, as it does for a grant on another source', async () => {
+    const granted: Principal = { ...viewer, grantsVersion: 1, grants: [...(viewer.grants ?? []), { sourceId: 'second', viewSensitive: false }] };
+    const [before, after] = [await versionOf(vault), await versionOf(vault, { principal: granted })];
+    expect(after).toBe(before.replace('.g0.', '.g1.'));
+  });
+
+  it('leaves the version of every other role on the source as it was', async () => {
+    for (const role of ['investigator', 'administrator'] as const) {
+      const principal: Principal = { ...viewer, role };
+      expect(await versionOf(vault, { principal })).toBe(await versionOf(undefined, { principal }));
+    }
+  });
+
+  it('is not added to the version of a person with no sign-in, which has no parts', async () => {
+    const restricted = { ...communityDecision(), restrictedEntityTypes: ['node_a'] };
+    const community: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }), decidePerson: () => Promise.resolve(communityDecision()), decideSource: () => Promise.resolve(restricted) };
+    expect(await decide(community, LOCAL_PRINCIPAL, declaredTypesIn(mappingOf(baseSource()), KEY))).toEqual(restricted);
   });
 });

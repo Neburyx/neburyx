@@ -4,13 +4,13 @@ import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
-import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, AuditSink, PolicyProvider, Principal, Seams } from '../seams/seams.js';
 import { createUsabilityRecord, type VerdictCheck } from '../source-test/usability.js';
+import { declaredTypesIn, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { memoryAppStore } from '../testing/app-store.js';
-import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -227,6 +227,8 @@ describe('a cached preview and the decision it was read under', () => {
   /** One count for each column the statement returns, which are fewer for a person a type is hidden from. */
   const countsAskedFor = (cypher: string) => Object.fromEntries([...cypher.matchAll(/AS (c\d+)/g)].map(([, name], index) => [String(name), index + 1]));
 
+  const HIDDEN_KNOWS = declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion);
+
   async function underRoles(options: { readonly policy?: PolicyProvider; readonly declaredTypesOf?: DeclaredTypesOf; readonly audit?: AuditSink } = {}) {
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has no source');
@@ -298,7 +300,7 @@ describe('a cached preview and the decision it was read under', () => {
         return decision.allowed ? { ...decision, restrictedRelationshipTypes: ['KNOWS'] } : decision;
       },
     };
-    const { app, reads, preview, coverage } = await underRoles({ policy: restricted, declaredTypesOf: () => ({ entityTypes: new Set(), relationshipTypes: new Set(['KNOWS']) }) });
+    const { app, reads, preview, coverage } = await underRoles({ policy: restricted, declaredTypesOf: HIDDEN_KNOWS });
     expect(await preview()).toBe(200);
     expect(await preview()).toBe(200);
     expect(reads()).toBe(2);
@@ -318,7 +320,7 @@ describe('a cached preview and the decision it was read under', () => {
         return restrict ? { ...decision, restrictedRelationshipTypes: ['KNOWS'] } : decision;
       },
     };
-    const { app, reads, preview } = await underRoles({ policy: changing, declaredTypesOf: () => ({ entityTypes: new Set(), relationshipTypes: new Set(['KNOWS']) }) });
+    const { app, reads, preview } = await underRoles({ policy: changing, declaredTypesOf: HIDDEN_KNOWS });
     expect(await preview()).toBe(200);
     expect(await preview()).toBe(200);
     expect(reads()).toBe(1);
@@ -344,7 +346,6 @@ describe('a cached preview and the decision it was read under', () => {
     };
     return { policy, restrict: () => void (restrictIn = 2) };
   }
-  const HIDDEN_KNOWS: DeclaredTypesOf = () => ({ entityTypes: new Set(), relationshipTypes: new Set(['KNOWS']) });
 
   it('counts nothing from a preview kept before the restriction, and reads nothing, even when the next decision the request asks for is unrestricted', async () => {
     const { policy, restrict } = changingOnce();

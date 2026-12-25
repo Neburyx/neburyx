@@ -10,6 +10,7 @@ export const KEY_LABELS = {
   filterHash: 'neburyx filter hash v1',
   accessTag: 'neburyx access tag mac v1',
   draftBasis: 'neburyx draft basis mac v1',
+  ruleVersion: 'neburyx rule version mac v1',
 } as const;
 
 export interface ReferenceKeys {
@@ -18,12 +19,13 @@ export interface ReferenceKeys {
   readonly filterHash: Buffer;
   readonly accessTag: Buffer;
   readonly draftBasis: Buffer;
+  readonly ruleVersion: Buffer;
 }
 
 const derive = (master: Buffer, label: string): Buffer => Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), label, KEY_BYTES));
 
-/** The five keys of a deployment, derived from its one reference key with HKDF-SHA-256; a master key of another length is refused. */
+/** The six keys of a deployment, derived from its one reference key with HKDF-SHA-256; a master key of another length is refused. */
 export function deriveReferenceKeys(master: Buffer): ReferenceKeys {
   if (master.length !== REFERENCE_KEY_BYTES) throw new Error('the reference key must be 32 bytes');
-  return { tokenMac: derive(master, KEY_LABELS.tokenMac), tokenEncryption: derive(master, KEY_LABELS.tokenEncryption), filterHash: derive(master, KEY_LABELS.filterHash), accessTag: derive(master, KEY_LABELS.accessTag), draftBasis: derive(master, KEY_LABELS.draftBasis) };
+  return { tokenMac: derive(master, KEY_LABELS.tokenMac), tokenEncryption: derive(master, KEY_LABELS.tokenEncryption), filterHash: derive(master, KEY_LABELS.filterHash), accessTag: derive(master, KEY_LABELS.accessTag), draftBasis: derive(master, KEY_LABELS.draftBasis), ruleVersion: derive(master, KEY_LABELS.ruleVersion) };
 }

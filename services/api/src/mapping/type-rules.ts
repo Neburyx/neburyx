@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import type { TypeRestrictionsOf } from '@neburyx/contracts';
 import type { EntityModel, MappingModel, TypeRuleModel, TypeRulesModel } from './model.js';
@@ -89,6 +90,14 @@ export interface EffectiveRule {
 export function effectiveRuleOf(entities: readonly EntityModel[], rule: TypeRuleModel): EffectiveRule {
   const { labels, types } = hiddenByLabel(entities, rule.entities);
   return { entities: [...types].sort(), labels: [...labels].sort(), relationships: [...rule.relationships].sort() };
+}
+
+/** Raised by a release that changes what the same facts hide, so that what was made before it counts as made under another rule. */
+export const RULE_REVISION = 1;
+
+/** What names a rule in a policy version: 16 hex digits of a keyed hash, so that the hidden names cannot be guessed from a version a person is sent. */
+export function ruleDigestOf(key: Buffer, revision: number, hidden: EffectiveRule): string {
+  return createHmac('sha256', key).update(JSON.stringify([revision, hidden.entities, hidden.labels, hidden.relationships])).digest('hex').slice(0, 16);
 }
 
 export type EffectiveRules = Readonly<Record<string, Readonly<Partial<Record<(typeof RULE_ROLES)[number], EffectiveRule>>>>>;

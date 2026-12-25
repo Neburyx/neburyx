@@ -522,7 +522,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit, ...(principals === undefined ? {} : { principals }), ...(policy === undefined ? {} : { policy }) };
     copyQueue = audit.copyQueue;
     const schemaReadTally = createSchemaReadTally();
-    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, declaredTypesOf: declaredTypesIn(mapping), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
+    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, declaredTypesOf: declaredTypesIn(mapping, referenceKeys.ruleVersion), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
     const initialGate = sourceGate;
     // in dev mode the gate can be replaced by a reload as the mapping can, so what the app, the checks and the ping hold is a switchable gate; otherwise it is the gate made here
     const switchable = config.dev ? createSwitchableGate(initialGate) : undefined;
@@ -559,7 +559,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       gate: gate.gate,
       catalog: gate.catalog,
       seams,
-      declaredTypesOf: declaredTypesIn(served),
+      declaredTypesOf: declaredTypesIn(served, referenceKeys.ruleVersion),
       extension,
       ...(identity === undefined ? {} : { identity }),
       server,
@@ -631,7 +631,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           path: config.mappingPath,
           live,
           gate: switchable,
-          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesIn(next), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
+          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesIn(next, referenceKeys.ruleVersion), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
           syncSources: (sources) => openedStore.syncSources(sources),
           reachability,
           pause: async () => {

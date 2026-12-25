@@ -6,6 +6,7 @@ import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/agg
 import { makeToken } from '../reference/token.js';
 import type { Seams } from '../seams/seams.js';
 import { NO_DEGREE_VERDICTS } from '../source-test/usability.js';
+import { declaredTypesIn } from '../identity/source-decision.js';
 import { plainNode } from '../testing/entity-fixtures.js';
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { searchMappingOf, startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
@@ -64,7 +65,7 @@ const always = (access: Access): Answers => () => access;
 const from = (k: number, then: Access, before: Access): Answers => (question) => (question >= k ? then : before);
 const only = (k: number, then: Access, before: Access): Answers => (question) => (question === k ? then : before);
 
-const declaredTypesOf = () => ({ entityTypes: new Set(['person', 'item', 'holder']), relationshipTypes: new Set(['KNOWS', 'USES']) });
+const declaredTypesOf = declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion);
 
 async function started(cached = false) {
   let asked = 0;
