@@ -45,6 +45,20 @@ export const mutants: readonly Mutant[] = [
       declared: 'answers %s as an undeclared one, and reads nothing',
       row: "'a restricted anchor type'",
       failure: "expected [ 400, 'INVALID_REQUEST' ] to deeply equal [ 404, 'NOT_FOUND' ]",
+    }, {
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-open.test.ts',
+      suite: 'an open under oversight',
+      title: 'holds nothing of a type restricted for the reader, and no sign that anything was left out',
+      failure: "expected { id: '0192f000-0000-7000-8000-000000000a01', sourceId: 'open'",
+    }, {
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-hidden-types.test.ts',
+      suite: 'an oversight open by a person a type is hidden from',
+      title: 'leaves out a derived link that passes through something hidden, and keeps the one that does not, where vault is hidden',
+      declared: 'leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden',
+      row: 'VOCABULARIES',
+      failure: "expected [ 'through-item', 'through-vault' ] to deeply equal [ 'through-item' ]",
     }],
   },
   {
@@ -130,6 +144,18 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/investigations/{id}/evidence-packs, the refusals',
       title: 'refuses a person with no grant on the source under the role policy, with no read and no pack stored',
       failure: 'expected 201 to be 404',
+    }, {
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-open.test.ts',
+      suite: "who may open another person's investigation",
+      title: 'answers an unknown, a malformed, an own, a deleted and an ungranted one alike, each with one stored event, and names the source only for the last',
+      failure: 'expected 2 to be 1',
+    }, {
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-list.test.ts',
+      suite: 'the rows of the oversight list',
+      title: "counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number",
+      failure: 'expected [ 1, 3, 3, 1 ] to deeply equal [ 1, 2, 2, 1 ]',
     }],
   },
   {
@@ -3946,6 +3972,107 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/investigations/{id}/evidence-packs > the picture of the view',
       title: 'says masked and keeps no picture when the reveal stops holding before the capture is planned',
       failure: 'expected true to be false',
+    }],
+  },
+  {
+    id: 'oversight-is-open-to-any-role',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-list.ts',
+      find: "if (decision.allowed && principal.role === 'administrator') return;",
+      replace: 'if (decision.allowed) return;',
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-open.test.ts',
+      suite: "who may open another person's investigation",
+      title: 'refuses a person of the role investigator, with a denied event and nothing of it',
+      declared: 'refuses a person of the role %s, with a denied event and nothing of it',
+      row: "'investigator'",
+      failure: "expected [ 200, undefined ] to deeply equal [ 403, 'ACCESS_DENIED' ]",
+    }, {
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-list.test.ts',
+      suite: 'who may ask for the oversight list',
+      title: 'refuses a person of the role investigator, with a denied event and nothing read',
+      declared: 'refuses a person of the role %s, with a denied event and nothing read',
+      row: "'investigator'",
+      failure: "to deeply equal [ 403, 'ACCESS_DENIED', [ 'error' ] ]",
+    }],
+  },
+  {
+    id: 'the-oversight-list-counts-an-ungranted-source',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-list.ts',
+      find: 'reader.countInvestigations({ ownerId: null, sourceIds });',
+      replace: 'reader.countInvestigations({ ownerId: null, sourceIds: liveIds });',
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-list.test.ts',
+      suite: 'the rows of the oversight list',
+      title: "counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number",
+      failure: 'expected [ 1, 3, 3, 1 ] to deeply equal [ 1, 2, 2, 1 ]',
+    }],
+  },
+  {
+    id: 'the-oversight-list-shows-a-withheld-row',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-list.ts',
+      find: 'itemOf(row, principal, withheld.withholds(row))',
+      replace: 'itemOf(row, principal, false)',
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-list.test.ts',
+      suite: 'the rows of the oversight list',
+      title: 'withholds a row of a source on which a type is restricted for the reader',
+      failure: "expected [ { id: '0192f000-0000-7000-8000-000000000001', sourceId: 'open', title: 'Widget W-1'",
+    }],
+  },
+  {
+    // the projection of every answer strips a personal filter too: only the list of dropped filters rests on this one alone
+    id: 'the-oversight-open-keeps-a-personal-filter',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-open.ts',
+      find: 'const queryContext = { ...saved, filters: deps.references.keptFilters(row.sourceId, saved.filters) };',
+      replace: 'const queryContext = saved;',
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-open.test.ts',
+      suite: 'an open under oversight',
+      title: 'leaves out, unlisted, a filter that names a type the mapping no longer has and a key that is personal data on another',
+      failure: "expected [ { name: 'retired.holder', reason: 'property-removed' } ] to deeply equal []",
+    }],
+  },
+  {
+    id: 'an-oversight-cursor-outlives-the-grants',
+    edits: [{
+      file: 'services/api/src/investigations/oversight-list.ts',
+      find: 'policyVersion: access.version, filterHash',
+      replace: "policyVersion: 'any', filterHash",
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-list.test.ts',
+      suite: 'the rows of the oversight list',
+      title: 'refuses a cursor of the own list and one made before a grant changed',
+      failure: "to deeply equal [ 409, 'CURSOR_INVALIDATED', [ 'error' ] ]",
+    }],
+  },
+  {
+    id: 'a-stored-keyed-value-is-answered-as-it-is',
+    edits: [{
+      file: 'services/api/src/investigations/stored-references.ts',
+      find: 'if (keyedType(sourceId, entityType) !== undefined) return makeToken(keys, { sourceId, entityType }, valueOfToken(sourceId, entityType, decoded) ?? decoded);',
+      replace: '',
+    }],
+    cases: [{
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-masked.test.ts',
+      suite: "a keyed value in another person's work",
+      title: 'is a token in every place of the open, and no part of its generated title',
+      failure: "not to contain '555-0100'",
     }],
   },
 ];

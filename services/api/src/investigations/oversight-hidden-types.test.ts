@@ -19,26 +19,26 @@ function hiding(entityType: string): PolicyProvider {
   };
 }
 
-describe.each(VOCABULARIES)('an oversight open by a person who may not see $hidden', (words: Words) => {
-  /** Another person's work holds the hidden type wherever a draft can name it; the administrator reads it, restricted. */
-  async function opened(options: Options = {}) {
-    const work = await saved(words);
-    const { app } = await started(words, {}, work.store, { ...options, person: administrator, policy: () => hiding(words.hidden) });
-    const answer = await app.inject({ method: 'GET', url: `/v1/investigations/${work.id}/oversight` });
-    await app.close();
-    expect(answer.statusCode, answer.body).toBe(200);
-    return { body: answer.body, open: oversightOpenResponseSchema.parse(answer.json()) };
-  }
+/** Another person's work holds the hidden type wherever a draft can name it; the administrator reads it, restricted. */
+async function opened(words: Words, options: Options = {}) {
+  const work = await saved(words);
+  const { app } = await started(words, {}, work.store, { ...options, person: administrator, policy: () => hiding(words.hidden) });
+  const answer = await app.inject({ method: 'GET', url: `/v1/investigations/${work.id}/oversight` });
+  await app.close();
+  expect(answer.statusCode, answer.body).toBe(200);
+  return { body: answer.body, open: oversightOpenResponseSchema.parse(answer.json()) };
+}
 
-  it('leaves out a derived link that passes through something hidden, and keeps the one that does not', async () => {
-    const { body, open } = await opened();
+describe('an oversight open by a person a type is hidden from', () => {
+  it.each(VOCABULARIES)('leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden', async (words: Words) => {
+    const { body, open } = await opened(words);
     for (const edges of [open.layout.edges, open.queryContext.loaded.edges]) expect(edges.flatMap((edge) => (edge.ruleId === undefined ? [] : [edge.ruleId]))).toEqual([words.viaItem]);
     expectNoSecret(words, body);
   });
 
-  it('leaves out a derived link whose support has since become hidden, and keeps its ends', async () => {
+  it.each(VOCABULARIES)('leaves out a derived link whose support has since become hidden, and keeps its ends, where $hidden is hidden', async (words: Words) => {
     const graph = graphOf(words).set('I-1', [words.Hidden]);
-    const { open } = await opened({ graph });
+    const { open } = await opened(words, { graph });
     expect(open.layout.nodes.map((node) => node.id)).toEqual(['P-1', 'P-2']);
     expect(open.layout.edges.flatMap((edge) => (edge.ruleId === undefined ? [] : [edge.ruleId]))).toEqual([]);
   });

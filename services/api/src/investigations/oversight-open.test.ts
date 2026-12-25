@@ -108,7 +108,7 @@ async function started(options: Options = {}) {
   return { app, store, events, refusals, executor, asked, save, view, get, open, signIn: (next: Principal) => void (person = next) };
 }
 
-describe('who may open another person\'s investigation', () => {
+describe("who may open another person's investigation", () => {
   it.each(['investigator', 'viewer'] as const)('refuses a person of the role %s, with a denied event and nothing of it', async (role) => {
     const { save, get, refusals, events } = await started({ person: { ...administrator, role } });
     await save();

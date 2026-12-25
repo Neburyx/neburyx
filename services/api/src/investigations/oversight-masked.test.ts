@@ -63,7 +63,7 @@ async function started() {
   return { answered, list };
 }
 
-describe('a keyed value in another person\'s work', () => {
+describe("a keyed value in another person's work", () => {
   it('is a token in every place of the open, and no part of its generated title', async () => {
     const { answered } = await started();
     const { text, body } = await answered(`/v1/investigations/${ID}/oversight`);

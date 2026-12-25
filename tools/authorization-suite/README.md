@@ -407,8 +407,8 @@ that are there.
 | oversight | hidden types | `services/api/src/investigations/oversight-open.test.ts` | holds nothing of a type restricted for the reader, and no sign that anything was left out |
 | oversight | hidden types | `services/api/src/investigations/oversight-list.test.ts` | withholds a row of a source on which a type is restricted for the reader |
 | oversight | hidden types | `services/api/src/investigations/oversight-list.test.ts` | matches a search of the oversight list against what each row shows, and counts the rows that match |
-| oversight | derived links | `services/api/src/investigations/oversight-hidden-types.test.ts` | leaves out a derived link that passes through something hidden, and keeps the one that does not |
-| oversight | derived links | `services/api/src/investigations/oversight-hidden-types.test.ts` | leaves out a derived link whose support has since become hidden, and keeps its ends |
+| oversight | derived links | `services/api/src/investigations/oversight-hidden-types.test.ts` | leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden |
+| oversight | derived links | `services/api/src/investigations/oversight-hidden-types.test.ts` | leaves out a derived link whose support has since become hidden, and keeps its ends, where $hidden is hidden |
 | oversight | counts | `services/api/src/investigations/oversight-list.test.ts` | lists everyone's on the granted sources with the owner and the access, and no count of what a row holds |
 | oversight | counts | `services/api/src/investigations/oversight-open.test.ts` | holds the owner's name and no version, save, note, view name or count, and changes nothing stored |
 | oversight | counts | `services/api/src/investigations/oversight-list.test.ts` | counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number |
@@ -417,6 +417,7 @@ that are there.
 | oversight | masked values | `services/api/src/investigations/oversight-masked.test.ts` | is a token in the row of the list, and no part of its generated title |
 | oversight | conditions on a masked property | `services/api/src/investigations/oversight-open.test.ts` | leaves out a filter on personal data without listing it as dropped, and keeps the others |
 | oversight | conditions on a masked property | `services/api/src/investigations/oversight-masked.test.ts` | cannot be found by searching the list for it, while the title the row shows can |
+| oversight | conditions on a masked property | `services/api/src/investigations/oversight-open.test.ts` | leaves out, unlisted, a filter that names a type the mapping no longer has and a key that is personal data on another |
 | oversight | access changed since | `services/api/src/investigations/oversight-list.test.ts` | refuses a cursor of the own list and one made before a grant changed |
 | oversight | access changed since | `services/api/src/investigations/oversight-open.test.ts` | judges each open by the access of that moment: none without the grant, and nothing of a type hidden since |
 
