@@ -1,13 +1,15 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { isSeq, LineCounter, parseDocument } from 'yaml';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isSeq, LineCounter, parse as parseYaml, parseDocument, stringify } from 'yaml';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { baseSource, expectRefused, fileOf, firstSource, issuesOf, load, REFUSED_MARKER, REFUSED_YAML, styleRuleOf } from '../testing/mapping.js';
+import { baseSource, expectRefused, fileOf, firstSource, issuesOf, load, REFUSED_MARKER, REFUSED_YAML, styleRuleOf, type Json } from '../testing/mapping.js';
 import { MappingError } from './diagnostics.js';
 import { loadMappingFile, MAX_MAPPING_BYTES, parseMapping } from './load.js';
 import { nodeProblems } from './subset.js';
 import { SSO_PROVIDER } from '../testing/sign-in-mapping.js';
+import { USER_BASED } from '../testing/totp-key.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'mapping-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -399,5 +401,94 @@ describe('the auth section', () => {
     ['a name with a line break', { organization: 'a\nb' }, 'auth.organization'],
   ])('refuses %s, naming the setting', (_what, auth, said) => {
     expect(() => parseMapping(withAuth(auth), 'neburyx.yaml')).toThrow(said);
+  });
+});
+
+describe('hidden_types', () => {
+  const PACKS_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'domain-packs');
+  const ROLE = 'is not a role: use administrator, investigator or viewer';
+  const KEY = 'is not a key of a rule: use entities or relationships';
+  const ROLES = 'must be a map of roles';
+  const LISTS = 'must be a map with entities or relationships';
+  const NAMES = 'must be a list of type names';
+  const UNDECLARED = "names a type this source's mapping does not declare";
+  const TWICE = 'is listed twice';
+  const NOTHING_LEFT = 'leaves this role no entity type to see (a type that shares a label with a hidden one is hidden too); revoke the grant instead';
+  const SIGN_IN = 'needs a sign-in mode: set auth.mode, or remove the rule';
+
+  const written = (hidden: unknown, overrides: Json = {}, auth: Json = { auth: USER_BASED }): string => stringify({ ...auth, sources: [baseSource({ hidden_types: hidden, ...overrides })] }, { aliasDuplicateObjects: false });
+  const rulesOf = (text: string) => parseMapping(text, 'neburyx.yaml').sources[0]?.hiddenTypes;
+
+  it('holds the types named for each role, in an order the file does not change', () => {
+    const rules = rulesOf(written({ viewer: { entities: ['node_b'], relationships: ['LINKS'] }, investigator: { relationships: ['LINKS'] } }));
+    expect(rules).toEqual({ viewer: { entities: ['node_b'], relationships: ['LINKS'] }, investigator: { entities: [], relationships: ['LINKS'] } });
+    const three = [{ type: 'node_a', label: 'NodeA', stable_id: 'id' }, { type: 'node_b', label: 'NodeB', stable_id: 'key' }, { type: 'node_c', label: 'NodeC', stable_id: 'id' }];
+    expect(rulesOf(written({ viewer: { entities: ['node_c', 'node_b'] } }, { entities: three }))).toEqual(rulesOf(written({ viewer: { entities: ['node_b', 'node_c'] } }, { entities: three })));
+  });
+
+  it.each([
+    ['no key', undefined],
+    ['no role', {}],
+    ['a role with no level', { viewer: {} }],
+    ['empty lists', { viewer: { entities: [], relationships: [] }, administrator: { entities: [] } }],
+  ])('hides nothing with %s, and needs no sign-in mode', (_name, hidden) => {
+    expect(rulesOf(written(hidden, {}, {}))).toBeUndefined();
+  });
+
+  it('leaves the mapping hash as it was', () => {
+    const hashOf = (hidden: unknown) => parseMapping(written(hidden), 'neburyx.yaml').sources[0]?.configHash;
+    expect(hashOf({ viewer: { entities: ['node_a'] } })).toBe(hashOf(undefined));
+  });
+
+  it.each([
+    ['a key with no value', null, '', ROLES],
+    ['a list', ['node_a'], '', ROLES],
+    ['an unknown role', { guest: { entities: ['node_a'] } }, '.guest', ROLE],
+    ['a role with no value', { viewer: null }, '.viewer', LISTS],
+    ['a role that is a list', { viewer: ['node_a'] }, '.viewer', LISTS],
+    ['an unknown key', { viewer: { entity: ['node_a'] } }, '.viewer.entity', KEY],
+    ['a level with no value', { viewer: { entities: null } }, '.viewer.entities', NAMES],
+    ['a name that is not in a list', { viewer: { entities: 'node_a' } }, '.viewer.entities', NAMES],
+    ['a number in a list', { viewer: { relationships: [7] } }, '.viewer.relationships', NAMES],
+  ])('refuses %s, naming the key, the source and the line', (_name, hidden, path, reason) => {
+    const issues = issuesOf(written(hidden));
+    expect(issues).toMatchObject([{ path: `sources[0].hidden_types${path}`, context: 'source demo', reason }]);
+    expect(issues[0]?.line).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['an entity type the source does not declare', { viewer: { entities: ['node_z'] } }, '.viewer.entities[0]', UNDECLARED],
+    ['a relationship type under entities', { viewer: { entities: ['LINKS'] } }, '.viewer.entities[0]', UNDECLARED],
+    ['an entity type under relationships', { viewer: { relationships: ['node_a'] } }, '.viewer.relationships[0]', UNDECLARED],
+    ['a name in another letter case', { viewer: { entities: ['Node_A'] } }, '.viewer.entities[0]', UNDECLARED],
+    ['a name twice', { viewer: { entities: ['node_a', 'node_a'] } }, '.viewer.entities[1]', TWICE],
+  ])('refuses %s', (_name, hidden, path, reason) => {
+    expect(issuesOf(written(hidden))).toMatchObject([{ path: `sources[0].hidden_types${path}`, context: 'source demo', reason }]);
+  });
+
+  it('refuses a rule that leaves a role no entity type, a shared label counted', () => {
+    const at = [{ path: 'sources[0].hidden_types.viewer', reason: NOTHING_LEFT }];
+    expect(issuesOf(written({ viewer: { entities: ['node_a', 'node_b'] } }))).toMatchObject(at);
+    const shared = [{ type: 'node_a', label: 'NodeA', stable_id: 'id' }, { type: 'node_b', label: 'NodeA', stable_id: 'id' }];
+    expect(issuesOf(written({ viewer: { entities: ['node_a'] } }, { entities: shared }))).toMatchObject(at);
+  });
+
+  it('refuses a rule that hides something where there is no sign-in mode', () => {
+    expect(issuesOf(written({ viewer: { entities: ['node_a'] } }, {}, {}))).toMatchObject([{ path: 'sources[0].hidden_types', context: 'source demo', reason: SIGN_IN }]);
+  });
+
+  it('reports the faults of one stage together, within the limit', () => {
+    expect(issuesOf(written({ viewer: { entities: ['node_z'] }, investigator: { relationships: ['NONE'] } }))).toHaveLength(2);
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`role_${index}`, {}]));
+    expect(() => parseMapping(written(many), 'neburyx.yaml')).toThrow('and 2 more');
+  });
+
+  it.each(readdirSync(PACKS_ROOT).filter((name) => statSync(join(PACKS_ROOT, name)).isDirectory()))('checks a rule against the mapping of the %s pack', (pack) => {
+    const file = join(PACKS_ROOT, pack, 'neburyx.yaml');
+    const parsed = parseYaml(readFileSync(file, 'utf8')) as { sources: { entities: { type: string }[] }[] };
+    const types = (parsed.sources[0]?.entities ?? []).map((entity) => entity.type);
+    const withRule = (named: readonly string[]): string => stringify({ ...parsed, auth: USER_BASED, sources: [{ ...parsed.sources[0], hidden_types: { viewer: { entities: named } } }] }, { aliasDuplicateObjects: false });
+    expect(rulesOf(withRule(types.slice(0, 1)))).toEqual({ viewer: { entities: types.slice(0, 1), relationships: [] } });
+    expect(issuesOf(withRule(types))).toMatchObject([{ reason: NOTHING_LEFT }]);
   });
 });

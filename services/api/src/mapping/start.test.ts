@@ -53,6 +53,14 @@ describe('start-up with a mapping file', () => {
     expect(outcome.openStore).not.toHaveBeenCalled();
   });
 
+  it('refuses a rule that hides a type where there is no sign-in mode, naming the key, and does not open the store', async () => {
+    const outcome = await refused(fileOf(baseSource({ hidden_types: { viewer: { entities: ['node_a'] } } })));
+    expect([outcome.exitCode, outcome.hasApp]).toEqual([1, false]);
+    expect(outcome.message).toContain('sources[0].hidden_types (source demo)');
+    expect(outcome.message).toContain('needs a sign-in mode: set auth.mode, or remove the rule');
+    expect(outcome.openStore).not.toHaveBeenCalled();
+  });
+
   it('refuses an inconsistent role, naming the key, and does not open the store', async () => {
     const source = baseSource({ relationships: [{ type: 'LINKS', from: 'node_a', to: 'node_b', analysis: { value_property: 'quantity' } }] });
     const outcome = await refused(fileOf(source));

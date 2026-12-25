@@ -357,6 +357,15 @@ describe('a configuration or database problem', () => {
     expect(result.fake.drivers).toEqual([]);
   });
 
+  it('exits 1 with the message of the loader for a rule that names a type the source does not declare', async () => {
+    const file = join(folder, 'ruled.yaml');
+    writeFileSync(file, fileOf(baseSource({ id: 'alpha', hidden_types: { viewer: { entities: ['node_z'] } } })));
+    const result = await run(['--name', 'alpha'], env({ NEBURYX_CONFIG: file }));
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("names a type this source's mapping does not declare");
+    expect(result.fake.drivers).toEqual([]);
+  });
+
   it('exits 1 with the message of the loader for an inconsistent role, and opens neither the store nor the gate', async () => {
     const file = join(folder, 'role.yaml');
     writeFileSync(file, fileOf(baseSource({ id: 'alpha', relationships: [{ type: 'LINKS', from: 'node_a', to: 'node_b', analysis: { value_property: 'quantity' } }] })));

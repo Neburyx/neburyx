@@ -82,6 +82,19 @@ describe('the reload step', () => {
     expect(step).toEqual({ kind: 'refused', message: 'the auth section changed: it applies after a restart' });
   });
 
+  it('refuses a change of the types hidden from a role, and applies another change under the same rule', () => {
+    const text = (hidden: unknown, overrides: Json = {}) => stringify({ auth: authBlockOf('sso'), sources: [baseSource({ ...(hidden === undefined ? {} : { hidden_types: hidden }), ...overrides })] }, { aliasDuplicateObjects: false });
+    const of = (value: string) => parseMapping(value, 'held.yaml');
+    const step = (held: string, next: string) => reloadStep({ path: fileWith(next), held: of(held), extensionLoaded: false });
+    const rule = { viewer: { entities: ['node_a'] } };
+    const refusal = { kind: 'refused', message: 'the type rules changed: it applies after a restart' };
+    expect(step(text(undefined), text(rule))).toEqual(refusal);
+    expect(step(text(rule), text(undefined))).toEqual(refusal);
+    expect(step(text(rule), text({ investigator: { entities: ['node_a'] } }))).toEqual(refusal);
+    expect(step(text(rule), text(rule))).toEqual({ kind: 'unchanged' });
+    expect(step(text(rule), text(rule, { budgets: { max_page: 20 } })).kind).toBe('applied');
+  });
+
   it('refuses a change of the ai section with the restart message', () => {
     const text = stringify({ ai: { preview: true }, sources: [baseSource()] });
     const step = reloadStep({ path: fileWith(text), held: held(baseSource()), extensionLoaded: false });

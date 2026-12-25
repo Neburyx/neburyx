@@ -199,6 +199,14 @@ interface DemoCaseModel {
   readonly caseRef: string;
 }
 
+export interface TypeRuleModel {
+  readonly entities: readonly string[];
+  readonly relationships: readonly string[];
+}
+
+/** The types hidden from each role, as the operator named them. A role that hides nothing is left out. */
+export type TypeRulesModel = Readonly<Partial<Record<'administrator' | 'investigator' | 'viewer', TypeRuleModel>>>;
+
 export interface SourceModel {
   readonly id: string;
   readonly uri: string;
@@ -217,6 +225,8 @@ export interface SourceModel {
   /** The order the pack lists its patterns in across presets and definitions. Present only when it has both, since one form alone keeps the pack's order in its own list; not part of the hash, so a mapping's hash is what it was. */
   readonly patternOrder?: readonly PatternOrderEntry[];
   readonly styleRules: readonly StyleRuleModel[];
+  /** Absent when no role has a type hidden; not part of the hash, so a rule for one role leaves what the others made as it was. */
+  readonly hiddenTypes?: TypeRulesModel;
   readonly configHash: string;
 }
 

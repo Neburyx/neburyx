@@ -249,6 +249,9 @@ describe('a failure', () => {
     expect(bad.code).toBe(1);
     expect(bad.err).toBe('the mapping file could not be loaded; neburyx test-source shows why\n');
     noLeak(bad);
+    const ruled = join(folder, `ruled-${counter}.yaml`);
+    writeFileSync(ruled, `${mappingYaml('alpha')}    hidden_types: [MARKER_HOST]\n`);
+    expect((await run(['rebind', 'alpha', '--confirm', 'alpha'], { ...environment(), NEBURYX_CONFIG: ruled })).err).toBe(bad.err);
   });
 });
 

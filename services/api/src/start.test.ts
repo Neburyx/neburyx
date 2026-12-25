@@ -1,4 +1,6 @@
 import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
+import type { PolicyProvider } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { createIdentityExtension } from './testing/identity-build.js';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import { authBlockOf, SSO_PROVIDER, SSO_SECRET_ENV } from './testing/sign-in-mapping.js';
@@ -227,6 +229,26 @@ describe('a mode in a build with sign-in code', () => {
     expect(started.errors.join('')).toBe(message);
     expect(started.openStore).not.toHaveBeenCalled();
     expect(started.lines.join('')).not.toContain('synthetic');
+  });
+
+  it('stops the start for a rule the loaded policy cannot enforce, writing nothing and listening nowhere', async () => {
+    const file = join(folder, 'ruled.yaml');
+    writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [baseSource({ hidden_types: { viewer: { entities: ['node_a'] } } })] }, { aliasDuplicateObjects: false }));
+    const attempt = async (policy: PolicyProvider) => {
+      const started = run('user_based', identityWith({ configure: async () => ({ ok: true }), principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')) }), requestGuard: () => allowsAll, policyProvider: () => policy }), { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
+      const result = await start({ ...started.env, NEBURYX_CONFIG: file }, started.io);
+      if ('app' in result) await result.app.close();
+      return { ...started, result };
+    };
+    const refused = await attempt(createRolePolicy());
+    expect(refused.result).toEqual({ exitCode: 1 });
+    expect(refused.errors.join('')).toBe('invalid configuration: the loaded policy cannot enforce type rules\n');
+    expect(refused.openStore).not.toHaveBeenCalled();
+    // a policy that says it enforces rules is let on, so the refusal is for what the policy cannot do
+    // no database is behind this start, so it goes no further than opening the store
+    const able = await attempt({ ...createRolePolicy(), enforcesTypeRules: true });
+    expect(able.errors.join('')).not.toContain('type rules');
+    expect(able.openStore).toHaveBeenCalled();
   });
 
   it.each([['a sign-in mode', 'sso'], ['no sign-in mode', undefined]])('stops the start for a retention that is too short, with %s, naming the setting and not its value', async (_name, mode) => {

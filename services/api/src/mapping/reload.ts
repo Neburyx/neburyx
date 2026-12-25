@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { MappingError } from './diagnostics.js';
 import { loadMappingFile } from './load.js';
 import type { MappingModel, SourceModel } from './model.js';
+import { typeRulesOf } from './type-rules.js';
 
 export type ReloadStep =
   | { readonly kind: 'applied'; readonly mapping: MappingModel; readonly added: readonly string[]; readonly changed: readonly string[]; readonly removed: readonly string[] }
@@ -25,7 +26,7 @@ function connectionProblem(before: SourceModel, after: SourceModel): string | un
 }
 
 /**
- * Reads the mapping file again, as at start, and says what a reload would do with it: refuse it (an invalid file; a change that applies only after a restart: the `ai` or `auth` section,
+ * Reads the mapping file again, as at start, and says what a reload would do with it: refuse it (an invalid file; a change that applies only after a restart: the `ai` or `auth` section, the types hidden from a role,
  * the connection of a source the process already holds, and, with the enterprise extension loaded, the set of sources or a budget), find it the same as the held mapping, or accept it.
  * Nothing is replaced here; the answer carries the new mapping for the caller to swap in.
  */
@@ -41,6 +42,7 @@ export function reloadStep(input: ReloadInput): ReloadStep {
   if (!isDeepStrictEqual(held.ai, next.ai)) return { kind: 'refused', message: `the ai section changed: ${RESTART}` };
   if (!isDeepStrictEqual(held.auth, next.auth)) return { kind: 'refused', message: `the auth section changed: ${RESTART}` };
   if (!isDeepStrictEqual(held.server, next.server)) return { kind: 'refused', message: `the server section changed: ${RESTART}` };
+  if (!isDeepStrictEqual(typeRulesOf(held.sources), typeRulesOf(next.sources))) return { kind: 'refused', message: `the type rules changed: ${RESTART}` };
 
   const before = new Map(held.sources.map((source) => [source.id, source]));
   const after = new Map(next.sources.map((source) => [source.id, source]));

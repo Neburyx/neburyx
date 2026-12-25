@@ -230,6 +230,7 @@ Cookies are not separated by port, so keep the host name of the public address f
 | `demo_case` | no | The entity and case reference the product opens first; only on a synthetic source. See [the demo case](../domain-packs/README.md#the-demo-case) |
 | `budgets` | no | Limits, each up to its ceiling, see [the budgets](#the-budgets) |
 | `vocabulary` | no | What this domain calls the case reference |
+| `hidden_types` | no | Types to hide from a role: a map of `administrator`, `investigator` and `viewer`, each with `entities` and `relationships` lists of types this source declares. Needs a sign-in mode. This release cannot enforce it, so the API does not start with one that hides anything |
 | `entities` | yes | The entity types, at least one |
 | `relationships` | no | The relationship types between entity types |
 | `derived` | no | Relationships Neburyx computes along a path of mapped types; always shown as derived |
@@ -660,6 +661,7 @@ A reload keeps the mapping that works when it cannot use the file. It refuses, a
 
 - a file that is not valid, with the same message and the same line and column as at start;
 - a change to the address, the database or the names of the login variables of a source the API already serves, because that source's connection is made once (restart the API);
+- a change to the types hidden from a role (restart the API);
 - a change to the `ai` section, and, with the enterprise extension loaded, a change to the set of sources or to a budget, because those are checked once at start (restart the API);
 - a mapping that the source gate refuses to build.
 

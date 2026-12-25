@@ -22,12 +22,13 @@ import { identityServerOf, LOOPBACK_PUBLISH_MESSAGE } from './identity/start-set
 import type { ServerSettings } from './identity/server-settings.js';
 import { MappingError } from './mapping/diagnostics.js';
 import { loadMappingFile } from './mapping/load.js';
+import { hidesTypes } from './mapping/type-rules.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
 import { createLiveMapping } from './mapping/live.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
 import { createSchemaReadTally } from './gate/schema-read-tally.js';
-import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, IDENTITY_NO_POLICY_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, type ExtensionLoader } from './profile/extension.js';
+import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, IDENTITY_NO_POLICY_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, TYPE_RULES_NOT_ENFORCED_MESSAGE, type ExtensionLoader } from './profile/extension.js';
 import { composeProfileExtensions } from './profile/compose.js';
 import { decidePreviewSwitch, previewInputsOf } from './profile/switch.js';
 import type { MappingModel } from './mapping/model.js';
@@ -399,6 +400,11 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       io.stderr.write(`${IDENTITY_NO_POLICY_MESSAGE}\n`);
       return { exitCode: 1 };
     }
+  }
+  // a rule nothing enforces must not be taken as one that is in force
+  if (mapping.sources.some(hidesTypes) && policy?.enforcesTypeRules !== true) {
+    io.stderr.write(`${TYPE_RULES_NOT_ENFORCED_MESSAGE}\n`);
+    return { exitCode: 1 };
   }
   // what runs beside the application: both kinds of code. What the application serves as AI and evidence stays `extension`.
   const mounted = identity === undefined ? extension : composeProfileExtensions([identity, ...(extension === undefined ? [] : [extension])]);

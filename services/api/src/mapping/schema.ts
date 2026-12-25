@@ -5,6 +5,7 @@ import { isAddressRange } from '../identity/server-settings.js';
 import { isWellFormed } from '../reference/well-formed.js';
 import { budgetsSchema } from './budgets.js';
 import { retentionSchema } from './retention.js';
+import { typeRulesSchema } from './type-rules.js';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SOURCE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -251,6 +252,7 @@ const sourceSchema = z.strictObject({
   synthetic: z.boolean().optional(),
   demo_case: demoCaseSchema.optional(),
   budgets: budgetsSchema.optional(),
+  hidden_types: typeRulesSchema.optional(),
   vocabulary: vocabularySchema.optional(),
   entities: z.array(entitySchema).min(1),
   relationships: z.array(relationshipSchema).optional(),

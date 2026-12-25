@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { baseSource } from '../testing/mapping.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProfileExtension } from '@neburyx/contracts';
@@ -41,6 +42,18 @@ describe('the migrate command and a mode this build cannot serve', () => {
     writeFileSync(path, stringify({ auth: authBlockOf(mode), sources: [] }));
     const result = await run({ NEBURYX_CONFIG: path });
     expect([result.code, result.err]).toEqual([1, 'invalid configuration: auth.mode is set but this build has no sign-in code\n']);
+    expect(applied.calls).toEqual([]);
+  });
+});
+
+describe('the migrate command and a rule the mapping cannot hold', () => {
+  it('prints the fault of the load and applies nothing', async () => {
+    const path = join(folder, 'ruled.yaml');
+    writeFileSync(path, stringify({ sources: [baseSource({ hidden_types: { guest: {} } })] }, { aliasDuplicateObjects: false }));
+    const result = await run({ NEBURYX_CONFIG: path });
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('sources[0].hidden_types.guest (source demo)');
+    expect(result.err).toContain('is not a role: use administrator, investigator or viewer');
     expect(applied.calls).toEqual([]);
   });
 });

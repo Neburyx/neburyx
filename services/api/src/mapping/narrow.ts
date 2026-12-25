@@ -2,6 +2,7 @@ import type { PolicyDecision } from '@neburyx/contracts';
 import { validatePattern } from '../patterns/validate.js';
 import { PRESET_BINDINGS } from './build.js';
 import type { EntityModel, IntermediaryModel, PresetModel, SourceModel } from './model.js';
+import { hiddenByLabel } from './type-rules.js';
 
 /** The entity and relationship types a person's decision hides on one source. */
 export interface Restriction {
@@ -90,9 +91,7 @@ function withoutDegree(entity: EntityModel, names: ReadonlySet<string>): EntityM
  * entity type is left out with those of the restricted relationship types, and so is every derived rule, preset, built-in definition and style rule that names something hidden.
  */
 export function narrowSource(source: SourceModel, restriction: Restriction): NarrowedSource {
-  const restricted = new Set(restriction.entityTypes);
-  const labels = new Set(source.entities.filter((entity) => restricted.has(entity.type)).map((entity) => entity.label));
-  const hiddenEntityTypes = new Set(source.entities.filter((entity) => labels.has(entity.label)).map((entity) => entity.type));
+  const { labels, types: hiddenEntityTypes } = hiddenByLabel(source.entities, restriction.entityTypes);
   const hiddenRelationshipTypes = new Set(restriction.relationshipTypes);
   const relationships = source.relationships.filter((row) => !hiddenRelationshipTypes.has(row.type) && !hiddenEntityTypes.has(row.from) && !hiddenEntityTypes.has(row.to));
   const relationshipTypes = new Set(relationships.map((row) => row.type));
