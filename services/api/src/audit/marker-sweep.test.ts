@@ -426,6 +426,8 @@ async function sweepInvestigations(): Promise<void> {
   const current = async () => investigationResponseSchema.parse(ok(await send(app, 'GET', url)).json());
 
   await scenario('GET /v1/investigations', async () => expect(ok(await send(app, 'GET', `/v1/investigations?q=${MARKER}`)).body).toContain(marked('case')));
+  // the list of the person's own work writes nothing, though its row names what the list of everyone's writes
+  expect(ran.get('GET /v1/investigations')).toEqual([]);
   await scenario('GET /v1/investigations/:id', current);
   await scenario('PUT /v1/investigations/:id', async () => ok(await send(app, 'PUT', url, { title: marked('title'), expectedVersion: (await current()).investigation.version })));
   await scenario('PUT /v1/investigations/:id/draft', async () => {
