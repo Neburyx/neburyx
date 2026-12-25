@@ -108,7 +108,10 @@ const SAVED_WORK: readonly InvestigationCase[] = [
 const REACHES_SOURCE = 'reaches the source through the check of the host (`access.require` or the `sourceReadable` of the extension mount); no case here, so it is not proved end to end';
 
 /** Routes that have a case of their own in the saved-investigation test below. */
-const RUN_BELOW: Readonly<Record<string, string>> = { 'POST /v1/patterns/:id/run': 'a saved pattern of a source with no grant answers as a pattern that does not exist' };
+const RUN_BELOW: Readonly<Record<string, string>> = {
+  'POST /v1/patterns/:id/run': 'a saved pattern of a source with no grant answers as a pattern that does not exist',
+  'GET /v1/investigations/:id/oversight': 'an administrator without the grant of another person’s investigation is answered as for one that does not exist',
+};
 
 /** Routes that reach a source and have no case in this file, with the reason; each is listed so that a new route cannot go unnoticed. */
 const NOT_RUN_HERE: Readonly<Record<string, string>> = {
@@ -140,7 +143,7 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/agent/plan': 'the plan of the agent',
   'GET /v1/ai/status': 'whether the AI features are on',
   'GET /v1/lookup/destinations': 'the destinations of the mapping',
-  'GET /v1/investigations': 'the person’s own list (readable sources only, proved in the other-paths cases)',
+  'GET /v1/investigations': 'the person’s own list, and with `oversight` an administrator’s list of everyone’s (readable sources only, proved in the other-paths cases)',
   'GET /v1/views': 'the person’s own list',
   'GET /v1/evidence-packs': 'the person’s own list',
   'GET /v1/evidence-packs/status': 'whether evidence packs are on',
@@ -364,5 +367,30 @@ describe('a saved investigation of a source with no grant', () => {
     await grant();
     expect(await listed()).toBe(1);
     expect((await installation.call(person, { method: 'GET', url: `/v1/investigations/${id}` })).statusCode).toBe(200);
+  });
+
+  it('is not listed or opened under oversight by an administrator without the grant, and reads nothing', async () => {
+    const { installation, person, grant, revoke } = await setUp();
+    const owner = await installation.signIn(installation.people.second);
+    await installation.sql("INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, 'demo', $1) ON CONFLICT DO NOTHING", [owner.userId]);
+    const made = await installation.call(owner, post('/v1/investigations', { sourceId: KNOWN, entity: { sourceId: KNOWN, ...WIDGET } }));
+    expect(made.statusCode, made.body).toBe(201);
+    const id = String((made.json() as { investigation: { id: string } }).investigation.id);
+    await installation.sql("UPDATE users SET role = 'administrator' WHERE id = $1", [person.userId]);
+    const open = (target: string): Sent => ({ method: 'GET', url: `/v1/investigations/${target}/oversight` });
+    const listed = async (): Promise<number> => (await installation.call(person, { method: 'GET', url: '/v1/investigations?oversight=true' }).then((answer) => (answer.json() as { items: unknown[] }).items)).length;
+
+    await grant();
+    expect(await listed()).toBe(1);
+    const held = await installation.call(person, open(id));
+    expect(held.statusCode, held.body).toBe(200);
+
+    await revoke();
+    const reads = installation.executor.calls.length;
+    expect(await listed()).toBe(0);
+    const ungranted = plain(await installation.call(person, open(id)));
+    expect(ungranted).toEqual(plain(await installation.call(person, open(NO_SUCH))));
+    expect(ungranted.status).toBe(404);
+    expect(installation.executor.calls.length).toBe(reads);
   });
 });
