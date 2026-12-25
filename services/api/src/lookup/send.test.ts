@@ -18,6 +18,8 @@ import { grantedOn, maskingPolicy, revealingPolicy } from '../testing/masking-po
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import { changingRule } from '../testing/changing-rule.js';
 import { TestExecutor } from '../testing/gate.js';
 import { LOOKUP_HOST, destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
 import { sendStates } from '../testing/lookup-send-states.js';
@@ -88,6 +90,7 @@ interface Options {
   readonly policy?: PolicyProvider;
   /** A policy for the checks in front of the gate alone. */
   readonly inFront?: PolicyProvider;
+  readonly declaredTypesOf?: DeclaredTypesOf;
   /** Who makes the requests; absent, the local person. It answers nobody once the person may no longer make any. */
   readonly person?: () => Principal | undefined;
   /** What sends an approved lookup, in place of the product's own transport. */
@@ -110,11 +113,12 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve((options.node ?? (() => entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' }))))())));
   const policy = options.policy ?? communitySeams().policy;
   const configured = options.mapping ?? mapping;
-  const gate = testSourceGate(configured, { executor, seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: queuedSink } }).gate;
+  const declared = options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf };
+  const gate = testSourceGate(configured, { executor, seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: queuedSink }, ...declared }).gate;
   const store = options.store ?? seeded();
   const transport = options.transport ?? createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
   const { person } = options;
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: configured, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person() ?? LOCAL_IDENTITY.principal), current: () => Promise.resolve(person()), again: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: configured, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person() ?? LOCAL_IDENTITY.principal), current: () => Promise.resolve(person()), again: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport, ...declared });
   return { app, store, queued, durable, lines, executor };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
@@ -448,6 +452,29 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     rig.durable.length = 0;
     expect((await sendOf(rig, `${prepared.approvalToken}x`, { mask: false })).statusCode).toBeGreaterThanOrEqual(400);
     expect([revealsIn(rig.durable), standin.requests]).toEqual([[], []]);
+  });
+});
+
+describe('an approval made before a rule that hides types was added', () => {
+  const investigator: Principal = { ...LOCAL_IDENTITY.principal, ...grantedOn(false) };
+
+  it.each([
+    ['the type of its subject', 'node_a'],
+    ['another type', 'node_b'],
+  ])('has lapsed under a rule that hides %s, with nothing read or sent', async (_name, hidden) => {
+    const rule = changingRule(mapping);
+    const send = vi.fn<LookupTransport['send']>(() => Promise.resolve({ status: 'unavailable', code: 'connect-failed' }));
+    const rig = await started({ policy: rule.policy, declaredTypesOf: rule.declaredTypesOf, person: () => investigator, transport: { send } });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.filter((call) => call.templateId === 'entity-load').length;
+
+    rule.change({ entityTypes: [hidden], relationshipTypes: [] });
+    const response = await sendOf(rig, prepared.approvalToken);
+
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).details).toMatchObject({ reason: 'lookup-approval-expired' });
+    expect(send).not.toHaveBeenCalled();
+    expect(rig.executor.calls.filter((call) => call.templateId === 'entity-load')).toHaveLength(reads);
   });
 });
 

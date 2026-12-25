@@ -495,13 +495,18 @@ describe('choosing a candidate', () => {
     expect(await pick(t, clarification.candidates[1]?.choice as AssistantChoice, {}, PERSON, at(2))).toMatchObject({ status: 'answered', route: 'ask' });
   });
 
-  it('refuses a choice offered before the type it asks about was hidden, and reads nothing', async () => {
+  it.each([
+    ['a type its intent names', 'widget', 0],
+    ['a type it does not name', 'maker', 1],
+  ])('judges a choice again under a rule added since it was offered, one that hides %s, with no model call', async (_name, gone, ran) => {
     const { t, choices } = await asked_();
-    const reads = t.rig.elementReads.length;
-    const hiddenTypes = () => (hiddenBeside({ entityTypes: ['widget'], relationshipTypes: [], names: ['widget'] }));
-    const answer = await answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice: choices[0] }, { principalId: PERSON, hiddenTypes })));
-    expect(answer).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
-    expect([ranFor(t.rig).length, t.rig.elementReads.length]).toEqual([0, reads]);
+    const [reads, calls] = [t.rig.elementReads.length, t.rig.fixture.calls.length];
+    // the choice holds no version, so the version the rule moved is not what decides
+    const under = { principalId: PERSON, policyVersion: () => Promise.resolve('investigator.g1.s0.m0.r0123456789abcdef'), hiddenTypes: () => hiddenBeside({ entityTypes: [gone], relationshipTypes: [], names: [gone] }) };
+    const answer = await answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice: choices[0] }, under)));
+    if (ran === 0) expect(answer).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
+    else expect(answer).toMatchObject({ status: 'answered', route: 'ask' });
+    expect([ranFor(t.rig).length, t.rig.elementReads.length - reads, t.rig.fixture.calls.length - calls]).toEqual([ran, ran, 0]);
   });
 
   it.each([
