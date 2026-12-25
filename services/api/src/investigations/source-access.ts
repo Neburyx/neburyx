@@ -1,6 +1,6 @@
 import { COMMUNITY_POLICY_VERSION, type PolicyDecision } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
-import { AppError } from '../errors.js';
+import { AppError, RulesRefusal } from '../errors.js';
 import type { AccessMark, AccessTags } from '../identity/access-tag.js';
 import { listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
@@ -171,7 +171,8 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
   async function decisionOn({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<typeof sourceDecisionOf> {
     try {
       return await sourceDecisionOf(deps.seams.policy, { principal, sourceId }, deps.declaredTypesOf);
-    } catch {
+    } catch (error) {
+      if (error instanceof RulesRefusal) throw error;
       deps.logger.warn({ event: 'identity.source_check_failed', traceId }, 'whether the person may read the source could not be read; the request is not run');
       throw new AppError('INTERNAL_ERROR');
     }

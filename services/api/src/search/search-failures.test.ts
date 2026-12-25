@@ -1,9 +1,11 @@
 import { searchResultSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { declaredTypesIn } from '../identity/source-decision.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
-import { gateRequest } from '../testing/gate.js';
-import { postSearch, searchMappingOf, startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
+import { changingRecord } from '../testing/changing-record.js';
+import { gateRequest, TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { postSearch, searchMappingOf, startSearchApp, widget, type SearchAppOptions } from '../testing/search-app.js';
 import { schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 
 const TEXT = 'needle-text-9042';
@@ -32,6 +34,20 @@ describe('a search that fails', () => {
     expect(events.filter((event) => event.action === 'entity.search')).toEqual([expect.objectContaining({ result, sourceId: 'demo' })]);
     expect(store.investigations).toEqual([]);
     expect(store.drafts).toEqual([]);
+    await app.close();
+  });
+
+  it('fails whole, with no group of hits, where the record of the type rules cannot be read for a later group', async () => {
+    const record = changingRecord();
+    const { app, executor } = await startSearchApp({
+      declaredTypesOf: declaredTypesIn(searchMappingOf(), TEST_REFERENCE_KEYS.ruleVersion, record.read),
+      rows: [widget(1)],
+      between: (parts) => ({ ...parts, gate: { ...parts.gate, run: (request) => (request.templateId === 'search-facets' ? (record.fail(), parts.gate.run(request).finally(record.restore)) : parts.gate.run(request)), runMany: (requests) => parts.gate.runMany(requests) } }),
+    });
+    const response = await postSearch(app, body);
+    expect([response.statusCode, response.json().error?.code]).toEqual([500, 'INTERNAL_ERROR']);
+    expect(response.json()).not.toHaveProperty('exact');
+    expect(executor.calls.map((call) => call.templateId)).toContain('entity-search');
     await app.close();
   });
 

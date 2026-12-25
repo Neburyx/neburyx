@@ -1,4 +1,4 @@
-import { AppError } from '../errors.js';
+import { AppError, RulesRefusal } from '../errors.js';
 
 export const UNSUPPORTED_VERSION_REASON = 'The server version is not on the support matrix.';
 export const PRIVILEGES_UNREADABLE_REASON = 'The server listed privileges that could not be read, so read-only is not verified.';
@@ -34,7 +34,7 @@ export function failureOfSentence(sentence: string | null): FailureReason | unde
  * (a busy or full pool, a closed executor, a refusal by the policy, an internal error): those are rethrown, not reported.
  */
 export function failureReasonOf(error: unknown): FailureReason | undefined {
-  if (!(error instanceof AppError)) return undefined;
+  if (!(error instanceof AppError) || error instanceof RulesRefusal) return undefined;
   if (error.code === 'QUERY_TIMEOUT') return 'timeout';
   if (error.code !== 'SOURCE_UNAVAILABLE') return undefined;
   switch (error.reason) {

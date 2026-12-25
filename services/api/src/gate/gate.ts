@@ -13,7 +13,7 @@ import { faultsWhenUnanswered, personOfRead } from '../seams/work-person.js';
 import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
 import { authorizeRequest } from './authorize.js';
-import { acquireLease, executeRead, releaseWhenClosed, type ExecuteResult, type SharedLease } from './execute.js';
+import { acquireLease, executeRead, releaseWhenClosed, type ExecuteDeps, type ExecuteResult, type SharedLease } from './execute.js';
 import { gapOf, readIndexSnapshot, worstGapOf, type IndexGap } from './index-guard.js';
 import { createSchemaReadReuse, type SchemaReadReuse } from './schema-read-reuse.js';
 import { exhaustive } from './exhaustive.js';
@@ -62,6 +62,15 @@ function decisionFor(deps: GateDeps, request: GateRequest): Promise<PolicyDecisi
   if (isSystemId(request.principal.id)) return Promise.resolve({ allowed: false, reason: 'no-grant' });
   return sourceDecisionOf(deps.seams.policy, { principal: request.principal, sourceId: request.sourceId }, deps.declaredTypesOf);
 }
+
+/** What a read is executed with: the record of the type rules is asked through the same declared types as the decision on the source. */
+const executeDepsOf = (deps: Runtime): ExecuteDeps => ({
+  coordinator: deps.seams.coordinator,
+  executor: deps.executor,
+  clock: deps.clock,
+  logger: deps.logger,
+  confirmRules: async (sourceId) => deps.declaredTypesOf?.(sourceId).confirmRules?.(),
+});
 
 /** A request as the gate itself may make it: the schema listing it reads for a person's read is narrowed as that read is. */
 type InternalRequest = GateRequest & { readonly narrowedBy?: Restriction | undefined };
@@ -204,7 +213,7 @@ async function runStages(deps: Runtime, request: InternalRequest, system: boolea
     if (template.readsNothing?.(params, context.allowlist) === true) return { rows: [], hasMore: false };
     if (context.signal?.aborted === true) throw new RequestCancelled();
     if (!system) await guardIndexes(deps, request, context, template, params, progress);
-    return refuseCut(deps, template, await executeRead({ coordinator: deps.seams.coordinator, executor: deps.executor, clock: deps.clock, logger: deps.logger }, context, template, rendered, request.limit, undefined, request.readLog === undefined ? undefined : { readLog: request.readLog, params: request.params }));
+    return refuseCut(deps, template, await executeRead(executeDepsOf(deps), context, template, rendered, request.limit, undefined, request.readLog === undefined ? undefined : { readLog: request.readLog, params: request.params }));
   });
   return finishPage(deps, progress, request, context, validated, result);
 }
@@ -231,7 +240,7 @@ async function runManyStages(deps: Runtime, requests: readonly GateRequest[], pr
   await inStage(deps, progress, 'authorize', () => authorizeRequest(context, lead.template));
   const results = await inStage(deps, progress, 'execute', async (): Promise<readonly ExecuteResult[]> => {
     const reads = validated.filter((entry) => entry.template.readsNothing?.(entry.params, context.allowlist) !== true);
-    const executeDeps = { coordinator: deps.seams.coordinator, executor: deps.executor, clock: deps.clock, logger: deps.logger };
+    const executeDeps = executeDepsOf(deps);
     if (reads.length > 0 && context.signal?.aborted === true) throw new RequestCancelled();
     // the schema is read once for the request, or taken from the trace's, before the data lease is taken, so that no two leases are held at once
     let indexes = first.indexes;

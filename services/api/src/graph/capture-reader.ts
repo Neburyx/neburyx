@@ -1,5 +1,5 @@
 import type { CapturedEdgeEvidence, CapturedRead, CapturedView, ElementRefs, ElementsScope } from '@neburyx/contracts';
-import { AppError, RequestCancelled } from '../errors.js';
+import { AppError, RequestCancelled, RulesRefusal } from '../errors.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { Clock } from '../gate/types.js';
 import { createReadLog, ReadLogFull, type ReadLogEntry } from '../gate/read-log.js';
@@ -57,7 +57,10 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     const plannedFrom = { restriction: decided.view.restriction, mask: decided.masksValues(scope.mask === true), policyVersion };
     /** Whether the decision is still the one the capture was planned from; one that cannot be had any more is not. */
     const stillHeld = async (): Promise<boolean> => {
-      const now = await deps.access.requireView(asked).catch(() => undefined);
+      const now = await deps.access.requireView(asked).catch((error: unknown) => {
+        if (error instanceof RulesRefusal) throw error;
+        return undefined;
+      });
       return now !== undefined && !viewChanged(plannedFrom, { restriction: now.view.restriction, mask: now.masksValues(scope.mask === true), policyVersion: now.policyVersion });
     };
     const sourceIdentityHash = deps.sourceIdentityHash(scope.sourceId);
@@ -79,6 +82,7 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
         ...refs,
       });
     } catch (error) {
+      if (error instanceof RulesRefusal) throw error;
       // the binding is judged first here too: a read refused because the decision changed under the capture is a changed binding
       if (!(error instanceof RequestCancelled) && (isViewChange(error) || !(await stillHeld()))) throw new AppError('CONFLICT', { reason: 'pack-binding-changed' });
       if (error instanceof ReadLogFull) {

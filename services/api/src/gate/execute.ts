@@ -14,6 +14,8 @@ export interface ExecuteDeps {
   readonly executor: ReadExecutor;
   readonly clock: Clock;
   readonly logger: GateLogger;
+  /** Throws where the record of the type rules does not let this process serve the source; absent where there is no sign-in. */
+  readonly confirmRules?: (sourceId: string) => Promise<void>;
 }
 
 export interface ExecuteResult {
@@ -44,12 +46,17 @@ const cancelled = (context: GateContext): boolean => context.signal?.aborted ===
 const timedOut = (context: GateContext, byDeadline = false): AppError =>
   new AppError('QUERY_TIMEOUT', { timeoutMs: byDeadline ? context.budgets.requestTimeoutMs : context.budgets.timeoutMs }, byDeadline ? 'request-deadline' : undefined);
 
+/** Asked for every read a person asks for, and for no read of the system's own: a ping and a check at the start give nothing of a source to anyone. */
+async function confirmRules(deps: Pick<ExecuteDeps, 'confirmRules'>, context: GateContext): Promise<void> {
+  if (context.role !== 'background') await deps.confirmRules?.(context.sourceId);
+}
+
 /**
  * The lease of a read: granted by the coordinator within the source's slot limits, or the failure the person is told (the source is busy, or unavailable). The wait never runs past the
  * request's deadline. A lease lives at most the time left to the deadline, which bounds the read, plus the source's timeout, the longest the adapter waits for a session to close.
  * A read of the system runner is held by the source limit alone, so that the one system principal is not a funnel for every person's schema read.
  */
-export async function acquireLease(deps: Pick<ExecuteDeps, 'coordinator' | 'clock' | 'logger'>, context: GateContext): Promise<ReadLease> {
+export async function acquireLease(deps: Pick<ExecuteDeps, 'coordinator' | 'clock' | 'logger' | 'confirmRules'>, context: GateContext): Promise<ReadLease> {
   const left = context.deadlineAt - deps.clock();
   if (cancelled(context)) throw new RequestCancelled();
   if (left <= 0) throw timedOut(context, true);
@@ -64,6 +71,8 @@ export async function acquireLease(deps: Pick<ExecuteDeps, 'coordinator' | 'cloc
     leaseTtlMs: left + timeoutMs,
     ...(context.signal === undefined ? {} : { signal: context.signal }),
   });
+  // a wait that ends with no slot is followed by the check too: what answers a busy or unavailable source may give something stored in place of the read
+  if (admission.status === 'busy' || admission.status === 'unavailable') await confirmRules(deps, context);
   switch (admission.status) {
     case 'busy':
       throw new AppError('SOURCE_BUSY');
@@ -148,6 +157,8 @@ export async function executeRead(
     if (cancelled(context)) throw new RequestCancelled();
     // asked again here, after the lease and before every statement, the schema read among them: work that outlives its request reads for a person only while they are as they were
     await (context.system ? checkWorkPerson() : personOfRead(context.principal));
+    // after the wait for the slot, so that rules recorded while the read waited stop it before its statement
+    await confirmRules(deps, context);
     startedAt = deps.clock();
     if (startedAt >= context.deadlineAt) throw timedOut(context, true);
     // a read that would not be kept is not made
@@ -180,6 +191,8 @@ export async function executeRead(
       shared.outcome = shared.outcome === undefined || WORSE[ended] > WORSE[shared.outcome] ? ended : shared.outcome;
     } else await releaseWhenClosed(lease, closed === undefined ? [] : [closed], deps.logger, ended);
   }
+  // and again before anything the read gave is handed on, its failure among it: an answer read under rules that are no longer the recorded ones is not sent
+  if (outcome.status !== 'cancelled') await confirmRules(deps, context);
   if ((outcome.status === 'rows' || outcome.status === 'timeout') && holdsHidden(outcome.rows ?? [], context.model.hidden)) {
     deps.logger.warn({ event: 'gate.hidden_record', templateId: template.id }, 'gate read returned a record its statement should have left out');
     throw new AppError('INTERNAL_ERROR');

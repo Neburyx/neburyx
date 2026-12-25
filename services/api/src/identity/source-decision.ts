@@ -3,11 +3,12 @@ import { createHash } from 'node:crypto';
 import { allowanceOf, COMMUNITY_POLICY_VERSION, policyDecisionSchema, type PolicyDecision, type SourceAuthorizationRequest, type TypeRestriction } from '@neburyx/contracts';
 import { z } from 'zod';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
-import { AppError } from '../errors.js';
+import { AppError, UnrecordedRules } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
 import { MARK_REVISION, markDigestOf, personalMarksOf } from '../mapping/sensitivity.js';
 import { effectiveRuleOf, RULE_REVISION, ruleDigestOf } from '../mapping/type-rules.js';
 import { personDecisionOf, type PolicyProvider } from '../seams/seams.js';
+import { confirmRecorded, type ReadRecordedRules } from '../type-rules/against-record.js';
 
 /** What a decision on a source is held to from its mapping: the declared types, which it may restrict some of (without them a decision that restricts any type is refused), and the personal marks. */
 interface DeclaredTypes {
@@ -17,12 +18,17 @@ interface DeclaredTypes {
   readonly ruleDigestOf?: (restriction: TypeRestriction) => string;
   /** Present where the mapping marks a property of the source `pii`. `digestOf` names the marks in a version; without it a signed-in person's decision on the source is refused. */
   readonly personalMarks?: { readonly digestOf?: () => string };
+  /** Present for a source of the mapping where there is a sign-in: asks the record of the type rules, and throws where this process may not serve the source. */
+  readonly confirmRules?: (() => Promise<void>) | undefined;
 }
 
 export type DeclaredTypesOf = (sourceId: string) => DeclaredTypes;
 
-/** The declared types of the sources of a mapping, read at each call; a source the mapping does not hold declares none. `versionKey` keys the names a version gives a rule and the marks. */
-export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer): DeclaredTypesOf {
+/**
+ * The declared types of the sources of a mapping, read at each call; a source the mapping does not hold declares none. `versionKey` keys the names a version gives a rule and the marks. `record` is given where there is a
+ * sign-in, without which there is no rule: a decision on a source of the mapping then also asks the record whether this process holds its recorded rules.
+ */
+export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer, record?: ReadRecordedRules): DeclaredTypesOf {
   return (sourceId) => {
     const source = mapping.sources.find((each) => each.id === sourceId);
     const marks = personalMarksOf(source?.entities ?? []);
@@ -31,6 +37,7 @@ export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer): Decl
       relationshipTypes: new Set(source?.relationships.map((relationship) => relationship.type)),
       ruleDigestOf: ({ entityTypes, relationshipTypes }) => ruleDigestOf(versionKey, RULE_REVISION, effectiveRuleOf(source?.entities ?? [], { entities: entityTypes, relationships: [...new Set(relationshipTypes)] })),
       ...(marks.length === 0 ? {} : { personalMarks: { digestOf: () => markDigestOf(versionKey, MARK_REVISION, marks) } }),
+      ...(record === undefined || source === undefined ? {} : { confirmRules: () => confirmRecorded(mapping, sourceId, record) }),
     };
   };
 }
@@ -116,6 +123,8 @@ function versionPartsOf({ restrictedEntityTypes: entityTypes, restrictedRelation
  * refusal, and so is an answer the application cannot honor: one of the wrong shape, one whose version does not name the person's role and grants, the sensitive-properties grant and the masking it answers with,
  * the version `none` for a person a sign-in resolved, or a restricted type the mapping does not declare. The version returned for a signed-in person ends with what the policy does not write: `.r` and the name of what
  * is restricted, then `.p` and the name of the source's personal marks. A changed rule or mark is so a changed version, whatever else is the same.
+ *
+ * Where the person may read the source and the record holds other rules for it than this process does, or cannot be read, it throws a `RulesRefusal`: whoever catches what this throws lets that one through.
  */
 export async function sourceDecisionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf: DeclaredTypesOf | undefined): Promise<PolicyDecision> {
   return keep(request, await decidedOn(policy, request, declaredTypesOf));
@@ -140,17 +149,39 @@ async function decidedOn(policy: PolicyProvider, request: SourceAuthorizationReq
   const declared = declaredTypesOf?.(request.sourceId);
   // a reveal the grant does not carry is an answer the application cannot honor
   if (source.policyVersion !== expected || (source.mayReveal === true && !source.sensitiveGrant) || !restrictsOnly(person, declared) || !restrictsOnly(source, declared)) return UNREADABLE;
+  // asked only for a person the policy allows, so that one without the grant learns nothing of the rules, and asked every time: no answer is kept
+  await declared?.confirmRules?.();
   const decision = { ...source, maskSensitive: masked };
   if (community) return decision;
   const parts = versionPartsOf(source, declared);
   return parts === undefined ? UNREADABLE : { ...decision, policyVersion: `${source.policyVersion}${parts}` };
 }
 
+/** For what names the sources a person may reach and holds nothing of them: the record of the rules is not asked. */
+export const withoutRulesRecord = (declaredTypesOf: DeclaredTypesOf | undefined): DeclaredTypesOf | undefined =>
+  declaredTypesOf === undefined ? undefined : (sourceId) => ({ ...declaredTypesOf(sourceId), confirmRules: undefined });
+
 /** The policy version of the decision for a person on a source. A person with no such decision has none, so what would bind to it is refused. */
 export async function sourceVersionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf: DeclaredTypesOf | undefined): Promise<string> {
   const decision = await sourceDecisionOf(policy, request, declaredTypesOf);
   if (!decision.allowed) throw new AppError('ACCESS_DENIED');
   return decision.policyVersion;
+}
+
+/**
+ * One source of a list over several, or undefined where the person may not read it. A source this process may not serve by its rules keeps its rows, as one all of whose types are hidden from the person, so that a list
+ * shows nothing the source gave them.
+ */
+async function listedSourceOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf: DeclaredTypesOf | undefined): Promise<{ readonly sourceId: string; readonly version: string; readonly restriction: Restriction | undefined } | undefined> {
+  const { sourceId } = request;
+  try {
+    const decision = await sourceDecisionOf(policy, request, declaredTypesOf);
+    return decision.allowed ? { sourceId, version: decision.policyVersion, restriction: restrictionOf(decision) } : undefined;
+  } catch (error) {
+    if (!(error instanceof UnrecordedRules)) throw error;
+    const declared = declaredTypesOf?.(sourceId);
+    return { sourceId, version: 'unrecorded', restriction: { entityTypes: [...(declared?.entityTypes ?? [])], relationshipTypes: [...(declared?.relationshipTypes ?? [])] } };
+  }
 }
 
 /**
@@ -166,15 +197,10 @@ export async function listDecisionOf(
   const person = await personAnswerOf(policy, principal);
   const community = person.allowed && person.policyVersion === COMMUNITY_POLICY_VERSION && principal.grantsVersion === undefined;
   const asked = configured.filter((sourceId) => !community || listed.includes(sourceId)).sort();
-  const decided = await Promise.all(asked.map(async (sourceId) => ({ sourceId, decision: await sourceDecisionOf(policy, { principal, sourceId }, declaredTypesOf) })));
-  const versions = new Map(decided.flatMap(({ sourceId, decision }) => (decision.allowed ? [[sourceId, decision.policyVersion] as const] : [])));
+  const decided = (await Promise.all(asked.map((sourceId) => listedSourceOf(policy, { principal, sourceId }, declaredTypesOf)))).filter((entry) => entry !== undefined);
+  const versions = new Map(decided.map(({ sourceId, version }) => [sourceId, version] as const));
   const version = community ? COMMUNITY_POLICY_VERSION : createHash('sha256').update(JSON.stringify([person.allowed ? person.policyVersion : null, [...versions]])).digest('hex');
   // what of each source is hidden from the person, for the sources something of which is
-  const restrictions = new Map(
-    decided.flatMap(({ sourceId, decision }) => {
-      const restriction = restrictionOf(decision);
-      return restriction === undefined ? [] : [[sourceId, restriction] as const];
-    }),
-  );
+  const restrictions = new Map(decided.flatMap(({ sourceId, restriction }) => (restriction === undefined ? [] : [[sourceId, restriction] as const])));
   return { version, versions, restrictions };
 }

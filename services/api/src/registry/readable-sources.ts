@@ -1,7 +1,7 @@
 import type { PolicyDecision, PolicyProvider } from '@neburyx/contracts';
-import { AppError } from '../errors.js';
+import { AppError, RulesRefusal, UnrecordedRules } from '../errors.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
-import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { sourceDecisionOf, withoutRulesRecord, type DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
 import { restrictionOf } from '../mapping/narrow.js';
 import type { Principal } from '../seams/seams.js';
@@ -10,23 +10,32 @@ import type { Principal } from '../seams/seams.js';
 export async function policyAnswer<T>(ask: () => Promise<T>): Promise<T> {
   try {
     return await ask();
-  } catch {
+  } catch (error) {
+    if (error instanceof RulesRefusal) throw error;
     throw new AppError('INTERNAL_ERROR');
   }
 }
 
 type ReadableDecision = Extract<PolicyDecision, { allowed: true }>;
 
-// a policy that throws has made no decision, as one that says it cannot
+/** A source this process may not serve by its rules is left out of a list of sources, so that nothing of it is told. */
+function leftOut(error: unknown): undefined {
+  if (!(error instanceof UnrecordedRules)) throw error;
+  return undefined;
+}
+
+const UNDECIDED: PolicyDecision = { allowed: false, reason: 'policy-unavailable' };
+
+// a policy that throws has made no decision, as one that says it cannot; a refusal by the type rules is not the policy's and stays itself
 const askEach = (policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined) =>
   Promise.all(
     mapping.sources.map(async (source) => ({
       source,
-      decision: await sourceDecisionOf(policy, { principal, sourceId: source.id }, declaredTypesOf).catch((): PolicyDecision => ({ allowed: false, reason: 'policy-unavailable' })),
+      decision: await sourceDecisionOf(policy, { principal, sourceId: source.id }, declaredTypesOf).catch((error: unknown) => (error instanceof RulesRefusal ? leftOut(error) : UNDECIDED)),
     })),
   );
 
-const undecided = (decision: PolicyDecision): boolean => !decision.allowed && decision.reason === 'policy-unavailable';
+const undecided = (decision: PolicyDecision | undefined): boolean => decision !== undefined && !decision.allowed && decision.reason === 'policy-unavailable';
 
 /**
  * The sources a list may name, each with the decision on it: those the mapping holds and the policy allows. A policy that cannot answer is an error and never an empty list, so that an empty list always says that nothing is
@@ -35,18 +44,23 @@ const undecided = (decision: PolicyDecision): boolean => !decision.allowed && de
 async function decidedSources(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined) {
   const decided = await askEach(policy, mapping, principal, declaredTypesOf);
   if (decided.some(({ decision }) => undecided(decision))) throw new AppError('INTERNAL_ERROR');
-  return decided.flatMap(({ source, decision }) => (decision.allowed ? [{ source, decision }] : []));
+  return decided.flatMap(({ source, decision }) => (decision?.allowed === true ? [{ source, decision }] : []));
 }
 
 /**
  * The sources `/v1/me` lists, each with the decision on it. One whose decision cannot be made is listed too, with none, where the person holds a grant for it, so that a page can tell what is not known now from what is no longer
- * theirs; of a source they hold no grant for, it is an error, as for every other list.
+ * theirs; of a source they hold no grant for, it is an error, as for every other list. A decision holds what the person may do there and nothing of the source, so the record of the type rules is not asked for it.
  */
 export async function sourcesOfPerson(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<ReadonlyMap<string, ReadableDecision | undefined>> {
-  const decided = await askEach(policy, mapping, principal, declaredTypesOf);
+  const decided = await askEach(policy, mapping, principal, withoutRulesRecord(declaredTypesOf));
   const granted = new Set(principal.grants?.map((grant) => grant.sourceId));
   if (decided.some(({ source, decision }) => undecided(decision) && !granted.has(source.id))) throw new AppError('INTERNAL_ERROR');
-  return new Map(decided.flatMap(({ source, decision }): [string, ReadableDecision | undefined][] => (decision.allowed ? [[source.id, decision]] : undecided(decision) ? [[source.id, undefined]] : [])));
+  return new Map(
+    decided.flatMap(({ source, decision }): [string, ReadableDecision | undefined][] => {
+      if (decision?.allowed === true) return [[source.id, decision]];
+      return undecided(decision) ? [[source.id, undefined]] : [];
+    }),
+  );
 }
 
 /** Each source of `decidedSources` as the person may be told of it, by its id. */

@@ -1,7 +1,7 @@
 import { MAX_READ_REFS, sameAllowance, type EdgeRef, type ElementRef, type GraphNode, type LayoutDocument, type QueryContextDocument, type StoredCheckResult, type StoredElements } from '@neburyx/contracts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from '../exports/limits.js';
-import { AppError, RequestCancelled } from '../errors.js';
+import { AppError, RequestCancelled, RulesRefusal } from '../errors.js';
 import { READ_REFS_AUDIT_ACTION, type ReadRefsService } from '../graph/read-refs-service.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { restrictionKeyOf, type Restriction } from '../mapping/narrow.js';
@@ -43,7 +43,7 @@ export interface SeenCall {
 }
 
 export interface VisibleItemsDeps {
-  readonly access: Pick<SourceAccess, 'requireView'>;
+  readonly access: Pick<SourceAccess, 'requireView' | 'sourceVersion'>;
   readonly readRefs: ReadRefsService;
   /** The deadline of one whole check. */
   readonly timeoutMs?: number;
@@ -209,6 +209,11 @@ async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | '
   const nodes: GraphNode[] = [];
   const queue = chunksOf(asked);
   if (queue.length === 0) return { gone, goneEdges, nodes };
+  const unchecked = async (failure: AppError): Promise<ReadAgain> => {
+    // what is served in place of the read is sent like any answer: the rules are confirmed for it, which a read cut by the deadline did not do
+    await deps.access.sourceVersion({ principal, sourceId });
+    return { failure };
+  };
   const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: call.auditAction ?? READ_REFS_AUDIT_ACTION, rate: 'count' });
   if (restrictionKeyOf(view.restriction) !== restrictionKeyOf(call.restriction) || (call.judgedUnder !== undefined && !sameAllowance(call.judgedUnder, policyVersion))) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
   const plannedFrom = { restriction: view.restriction, mask: masksValues(call.mask === true), policyVersion };
@@ -218,7 +223,7 @@ async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | '
   let unreadable: AppError | undefined;
   for (let chunk = queue[0]; chunk !== undefined; chunk = queue[0]) {
     if (call.signal?.aborted === true) throw new RequestCancelled();
-    if (deadline.aborted) return { failure: busy ?? unreadable ?? new CheckOutOfTime('QUERY_TIMEOUT', { timeoutMs }) };
+    if (deadline.aborted) return unchecked(busy ?? unreadable ?? new CheckOutOfTime('QUERY_TIMEOUT', { timeoutMs }));
     try {
       const request = { sourceId, ...(call.mask === undefined ? {} : { mask: call.mask }), entities: chunk.entities, edges: chunk.stored, aggregates: chunk.aggregates, derived: chunk.derived };
       const { nodes: found, missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom, presenceOnly: true });
@@ -244,12 +249,12 @@ async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | '
         }
         continue;
       }
-      if (!(error instanceof AppError) || !(UNCHECKABLE.has(error.code) || (call.unreadableIsNoAnswer === true && UNREADABLE_RECORD.has(error.reason ?? '')))) throw error;
+      if (!(error instanceof AppError) || error instanceof RulesRefusal || !(UNCHECKABLE.has(error.code) || (call.unreadableIsNoAnswer === true && UNREADABLE_RECORD.has(error.reason ?? '')))) throw error;
       if (error.code === 'SOURCE_BUSY') {
         busy = error;
         await sleep(busyPauseMs, undefined, { signal }).catch(() => undefined);
       } else if (error.reason === 'request-deadline' && sizeOf(chunk) > 1) queue.splice(0, 1, ...halvesOf(chunk));
-      else return { failure: error };
+      else return unchecked(error);
     }
   }
   return { gone, goneEdges, nodes };

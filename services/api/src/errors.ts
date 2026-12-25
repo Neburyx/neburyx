@@ -51,6 +51,23 @@ export class HiddenTypeRefusal extends AppError {
   }
 }
 
+/** The record of the type rules does not let this process serve the source. A type of its own: it is no outage of the source, so nothing stored is served in its place and no verdict about the source is made of it. */
+export class RulesRefusal extends AppError {}
+
+/** The recorded rules of the source are not the ones this process holds: a person who may read the source is told it cannot be reached. */
+export class UnrecordedRules extends RulesRefusal {
+  constructor() {
+    super('SOURCE_UNAVAILABLE', undefined, 'unreachable');
+  }
+}
+
+/** The record could not be read, so nothing says that the rules of this process are the recorded ones: a failure of the database. */
+export class UnreadTypeRules extends RulesRefusal {
+  constructor() {
+    super('INTERNAL_ERROR');
+  }
+}
+
 /**
  * The request was cancelled by the client (its connection closed before the answer). It is not an `AppError` and has no error code: nobody is left to read an answer, so the route writes none,
  * and the gate passes it on unchanged and audits it as a failed read.

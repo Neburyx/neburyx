@@ -390,6 +390,32 @@ describe('a mode in a build with sign-in code', () => {
     await result.app.close();
   });
 
+  it.each([
+    ['refuses the source once other rules are recorded', 'user_based', [200, 503], true],
+    ['never asks the record, where no one signs in', undefined, [200, 200], false],
+  ])('while it runs, %s', async (_what, mode, answers, asks) => {
+    const file = join(folder, `running-${mode ?? 'none'}.yaml`);
+    const source = baseSource(mode === undefined ? {} : { hidden_types: { viewer: { entities: ['node_b'] } } });
+    writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: USER_BASED, server: { public_url: 'http://localhost:8080' } }), sources: [source] }, { aliasDuplicateObjects: false }));
+    const principals = { resolve: () => Promise.resolve({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }) };
+    const identity = mode === undefined ? undefined : identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
+    const started = run(mode, identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
+    let recorded = effectiveRulesOf(loadMappingFile(file));
+    const recordedTypeRules = vi.fn(() => Promise.resolve(recorded));
+    const openStore = () => ({ ...memoryAppStore(), recordedTypeRules });
+    const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor: new TestExecutor() }), close: () => Promise.resolve() });
+    const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore, openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 });
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    const profile = async () => (await result.app.inject({ url: '/v1/sources/demo/profile', headers: HERE })).statusCode;
+    const atStart = recordedTypeRules.mock.calls.length;
+
+    const first = await profile();
+    recorded = { demo: { viewer: { entities: ['node_a'], labels: ['NodeA'], relationships: [] } } };
+    expect([first, await profile()]).toEqual(answers);
+    expect(recordedTypeRules.mock.calls.length > atStart).toBe(asks);
+    await result.app.close();
+  });
+
   describe('type rules compared with the recorded ones', () => {
     const differs = (source: string): string =>
       `the type rules of source ${source} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record and start every process with this file, or start with the file that is recorded\n`;

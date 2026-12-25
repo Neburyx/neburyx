@@ -1,6 +1,6 @@
 import type { CapturedView, ElementRefs, ElementsScope, GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { AppError, RequestCancelled } from '../errors.js';
+import { AppError, RequestCancelled, UnrecordedRules } from '../errors.js';
 import { createShownReader, DEFAULT_SHOWN_LIMITS, type ShownReader } from '../exports/shown-reader.js';
 import { createReadLog, READ_LOG_CAP, ReadLogFull, type ReadLog } from '../gate/read-log.js';
 import type { Gate } from '../gate/types.js';
@@ -151,6 +151,22 @@ describe('a capture read', () => {
     await expect(rig({ read: refused }).reader(scope, refs())).rejects.toMatchObject({ code: 'NOT_FOUND' });
     calls = 0;
     await expect(rig({ policyVersions: () => (calls++ === 0 ? '7' : '8'), read: () => Promise.reject(new RequestCancelled()) }).reader(scope, refs())).rejects.toBeInstanceOf(RequestCancelled);
+  });
+
+  it('passes on a refusal by the type rules of the source as it is, though the decision cannot be had again either', async () => {
+    const refusal = new UnrecordedRules();
+    let asked = 0;
+    const stopped = rig({
+      policyVersions: () => {
+        if (asked++ === 0) return '7';
+        throw refusal;
+      },
+      read: () => Promise.reject(new AppError('NOT_FOUND')),
+    });
+    await expect(stopped.reader(scope, refs())).rejects.toBe(refusal);
+    // nor is a read refused this way told as a changed binding where the version moved under it
+    let versions = 0;
+    await expect(rig({ read: () => Promise.reject(refusal), policyVersions: () => (versions++ === 0 ? '7' : '8') }).reader(scope, refs())).rejects.toBe(refusal);
   });
 
   it('reads nothing when the policy version cannot be resolved, and keeps nothing when it cannot be resolved after the reads', async () => {

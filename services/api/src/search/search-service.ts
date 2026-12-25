@@ -2,7 +2,7 @@ import { contextParamsOf, contextsOf, contextWillRead, planContext, type Context
 import { evidenceHitsOf, evidenceRowsOf, planEvidence } from './evidence-group.js';
 import { FAILED_FACETS, facetsOf, planFacets } from './facets-group.js';
 import { SEARCH_GROUP_CAP, SEARCH_GROUP_FAILURE_CODES, SEARCH_MATCH_MODES, SEARCH_PAGED_GROUPS, typeaheadTextSchema, type DisabledType, type ErrorCode, type Facets, type GraphNode, type GroupFailure, type RelationshipContext, type SearchFailureGroup, type SearchGroup, type SearchMatchMode, type SearchMoreResult, type StartsWithMoreResult, type SearchPagedGroup, type SearchResult, type StartsWithGroup, type UnreferencedHit, relationshipsOf } from '@neburyx/contracts';
-import { AppError, RequestCancelled } from '../errors.js';
+import { AppError, RequestCancelled, RulesRefusal } from '../errors.js';
 import { exhaustive } from '../gate/exhaustive.js';
 import { propertyIndexOf } from '../gate/index-guard.js';
 import { exactMatchesOf, matchedPropertiesOf, prefixMatchesOf } from './matched-properties.js';
@@ -175,7 +175,8 @@ interface GroupOutcome {
 const isGroupFailureCode = (code: ErrorCode): code is GroupFailure['code'] => SEARCH_GROUP_FAILURE_CODES.some((candidate) => candidate === code);
 
 function failureOf(group: SearchFailureGroup, error: unknown): GroupFailure | undefined {
-  if (error instanceof RequestCancelled || !(error instanceof AppError) || !isGroupFailureCode(error.code)) return undefined;
+  // a refusal by the rules of the source is the same for every group
+  if (error instanceof RequestCancelled || !(error instanceof AppError) || error instanceof RulesRefusal || !isGroupFailureCode(error.code)) return undefined;
   const timeoutMs = error.code === 'QUERY_TIMEOUT' ? timeoutOf(error.details) : undefined;
   return { group, code: error.code, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
 }

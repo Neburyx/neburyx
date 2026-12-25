@@ -470,6 +470,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const cursorKeyMaterial = config.cursorKey ?? randomBytes(32);
     const cursors = createCursorCodec({ key: cursorKeyMaterial, clock: Date.now });
     const referenceKeys = deriveReferenceKeys(await store.referenceKey());
+    // a rule needs a sign-in, whose mode is fixed at the first start: without one the record is never asked
+    const readRecordedRules = identity === undefined ? undefined : () => openedStore.recordedTypeRules();
     // one set of seams for the process: the gate's read slots are the app's
     const community = communitySeams(aiShare === undefined ? {} : { aiShare });
     // the audit store writes with the application's own login and the limits of the application's pool
@@ -525,7 +527,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit, ...(principals === undefined ? {} : { principals }), ...(policy === undefined ? {} : { policy }) };
     copyQueue = audit.copyQueue;
     const schemaReadTally = createSchemaReadTally();
-    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, declaredTypesOf: declaredTypesIn(mapping, referenceKeys.ruleVersion), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
+    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, declaredTypesOf: declaredTypesIn(mapping, referenceKeys.ruleVersion, readRecordedRules), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
     const initialGate = sourceGate;
     // in dev mode the gate can be replaced by a reload as the mapping can, so what the app, the checks and the ping hold is a switchable gate; otherwise it is the gate made here
     const switchable = config.dev ? createSwitchableGate(initialGate) : undefined;
@@ -562,7 +564,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       gate: gate.gate,
       catalog: gate.catalog,
       seams,
-      declaredTypesOf: declaredTypesIn(served, referenceKeys.ruleVersion),
+      declaredTypesOf: declaredTypesIn(served, referenceKeys.ruleVersion, readRecordedRules),
       extension,
       ...(identity === undefined ? {} : { identity }),
       server,
@@ -634,7 +636,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           path: config.mappingPath,
           live,
           gate: switchable,
-          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesIn(next, referenceKeys.ruleVersion), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
+          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesIn(next, referenceKeys.ruleVersion, readRecordedRules), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
           recordedRules: () => openedStore.recordedTypeRules(),
           syncSources: (sources) => openedStore.syncSources(sources),
           reachability,

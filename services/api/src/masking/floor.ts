@@ -1,6 +1,6 @@
 import { MASK_FLOOR_HEADER, MASK_SOURCE_HEADER } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { AppError } from '../errors.js';
+import { AppError, RulesRefusal } from '../errors.js';
 import { replacePrincipal, principalOf } from '../identity/request-principal.js';
 import { decidesOnSources, sourceDecisionOf } from '../identity/source-decision.js';
 import { personDecisionOf, type PolicyProvider } from '../seams/seams.js';
@@ -137,7 +137,8 @@ export function revealValuesOf(policy: PolicyProvider, recorder: RevealRecorder,
 async function decidedBy<T>(request: FastifyRequest, decide: () => Promise<T>): Promise<T> {
   try {
     return await decide();
-  } catch {
+  } catch (error) {
+    if (error instanceof RulesRefusal) throw error;
     request.log.warn({ event: 'identity.capability_check_failed' }, 'what the person may do could not be read; the request is not run');
     throw new AppError('INTERNAL_ERROR');
   }

@@ -1,3 +1,4 @@
+import { UnrecordedRules, UnreadTypeRules } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
 import { effectiveRulesOf, type EffectiveRules } from '../mapping/type-rules.js';
 import { ruleChangesOf } from './changes.js';
@@ -20,4 +21,18 @@ export function whyNotServed(mapping: MappingModel, recorded: EffectiveRules | u
   // such a file hides nothing whatever it was meant to, so a difference is likely the lost section and not a rule
   if (mapping.auth?.mode === undefined) lines.push('this file has no auth.mode, and rules need a sign-in mode');
   return lines.join('\n');
+}
+
+/** Reads the record as it is now; `undefined` where the database has no table of it yet. */
+export type ReadRecordedRules = () => Promise<EffectiveRules | undefined>;
+
+/** The comparison of `whyNotServed` for one source of a process that is running: throws unless the rules it holds for the source are the recorded ones now. */
+export async function confirmRecorded(mapping: MappingModel, sourceId: string, read: ReadRecordedRules): Promise<void> {
+  let recorded: EffectiveRules | undefined;
+  try {
+    recorded = await read();
+  } catch {
+    throw new UnreadTypeRules();
+  }
+  if (ruleChangesOf(recorded ?? {}, effectiveRulesOf(mapping), [sourceId]).length > 0) throw new UnrecordedRules();
 }

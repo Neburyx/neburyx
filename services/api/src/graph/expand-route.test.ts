@@ -16,6 +16,9 @@ import { TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
+import { declaredTypesIn, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { changingRecord } from '../testing/changing-record.js';
+import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const webRoot = makeWebRoot();
@@ -53,6 +56,7 @@ interface Options {
   /** The coordinator refuses every read after this many have been granted (the index read and the page are two). */
   /** The durable audit store refuses every event after this many have been stored. */
   readonly storeEventsUpTo?: number;
+  readonly declaredTypesOf?: DeclaredTypesOf;
   readonly refuseAfter?: { readonly granted: number; readonly admission: ReadAdmission };
 }
 
@@ -96,8 +100,9 @@ async function started(options: Options = {}) {
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (options.storeEventsUpTo !== undefined && stored >= options.storeEventsUpTo ? Promise.reject(new Error('the store is down')) : (stored += 1, events.push(event), Promise.resolve())) },
   };
-  const parts = testSourceGate(used, { executor, seams });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: used, gate: parts.gate, seams, ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
+  const declared = options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf };
+  const parts = testSourceGate(used, { executor, seams, ...declared });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping: used, gate: parts.gate, seams, ...declared, ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, executor, events, lease };
 }
 
@@ -426,6 +431,22 @@ describe('POST /v1/graph/expand', () => {
       expect(answer.pages[0]).toMatchObject({ returned: 2, hasMore: true, matchingTotal: { quality: 'unknown' } });
       expect(answer.pages[0]?.matchingTotal).not.toHaveProperty('value');
       expect(answer.warnings.join(' ')).toContain('could not be counted');
+      await app.close();
+    });
+
+    it('refuses the whole answer, with no page, where other type rules are recorded by the time the count is read', async () => {
+      const record = changingRecord();
+      const { app } = await started({
+        declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, record.read),
+        answer: (call) => {
+          if (!call.cypher.includes('sum(c) AS total')) return defaultAnswer(call);
+          record.differ();
+          return { status: 'rows', rows: [{ total: 5 }] };
+        },
+      });
+      const response = await post(app, request({ limit: 2, filters: band }));
+      expect([response.statusCode, response.json().error.code]).toEqual([503, 'SOURCE_UNAVAILABLE']);
+      expect(response.body).not.toContain('l0');
       await app.close();
     });
 

@@ -1,5 +1,5 @@
 import type { Count, ExpandFilter, ExpandPage, ExpandPageWindow, ExpandRank, ExpandResponse, GraphEdge, GraphNode, Window } from '@neburyx/contracts';
-import { AppError } from '../errors.js';
+import { AppError, RulesRefusal } from '../errors.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import type { ExpansionPage } from '../gate/normalize/expansion.js';
@@ -188,7 +188,7 @@ export function createExpandService(deps: { readonly gate: Gate; readonly access
           counted.set(plan.neighborType, { count: { value: read.total, quality: 'exact', scope: windowed ? WINDOW_SCOPE : COUNT_SCOPE }, ...(windowed && typeof read.undated === 'number' ? { undated: read.undated } : {}) });
         } catch (error) {
           // a cancel is not an AppError and ends the request; a refusal or a failure of the count read leaves the page as it is, told in a warning
-          if (!(error instanceof AppError)) throw error;
+          if (!(error instanceof AppError) || error instanceof RulesRefusal) throw error;
           // a count read whose event could not be stored is no ordinary count failure: the page already read is refused with it
           if (error.code === 'AUDIT_UNAVAILABLE') throw error;
           // nor is a change of access: the request was planned from a view the person no longer has

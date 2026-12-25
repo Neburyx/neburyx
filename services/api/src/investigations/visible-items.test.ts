@@ -1,6 +1,6 @@
 import { MAX_READ_REFS, type EdgeRef, type ElementRef, type ReadRefsResponse, type StoredElements } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { AppError, RequestCancelled } from '../errors.js';
+import { AppError, RequestCancelled, UnrecordedRules, UnreadTypeRules } from '../errors.js';
 import type { ReadRefsCall, ReadRefsService } from '../graph/read-refs-service.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
@@ -21,7 +21,7 @@ const items = (entities: number, edges: Parameters<typeof contextOf>[1] = []): S
 const storedEdges = (count: number) => Array.from({ length: count }, (_, index) => ({ t: 'KNOWS', id: `k${String(index)}` }));
 const rules = (count: number) => Array.from({ length: count }, (_, index) => ({ t: 'KNOWS', ruleId: `rule-${String(index)}` }));
 
-function reader(read: (call: ReadRefsCall) => Promise<ReadRefsResponse['missing']> = () => Promise.resolve(NOTHING_MISSING), options: { readonly now?: Restriction; readonly timeoutMs?: number; readonly signal?: AbortSignal } = {}) {
+function reader(read: (call: ReadRefsCall) => Promise<ReadRefsResponse['missing']> = () => Promise.resolve(NOTHING_MISSING), options: { readonly now?: Restriction; readonly timeoutMs?: number; readonly signal?: AbortSignal; readonly confirm?: () => Promise<string> } = {}) {
   const views: unknown[] = [];
   const reads: ReadRefsCall[] = [];
   const access = {
@@ -29,6 +29,7 @@ function reader(read: (call: ReadRefsCall) => Promise<ReadRefsResponse['missing'
       views.push(asked);
       return Promise.resolve({ policyVersion: 'v1', view: { restriction: options.now ?? restriction }, masksValues: () => false });
     },
+    sourceVersion: options.confirm ?? (() => Promise.resolve('v1')),
   } as unknown as VisibleItemsDeps['access'];
   const readRefs: ReadRefsService = {
     read: async (call) => {
@@ -203,6 +204,27 @@ describe('the stored items read again for a person something is hidden from', ()
     const { asked, reads } = reader(() => new Promise((resolve) => setTimeout(() => resolve(NOTHING_MISSING), 20)), { timeoutMs: 5 });
     expect(await asked(items(MAX_READ_REFS + 1))).toBe('withheld');
     expect(reads).toHaveLength(1);
+  });
+
+  describe('of a source this process may not serve by its type rules', () => {
+    it.each([
+      ['other rules are recorded', new UnrecordedRules()],
+      ['the record cannot be read', new UnreadTypeRules()],
+    ])('are not served withheld in place of a read refused because %s', async (_name, refusal) => {
+      const { asked, failures } = reader(() => Promise.reject(refusal));
+      await expect(asked(items(2))).rejects.toBe(refusal);
+      expect(failures).toEqual([]);
+    });
+
+    it.each([
+      ['the source cannot be reached', () => Promise.reject(new AppError('SOURCE_UNAVAILABLE'))],
+      ['the deadline passes during a read', (call: ReadRefsCall): Promise<never> => new Promise((_resolve, reject) => call.signal?.addEventListener('abort', () => reject(new RequestCancelled())))],
+    ])('are not served withheld either where %s and the rules then stop the source', async (_name, read) => {
+      const refusal = new UnrecordedRules();
+      const { asked, failures } = reader(read, { timeoutMs: 5, confirm: () => Promise.reject(refusal) });
+      await expect(asked(items(2))).rejects.toBe(refusal);
+      expect(failures).toEqual([]);
+    });
   });
 
   it('are not read where the decision is another one than the caller began with', async () => {
