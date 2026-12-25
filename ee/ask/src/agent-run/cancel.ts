@@ -2,6 +2,7 @@ import { ExtensionRefusal, agentRunCancelRequestSchema, agentRunCancelResponseSc
 import type { RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable } from './status.js';
+import { requireRunGrant, RUN_CANCEL_ACTION } from './lost-access.js';
 
 export interface AgentRunCancelOptions {
   readonly store: AgentRunStore;
@@ -14,7 +15,7 @@ export interface AgentRunCancelOptions {
 const IN_PROGRESS = new Set(['running', 'waiting']);
 
 /**
- * `POST /v1/agent/investigations/{id}/runs/{runId}/cancel`: stops a run of the person who started it. Every way the run is not theirs to stop is one identical NOT_FOUND and nothing is aborted; a run that has ended answers its own state, which stands.
+ * `POST /v1/agent/investigations/{id}/runs/{runId}/cancel`: stops a run of the person who started it, while they hold the grant of its source. Every way the run is not theirs to stop is one identical NOT_FOUND and nothing is aborted; a run that has ended answers its own state, which stands.
  * A run made without the mask is still stopped for a person the policy masks, and how it ended is not told: it reads as not found, as its status does.
  */
 export function createAgentRunCancelRoute(options: AgentRunCancelOptions): ExtensionRoute {
@@ -31,6 +32,7 @@ export function createAgentRunCancelRoute(options: AgentRunCancelOptions): Exten
       const { runId } = request.params as AgentRunStatusParams;
       const { investigation } = request;
       if (investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      await requireRunGrant(request, investigation, RUN_CANCEL_ACTION, runId);
       const read = async () => {
         const row = await options.store.get(runId);
         const nowMs = await options.store.now();

@@ -102,6 +102,10 @@ interface RigOptions {
   readonly auditFailure?: Error;
   /** Whether the person may still read the source; they may when absent. */
   readonly readable?: boolean;
+  /** Whether the person still holds the grant of the source; they do when absent. */
+  readonly granted?: boolean;
+  /** A type of the source is hidden from the person. */
+  readonly typeHidden?: boolean;
   /** Whether the person may read the source without the mask; absent, the host cannot say. */
   readonly mayReveal?: boolean;
   /** The queued audit writer rejects every event. */
@@ -127,6 +131,8 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     principalRole: 'investigator',
     traceId: 'trace-1',
     sourceReadable: async () => options.readable !== false,
+    sourceGranted: async () => options.granted !== false,
+    hiddenTypes: () => (options.typeHidden === true ? { entityTypes: ['Hidden'], relationshipTypes: [], names: [], shown: { entityTypes: [], relationshipTypes: [], derivedRules: [] } } : undefined),
     ...(options.mayReveal === undefined ? {} : { mayReveal: async () => options.mayReveal === true }),
   } as unknown as ExtensionRequest;
   const call = async (runId = RUN): Promise<AgentRunResultResponse> => agentRunResultResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
@@ -160,6 +166,39 @@ function numbersOf(answer: AgentRunResultResponse): Map<string, number> {
 }
 
 describe('the result route (failure cases first)', () => {
+  it.each([false, true])('answers the one NOT_FOUND with one denied event once the grant of the source is gone, reading nothing, the event writer failing: %s', async (queueFails) => {
+    for (const over of [{}, { policyVersion: 'p2' }]) {
+      const r = rig(storeWith(row()), { granted: false, readable: false, queueFails, scope: over });
+      expect(await refusalOf(r.call())).toEqual({ code: 'NOT_FOUND' });
+      expect(r.queued).toEqual(queueFails ? [] : [{ actorId: PERSON, actorRole: 'investigator', action: 'agent.run.result.read', result: 'denied', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: RUN, traceId: 'trace-1' }]);
+      expect(r.reads.calls).toEqual([]);
+      expect(r.delivered).toEqual([]);
+    }
+  });
+
+  it('sends no used figure, coverage or cost for a person a type is hidden from under the same access, and keeps the states, the outcomes and the leads', async () => {
+    const full = await rig(storeWith(row())).call();
+    const answer = await rig(storeWith(row()), { typeHidden: true }).call();
+    expect(answer.usage).toEqual({ reads: { limit: DEFAULT_RUN_LIMITS.reads } });
+    expect(answer.notRead).toBeUndefined();
+    for (const step of answer.steps) {
+      expect(step).not.toHaveProperty('count');
+      expect(step).not.toHaveProperty('coverage');
+      for (const outcome of step.outcomes) expect(outcome).not.toHaveProperty('count');
+    }
+    expect(answer.steps.map((step) => [step.key, step.state, step.outcomes.map((outcome) => outcome.code)])).toEqual(full.steps.map((step) => [step.key, step.state, step.outcomes.map((outcome) => outcome.code)]));
+    expect(answer.patterns.map((pattern) => pattern.call)).toEqual(full.patterns.map((pattern) => (pattern.call === undefined ? undefined : { outcome: pattern.call.outcome })));
+    expect(answer.leads).toEqual(full.leads);
+    expect(full.usage.reads.used).toBe(7);
+    expect(full.patterns.some((pattern) => pattern.call?.cost !== undefined)).toBe(true);
+  });
+
+  it('sends no unread label for a run that reached a limit, to a person a type is hidden from', async () => {
+    const stopped = (): RunRow => row({ state: 'limit-reached', cause: 'reads' });
+    expect((await rig(storeWith(stopped())).call()).notRead).toBe('lowerBound');
+    expect((await rig(storeWith(stopped()), { typeHidden: true }).call()).notRead).toBeUndefined();
+  });
+
   it.each([false, true])('records one denied event for a result asked for after the source is lost, and answers the same with the event writer failing: %s', async (queueFails) => {
     const r = rig(storeWith(row()), { readable: false, queueFails, scope: { policyVersion: 'p2' } });
     expect(await refusalOf(r.call())).toEqual({ code: 'CONFLICT', reason: 'record-no-longer-valid' });

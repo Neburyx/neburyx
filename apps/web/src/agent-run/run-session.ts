@@ -4,6 +4,7 @@ import { reasonOf } from '../failure-words.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { anchorAfterPoll, type ElapsedAnchor } from './run-elapsed.js';
 import { leadStepCompleted } from './run-steps.js';
+import { answerOfFailure } from '../leads/leads-read.js';
 
 /** How often the status of a run going is read. */
 export const POLL_INTERVAL_MS = 1000;
@@ -26,8 +27,8 @@ export type StartRefusal =
   | { readonly kind: 'no-contact' }
   | { readonly kind: 'session-ended' };
 
-/** The leads of an ended run whose lead step completed: how many the result shows and whether it says more were found, or that the result was not released or could not be read. */
-export type LeadsOfRun = { readonly kind: 'shown'; readonly shown: number; readonly moreNotShown: boolean } | { readonly kind: 'not-read' };
+/** The leads of an ended run whose lead step completed: how many the result shows and whether it says more were found, that the result is no longer valid, so that reading it again cannot help, or that it was not released or could not be read. */
+export type LeadsOfRun = { readonly kind: 'shown'; readonly shown: number; readonly moreNotShown: boolean } | { readonly kind: 'no-longer-valid' } | { readonly kind: 'not-read' };
 
 /** Why a decision on the waiting step was not taken: the wait can no longer be decided, the decision could not be recorded, the server failed, or it could not be reached. */
 type DecisionRefusal = 'unavailable' | 'audit' | 'server-error' | 'no-contact';
@@ -237,12 +238,14 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     const status = result.value;
     const isEnded = ENDED_STATES.has(status.state);
     const advancing = now.status?.state === 'running' && now.failedPolls === 0;
-    const anchor = anchorAfterPoll(now.anchor, status.elapsedMs, timers.now(), advancing, status.usage.timeMs.limit);
+    // a status with no elapsed time takes the clock down with it: a time held from an earlier read is not drawn
+    const { elapsedMs } = status;
+    const anchor = elapsedMs === undefined ? undefined : isEnded ? { ms: elapsedMs, atMs: timers.now(), held: false } : anchorAfterPoll(now.anchor, elapsedMs, timers.now(), advancing, status.usage.timeMs.limit);
     const cancel: CancelState = isEnded ? 'none' : now.cancel;
     const waiting = status.state === 'waiting';
     const { continuation: _left, ...rest } = now;
     set({
-      stage: { ...rest, status, anchor: isEnded ? { ms: status.elapsedMs, atMs: timers.now(), held: false } : anchor, failedPolls: 0, cancel, ...(waiting ? { continuation: now.continuation ?? {} } : {}) },
+      stage: { ...rest, status, anchor, failedPolls: 0, cancel, ...(waiting ? { continuation: now.continuation ?? {} } : {}) },
       ...(isEnded && now.status !== undefined && !ENDED_STATES.has(now.status.state) ? { endUnseen: true } : {}),
     });
     if (waiting && now.continuation?.sending === undefined) void describe(now.runId);
@@ -273,7 +276,7 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     const now = following();
     if (disposed || asked !== generation || now === undefined || now.runId !== runId) return;
     if (sessionEnded(result)) return ended();
-    const leads: LeadsOfRun = result.ok ? { kind: 'shown', shown: result.value.leads.length, moreNotShown: result.value.leadsNotShown !== undefined } : { kind: 'not-read' };
+    const leads: LeadsOfRun = result.ok ? { kind: 'shown', shown: result.value.leads.length, moreNotShown: result.value.leadsNotShown !== undefined } : { kind: answerOfFailure(result.failure).kind === 'no-longer-valid' ? 'no-longer-valid' : 'not-read' };
     set({ stage: { ...now, leads } });
   }
 

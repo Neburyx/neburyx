@@ -88,6 +88,7 @@ const INVESTIGATION_CASES: readonly InvestigationCase[] = [
 ];
 
 const OWN_WORK = 'the person’s own stored work of an assistant, an agent, a screening, a checked list or a file: what is shown of it after a grant is lost is a later feature';
+const RUN_REFUSED = 'a run of a source with no grant answers as a run that does not exist, with one denied event; proved by the run routes’ cases in `profile/agent-start.test.ts`';
 const VIEW = '01a27c1e-0000-7000-8000-000000000001';
 const DRAFT = { notes: null, ...initialDraftDocuments({ entityType: 'widget', stableId: 'W-1' }) };
 
@@ -154,11 +155,11 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/investigations/:id/checked-list': OWN_WORK,
   'GET /v1/investigations/:id/evidence-packs': OWN_WORK,
   'GET /v1/investigations/:id/screenings/:screeningId': OWN_WORK,
-  'GET /v1/agent/investigations/:id/runs/:runId': OWN_WORK,
+  'GET /v1/agent/investigations/:id/runs/:runId': RUN_REFUSED,
   'GET /v1/agent/investigations/:id/runs/:runId/checked-list': OWN_WORK,
-  'GET /v1/agent/investigations/:id/runs/:runId/continuation': OWN_WORK,
-  'GET /v1/agent/investigations/:id/runs/:runId/result': OWN_WORK,
-  'POST /v1/agent/investigations/:id/runs/:runId/cancel': OWN_WORK,
+  'GET /v1/agent/investigations/:id/runs/:runId/continuation': RUN_REFUSED,
+  'GET /v1/agent/investigations/:id/runs/:runId/result': RUN_REFUSED,
+  'POST /v1/agent/investigations/:id/runs/:runId/cancel': RUN_REFUSED,
   'GET /v1/exports/:id': OWN_WORK,
 };
 

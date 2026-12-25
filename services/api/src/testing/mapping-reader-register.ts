@@ -152,7 +152,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'ee/ask/src/agent-run/continuation.ts': stored(1, STORED_RUN),
   'ee/ask/src/agent-run/result.ts': stored(1, STORED_RUN),
   'ee/ask/src/agent-run/saved-list.ts': stored(1, STORED_RUN),
-  'ee/ask/src/agent-run/status.ts': stored(1, STORED_RUN),
+  'ee/ask/src/agent-run/status.ts': stored(2, STORED_RUN),
   'ee/ask/src/assistant/agent-turn.ts': view(1, CATALOGS, TYPOLOGY),
   'ee/ask/src/assistant/permitted-folder.ts': view(1, CATALOGS, REGISTRY, ee('assistant/permitted-folder.test.ts', 'leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike')),
   'ee/ask/src/assistant/screening-offer.ts': view(1, api('registry/route-catalogs.test.ts', 'offer screening for the types the person may see and for no other')),

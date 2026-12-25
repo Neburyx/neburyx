@@ -255,6 +255,15 @@ describe('the waiting step', () => {
     }
   });
 
+  it('says only that the check reads wider where the description sends no cost or reads left, and can still be decided', async () => {
+    const { readsLeft: _left, runTimeLeftMs: _time, cost: _cost, ...rest } = describedAs();
+    const { decide } = await draw({ describe: async () => ok(rest) });
+    expect(within(card()).getByText('This check reads wider than a normal one.')).toBeTruthy();
+    expect(card().textContent).not.toMatch(/reads? (is|are) left|maximum|not known|undefined|NaN/);
+    await userEvent.click(confirmButton());
+    expect(decide).toHaveBeenCalledOnce();
+  });
+
   it('says the cost is not known when the description declares none, and has no title when the pack gives no label', async () => {
     const { label: _label, position: _position, ...rest } = describedAs({ readsLeft: 1 });
     const { cost: _cost, ...plain } = rest;

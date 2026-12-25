@@ -221,7 +221,7 @@ describe('an outcome the plan notes, stored', () => {
     expect(agentRunStepSchema.safeParse({ key: 'look', producesLeads: false, state: 'done' }).success).toBe(true);
     expect(agentRunStepSchema.safeParse({ key: 'look', producesLeads: false, state: 'done', outcomes: Array.from({ length: AGENT_STEP_OUTCOMES_MAX + 1 }, () => ({ code: 'declined' })) }).success).toBe(false);
     const route = createAgentRunStatusRoute({ store: r.store, currentBinding: () => ({ policyVersion: 'p1', mappingVersion: 'm1', mask: false }) });
-    const status = await route.handler({ principalId: PERSON, policyMasks: async () => false, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION } } as never);
+    const status = await route.handler({ principalId: PERSON, policyMasks: async () => false, params: { id: INVESTIGATION, runId: id }, investigation: { id: INVESTIGATION, sourceId: 'src-1' }, sourceGranted: async () => true } as never);
     expect(agentRunStatusResponseSchema.parse(status)).toEqual(status);
     expect(JSON.stringify(status)).not.toContain('outcomes');
   });

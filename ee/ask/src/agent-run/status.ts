@@ -1,6 +1,7 @@
 import { AGENT_PATTERN_LABEL_MAX, AGENT_STEP_NOT_RUN_REASONS, ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
 import { INCOMPLETE_STEP_STATES, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
+import { requireRunGrant, RUN_STATUS_READ_ACTION } from './lost-access.js';
 
 /** What the host holds for a source and a person now: the versions a run is bound to. */
 export interface CurrentBinding {
@@ -31,6 +32,15 @@ export const shownLabel = (label: string | undefined): string | undefined => (la
 /** Whether a row is answerable at `nowMs`: released, and not past the expiry the end set. */
 export const answerable = (row: RunRow, nowMs: number): boolean => row.released && (row.expiresAtMs === undefined || row.expiresAtMs > nowMs);
 
+/** Whether a type of the source is hidden from the person: what a run used and counted then cannot be told, since it cannot be counted again. */
+export const hidesTypes = (request: Pick<ExtensionRequest, 'hiddenTypes'>, sourceId: string): boolean => request.hiddenTypes?.(sourceId) !== undefined;
+
+/** Whether the source was removed or re-pointed since the run, told with no source read; a host that cannot say is one where it was. */
+async function sourceChangedSince(request: ExtensionRequest, row: RunRow): Promise<boolean> {
+  if (request.checkStored === undefined) return true;
+  return (await request.checkStored({ investigationId: row.investigationId, sourceId: row.sourceId, madeUnder: row.policyVersion }, [])).sourceChanged;
+}
+
 /** The calls of a step that did not run, by position and reason, from the outcomes the plan noted on it, each with its pattern's label where one is given; none when the step has none. */
 function notRunOf(entry: RunRow['summary'][number], labels: readonly string[] | undefined): Pick<AgentRunStatusResponse['steps'][number], 'notRun'> {
   const notRun = (entry.outcomes ?? []).flatMap(({ code, position }) => {
@@ -41,40 +51,40 @@ function notRunOf(entry: RunRow['summary'][number], labels: readonly string[] | 
   return notRun.length === 0 ? {} : { notRun };
 }
 
-/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match; the labels of the calls that did not run are given only by a caller that read them from the pack's list at the run's version. */
-export function statusOf(row: RunRow, nowMs: number, matches: boolean, labels?: readonly string[]): AgentRunStatusResponse {
+/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match; with no `figures`, so is everything the run used, and its configured limits stay. The labels of the calls that did not run are given only by a caller that read them from the pack's list at the run's version. */
+export function statusOf(row: RunRow, nowMs: number, matches: boolean, labels?: readonly string[], figures = true): AgentRunStatusResponse {
   const inProgress = IN_PROGRESS.has(row.state);
   const activeEnd = row.state === 'waiting' && row.waitStartedAtMs !== undefined ? row.waitStartedAtMs : (row.endedAtMs ?? nowMs);
   const elapsedMs = Math.max(0, activeEnd - row.startedAtMs - row.waitedMs);
   const completed = row.usage.completedCalls > 0;
   const notRead = row.state === 'limit-reached' ? ('lowerBound' as const) : row.state === 'cancelled' || row.state === 'failed' ? ('unknown' as const) : undefined;
+  const used = (value: number): { used?: number } => (figures ? { used: value } : {});
   return {
     runId: row.id,
     state: row.state,
     ...(row.cause === undefined ? {} : { cause: row.cause }),
     partial: (row.state === 'limit-reached' && completed) || ((row.state === 'finished' || row.state === 'found-nothing') && row.summary.some((entry) => INCOMPLETE_STEP_STATES.has(entry.state))),
-    elapsedMs,
+    ...(figures ? { elapsedMs } : {}),
     usage: {
-      reads: { used: row.usage.reads, limit: row.limits.reads },
-      timeMs: { used: Math.min(elapsedMs, Number.MAX_SAFE_INTEGER), limit: row.limits.timeMs },
-      steps: { used: row.usage.steps, limit: row.limits.steps },
-      rows: { used: row.usage.rows, limit: row.limits.rows },
-      refusedSteps: row.usage.refusedSteps,
-      modelCalls: row.usage.modelCalls,
+      reads: { ...used(row.usage.reads), limit: row.limits.reads },
+      timeMs: { ...used(Math.min(elapsedMs, Number.MAX_SAFE_INTEGER)), limit: row.limits.timeMs },
+      steps: { ...used(row.usage.steps), limit: row.limits.steps },
+      rows: { ...used(row.usage.rows), limit: row.limits.rows },
+      ...(figures ? { refusedSteps: row.usage.refusedSteps, modelCalls: row.usage.modelCalls } : {}),
     },
-    ...(notRead === undefined || inProgress ? {} : { notRead }),
+    ...(!figures || notRead === undefined || inProgress ? {} : { notRead }),
     steps: row.summary.map((entry) => ({
       key: entry.key,
       producesLeads: entry.producesLeads,
       state: entry.state,
-      ...(matches && entry.count !== undefined ? { count: entry.count } : {}),
+      ...(figures && matches && entry.count !== undefined ? { count: entry.count } : {}),
       ...(entry.reason === undefined ? {} : { reason: entry.reason }),
       ...notRunOf(entry, labels),
     })),
   };
 }
 
-/** `GET /v1/agent/investigations/{id}/runs/{runId}`: the status of a run, for the person who started it and no other. Every way the run is not theirs to see is one identical NOT_FOUND. */
+/** `GET /v1/agent/investigations/{id}/runs/{runId}`: the status of a run, for the person who started it and no other, while they hold the grant of its source. Every way the run is not theirs to see is one identical NOT_FOUND. */
 export function createAgentRunStatusRoute(options: AgentRunStatusOptions): ExtensionRoute {
   return {
     method: 'GET',
@@ -89,6 +99,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
       const { runId } = request.params as AgentRunStatusParams;
       const { investigation } = request;
       if (investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      await requireRunGrant(request, investigation, RUN_STATUS_READ_ACTION, runId);
       await options.expire?.().catch(() => 0);
       let row = await options.store.get(runId);
       const nowMs = await options.store.now();
@@ -102,7 +113,8 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
       const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
-      return statusOf(row, nowMs, matches, labels);
+      const figures = current?.policyVersion === row.policyVersion && !hidesTypes(request, row.sourceId) && !(await sourceChangedSince(request, row));
+      return statusOf(row, nowMs, matches, labels, figures);
     },
   };
 }

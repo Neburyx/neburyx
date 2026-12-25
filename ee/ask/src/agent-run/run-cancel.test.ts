@@ -76,7 +76,7 @@ async function pass(w: World, ms: number): Promise<void> {
   }
 }
 const routeOf = (w: World, agent: ReturnType<typeof copy>) => createAgentRunCancelRoute({ store: w.store, cancel: (runId) => agent.cancel(runId), reap: (userId) => agent.reap(userId) });
-const cancelRequest = (runId: string, over: { principalId?: string; investigationId?: string } = {}) => ({ principalId: over.principalId ?? PERSON, policyMasks: async () => false, params: { id: over.investigationId ?? INVESTIGATION, runId }, investigation: { id: over.investigationId ?? INVESTIGATION } }) as never;
+const cancelRequest = (runId: string, over: { principalId?: string; investigationId?: string } = {}) => ({ principalId: over.principalId ?? PERSON, principalRole: 'investigator', traceId: 'trace-1', policyMasks: async () => false, sourceGranted: async () => true, params: { id: over.investigationId ?? INVESTIGATION, runId }, investigation: { id: over.investigationId ?? INVESTIGATION, sourceId: 'src-1' } }) as never;
 async function refusalOf(promise: Promise<unknown>): Promise<ExtensionRefusal> {
   try {
     await promise;
@@ -111,6 +111,33 @@ describe('Cancel, for the person who started the run and no other', () => {
     for (const refusal of refusals) expect({ code: refusal.code, reason: refusal.reason }).toEqual({ code: 'NOT_FOUND', reason: undefined });
     expect(rowOf(w, id).state).toBe('running');
     expect(closed(w)).toEqual([]);
+  });
+
+  it.each([false, true])('answers the owner who no longer holds the grant of the source one NOT_FOUND with one denied event, and stops nothing, the event writer failing: %s', async (queueFails) => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    const queued: AuditEvent[] = [];
+    const unstored: AuditEvent[] = [];
+    const audit = { record: async (event: AuditEvent) => (queueFails ? Promise.reject(new Error('down')) : void queued.push(event)), failed: (event: AuditEvent) => void unstored.push(event) };
+    const lost = { ...(cancelRequest(id) as object), sourceGranted: async () => false, audit } as never;
+    const refusal = await refusalOf(Promise.resolve(routeOf(w, a).handler(lost)));
+    expect({ code: refusal.code, reason: refusal.reason }).toEqual({ code: 'NOT_FOUND', reason: undefined });
+    const event = { actorId: PERSON, actorRole: 'investigator', action: 'agent.run.cancel', result: 'denied', sourceId: 'src-1', investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: id, traceId: 'trace-1' };
+    expect(queued).toEqual(queueFails ? [] : [event]);
+    expect(unstored).toEqual(queueFails ? [event] : []);
+    await pass(w, HEARTBEAT_MS);
+    expect(rowOf(w, id)).toMatchObject({ state: 'running', cancelRequested: false });
+    expect(closed(w)).toEqual([]);
+  });
+
+  it('still stops a run made under other access for an owner who holds the grant, and answers its state only', async () => {
+    const w = world();
+    const a = copy(w, 'owner-a');
+    const id = await startOn(a, stepsThenHold);
+    const narrowed = { ...(cancelRequest(id) as object), policyVersion: async () => 'p2', hiddenTypes: () => ({ entityTypes: ['Hidden'] }) } as never;
+    expect(await routeOf(w, a).handler(narrowed)).toEqual({ runId: id, outcome: 'cancelled', state: 'cancelled' });
+    expect(rowOf(w, id).state).toBe('cancelled');
   });
 
   it('says a run that already ended had ended, and its state stands', async () => {

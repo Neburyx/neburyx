@@ -71,9 +71,12 @@ const list = (version = SCOPE.patternListVersion): PackPatternList => ({ version
 const readRequest = (runId: string, over: { principalId?: string; investigationId?: string | null; patterns?: PackPatternList } = {}): ExtensionRequest =>
   ({
     principalId: over.principalId ?? PERSON,
+    principalRole: 'investigator',
+    traceId: 'trace-1',
     policyMasks: async () => false,
+    sourceGranted: async () => true,
     params: { id: over.investigationId ?? INVESTIGATION, runId },
-    ...(over.investigationId === null ? {} : { investigation: { id: over.investigationId ?? INVESTIGATION } }),
+    ...(over.investigationId === null ? {} : { investigation: { id: over.investigationId ?? INVESTIGATION, sourceId: SCOPE.sourceId } }),
     packPatterns: () => over.patterns ?? list(),
   }) as unknown as ExtensionRequest;
 
@@ -139,6 +142,28 @@ describe('the waiting step of a run, described to its owner (failure cases first
       expect(refusal, name).toEqual({ code, reason: code === 'SOURCE_UNAVAILABLE' ? 'run-source-unavailable' : undefined, message: '' });
     }
     expect(rowOf(r, run.runId).state).toBe('waiting');
+    await run.agent.cancel(run.runId);
+  });
+
+  it.each([false, true])('answers the one NOT_FOUND with one denied event once the grant of the source is gone, for a waiting run and for an id that is none, the event writer failing: %s', async (queueFails) => {
+    const r = rig();
+    const run = await startWaiting(r);
+    for (const runId of [run.runId, '0192f000-0000-7000-8000-00000000ffff']) {
+      const queued: AuditEvent[] = [];
+      const audit = { record: async (event: AuditEvent) => (queueFails ? Promise.reject(new Error('down')) : void queued.push(event)) } as AuditSink;
+      const asked = { ...readRequest(runId), audit, sourceGranted: async () => false, sourceReadable: async () => false } as unknown as ExtensionRequest;
+      expect(await refusalOf(routeOf(r).handler(asked) as Promise<unknown>)).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
+      expect(queued).toEqual(queueFails ? [] : [{ actorId: PERSON, actorRole: 'investigator', action: 'agent.run.continuation.read', result: 'denied', sourceId: 'src-1', investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: runId, traceId: 'trace-1' }]);
+    }
+    await run.agent.cancel(run.runId);
+  });
+
+  it('sends no cost, reads left or run time left for a person a type is hidden from under the same access, and keeps the time to decide', async () => {
+    const r = rig();
+    const run = await startWaiting(r);
+    const hidden = { ...readRequest(run.runId), hiddenTypes: () => ({ entityTypes: ['Hidden'], relationshipTypes: [], names: [], shown: { entityTypes: [], relationshipTypes: [], derivedRules: [] } }) } as unknown as ExtensionRequest;
+    const answer = agentRunContinuationResponseSchema.parse(await routeOf(r).handler(hidden));
+    expect(answer).toEqual({ runId: run.runId, waitId: rowOf(r, run.runId).wait?.id, stepKey: 'run-patterns', position: 1, label: LABELS[1], decideTimeLeftMs: WAIT_EXPIRY_MS, decided: false });
     await run.agent.cancel(run.runId);
   });
 

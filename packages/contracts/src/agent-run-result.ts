@@ -39,7 +39,7 @@ export const agentRunResultStepSchema = z.strictObject({
   state: z.enum(AGENT_STEP_STATES),
   count: agentRunCountSchema.optional(),
   outcomes: z.array(resultOutcomeSchema).max(AGENT_STEP_OUTCOMES_MAX),
-  coverage: z.array(z.enum(AGENT_COUNT_QUALITIES)).max(8),
+  coverage: z.array(z.enum(AGENT_COUNT_QUALITIES)).max(8).optional(),
 });
 
 /** What became of one pattern of the pack, by its position: a call with its entry's outcome, coverage and cost, or the code it was not run for. */
@@ -47,13 +47,14 @@ export const agentRunResultPatternSchema = z.strictObject({
   position,
   label: label.optional(),
   code: z.enum(AGENT_STEP_OUTCOME_CODES),
-  call: z.strictObject({ outcome: z.enum(ASSISTANT_STEP_OUTCOMES), coverage: z.array(z.enum(AGENT_COUNT_QUALITIES)).max(8), cost: z.strictObject({ reads: wholeCount, pages: wholeCount, rows: wholeCount, timeMs: wholeCount }) }).optional(),
+  call: z.strictObject({ outcome: z.enum(ASSISTANT_STEP_OUTCOMES), coverage: z.array(z.enum(AGENT_COUNT_QUALITIES)).max(8).optional(), cost: z.strictObject({ reads: wholeCount, pages: wholeCount, rows: wholeCount, timeMs: wholeCount }).optional() }).optional(),
 });
 
 /**
  * The result of a run for the person who started it, every reference re-authorized now for the viewer: the leads, the plan's version and the configured bounds of its widening and of its flow analysis's window (`flowWindow` `all-dates`: every date read up to the end of the run's day), the steps and the patterns, the charged read units, `partial`
  * as the status gives it (a retained result of a run that reached a limit after a completed step, or a run one of whose steps failed, was refused, stopped or ended partial, that step named in `steps`), and `notRead` for the retained result
  * of a run that reached a limit. When more leads were found than shown, `leadsNotShown` says so with no number. No value, no title.
+ * For a person a type is hidden from, what was used is left out: the reads used, `notRead`, every step and outcome count, the coverage and a call's cost.
  */
 export const agentRunResultResponseSchema = z.strictObject({
   runId: z.uuid(),
@@ -61,7 +62,7 @@ export const agentRunResultResponseSchema = z.strictObject({
   planVersion: z.string().min(1).max(64),
   partial: z.boolean(),
   notRead: z.enum(['lowerBound', 'unknown']).optional(),
-  usage: z.strictObject({ reads: z.strictObject({ used: wholeCount, limit: wholeCount }) }),
+  usage: z.strictObject({ reads: z.strictObject({ used: wholeCount.optional(), limit: wholeCount }) }),
   bounds: z.strictObject({ hops: wholeCount, windowsDays: z.array(wholeCount).max(8), flowWindow: z.literal('all-dates').optional() }),
   leads: z.array(agentRunResultLeadSchema).max(AGENT_RUN_MAX_LEADS),
   leadsNotShown: z.strictObject({ quality: z.literal('unknown') }).optional(),

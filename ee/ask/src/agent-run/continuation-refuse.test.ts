@@ -106,6 +106,19 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     expect(r.patternCalls()).toEqual([]);
   });
 
+  it('answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing', async () => {
+    const r = await rigWith();
+    await r.waiting();
+    const asked = { ...routeRequest(r.runId, { waitId: r.row().wait?.id, decision: 'confirm' }), sourceGranted: async () => false };
+    expect(await refusalOf(r.route.handler(asked))).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
+    expect(refusedCauses(r.events)).toEqual([{ phase: 'decision-refused', runId: r.runId, cause: 'access' }]);
+    expect(r.events.find((event) => event.action === RUN_DECISION_REFUSED_ACTION)?.result).toBe('denied');
+    expect(r.decide).not.toHaveBeenCalled();
+    await r.settled;
+    expect(r.row()).toMatchObject({ state: 'cancelled', cause: 'access-lost' });
+    expect(r.patternCalls()).toEqual([]);
+  });
+
   it('answers the host\'s NOT_FOUND to a person who lost the investigation, whose run ends access-lost by the owner\'s check with its closing event, and to a decision on a run the close of its investigation removed', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     const lost = await rigWith();

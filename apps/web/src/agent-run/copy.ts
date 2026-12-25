@@ -55,8 +55,9 @@ export const AGENT_COPY = {
 
 const readsText = (reads: number): string => `${formatNumber(reads)} ${reads === 1 ? 'read' : 'reads'}`;
 
-/** The cost of the waiting check (FR-1c2m): its declared maximum, labelled, or not known; then the reads left of the run's budget. The figure is returned apart so the card can set it off. */
-export function waitCostText(cost: { readonly reads: number } | undefined, readsLeft: number): { readonly before: string; readonly figure?: string; readonly after: string } {
+/** The cost of the waiting check: its declared maximum, labelled, or not known; then the reads left of the run's budget. The figure is returned apart so the card can set it off. Where the server sends no reads left, no figure is drawn at all. */
+export function waitCostText(cost: { readonly reads: number } | undefined, readsLeft: number | undefined): { readonly before: string; readonly figure?: string; readonly after: string } {
+  if (readsLeft === undefined) return { before: 'This check reads wider than a normal one.', after: '' };
   const left = `${readsText(readsLeft)} ${readsLeft === 1 ? 'is' : 'are'} left.`;
   if (cost === undefined) return { before: `This check reads wider than a normal one. Its cost is not known. ${left}`, after: '' };
   return { before: 'This check reads wider than a normal one. It needs ', figure: `up to ${readsText(cost.reads)} · maximum`, after: `; ${left}` };
@@ -151,9 +152,9 @@ const RAN: ReadonlySet<StepState> = new Set(['done', 'partial']);
 /** Endings that carry no "partial" on their count line. */
 const NEVER_PARTIAL: ReadonlySet<RunState> = new Set(['cancelled', 'failed']);
 
-/** The status line of an ended run: its elapsed time, how many of the plan's phases ended done or partial by the server's per-phase list, and "partial" in words where the status says so, except on a cancelled or failed run. */
-export const stepsRanLine = (time: string, state: RunState, steps: StepsOfRun, partial: boolean): string =>
-  `${time} · ${steps.filter((step) => RAN.has(step.state)).length} of ${steps.length} ${steps.length === 1 ? 'phase' : 'phases'} ran${partial && !NEVER_PARTIAL.has(state) ? ' · partial' : ''}`;
+/** The status line of an ended run: its elapsed time where the server sends it, how many of the plan's phases ended done or partial by the server's per-phase list, and "partial" in words where the status says so, except on a cancelled or failed run. */
+export const stepsRanLine = (time: string | undefined, state: RunState, steps: StepsOfRun, partial: boolean): string =>
+  `${time === undefined ? '' : `${time} · `}${steps.filter((step) => RAN.has(step.state)).length} of ${steps.length} ${steps.length === 1 ? 'phase' : 'phases'} ran${partial && !NEVER_PARTIAL.has(state) ? ' · partial' : ''}`;
 
 /** How a finished run's phases ended, counted from the server's per-phase list: completed, partial and not run (a stopped phase reads as not run), and refused or failed only where a phase has it; it points to the Checked list only where that is offered. */
 export function endCountsLine(steps: StepsOfRun, checkedListShown: boolean): string {

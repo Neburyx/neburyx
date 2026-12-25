@@ -2,7 +2,10 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { agentCheckedListResponseSchema, type AgentCheckedListItem, type AgentCheckedListResponse, type AgentRunStatusResponse } from '@neburyx/contracts';
-import type { AgentCallResult, ApiClient, ApiFailure } from '../api/client.js';
+import { createApiClient, type AgentCallResult, type ApiClient, type ApiFailure } from '../api/client.js';
+import { ApiClientProvider } from '../api/client-context.js';
+import { FAILURE_WORDS } from '../leads/copy.js';
+import { LeadsBody } from '../leads/leads-view.js';
 import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
@@ -12,8 +15,10 @@ import { AgentRunProvider } from './agent-context.js';
 import { AgentPanel } from './agent-panel.js';
 import { manualTimers, OTHER_RUN_ID, PLAN, RUN_ID, settle, statusOf } from './agent-test-kit.js';
 import { createCheckedList } from './checked-list-view.js';
+import refusal from './result-no-longer-valid.fixture.json' with { type: 'json' };
 import { AGENT_COPY, CAUSE_WORDS, GENERIC_STEP_NAME, REFUSAL_WORDS } from './copy.js';
 import { LookForMeControl } from './look-for-me-control.js';
+import { POLL_INTERVAL_MS } from './run-session.js';
 import { createRunSessions, runMemoryKey, type KeyValueStorage } from './run-sessions.js';
 import { createRunViewEntryRegistry, type RunViewEntryProps, type RunViewEntryRegistry } from './run-view-entries.js';
 
@@ -403,6 +408,30 @@ describe('how a run ended', () => {
       { key: 'widen', producesLeads: false, state: 'not run' },
     ]);
 
+  // the answer is the one the real route gives, which its own test holds to this same file
+  const noLongerValid = (): ApiClient => createApiClient(async () => new Response(JSON.stringify({ error: { ...refusal.error, traceId: 't' } }), { status: refusal.status }));
+
+  it.each([
+    ['finished', () => ended({ state: 'finished' })],
+    ['stopped by a limit after its lead step', limitAfterLeads],
+  ])('offers no lead and no Try again, and Run again first, for a run that %s and whose result is no longer valid', async (_name, status) => {
+    const client = noLongerValid();
+    const { entries } = draw({ getAgentRunStatus: async () => ok(status()), getAgentRunResult: client.getAgentRunResult }, { remembered: RUN_ID });
+    entries.register('leads', (props) => (
+      <ApiClientProvider client={client}>
+        <LeadsBody {...props} />
+      </ApiClientProvider>
+    ));
+    entries.register('checked-list', () => <p>checked list body</p>);
+    const view = panel();
+    expect(await within(view).findByText(FAILURE_WORDS['no-longer-valid'].sentence, { exact: false })).toBeTruthy();
+    await settle();
+    expect(within(view).queryByRole('button', { name: new RegExp(`${AGENT_COPY.showLeads}|${AGENT_COPY.tryAgain}`) })).toBeNull();
+    expect(within(view).getByRole('button', { name: AGENT_COPY.runAgain }).className).toBe('primary');
+    expect(within(view).getByRole('button', { name: AGENT_COPY.checkedList }).className).toBe('secondary');
+    if (status().state === 'finished') expect(within(view).getByText(FAILURE_WORDS['no-longer-valid'].headline)).toBeTruthy();
+  });
+
   it('offers the leads, marked partial, when a limit stopped the run after its lead step and the result released them', async () => {
     const { entries } = draw({ getAgentRunStatus: async () => ok(limitAfterLeads()), getAgentRunResult: async () => resultOf(2) }, { remembered: RUN_ID });
     entries.register('leads', () => <p>leads body</p>);
@@ -518,6 +547,53 @@ describe('how a run ended', () => {
     await userEvent.click(await within(panel()).findByRole('button', { name: AGENT_COPY.runAgain }));
     expect(await screen.findByRole('button', { name: AGENT_COPY.start })).toBeTruthy();
     expect(held.items.size).toBe(0);
+  });
+});
+
+describe('a run whose figures are not sent', () => {
+  /** What the server answers for a run made under other access: the states, the reasons and the configured limits. */
+  const withheld = (overrides: Partial<Status> = {}): Status => {
+    const { elapsedMs: _elapsed, ...status } = statusOf(
+      { usage: { reads: { limit: 40 }, timeMs: { limit: 300000 }, steps: { limit: 20 }, rows: { limit: 2000 } }, ...overrides },
+      overrides.steps ?? [
+        { key: 'read-selection', producesLeads: false, state: 'done' },
+        { key: 'widen', producesLeads: false, state: 'partial' },
+        { key: 'rank-and-group', producesLeads: true, state: 'not run', reason: 'over-allowance' },
+      ],
+    );
+    return status;
+  };
+  const EMPTY_FIGURE = /undefined|NaN|Reads \d|Time \d|0:00|rows read|Budget/;
+
+  it('draws a run going with each phase and its state, and no budget, time or figure', async () => {
+    draw({ getAgentRunStatus: async () => ok(withheld()) }, { remembered: RUN_ID });
+    const steps = within(await screen.findByRole('list', { name: AGENT_COPY.stepsLabel }));
+    expect(steps.getByText('Read the selection')).toBeTruthy();
+    expect(steps.getByText('Not run · over limit')).toBeTruthy();
+    expect(within(panel()).getByRole('button', { name: AGENT_COPY.cancel })).toBeTruthy();
+    expect(panel().querySelector('.agent-figures, .agent-bar, .agent-time, .agent-box')).toBeNull();
+    expect(panel().textContent).not.toMatch(EMPTY_FIGURE);
+  });
+
+  it('takes the time and the budget down once a later status stops sending them', async () => {
+    const timers = manualTimers();
+    const statuses = [statusOf(), withheld()];
+    draw({ getAgentRunStatus: async () => ok((statuses.length > 1 ? statuses.shift() : statuses[0]) as Status) }, { remembered: RUN_ID, timers });
+    await within(panel()).findByText(AGENT_COPY.budgetHeading);
+    await act(async () => {
+      timers.advance(POLL_INTERVAL_MS);
+      await settle();
+    });
+    expect(panel().querySelector('.agent-figures, .agent-time, .agent-box')).toBeNull();
+  });
+
+  it('says how an ended run stopped from the limits and counts its phases, with no time', async () => {
+    draw({ getAgentRunStatus: async () => ok(withheld({ state: 'cancelled', cause: 'cancelled-by-user' })) }, { remembered: RUN_ID });
+    const words = CAUSE_WORDS['cancelled-by-user']({ reads: 40, timeMs: 300000, steps: 20, rows: 2000 });
+    expect(await within(panel()).findByText(words.headline)).toBeTruthy();
+    expect(screen.getByText('2 of 3 phases ran')).toBeTruthy();
+    expect(panel().querySelector('.agent-figures')).toBeNull();
+    expect(panel().textContent).not.toMatch(/undefined|NaN|0:00/);
   });
 });
 

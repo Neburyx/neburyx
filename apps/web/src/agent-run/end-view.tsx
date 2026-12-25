@@ -11,6 +11,7 @@ import type { LeadsOfRun, RunSession } from './run-session.js';
 import type { RunViewEntries, RunViewEntryName, RunViewFeet } from './run-view-entries.js';
 import { isCompleted, leadStepCompleted } from './run-steps.js';
 import { StepsList } from './steps-list.js';
+import { FAILURE_WORDS } from '../leads/copy.js';
 
 type Status = AgentRunStatusResponse;
 export type EndTab = RunViewEntryName | 'steps';
@@ -55,6 +56,8 @@ function endWordsOf(status: Status, checkedListShown: boolean, leads: LeadsOfRun
       const words = CAUSE_WORDS[status.cause]({ reads: status.usage.reads.limit, timeMs: status.usage.timeMs.limit, steps: status.usage.steps.limit, rows: status.usage.rows.limit });
       if (!leadStepCompleted(status)) return { headline: words.headline, sentence: limitSentence(ran, 'before-leads') };
       if (leads === undefined) return { headline: words.headline, sentence: '' };
+      // the run has no Leads tab to say why, so the leads' own sentence stands here
+      if (leads.kind === 'no-longer-valid') return { headline: words.headline, sentence: FAILURE_WORDS['no-longer-valid'].sentence };
       return { headline: words.headline, sentence: limitSentence(ran, leads.kind === 'shown' ? 'leads-shown' : 'leads-not-read') };
     }
     case 'running':
@@ -146,6 +149,12 @@ type Drawn = ReadonlyArray<{ readonly action: EndAction; readonly primary: boole
 
 /** The buttons of each ending, in the frames' order with the one they draw as primary. */
 function drawnActionsOf(status: Status, leads: LeadsOfRun | undefined): Drawn {
+  // no lead of this result can be shown, now or on another try: what is left is what the frames draw for an ending with no leads
+  if (leads?.kind === 'no-longer-valid' && (status.state === 'finished' || status.state === 'limit-reached'))
+    return [
+      { action: 'checked-list', primary: false },
+      { action: 'run-again', primary: true },
+    ];
   switch (status.state) {
     case 'finished':
       return [
@@ -272,7 +281,7 @@ export function EndView({
         {alreadyEnded ? <AgentNotice text={AGENT_COPY.alreadyEnded} /> : null}
         <div className="agent-run-head">
           <span className={`agent-chip agent-chip-${status.state}`}>{STATE_CHIPS[status.state]}</span>
-          <span className="agent-time">{stepsRanLine(durationText(status.elapsedMs), status.state, status.steps, status.partial)}</span>
+          <span className="agent-time">{stepsRanLine(status.elapsedMs === undefined ? undefined : durationText(status.elapsedMs), status.state, status.steps, status.partial)}</span>
           {opened ? (
             <button type="button" className="secondary" onClick={() => session.runAgain()}>
               {AGENT_COPY.runAgain}

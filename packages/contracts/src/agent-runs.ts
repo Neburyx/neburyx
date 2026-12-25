@@ -43,7 +43,7 @@ export const agentRunStatusParamsSchema = z.strictObject({ id: z.uuid(), runId: 
 export const agentRunStatusQuerySchema = z.strictObject({ mask: z.enum(['true', 'false']).optional() });
 export type AgentRunStatusParams = z.infer<typeof agentRunStatusParamsSchema>;
 
-const limitedSchema = z.strictObject({ used: wholeCount, limit: wholeCount });
+const limitedSchema = z.strictObject({ used: wholeCount.optional(), limit: wholeCount });
 
 /** A count of what the run itself was authorized for, with the quality of the count: never a total of the source. */
 export const agentRunCountSchema = z.discriminatedUnion('quality', [
@@ -137,14 +137,15 @@ const agentRunStatusStepSchema = agentRunStepSchema.omit({ outcomes: true }).ext
 /**
  * The status of one run, for the person who started it: its state and cause, active time, usage against its limits, the counts of steps and refused steps, the model calls it made and the per-step list. Counts are exact counts of what the run did;
  * `notRead` says what the run did not read when it ended early. It holds no reference, no count of references, no value and no title.
+ * Where the figures cannot be told as the person's access now stands, what was used is left out (`elapsedMs`, every `used`, `refusedSteps`, `modelCalls`, `notRead` and the steps' counts) and the configured limits stay.
  */
 export const agentRunStatusResponseSchema = z.strictObject({
   runId: z.uuid(),
   state: z.enum(AGENT_RUN_STATES),
   cause: z.enum(AGENT_RUN_CAUSES).optional(),
   partial: z.boolean(),
-  elapsedMs: wholeCount,
-  usage: z.strictObject({ reads: limitedSchema, timeMs: limitedSchema, steps: limitedSchema, rows: limitedSchema, refusedSteps: wholeCount, modelCalls: wholeCount }),
+  elapsedMs: wholeCount.optional(),
+  usage: z.strictObject({ reads: limitedSchema, timeMs: limitedSchema, steps: limitedSchema, rows: limitedSchema, refusedSteps: wholeCount.optional(), modelCalls: wholeCount.optional() }),
   notRead: z.enum(['lowerBound', 'unknown']).optional(),
   steps: z.array(agentRunStatusStepSchema).max(100),
 }).refine((status) => (status.state === 'running' || status.state === 'waiting' ? status.cause === undefined : agentRunCauseFits(status.state, status.cause)), { message: 'a run in progress has no cause; an ended run has one of its state\'s causes' });
@@ -162,7 +163,7 @@ export type AgentRunCancelResponse = z.infer<typeof agentRunCancelResponseSchema
 /**
  * `GET /v1/agent/investigations/{id}/runs/{runId}/continuation`: the waiting step of a run, as its owner is asked to decide it. The wait's ID, the step's key, the pattern's position and its label (rendered from the pack's list only while
  * its version is the run's), the most the call may read (absent when the call declares no maximum), the reads left at the wait, the run's time left (paused while it waits), the time left to decide and whether a decision is already
- * written. Counts and bounds only: no reference, value or title.
+ * written. Counts and bounds only: no reference, value or title. For a person a type is hidden from, the cost, the reads left and the run's time left are left out.
  */
 export const agentRunContinuationResponseSchema = z
   .strictObject({
@@ -172,8 +173,8 @@ export const agentRunContinuationResponseSchema = z
     position: wholeCount.max(AGENT_PLAN_PATTERNS_MAX - 1).optional(),
     label: z.string().min(1).max(AGENT_PATTERN_LABEL_MAX).optional(),
     cost: z.strictObject({ quality: z.literal('maximum'), reads: z.number().int().positive() }).optional(),
-    readsLeft: wholeCount,
-    runTimeLeftMs: wholeCount,
+    readsLeft: wholeCount.optional(),
+    runTimeLeftMs: wholeCount.optional(),
     decideTimeLeftMs: wholeCount,
     decided: z.boolean(),
   })

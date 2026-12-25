@@ -635,6 +635,20 @@ describe('a retried start never runs twice (failure cases first)', () => {
     await rig.stop();
   });
 
+  it('answers the result of a run made under other access with what the run view is tested against', async () => {
+    const policy = { now: 1 };
+    const rig = await agentRig({ grantsVersion: () => policy.now });
+    const { runId } = (await rig.start()).json() as { runId: string };
+    await rig.ended(runId);
+    policy.now = 2;
+    const answer = await rig.rig.app.inject({ url: `${rig.url}/${runId}/result` });
+    const shared = JSON.parse(readFileSync(new URL('../../../../apps/web/src/agent-run/result-no-longer-valid.fixture.json', import.meta.url), 'utf8')) as { readonly status: number; readonly error: object };
+    const { traceId, ...error } = answer.json<{ error: { traceId: string } }>().error;
+    expect(traceId).toBeTruthy();
+    expect({ status: answer.statusCode, error }).toEqual(shared);
+    await rig.stop();
+  });
+
   it('stores the version of the decision on the source with the run', async () => {
     const rig = await agentRig({ grantsVersion: () => 4 });
     const started = await rig.start();
@@ -650,7 +664,12 @@ describe('a retried start never runs twice (failure cases first)', () => {
     const key = newKey();
     await lostSource.start(undefined, key);
     denied.now = true;
-    expectRefusal(await lostSource.start(undefined, key), 404, 'NOT_FOUND', false);
+    const denials = () => [...lostSource.durable, ...lostSource.rig.events].filter((event) => event.result === 'denied').map((event) => event.action);
+    const before = denials().length;
+    const replay = await lostSource.start(undefined, key);
+    expectRefusal(replay, 404, 'NOT_FOUND', false);
+    expect(replay.headers['idempotent-replay']).toBeUndefined();
+    expect(denials().slice(before)).toEqual(['request.replay']);
     denied.now = false;
     policy.now = 2;
     expectRefusal(await lostSource.start(undefined, key), 409, 'CONFLICT', false);
@@ -1095,5 +1114,62 @@ describe('the agent\'s routes in the API conventions', () => {
     expect(docs).toContain('alert creation, the start of an agent run |');
     expect(docs).toContain('None of these takes an `Idempotency-Key`');
     expect(docs).not.toMatch(/EP-\d+/);
+  });
+});
+
+describe('the routes of a run already started, under the access of now', () => {
+  const deniedOf = (rig: Rig) => rig.rig.events.filter((event) => event.result === 'denied').map((event) => event.action);
+
+  it('answers status, result, cancel and continuation with NOT_FOUND and one denied event each once the grant of the source is gone', async () => {
+    const denied = { now: false };
+    const rig = await agentRig({ deny: () => denied.now });
+    const { runId } = (await rig.start()).json() as { runId: string };
+    await rig.ended(runId);
+    denied.now = true;
+    const asked = [
+      { method: 'GET' as const, path: '', action: 'agent.run.status.read' },
+      { method: 'GET' as const, path: '/result', action: 'agent.run.result.read' },
+      { method: 'GET' as const, path: '/continuation', action: 'agent.run.continuation.read' },
+      { method: 'POST' as const, path: '/cancel', action: 'agent.run.cancel' },
+    ];
+    for (const { method, path, action } of asked) {
+      const before = deniedOf(rig).length;
+      const answer = await rig.rig.app.inject({ method, url: `${rig.url}/${runId}${path}`, ...(method === 'POST' ? { headers: { 'content-type': 'application/json' }, payload: {} } : {}) });
+      expectRefusal(answer, 404, 'NOT_FOUND', false);
+      await vi.waitFor(() => expect(deniedOf(rig).slice(before)).toEqual([action]));
+    }
+    await rig.stop();
+  });
+
+  it('answers the states and the configured limits of a run made under another version of the access, with no figure', async () => {
+    let version = 1;
+    const rig = await agentRig({ grantsVersion: () => version });
+    const { runId } = (await rig.start()).json() as { runId: string };
+    const made = await rig.ended(runId);
+    expect(made.usage.reads.used).toBeGreaterThan(0);
+    version = 2;
+    const now = await rig.status(runId);
+    expect(now).not.toHaveProperty('elapsedMs');
+    expect(now).not.toHaveProperty('notRead');
+    expect(JSON.stringify(now)).not.toMatch(/"used"|"count"|refusedSteps|modelCalls/);
+    expect(now.usage.reads.limit).toBe(made.usage.reads.limit);
+    expect(now.steps.map((step) => [step.key, step.state])).toEqual(made.steps.map((step) => [step.key, step.state]));
+    await rig.stop();
+  });
+
+  it('answers no figure once the source of the investigation was re-pointed, reading nothing from it', async () => {
+    const rig = await agentRig({ grantsVersion: () => 1 });
+    const { runId } = (await rig.start()).json() as { runId: string };
+    const made = await rig.ended(runId);
+    expect(made.usage.reads.used).toBeGreaterThan(0);
+    Object.assign(rig.rig.store.investigations[0] as object, { sourceIdentityHash: 'another-database' });
+    const before = rig.rig.events.length;
+    const calls = rig.rig.executor.calls.length;
+    const answer = await rig.rig.app.inject({ url: `${rig.url}/${runId}` });
+    expect(answer.statusCode).toBe(200);
+    expect(JSON.stringify(answer.json())).not.toMatch(/"used"|"count"|elapsedMs/);
+    expect(agentRunStatusResponseSchema.parse(answer.json()).state).toBe(made.state);
+    expect(rig.rig.events.slice(before)).toEqual([]);
+    await rig.stop();
   });
 });

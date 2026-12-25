@@ -136,7 +136,8 @@ export const routeRequest = (runId: string, body: unknown, over: { readonly prin
     params: { id: over.investigationId ?? INVESTIGATION, runId },
     query: {},
     policyMasks: async () => false,
-    ...(over.investigationId === null ? {} : { investigation: { id: over.investigationId ?? INVESTIGATION } }),
+    sourceGranted: async () => true,
+    ...(over.investigationId === null ? {} : { investigation: { id: over.investigationId ?? INVESTIGATION, sourceId: RIG_SCOPE.sourceId } }),
     body,
   }) as unknown as ExtensionRequest;
 

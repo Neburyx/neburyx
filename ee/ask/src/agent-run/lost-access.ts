@@ -1,4 +1,18 @@
-import type { AuditEvent, ExtensionRequest } from '@neburyx/contracts';
+import { ExtensionRefusal, type AuditEvent, type ExtensionRequest } from '@neburyx/contracts';
+
+export const RUN_STATUS_READ_ACTION = 'agent.run.status.read';
+export const RUN_CANCEL_ACTION = 'agent.run.cancel';
+
+/**
+ * A run is answered and stopped only while its person holds the grant of its source, one since removed included. Without it the one `NOT_FOUND`, with one `denied` event of the route's action: queued, so the refusal stands when it cannot be stored.
+ */
+export async function requireRunGrant(request: ExtensionRequest, investigation: { readonly id: string; readonly sourceId: string }, action: string, runId: string): Promise<void> {
+  if (request.sourceGranted === undefined) throw new Error('the request cannot tell whether the source is granted');
+  if (await request.sourceGranted(investigation.sourceId)) return;
+  const event: AuditEvent = { actorId: request.principalId, actorRole: request.principalRole, action, result: 'denied', sourceId: investigation.sourceId, investigationId: investigation.id, resourceType: 'agent-run', resourceRef: runId, traceId: request.traceId };
+  await request.audit.record(event).catch(() => request.audit.failed?.(event));
+  throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+}
 
 /**
  * For a stored read that is about to say it cannot be shown, or to show less: queues `denied` when the person may no longer read the source, or, for a record made with values, may no longer read it without the mask.

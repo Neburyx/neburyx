@@ -22,7 +22,26 @@ function useShownElapsed(session: RunSession, anchor: ElapsedAnchor | undefined,
   return anchor === undefined ? undefined : shownElapsedMs(anchor, Math.max(now, anchor.atMs), advancing, limitMs);
 }
 
-/** A run going or waiting: the state, the elapsed time against the limit, Cancel, the plan's steps and the budget used, each figure the server's with its label. */
+/** The budget used, each figure the server's with its label. A status that sends nothing of what was used draws no box: nothing is shown as zero. */
+function BudgetBox({ status, elapsed }: { readonly status: AgentRunStatusResponse; readonly elapsed: number | undefined }) {
+  const { elapsedMs, usage: { reads, timeMs } } = status;
+  if (reads.used === undefined || elapsedMs === undefined) return null;
+  return (
+    <section className="agent-box">
+      <p className="agent-label">{AGENT_COPY.budgetHeading}</p>
+      <p className="agent-figures">
+        {readsLine(reads.used, reads.limit)}
+        {' · '}
+        {`Time ${elapsedOf(elapsed ?? elapsedMs, timeMs.limit)}`}
+      </p>
+      <div className="agent-bar" aria-hidden="true">
+        <span style={{ width: `${reads.limit === 0 ? 0 : Math.min(100, (reads.used / reads.limit) * 100)}%` }} />
+      </div>
+    </section>
+  );
+}
+
+/** A run going or waiting: the state, the elapsed time against the limit, Cancel, the plan's steps and the budget used. */
 export function RunView({
   session,
   status,
@@ -72,19 +91,7 @@ export function RunView({
             {...(status.state === 'waiting' && continuation !== undefined ? { waiting: <ContinuationCard session={session} continuation={continuation} /> } : {})}
           />
         )}
-        {status === undefined ? null : (
-          <section className="agent-box">
-            <p className="agent-label">{AGENT_COPY.budgetHeading}</p>
-            <p className="agent-figures">
-              {readsLine(status.usage.reads.used, status.usage.reads.limit)}
-              {' · '}
-              {`Time ${elapsedOf(elapsed ?? status.elapsedMs, status.usage.timeMs.limit)}`}
-            </p>
-            <div className="agent-bar" aria-hidden="true">
-              <span style={{ width: `${status.usage.reads.limit === 0 ? 0 : Math.min(100, (status.usage.reads.used / status.usage.reads.limit) * 100)}%` }} />
-            </div>
-          </section>
-        )}
+        {status === undefined ? null : <BudgetBox status={status} elapsed={elapsed} />}
       </div>
       <AgentFoot />
     </>

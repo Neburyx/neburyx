@@ -1,0 +1,11 @@
+{
+  "status": 409,
+  "error": {
+    "code": "CONFLICT",
+    "message": "The access rules, the mapping or the patterns of this source changed since the run, so its result is no longer shown. Start a new run.",
+    "retryable": false,
+    "details": {
+      "reason": "record-no-longer-valid"
+    }
+  }
+}

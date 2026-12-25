@@ -14,7 +14,43 @@ const DESCRIPTOR: PlanDescriptor = { version: 'plan.1', steps: [{ key: 'look', p
 const MATCHING: CurrentBinding = { policyVersion: 'p1', mappingVersion: 'm1', mask: false };
 const startRequest: StartRequest = { principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: () => undefined } as unknown as AuditSink, askClassifier: undefined as never, caseSummarizer: undefined as never };
 
-const readRequest = (runId: string, over: { principalId?: string; investigationId?: string } = {}): ExtensionRequest => ({ principalId: over.principalId ?? PERSON, policyMasks: async () => false, params: { id: over.investigationId ?? INVESTIGATION, runId }, investigation: { id: over.investigationId ?? INVESTIGATION } }) as unknown as ExtensionRequest;
+interface Access {
+  readonly principalId?: string;
+  readonly investigationId?: string;
+  /** Whether the person holds the grant of the source; they do when absent. */
+  readonly granted?: boolean;
+  readonly typeHidden?: boolean;
+  readonly sourceChanged?: boolean;
+  readonly queueFails?: boolean;
+}
+
+function accessRequest(runId: string, over: Access = {}) {
+  const queued: AuditEvent[] = [];
+  const unstored: AuditEvent[] = [];
+  const checked: unknown[] = [];
+  const investigationId = over.investigationId ?? INVESTIGATION;
+  const request = {
+    principalId: over.principalId ?? PERSON,
+    principalRole: 'investigator',
+    traceId: 'trace-1',
+    policyMasks: async () => false,
+    params: { id: investigationId, runId },
+    investigation: { id: investigationId, sourceId: 'src-1' },
+    sourceGranted: async () => over.granted !== false,
+    hiddenTypes: () => (over.typeHidden === true ? { entityTypes: ['Hidden'], relationshipTypes: [], names: [], shown: { entityTypes: [], relationshipTypes: [], derivedRules: [] } } : undefined),
+    checkStored: async (scope: unknown, copies: readonly unknown[]) => {
+      checked.push([scope, copies]);
+      return { restricted: false, sourceChanged: over.sourceChanged === true, copies: [] };
+    },
+    audit: {
+      record: async (event: AuditEvent) => (over.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)),
+      failed: (event: AuditEvent) => void unstored.push(event),
+    },
+  } as unknown as ExtensionRequest;
+  return { request, queued, unstored, checked };
+}
+
+const readRequest = (runId: string, over: Access = {}): ExtensionRequest => accessRequest(runId, over).request;
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => undefined;
@@ -145,9 +181,10 @@ describe('the status of a run, for the person who started it and no other', () =
     for (const binding of changed) {
       const answer = (await routeOf(r.store, binding).handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
       expect(answer.steps[0]).not.toHaveProperty('count');
-      expect(JSON.stringify(answer)).not.toMatch(/count|mismatch|withheld|version/);
-      expect({ ...answer, steps: [] }).toEqual({ ...matching, steps: [] });
+      expect(JSON.stringify(answer)).not.toMatch(/mismatch|withheld|version/);
       expect(answer.steps.map((step) => [step.key, step.state])).toEqual(matching.steps.map((step) => [step.key, step.state]));
+      // the mapping and the mask are not the person's access: what the run used is still theirs to see
+      if (binding?.policyVersion === 'p1') expect({ ...answer, steps: [] }).toEqual({ ...matching, steps: [] });
     }
     await held.end();
   });
@@ -163,6 +200,98 @@ describe('the status of a run, for the person who started it and no other', () =
     await expect(route.handler(readRequest(held.runId))).rejects.toBeDefined();
     r.store.failing.clear();
     await held.end();
+  });
+});
+
+describe('the status of a run when the access it was made under no longer holds', () => {
+  /** A run that used of each limit, reached one, and has a call that did not run: every figure a status can send. */
+  async function endedRun(over: Partial<RunRow> = {}) {
+    const r = rig();
+    const started = await createAgentRuns(r.deps).start({ request: startRequest, investigationId: INVESTIGATION, descriptor: DESCRIPTOR, plan: async () => 'finished' });
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    const row = rowOf(r.store, started.runId);
+    r.store.rows.set(row.id, {
+      ...row,
+      state: 'limit-reached',
+      cause: 'reads',
+      usage: { ...row.usage, reads: 7, steps: 3, rows: 91, refusedSteps: 2, completedCalls: 3 },
+      summary: [
+        { key: 'look', producesLeads: false, state: 'done', count: { quality: 'exact', value: 91 } },
+        { key: 'rank', producesLeads: true, state: 'not run', reason: 'over-allowance', outcomes: [{ code: 'over-allowance', position: 0 }] },
+      ],
+      ...over,
+    });
+    return { store: r.store, runId: row.id, limits: row.limits };
+  }
+
+  const statesOnly = (runId: string, limits: RunRow['limits']) => ({
+    runId,
+    state: 'limit-reached',
+    cause: 'reads',
+    partial: true,
+    usage: { reads: { limit: limits.reads }, timeMs: { limit: limits.timeMs }, steps: { limit: limits.steps }, rows: { limit: limits.rows } },
+    steps: [
+      { key: 'look', producesLeads: false, state: 'done' },
+      { key: 'rank', producesLeads: true, state: 'not run', reason: 'over-allowance', notRun: [{ position: 0, reason: 'over-allowance' }] },
+    ],
+  });
+
+  const answered = async (route: ReturnType<typeof routeOf>, request: ExtensionRequest) => {
+    const answer = await route.handler(request);
+    expect(agentRunStatusResponseSchema.safeParse(answer).success).toBe(true);
+    return answer;
+  };
+
+  it.each([false, true])('is the one NOT_FOUND with one denied event once the grant of the source is gone, the event writer failing: %s', async (queueFails) => {
+    const run = await endedRun();
+    const route = routeOf(run.store, MATCHING);
+    for (const runId of [run.runId, '0192f000-0000-7000-8000-00000000ffff']) {
+      const asked = accessRequest(runId, { granted: false, queueFails });
+      const refusal = await refusalOf(route.handler(asked.request));
+      expect({ code: refusal.code, reason: refusal.reason, message: refusal.message }).toEqual({ code: 'NOT_FOUND', reason: undefined, message: '' });
+      const event = { actorId: PERSON, actorRole: 'investigator', action: 'agent.run.status.read', result: 'denied', sourceId: 'src-1', investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: runId, traceId: 'trace-1' };
+      expect(asked.queued).toEqual(queueFails ? [] : [event]);
+      expect(asked.unstored).toEqual(queueFails ? [event] : []);
+      expect(asked.checked).toEqual([]);
+    }
+  });
+
+  it('answers no figure for a run made under another version of the access, one made with no sign-in among them', async () => {
+    for (const version of ['p0', 'none']) {
+      const run = await endedRun({ policyVersion: version });
+      expect(await answered(routeOf(run.store, MATCHING), readRequest(run.runId))).toEqual(statesOnly(run.runId, run.limits));
+    }
+  });
+
+  it('answers no figure for a person a type is hidden from, under the same version of the access', async () => {
+    const run = await endedRun();
+    expect(await answered(routeOf(run.store, MATCHING), readRequest(run.runId, { typeHidden: true }))).toEqual(statesOnly(run.runId, run.limits));
+  });
+
+  it('answers no figure once the source was removed or re-pointed, and reads nothing to tell', async () => {
+    const run = await endedRun();
+    const asked = accessRequest(run.runId, { sourceChanged: true });
+    expect(await answered(routeOf(run.store, MATCHING), asked.request)).toEqual(statesOnly(run.runId, run.limits));
+    expect(asked.checked).toEqual([[{ investigationId: INVESTIGATION, sourceId: 'src-1', madeUnder: 'p1' }, []]]);
+  });
+
+  it('answers no elapsed time for a run still going under other access, and its state', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    const answer = (await answered(routeOf(r.store, { ...MATCHING, policyVersion: 'p2' }), readRequest(held.runId))) as ReturnType<typeof statusOf>;
+    expect(answer.state).toBe('running');
+    expect(answer).not.toHaveProperty('elapsedMs');
+    expect(JSON.stringify(answer.usage)).not.toMatch(/used|refused|modelCalls/);
+    await held.end();
+  });
+
+  it('answers every figure as before when nothing changed and nothing is hidden, with no sign-in too', async () => {
+    const run = await endedRun();
+    const figures = { notRead: 'lowerBound', usage: { reads: { used: 7 }, steps: { used: 3 }, rows: { used: 91 }, refusedSteps: 2, modelCalls: 0 } };
+    expect(await answered(routeOf(run.store, MATCHING), readRequest(run.runId))).toMatchObject({ ...figures, steps: [{ count: { quality: 'exact', value: 91 } }, {}] });
+    const community = await endedRun({ policyVersion: 'none' });
+    expect(await answered(routeOf(community.store, { ...MATCHING, policyVersion: 'none' }), readRequest(community.runId))).toMatchObject(figures);
   });
 });
 
@@ -197,7 +326,7 @@ describe('what the status says of a run', () => {
     await pass(r.store, 5_000);
     const resumed = (await route.handler(readRequest(held.runId))) as ReturnType<typeof statusOf>;
     expect(resumed.state).toBe('running');
-    expect(resumed.elapsedMs).toBe(at.elapsedMs + 5_000);
+    expect(resumed.elapsedMs).toBe((at.elapsedMs ?? Number.NaN) + 5_000);
     await held.end();
   });
 

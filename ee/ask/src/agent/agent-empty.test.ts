@@ -93,7 +93,7 @@ async function ran(script: Script = {}) {
   });
   const hidden = script.hidden ?? new Set<string>();
   const readElements = async (_scope: unknown, refs: ElementRefs): Promise<SummaryReading> => ({ nodes: refs.entities.filter((ref) => !hidden.has(entityViewKey(ref))).map((ref) => ({ ref })), edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0 }, uncounted: 0 }) as unknown as SummaryReading;
-  const resultRequest = { principalId: PERSON, params: { id: INVESTIGATION, runId: row.id }, investigation: { id: INVESTIGATION, sourceId: SOURCE }, readElements, packPatterns: () => ({ version: 'list.1', patterns }) } as unknown as ExtensionRequest;
+  const resultRequest = { principalId: PERSON, params: { id: INVESTIGATION, runId: row.id }, investigation: { id: INVESTIGATION, sourceId: SOURCE }, sourceGranted: async () => true, readElements, packPatterns: () => ({ version: 'list.1', patterns }) } as unknown as ExtensionRequest;
   const result = async (): Promise<AgentRunResultResponse> => agentRunResultResponseSchema.parse(await route.handler(resultRequest));
   const refusal = async (): Promise<unknown> => route.handler(resultRequest).then(() => undefined, (error: unknown) => error);
   return { row: row as RunRow, result, refusal, status: statusOf(row, row.endedAtMs ?? 0, true) };

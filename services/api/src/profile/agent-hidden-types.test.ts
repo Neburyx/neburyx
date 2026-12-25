@@ -1,4 +1,4 @@
-import { agentRunResultResponseSchema, entityViewKey } from '@neburyx/contracts';
+import { agentRunAuditDetailSchema, agentRunResultResponseSchema, entityViewKey } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { parseMapping } from '../mapping/load.js';
 import { packRig } from '../testing/agent-pack-rig.js';
@@ -18,7 +18,7 @@ function hiddenTypeOf(pack: Pack) {
   return { hidden, declared };
 }
 
-/** One finished run: what it states it did and found, and the text of every statement it sent, the schema read apart. */
+/** One finished run: what its closing event says it did, what its status tells the person of it and what it found, and the text of every statement it sent, the schema read apart. */
 async function statementsOf(pack: Pack, restriction: Parameters<typeof packRig>[4]) {
   const rig = await packRig(pack, {}, undefined, undefined, restriction);
   const runId = await rig.begin();
@@ -26,11 +26,16 @@ async function statementsOf(pack: Pack, restriction: Parameters<typeof packRig>[
   const result = agentRunResultResponseSchema.parse((await rig.result(runId)).json());
   const repeated = result.leads.find((lead) => lead.reason === 'repeated-structure');
   const found = entityViewKey({ sourceId: rig.source.id, entityType: rig.shape.anchor.type, stableId: 'S-2' });
-  const figures = { steps: usage.steps.used, rows: usage.rows.used, lead: repeated?.count, namesTheOtherStart: repeated?.references.includes(found) };
+  const closing = rig.events(runId).find((event) => event.action === 'agent.run.closed');
+  const closed = agentRunAuditDetailSchema.parse((closing?.detail as { run: unknown }).run);
+  if (closed.phase !== 'closed') throw new Error('the run has no closing event');
+  const figures = { steps: closed.steps, rows: closed.cost.rows, lead: repeated?.count, namesTheOtherStart: repeated?.references.includes(found) };
+  const told = [usage.steps.used, usage.rows.used];
+  const resultTold = { reads: result.usage.reads.used !== undefined, coverage: result.steps.some((step) => step.coverage !== undefined), cost: result.patterns.some((pattern) => pattern.call?.cost !== undefined) };
   const statements = rig.app.executor.calls.filter((call) => call.templateId !== 'schema-indexes').map((call) => call.cypher);
   const reads = [...rig.gateCalls];
   await rig.stop();
-  return { state, figures, statements, reads };
+  return { state, figures, told, resultTold, statements, reads };
 }
 
 describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a type is hidden from, on the %s pack', (pack) => {
@@ -41,6 +46,10 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a
     const free = await statementsOf(pack, {});
     expect([restricted.state, free.state]).toEqual(['finished', 'finished']);
     // the seeded pattern's one match, of two starts and what they share, is found and counted
+    expect(restricted.told).toEqual([undefined, undefined]);
+    expect(restricted.resultTold).toEqual({ reads: false, coverage: false, cost: false });
+    expect(free.resultTold).toEqual({ reads: true, coverage: true, cost: true });
+    expect(free.told).toEqual([free.figures.steps, free.figures.rows]);
     expect(restricted.figures.steps).toBeGreaterThan(0);
     expect(restricted.figures.rows).toBeGreaterThan(0);
     expect(restricted.figures).toMatchObject({ lead: { value: 3 }, namesTheOtherStart: true });

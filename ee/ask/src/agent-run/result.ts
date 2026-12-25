@@ -6,8 +6,8 @@ import { leadTextOf } from './lead-text.js';
 import { STOPPED_SHORT, type StartRequest } from './lifecycle.js';
 import type { RunRow, SummaryEntry } from './model.js';
 import type { RunRecordAnswer } from './record.js';
-import { shownLabel, statusOf } from './status.js';
-import { recordLostAccess } from './lost-access.js';
+import { hidesTypes, shownLabel, statusOf } from './status.js';
+import { recordLostAccess, requireRunGrant } from './lost-access.js';
 
 type Result = AgentRunResultResponse;
 type ResultStep = Result['steps'][number];
@@ -58,23 +58,23 @@ export async function readableKeys(request: ExtensionRequest, row: Pick<RunRow, 
 /** A count of a step or an outcome: its stored figure only when every reference of the step's own entries is readable now; otherwise unknown, with no number someone could subtract to find a hidden one. */
 const countShown = (count: SummaryEntry['count'], whole: boolean): ResultStep['count'] => (count === undefined ? undefined : whole ? (count.quality === 'unknown' ? { quality: 'unknown' } : { quality: count.quality, value: count.value }) : { quality: 'unknown' });
 
-function stepOf(entry: SummaryEntry, own: readonly AgentRunEntry[], whole: boolean): ResultStep {
-  const count = countShown(entry.count, whole);
+function stepOf(entry: SummaryEntry, own: readonly AgentRunEntry[], whole: boolean, figures: boolean): ResultStep {
+  const count = figures ? countShown(entry.count, whole) : undefined;
   const read = [...new Set(own.flatMap((each) => each.coverage))];
   // a step that stopped at the budget or was cut read less than it set out to: its coverage is never exact alone
   const cut = (entry.outcomes ?? []).some((outcome) => STOPPED_SHORT.has(outcome.code)) && read.every((quality) => quality === 'exact');
   const coverage = cut ? [...read, 'lowerBound' as const] : read;
   const outcomes = (entry.outcomes ?? []).map((outcome) => {
-    const shown = outcome.count === undefined ? undefined : UNSTORED_COUNTS.has(outcome.code) ? { quality: 'unknown' as const } : countShown(outcome.count, whole);
+    const shown = !figures || outcome.count === undefined ? undefined : UNSTORED_COUNTS.has(outcome.code) ? { quality: 'unknown' as const } : countShown(outcome.count, whole);
     return { code: outcome.code, ...(outcome.position === undefined ? {} : { position: outcome.position }), ...(shown === undefined ? {} : { count: shown }) };
   });
-  return { key: entry.key, producesLeads: entry.producesLeads, state: entry.state, ...(count === undefined ? {} : { count }), outcomes, coverage };
+  return { key: entry.key, producesLeads: entry.producesLeads, state: entry.state, ...(count === undefined ? {} : { count }), outcomes, ...(figures ? { coverage } : {}) };
 }
 
-function patternOf(outcome: Outcome & { readonly position: number }, entries: ReadonlyMap<string, AgentRunEntry>, labels: readonly string[] | undefined): ResultPattern {
+function patternOf(outcome: Outcome & { readonly position: number }, entries: ReadonlyMap<string, AgentRunEntry>, labels: readonly string[] | undefined, figures: boolean): ResultPattern {
   const call = outcome.code === 'pattern-called' && outcome.stepId !== undefined ? entries.get(outcome.stepId) : undefined;
   const label = shownLabel(labels?.[outcome.position]);
-  return { position: outcome.position, ...(label === undefined ? {} : { label }), code: outcome.code, ...(call === undefined ? {} : { call: { outcome: call.outcome, coverage: [...call.coverage], cost: { ...call.cost } } }) };
+  return { position: outcome.position, ...(label === undefined ? {} : { label }), code: outcome.code, ...(call === undefined ? {} : { call: { outcome: call.outcome, ...(figures ? { coverage: [...call.coverage], cost: { ...call.cost } } : {}) } }) };
 }
 
 /** The leads the viewer may see: each lead's readable references in their stable-key order, its subject the first of them, its count a lower bound of them, exact for a finding read whole and shown whole; a lead with none left is dropped and the rest ranked again in their stored order. */
@@ -108,8 +108,9 @@ function leadsOf(leads: readonly AgentRunLead[], readable: ReadonlySet<string>, 
 /**
  * The result of a run, every reference re-authorized now for the viewer: the leads, the steps and the patterns, each from its stored source. A step's count and its outcomes' counts keep their stored figure only while every reference of
  * the step's own entries is readable; the leads cut and the findings dropped are said with no number. Labels come from the pack's list only while its version is the one the run was bound to; no label is stored.
+ * With no `figures`, nothing the run used is told: no reads used, step or outcome count, coverage or cost.
  */
-export function resultOf(row: RunRow, leads: readonly AgentRunLead[], readable: ReadonlySet<string>, labels: readonly string[] | undefined, bounds: ResultBounds): Result {
+export function resultOf(row: RunRow, leads: readonly AgentRunLead[], readable: ReadonlySet<string>, labels: readonly string[] | undefined, bounds: ResultBounds, figures = true): Result {
   const byStep = new Map<string, AgentRunEntry[]>();
   for (const entry of row.entries) if (entry.stepKey !== undefined) byStep.set(entry.stepKey, [...(byStep.get(entry.stepKey) ?? []), entry]);
   // an entry with no step key cannot be told apart: then no step's counted scope is known, and no stored count is shown
@@ -117,10 +118,10 @@ export function resultOf(row: RunRow, leads: readonly AgentRunLead[], readable: 
   const entries = new Map(row.entries.map((entry) => [entry.stepId, entry]));
   const steps = row.summary.map((entry) => {
     const own = byStep.get(entry.key) ?? [];
-    return stepOf(entry, own, placed && own.every((each) => each.references.every((reference) => readable.has(reference))));
+    return stepOf(entry, own, placed && own.every((each) => each.references.every((reference) => readable.has(reference))), figures);
   });
-  const patterns = row.summary.flatMap((entry) => (entry.outcomes ?? []).flatMap((outcome) => (outcome.position === undefined ? [] : [patternOf({ ...outcome, position: outcome.position }, entries, labels)])));
-  const status = statusOf(row, row.endedAtMs ?? row.startedAtMs, false);
+  const patterns = row.summary.flatMap((entry) => (entry.outcomes ?? []).flatMap((outcome) => (outcome.position === undefined ? [] : [patternOf({ ...outcome, position: outcome.position }, entries, labels, figures)])));
+  const status = statusOf(row, row.endedAtMs ?? row.startedAtMs, false, undefined, figures);
   const limitReached = row.state === 'limit-reached';
   const cut = row.summary.some((entry) => entry.producesLeads && (entry.outcomes ?? []).some((outcome) => outcome.code === 'leads-not-shown'));
   return {
@@ -138,7 +139,7 @@ export function resultOf(row: RunRow, leads: readonly AgentRunLead[], readable: 
   };
 }
 
-/** `GET /v1/agent/investigations/{id}/runs/{runId}/result`: the result of a run for the person who started it. A run that is not theirs, or has no result, is the one identical NOT_FOUND; a record whose bindings changed is a CONFLICT. */
+/** `GET /v1/agent/investigations/{id}/runs/{runId}/result`: the result of a run for the person who started it, while they hold the grant of its source. A run that is not theirs, or has no result, is the one identical NOT_FOUND; a record whose bindings changed is a CONFLICT. */
 export function createAgentRunResultRoute(options: AgentRunResultOptions): ExtensionRoute {
   return {
     method: 'GET',
@@ -153,6 +154,7 @@ export function createAgentRunResultRoute(options: AgentRunResultOptions): Exten
     async handler(request: ExtensionRequest): Promise<Result> {
       const { id, runId } = request.params as AgentRunStatusParams;
       if (request.investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      await requireRunGrant(request, request.investigation, RUN_RESULT_READ_ACTION, runId);
       const answer = await options.readRecord(request, id, runId);
       if (!answer.ok && answer.code === 'RECORD_NO_LONGER_VALID') await recordLostAccess(request, request.investigation.sourceId, { action: RUN_RESULT_READ_ACTION, investigationId: id, resourceType: 'agent-run', resourceRef: runId }, { madeMasked: answer.madeMasked });
       if (!answer.ok) throw answer.code === 'RECORD_NO_LONGER_VALID' ? new ExtensionRefusal({ code: 'CONFLICT', reason: 'record-no-longer-valid' }) : new ExtensionRefusal({ code: 'NOT_FOUND' });
@@ -161,7 +163,7 @@ export function createAgentRunResultRoute(options: AgentRunResultOptions): Exten
       const readable = await readableKeys(request, row, keys);
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
-      const result = resultOf(row, answer.leads, readable, labels, options.bounds);
+      const result = resultOf(row, answer.leads, readable, labels, options.bounds, !hidesTypes(request, row.sourceId));
       await storeThreadDelivery(options.durable, request, RUN_RESULT_READ_ACTION, { id, sourceId: row.sourceId }, { resourceType: 'agent-run', resourceRef: runId, detail: { delivered: { items: result.leads.length } } });
       return result;
     },

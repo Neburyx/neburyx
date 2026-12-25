@@ -10347,7 +10347,6 @@
                   }
                 },
                 "required": [
-                  "used",
                   "limit"
                 ],
                 "additionalProperties": false
@@ -10367,7 +10366,6 @@
                   }
                 },
                 "required": [
-                  "used",
                   "limit"
                 ],
                 "additionalProperties": false
@@ -10387,7 +10385,6 @@
                   }
                 },
                 "required": [
-                  "used",
                   "limit"
                 ],
                 "additionalProperties": false
@@ -10407,7 +10404,6 @@
                   }
                 },
                 "required": [
-                  "used",
                   "limit"
                 ],
                 "additionalProperties": false
@@ -10427,9 +10423,7 @@
               "reads",
               "timeMs",
               "steps",
-              "rows",
-              "refusedSteps",
-              "modelCalls"
+              "rows"
             ],
             "additionalProperties": false
           },
@@ -10561,7 +10555,6 @@
           "runId",
           "state",
           "partial",
-          "elapsedMs",
           "usage",
           "steps"
         ],
@@ -10616,7 +10609,6 @@
                   }
                 },
                 "required": [
-                  "used",
                   "limit"
                 ],
                 "additionalProperties": false
@@ -10975,8 +10967,7 @@
                 "key",
                 "producesLeads",
                 "state",
-                "outcomes",
-                "coverage"
+                "outcomes"
               ],
               "additionalProperties": false
             }
@@ -11089,9 +11080,7 @@
                     }
                   },
                   "required": [
-                    "outcome",
-                    "coverage",
-                    "cost"
+                    "outcome"
                   ],
                   "additionalProperties": false
                 }
@@ -11657,8 +11646,6 @@
           "runId",
           "waitId",
           "stepKey",
-          "readsLeft",
-          "runTimeLeftMs",
           "decideTimeLeftMs",
           "decided"
         ],

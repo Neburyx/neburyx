@@ -1414,7 +1414,7 @@ All `permission: principal`. The agent routes are mounted only where the agent i
 |---|---|
 | `GET /v1/agent/plan` | The plan, as above |
 | `POST /v1/agent/investigations/{id}/runs` | Starts a run. Needs `Idempotency-Key`. Body `{sourceId, selection, mask?}`; the selection is 1 to 25 view keys of entities or stored or aggregated relationships, each once, none derived. Answers `{runId}` |
-| `GET .../runs/{runId}` | Status: state, cause, `partial`, `elapsedMs`, usage (reads, timeMs, steps, rows, each used and limit; `refusedSteps`; `modelCalls`), `notRead`, steps |
+| `GET .../runs/{runId}` | Status: state, cause, `partial`, `elapsedMs`, usage (reads, timeMs, steps, rows, each used and limit; `refusedSteps`; `modelCalls`), `notRead`, steps. What the run used is left out once the access it was made under no longer holds; the limits stay |
 | `GET .../runs/{runId}/result` | Leads (every reference re-authorized through the gate, in chunks of at most 100), steps, patterns, bounds |
 | `GET .../runs/{runId}/checked-list` | The list of what was checked, built on display, not stored |
 | `POST .../runs/{runId}/cancel` | Outcomes `cancelled`, `cancelling`, `already-ended` |
@@ -1423,7 +1423,7 @@ All `permission: principal`. The agent routes are mounted only where the agent i
 | `POST /v1/investigations/{id}/checked-lists` | Saves a run's checked list from the server's own run record; 201 `{listId, savedAt, runShortId}` |
 | `GET /v1/investigations/{id}/checked-list?mask=` | The caller's saved list, else the investigation's newest |
 
-Refusals: one run in progress per person (unique index `agent_runs_one_in_progress_per_person`; a second start is `CONFLICT` `run-in-progress` with the `runId`); an investigation that is not open is `investigation-read-only`; a source or investigation not available is `SOURCE_UNAVAILABLE`; a `sourceId` that differs from the investigation's is `INVALID_REQUEST` `agent-source-mismatch`. A run belongs to its starter: anyone else, and an unknown run, get one identical `NOT_FOUND`.
+Refusals: one run in progress per person (unique index `agent_runs_one_in_progress_per_person`; a second start is `CONFLICT` `run-in-progress` with the `runId`); an investigation that is not open is `investigation-read-only`; a source or investigation not available is `SOURCE_UNAVAILABLE`; a `sourceId` that differs from the investigation's is `INVALID_REQUEST` `agent-source-mismatch`. A run belongs to its starter: anyone else, an unknown run, and a starter who no longer holds the grant of the source, get one identical `NOT_FOUND`.
 
 A run is bound to the policy version, mapping version, mask, source and the pack's pattern-list version. If any changed, reads of the record answer `CONFLICT` `record-no-longer-valid`, step counts are withheld, and a decision is refused as `access-lost`.
 

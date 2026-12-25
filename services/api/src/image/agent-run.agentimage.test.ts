@@ -58,7 +58,7 @@ interface Wait {
   readonly stepKey: string;
   readonly decision: 'confirm' | 'decline';
   readonly maxReads?: number;
-  readonly readsLeft: number;
+  readonly readsLeft?: number;
 }
 
 interface Run {
@@ -122,7 +122,7 @@ async function runTo(investigationId: string, runId: string): Promise<{ readonly
           const answer = await call('POST', `${base}/continuation`, { waitId: wait.waitId, decision });
           expect(answer.status, `the ${decision} of a wait`).toBe(202);
           waitsSeen += 1;
-          waits.push({ stepKey: wait.stepKey, decision, ...(wait.cost === undefined ? {} : { maxReads: wait.cost.reads }), readsLeft: wait.readsLeft });
+          waits.push({ stepKey: wait.stepKey, decision, ...(wait.cost === undefined ? {} : { maxReads: wait.cost.reads }), ...(wait.readsLeft === undefined ? {} : { readsLeft: wait.readsLeft }) });
         }
       }
     }
@@ -296,7 +296,7 @@ describe('the built image runs the fixed plan headless', () => {
 
   it('confirms a heavy step and declines the next, within the reads of the plan, or records that no step waited', () => {
     const waited = runs.filter((run) => run.waits.length > 0);
-    for (const run of waited) expect(run.result === undefined || run.result.usage.reads.used <= run.result.usage.reads.limit).toBe(true);
+    for (const run of waited) expect(run.result === undefined || (run.result.usage.reads.used ?? Number.POSITIVE_INFINITY) <= run.result.usage.reads.limit).toBe(true);
     const declined = waited.find((run) => run.waits.some((wait) => wait.decision === 'decline'));
     if (declined?.checkedList !== undefined) {
       const keys = new Set(declined.waits.filter((wait) => wait.decision === 'decline').map((wait) => wait.stepKey));

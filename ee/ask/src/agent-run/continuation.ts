@@ -3,8 +3,8 @@ import { runTraceOf } from './audit-reader.js';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import type { RunRow } from './model.js';
 import { DecisionNotRecordedError, type AgentRunStore, type DecisionWrite, type LoggedWrite } from './run-store.js';
-import { answerable, shownLabel } from './status.js';
-import { recordLostAccess } from './lost-access.js';
+import { answerable, hidesTypes, shownLabel } from './status.js';
+import { recordLostAccess, requireRunGrant } from './lost-access.js';
 
 export interface AgentRunContinuationOptions {
   readonly store: AgentRunStore;
@@ -44,8 +44,8 @@ async function ownedRun(store: AgentRunStore, request: ExtensionRequest, runId: 
 
 const refusalOf = (refusal: ContinuationRefusal): ExtensionRefusal => (refusal === 'access' ? new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'run-source-unavailable' }) : new ExtensionRefusal({ code: 'CONTINUATION_UNAVAILABLE' }));
 
-/** The description of a waiting step, from the row alone: counts and bounds, the label rendered from the pack's list only while its version is the run's. */
-function continuationOf(row: RunRow & { readonly wait: NonNullable<RunRow['wait']> }, nowMs: number, labels: readonly string[] | undefined): AgentRunContinuationResponse {
+/** The description of a waiting step, from the row alone: counts and bounds, the label rendered from the pack's list only while its version is the run's. With no `figures`, neither the call's cost nor what the run has left is told. */
+function continuationOf(row: RunRow & { readonly wait: NonNullable<RunRow['wait']> }, nowMs: number, labels: readonly string[] | undefined, figures: boolean): AgentRunContinuationResponse {
   const { wait } = row;
   const label = wait.position === undefined ? undefined : shownLabel(labels?.[wait.position]);
   const waitStartedAtMs = row.waitStartedAtMs ?? nowMs;
@@ -55,9 +55,8 @@ function continuationOf(row: RunRow & { readonly wait: NonNullable<RunRow['wait'
     stepKey: wait.stepKey,
     ...(wait.position === undefined ? {} : { position: wait.position }),
     ...(label === undefined ? {} : { label }),
-    ...(wait.maxReads === undefined || wait.maxReads < 1 ? {} : { cost: { quality: 'maximum' as const, reads: wait.maxReads } }),
-    readsLeft: Math.max(0, wait.readsLeft),
-    runTimeLeftMs: Math.max(0, row.deadlineAtMs - waitStartedAtMs),
+    ...(!figures || wait.maxReads === undefined || wait.maxReads < 1 ? {} : { cost: { quality: 'maximum' as const, reads: wait.maxReads } }),
+    ...(figures ? { readsLeft: Math.max(0, wait.readsLeft), runTimeLeftMs: Math.max(0, row.deadlineAtMs - waitStartedAtMs) } : {}),
     decideTimeLeftMs: Math.max(0, (row.waitExpiresAtMs ?? nowMs) - nowMs),
     decided: row.waitDecision === 'confirm' || row.waitDecision === 'decline',
   };
@@ -65,7 +64,7 @@ function continuationOf(row: RunRow & { readonly wait: NonNullable<RunRow['wait'
 
 /**
  * `GET /v1/agent/investigations/{id}/runs/{runId}/continuation`: the waiting step of a run, for the person who started it, answered from the run's row so every copy answers the same. It makes no gate call and no source read; it writes nothing
- * but the `denied` event of a source the person has lost. Every way the run is not the caller's is the one identical NOT_FOUND; a source the person may no longer read is SOURCE_UNAVAILABLE; anything else that keeps the step from being decided now is CONTINUATION_UNAVAILABLE.
+ * but the `denied` event of a source the person has lost. Every way the run is not the caller's, a source whose grant they no longer hold among them, is the one identical NOT_FOUND; a source that cannot be read for them is SOURCE_UNAVAILABLE; anything else that keeps the step from being decided now is CONTINUATION_UNAVAILABLE.
  */
 export function createAgentRunContinuationRoute(options: AgentRunContinuationOptions): ExtensionRoute {
   return {
@@ -79,6 +78,7 @@ export function createAgentRunContinuationRoute(options: AgentRunContinuationOpt
     responseSchema: agentRunContinuationResponseSchema,
     async handler(request: ExtensionRequest): Promise<AgentRunContinuationResponse> {
       const { runId } = request.params as AgentRunStatusParams;
+      if (request.investigation !== undefined) await requireRunGrant(request, request.investigation, RUN_CONTINUATION_READ_ACTION, runId);
       const row = await ownedRun(options.store, request, runId);
       const checked = await checkContinuation(request, row, options.resolveScope, options.store);
       if (!checked.ok) {
@@ -88,7 +88,7 @@ export function createAgentRunContinuationRoute(options: AgentRunContinuationOpt
       }
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
-      return continuationOf(checked.row, checked.nowMs, labels);
+      return continuationOf(checked.row, checked.nowMs, labels, !hidesTypes(request, row.sourceId));
     },
   };
 }
@@ -108,7 +108,7 @@ export interface AgentRunDecisionOptions extends AgentRunContinuationOptions {
 
 /**
  * `POST /v1/agent/investigations/{id}/runs/{runId}/continuation`: the owner's decision on a waiting step, `{ waitId, decision }`. The checks run in order and nothing changes before the last: the run is the caller's (else the one identical
- * NOT_FOUND, nothing recorded), the source is readable and the bindings hold (else the refusal is recorded and the run ends access-lost), the run waits on that wait with nothing decided (else recorded, CONTINUATION_UNAVAILABLE), and the
+ * NOT_FOUND, nothing recorded), the grant of its source is held (else the same NOT_FOUND), the source is readable and the bindings hold (either refusal is recorded and the run ends access-lost), the run waits on that wait with nothing decided (else recorded, CONTINUATION_UNAVAILABLE), and the
  * compare-and-set writes the decision with its event in one transaction. A win answers 202 `{ accepted: true }`; an event that cannot be written is AUDIT_UNAVAILABLE with nothing decided.
  */
 export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): ExtensionRoute {
@@ -142,7 +142,7 @@ export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): E
       const { runId } = request.params as AgentRunStatusParams;
       const { waitId, decision } = request.body as AgentRunDecisionRequest;
       const row = await ownedRun(options.store, request, runId);
-      const refuse = async (refusal: ContinuationRefusal): Promise<never> => {
+      const refuse = async (refusal: ContinuationRefusal, answer = refusalOf(refusal)): Promise<never> => {
         // the refusal is recorded before it is answered; when it cannot be, nothing is written to the run
         try {
           await record(eventOf(request, row, RUN_DECISION_REFUSED_ACTION, refusal === 'unavailable' ? 'refused' : 'denied', { phase: 'decision-refused', runId, cause: refusal }));
@@ -150,8 +150,10 @@ export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): E
           throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         }
         if (refusal !== 'unavailable') await options.accessLost(runId).catch(() => false);
-        throw refusalOf(refusal);
+        throw answer;
       };
+      if (request.sourceGranted === undefined) throw new Error('the request cannot tell whether the source is granted');
+      if (!(await request.sourceGranted(row.sourceId))) return refuse('access', new ExtensionRefusal({ code: 'NOT_FOUND' }));
       const checked = await checkContinuation(request, row, options.resolveScope, options.store);
       if (!checked.ok) return refuse(checked.refusal);
       if (checked.row.wait.id !== waitId || checked.row.waitDecision !== undefined) return refuse('unavailable');
