@@ -78,14 +78,14 @@ describe('a privileged event and its change against Postgres', () => {
     const id = opened.investigation.id;
     const version = opened.investigation.version;
     probe.failing = true;
-    expect((await close(rig, id, version)).statusCode).toBe(500);
+    expect((await close(rig, id, version)).json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(await statusOf(rig, id)).toMatchObject({ status: 'open', version });
-    expect((await rig.removeInvestigation(id, version)).statusCode).toBe(500);
+    expect((await rig.removeInvestigation(id, version)).json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(await statusOf(rig, id)).toMatchObject({ deleted_at: null, version });
     probe.failing = false;
     expect((await rig.removeInvestigation(id, version)).statusCode).toBe(200);
     probe.failing = true;
-    expect((await rig.restoreInvestigation(id, version + 1)).statusCode).toBe(500);
+    expect((await rig.restoreInvestigation(id, version + 1)).json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect((await statusOf(rig, id))?.['deleted_at']).not.toBeNull();
     expect(await probeActions(rig)).toEqual(['investigation.delete']);
     await rig.app.close();

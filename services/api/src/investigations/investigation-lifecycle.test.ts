@@ -172,13 +172,33 @@ describe('POST /v1/investigations/{id}/status', () => {
     await rig.app.close();
   });
 
-  it('answers INTERNAL_ERROR without the sink\'s words and leaves the status as it was when the sink rejects the event, because the event and the change commit together', async () => {
-    const rig = await started(seeded(), { record: () => Promise.reject(new Error('sink down')) });
+  it.each([
+    ['closes', 'closed', seeded(), 'open'],
+    ['archives', 'archived', seeded(), 'open'],
+    ['reopens', 'open', seeded({ status: 'closed', closedAt: '2026-11-06T10:00:00.000Z' }), 'closed'],
+  ] as const)('answers AUDIT_UNAVAILABLE without the sink\'s words and changes nothing when the sink rejects the event of the change that %s', async (_name, status, store, held) => {
+    const rig = await started(store, { record: () => Promise.reject(new Error('sink down')) });
+    const before = JSON.stringify(rig.store.investigations);
+    const response = await changeStatus(rig, { status, expectedVersion: 3 });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    expect(JSON.stringify(response.json())).not.toContain('sink down');
+    expect(JSON.stringify(rig.store.investigations)).toBe(before);
+    expect(stored(rig.store)?.status).toBe(held);
+    await rig.app.close();
+  });
+
+  it('answers INTERNAL_ERROR when the database fails after the event was taken, as whether the change was made is then not known', async () => {
+    const store = seeded();
+    const change = store.changeInvestigationStatus.bind(store);
+    store.changeInvestigationStatus = async (request) => {
+      await change(request);
+      throw new Error('the connection was lost at the commit');
+    };
+    const rig = await started(store);
     const response = await changeStatus(rig, { status: 'closed', expectedVersion: 3 });
     expect(response.statusCode).toBe(500);
     expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
-    expect(JSON.stringify(response.json())).not.toContain('sink down');
-    expect(stored(rig.store)?.status).toBe('open');
     await rig.app.close();
   });
 

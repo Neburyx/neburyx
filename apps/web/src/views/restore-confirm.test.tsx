@@ -158,6 +158,16 @@ describe('the confirm of a restore', () => {
     expect(screen.queryByRole('dialog', { name: 'Replace your draft?' })).toBeNull();
   });
 
+  it('says nothing was done, and keeps the canvas, when the restore is refused because it cannot be recorded', async () => {
+    const user = userEvent.setup();
+    const { state } = shown({ restoreView: async () => failure('AUDIT_UNAVAILABLE') });
+    const confirm = await chooseRestore(user);
+    await user.click(confirm.getByRole('button', { name: 'Restore into draft' }));
+    await waitFor(() => expect(confirm.getByRole('status').textContent).toBe('The record of this could not be kept, so nothing was done. Try again later.'));
+    expect((confirm.getByRole('button', { name: 'Restore into draft' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(state.loadedGraph().nodes).toHaveLength(1);
+  });
+
   it('closes and shows the changed-in-another-tab banner when the draft version is stale', async () => {
     const user = userEvent.setup();
     const parts = shown({ restoreView: async () => failure('CONFLICTED_VIEW_VERSION') });

@@ -108,6 +108,7 @@ describe('Delete in the investigation menu', () => {
   it.each([
     ['an internal error', async (): Promise<ApiResult<DeleteInvestigationResponse>> => ({ ok: false, failure: failure('INTERNAL_ERROR', 'Something went wrong.') }), 'Something went wrong.'],
     ['a network failure', async (): Promise<ApiResult<DeleteInvestigationResponse>> => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }), 'The request could not be sent. Try again.'],
+    ['a delete that could not be recorded', async (): Promise<ApiResult<DeleteInvestigationResponse>> => ({ ok: false, failure: failure('AUDIT_UNAVAILABLE', 'The action could not be recorded, so nothing was returned.') }), 'The record of this could not be kept, so nothing was done. Try again later.'],
   ])('keeps the dialog with the message after %s, and Delete investigation can be pressed again', async (_name, first, message) => {
     const deleteInvestigation = vi.fn(first);
     renderLifecycle(shownState('open', 3), { deleteInvestigation }, <Where />);

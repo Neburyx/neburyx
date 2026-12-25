@@ -38,7 +38,7 @@ export interface ViewService {
   save(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly request: SaveViewRequest }): Promise<SaveViewResponse>;
   /** A page of the investigation's named views, newest first. A `limit` of 0 is `INVALID_REQUEST`; above the maximum it is `QUERY_BUDGET_EXCEEDED`; a cursor that was not made for this call is `CURSOR_INVALIDATED`. */
   list(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly limit: number | undefined; readonly cursor: string | undefined }): Promise<ViewListResponse>;
-  /** Copies a named view over the caller's draft when `expectedDraftVersion` is the draft's version, and answers the draft as it is now. `CONFLICTED_VIEW_VERSION` when it is not. */
+  /** Copies a named view over the caller's draft when `expectedDraftVersion` is the draft's version, and answers the draft as it is now. `CONFLICTED_VIEW_VERSION` when it is not. The restore's event is written inside its transaction, so a sink that rejects it leaves the draft as it was and the call answers `AUDIT_UNAVAILABLE`. */
   restore(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly signal?: AbortSignal }): Promise<RestoreViewResponse>;
   /** Changes the name of a named view when `expectedVersion` is its version; `CONFLICTED_VIEW_VERSION` when it is not. */
   rename(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly name: string }): Promise<NamedView>;

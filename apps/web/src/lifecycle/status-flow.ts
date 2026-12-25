@@ -1,6 +1,7 @@
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import type { BannerController } from '../banner/banner-controller.js';
 import type { ClientState } from '../state/client-state.js';
+import { failureWords } from '../failure-words.js';
 import { isReadOnlyStatus, type InvestigationStatus } from '../state/investigation-state.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { FAILURE_BANNER_ID, FAILURE_CHIP, FAILURE_TEXT, UNKNOWN_OUTCOME_TEXT, NETWORK_FAILURE, RELOAD, SCHEMA_FAILURE } from './copy.js';
@@ -29,8 +30,9 @@ export function statusChangeBusy(state: ClientState): ReadableStore<boolean> {
   return readable(busyStoreOf(state));
 }
 
-/** The words a failed call is shown with: its own message when the server gave one. */
+/** The words a failed call is shown with: its own message when the server gave one. A record that could not be kept has the app's sentence, which says that nothing was done. */
 export function messageOf(failure: ApiFailure): string {
+  if (failure.code === 'AUDIT_UNAVAILABLE') return failureWords(failure, '').text;
   if ('message' in failure) return failure.message;
   return failure.code === 'SCHEMA_MISMATCH' ? SCHEMA_FAILURE : NETWORK_FAILURE;
 }
@@ -41,7 +43,7 @@ export function isReadOnlyRefusal(failure: ApiFailure): boolean {
 
 /** Shows a failed call as a request banner; a `CONFLICT` or an outcome that is not known (a lost answer, an internal error) offers Reload, which reads the investigation again. */
 function showFailure(deps: LifecycleDeps, failure: ApiFailure, investigationId: string): void {
-  // after a commit the server may still fail (its audit event is refused), so an internal error says no more than a lost answer does
+  // an internal error may come of a commit whose outcome is not known, so it says no more than a lost answer does
   const outcomeKnown = 'traceId' in failure && failure.code !== 'INTERNAL_ERROR';
   const reload = failure.code === 'CONFLICT' || !outcomeKnown;
   deps.banner.show({

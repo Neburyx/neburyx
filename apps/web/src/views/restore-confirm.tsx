@@ -1,12 +1,14 @@
 import type { NamedView } from '@neburyx/contracts';
 import { useEffect, useId, useRef, useState } from 'react';
+import type { ApiFailure } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
+import { failureWords } from '../failure-words.js';
 import { useClientState } from '../state/context.js';
 import { CANCEL, RELOAD, RESTORE_FAILED, RESTORE_INTO_DRAFT, RESTORE_READ_FAILED, RESTORE_REASSURANCE, RESTORE_TITLE, RESTORING, TRY_AGAIN, restoreWarning } from './copy.js';
 import { Dialog } from './dialog.js';
 import { restoreNamedView, type RestoreOutcome } from './restore-view.js';
 
-type Phase = { readonly kind: 'asking' } | { readonly kind: 'busy' } | { readonly kind: 'failed' } | { readonly kind: 'read-failed'; readonly retry: () => Promise<RestoreOutcome> };
+type Phase = { readonly kind: 'asking' } | { readonly kind: 'busy' } | { readonly kind: 'failed'; readonly unrecorded?: ApiFailure } | { readonly kind: 'read-failed'; readonly retry: () => Promise<RestoreOutcome> };
 
 const reloadPage = (): void => window.location.reload();
 
@@ -37,7 +39,7 @@ export function RestoreConfirm({ view, onClose, reload = reloadPage }: RestoreCo
       onClose();
       return;
     }
-    setPhase(outcome.kind === 'failed' ? { kind: 'failed' } : { kind: 'read-failed', retry: outcome.retry });
+    setPhase(outcome.kind === 'failed' ? outcome : { kind: 'read-failed', retry: outcome.retry });
   };
   const confirm = (): void => {
     if (busy) return;
@@ -48,7 +50,8 @@ export function RestoreConfirm({ view, onClose, reload = reloadPage }: RestoreCo
     setPhase({ kind: 'busy' });
     void again().then(settle);
   };
-  const message = phase.kind === 'failed' ? RESTORE_FAILED : phase.kind === 'read-failed' ? RESTORE_READ_FAILED : phase.kind === 'busy' ? RESTORING : '';
+  const failed = phase.kind === 'failed' && phase.unrecorded !== undefined ? failureWords(phase.unrecorded, '').text : RESTORE_FAILED;
+  const message = phase.kind === 'failed' ? failed : phase.kind === 'read-failed' ? RESTORE_READ_FAILED : phase.kind === 'busy' ? RESTORING : '';
   // a restore that reached the server must be seen through: the person chooses to read again or to reload
   const closable = phase.kind === 'asking' || phase.kind === 'failed';
   return (

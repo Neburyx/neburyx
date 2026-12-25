@@ -102,8 +102,8 @@ describe('the events of a change to a named view', () => {
     const investigations = JSON.stringify(store.investigations);
     const { app, events } = await started(store, (event) => event.action === 'investigation.view.restore');
     const response = await restore(app);
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(response.body).not.toContain('MARKER');
     expect(response.body).not.toContain('W-1');
     expect(JSON.stringify(store.drafts)).toBe(draft);

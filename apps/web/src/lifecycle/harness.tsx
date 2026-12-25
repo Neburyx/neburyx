@@ -36,7 +36,7 @@ export const answerOf = (status: InvestigationStatus, version: number, title?: s
   value: { investigation: { ...investigationOf(status, version, title), closedAt: status === 'closed' ? '2026-11-06T10:00:00.000Z' : null, archivedAt: status === 'archived' ? '2026-11-06T10:00:00.000Z' : null } },
 });
 
-export const failure = (code: 'CONFLICT' | 'NOT_FOUND' | 'INTERNAL_ERROR', message: string, details?: { reason: 'investigation-read-only'; status: 'closed' | 'archived' }): ApiFailure => ({ code, message, retryable: false, traceId: 'tr-1', ...(details === undefined ? {} : { details }) }) as ApiFailure;
+export const failure = (code: 'CONFLICT' | 'NOT_FOUND' | 'INTERNAL_ERROR' | 'AUDIT_UNAVAILABLE', message: string, details?: { reason: 'investigation-read-only'; status: 'closed' | 'archived' }): ApiFailure => ({ code, message, retryable: false, traceId: 'tr-1', ...(details === undefined ? {} : { details }) }) as ApiFailure;
 
 export function shownState(status: InvestigationStatus, version = 3, title = 'Suspicious linked accounts'): ClientState {
   const state = createClientState();

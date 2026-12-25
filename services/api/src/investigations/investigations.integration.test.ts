@@ -796,8 +796,8 @@ describe('restoring a named view against Postgres', () => {
       const lastEdited = await parts.lastEdited();
       await rows(parts.database.ownerUrl, `REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM ${parts.database.appRole}`);
       const refused = await restore(draftVersion);
-      expect(refused.statusCode).toBe(500);
-      expect(refused.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+      expect(refused.statusCode).toBe(503);
+      expect(refused.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
       expect(refused.body).not.toContain('GZ-1');
       expect(await parts.draftRow()).toEqual(draft);
       expect(await parts.lastEdited()).toBe(lastEdited);

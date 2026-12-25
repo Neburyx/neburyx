@@ -111,6 +111,23 @@ describe('the investigation menu', () => {
     expect(state.investigation.getState().record).toMatchObject({ status: 'closed', readOnly: true, version: 9 });
   });
 
+  it.each([
+    ['open', 'Close'],
+    ['open', 'Archive'],
+    ['closed', 'Reopen'],
+  ] as const)('says nothing was done, and leaves the investigation %s as it was, when %s cannot be recorded', async (status, item) => {
+    const state = shownState(status, 3);
+    renderLifecycle(state, { changeInvestigationStatus: async () => ({ ok: false, failure: failure('AUDIT_UNAVAILABLE', 'The action could not be recorded, so nothing was returned.') }) });
+    const user = userEvent.setup();
+    await user.click(button());
+    await user.click(screen.getByRole('menuitem', { name: item }));
+    await flush();
+    expect(screen.getByText('The record of this could not be kept, so nothing was done. Try again later.')).toBeTruthy();
+    expect(screen.getByText('Nothing was changed.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+    expect(state.investigation.getState().record).toMatchObject({ status, version: 3 });
+  });
+
   it('treats an internal error as an unknown outcome: Reload takes the stored status', async () => {
     const getInvestigation = vi.fn(async () => ({ ok: true as const, value: { investigation: investigationOf('closed', 4), draft: { version: 1, layout: { schemaVersion: 1 as const, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1 as const, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } }, notes: null, basedOnViewId: null }, save: { state: 'unsaved' as const, savedAt: null } } }));
     const state = shownState('open', 3);

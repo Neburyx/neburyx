@@ -5494,6 +5494,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The delete could not be recorded, so nothing was deleted (AUDIT_UNAVAILABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -5502,7 +5512,7 @@
       "post": {
         "operationId": "changeInvestigationStatus",
         "summary": "Close, archive or reopen an investigation of the caller",
-        "description": "Writes Postgres only; no source is read. The body is { status, expectedVersion } with status open, closed or archived. Allowed changes: open to closed, open to archived, closed to open, closed to archived and archived to open; archived to closed is CONFLICT with details.reason status-change-not-allowed. Closing sets closedAt; archiving sets archivedAt and keeps an earlier closedAt; reopening clears both. The version goes up by one and last_edited_at does not change. A request for the status the investigation already has answers 200 with the same version and writes nothing, whatever expectedVersion it carries. A stale expectedVersion is CONFLICT without a reason. Closing, archiving and reopening are audited as investigation.close, investigation.archive and investigation.reopen, with a success event recorded after the change is committed (a failed write records a failed event instead); if the sink rejects the success event the change stays and the answer is INTERNAL_ERROR. An identifier that does not exist, is not a UUID, belongs to another user or is deleted gives the same 404.",
+        "description": "Writes Postgres only; no source is read. The body is { status, expectedVersion } with status open, closed or archived. Allowed changes: open to closed, open to archived, closed to open, closed to archived and archived to open; archived to closed is CONFLICT with details.reason status-change-not-allowed. Closing sets closedAt; archiving sets archivedAt and keeps an earlier closedAt; reopening clears both. The version goes up by one and last_edited_at does not change. A request for the status the investigation already has answers 200 with the same version and writes nothing, whatever expectedVersion it carries. A stale expectedVersion is CONFLICT without a reason. Closing, archiving and reopening are audited as investigation.close, investigation.archive and investigation.reopen, with the success event stored in the same transaction as the change (a failed write records a failed event instead); if the success event cannot be stored the change is not made and the answer is AUDIT_UNAVAILABLE. An identifier that does not exist, is not a UUID, belongs to another user or is deleted gives the same 404.",
         "parameters": [
           {
             "name": "id",
@@ -5594,6 +5604,16 @@
           },
           "500": {
             "description": "The status could not be written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The change could not be recorded, so the status was not changed (AUDIT_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6750,6 +6770,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The restore could not be recorded, so nothing was restored (AUDIT_UNAVAILABLE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -7431,6 +7461,16 @@
           },
           "500": {
             "description": "The view could not be restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The restore could not be recorded, so the draft was not changed (AUDIT_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {

@@ -156,6 +156,17 @@ describe('Restore in the Deleted view', () => {
     expect(restoreButton('Case 1')).toBeTruthy();
   });
 
+  it('says nothing was done, and keeps the row, when a restore cannot be recorded', async () => {
+    const user = userEvent.setup();
+    const { client } = pagedClient(deletedRows(2), [], { restoreInvestigation: async () => ({ ok: false, failure: { code: 'AUDIT_UNAVAILABLE', message: 'The action could not be recorded, so nothing was returned.', retryable: true, traceId: 't' } }) });
+    renderApp('/investigations?deleted=1', client);
+    await screen.findByText('Case 2');
+    await user.click(restoreButton('Case 1'));
+    expect((await screen.findByRole('alert')).textContent).toBe('The record of this could not be kept, so nothing was done. Try again later.');
+    expect(bodyRows()).toHaveLength(2);
+    expect(restoreButton('Case 1')).toBeTruthy();
+  });
+
   it('sends one request when Restore is pressed twice quickly', async () => {
     const user = userEvent.setup();
     let sent = 0;

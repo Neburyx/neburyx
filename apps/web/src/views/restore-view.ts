@@ -13,7 +13,8 @@ export type RestoreOutcome =
   | { readonly kind: 'restored'; readonly someMissing: boolean }
   /** Another investigation was shown before the restored graph was read: the restored one is read anew when it is opened again. */
   | { readonly kind: 'left' }
-  | { readonly kind: 'failed' }
+  /** `unrecorded`: the refusal, where the restore was refused because it could not be recorded. */
+  | { readonly kind: 'failed'; readonly unrecorded?: ApiFailure }
   | { readonly kind: 'changed-elsewhere' }
   | { readonly kind: 'read-failed'; readonly failure: ApiFailure; readonly retry: () => Promise<RestoreOutcome> };
 
@@ -57,7 +58,7 @@ export async function restoreNamedView(client: ApiClient, state: ClientState, vi
     }
     hold.release();
     noteReadOnlyRefusal(state, result.failure);
-    return { kind: 'failed' };
+    return result.failure.code === 'AUDIT_UNAVAILABLE' ? { kind: 'failed', unrecorded: result.failure } : { kind: 'failed' };
   }
   const { draft } = result.value;
   hold.release();

@@ -108,11 +108,11 @@ describe('the status of an investigation against Postgres', () => {
     await app.close();
   });
 
-  it('records the event in the transaction of the change: a sink that rejects it rolls the change back and answers INTERNAL_ERROR', async () => {
+  it('records the event in the transaction of the change: a sink that rejects it rolls the change back and answers AUDIT_UNAVAILABLE', async () => {
     const { app, status, row } = await running({ record: () => Promise.reject(new Error('sink down')) });
     const response = await status('closed', 1);
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(await row()).toMatchObject({ status: 'open', version: 1 });
     await app.close();
   });

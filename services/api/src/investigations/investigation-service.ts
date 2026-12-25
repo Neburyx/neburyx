@@ -74,11 +74,11 @@ export interface InvestigationService {
   readAiNotes(call: { readonly traceId: string; readonly id: string; readonly principal: Principal }): Promise<AiNotesRead>;
   /** Stores the title as typed when `expectedVersion` is the investigation's version; a closed or archived investigation is refused first. */
   rename(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly title: string }): Promise<RenameResponse>;
-  /** Closes, archives or reopens the investigation, with one audit event, recorded after the commit; if the event cannot be recorded the change is kept and the call answers `INTERNAL_ERROR`. */
+  /** Closes, archives or reopens the investigation, with one audit event inside the transaction, so a sink that rejects it leaves nothing written and the call answers `AUDIT_UNAVAILABLE`. */
   changeStatus(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly status: InvestigationShown['status'] }): Promise<StatusChangeResponse>;
-  /** Deletes the investigation, whatever its status, when `expectedVersion` is its version, restorable until the answer's `purgeAfter`; with one audit event inside the transaction, so a sink that rejects it leaves nothing written and the call answers `INTERNAL_ERROR`. An investigation that is not the caller's, unknown or already deleted is `NOT_FOUND`. */
+  /** Deletes the investigation, whatever its status, when `expectedVersion` is its version, restorable until the answer's `purgeAfter`; with one audit event inside the transaction, so a sink that rejects it leaves nothing written and the call answers `AUDIT_UNAVAILABLE`. An investigation that is not the caller's, unknown or already deleted is `NOT_FOUND`. */
   delete(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number }): Promise<DeleteInvestigationResponse>;
-  /** Restores a deleted investigation that has not reached its purge date, when `expectedVersion` is its version, and answers it as `read` does. One that is not deleted, is past `purge_after` or is not the caller's is `NOT_FOUND`. */
+  /** Restores a deleted investigation that has not reached its purge date, when `expectedVersion` is its version, and answers it as `read` does, with one audit event inside the transaction, so a sink that rejects it leaves the investigation deleted and the call answers `AUDIT_UNAVAILABLE`. One that is not deleted, is past `purge_after` or is not the caller's is `NOT_FOUND`. */
   restore(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly signal?: AbortSignal }): Promise<InvestigationResponse>;
 }
 
@@ -238,10 +238,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return { created, body: answerOf(shown(deps.mapping, deps.references, row, created ? undefined : restrictedViewFor(deps.mapping, row.sourceId, held.plannedFrom.restriction)), created, entity, await draftOf(row, call.principal.id), held.mark, basis) };
   }
 
-  /** The event is inserted through the change's own transaction, so a sink that cannot take it rolls the change back and a rollback leaves no event. */
+  /** The event is inserted through the change's own transaction, so a sink that cannot take it rolls the change back and a rollback leaves no event. Only that refusal is `AUDIT_UNAVAILABLE`: it comes before the commit, so nothing was done. */
   const recordInTransaction = (event: Parameters<AuditSink['record']>[0], transaction: AuditTransaction): Promise<void> =>
     deps.audit.record(event, { transaction }).catch(() => {
-      throw new AppError('INTERNAL_ERROR');
+      throw new AppError('AUDIT_UNAVAILABLE');
     });
 
   /** Those of the asked investigations that the person is still listed, each as a list shows it. */

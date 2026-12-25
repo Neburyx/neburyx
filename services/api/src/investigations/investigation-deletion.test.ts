@@ -157,12 +157,12 @@ describe('DELETE /v1/investigations/{id}', () => {
     await rig.app.close();
   });
 
-  it('answers INTERNAL_ERROR and writes nothing when the audit sink rejects the event', async () => {
+  it('answers AUDIT_UNAVAILABLE and writes nothing when the audit sink rejects the event', async () => {
     const rig = await started(seeded(), { record: () => Promise.reject(new Error('the sink is down')) });
     const before = JSON.stringify(rig.store.investigations);
     const response = await remove(rig);
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect(JSON.stringify(rig.store.investigations)).toBe(before);
     expect((await list(rig)).json().items).toHaveLength(1);
     await rig.app.close();
@@ -227,12 +227,13 @@ describe('POST /v1/investigations/{id}/restore', () => {
     await rig.app.close();
   });
 
-  it('answers INTERNAL_ERROR and restores nothing when the audit sink rejects the event', async () => {
+  it('answers AUDIT_UNAVAILABLE and restores nothing when the audit sink rejects the event', async () => {
     let calls = 0;
     const rig = await started(seeded(), { record: () => (++calls === 1 ? Promise.resolve() : Promise.reject(new Error('the sink is down'))) });
     expect((await remove(rig)).statusCode).toBe(200);
     const response = await restore(rig, { expectedVersion: 4 });
-    expect(response.statusCode).toBe(500);
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     expect((await list(rig)).json().items).toEqual([]);
     await rig.app.close();
   });
@@ -295,9 +296,9 @@ describe('the audit member a deletion uses', () => {
     await rig.app.close();
   });
 
-  it('fails the deletion when the privileged member fails, as before', async () => {
+  it('fails the deletion with AUDIT_UNAVAILABLE when the privileged member fails', async () => {
     const rig = await started(seeded(), { record: () => Promise.resolve() }, mapping, { record: () => Promise.reject(new Error('down')) });
-    expect((await remove(rig)).statusCode).toBe(500);
+    expect((await remove(rig)).statusCode).toBe(503);
     await rig.app.close();
   });
 });

@@ -25,8 +25,8 @@ export const viewEvent = (action: string, call: ViewCall): AuditEvent => ({
   traceId: call.traceId,
 });
 
-/** Writes the event of a restore through the restore's own transaction, so a restore that cannot be recorded changes nothing. */
+/** Writes the event of a restore through the restore's own transaction, so a restore that cannot be recorded changes nothing and answers `AUDIT_UNAVAILABLE`. Only that refusal does: a failure of the change itself stays an internal error. */
 export const recordViewRestore = (audit: AuditSink, call: ViewCall, transaction: AuditTransaction): Promise<void> =>
   audit.record(viewEvent(RESTORE_AUDIT_ACTION, call), { transaction }).catch(() => {
-    throw new AppError('INTERNAL_ERROR');
+    throw new AppError('AUDIT_UNAVAILABLE');
   });
