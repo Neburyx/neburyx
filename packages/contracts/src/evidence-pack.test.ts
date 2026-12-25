@@ -39,7 +39,7 @@ describe('the pack manifest', () => {
 
   const stating = (formatVersion: number, version: unknown) => ({ ...manifest, formatVersion, policy: { ...manifest.policy, version } });
 
-  it.each(['investigator.g2.s0.m1', 'administrator.g0.s1.m0', 'viewer.g12.s0.m0', 'viewer.g12.s0.m1.r0123456789abcdef'])('accepts format 2 with the version of a decision on a source, %s', (version) => {
+  it.each(['investigator.g2.s0.m1', 'administrator.g0.s1.m0', 'viewer.g12.s0.m0', 'viewer.g12.s0.m1.r0123456789abcdef', 'viewer.g12.s0.m1.pfedcba9876543210', 'viewer.g12.s0.m1.r0123456789abcdef.pfedcba9876543210'])('accepts format 2 with the version of a decision on a source, %s', (version) => {
     expect(packManifestSchema.safeParse(stating(2, version)).success).toBe(true);
   });
 
@@ -49,6 +49,8 @@ describe('the pack manifest', () => {
     ['format 2 with a malformed text', stating(2, 'investigator.g02.s0.m0')],
     ['format 2 with a rule part that is not 16 hex digits', stating(2, 'investigator.g2.s0.m0.r0123')],
     ['format 1 with the version of a decision under a rule', stating(1, 'investigator.g2.s0.m1.r0123456789abcdef')],
+    ['format 2 with a marks part that is not 16 hex digits', stating(2, 'investigator.g2.s0.m0.p0123')],
+    ['format 2 with the marks part before the rule part', stating(2, 'investigator.g2.s0.m0.pfedcba9876543210.r0123456789abcdef')],
     ['format 2 with a number', stating(2, 7)],
     ['format 1 with a text', stating(1, 'investigator.g2.s0.m1')],
     ['a format it does not know', stating(3, 'investigator.g2.s0.m1')],

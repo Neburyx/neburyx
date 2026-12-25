@@ -66,6 +66,30 @@ describe('the policy decision', () => {
     }
   });
 
+  it('accepts the version that names the personal marks of the source, after the part of a rule where there is one, and in no other place or spelling', () => {
+    const [rule, marks] = ['r0123456789abcdef', 'pfedcba9876543210'];
+    for (const version of [`viewer.g0.s0.m1.${marks}`, `administrator.g12.s1.m0.${rule}.${marks}`]) {
+      expect(policyVersionSchema.safeParse(version).success, version).toBe(true);
+      expect(sourcePolicyVersionSchema.safeParse(version).success, version).toBe(true);
+    }
+    for (const version of [
+      `viewer.g0.${marks}`,
+      `viewer.g0.${marks}.s0.m1`,
+      `none.${marks}`,
+      `viewer.g0.s0.m1.${marks}.${rule}`,
+      `viewer.g0.s0.m1.${marks}.${marks}`,
+      'viewer.g0.s0.m1.p',
+      'viewer.g0.s0.m1.p0123456789abcde',
+      'viewer.g0.s0.m1.p0123456789abcdef0',
+      'viewer.g0.s0.m1.p0123456789ABCDEF',
+      `viewer.g0.s0.m1${marks}`,
+      `viewer.g0.s0.m1.${marks} `,
+    ]) {
+      expect(policyVersionSchema.safeParse(version).success, version).toBe(false);
+      expect(sourcePolicyVersionSchema.safeParse(version).success, version).toBe(false);
+    }
+  });
+
   it('refuses a role policy that answers with the Community version', () => {
     expect(rolePolicyDecisionSchema.safeParse(communityDecision()).success).toBe(false);
     expect(rolePolicyDecisionSchema.safeParse(allowed).success).toBe(true);

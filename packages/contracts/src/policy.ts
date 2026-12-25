@@ -12,13 +12,14 @@ export const COMMUNITY_POLICY_VERSION = 'none';
  * (`viewer.g0`), which counts up from `g0` and never repeats. That is the version of a person; the version of a person on one source adds whether they hold the sensitive-properties grant there
  * and whether what they read is masked (`viewer.g0.s0.m1`). The version is one person's: two decisions for one person with the same version were made from the same role and the same grants, so a role that changes and changes back
  * reads as the version it had and allows exactly what it allowed then. Where the source's mapping hides something from the role, the application ends the version with `.r` and 16 hex digits
- * (`viewer.g0.s0.m1.r0123456789abcdef`), a keyed hash of what is hidden, so a changed rule is a changed version too. Two rules keep that true: every input of a decision is the role, the grants or that rule, and a
+ * (`viewer.g0.s0.m1.r0123456789abcdef`), a keyed hash of what is hidden, so a changed rule is a changed version too. Where the source's mapping marks any property `pii`, it then ends with `.p` and 16 hex digits, a
+ * keyed hash of the marks, so a changed mark is one as well. Two rules keep that true: every input of a decision is the role, the grants, that rule or those marks, and a
  * change to what a role may do (the table of capabilities of a role) is a change of the form of this text (a new prefix or a new pattern), because exports, evidence packs, checked lists and agent runs store the text
  * and compare it later.
  */
-export const policyVersionSchema = z.string().regex(/^(none|(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)(\.s[01]\.m[01](\.r[0-9a-f]{16})?)?)$/);
+export const policyVersionSchema = z.string().regex(/^(none|(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)(\.s[01]\.m[01](\.r[0-9a-f]{16})?(\.p[0-9a-f]{16})?)?)$/);
 /** The version of a signed-in person's decision on one source: the form a stored record of that decision states. */
-export const sourcePolicyVersionSchema = z.string().regex(/^(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)\.s[01]\.m[01](\.r[0-9a-f]{16})?$/);
+export const sourcePolicyVersionSchema = z.string().regex(/^(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)\.s[01]\.m[01](\.r[0-9a-f]{16})?(\.p[0-9a-f]{16})?$/);
 
 /** What a version says a person may do on its source: every part of it but the count of their grants, which is one for the person and moves with a grant on any source. */
 export const allowanceOf = (version: string): string => version.replace(/\.g(0|[1-9][0-9]*)(?=\.|$)/, '');
