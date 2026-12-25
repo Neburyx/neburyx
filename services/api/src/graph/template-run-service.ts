@@ -46,9 +46,9 @@ interface Resolved {
   readonly preset: PresetModel | undefined;
 }
 
-/** What the path names for the source: one of its presets, or a built-in template by its own ID. */
-function resolveId(source: SourceModel, id: string): Resolved | undefined {
-  const preset = source.presets.find((candidate) => candidate.id === id);
+/** What the path names: one of the source's presets, or a built-in template by its own ID. */
+function resolveId(presets: SourceModel['presets'], id: string): Resolved | undefined {
+  const preset = presets.find((candidate) => candidate.id === id);
   const templateId = preset === undefined ? id : preset.template;
   if (templateId === SHARED_ATTRIBUTE_ID) return { templateId, auditAction: sharedAttributeTemplate.auditAction, version: sharedAttributeTemplate.version, preset };
   return templateId === LINKED_ENTITIES_ID ? { templateId, auditAction: linkedEntitiesTemplate.auditAction, version: linkedEntitiesTemplate.version, preset } : undefined;
@@ -185,14 +185,14 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
   return {
     async run(request) {
       const mapped = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
-      const auditAction = (mapped === undefined ? undefined : resolveId(mapped, request.id))?.auditAction ?? UNRESOLVED_AUDIT_ACTION;
+      const auditAction = resolveId(mapped?.presets ?? [], request.id)?.auditAction ?? UNRESOLVED_AUDIT_ACTION;
       const call = { traceId: request.traceId, principal: request.principal, sourceId: request.sourceId, auditAction };
       const { view, policyVersion, masksValues } = await deps.access.requireView({ ...call, rate: 'count' });
       const { source, allowlist } = view;
       const planned = { restriction: view.restriction, mask: masksValues(request.mask), policyVersion };
       // before the preset is looked for in the view: a run is never answered as not there for what the person lost while it was asked
       if (request.plannedFrom !== undefined && viewChanged(request.plannedFrom, planned)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
-      const resolved = resolveId(source, request.id);
+      const resolved = resolveId(source.presets, request.id);
       if (resolved === undefined) {
         deps.access.noteHidden(call, view, { presetIds: [request.id] });
         throw new AppError('NOT_FOUND');

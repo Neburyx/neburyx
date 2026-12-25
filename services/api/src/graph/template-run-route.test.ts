@@ -205,6 +205,10 @@ describe('the shared-attribute template by its own ID, and what the route refuse
     expect((await post(unnamed.app, 'nothing', preset())).statusCode).toBe(404);
     expect(unnamed.events.map((event) => [event.action, event.result])).toEqual([['entity.template_run', 'denied']]);
     await unnamed.app.close();
+    const unconfigured = await started({ deny: true });
+    expect((await post(unconfigured.app, 'shared-attribute', { sourceId: 'no-such-source', params: {} })).statusCode).toBe(404);
+    expect(unconfigured.events.map((event) => [event.action, event.result])).toEqual([['entity.shared_attribute_run', 'denied']]);
+    await unconfigured.app.close();
     const ok = await started({ rows: [sharedRow({ match: 'O-1' })] });
     await post(ok.app, SHARED_PRESET.id, preset());
     await post(ok.app, SHARED_PRESET.id, preset({ limit: 51 }), 'a-second-key-of-sixteen');
