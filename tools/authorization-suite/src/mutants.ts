@@ -3675,7 +3675,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/exports/export-download.test.ts',
       suite: 'GET /v1/exports/{id}/download',
       title: 'refuses a file to a person who lost the grant and is a Viewer now as access changed, and deletes it',
-      failure: 'to match object',
+      failure: "expected { error: { code: 'ACCESS_DENIED', message: 'A Viewer cannot export.'",
     }],
   },
   {
