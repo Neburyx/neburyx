@@ -104,8 +104,8 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'GET /v1/evidence-packs': { releases: 'source', none: PACK_LIST },
   'GET /v1/investigations/:id/evidence-packs': { releases: 'source', none: PACK_LIST },
   'POST /v1/investigations/:id/evidence-packs': { releases: 'source', events: [...durable('graph.read_refs', 'request.replay'), ...privileged('evidence.pack.create')] },
-  'GET /v1/evidence-packs/:id': { releases: 'source', events: durable('evidence.pack.read') },
-  'GET /v1/evidence-packs/:id/download': { releases: 'source', events: durable('evidence.pack.download') },
+  'GET /v1/evidence-packs/:id': { releases: 'source', events: durable('graph.read_refs', 'evidence.pack.read'), note: 'the read by references is written only for a person something is hidden from, whose pack is checked against what they see now' },
+  'GET /v1/evidence-packs/:id/download': { releases: 'source', events: durable('graph.read_refs', 'evidence.pack.download'), note: 'the read by references as for the summary of the pack' },
   'GET /v1/investigations/:id/screenings/:screeningId': { releases: 'source', events: durable('graph.read_refs', 'screening.read') },
 
   'POST /v1/ask': { releases: 'source', events: durable('ask.classify', 'ask.question', 'graph.read_refs', 'ask.file_query'), runsAskedReads: true, note: '`ask.file_query` is written when the question names a query of the operator’s own folder' },

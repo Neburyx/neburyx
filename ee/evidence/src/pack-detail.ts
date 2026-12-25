@@ -1,4 +1,4 @@
-import { EvidencePackError, PACK_FILE_NAMES, packElementLineSchema, packEvidenceLineSchema, packQueryLineSchema, type EvidencePackDetail, type PackManifest } from '@neburyx/contracts';
+import { EvidencePackError, PACK_FILE_NAMES, packElementLineSchema, packEvidenceLineSchema, packQueryLineSchema, type EvidencePackDetail, type PackManifest, type StoredElements } from '@neburyx/contracts';
 import { readZip } from './zip.js';
 
 const damaged = (): EvidencePackError => new EvidencePackError('integrity');
@@ -14,6 +14,22 @@ function linesOf<T>(file: Uint8Array | undefined, parse: (value: unknown) => T):
   } catch {
     throw damaged();
   }
+}
+
+/** Everything a stored pack names, as references, and whether it states as a number a count of elements it does not list. Rejects as `packDetailOf` does. */
+export function packHeldOf(bytes: Uint8Array, manifest: PackManifest): { readonly elements: StoredElements; readonly statesUnlistedCount: boolean } {
+  const entries = readZip(bytes);
+  const file = (name: string): Uint8Array | undefined => entries.find((entry) => entry.name === name)?.bytes;
+  const elements = linesOf(file(PACK_FILE_NAMES.elements), (value) => packElementLineSchema.parse(value));
+  const evidence = linesOf(file(PACK_FILE_NAMES.evidence), (value) => packEvidenceLineSchema.parse(value));
+  const edges = elements.flatMap((line) => (line.kind === 'edge' ? [line.element] : []));
+  return {
+    elements: {
+      entities: [...elements.flatMap((line) => (line.kind === 'node' ? [line.element.ref] : [])), ...edges.flatMap((edge) => [edge.from, edge.to])],
+      relationships: [...edges.map((edge) => edge.ref), ...evidence.flatMap((line) => [line.edgeRef, ...(line.derivation?.supportingEdgeRefs ?? [])])],
+    },
+    statesUnlistedCount: manifest.completeness.notRetrieved?.value !== undefined || edges.some((edge) => edge.memberCount?.value !== undefined),
+  };
 }
 
 /**

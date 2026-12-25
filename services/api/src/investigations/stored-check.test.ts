@@ -32,7 +32,7 @@ function rig(options: { readonly action?: string; readonly state?: 'available' |
     },
   };
   const check = createStoredCheck({ investigations, access, readRefs, ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) })({ traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, ...(options.action === undefined ? {} : { auditAction: options.action }), ...(options.signal === undefined ? {} : { signal: options.signal }) });
-  const of = (madeUnder: string | undefined = UNDER, copies = COPIES) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder }, copies);
+  const of = (madeUnder: string | undefined = UNDER, copies = COPIES, rejectUnfinished?: boolean) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder, ...(rejectUnfinished === undefined ? {} : { rejectUnfinished }) }, copies);
   const whole = () => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder: UNDER, rejectUnfinished: true }, COPIES);
   const record = (copies: readonly StoredElements[]) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder: UNDER, rejectUnfinished: true, oneRecord: true }, copies);
   return { of, whole, record, views, reads };
@@ -70,6 +70,12 @@ describe('whether copies kept of an investigation may still be served', () => {
     const { of, reads } = rig({ restriction: HIDING });
     expect(await of()).toEqual({ restricted: true, sourceChanged: false, copies: ['checked'] });
     expect(reads).toHaveLength(1);
+  });
+
+  it.each(['SOURCE_UNAVAILABLE', 'QUERY_TIMEOUT'] as const)('rejects with the read’s own %s where the caller asks to be told a check did not finish, and answers the copies otherwise', async (code) => {
+    const failing = () => Promise.reject(new AppError(code));
+    await expect(rig({ restriction: HIDING, read: failing }).of(UNDER, COPIES, true)).rejects.toMatchObject({ code });
+    expect(await rig({ restriction: HIDING, read: failing }).of()).toEqual({ restricted: true, sourceChanged: false, copies: [code === 'SOURCE_UNAVAILABLE' ? 'unreachable' : 'unchecked'] });
   });
 
   it('stops asking a busy source once the client has given up', async () => {

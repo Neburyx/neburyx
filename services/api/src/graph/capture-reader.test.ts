@@ -10,6 +10,7 @@ import { baseSource, fileOf } from '../testing/mapping.js';
 import { createReadRefsService } from './read-refs-service.js';
 import { communityAccess } from '../testing/source-access.js';
 import { createCaptureReader } from './capture-reader.js';
+import type { Restriction } from '../mapping/narrow.js';
 
 const principal = principalFixture;
 const scope: ElementsScope = { investigationId: 'inv-1', sourceId: 'demo', mask: false };
@@ -17,7 +18,7 @@ const refs = (over: Partial<ElementRefs> = {}): ElementRefs => ({ entities: [], 
 const node: GraphNode = { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, display: { title: 'W-1', type: 'Widget' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
 const entry = (over: Partial<Parameters<ReadLog['record']>[0]> = {}): Parameters<ReadLog['record']>[0] => ({ templateId: 'entity-load-many', templateVersion: '1', templateSha256: 'a'.repeat(64), params: { n: 1 }, completedAt: '2026-12-10T10:00:00.000Z', partial: false, policyVersion: '7', sourceIdentityHash: 'i'.repeat(64), ...over });
 
-function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => ReturnType<ShownReader['read']>; investigation?: { sourceId: string; sourceState?: string } | AppError; database?: string | undefined; policyVersions?: () => string } = {}) {
+function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => ReturnType<ShownReader['read']>; investigation?: { sourceId: string; sourceState?: string } | AppError; database?: string | undefined; policyVersions?: () => string; restriction?: Restriction } = {}) {
   const calls: Parameters<ShownReader['read']>[0][] = [];
   const shownReader: ShownReader = {
     read: (call) => {
@@ -33,7 +34,7 @@ function rig(options: { read?: (call: Parameters<ShownReader['read']>[0]) => Ret
       requireView: async (call) => {
         // the capture counts itself once; the check after its reads counts nothing
         if (call.rate !== undefined) required.push(call.auditAction ?? '');
-        return { policyVersion: (options.policyVersions ?? (() => '7'))(), view: {} as never, masksValues: (asked: boolean) => asked };
+        return { policyVersion: (options.policyVersions ?? (() => '7'))(), view: (options.restriction === undefined ? {} : { restriction: options.restriction }) as never, masksValues: (asked: boolean) => asked };
       },
     },
     databaseOf: () => ('database' in options ? options.database : 'configured-db'),
@@ -167,6 +168,27 @@ describe('a capture read', () => {
   it('refuses when no database is known for the source and the reads gave none', async () => {
     const { reader } = rig({ database: undefined });
     await expect(reader(scope, refs())).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+});
+
+describe('a capture for a person a type is hidden from', () => {
+  const members = { value: 7, quality: 'exact' as const, scope: 'aggregate:members' };
+  const aggregate = { ref: { sourceId: 'demo', aggregate: { type: 'MADE_FROM', from: node.ref, to: node.ref } }, from: node.ref, to: node.ref, type: 'MADE_FROM', direction: 'from-to' as const, semantics: 'stored' as const, memberCount: members, properties: [], evidenceRefs: [], qualityFlags: [] };
+  const read: ShownReader['read'] = (call) => (call.readLog?.record(entry()), Promise.resolve({ nodes: [node], edges: [aggregate], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 1 }));
+
+  it('states no number of what the pack does not list, a zero among them', async () => {
+    const { reader } = rig({ read, restriction: { entityTypes: ['vault'], relationshipTypes: [] } });
+    const { reading } = await reader(scope, refs());
+    expect(reading.notRetrieved).toEqual({ quality: 'unknown', scope: 'coverage' });
+    expect(reading.edges.map((edge) => edge.memberCount)).toEqual([{ quality: 'unknown', scope: 'aggregate:members' }]);
+    expect(reading.uncounted).toBe(1);
+  });
+
+  it('states them as read where nothing is hidden', async () => {
+    const { reader } = rig({ read });
+    const { reading } = await reader(scope, refs());
+    expect(reading.notRetrieved).toEqual({ value: 0, quality: 'exact', scope: 'coverage' });
+    expect(reading.edges.map((edge) => edge.memberCount)).toEqual([members]);
   });
 });
 

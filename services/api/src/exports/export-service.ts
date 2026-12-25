@@ -20,6 +20,7 @@ import { personDecisionOf, type AuditEvent, type AuditSink, type PolicyProvider,
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
 import { apiReferencesOf, namedElementsOf, rowReferencesOf } from './held-references.js';
+import { withoutMemberCounts } from './unlisted-figures.js';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from './limits.js';
 import { exportHeaderOf } from './header.js';
 import { exportJsonOf } from './json-file.js';
@@ -108,15 +109,9 @@ interface FileFacts {
   readonly restricted: boolean;
 }
 
-/** An aggregate counts members the file does not list, so where a type is hidden its count is unknown. The not-yet-retrieved count already is, as the coverage read answers it. */
-function listedEdges(edges: readonly GraphEdge[], restricted: boolean): readonly GraphEdge[] {
-  if (!restricted) return edges;
-  return edges.map((edge) => (edge.memberCount === undefined ? edge : { ...edge, memberCount: { quality: 'unknown' as const, scope: edge.memberCount.scope } }));
-}
-
 function exportBytesOf(format: ExportFormat, source: string, exportedAt: Date, { requested, restricted }: FileFacts, read: { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[]; readonly omitted: boolean; readonly maskedFields: number; readonly notRetrieved: Parameters<typeof exportHeaderOf>[0]['notRetrieved']; readonly uncounted: number }, summary?: ExportSummary): Buffer {
   const header = exportHeaderOf({ source, exportedAt, shown: read.nodes.length, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested, omitted: read.omitted });
-  const edges = listedEdges(read.edges, restricted);
+  const edges = restricted ? withoutMemberCounts(read.edges) : read.edges;
   if (format === 'json') return exportJsonOf(header, read.nodes, edges, summary);
   return zipOf([
     { name: ENTITIES_FILE, bytes: entitiesCsvOf(header, read.nodes) },
@@ -172,7 +167,7 @@ function relationshipsFile(request: TableExportRequest, read: TableRead, facts: 
   const ends = endsOfRead(edges, read.nodes);
   if (ends === undefined) return undefined;
   const header = tableHeader(request, read, facts.requested, ends.size, edges.length, profile.sourceId, exportedAt);
-  return { bytes: relationshipsTableFileOf(header, columns, listedEdges(edges, facts.restricted), ends, { profile, sourceName }), rows: edges.length };
+  return { bytes: relationshipsTableFileOf(header, columns, facts.restricted ? withoutMemberCounts(edges) : edges, ends, { profile, sourceName }), rows: edges.length };
 }
 
 /** The listed relationships sorted by kind, as the shown reader reads them. */

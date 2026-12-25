@@ -1,13 +1,14 @@
 import { EvidencePackError, ExtensionRefusal, type AuditEvent, type AuditSink, type EvidencePackRecord, type EvidencePackStore, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createPackDownloadRoute, createPackReadRoute } from './pack-routes.js';
-import { buildSigned, input, joinChunks, testSigner } from './testing/pack-fixtures.js';
+import { buildSigned, edge, input, joinChunks, node, testSigner } from './testing/pack-fixtures.js';
+import type { PackInput } from './build-pack.js';
 import { createStubEvidencePackStore } from './testing/stub-store.js';
 
 const IDENTITY = 'a'.repeat(64);
 
-async function rig(options: { readonly statedVersion?: string; readonly recordVersion?: string; readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean; readonly profile?: string } = {}) {
-  const plain = input();
+async function rig(options: { readonly built?: Partial<PackInput>; readonly statedVersion?: string; readonly recordVersion?: string; readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean; readonly profile?: string } = {}) {
+  const plain = input(options.built);
   const built = await buildSigned({ ...plain, manifest: { ...plain.manifest, policy: { ...plain.manifest.policy, ...(options.profile === undefined ? {} : { redactionProfile: options.profile }), ...(options.statedVersion === undefined ? {} : { version: options.statedVersion }) } } });
   const store = createStubEvidencePackStore();
   await store.append({ packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-09T10:00:00.000Z', sha256: built.sha256, sourceIdentityHash: IDENTITY, policyVersion: options.recordVersion ?? options.statedVersion ?? '7' }, built.chunks);
@@ -41,6 +42,7 @@ async function rig(options: { readonly statedVersion?: string; readonly recordVe
       sourceReadable: async () => true,
       policyVersion: () => Promise.resolve(options.recordVersion ?? options.statedVersion ?? '7'),
       policyMasks: async () => false,
+      checkStored: async () => ({ restricted: false, sourceChanged: false, copies: ['checked'] }),
       ...options.hooks,
       ...overrides,
     }) as unknown as ExtensionRequest;
@@ -71,7 +73,7 @@ describe('a stored pack whose manifest states the version of a decision on the s
   });
 });
 
-describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable', 'policyVersion', 'policyMasks'] as const)('a host that cannot check %s', (missing) => {
+describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable', 'policyVersion', 'policyMasks', 'checkStored'] as const)('a host that cannot check %s', (missing) => {
   it('answers the same ACCESS_DENIED for a real id and an invented one, before any lookup, and queues one refusal', async () => {
     for (const route of ['read', 'download'] as const) {
       const r = await rig();
@@ -232,5 +234,70 @@ describe('a pack whose stored copy was found changed', () => {
     const r = await rig({ damaged: true, hooks: { sourceReadable: async () => false } });
     await refusalOf(r.read.handler(r.request()));
     expect([...(await r.store.findings(['pack-1']))]).toEqual([]);
+  });
+});
+
+describe.each(['read', 'download'] as const)('the %s route for a person a type is hidden from', (route) => {
+  type Asked = Parameters<NonNullable<ExtensionRequest['checkStored']>>;
+  const answering = (result: 'checked' | 'unchecked', asked: Asked[] = []): Partial<ExtensionRequest> => ({
+    checkStored: async (scope, copies) => (asked.push([scope, copies]), { restricted: true, sourceChanged: false, copies: [result] }),
+  });
+  const served = async (r: Awaited<ReturnType<typeof rig>>) => r[route].handler(r.request());
+
+  it('asks about everything the pack names, the supports of a derived relationship among them, under the version it was captured under', async () => {
+    const asked: Asked[] = [];
+    const support = { sourceId: 'alpha', type: 'MADE_BY', from: 'gadget', to: 'gadget', stableId: 'r-support' };
+    const derivedRef = { sourceId: 'alpha', derived: { ruleId: 'same', from: { sourceId: 'alpha', entityType: 'gadget', stableId: 'a' }, to: { sourceId: 'alpha', entityType: 'gadget', stableId: 'b' } } };
+    const derivation = { ruleId: 'same', ruleVersion: 1, supportingEdgeRefs: [support] };
+    const r = await rig({ hooks: answering('checked', asked), built: { elements: [{ kind: 'node', element: node('g-1') }, { kind: 'edge', element: { ...edge, ref: derivedRef, semantics: 'derived', evidenceRefs: [], derivation } }], evidence: [{ edgeRef: derivedRef, evidenceRefs: [], derivation }] } });
+    await served(r);
+    expect(asked).toHaveLength(1);
+    const [scope, copies] = asked[0] ?? [];
+    expect(scope).toEqual({ investigationId: 'inv-1', sourceId: 'alpha', madeUnder: '7', rejectUnfinished: true });
+    expect(copies?.[0]?.entities.map((ref) => ref.stableId)).toEqual(['g-1', 'a', 'b']);
+    expect(copies?.[0]?.relationships).toEqual(expect.arrayContaining([derivedRef, support]));
+    expect(r.written).toHaveLength(1);
+  });
+
+  it('refuses a pack that names something no longer seen, sends nothing, records the cause and keeps the pack', async () => {
+    const r = await rig({ hooks: answering('unchecked') });
+    expect(await refusalOf(served(r))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+    expect(r.queued).toEqual([expect.objectContaining({ result: 'denied', detail: { evidencePackAccess: { cause: 'held-elements' } } })]);
+    expect(r.written).toEqual([]);
+    expect(await r.store.readRecord('pack-1')).toBeDefined();
+  });
+
+  const count = { value: 3, quality: 'exact' as const, scope: 'coverage' };
+  const aggregate = { sourceId: 'alpha', aggregate: { type: 'MADE_BY', from: edge.from, to: edge.to } };
+  const stated: readonly (readonly [string, Partial<PackInput>])[] = [
+    ['a number not yet retrieved', { manifest: { ...input().manifest, completeness: { partial: false, unavailableEvidenceRefs: [], notRetrieved: count } } }],
+    ['the members of an aggregate', { elements: [{ kind: 'edge', element: { ...edge, ref: aggregate, semantics: 'stored', evidenceRefs: [], memberCount: count } }], evidence: [{ edgeRef: aggregate, evidenceRefs: [] }] }],
+  ];
+  it.each(stated)('refuses a pack that states %s, though everything it lists is still seen', async (_name, built) => {
+    const r = await rig({ built, hooks: answering('checked') });
+    expect(await refusalOf(served(r))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+    expect(r.written).toEqual([]);
+  });
+
+  it('serves a pack whose count of what was not retrieved is unknown', async () => {
+    const r = await rig({ hooks: answering('checked'), built: { manifest: { ...input().manifest, completeness: { partial: false, unavailableEvidenceRefs: [], notRetrieved: { quality: 'unknown', scope: 'coverage' } } } } });
+    await served(r);
+    expect(r.written).toHaveLength(1);
+  });
+
+  it.each([
+    ['the source gives no answer', Object.assign(new Error('the source is unavailable'), { code: 'SOURCE_UNAVAILABLE' })],
+    ['the read cannot be recorded', Object.assign(new Error('the sink is down'), { code: 'AUDIT_UNAVAILABLE' })],
+  ])('sends nothing and passes the error on when %s', async (_name, failure) => {
+    const r = await rig({ hooks: { checkStored: () => Promise.reject(failure) } });
+    await expect(served(r)).rejects.toBe(failure);
+    expect(r.written).toEqual([]);
+    expect(r.queued).toEqual([]);
+  });
+
+  it('reads nothing differently for a person nothing is hidden from, whatever the pack states', async () => {
+    const r = await rig({ built: { manifest: { ...input().manifest, completeness: { partial: false, unavailableEvidenceRefs: [], notRetrieved: count } } } });
+    await served(r);
+    expect(r.written).toHaveLength(1);
   });
 });

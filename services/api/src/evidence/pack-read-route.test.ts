@@ -2,13 +2,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { evidencePackSummarySchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackRecord, type EvidencePackStore, type ProfileExtension } from '@neburyx/contracts';
-import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, runVerifyPackCommand, verifyPack } from '@neburyx/ee-evidence';
+import { communityDecision, evidencePackSummarySchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackRecord, type EvidencePackStore, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
+import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, readPack, runVerifyPackCommand, verifyPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
+import type { ExecuteOutcome } from '../gate/executor.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -540,5 +541,81 @@ describe('a downloaded pack, checked offline', () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the pack of a person a type is hidden from, through the application', () => {
+  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) });
+
+  /** A restriction comes only with a sign-in, whose decisions carry a version: with `none` nothing kept is judged again. */
+  const signedIn: PolicyProvider = {
+    authorizeSource: () => Promise.resolve({ allowed: true }),
+    decidePerson: () => Promise.resolve({ ...communityDecision(), policyVersion: 'investigator.g1' }),
+    decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: ['secret'], sensitiveGrant: false, policyVersion: 'investigator.g1.s0.m0' }),
+  };
+
+  async function restricted() {
+    const after: { gone: Set<string>; fails: ExecuteOutcome | undefined; unrecorded: string } = { gone: new Set(), fails: undefined, unrecorded: '' };
+    const held = await started({
+      rig: {
+        policy: signedIn,
+        declaredTypesOf,
+        widgets: (id) => !after.gone.has(id),
+        answer: (call) => (call.templateId === 'entity-load-many' ? after.fails : undefined),
+        failAudit: (action) => action === after.unrecorded,
+      },
+    });
+    const loads = () => held.rig.executor.calls.filter((call) => call.templateId === 'entity-load-many').length;
+    return { ...held, after, loads };
+  }
+
+  it('captures with what it does not list unknown, verifies, and is read again before it is answered or downloaded', async () => {
+    const { rig, summary, download, loads } = await restricted();
+    let before = loads();
+    const read = await summary();
+    expect(read.statusCode, read.body).toBe(200);
+    expect(loads()).toBeGreaterThan(before);
+    before = loads();
+    const file = await download();
+    expect(file.statusCode).toBe(200);
+    expect(loads()).toBeGreaterThan(before);
+    expect((await verifyPack(file.rawPayload, testPublicKeyPem)).ok).toBe(true);
+    const manifest = readPack(file.rawPayload).files.find((entry) => entry.name === 'manifest.json')?.bytes ?? Buffer.from('{}');
+    expect((JSON.parse(Buffer.from(manifest).toString('utf8')) as { completeness: { notRetrieved: unknown } }).completeness.notRetrieved).toEqual({ quality: 'unknown', scope: 'not yet retrieved' });
+    await rig.stop();
+  });
+
+  it.each(['summary', 'download'] as const)('refuses the %s of a pack that names an element the source no longer answers, and serves it once it does again', async (route) => {
+    const held = await restricted();
+    held.after.gone.add('W-2');
+    const refused = await held[route]();
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'pack-access-changed' } } });
+    held.after.gone.delete('W-2');
+    expect((await held[route]()).statusCode).toBe(200);
+    await held.rig.stop();
+  });
+
+  it.each([
+    ['cannot be reached', { status: 'unavailable', reason: 'database' }, 503, 'SOURCE_UNAVAILABLE'],
+    ['does not answer in time', { status: 'timeout' }, 504, 'QUERY_TIMEOUT'],
+  ] as const)('answers a retryable error and keeps the pack when the source %s', async (_name, outcome, status, code) => {
+    const { rig, after, download } = await restricted();
+    after.fails = outcome;
+    const refused = await download();
+    expect(refused.statusCode, refused.body).toBe(status);
+    expect(refused.json()).toMatchObject({ error: { code, retryable: true } });
+    after.fails = undefined;
+    expect((await download()).statusCode).toBe(200);
+    await rig.stop();
+  });
+
+  it('sends nothing when the read by references cannot be recorded', async () => {
+    const { rig, after, summary } = await restricted();
+    after.unrecorded = 'graph.read_refs';
+    const refused = await summary();
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    await rig.stop();
   });
 });

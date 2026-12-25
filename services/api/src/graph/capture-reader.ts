@@ -4,6 +4,7 @@ import { viewChanged } from '../gate/planned-from.js';
 import type { Clock } from '../gate/types.js';
 import { createReadLog, ReadLogFull, type ReadLogEntry } from '../gate/read-log.js';
 import { DEFAULT_SHOWN_LIMITS, type ShownReader } from '../exports/shown-reader.js';
+import { unknownCount, withoutMemberCounts } from '../exports/unlisted-figures.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import { sourceChangedRefusal } from '../investigations/read-only.js';
 import type { InvestigationService } from '../investigations/investigation-service.js';
@@ -92,8 +93,10 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     const contexts = entries.flatMap((entry) => (entry.readContext === undefined ? [] : [entry.readContext]));
     const database = contexts[0]?.database ?? deps.databaseOf(scope.sourceId);
     if (database === undefined) throw new AppError('INTERNAL_ERROR');
+    // a pack for a person a type is hidden from states no number of what it does not list, one that is zero included
+    const restricted = plannedFrom.restriction !== undefined;
     return {
-      reading: { nodes: [...read.nodes], edges: [...read.edges], notRetrieved: read.notRetrieved, uncounted: read.uncounted },
+      reading: { nodes: [...read.nodes], edges: [...(restricted ? withoutMemberCounts(read.edges) : read.edges)], notRetrieved: restricted ? unknownCount(read.notRetrieved) : read.notRetrieved, uncounted: read.uncounted },
       maskedFields: read.maskedFields,
       masked: plannedFrom.mask,
       window: { from, to },
