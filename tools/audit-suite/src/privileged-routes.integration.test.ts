@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentRunStartResponseSchema, agentRunStatusResponseSchema, deleteInvestigationResponseSchema, entityViewKey, errorResponseSchema, exportSchema, investigationResponseSchema, lookupPrepareResponseSchema, namedViewSchema, openInvestigationResponseSchema, readyResponseSchema, saveViewResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
+import { agentRunStartResponseSchema, agentRunStatusResponseSchema, deleteInvestigationResponseSchema, entityViewKey, errorResponseSchema, exportSchema, lookupPrepareResponseSchema, namedViewSchema, readyResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import { CLASSIFY_ONE, DONE, ROUTE_TO_W1 } from '../../../services/api/src/testing/ai-delivery-paths.js';
@@ -13,7 +13,9 @@ import { useInstallations, type Installation, type Mode, type Sent, type Session
 import { destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../../../services/api/src/testing/lookup.js';
 import { MODEL_CALL_READS, ROUTE_CASES } from './privileged.js';
 import { countOfEvents, refuseEveryAppend, refuseEvents, type Restore } from './refusing.js';
+import type { Answer } from './route-calls.js';
 import { serverAnswers } from './source-server.js';
+import { ANCHOR, ifMatch, newKey, ok, openInvestigation, post, saveView, succeeded, versionsOf, type World } from './work.js';
 
 const sent = vi.hoisted(() => ({ lookups: 0 }));
 // nothing leaves the machine: a send is counted where the request to the destination would be made
@@ -27,11 +29,8 @@ vi.mock(import('../../../services/api/src/lookup/transport.js'), async (original
   }),
 }));
 
-type Answer = Awaited<ReturnType<Installation['call']>>;
-
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
-const ANCHOR = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 const INTENTS = { widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } } };
 const SUMMARY = JSON.stringify({ sentences: [{ text: 'One widget is listed.', cites: ['n1'] }] });
 const DEFINITION_OF_DESTINATION = destinationOf({ id: 'outside', fields: [{ entityType: 'widget', property: 'widgetId', parameter: 'subject_id' }] });
@@ -63,11 +62,6 @@ afterAll(async () => {
   removeLookupFolders();
 });
 
-let keys = 0;
-const newKey = (): Readonly<Record<string, string>> => ({ 'idempotency-key': `audit-privileged-${String((keys += 1)).padStart(8, '0')}` });
-const post = (url: string, payload: object, headers: Readonly<Record<string, string>> = {}): Sent => ({ method: 'POST', url, payload, headers });
-const ifMatch = (version: number): Readonly<Record<string, string>> => ({ 'if-match': `"${version}"` });
-
 /** One action of a case: what has to be stored before it takes effect, and how the route is called. */
 interface Step {
   readonly events: readonly string[];
@@ -86,10 +80,6 @@ interface Step {
 }
 type Refusal = 'every append' | 'its own event';
 
-interface World {
-  readonly app: Installation;
-  readonly session: Session;
-}
 interface Case {
   readonly mode?: Mode;
   readonly answers?: (call: ExecuteCall) => ExecuteOutcome | undefined;
@@ -100,22 +90,6 @@ const unrecorded = (answer: Answer): void => {
   expect(answer.statusCode, answer.body).toBe(503);
   expect(errorResponseSchema.parse(answer.json()).error.code).toBe('AUDIT_UNAVAILABLE');
 };
-
-const succeeded = (answer: Answer): void => expect(answer.statusCode, answer.body).toBeLessThan(300);
-
-async function ok(world: World, request: Sent): Promise<Answer> {
-  const answer = await world.app.call(world.session, request);
-  succeeded(answer);
-  return answer;
-}
-
-const open = async (world: World): Promise<string> => openInvestigationResponseSchema.parse((await ok(world, post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR }))).json()).investigation.id;
-const versionsOf = async (world: World, id: string) => {
-  const found = investigationResponseSchema.parse((await ok(world, { method: 'GET', url: `/v1/investigations/${id}` })).json());
-  return { investigation: found.investigation.version, draft: found.draft.version };
-};
-
-const saveView = async (world: World, id: string) => saveViewResponseSchema.parse((await ok(world, post(`/v1/investigations/${id}/views`, { name: 'First view', notes: null }, ifMatch((await versionsOf(world, id)).draft)))).json());
 
 const startRun = async (world: World, id: string): Promise<string> => agentRunStartResponseSchema.parse((await ok(world, post(`/v1/agent/investigations/${id}/runs`, { sourceId: 'demo', selection: [entityViewKey(ANCHOR)] }, newKey()))).json()).runId;
 
@@ -160,7 +134,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/summary': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       return [
         {
           events: ['ai.case-summary'],
@@ -201,7 +175,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'DELETE /v1/investigations/:id': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       let version = 0;
       return [{ events: ['investigation.delete'], arm: async () => void (version = (await versionsOf(world, id)).investigation), send: () => world.app.call(world.session, { method: 'DELETE', url: `/v1/investigations/${id}`, headers: ifMatch(version) }) }];
     },
@@ -209,7 +183,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/investigations/:id/status': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       let version = 0;
       const step = (status: 'closed' | 'archived' | 'open', event: string): Step => ({
         events: [event],
@@ -222,7 +196,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/investigations/:id/restore': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       const { investigation } = await versionsOf(world, id);
       const deleted = deleteInvestigationResponseSchema.parse((await ok(world, { method: 'DELETE', url: `/v1/investigations/${id}`, headers: ifMatch(investigation) })).json());
       return [{ events: ['investigation.restore'], send: () => world.app.call(world.session, post(`/v1/investigations/${id}/restore`, { expectedVersion: deleted.version })) }];
@@ -231,7 +205,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/investigations/:id/exports': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       return [
         {
           events: ['export.create'],
@@ -251,7 +225,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'GET /v1/exports/:id/download': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       const made = exportSchema.parse((await ok(world, post(`/v1/investigations/${id}/exports`, { kind: 'view', format: 'json', entities: [ANCHOR] }, newKey()))).json());
       return [
         {
@@ -273,7 +247,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/investigations/:id/evidence-packs': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       return [
         {
           events: ['evidence.pack.create'],
@@ -286,7 +260,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/investigations/:id/checked-lists': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       const runId = await finishedRun(world, id);
       return [{ events: ['checked-list.save'], send: () => world.app.call(world.session, post(`/v1/investigations/${id}/checked-lists`, { runId })) }];
     },
@@ -303,7 +277,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/lookup/send': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       let approvalToken = '';
       return [
         {
@@ -332,7 +306,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/agent/investigations/:id/runs': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       return [
         {
           events: ['agent.run.started'],
@@ -347,7 +321,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/agent/investigations/:id/runs/:runId/continuation': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       const waiting = await waitingRun(world, await finishedRun(world, id));
       return [{ events: ['agent.run.decision'], send: () => world.app.call(world.session, post(`/v1/agent/investigations/${id}/runs/${waiting.runId}/continuation`, { waitId: waiting.waitId, decision: 'decline' })) }];
     },
@@ -355,8 +329,8 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/investigations/:id/views/:viewId/restore': {
     steps: async (world) => {
-      const id = await open(world);
-      const { view } = await saveView(world, id);
+      const id = await openInvestigation(world);
+      const view = await saveView(world, id);
       let version = 0;
       return [{ events: ['investigation.view.restore'], arm: async () => void (version = (await versionsOf(world, id)).draft), send: () => world.app.call(world.session, { method: 'POST', url: `/v1/investigations/${id}/views/${view.id}/restore`, headers: ifMatch(version) }) }];
     },
@@ -364,7 +338,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/investigations/:id/draft/ai-notes': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       let summaryToken = '';
       let version = 0;
       return [
@@ -385,7 +359,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
   'POST /v1/assistant/turns': {
     steps: async (world) => {
-      const id = await open(world);
+      const id = await openInvestigation(world);
       return [
         {
           events: ['assistant.turn.closed'],
@@ -473,11 +447,11 @@ describe('a queued event the database refuses', () => {
   it('fails no save, rename or delete of a named view, and is only missing from the trail', async () => {
     const app = await install('user_based', { env, modelUrl: stub.url });
     const world: World = { app, session: await app.signIn(app.people.first) };
-    const id = await open(world);
+    const id = await openInvestigation(world);
     await settled(app);
     const restore = await refuseEvents(app.database, VIEW_EVENTS);
 
-    const { view } = await saveView(world, id);
+    const view = await saveView(world, id);
     const renamed = await ok(world, { method: 'PUT', url: `/v1/investigations/${id}/views/${view.id}`, headers: ifMatch(view.version), payload: { name: 'Second name' } });
     await ok(world, post(`/v1/investigations/${id}/views/${view.id}/delete`, {}, ifMatch(namedViewSchema.parse(renamed.json()).version)));
 

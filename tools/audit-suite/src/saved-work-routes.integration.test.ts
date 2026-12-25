@@ -1,0 +1,166 @@
+import { deleteInvestigationResponseSchema, exportSchema, investigationResponseSchema, namedViewSchema, savedPatternSchema } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
+import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
+import { callsOf, DENIED, durable, privileged, proveCall, queued, unsigned, type Call, type Calls } from './route-calls.js';
+import { eventProblems, HIDDEN_ONLY, type Expected } from './route-events.js';
+import { ROUTE_GROUPS } from './route-groups.js';
+import { ANCHOR, ifMatch, newKey, ok, openInvestigation, post, saveView, versionsOf, type World } from './work.js';
+
+const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+
+// long enough for a queued event to wait out a held writer without being given up
+const INSTALL = { env: { NEBURYX_AUDIT_WRITE_TIMEOUT_MS: '60000' } };
+const PATTERN = { sourceId: 'demo', kind: 'definition', name: 'Widgets and their gizmos', definition: { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] } };
+
+/** What a case makes before its call: the request the call sends. */
+type Arrange = (world: World, other: World) => Promise<Sent>;
+
+/** A call by the person whose work it is. */
+const own = (what: string, status: number, events: readonly Expected[], arrange: Arrange): Call => ({
+  what,
+  arrange: async (app) => {
+    const world: World = { app, session: await app.signIn(app.people.first) };
+    const sent = await arrange(world, world);
+    return () => app.call(world.session, sent);
+  },
+  status,
+  events,
+});
+
+/** The same call made by another person, to whom the work of the first is not there. */
+const another = (arrange: Arrange, status = 404, events: readonly Expected[] = [DENIED]): Call => ({
+  what: 'by another person',
+  arrange: async (app) => {
+    const world: World = { app, session: await app.signIn(app.people.first) };
+    const sent = await arrange(world, world);
+    const session = await app.signIn(app.people.second);
+    return () => app.call(session, sent);
+  },
+  status,
+  events,
+});
+
+/** A call on one person's own work, and the same call by another. */
+const mine = (status: number, events: readonly Expected[], arrange: Arrange): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
+  success: [own('by its owner', status, events, arrange)],
+  refusal: [another(arrange)],
+});
+
+const investigationRead: Arrange = async (world) => ({ method: 'GET', url: `/v1/investigations/${await openInvestigation(world)}` });
+
+const statusOf = (status: 'closed' | 'archived' | 'open', before: readonly ('closed' | 'archived')[]): Arrange => async (world) => {
+  const id = await openInvestigation(world);
+  for (const step of before) await ok(world, post(`/v1/investigations/${id}/status`, { status: step, expectedVersion: (await versionsOf(world, id)).investigation }));
+  return post(`/v1/investigations/${id}/status`, { status, expectedVersion: (await versionsOf(world, id)).investigation });
+};
+
+const viewCall = (request: (investigation: string, view: { readonly id: string; readonly version: number }, draft: number) => Sent): Arrange => async (world) => {
+  const id = await openInvestigation(world);
+  const view = await saveView(world, id);
+  return request(id, view, (await versionsOf(world, id)).draft);
+};
+
+const savedPattern = async (world: World) => savedPatternSchema.parse((await ok(world, post('/v1/patterns', PATTERN))).json());
+
+const patternChange = (change: object, shared = false): Arrange => async (world) => {
+  let pattern = await savedPattern(world);
+  if (shared) pattern = savedPatternSchema.parse((await ok(world, { method: 'PUT', url: `/v1/patterns/${pattern.id}`, payload: { expectedVersion: pattern.version, visibility: 'shared' } })).json());
+  return { method: 'PUT', url: `/v1/patterns/${pattern.id}`, payload: { expectedVersion: pattern.version, ...change } };
+};
+
+const exportOf = async (world: World, id: string) => exportSchema.parse((await ok(world, post(`/v1/investigations/${id}/exports`, { kind: 'view', format: 'json', entities: [ANCHOR] }, newKey()))).json());
+
+const exportRequest = (format: 'json' | 'png'): Arrange => async (world) => post(`/v1/investigations/${await openInvestigation(world)}/exports`, { kind: 'view', format, entities: [ANCHOR] }, newKey());
+
+const listed = (url: string, events: readonly Expected[] = []): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
+  success: [own('of a signed-in person', 200, events, async (world) => (await openInvestigation(world), { method: 'GET', url }))],
+  refusal: [unsigned('GET', url)],
+});
+
+const CALLS: Calls = {
+  'POST /v1/investigations': {
+    success: [own('of an entity', 201, [durable('entity.load')], async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR }))],
+    refusal: [unsigned('POST', '/v1/investigations', { sourceId: 'demo', entity: ANCHOR })],
+  },
+  'GET /v1/investigations': listed('/v1/investigations'),
+  'GET /v1/investigations/:id': mine(200, [], investigationRead),
+  'PUT /v1/investigations/:id': mine(200, [], async (world) => {
+    const id = await openInvestigation(world);
+    return { method: 'PUT', url: `/v1/investigations/${id}`, payload: { title: 'A new title', expectedVersion: (await versionsOf(world, id)).investigation } };
+  }),
+  'DELETE /v1/investigations/:id': mine(200, [privileged('investigation.delete')], async (world) => {
+    const id = await openInvestigation(world);
+    return { method: 'DELETE', url: `/v1/investigations/${id}`, headers: ifMatch((await versionsOf(world, id)).investigation) };
+  }),
+  'POST /v1/investigations/:id/status': {
+    success: [
+      own('closing', 200, [privileged('investigation.close')], statusOf('closed', [])),
+      own('archiving', 200, [privileged('investigation.archive')], statusOf('archived', ['closed'])),
+      own('reopening', 200, [privileged('investigation.reopen')], statusOf('open', ['closed'])),
+    ],
+    refusal: [another(statusOf('closed', []))],
+  },
+  'POST /v1/investigations/:id/restore': mine(200, [privileged('investigation.restore')], async (world) => {
+    const id = await openInvestigation(world);
+    const deleted = await ok(world, { method: 'DELETE', url: `/v1/investigations/${id}`, headers: ifMatch((await versionsOf(world, id)).investigation) });
+    return post(`/v1/investigations/${id}/restore`, { expectedVersion: deleteInvestigationResponseSchema.parse(deleted.json()).version });
+  }),
+  'PUT /v1/investigations/:id/draft': mine(200, [], async (world) => {
+    const id = await openInvestigation(world);
+    const found = investigationResponseSchema.parse((await ok(world, { method: 'GET', url: `/v1/investigations/${id}` })).json());
+    return { method: 'PUT', url: `/v1/investigations/${id}/draft`, headers: ifMatch(found.draft.version), payload: { layout: found.draft.layout, queryContext: found.draft.queryContext, notes: found.draft.notes, basis: found.basis } };
+  }),
+
+  'GET /v1/views': listed('/v1/views'),
+  'GET /v1/investigations/:id/views': mine(200, [], viewCall((id) => ({ method: 'GET', url: `/v1/investigations/${id}/views` }))),
+  'POST /v1/investigations/:id/views': mine(201, [queued('investigation.view.save')], async (world) => {
+    const id = await openInvestigation(world);
+    return post(`/v1/investigations/${id}/views`, { name: 'First view', notes: null }, ifMatch((await versionsOf(world, id)).draft));
+  }),
+  'PUT /v1/investigations/:id/views/:viewId': mine(200, [queued('investigation.view.rename')], viewCall((id, view) => ({ method: 'PUT', url: `/v1/investigations/${id}/views/${view.id}`, headers: ifMatch(view.version), payload: { name: 'Second name' } }))),
+  'POST /v1/investigations/:id/views/:viewId/delete': mine(200, [queued('investigation.view.delete')], viewCall((id, view) => post(`/v1/investigations/${id}/views/${view.id}/delete`, {}, ifMatch(view.version)))),
+  'POST /v1/investigations/:id/views/:viewId/restore': mine(200, [privileged('investigation.view.restore')], viewCall((id, view, draft) => ({ method: 'POST', url: `/v1/investigations/${id}/views/${view.id}/restore`, headers: ifMatch(draft) }))),
+
+  'GET /v1/patterns': {
+    success: [own('of the source', 200, [durable('pattern.list')], async (world) => (await savedPattern(world), { method: 'GET', url: '/v1/patterns?sourceId=demo' }))],
+    refusal: [unsigned('GET', '/v1/patterns?sourceId=demo')],
+  },
+  'POST /v1/patterns': {
+    success: [own('of a definition', 201, [queued('pattern.save')], async () => post('/v1/patterns', PATTERN))],
+    refusal: [unsigned('POST', '/v1/patterns', PATTERN)],
+  },
+  'PUT /v1/patterns/:id': {
+    success: [
+      own('of the name', 200, [queued('pattern.change')], patternChange({ name: 'Another name' })),
+      own('to shared', 200, [queued('pattern.share')], patternChange({ visibility: 'shared' })),
+      own('to private', 200, [queued('pattern.unshare')], patternChange({ visibility: 'private' }, true)),
+    ],
+    refusal: [another(patternChange({ name: 'Another name' }))],
+  },
+  'DELETE /v1/patterns/:id': mine(200, [queued('pattern.delete')], async (world) => {
+    const pattern = await savedPattern(world);
+    return { method: 'DELETE', url: `/v1/patterns/${pattern.id}`, headers: ifMatch(pattern.version) };
+  }),
+  'POST /v1/patterns/:id/copy': mine(201, [queued('pattern.copy')], async (world) => ({ method: 'POST', url: `/v1/patterns/${(await savedPattern(world)).id}/copy` })),
+
+  'POST /v1/investigations/:id/exports': {
+    success: [
+      own('of a file', 201, [durable('graph.read_refs'), durable('entity.degree_preview'), privileged('export.create')], exportRequest('json')),
+      own('of a picture', 200, [durable('graph.read_refs'), durable('entity.degree_preview'), privileged('export.create')], exportRequest('png')),
+    ],
+    refusal: [another(exportRequest('json'))],
+  },
+  'GET /v1/exports/:id': mine(200, [], async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}` })),
+  'GET /v1/exports/:id/download': mine(200, [privileged('export.download')], async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}/download` })),
+};
+
+describe('the saved work, pattern and export routes', () => {
+  it('have a call for each row, which expects what the table says', () => {
+    expect(eventProblems(ROUTE_GROUPS['saved work'].rows, CALLS, ROUTE_RULES, HIDDEN_ONLY)).toEqual([]);
+  });
+
+  it.each(callsOf(ROUTE_GROUPS['saved work'].rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {
+    await proveCall(await install('user_based', INSTALL), call);
+  });
+});

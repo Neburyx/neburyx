@@ -35,6 +35,19 @@ describe('the check of the calls against the table', () => {
   });
 });
 
+describe('an event no call reaches', () => {
+  it('is not asked of a call', () => {
+    expect(eventProblems(rows, { ...sound, 'POST /a': { success: [{ events: [] }] } }, RULES, { 'POST /a': ['a.done privileged'] })).toEqual([]);
+  });
+
+  it.each([
+    ['one a call expects', { 'POST /a': ['a.done privileged'] }, 'POST /a: a.done privileged is said to be reached by no call, and is not so'],
+    ['one the row does not list', { 'GET /b': ['a.done durable'] }, 'GET /b: a.done durable is said to be reached by no call, and is not so'],
+  ])('is named when it is %s', (_what, unreached, problem) => {
+    expect(eventProblems(rows, sound, RULES, unreached)).toEqual([problem]);
+  });
+});
+
 describe('the groups of the route rows', () => {
   it('hold each route of the table once', () => {
     expect(groupProblems(Object.keys(ROUTE_RULES), ROUTE_GROUPS)).toEqual([]);

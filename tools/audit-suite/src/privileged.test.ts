@@ -33,7 +33,7 @@ describe('what a refused event must leave unchanged', () => {
   });
 
   it('keeps the exception for reads of hidden types only while the application as it starts hides none', () => {
-    expect(read('services/api/src/start.ts'), 'a type can be hidden now: give the rename and the draft save their cases here').not.toContain('declaredTypesOf');
+    expect(read('services/api/src/start.ts'), 'a type can be hidden now: give the rename and the draft save their cases here, and the events of HIDDEN_ONLY their calls').not.toContain('declaredTypesOf');
   });
 
   it('names only tests that are declared, always run and run by CI', () => {

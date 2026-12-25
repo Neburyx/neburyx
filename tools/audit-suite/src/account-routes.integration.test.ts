@@ -1,13 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { openedInviteSchema, openedLinkSchema, readyResponseSchema } from '@neburyx/contracts';
+import { openedInviteSchema, openedLinkSchema } from '@neburyx/contracts';
 import { totpStepAt } from '@neburyx/ee-auth/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
-import { rows, testPool } from '../../../services/api/src/testing/database.js';
-import { useInstallations, type Installation, type Mode, type Session } from '../../../services/api/src/testing/installation.js';
-import type { TestDatabase } from '../../../services/api/src/testing/postgres.js';
+import { useInstallations, type Installation, type Session } from '../../../services/api/src/testing/installation.js';
 import { codeAt, codeOf, LOGIN, PASSWORD, WRONG_PASSWORD, wrongCodeOf } from '../../../services/api/src/testing/sign-in-rig.js';
 import { refuseEvents } from './refusing.js';
+import { addedSince, callsOf, DENIED, privileged, proveCall, queued, settled, storedIds, unsigned, type Answer, type Call, type Calls } from './route-calls.js';
 import { eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 
@@ -19,24 +18,6 @@ const LINK_SECRET = 'NEBURYX_TEST_LINK_SECRET';
 const RECOVERED = 'a recovered synthetic phrase of length';
 // long enough for a queued event to wait out a held writer without being given up
 const INSTALL = { links: { secret_env: LINK_SECRET }, env: { [LINK_SECRET]: randomBytes(32).toString('base64'), NEBURYX_AUDIT_WRITE_TIMEOUT_MS: '60000' } };
-
-type Answer = Awaited<ReturnType<Installation['call']>>;
-type Request = () => Promise<Answer>;
-
-interface Call {
-  readonly what: string;
-  readonly mode?: Mode;
-  /** The installation is configured for the break-glass account beside single sign-on. */
-  readonly breakGlass?: boolean;
-  /** Makes what the call needs, and gives the call itself, whose events are the ones counted. */
-  readonly arrange: (app: Installation) => Promise<Request>;
-  readonly status: number;
-  readonly events: readonly Expected[];
-}
-
-const privileged = (action: string): Expected => ({ action, result: 'success', path: 'privileged' });
-const queued = (action: string, result: Expected['result'] = 'success'): Expected => ({ action, result, path: 'queued' });
-const DENIED = queued('access.denied', 'denied');
 
 const tokenIn = (printed: string): string => {
   const token = /#t=([A-Za-z0-9_-]{43})$/m.exec(printed)?.[1];
@@ -63,14 +44,6 @@ async function signedInWithKey(app: Installation) {
   await account.forgetCode();
   return { account, session: { userId: account.id, cookie, proof: String(me.headers['x-neburyx-proof']) } satisfies Session };
 }
-
-/** A call with no session or proof, which a route that needs one refuses. */
-const unsigned = (method: 'GET' | 'PUT' | 'POST', url: string, payload?: object): Call => ({
-  what: 'with no session',
-  arrange: async (app) => () => app.call(undefined, { method, url, ...(payload === undefined ? {} : { payload }) }),
-  status: 401,
-  events: [DENIED],
-});
 
 const asked = (url: string): Call => ({ what: 'asked', arrange: async (app) => () => app.call(undefined, { method: 'GET', url }), status: 200, events: [] });
 
@@ -128,7 +101,7 @@ const passwordChange = (what: string, currentPassword: string, status: number, e
   events,
 });
 
-const CALLS: Readonly<Record<string, { readonly success: readonly Call[]; readonly refusal?: readonly Call[] }>> = {
+const CALLS: Calls = {
   'GET /healthz': { success: [asked('/healthz')] },
   'GET /readyz': { success: [asked('/readyz')] },
   'GET /v1/auth/sign-in': { success: [asked('/v1/auth/sign-in')] },
@@ -306,58 +279,14 @@ const CALLS: Readonly<Record<string, { readonly success: readonly Call[]; readon
   'GET /v1/evidence-packs/status': { success: [signedCall('GET', '/v1/evidence-packs/status')], refusal: [unsigned('GET', '/v1/evidence-packs/status')] },
 };
 
-/** Keeps every writer of the trail waiting until the returned release is called. */
-async function holdTrail(database: TestDatabase): Promise<() => Promise<void>> {
-  const pool = testPool(database.ownerUrl);
-  const held = await pool.connect();
-  await held.query('BEGIN');
-  await held.query('LOCK TABLE audit_events IN EXCLUSIVE MODE');
-  return async () => {
-    await held.query('COMMIT');
-    held.release(true);
-    await pool.end();
-  };
-}
-
-const settled = (app: Installation) => vi.waitFor(async () => expect(readyResponseSchema.parse((await app.call(undefined, { method: 'GET', url: '/readyz' })).json()).audit.queued).toBe(0), { timeout: 10_000, interval: 50 });
-
-const named = (events: readonly { readonly action: unknown; readonly result: unknown }[]): readonly string[] => events.map((event) => `${String(event.action)} ${String(event.result)}`).sort();
-
-async function addedSince(app: Installation, before: readonly unknown[]): Promise<readonly string[]> {
-  const added = await rows(app.database.ownerUrl, 'SELECT action, result FROM audit_events WHERE NOT (id = ANY ($1::uuid[]))', [before]);
-  return named(added.map((row) => ({ action: row['action'], result: row['result'] })));
-}
-
-/** One call, and the rows it adds: with the answer where the table says the event goes first, and once the writer is let go where it is queued. */
-async function prove(call: Call): Promise<void> {
-  const app = await install(call.mode ?? 'user_based', { ...INSTALL, ...(call.breakGlass === true ? { breakGlass: true } : {}) });
-  const request = await call.arrange(app);
-  await settled(app);
-  const before = (await rows(app.database.ownerUrl, 'SELECT id FROM audit_events')).map((row) => row['id']);
-  const onlyQueued = call.events.length > 0 && call.events.every((event) => event.path === 'queued');
-  const release = onlyQueued ? await holdTrail(app.database) : undefined;
-  try {
-    const answer = await request();
-    expect(answer.statusCode, answer.body).toBe(call.status);
-    const withTheAnswer = await addedSince(app, before);
-    if (release === undefined) expect(withTheAnswer).toEqual(expect.arrayContaining([...named(call.events.filter((event) => event.path !== 'queued'))]));
-    else expect(withTheAnswer).toEqual([]);
-  } finally {
-    await release?.();
-  }
-  await settled(app);
-  expect(await addedSince(app, before)).toEqual(named(call.events));
-}
-
 describe('the sign-in, account and status routes', () => {
   it('have a call for each row, which expects what the table says', () => {
     expect(eventProblems(ROUTE_GROUPS.account.rows, CALLS, ROUTE_RULES)).toEqual([]);
   });
 
-  const all = ROUTE_GROUPS.account.rows.flatMap((row) => [...(CALLS[row]?.success ?? []), ...(CALLS[row]?.refusal ?? [])].map((call) => ({ row, call, what: call.what })));
-
-  it.each(all)('$row adds the rows expected: $what', async ({ call }) => {
-    await prove(call);
+  it.each(callsOf(ROUTE_GROUPS.account.rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {
+    const app = await install(call.mode ?? 'user_based', { ...INSTALL, ...(call.breakGlass === true ? { breakGlass: true } : {}) });
+    await proveCall(app, call);
   });
 
   // the first sign-in writes privileged events beside a queued one, so holding the trail would hold them all
@@ -365,7 +294,7 @@ describe('the sign-in, account and status routes', () => {
     const app = await install('sso', INSTALL);
     const present = (await app.returnedFromProvider(app.people.first)).present;
     await settled(app);
-    const before = (await rows(app.database.ownerUrl, 'SELECT id FROM audit_events')).map((row) => row['id']);
+    const before = await storedIds(app);
     const release = await refuseEvents(app.database, ['team.membership.changed']);
     try {
       const answer = await present();

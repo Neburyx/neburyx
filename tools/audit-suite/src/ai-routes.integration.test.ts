@@ -1,0 +1,530 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { agentRunContinuationResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, askAnswerSchema, assistantTurnAnswerSchema, copyToNotesResponseSchema, entityViewKey, HEAVY_STEP_PERCENT_VARIABLE, summaryResponseSchema } from '@neburyx/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
+import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
+import { CLASSIFY_ONE, DONE, ROUTE_TO_W1 } from '../../../services/api/src/testing/ai-delivery-paths.js';
+import { startModelStub } from '../../../services/api/src/testing/ai-delivery-rig.js';
+import { makeAskFolder, removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
+import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js';
+import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
+import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
+import { fixtureList, makeWatchlistsFolder, NAMES_OF_THE_FIXTURE, removeWatchlistsFolders } from '../../../services/api/src/testing/watchlists.js';
+import { callsOf, DENIED, durable, privileged, proveCall, queued, settled, unsigned, type Call, type Calls, type Request } from './route-calls.js';
+import { eventProblems, HIDDEN_ONLY, type Expected } from './route-events.js';
+import { ROUTE_GROUPS } from './route-groups.js';
+import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
+
+const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+
+type Setup = NonNullable<Parameters<typeof install>[1]>;
+type Need = 'ask off' | 'summary off' | 'assistant off' | 'agent off' | 'model down' | 'heavy read' | 'heavy step' | 'screened source';
+
+const INTENTS = {
+  widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } },
+  sharedGizmo: { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'gizmo', via: 'LINKS' } },
+};
+const CLASSIFY_HEAVY = '{"intent":"sharedGizmo","entities":{"id":"W-1"}}';
+const SUMMARY = JSON.stringify({ sentences: [{ text: 'One widget is listed.', cites: ['n1'] }] });
+const ANSWER_OF_THE_READ = JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] });
+const SCREEN = '{"tool":"screen_list","values":{"elements":["n1"]}}';
+const NO_ID = '00000000-0000-4000-8000-000000000000';
+
+const folder = mkdtempSync(join(tmpdir(), 'audit-ai-'));
+let stub: Awaited<ReturnType<typeof startModelStub>>;
+let down: { readonly server: Server; readonly url: string };
+let env: Readonly<Record<string, string>>;
+let watchlists: string;
+
+/** A model service that answers every request with its own fault. */
+async function startFailingModel(): Promise<{ readonly server: Server; readonly url: string }> {
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on('end', () => {
+      response.writeHead(500, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'unavailable' } }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address: AddressInfo | string | null = server.address();
+  if (address === null || typeof address === 'string') throw new Error('the failing model has no port');
+  return { server, url: `http://127.0.0.1:${address.port}` };
+}
+
+beforeAll(async () => {
+  stub = await startModelStub();
+  down = await startFailingModel();
+  const tokenKey = join(folder, 'token.key');
+  writeFileSync(tokenKey, `${'7'.repeat(64)}\n`);
+  chmodSync(tokenKey, 0o600);
+  env = {
+    NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS),
+    NEBURYX_ASK_MAX_RETRIES: '0',
+    NEBURYX_SUMMARY_TOKEN_KEY_FILE: tokenKey,
+    // long enough for a queued event to wait out a held writer without being given up
+    NEBURYX_AUDIT_WRITE_TIMEOUT_MS: '60000',
+  };
+  watchlists = makeWatchlistsFolder({ 'list.json': JSON.stringify(fixtureList()) }, ['list.json']);
+});
+
+afterAll(async () => {
+  await stub.close();
+  down.server.closeAllConnections();
+  await new Promise<void>((resolve) => down.server.close(() => resolve()));
+  rmSync(folder, { recursive: true, force: true });
+  removeAskFolders();
+  removeWatchlistsFolders();
+});
+
+const widget = (id: string, more: Readonly<Record<string, string>> = {}) => plainNode(['Widget'], { widgetId: id, ...more }, `4:s:${id}`);
+
+/** A source that counts far above the threshold what the widget shares with others, so the question stops and can be continued. */
+function heavyRead(call: ExecuteCall): ExecuteOutcome | undefined {
+  if (call.templateId === 'shared-attribute-count') return { status: 'rows', rows: [{ matches: 1_000_000, anchorBounded: false, skipped: false }] };
+  if (call.templateId !== 'shared-attribute') return undefined;
+  const gizmo = plainNode(['Gizmo'], { gizmoId: 'gizmo-1' }, '4:s:gizmo-1');
+  const link = (from: string) => plainRelationship('LINKS', widget(from), gizmo, {}, `5:s:${from}`);
+  return { status: 'rows', rows: [{ a: widget('W-1'), b: widget('W-2'), xs: [gizmo], ras: [link('W-1')], rbs: [link('W-2')], skipped: false, bounded: false, shared: 1, evidenceCut: false }] };
+}
+
+const SCREENED_ENTITIES = [
+  { type: 'widget', label: 'Widget', stable_id: 'widgetId', title: 'name', screening: { names: ['name'] } },
+  { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' },
+];
+
+/** The widget with a name that is on the operator's list. */
+function namedRead(call: ExecuteCall): ExecuteOutcome | undefined {
+  const named = widget('W-1', { name: NAMES_OF_THE_FIXTURE[0] ?? '' });
+  if (call.templateId === 'entity-load') return entityRows(named);
+  if (call.templateId !== 'entity-load-many') return undefined;
+  const refs = Array.isArray(call.parameters['refs']) ? call.parameters['refs'] : [];
+  return { status: 'rows', rows: refs.map((_ref, i) => ({ i, dup: false, n: named })) };
+}
+
+const SHARED_PATTERN = { id: 'shared-gizmo', name: 'Widgets that share a gizmo', template: 'shared-attribute', bind: { anchor: 'widget', attribute: 'gizmo', via: 'LINKS' } };
+
+function setupOf(need: Need | undefined): Setup {
+  const usual = { env, modelUrl: stub.url };
+  const withEnv = (more: Readonly<Record<string, string>>): Setup => ({ ...usual, env: { ...env, ...more } });
+  switch (need) {
+    case undefined:
+      return usual;
+    case 'ask off':
+      return withEnv({ NEBURYX_ASK_ENABLED: 'off' });
+    case 'summary off':
+      return withEnv({ NEBURYX_SUMMARY_ENABLED: 'off' });
+    case 'assistant off':
+      return withEnv({ NEBURYX_ASSISTANT_ENABLED: 'off' });
+    case 'agent off':
+      return withEnv({ NEBURYX_AGENT_ENABLED: 'off' });
+    case 'model down':
+      return { ...usual, modelUrl: down.url };
+    case 'heavy read':
+      return { ...usual, answers: heavyRead };
+    // under a share of one percent every pattern of the plan waits for the investigator
+    case 'heavy step':
+      return { ...withEnv({ [HEAVY_STEP_PERCENT_VARIABLE]: '1' }), declares: { patterns: [SHARED_PATTERN] } };
+    case 'screened source':
+      return { ...withEnv({ NEBURYX_WATCHLISTS_FOLDER: watchlists }), declares: { entities: SCREENED_ENTITIES }, answers: namedRead };
+  }
+}
+
+const NEEDS = new WeakMap<Call, Need>();
+const needing = (need: Need, call: Call): Call => {
+  NEEDS.set(call, need);
+  return call;
+};
+
+type Arrange = (world: World) => Promise<Request>;
+
+/** A call by the signed-in person whose work it is. */
+const signed = (what: string, status: number, events: readonly Expected[], arrange: Arrange, answered?: Call['answered']): Call => ({
+  what,
+  arrange: async (app) => arrange({ app, session: await app.signIn(app.people.first) }),
+  status,
+  events,
+  ...(answered === undefined ? {} : { answered }),
+});
+
+const sending =
+  (arrange: (world: World) => Promise<Sent>): Arrange =>
+  async (world) => {
+    const sent = await arrange(world);
+    return () => world.app.call(world.session, sent);
+  };
+
+const get = (url: string): Sent => ({ method: 'GET', url });
+
+const REFUSED_OFF = queued('ai.route_refused', 'refused');
+const off = (need: 'ask off' | 'summary off' | 'assistant off', arrange: (world: World) => Promise<Sent>): Call => needing(need, signed('with the feature off', 403, [REFUSED_OFF], sending(arrange)));
+const agentOff = (arrange: (world: World) => Promise<Sent>): Call => needing('agent off', signed('with the agent off', 404, [], sending(arrange)));
+
+const ask: Sent = post('/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' });
+
+const askQuestion = sending(async () => {
+  stub.script(CLASSIFY_ONE);
+  return ask;
+});
+
+async function continueToken(world: World): Promise<string> {
+  stub.script(CLASSIFY_HEAVY);
+  const answer = askAnswerSchema.parse((await ok(world, post('/v1/ask', { sourceId: 'demo', question: 'Which widgets share a gizmo with W-1?' }))).json());
+  if (!('answered' in answer) || answer.answered.continueToken === undefined) throw new Error('the question did not stop with a token');
+  return answer.answered.continueToken;
+}
+
+const continued = (token: string): Sent => post('/v1/ask/continue', { sourceId: 'demo', intent: 'sharedGizmo', entities: { id: 'W-1' }, continueToken: token });
+
+const summaryOf = (investigationId: string): Sent => post('/v1/summary', { investigationId, sourceId: 'demo', entities: [ANCHOR] }, newKey());
+
+async function drafted(world: World, investigationId: string): Promise<string> {
+  stub.script(SUMMARY);
+  const answer = summaryResponseSchema.parse((await ok(world, summaryOf(investigationId))).json());
+  if (answer.status !== 'ok') throw new Error(`the summary was not drafted: ${answer.status}`);
+  return answer.summaryToken;
+}
+
+const notesUrl = (id: string): string => `/v1/investigations/${id}/draft/ai-notes`;
+const copyOf = (id: string, summaryToken: string): Sent => post(notesUrl(id), { summaryToken, version: 1 });
+
+const turnOf = (investigationId: string): Sent => post('/v1/assistant/turns', { sourceId: 'demo', investigationId, message: 'Which widgets are shown?', viewElementKeys: [] });
+
+const scriptTurn = (): void => stub.script(ROUTE_TO_W1, DONE, ANSWER_OF_THE_READ);
+
+/** An investigation whose thread holds one answered turn. */
+async function threaded(world: World): Promise<string> {
+  const id = await openInvestigation(world);
+  scriptTurn();
+  await ok(world, turnOf(id));
+  await settled(world.app);
+  expect(await world.app.sql('SELECT id FROM assistant_turns')).toHaveLength(1);
+  return id;
+}
+
+const threadUrl = (id: string): string => `/v1/assistant/investigations/${id}/thread`;
+
+const screeningUrl = (id: string, screeningId: string): string => `/v1/investigations/${id}/screenings/${screeningId}`;
+
+async function screened(world: World): Promise<string> {
+  const id = await openInvestigation(world);
+  stub.script(ROUTE_TO_W1, SCREEN, DONE, ANSWER_OF_THE_READ);
+  const answer = assistantTurnAnswerSchema.parse((await ok(world, turnOf(id))).json());
+  const screeningId = 'screenings' in answer ? answer.screenings?.[0]?.screeningId : undefined;
+  if (screeningId === undefined) throw new Error(`the turn screened nothing: ${JSON.stringify(answer)}`);
+  return screeningUrl(id, screeningId);
+}
+
+const runsUrl = (id: string): string => `/v1/agent/investigations/${id}/runs`;
+const startOf = (id: string, sourceId = 'demo'): Sent => post(runsUrl(id), { sourceId, selection: [entityViewKey(ANCHOR)] }, newKey());
+const startedRun = async (world: World, id: string): Promise<string> => agentRunStartResponseSchema.parse((await ok(world, startOf(id))).json()).runId;
+
+const reaches = (world: World, id: string, runId: string, state: RegExp) =>
+  vi.waitFor(async () => expect(agentRunStatusResponseSchema.parse((await ok(world, get(`${runsUrl(id)}/${runId}`))).json()).state).toMatch(state), { timeout: 20_000, interval: 50 });
+
+const ENDED = /^(finished|found-nothing)$/u;
+
+interface Run {
+  readonly id: string;
+  readonly url: string;
+}
+
+async function finished(world: World): Promise<Run> {
+  const id = await openInvestigation(world);
+  const runId = await startedRun(world, id);
+  await reaches(world, id, runId, ENDED);
+  return { id, url: `${runsUrl(id)}/${runId}` };
+}
+
+async function waiting(world: World): Promise<Run & { readonly runId: string }> {
+  const id = await openInvestigation(world);
+  const runId = await startedRun(world, id);
+  await reaches(world, id, runId, /^waiting$/u);
+  return { id, runId, url: `${runsUrl(id)}/${runId}` };
+}
+
+const listUrl = (id: string): string => `/v1/investigations/${id}/checked-list`;
+const saveOf = async (world: World): Promise<Sent> => {
+  const run = await finished(world);
+  return post(`${listUrl(run.id)}s`, { runId: run.url.slice(run.url.lastIndexOf('/') + 1) });
+};
+
+/** A route of one run, called on a finished one, and the calls it refuses. */
+const ofRun = (part: string, events: readonly Expected[]): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
+  success: [signed('of a finished run', 200, events, sending(async (world) => get(`${(await finished(world)).url}${part}`)))],
+  refusal: [
+    signed('of a run that is not there', 404, [], sending(async (world) => get(`${runsUrl(await openInvestigation(world))}/${NO_ID}${part}`))),
+    unsigned('GET', `${runsUrl(NO_ID)}/${NO_ID}${part}`),
+    agentOff(async (world) => get(`${runsUrl(await openInvestigation(world))}/${NO_ID}${part}`)),
+  ],
+});
+
+const AGENT_RUN = '/v1/agent/investigations/:id/runs/:runId';
+
+const CALLS: Calls = {
+  'POST /v1/ask': {
+    success: [signed('a question that is answered', 200, [durable('ask.classify'), durable('ask.question')], askQuestion, (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } }))],
+    refusal: [
+      unsigned('POST', '/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' }),
+      off('ask off', async () => ask),
+      needing('model down', signed('with the model failing', 200, [durable('ask.classify', 'failed'), durable('ask.question', 'refused')], sending(async () => ask), (answer) => expect(answer.json()).toMatchObject({ refused: { cause: 'model-failed' } }))),
+    ],
+  },
+  'POST /v1/ask/continue': {
+    success: [needing('heavy read', signed('a question that stopped', 200, [durable('ask.continue')], sending(async (world) => continued(await continueToken(world))), (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'sharedGizmo' } })))],
+    refusal: [
+      signed('with a token that was not issued', 400, [durable('ask.continue', 'refused')], sending(async () => continued('not-a-token'))),
+      unsigned('POST', '/v1/ask/continue', { sourceId: 'demo', intent: 'sharedGizmo', entities: { id: 'W-1' }, continueToken: 'not-a-token' }),
+      off('ask off', async () => continued('not-a-token')),
+    ],
+  },
+  'POST /v1/summary': {
+    success: [
+      signed(
+        'of one element',
+        200,
+        [durable('ai.case-summary')],
+        sending(async (world) => {
+          const id = await openInvestigation(world);
+          stub.script(SUMMARY);
+          return summaryOf(id);
+        }),
+        (answer) => expect(summaryResponseSchema.parse(answer.json()).status).toBe('ok'),
+      ),
+    ],
+    refusal: [
+      unsigned('POST', '/v1/summary', { investigationId: NO_ID, sourceId: 'demo', entities: [ANCHOR] }),
+      off('summary off', async (world) => summaryOf(await openInvestigation(world))),
+      needing(
+        'model down',
+        signed('with the model failing', 200, [durable('ai.case-summary', 'failed')], sending(async (world) => summaryOf(await openInvestigation(world))), (answer) => expect(summaryResponseSchema.parse(answer.json()).status).toBe('failed')),
+      ),
+    ],
+  },
+  'POST /v1/assistant/turns': {
+    success: [
+      signed(
+        'a whole turn with each of its rows and no other',
+        200,
+        [durable('assistant.turn.closed')],
+        sending(async (world) => {
+          const id = await openInvestigation(world);
+          scriptTurn();
+          return turnOf(id);
+        }),
+        (answer) => expect(answer.json()).toMatchObject({ status: 'answered', route: 'ask' }),
+      ),
+    ],
+    refusal: [
+      unsigned('POST', '/v1/assistant/turns', { sourceId: 'demo', investigationId: NO_ID, message: 'Which widgets are shown?', viewElementKeys: [] }),
+      off('assistant off', async (world) => turnOf(await openInvestigation(world))),
+      needing('model down', signed('with the model failing', 200, [durable('assistant.turn.closed', 'failed')], sending(async (world) => turnOf(await openInvestigation(world))))),
+    ],
+  },
+  'GET /v1/assistant/investigations/:id/thread': {
+    success: [signed('of a thread with one turn', 200, [durable('assistant.thread.read')], sending(async (world) => get(threadUrl(await threaded(world)))))],
+    refusal: [unsigned('GET', threadUrl(NO_ID)), off('assistant off', async (world) => get(threadUrl(await openInvestigation(world))))],
+  },
+  'GET /v1/assistant/threads': {
+    success: [signed('with one chat', 200, [durable('assistant.thread.listed')], sending(async (world) => (await threaded(world), get('/v1/assistant/threads'))))],
+    refusal: [unsigned('GET', '/v1/assistant/threads'), off('assistant off', async () => get('/v1/assistant/threads'))],
+  },
+  'POST /v1/assistant/threads/lookup': {
+    success: [
+      signed(
+        'of an investigation with a chat',
+        200,
+        [],
+        sending(async (world) => post('/v1/assistant/threads/lookup', { investigationIds: [await threaded(world)] })),
+        (answer) => expect(answer.json()).toMatchObject({ withChat: [expect.any(String)] }),
+      ),
+    ],
+    refusal: [unsigned('POST', '/v1/assistant/threads/lookup', { investigationIds: [NO_ID] }), off('assistant off', async () => post('/v1/assistant/threads/lookup', { investigationIds: [NO_ID] }))],
+  },
+  'POST /v1/assistant/investigations/:id/thread/clear': {
+    success: [signed('of a thread with one turn', 200, [queued('assistant.thread.cleared')], sending(async (world) => post(`${threadUrl(await threaded(world))}/clear`, {})), (answer) => expect(answer.json()).toEqual({ cleared: true }))],
+    refusal: [unsigned('POST', `${threadUrl(NO_ID)}/clear`, {}), off('assistant off', async (world) => post(`${threadUrl(await openInvestigation(world))}/clear`, {}))],
+  },
+  'GET /v1/investigations/:id/screenings/:screeningId': {
+    success: [needing('screened source', signed('of a screening a turn ran', 200, [durable('graph.read_refs'), durable('screening.read')], sending(async (world) => get(await screened(world)))))],
+    refusal: [
+      signed('of a screening that is not there', 404, [], sending(async (world) => get(screeningUrl(await openInvestigation(world), NO_ID)))),
+      unsigned('GET', screeningUrl(NO_ID, NO_ID)),
+      off('assistant off', async (world) => get(screeningUrl(await openInvestigation(world), NO_ID))),
+    ],
+  },
+  'GET /v1/investigations/:id/draft/ai-notes': {
+    success: [
+      signed('of a draft with no note', 200, [durable('ai.notes.read')], sending(async (world) => get(notesUrl(await openInvestigation(world))))),
+      signed(
+        'of a draft with a note',
+        200,
+        [durable('ai.notes.read')],
+        sending(async (world) => {
+          const id = await openInvestigation(world);
+          const answer = await ok(world, copyOf(id, await drafted(world, id)));
+          expect(copyToNotesResponseSchema.parse(answer.json()).copied).toBe(1);
+          return get(notesUrl(id));
+        }),
+        (answer) => expect(answer.json()).toMatchObject({ entries: [expect.anything()] }),
+      ),
+    ],
+    refusal: [unsigned('GET', notesUrl(NO_ID)), off('summary off', async (world) => get(notesUrl(await openInvestigation(world))))],
+  },
+  'POST /v1/investigations/:id/draft/ai-notes': {
+    success: [
+      signed(
+        'of a drafted summary',
+        200,
+        [durable('ai.case-summary.copy_attempted'), queued('ai.case-summary.copied')],
+        sending(async (world) => {
+          const id = await openInvestigation(world);
+          return copyOf(id, await drafted(world, id));
+        }),
+        (answer) => expect(copyToNotesResponseSchema.parse(answer.json()).copied).toBe(1),
+      ),
+    ],
+    refusal: [
+      signed('with a token that was not issued', 403, [queued('ai.case-summary.copied', 'denied')], sending(async (world) => copyOf(await openInvestigation(world), 'not-a-token'))),
+      unsigned('POST', notesUrl(NO_ID), { summaryToken: 'not-a-token', version: 1 }),
+      off('summary off', async (world) => copyOf(await openInvestigation(world), 'not-a-token')),
+    ],
+  },
+  'GET /v1/agent/plan': {
+    success: [signed('of a signed-in person', 200, [], sending(async () => get('/v1/agent/plan')))],
+    refusal: [unsigned('GET', '/v1/agent/plan'), agentOff(async () => get('/v1/agent/plan'))],
+  },
+  'POST /v1/agent/investigations/:id/runs': {
+    success: [
+      signed('a whole run with each of its rows and no other', 200, [durable('agent.run.started'), durable('agent.run.closed')], async (world) => {
+        const id = await openInvestigation(world);
+        const start = startOf(id);
+        return async () => {
+          const answer = await world.app.call(world.session, start);
+          await reaches(world, id, agentRunStartResponseSchema.parse(answer.json()).runId, ENDED);
+          return answer;
+        };
+      }),
+    ],
+    refusal: [
+      unsigned('POST', runsUrl(NO_ID), { sourceId: 'demo', selection: [entityViewKey(ANCHOR)] }),
+      signed(
+        'in a closed investigation',
+        409,
+        [queued('agent.run.refused', 'refused')],
+        sending(async (world) => {
+          const id = await openInvestigation(world);
+          await ok(world, post(`/v1/investigations/${id}/status`, { status: 'closed', expectedVersion: 1 }));
+          return startOf(id);
+        }),
+      ),
+      agentOff(async (world) => startOf(await openInvestigation(world))),
+    ],
+  },
+  [`GET ${AGENT_RUN}`]: ofRun('', []),
+  [`GET ${AGENT_RUN}/result`]: ofRun('/result', [durable('graph.read_refs'), durable('agent.run.result.read')]),
+  [`GET ${AGENT_RUN}/checked-list`]: ofRun('/checked-list', [durable('graph.read_refs'), durable('checked-list.read')]),
+  [`POST ${AGENT_RUN}/cancel`]: {
+    success: [
+      signed('of a finished run', 200, [], sending(async (world) => post(`${(await finished(world)).url}/cancel`, {})), (answer) => expect(answer.json()).toMatchObject({ outcome: 'already-ended' })),
+      needing(
+        'heavy step',
+        signed('of a run that waits', 200, [durable('agent.run.closed')], async (world) => {
+          const run = await waiting(world);
+          return async () => {
+            const answer = await world.app.call(world.session, post(`${run.url}/cancel`, {}));
+            await reaches(world, run.id, run.runId, /^cancelled$/u);
+            return answer;
+          };
+        }),
+      ),
+    ],
+    refusal: [
+      signed('of a run that is not there', 404, [], sending(async (world) => post(`${runsUrl(await openInvestigation(world))}/${NO_ID}/cancel`, {}))),
+      unsigned('POST', `${runsUrl(NO_ID)}/${NO_ID}/cancel`, {}),
+      agentOff(async (world) => post(`${runsUrl(await openInvestigation(world))}/${NO_ID}/cancel`, {})),
+    ],
+  },
+  [`GET ${AGENT_RUN}/continuation`]: {
+    success: [needing('heavy step', signed('of a run that waits', 200, [], sending(async (world) => get(`${(await waiting(world)).url}/continuation`))))],
+    refusal: [
+      signed('of a run that is not there', 404, [], sending(async (world) => get(`${runsUrl(await openInvestigation(world))}/${NO_ID}/continuation`))),
+      unsigned('GET', `${runsUrl(NO_ID)}/${NO_ID}/continuation`),
+      agentOff(async (world) => get(`${runsUrl(await openInvestigation(world))}/${NO_ID}/continuation`)),
+    ],
+  },
+  [`POST ${AGENT_RUN}/continuation`]: {
+    success: [
+      needing(
+        'heavy step',
+        signed('a decline', 200, [durable('agent.run.decision')], async (world) => {
+          const run = await waiting(world);
+          const { waitId } = agentRunContinuationResponseSchema.parse((await ok(world, get(`${run.url}/continuation`))).json());
+          return async () => {
+            const answer = await world.app.call(world.session, post(`${run.url}/continuation`, { waitId, decision: 'decline' }));
+            await reaches(world, run.id, run.runId, ENDED);
+            return answer;
+          };
+        }),
+      ),
+    ],
+    refusal: [
+      needing(
+        'heavy step',
+        signed('of another wait', 409, [durable('agent.run.decision-refused', 'refused')], sending(async (world) => post(`${(await waiting(world)).url}/continuation`, { waitId: NO_ID, decision: 'decline' }))),
+      ),
+      unsigned('POST', `${runsUrl(NO_ID)}/${NO_ID}/continuation`, { waitId: NO_ID, decision: 'decline' }),
+      agentOff(async (world) => post(`${runsUrl(await openInvestigation(world))}/${NO_ID}/continuation`, { waitId: NO_ID, decision: 'decline' })),
+    ],
+  },
+  'POST /v1/investigations/:id/checked-lists': {
+    success: [signed('of a finished run', 200, [privileged('checked-list.save')], sending(saveOf))],
+    refusal: [
+      signed(
+        'of a list that is already saved',
+        409,
+        [queued('checked-list.save.refused', 'refused')],
+        sending(async (world) => {
+          const save = await saveOf(world);
+          await ok(world, save);
+          return save;
+        }),
+      ),
+      unsigned('POST', `${listUrl(NO_ID)}s`, { runId: NO_ID }),
+      agentOff(async (world) => post(`${listUrl(await openInvestigation(world))}s`, { runId: NO_ID })),
+    ],
+  },
+  'GET /v1/investigations/:id/checked-list': {
+    success: [
+      signed(
+        'of a saved list',
+        200,
+        [durable('graph.read_refs'), durable('checked-list.read')],
+        sending(async (world) => {
+          const save = await saveOf(world);
+          await ok(world, save);
+          return get(save.url.slice(0, -1));
+        }),
+      ),
+    ],
+    refusal: [
+      signed('of an investigation with no list', 404, [], sending(async (world) => get(listUrl(await openInvestigation(world))))),
+      unsigned('GET', listUrl(NO_ID)),
+      agentOff(async (world) => get(listUrl(await openInvestigation(world)))),
+    ],
+  },
+};
+
+describe('the AI routes', () => {
+  it('have a call for each row, which expects what the table says', () => {
+    expect(eventProblems(ROUTE_GROUPS.ai.rows, CALLS, ROUTE_RULES, HIDDEN_ONLY)).toEqual([]);
+  });
+
+  it.each(callsOf(ROUTE_GROUPS.ai.rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {
+    const app = await install('user_based', setupOf(NEEDS.get(call)));
+    await proveCall(app, call);
+  });
+});
