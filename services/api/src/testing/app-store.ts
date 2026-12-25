@@ -12,6 +12,7 @@ import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
 import { answeredSave, type ShownAlike } from '../investigations/shown-save.js';
 import type { ViewDeleteResult, ViewListResult, ViewRenameResult, ViewRestoreResult, ViewSaveResult } from '../db/views-repository.js';
 import type { SourceModel } from '../mapping/model.js';
+import type { EffectiveRules } from '../mapping/type-rules.js';
 import { memoryExports, type MemoryExports } from './memory-exports.js';
 import { MAX_REPORTED_OLD_HASHES } from '../db/source-rebind-repository.js';
 import { MEMORY_TRANSACTION } from './memory-transaction.js';
@@ -41,6 +42,7 @@ export interface MemoryAppStoreOptions extends MemoryPatternOptions {
   /** The identity hash each source row holds, by source ID; a source with no entry holds whatever hash is asked about. */
   readonly storedIdentityHashes?: Readonly<Record<string, string>>;
   readonly failRebind?: boolean;
+  readonly recordedRules?: EffectiveRules;
 }
 
 export interface MemoryNamedView {
@@ -596,6 +598,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     readiness: () => Promise.resolve(readinessReport({ database: 'ok', migrations: 'ok' })),
     ensureAuditPartition: () => Promise.resolve(),
     purgeExpiredPatternHistory: () => Promise.resolve(0),
+    recordedTypeRules: () => Promise.resolve(options.recordedRules ?? {}),
     referenceKey: () => Promise.resolve((key ??= randomBytes(32))),
     close: () => Promise.resolve(),
   };

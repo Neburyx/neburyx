@@ -344,7 +344,7 @@ describe('the enterprise code in the one image', () => {
     expect(JSON.parse((await getUnderHost(`${url}/v1/auth/sign-in`, 'localhost:8080')).body)).toEqual({ identityMode: 'sso', organization: 'Example Organization', syntheticData: false });
   });
 
-  it('starts a file without hidden_types, and the same file with a rule that the role policy of the image enforces', async () => {
+  it('starts a file without hidden_types, and the same file with a rule, once recorded, that the role policy of the image enforces', async () => {
     const mappingWith = (hidden: Record<string, unknown>): string => {
       const folder = mkdtempSync(join(tmpdir(), 'image-rules-'));
       scratch.push(folder);
@@ -362,7 +362,12 @@ describe('the enterprise code in the one image', () => {
     const migrated = await migrateWith(database, without);
     expect(migrated.code, migrated.stderr).toBe(0);
 
-    for (const mapping of [without, extra(mappingWith({ hidden_types: { viewer: { entities: ['node_a'] } } }))]) {
+    const ruled = extra(mappingWith({ hidden_types: { viewer: { entities: ['node_a'] } } }));
+    for (const mapping of [without, ruled]) {
+      if (mapping === ruled) {
+        const recorded = await docker(['run', '--rm', '--add-host', `${HOST_ALIAS}:host-gateway`, '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...ruled, TAG, 'type-rules', 'record']);
+        expect(recorded.code, recorded.stderr).toBe(0);
+      }
       const name = `neburyx-image-${randomBytes(4).toString('hex')}`;
       containers.push(name);
       await dockerOk(['run', '-d', '--name', name, '--add-host', `${HOST_ALIAS}:host-gateway`, '-p', '127.0.0.1::8080', '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...mapping, TAG]);

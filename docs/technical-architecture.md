@@ -3052,7 +3052,7 @@ The API validates in this order and stops at the first failure, with a message t
 8. the profile switch (`NEBURYX_PROFILE` and `ai.preview` together);
 9. agent and AI settings, and loading the extension with its slot share;
 10. identity configuration;
-11. the database: "the database could not be reached" or "the database has not been migrated";
+11. the database: "the database could not be reached" or "the database schema is behind this version; run neburyx migrate". The recorded type rules are read here, before anything is written: where the rules the file has for one of its sources differ from the recorded ones, the start stops and names the source (`neburyx type-rules` compares, `neburyx type-rules record` records);
 12. syncing sources into `sources` (logs `source.identity_changed` when a connection changed);
 13. the cursor key warning, the reference key, and the audit probe;
 14. extension stores;

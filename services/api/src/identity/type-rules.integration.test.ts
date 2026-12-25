@@ -1,18 +1,25 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { auditDetailSchema, isAuditDetailOf } from '@neburyx/contracts';
 import pg from 'pg';
 import { stringify } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createAuditStore } from '../audit/store-sink.js';
-import { MAX_MAPPING_BYTES, parseMapping } from '../mapping/load.js';
+import type { SourceGate, SourceGateOptions } from '../gate/source-gate.js';
+import { loadMappingFile, MAX_MAPPING_BYTES, parseMapping } from '../mapping/load.js';
 import { effectiveRulesOf } from '../mapping/type-rules.js';
 import { migratePlain } from '../testing/audit-fixtures.js';
-import { removeFixtureFolders, rows } from '../testing/database.js';
+import { removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { hiddenSource } from '../testing/hidden-types-fixtures.js';
+import { createIdentityExtension } from '../testing/identity-build.js';
 import { largestTypeRules } from '../testing/largest-type-rules.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
+import { testSourceGate } from '../testing/source-gate.js';
+import { serverExecutor } from '../testing/source-tester.js';
+import { startApi, stopApi } from '../testing/start-api.js';
+import { TOTP_ENVIRONMENT, USER_BASED } from '../testing/totp-key.js';
 import { runTypeRulesCommand, type TypeRulesIo } from '../type-rules/command.js';
 
 const ACTION = 'source.type_rules.record';
@@ -22,6 +29,9 @@ const OTHER = { viewer: { entities: ['item'] } };
 const SECOND = { viewer: { entities: ['vault'] } };
 const RECORDED = 'recorded: restart every process with this file\n';
 const UNCHANGED = 'nothing changes: the file is what is recorded\n';
+const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
+const BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
+const START_ENV = { ...TOTP_ENVIRONMENT, DEMO_USER: 'synthetic-user', DEMO_PASSWORD: 'synthetic-password' };
 
 let postgres: TestPostgres;
 const folder = mkdtempSync(join(tmpdir(), 'type-rules-record-'));
@@ -39,15 +49,20 @@ afterAll(async () => {
 /** A file with the source `demo` under `rule`, and with the source `second` under `second` where one is given. */
 const fileText = (rule: unknown, second?: unknown): string =>
   stringify(
-    { auth: { mode: 'user_based' }, sources: [hiddenSource(rule === undefined ? {} : { hidden_types: rule }), ...(second === undefined ? [] : [hiddenSource({ id: 'second', hidden_types: second })])] },
+    { auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [hiddenSource(rule === undefined ? {} : { hidden_types: rule }), ...(second === undefined ? [] : [hiddenSource({ id: 'second', hidden_types: second })])] },
     { aliasDuplicateObjects: false, blockQuote: false },
   );
 
 let files = 0;
-async function record(database: TestDatabase, text: string, io: Partial<TypeRulesIo> = {}): Promise<{ readonly code: number; readonly out: string; readonly err: string }> {
+function written(text: string): string {
   files += 1;
   const file = join(folder, `neburyx-${files}.yaml`);
   writeFileSync(file, text);
+  return file;
+}
+
+async function record(database: TestDatabase, text: string, io: Partial<TypeRulesIo> = {}): Promise<{ readonly code: number; readonly out: string; readonly err: string }> {
+  const file = written(text);
   let out = '';
   let err = '';
   const code = await runTypeRulesCommand(['record'], { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file }, { stdout: { write: (chunk) => (out += chunk) }, stderr: { write: (chunk) => (err += chunk) }, ...io });
@@ -257,5 +272,94 @@ describe('the largest rule a file may hold', () => {
       expect(detail.typeRules[role]?.shown.entities).toHaveLength(before.entities.length);
       expect(detail.typeRules[role]?.hidden.relationships).toEqual([...after.relationships].sort());
     }
+  });
+});
+
+/** One start of the application over the file, closed at once, with what it opened towards a source and whether it started the jobs. */
+async function startOn(database: TestDatabase, text: string): Promise<{ readonly code: number; readonly stderr: string; readonly sourcesOpened: number; readonly jobsStarted: number }> {
+  const file = written(text);
+  const openSourceGate = vi.fn((_options: SourceGateOptions): SourceGate => ({ ...testSourceGate(loadMappingFile(file), { executor: serverExecutor() }), close: () => Promise.resolve() }));
+  const startJobRunner = vi.fn(() => Promise.resolve(undefined));
+  const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...START_ENV }, undefined, { ...BUILD, openSourceGate, startJobRunner, startupProblem: () => undefined });
+  await stopApi(result);
+  return { code: result.exitCode, stderr, sourcesOpened: openSourceGate.mock.calls.length, jobsStarted: startJobRunner.mock.calls.length };
+}
+
+const STARTED = { code: 0, stderr: '', sourcesOpened: 1, jobsStarted: 1 };
+const refusedFor = (source: string) => ({
+  code: 1,
+  stderr: `the type rules of source ${source} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record to put this file in force, or start with the file that is recorded\n`,
+  sourcesOpened: 0,
+  jobsStarted: 0,
+});
+
+async function installed(): Promise<TestDatabase> {
+  const database = await postgres.newDatabase();
+  const result = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: written(fileText(undefined)) }, SHIPPED, BUILD);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+  return database;
+}
+
+/** What a start may write: the sign-in mode and the sources; and the record, which it never writes. */
+const held = async (database: TestDatabase) => ({
+  deployment: await rows(database.ownerUrl, 'SELECT identity_mode, xmin::text AS written_by FROM deployment'),
+  sources: await rows(database.ownerUrl, 'SELECT *, xmin::text AS written_by FROM sources ORDER BY id'),
+  record: await stored(database),
+});
+
+describe('a start compares the file with the record', () => {
+  it('starts a file that hides nothing where nothing is recorded, and records nothing', async () => {
+    const database = await installed();
+
+    expect(await startOn(database, fileText(undefined))).toEqual(STARTED);
+
+    expect(await stored(database)).toEqual([]);
+  });
+
+  it('refuses a database the migration of the record has not reached, saying what to run, with nothing stored', async () => {
+    const database = await installed();
+    await rows(database.ownerUrl, 'DROP TABLE recorded_type_rules');
+
+    expect(await startOn(database, fileText(undefined))).toEqual({ code: 1, stderr: 'the database schema is behind this version; run neburyx migrate\n', sourcesOpened: 0, jobsStarted: 0 });
+
+    expect(await rows(database.ownerUrl, 'SELECT * FROM deployment')).toEqual([]);
+    expect(await rows(database.ownerUrl, 'SELECT * FROM sources')).toEqual([]);
+  });
+
+  it('refuses a first start of a file with a rule until the rule is recorded, with nothing stored', async () => {
+    const database = await installed();
+
+    expect(await startOn(database, fileText(RULE))).toEqual(refusedFor('demo'));
+    expect(await held(database)).toEqual({ deployment: [], sources: [], record: [] });
+
+    expect(await record(database, fileText(RULE))).toMatchObject({ code: 0 });
+    const recorded = await stored(database);
+    expect(await startOn(database, fileText(RULE))).toEqual(STARTED);
+    expect(await stored(database)).toEqual(recorded);
+  });
+
+  it('refuses an older file that lacks a source and hides less, and leaves the stored sources and the record as they were', async () => {
+    const database = await installed();
+    await record(database, fileText(RULE, SECOND));
+    expect(await startOn(database, fileText(RULE, SECOND))).toEqual(STARTED);
+    const before = await held(database);
+    expect(before.sources).toHaveLength(2);
+
+    expect(await startOn(database, fileText(undefined))).toEqual(refusedFor('demo'));
+
+    expect(await held(database)).toEqual(before);
+  });
+
+  it('starts without a source that has a recorded rule, and refuses it added back with other rules until they are recorded', async () => {
+    const database = await installed();
+    await record(database, fileText(RULE, SECOND));
+    const recorded = await stored(database);
+
+    expect(await startOn(database, fileText(RULE))).toEqual(STARTED);
+    expect(await startOn(database, fileText(RULE, OTHER))).toEqual(refusedFor('second'));
+    expect(await stored(database)).toEqual(recorded);
+
+    await record(database, fileText(RULE, OTHER));
+    expect(await startOn(database, fileText(RULE, OTHER))).toEqual(STARTED);
   });
 });

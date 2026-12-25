@@ -1,7 +1,7 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IdentityStartError } from './identity/errors.js';
-import { createAppStore, pendingReporter } from './app-store.js';
+import { createAppStore, pendingReporter, type AppStore } from './app-store.js';
 
 const servers: Server[] = [];
 const sockets: Socket[] = [];
@@ -23,11 +23,11 @@ async function listen(onConnection: (socket: Socket) => void): Promise<string> {
   return `postgres://app:secret@127.0.0.1:${address.port}/neburyx`;
 }
 
-async function failure(url: string, timeoutMs: number): Promise<unknown> {
+async function failure(url: string, timeoutMs: number, use: (store: AppStore) => Promise<unknown> = (store) => store.initialize()): Promise<unknown> {
   const errors: number[] = [];
   const store = createAppStore(url, () => errors.push(1), { migrationsDirectory: '.', connectionTimeoutMs: timeoutMs });
   try {
-    await store.initialize();
+    await use(store);
     return undefined;
   } catch (error) {
     return error;
@@ -47,6 +47,15 @@ describe('initializing against a server that is not a usable database', () => {
   it('reports the database as unreachable when the server never answers within the connection timeout', async () => {
     const url = await listen(() => undefined);
     const error = await failure(url, 200);
+    expect(error).toBeInstanceOf(IdentityStartError);
+    expect(error).toMatchObject({ kind: 'unreachable' });
+  });
+});
+
+describe('reading the recorded type rules from a server that is not a usable database', () => {
+  it('fails as initializing does, reporting the database as unreachable, and answers with no rules', async () => {
+    const url = await listen((socket) => socket.destroy());
+    const error = await failure(url, 5000, (store) => store.recordedTypeRules());
     expect(error).toBeInstanceOf(IdentityStartError);
     expect(error).toMatchObject({ kind: 'unreachable' });
   });

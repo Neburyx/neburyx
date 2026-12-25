@@ -27,6 +27,8 @@ import { mappingOf, sourceWith } from './testing/gate-fixtures.js';
 import { LOCAL_PRINCIPAL, TestExecutor } from './testing/gate.js';
 import { baseSource, fileOf } from './testing/mapping.js';
 import { loadMappingFile } from './mapping/load.js';
+import { effectiveRulesOf } from './mapping/type-rules.js';
+import { IdentityStartError } from './identity/errors.js';
 import { EXPAND_NEIGHBORS_ID } from './gate/templates/expand-neighbors.js';
 import { withOnlineIndexes } from './testing/search-fixtures.js';
 import { entityRows, plainNode } from './testing/entity-fixtures.js';
@@ -236,6 +238,9 @@ describe('a mode in a build with sign-in code', () => {
     expect(started.lines.join('')).not.toContain('synthetic');
   });
 
+  /** A store whose record is what the file hides, as a start of a file with rules needs. */
+  const recordedAs = (file: string) => () => memoryStoreWith({ recordedRules: effectiveRulesOf(loadMappingFile(file)) });
+
   it('stops the start for a rule the loaded policy cannot enforce, writing nothing and listening nowhere', async () => {
     const file = join(folder, 'ruled.yaml');
     writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [baseSource({ hidden_types: { viewer: { entities: ['node_a'] } } })] }, { aliasDuplicateObjects: false }));
@@ -276,7 +281,7 @@ describe('a mode in a build with sign-in code', () => {
     const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
     const started = run('user_based', identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p', NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: askFolder, NEBURYX_AGENT_ENABLED: 'off' });
     const loader: ExtensionLoader = { load: async () => createEnterpriseExtension({ runStore: () => ({ record: async () => undefined, close: async () => undefined }), summaryRunStore: () => createMemorySummaryRunStore() }), loadIdentity: identity };
-    const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, extensionLoader: loader, tasks: [] });
+    const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore: recordedAs(file), extensionLoader: loader, tasks: [] });
     expect(started.errors.join('')).toBe('');
     expect(result.exitCode).toBe(0);
     if ('app' in result) await result.app.close();
@@ -350,7 +355,7 @@ describe('a mode in a build with sign-in code', () => {
     if (source === undefined) throw new Error('the file has a source');
     const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve(entityRows(plainNode(['NodeA'], { id: 'x' })))));
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
-    const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 });
+    const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore: recordedAs(file), openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 });
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
     const profileOf = async (source: string) => (await result.app.inject({ url: `/v1/sources/${source}/profile`, headers: HERE })).json();
     const typesOf = async (source: string) => (await profileOf(source)).entityTypes.map((entity: { type: string }) => entity.type);
@@ -383,6 +388,82 @@ describe('a mode in a build with sign-in code', () => {
     expect(JSON.stringify(executor.calls.filter((call) => call.templateId === EXPAND_NEIGHBORS_ID).map((call) => [call.cypher, call.parameters]))).not.toContain('NodeB');
     expect((await readOf('node_b')).statements).toBeGreaterThan(0);
     await result.app.close();
+  });
+
+  describe('type rules compared with the recorded ones', () => {
+    const differs = (source: string): string =>
+      `the type rules of source ${source} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record to put this file in force, or start with the file that is recorded\n`;
+    const HIDES_B = { viewer: { entities: ['node_b'] } };
+    const RENAMED = [{ type: 'node_a', label: 'NodeA', stable_id: 'id' }, { type: 'node_b', label: 'NodeRenamed', stable_id: 'key' }];
+    let files = 0;
+    const written = (sources: readonly unknown[], signIn = true): string => {
+      files += 1;
+      const file = join(folder, `compared-${files}.yaml`);
+      writeFileSync(file, stringify({ ...(signIn ? { auth: USER_BASED, server: { public_url: 'http://localhost:8080' } } : {}), sources }, { aliasDuplicateObjects: false }));
+      return file;
+    };
+    const ruled = (rule: unknown, more: Record<string, unknown> = {}) => baseSource({ ...(rule === undefined ? {} : { hidden_types: rule }), ...more });
+    const rulesIn = (...sources: readonly unknown[]) => effectiveRulesOf(loadMappingFile(written(sources)));
+
+    async function attempt(file: string, recordedTypeRules: AppStore['recordedTypeRules']) {
+      const store = memoryAppStore();
+      const initialize = vi.fn(store.initialize);
+      const syncSources = vi.fn(store.syncSources);
+      const openSourceGate = vi.fn((_options: SourceGateOptions): SourceGate => ({ ...testSourceGate(loadMappingFile(file)), close: () => Promise.resolve() }));
+      const startJobRunner = vi.fn(() => Promise.resolve(undefined));
+      const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')) }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
+      const started = run('user_based', identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
+      const openStore = () => ({ ...store, initialize, syncSources, recordedTypeRules });
+      const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore, openSourceGate, startJobRunner, tasks: [{ name: 'mine', run: () => Promise.resolve() }], startupProblem: () => undefined, pingIntervalMs: 3_600_000 });
+      if ('app' in result) await result.app.close();
+      return { result, printed: started.errors.join(''), reached: [initialize, syncSources, openSourceGate, startJobRunner].map((step) => step.mock.calls.length) };
+    }
+
+    it.each([
+      ['a rule was added', () => ({}), () => written([ruled(HIDES_B)])],
+      ['a rule names another type', () => rulesIn(ruled({ viewer: { entities: ['node_a'] } })), () => written([ruled(HIDES_B)])],
+      ['a rule was removed', () => rulesIn(ruled(HIDES_B)), () => written([ruled(undefined)])],
+      ['the rules were removed with the sign-in mode', () => rulesIn(ruled(HIDES_B)), () => written([ruled(undefined)], false)],
+      ['the file is an older one that hides from fewer roles', () => rulesIn(ruled({ ...HIDES_B, investigator: { entities: ['node_b'] } })), () => written([ruled(HIDES_B)])],
+      ['only the label of a hidden type changed', () => rulesIn(ruled(HIDES_B)), () => written([ruled(HIDES_B, { entities: RENAMED })])],
+    ])('refuses the start where %s, before anything is written, read from a source or run', async (_what, recorded, file) => {
+      const rules = recorded();
+      const { result, printed, reached } = await attempt(file(), () => Promise.resolve(rules));
+      expect(result).toEqual({ exitCode: 1 });
+      expect(printed).toBe(differs('demo'));
+      expect(reached).toEqual([0, 0, 0, 0]);
+    });
+
+    it('names each source of the file that differs, and no other', async () => {
+      const recorded = rulesIn(ruled(HIDES_B), ruled(HIDES_B, { id: 'second' }), ruled(HIDES_B, { id: 'third' }), ruled(HIDES_B, { id: 'gone' }));
+      const file = written([ruled(undefined), ruled(HIDES_B, { id: 'second' }), ruled(undefined, { id: 'third' })]);
+      const { result, printed } = await attempt(file, () => Promise.resolve(recorded));
+      expect(result).toEqual({ exitCode: 1 });
+      expect(printed).toBe(differs('demo') + differs('third'));
+    });
+
+    it.each([
+      ['the database could not be reached', new IdentityStartError('unreachable')],
+      ['the database schema is behind this version; run neburyx migrate', Object.assign(new Error('relation synthetic-secret does not exist'), { code: '42P01' })],
+      ['start-up failed (42501)', Object.assign(new Error('permission denied for synthetic-secret'), { code: '42501' })],
+      ['start-up failed (Error, unknown)', new Error('a row holds synthetic-secret')],
+    ])('refuses the start where the record cannot be read, saying "%s" as for any database failure', async (message, failure) => {
+      const { result, printed, reached } = await attempt(written([ruled(undefined)]), () => Promise.reject(failure));
+      expect(result).toEqual({ exitCode: 1 });
+      expect(printed).toBe(`${message}\n`);
+      expect(reached).toEqual([0, 0, 0, 0]);
+    });
+
+    it.each([
+      ['there is no record and no rule', () => ({}), () => written([ruled(undefined)])],
+      ['the rules of the file are the recorded ones', () => rulesIn(ruled(HIDES_B)), () => written([ruled(HIDES_B)])],
+      ['a source with a recorded rule is no longer in the file', () => rulesIn(ruled(HIDES_B, { id: 'gone' })), () => written([ruled(undefined)])],
+    ])('starts where %s', async (_what, recorded, file) => {
+      const rules = recorded();
+      const { result, printed, reached } = await attempt(file(), () => Promise.resolve(rules));
+      expect([result.exitCode, printed]).toEqual([0, '']);
+      expect(reached).toEqual([1, 1, 1, 1]);
+    });
   });
 
   it('takes the resolver once, after configuration and before the store is opened, and gives exactly that one to the application', async () => {

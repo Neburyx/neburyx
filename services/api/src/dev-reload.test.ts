@@ -11,8 +11,10 @@ import { SourceGateError } from './gate/allowlist.js';
 import { AppError } from './errors.js';
 import type { SourceGate, SourceGateOptions } from './gate/source-gate.js';
 import { start, type StartIo } from './start.js';
-import { memoryAppStore } from './testing/app-store.js';
+import { memoryAppStore, memoryStoreWith } from './testing/app-store.js';
 import { baseSource, fileOf, styleRuleOf, type Json } from './testing/mapping.js';
+import { loadMappingFile } from './mapping/load.js';
+import { effectiveRulesOf } from './mapping/type-rules.js';
 import { makeExportDirectory } from './testing/export-directory.js';
 import { makeWebRoot } from './testing/web-root.js';
 import { createMemoryAuditStore } from './testing/memory-audit-store.js';
@@ -288,7 +290,8 @@ describe('the dev reload', () => {
       policyProvider: createPolicyExtension().policyProvider,
     };
     const extensionLoader = { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => identity };
-    const result = await start({ ...r.env, ...TOTP_ENVIRONMENT, DEMO_USER: 'u', DEMO_PASSWORD: 'p' }, { ...r.io, extensionLoader });
+    const recordedRules = effectiveRulesOf(loadMappingFile(r.file));
+    const result = await start({ ...r.env, ...TOTP_ENVIRONMENT, DEMO_USER: 'u', DEMO_PASSWORD: 'p' }, { ...r.io, extensionLoader, openStore: () => memoryStoreWith({ recordedRules }) });
     if (result.exitCode !== 0) throw new Error(`did not start: ${r.errors.join('')}`);
     const typesSeen = async () => ((await result.app.inject({ url: '/v1/sources/demo/profile', headers: { host: 'localhost:8080' } })).json() as { entityTypes: { type: string }[] }).entityTypes.map((entity) => entity.type);
     expect(await typesSeen()).toEqual(['node_a']);

@@ -10,6 +10,7 @@ import { checkMigrations, pingDatabase, probeAuditRetention, probeAuditStoreStat
 import { migrationFileNames } from './migrate/provider.js';
 import { probeStepMs, READINESS_LIMIT_MS, runReadiness, type ReadinessReport } from './health/readiness.js';
 import { readIdentity, seedFirstStart } from './db/identity-repository.js';
+import { readRecordedTypeRules } from './db/type-rules-repository.js';
 import { createExportStore, type ExportStore } from './db/exports-repository.js';
 import { changeInvestigationStatus, createInvestigation, deleteInvestigation, purgeExpiredInvestigations, restoreInvestigation, findReusableInvestigation, readDeletedInvestigation, readForOversight, readInvestigation, readOversightTarget, readInvestigationSourceId, readLibrary, renameInvestigation, saveDraft, appendAiNotes, readAiNotes, readSaveBasis, type InvestigationStore } from './db/investigations-repository.js';
 import { listOwnedViews, type OwnedViewStore } from './db/views-list-repository.js';
@@ -20,7 +21,9 @@ import { applyPingState, hasActiveSource, latestChecksFor, latestQualifyingCheck
 import { listSourceRows, syncSources, type SourceRow } from './db/sources-repository.js';
 import { rebindSource, type BeforeRebindCommit, type RebindOutcome } from './db/source-rebind-repository.js';
 import type { SourceModel } from './mapping/model.js';
+import { isConnectionError } from './database-errors.js';
 import { toStartError } from './identity/errors.js';
+import type { EffectiveRules } from './mapping/type-rules.js';
 import type { Deployment } from './identity/identity.js';
 import type { Principal } from './seams/seams.js';
 
@@ -30,6 +33,8 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   deployment(): Promise<Deployment>;
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */
   localPrincipal(): Promise<Principal>;
+  /** The type rules last recorded, by source; a start reads them and writes nothing. */
+  recordedTypeRules(): Promise<EffectiveRules>;
   syncSources(sources: readonly SourceModel[]): Promise<readonly string[]>;
   /** The sources in the mapping; `ids` reads those only, their stored checks included. */
   listSources(ids?: readonly string[]): Promise<readonly SourceRow[]>;
@@ -133,6 +138,14 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
       return { edition, identityMode };
     },
     localPrincipal,
+    recordedTypeRules: async () => {
+      try {
+        return await readRecordedTypeRules(pool);
+      } catch (error) {
+        // any other failure keeps its code: a table that is not there yet is a schema that is behind, which the start says with what to run
+        throw isConnectionError(error) ? toStartError(error) : error;
+      }
+    },
     syncSources: (sources) => syncSources(pool, sources),
     listSources: (ids) => listSourceRows(pool, ids),
     hasActiveSource: (sourceId) => hasActiveSource(pool, sourceId),
