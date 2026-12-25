@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { SOURCE_READS_IN_A_ROW, derivedNeighborsResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -9,12 +10,12 @@ import { DERIVED_RULE_RUN_ID } from '../gate/templates/derived-rule-run.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent, Seams } from '../seams/seams.js';
+import type { AuditEvent, Principal, Seams } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { redactItems } from '../gate/redact/index.js';
 import { account, chain, hidingRedact, device, DERIVED_ENTITIES, DERIVED_RULE, DERIVED_STORED, pathOf, uses } from '../testing/derived-fixtures.js';
 import { entityRows } from '../testing/entity-fixtures.js';
-import { TestExecutor } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { plainNode } from '../testing/normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
@@ -31,6 +32,8 @@ interface Options {
   readonly outcome?: ExecuteOutcome;
   readonly found?: boolean;
   readonly deny?: boolean;
+  readonly policy?: Seams['policy'];
+  readonly person?: Principal;
   readonly busy?: boolean;
   readonly mapping?: ReturnType<typeof mappingOf>;
   readonly hideStableId?: string;
@@ -48,8 +51,10 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), answer));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy,
+  const { person } = options;
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit' | 'principals'> = {
+    ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person) } }),
+    policy: options.policy ?? (options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy),
     coordinator: options.busy === true ? { acquireRead: () => Promise.resolve({ status: 'busy' as const }) } : defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (events.push(event), Promise.resolve()) },
@@ -58,6 +63,7 @@ async function started(options: Options = {}) {
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: (options.between?.(parts) ?? parts).gate, seams });
   return { app, executor, events };
 }
+const UNGRANTED: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [] };
 
 type Started = Awaited<ReturnType<typeof started>>;
 const post = (app: Started['app'], body: object, url = '/v1/graph/derived-neighbors') => app.inject({ method: 'POST', url, payload: body });
@@ -211,12 +217,29 @@ describe('POST /v1/graph/derived-neighbors', () => {
 });
 
 describe('the failure paths of POST /v1/graph/derived-neighbors', () => {
+  it('answers NOT_FOUND, with nothing read, to a person the role policy gives no grant on the source', async () => {
+    const { app, executor } = await started({ policy: createRolePolicy(), person: UNGRANTED });
+    const response = await post(app, anAccount);
+    expect(response.statusCode).toBe(404);
+    expect(executor.calls).toEqual([]);
+    await app.close();
+  });
+
   it('answers NOT_FOUND to a person who may not read the source, also for an entity type with no rule', async () => {
     const denied = await started({ deny: true });
     const response = await post(denied.app, { sourceId: 'demo', ref: { entityType: 'tool', stableId: 'D-1' } });
     expect(response.statusCode).toBe(404);
     expect(denied.executor.calls).toEqual([]);
     await denied.app.close();
+  });
+
+  it('answers NOT_FOUND, with nothing read, when access to the source ends after the check in front', async () => {
+    let asked = 0;
+    const { app, executor } = await started({ policy: { authorizeSource: () => Promise.resolve((asked += 1) === 1 ? { allowed: true } : { allowed: false, reason: 'no' }) } });
+    const response = await post(app, anAccount);
+    expect(response.statusCode).toBe(404);
+    expect(executor.calls).toEqual([]);
+    await app.close();
   });
 
   it.each([

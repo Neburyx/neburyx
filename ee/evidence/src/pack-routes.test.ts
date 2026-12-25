@@ -143,6 +143,28 @@ describe.each(['read', 'download'] as const)('the %s route when the refusal cann
   });
 });
 
+describe('a stored pack read after what it was captured under has changed', () => {
+  const refusedFor = async (route: 'read' | 'download', hooks: Partial<ExtensionRequest>) => {
+    const r = await rig({ hooks });
+    const answered = await r[route].handler(r.request()).then(() => 'answered', (error: unknown) => (error as { readonly code?: string }).code);
+    expect(answered).toBe('ACCESS_DENIED');
+    expect(r.calls).not.toContain('read');
+    expect(r.written).toEqual([]);
+  };
+
+  it.each(['read', 'download'] as const)('refuses the %s to a person who may not read the source any more, whatever version they are under', async (route) => {
+    await refusedFor(route, { sourceReadable: async () => false });
+  });
+
+  it.each(['read', 'download'] as const)('refuses the %s under another version of the policy than the pack was captured under', async (route) => {
+    await refusedFor(route, { policyVersion: () => Promise.resolve('8') });
+  });
+
+  it.each(['read', 'download'] as const)('refuses the %s once the source of the investigation is another than the pack was captured from', async (route) => {
+    await refusedFor(route, { investigationIdentity: async () => 'b'.repeat(64) });
+  });
+});
+
 describe('a client that gives up', () => {
   it('causes no write and no answer when it has gone before the write is attempted', async () => {
     const r = await rig();

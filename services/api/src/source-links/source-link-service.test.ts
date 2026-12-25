@@ -64,6 +64,19 @@ describe('the source link of a keyed type', () => {
     expect(reads).toEqual([]);
   });
 
+  it('gives no link from a stable ID the gate returned masked', async () => {
+    const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, 'ID-1');
+    const { result } = await open(nodeWith(token, true));
+    expect(await result.then(() => 'linked', () => 'refused')).toBe('refused');
+  });
+
+  it('gives no link of a type that is hidden from the person, and reads nothing for it', async () => {
+    const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, 'ID-1');
+    const { result, reads } = await open(nodeWith(token, false), false, 'ID-1', ['person']);
+    expect(await result.then(() => 'linked', () => 'refused')).toBe('refused');
+    expect(reads).toEqual([]);
+  });
+
   it('refuses with NOT_FOUND, and audits refused, when the gate returned the stable ID masked although the request was not masked', async () => {
     const token = makeToken(keys, { sourceId: 'demo', entityType: 'person' }, 'ID-1');
     const { result, events } = await open(nodeWith(token, true));

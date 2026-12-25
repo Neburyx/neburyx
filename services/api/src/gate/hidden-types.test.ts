@@ -64,6 +64,14 @@ describe('the entity read of a person a type is hidden from', () => {
     expect(parts.logs.map((entry) => entry.message)).toContain('gate read returned a record its statement should have left out');
   });
 
+  it.each([
+    ['a hidden label', [{ n: node('n1', ['Person', 'Vault']) }]],
+    ['a relationship of a hidden type', [{ n: node('n1', ['Person']), r: { $type: 'relationship', elementId: 'r1', type: 'OPENS', startElementId: 'n1', endElementId: 'n2', properties: {} } }]],
+  ])('answers nothing from a row that holds %s', async (_name, returned) => {
+    const parts = rig({ a: { entityTypes: ['vault'], relationshipTypes: ['OPENS'] } }, () => ({ status: 'rows', rows: returned }));
+    expect(await parts.gate.run(read('person')).then(() => 'answered', () => 'refused')).toBe('refused');
+  });
+
   it('asks the schema for the indexes of what the person may see, and apart from the listing of another restriction', async () => {
     const parts = rig({ a: { entityTypes: ['vault'] } });
     await parts.gate.run(read('person', person('a'), {})).catch(() => undefined);
@@ -166,6 +174,12 @@ describe('a read made for a view the person no longer has', () => {
     await expect(run(parts.gate)).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
     expect(parts.executor.calls).toEqual([]);
     expect(parts.events).toEqual([expect.objectContaining({ result: 'refused', sourceId: 'demo' })]);
+  });
+
+  it('answers no read made for a view the person no longer has', async () => {
+    const parts = app();
+    expect(await parts.gate.run({ ...read('person'), ...planned }).then(() => 'answered', () => 'refused')).toBe('refused');
+    expect(parts.executor.calls).toEqual([]);
   });
 
   it('reads for the view it was planned from', async () => {

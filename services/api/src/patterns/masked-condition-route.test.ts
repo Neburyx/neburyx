@@ -136,7 +136,18 @@ describe.each(ROUTES)('POST /v1/patterns/%s with a condition on a masked propert
     await broken.app.close();
   });
 
-  it('names it where the policy masks the source alone, whatever mask the request says', async () => {
+  it('in the no sign-in mode names it only when the request asks for masking', async () => {
+    const context = await started({});
+    expect(schema.parse((await send(context, route, { definition: PHONE_DEFINITION, mask: true })).json())).toEqual({ status: 'invalid', problems: [masked(0)] });
+    for (const mask of [undefined, false] as const) {
+      expect(schema.parse((await send(context, route, { definition: PHONE_DEFINITION, ...(mask === undefined ? {} : { mask }) })).json()).status).toBe('ok');
+    }
+    await context.app.close();
+  });
+});
+
+describe('the masking the policy puts on the source alone, at a validation and a preview', () => {
+  it.each(ROUTES)('judges POST /v1/patterns/%s, which names a condition on a masked property whatever mask the request says', async (route, schema) => {
     const context = await started({ identity: signedIn('investigator'), policy: maskingPolicy(() => false, () => true) });
     for (const mask of MASKS) {
       const response = await send(context, route, { definition: PHONE_DEFINITION, ...(mask === undefined ? {} : { mask }) });
@@ -144,15 +155,6 @@ describe.each(ROUTES)('POST /v1/patterns/%s with a condition on a masked propert
     }
     expect(context.executor.calls).toEqual([]);
     expect(written(context)).not.toContain(CANARY);
-    await context.app.close();
-  });
-
-  it('in the no sign-in mode names it only when the request asks for masking', async () => {
-    const context = await started({});
-    expect(schema.parse((await send(context, route, { definition: PHONE_DEFINITION, mask: true })).json())).toEqual({ status: 'invalid', problems: [masked(0)] });
-    for (const mask of [undefined, false] as const) {
-      expect(schema.parse((await send(context, route, { definition: PHONE_DEFINITION, ...(mask === undefined ? {} : { mask }) })).json()).status).toBe('ok');
-    }
     await context.app.close();
   });
 });

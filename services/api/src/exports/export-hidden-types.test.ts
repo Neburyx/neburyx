@@ -130,6 +130,21 @@ describe('exports of a person a type is hidden from', () => {
     expect([hidden.answer.status, hidden.answer.reason, hidden.statements]).toEqual([400, undefined, '']);
   });
 
+  it('answers an evidence capture of a hidden type as one of a type the source never declared', async () => {
+    const rig = await rigFor(principalFixture.id, { entityTypes: ['gadget'] });
+    const policy = restrictingPolicy({ [principalFixture.id]: { entityTypes: ['gadget'] } });
+    const logger = { warn: () => undefined };
+    const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
+    const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
+    const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
+    const { id } = await rig.open();
+    const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
+    const capture = createCaptureReader({ shownReader: createShownReader({ access, readRefs, coverage }), investigations: { stored: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
+    const answered = (elements: typeof HIDDEN_VIEW) => capture({ investigationId: id, sourceId: 'demo', mask: false }, { ...elements, aggregates: [], derived: [] }).then(() => 'captured', (error: unknown) => (error as { code?: string }).code);
+    expect([await answered(HIDDEN_VIEW), await answered(UNDECLARED_VIEW)]).toEqual(['INVALID_REQUEST', 'INVALID_REQUEST']);
+    await rig.stop();
+  });
+
   it('records in an evidence pack no query that names a hidden type or label', async () => {
     const rig = await rigFor(principalFixture.id, { entityTypes: ['gadget'] });
     const policy = restrictingPolicy({ [principalFixture.id]: { entityTypes: ['gadget'] } });
@@ -180,6 +195,21 @@ describe('exports of a derived reference that its read leaves out', () => {
     // the file is the one without it, and the one of a pair that was never there: no line, count or name of what was left out
     expect(both).toBe(one);
     expect(both).toBe(neverThere);
+    await rig.stop();
+  });
+
+  it('capture a derived link only from supports judged for what is hidden from the person', async () => {
+    const rig = await ruledRig(principalFixture.id);
+    const policy = restrictingPolicy({ [principalFixture.id]: { entityTypes: ['secret'] } });
+    const logger = { warn: () => undefined };
+    const access = createSourceAccess({ mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: withSecret, logger });
+    const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
+    const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
+    const { id } = await rig.open();
+    const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
+    const capture = createCaptureReader({ shownReader: createShownReader({ access, readRefs, coverage }), investigations: { stored: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
+    await capture({ investigationId: id, sourceId: 'demo', mask: false }, { entities: ENDS, edges: [], aggregates: [], derived: [KEPT] });
+    expect(rig.executor.calls.find((call) => call.templateId === 'derived-edge-support')?.cypher).toContain('AND none(p IN paths WHERE');
     await rig.stop();
   });
 

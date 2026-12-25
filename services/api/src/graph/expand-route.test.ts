@@ -262,6 +262,14 @@ describe('POST /v1/graph/expand', () => {
     expect(expandCalls(denied.executor)).toEqual([]);
     await denied.app.close();
   });
+
+  it('answers NOT_FOUND to a person who may not read the source, whatever neighbor type they ask', async () => {
+    const denied = await started({ deny: true });
+    const response = await post(denied.app, request({ neighborTypes: ['nothing'] }));
+    expect(response.statusCode).toBe(404);
+    expect(denied.executor.calls).toEqual([]);
+    await denied.app.close();
+  });
   describe('with filters', () => {
     const band = (value: string) => ({ on: 'neighbor', property: 'band', op: 'eq', value: { kind: 'text', value } });
 

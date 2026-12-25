@@ -181,6 +181,24 @@ describe.each([
   });
 });
 
+describe('a file or a capture while what may be seen changes after its plan', () => {
+  const refusedAfter = async ({ plan, reason, read }: (typeof READINGS)[number], after: Seen) => {
+    const app = await started();
+    app.turning(Number.POSITIVE_INFINITY, OPEN, after);
+    await expect(read(app)).resolves.toHaveProperty('text');
+    app.turning(plan + 1, OPEN, after);
+    expect(await read(app)).toEqual({ refused: reason });
+  };
+
+  it.each(READINGS)('is refused once masking begins: $name', async (reading) => {
+    await refusedAfter(reading, MASKED);
+  });
+
+  it.each(READINGS)('is refused once a type becomes hidden: $name', async (reading) => {
+    await refusedAfter(reading, GADGETS_HIDDEN);
+  });
+});
+
 describe('an export of a person the source masks and the masking floor does not', () => {
   const requests: readonly (readonly [string, ExportRequest | TableExportRequest])[] = [
     ['view', { kind: 'view', format: 'json', entities: [], edges: [], aggregates: [], derived: [] }],

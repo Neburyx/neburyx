@@ -83,6 +83,8 @@ interface Started {
   readAudit?: AuditSink;
   /** A mapping and the policy of the application and its gate, for a case about what a restricted person is sent. */
   restricted?: { readonly mapping: typeof mapping; readonly policy: Seams['policy']; readonly declaredTypesOf: DeclaredTypesOf };
+  /** A policy for the checks in front of the gate alone. */
+  inFront?: Seams['policy'];
 }
 
 async function started(options: Started = {}) {
@@ -97,7 +99,7 @@ async function started(options: Started = {}) {
   const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve(options.answer ?? entityRows(NODE))));
   const gate = testSourceGate(used, { executor, seams: { ...communitySeams(), ...rules, audit, readAudit: options.readAudit ?? audit }, ...declared }).gate;
   const store = options.store ?? seeded();
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: used, gate, seams: { ...communitySeams(), ...rules, audit, readAudit: options.readAudit ?? audit }, ...declared, lookup: registry(used, ...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: used, gate, seams: { ...communitySeams(), ...rules, audit, readAudit: options.readAudit ?? audit, ...(options.inFront === undefined ? {} : { policy: options.inFront }) }, ...declared, lookup: registry(used, ...(options.destinations ?? [withThree()])), ...(options.running === undefined ? {} : { lookupRunning: options.running }) });
   return { app, store, executor, events, lines };
 }
 
@@ -113,6 +115,14 @@ describe('POST /v1/lookup/prepare', () => {
     const response = await prepare(rig);
     expect(response.statusCode).toBe(404);
     expect(bodyOf(response)).not.toHaveProperty('approvalToken');
+    expect(rig.executor.calls).toEqual([]);
+    await rig.app.close();
+  });
+
+  it('refuses in front of the gate a person who may not read the source, whatever the gate would allow', async () => {
+    const rig = await started({ inFront: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } });
+    const response = await prepare(rig);
+    expect(response.statusCode).toBe(404);
     expect(rig.executor.calls).toEqual([]);
     await rig.app.close();
   });

@@ -245,6 +245,18 @@ describe('GET /v1/exports/{id}/download', () => {
     await rig.stop();
   });
 
+  it('refuses a Viewer a new export under the role policy, with no row and no file', async () => {
+    const who = { person: signedIn({ role: 'viewer' }) };
+    const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(who.person) } });
+    who.person = signedIn();
+    const { id } = await rig.open();
+    who.person = signedIn({ role: 'viewer' });
+    const response = await rig.create(id, { kind: 'view', format: 'json', entities: [], edges: [], aggregates: [], derived: [] });
+    expect(response.statusCode).toBe(403);
+    expect(rig.store.exports.rows).toEqual([]);
+    await rig.stop();
+  });
+
   it('refuses to a signed-in person a file whose row holds `none`, as one stored before the version was kept', async () => {
     const { rig, refusedAndGone } = await madeBy(signedIn());
     const [row] = rig.store.exports.rows;

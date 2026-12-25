@@ -318,7 +318,7 @@ describe('a file made with the mask flag', () => {
   });
 });
 
-describe('a replay of an export after the person\'s access changed', () => {
+describe("a replay of an export after the person's access changed", () => {
   const table = { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', 'type'], rows: [el('widget', 'W-1')] };
 
   it.each([

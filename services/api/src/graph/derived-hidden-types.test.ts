@@ -52,6 +52,13 @@ describe('derived rules for a person a type is hidden from', () => {
     await restricted.app.close();
   });
 
+  it('answer no rules and no error, and run nothing, when every rule goes through a restricted type', async () => {
+    const restricted = await rig({ entityTypes: ['item'] });
+    const derived = await restricted.derive();
+    expect([derived.statusCode, restricted.statements('derived-rule-run')]).toEqual([200, []]);
+    await restricted.app.close();
+  });
+
   it('refuse a hidden label on every node of the chain, in the run and in the support read', async () => {
     const restricted = await rig({ entityTypes: ['vault'] });
     await restricted.derive();

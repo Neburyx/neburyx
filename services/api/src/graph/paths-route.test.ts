@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { errorResponseSchema, pathsOkSchema, pathsResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -8,11 +9,11 @@ import { SHORTEST_PATHS_ID } from '../gate/templates/shortest-paths.js';
 import { SHORTEST_PATHS_COUNT_ID } from '../gate/templates/shortest-paths-count.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent, Seams } from '../seams/seams.js';
+import type { AuditEvent, Principal, Seams } from '../seams/seams.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { LINKED_RELATIONSHIPS, linkedMappingOf } from '../testing/linked-entities-fixtures.js';
 import { makerNodes, PATHS_ENTITIES } from '../testing/paths-fixtures.js';
-import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -31,6 +32,8 @@ interface Options {
   readonly budgets?: Record<string, number>;
   /** What the probe reads: the relationships at the first and at the second end, or its whole row. */
   readonly probe?: { readonly fromDegree: number; readonly toDegree: number } | Record<string, unknown> | 'timeout';
+  readonly policy?: Seams['policy'];
+  readonly person?: Principal;
 }
 
 async function started(options: Options = {}) {
@@ -48,8 +51,10 @@ async function started(options: Options = {}) {
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), answer));
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
-  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy,
+  const { person } = options;
+  const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit' | 'principals'> = {
+    ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person) } }),
+    policy: options.policy ?? (options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy),
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
     readAudit: { record: (event) => (events.push(event), Promise.resolve()) },
@@ -58,6 +63,7 @@ async function started(options: Options = {}) {
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, referenceKeys: TEST_REFERENCE_KEYS });
   return { app, executor, events };
 }
+const UNGRANTED: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [] };
 
 type Started = Awaited<ReturnType<typeof started>>;
 const ask = (params: Record<string, unknown> = {}) => ({ sourceId: 'demo', from: { entityType: 'maker', stableId: 'A-1' }, to: { entityType: 'maker', stableId: 'Z-1' }, relTypes: ['LINKS'], maxHops: 3, limit: 5, ...params });
@@ -197,6 +203,14 @@ const errorBodySchema = z.object({ error: z.object({ code: z.string(), details: 
 const errorOf = (response: { json(): unknown }) => errorBodySchema.parse(response.json()).error;
 
 describe('POST /v1/graph/paths refuses before any read', () => {
+  it('answers NOT_FOUND to a person the role policy gives no grant on the source', async () => {
+    const { app, executor } = await started({ policy: createRolePolicy(), person: UNGRANTED });
+    const response = await post(app, ask());
+    expect(response.statusCode).toBe(404);
+    expect(executor.calls).toEqual([]);
+    await app.close();
+  });
+
   it('refuses an end given as the value of a keyed type and not as its token', async () => {
     const { app, executor } = await started({ keyed: true });
     const response = await post(app, ask());

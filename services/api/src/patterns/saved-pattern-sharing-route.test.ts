@@ -110,7 +110,7 @@ describe('sharing a pattern', () => {
   });
 });
 
-describe('the list with other people\'s shared patterns', () => {
+describe("the list with other people's shared patterns", () => {
   it('shows another person\'s shared pattern with its creator\'s name and no id, never a private one, and one own shared pattern once', async () => {
     const { a, b } = await two();
     const theirsShared = await save(a, { name: 'Shared ring' });

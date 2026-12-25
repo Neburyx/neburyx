@@ -58,7 +58,8 @@ Add it to `src/mutants.ts`: the source files and the exact texts to replace, and
 suite, title and the text of the assertion that fails when the check is gone. Each case is also a proved row of its
 path. Choose a change that shows what the check protects. A
 check that a second one repeats may only turn an answer into a refusal, which says less: test it on one layer alone,
-with the gate called directly or the service over a stand-in gate.
+with the gate called directly or the service over a stand-in gate. Where no test can reach one layer without the
+other, one mutant takes both out and says why.
 
 Every cell the register fills needs a mutant: `pnpm test` in this package fails and names a cell none of whose tests a
 mutant makes fail.
@@ -118,6 +119,258 @@ that are there.
 | search | access changed since | `services/api/src/search/search-hidden-types.test.ts` | answers a next page of %s that fails as a whole the same way |
 | search | access changed since | `services/api/src/search/search-policy.test.ts` | refuses the cursor of a page made for another person of the same role and grants, and reads no data |
 | search | access changed since | `services/api/src/search/search-policy.test.ts` | refuses the cursor of a page read unmasked when the next page asks for the mask, and reads no data |
+| expand | source grant | `services/api/src/graph/expand-route.test.ts` | answers NOT_FOUND to a person who may not read the source, whatever neighbor type they ask |
+| expand | source grant | `services/api/src/graph/changing-view-reads.test.ts` | answers no page at any later decision, the count after a filtered page included |
+| expand | source grant | `services/api/src/gate/policy-cursor.route.test.ts` | is answered as a source the person may not read, and runs no statement, once the grant is removed |
+| expand | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| expand | role | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| expand | hidden types | `services/api/src/graph/expand-hidden-types.test.ts` | refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit |
+| expand | hidden types | `services/api/src/graph/expand-hidden-types.test.ts` | answers a restricted relationship type as an undeclared one |
+| expand | hidden types | `services/api/src/graph/read-degree-hidden-types.test.ts` | answers %s with nothing of it, where a person nothing is hidden from gets it |
+| expand | hidden types | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
+| expand | counts | `services/api/src/graph/read-degree-hidden-types.test.ts` | answers %s with nothing of it, where a person nothing is hidden from gets it |
+| expand | counts | `services/api/src/graph/expand-hidden-types.test.ts` | refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit |
+| expand | counts | `services/api/src/masking/counts.test.ts` | refuses an expansion %s by a masked property before any read, a count and a degree read included |
+| expand | counts | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
+| expand | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| expand | masked values | `services/api/src/graph/changing-view-reads.test.ts` | is answered an expansion and a degree preview, both masked |
+| expand | masked values | `services/api/src/gate/expand-keyed.test.ts` | does not refuse a masked request that pages keyed neighbors, and shows no raw value |
+| expand | masked values | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed, though it was planned masked |
+| expand | masked values | `services/api/src/graph/changing-view-reads.test.ts` | refuses it as changed at every later decision when masking begins, with no degree read once it has |
+| expand | masked values | `services/api/src/gate/expand-keyed.test.ts` | expands from a keyed node by its token, reads the token back, and refuses a token of another type or source |
+| expand | conditions on a masked property | `services/api/src/graph/expand-route.test.ts` | refuses a condition on a personal-data property while masking is asked, and allows it when it is not |
+| expand | conditions on a masked property | `services/api/src/graph/expand-route.test.ts` | refuses a rank on a personal-data property while masking is asked, and allows it when not |
+| expand | conditions on a masked property | `services/api/src/masking/counts.test.ts` | refuses an expansion %s by a masked property before any read, a count and a degree read included |
+| expand | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | answers no page at any later decision, the count after a filtered page included |
+| expand | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed, though it was planned masked |
+| expand | access changed since | `services/api/src/gate/policy-cursor.route.test.ts` | is CURSOR_INVALIDATED and runs no statement when %s |
+| expand | access changed since | `services/api/src/gate/cursor.gate.test.ts` | refuses another principal |
+| expand | access changed since | `services/api/src/gate/expand.test.ts` | refuses, as CURSOR_INVALIDATED and before any read, a cursor used for another node, neighbor type, direction, relationship types or masking |
+| expand | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed |
+| expand | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
+| expand | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | refuses it as changed at every later decision when masking begins, with no degree read once it has |
+| counts | source grant | `services/api/src/graph/coverage-route.test.ts` | answers NOT_FOUND once the person may no longer read the source, and still answers after a failed mapping check |
+| counts | source grant | `services/api/src/graph/changing-view-reads.test.ts` | answers %s as not found, with nothing read |
+| counts | source grant | `services/api/src/graph/degree-preview-cache.test.ts` | is neither served nor counted, and nothing is read, once the grant on the source is removed |
+| counts | source grant | `services/api/src/graph/coverage-route.test.ts` | refuses an entity of another source with SOURCE_MISMATCH before looking anything up |
+| counts | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| counts | role | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| counts | hidden types | `services/api/src/graph/degree-hidden-types.test.ts` | answers a type left with no pair as a type the mapping gives no relationship |
+| counts | hidden types | `services/api/src/graph/degree-hidden-types.test.ts` | writes the condition into the anchor lookup and nowhere inside a mapped name that holds the text it follows |
+| counts | hidden types | `services/api/src/graph/degree-preview-route.test.ts` | answers NOT_FOUND for a missing node, with the same body whatever the cause |
+| counts | hidden types | `services/api/src/patterns/hidden-pattern-checks.test.ts` | answers a hidden type as one the source does not declare, with the same events and no read |
+| counts | hidden types | `services/api/src/graph/degree-hidden-types.test.ts` | answers NOT_FOUND for a hidden anchor, also one that carries a visible label |
+| counts | hidden types | `services/api/src/graph/degree-hidden-types.test.ts` | counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node |
+| counts | counts | `services/api/src/graph/degree-hidden-types.test.ts` | takes no number from a degree property, which counts what is hidden too |
+| counts | counts | `services/api/src/graph/degree-hidden-types.test.ts` | counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node |
+| counts | counts | `services/api/src/graph/degree-hidden-types.test.ts` | leaves the count of a neighbor type unknown where its pair has several permitted neighbor types |
+| counts | counts | `services/api/src/graph/degree-preview-cache.test.ts` | counts nothing from a preview kept before the restriction, and reads nothing, even when the next decision the request asks for is unrestricted |
+| counts | counts | `services/api/src/graph/degree-preview-cache.test.ts` | is neither stored nor served while the decision restricts a type, which only a test policy does |
+| counts | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| counts | masked values | `services/api/src/graph/coverage-route.test.ts` | never serves a preview made under the other mask setting |
+| counts | access changed since | `services/api/src/graph/coverage-route.test.ts` | answers NOT_FOUND once the person may no longer read the source, and still answers after a failed mapping check |
+| counts | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | answers %s as not found, with nothing read |
+| counts | access changed since | `services/api/src/graph/degree-preview-cache.test.ts` | serves no kept answer to a view that restricts a type, even when the next decision the request asks for does not: the request is refused as changed, with no read |
+| counts | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
+| counts | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | is counted under the version that authorized the count and no other |
+| counts | access changed since | `services/api/src/graph/coverage-route.test.ts` | never serves a preview made under the other mask setting |
+| counts | access changed since | `services/api/src/graph/degree-preview-cache.test.ts` | is neither served to nor counted for another person with the same role and grants |
+| counts | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | is refused as changed, with no read, when the reveal is %s |
+| counts | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | is refused as changed, and not kept, when %s |
+| counts | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | is not kept when the version has moved by the time it would be |
+| derived-links | source grant | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND to a person who may not read the source, also for an entity type with no rule |
+| derived-links | source grant | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with nothing read, when access to the source ends after the check in front |
+| derived-links | source grant | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with nothing read, to a person the role policy gives no grant on the source |
+| derived-links | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| derived-links | role | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | answer no rules and no error, and run nothing, when every rule goes through a restricted type |
+| derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a hidden label on every node of the chain, in the run and in the support read |
+| derived-links | hidden types | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with one body, for an unknown source, an unknown entity type and a source the person may not read, and audits the denial |
+| derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | are listed from the supports judged, each once those can all be seen, with no limit before that |
+| derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | answer no rules and no error, and run nothing, when every rule goes through a restricted type |
+| derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are listed from the supports judged, each once those can all be seen, with no limit before that |
+| derived-links | derived links | `services/api/src/graph/derived-neighbors-route.test.ts` | neither counts nor returns a derived edge whose end the person cannot see, nor its other end, middle entity or supporting edges, and says nothing of it: no warning, no count of what was left out |
+| derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | keep the derived edge of an end the statement established |
+| derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | has no number when no end is listed |
+| derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | is a lower bound of the ends listed, and never exact |
+| derived-links | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| derived-links | masked values | `services/api/src/graph/derived-neighbors-route.test.ts` | masks the personal properties of the nodes when masking is asked |
+| derived-links | conditions on a masked property | `services/api/src/graph/derived-neighbors-route.test.ts` | answers INVALID_REQUEST, reading nothing, when masking is asked and the stop list of the rule is personal data |
+| derived-links | access changed since | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with nothing read, when access to the source ends after the check in front |
+| derived-links | access changed since | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a decision that changed after the request was planned, so a narrowed list is never called exact |
+| derived-links | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed |
+| entity-and-edge-reads | source grant | `services/api/src/investigations/source-access.test.ts` | answers an entity read as an unconfigured source and as a missing entity, whatever the type and ID |
+| entity-and-edge-reads | source grant | `services/api/src/investigations/source-access.test.ts` | answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial |
+| entity-and-edge-reads | source grant | `services/api/src/masking/reveal.test.ts` | is refused as today, with nothing on record of a reveal, without a grant on the source, an Administrator too |
+| entity-and-edge-reads | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| entity-and-edge-reads | role | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| entity-and-edge-reads | hidden types | `services/api/src/edges/edge-hidden-types.test.ts` | answers %s with NOT_FOUND, records the refusal and reads nothing |
+| entity-and-edge-reads | hidden types | `services/api/src/source-links/source-link-service.test.ts` | gives no link of a type that is hidden from the person, and reads nothing for it |
+| entity-and-edge-reads | hidden types | `services/api/src/graph/read-refs-hidden-types.test.ts` | asks nothing about a restricted reference and answers it as missing, in its place |
+| entity-and-edge-reads | hidden types | `services/api/src/graph/entity-degree-hidden-types.test.ts` | holds no precomputed degree or its date when the record is read as %s |
+| entity-and-edge-reads | hidden types | `services/api/src/edges/edge-hidden-types.test.ts` | refuses a hidden label on both ends of a stored edge before the choice among edges of one ID |
+| entity-and-edge-reads | hidden types | `services/api/src/edges/edge-hidden-types.test.ts` | refuses a hidden label on both ends of an aggregate before its sample and its count |
+| entity-and-edge-reads | hidden types | `services/api/src/gate/hidden-types.test.ts` | answers nothing from a row that holds %s |
+| entity-and-edge-reads | hidden types | `services/api/src/gate/hidden-refusals.test.ts` | is answered %s as for a type the source does not declare |
+| entity-and-edge-reads | hidden types | `services/api/src/graph/read-refs.test.ts` | lists as missing an aggregate that the gate takes one end out of after the read |
+| entity-and-edge-reads | derived links | `services/api/src/graph/read-refs-hidden-types.test.ts` | asks nothing about a restricted reference and answers it as missing, in its place |
+| entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are read without the hidden labels, at most one over the cap, and answer only when all can be seen |
+| entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a read that gives more rows than the cap, before a row is used or the read is logged |
+| entity-and-edge-reads | derived links | `services/api/src/gate/derived-edge-support.test.ts` | drops the derived edge when an end is hidden |
+| entity-and-edge-reads | counts | `services/api/src/graph/entity-degree-hidden-types.test.ts` | holds no precomputed degree or its date when the record is read as %s |
+| entity-and-edge-reads | counts | `services/api/src/edges/edge-hidden-types.test.ts` | refuses a hidden label on both ends of an aggregate before its sample and its count |
+| entity-and-edge-reads | counts | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed |
+| entity-and-edge-reads | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| entity-and-edge-reads | masked values | `services/api/src/masking/reveal.test.ts` | is masked with %s |
+| entity-and-edge-reads | masked values | `services/api/src/entities/entity-route.test.ts` | masks each personal-data value the node has when asked, and a title built from one, with maskedBy request |
+| entity-and-edge-reads | masked values | `services/api/src/edges/edge-route.test.ts` | masks the title of an end when asked, and sends no personal value either way in a property |
+| entity-and-edge-reads | masked values | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed, though it was planned masked |
+| entity-and-edge-reads | masked values | `services/api/src/reference/lookup.test.ts` | refuses %s with the same body as any other bad reference |
+| entity-and-edge-reads | masked values | `services/api/src/graph/read-refs.test.ts` | refuses %s and reads nothing |
+| entity-and-edge-reads | masked values | `services/api/src/source-links/source-link-service.test.ts` | gives no link from a stable ID the gate returned masked |
+| entity-and-edge-reads | masked values | `services/api/src/reference/lookup.test.ts` | refuses a raw value of a keyed type while masked, and reads nothing |
+| entity-and-edge-reads | conditions on a masked property | `services/api/src/reference/lookup.test.ts` | refuses %s with the same body as any other bad reference |
+| entity-and-edge-reads | conditions on a masked property | `services/api/src/graph/read-refs.test.ts` | refuses %s and reads nothing |
+| entity-and-edge-reads | conditions on a masked property | `services/api/src/gate/derived-edge-support.test.ts` | is INVALID_REQUEST while masking is asked and the rule uses a pii property for its stop list |
+| entity-and-edge-reads | conditions on a masked property | `services/api/src/reference/lookup.test.ts` | refuses a raw value of a keyed type while masked, and reads nothing |
+| entity-and-edge-reads | access changed since | `services/api/src/investigations/source-access.test.ts` | answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial |
+| entity-and-edge-reads | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed, though it was planned masked |
+| entity-and-edge-reads | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed |
+| entity-and-edge-reads | access changed since | `services/api/src/gate/hidden-types.test.ts` | answers no read made for a view the person no longer has |
+| entity-and-edge-reads | access changed since | `services/api/src/identity/access-tag-routes.test.ts` | is one text on /v1/me, the investigation answers and the reads of entities and references |
+| paths | source grant | `services/api/src/graph/paths-route.test.ts` | audits each gate read once with the template action, holding no entity value, and audits a denial |
+| paths | source grant | `services/api/src/graph/changing-view-reads.test.ts` | answers %s as not found, with nothing read |
+| paths | source grant | `services/api/src/graph/paths-route.test.ts` | answers NOT_FOUND to a person the role policy gives no grant on the source |
+| paths | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| paths | role | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| paths | hidden types | `services/api/src/graph/paths-hidden-types.test.ts` | refuses a hidden label on each end before the choice among duplicates and on every node of the search |
+| paths | hidden types | `services/api/src/graph/paths-hidden-types.test.ts` | traverses no restricted relationship type and answers a request for one as for an undeclared one |
+| paths | hidden types | `services/api/src/graph/paths-hidden-types.test.ts` | answers %s as a missing one |
+| paths | hidden types | `services/api/src/graph/read-degree-hidden-types.test.ts` | answers %s with nothing of it, where a person nothing is hidden from gets it |
+| paths | hidden types | `services/api/src/graph/paths-hidden-types.test.ts` | counts the ends of the heavy probe to nodes that may be seen only |
+| paths | counts | `services/api/src/graph/paths-hidden-types.test.ts` | counts the ends of the heavy probe to nodes that may be seen only |
+| paths | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| paths | masked values | `services/api/src/graph/paths-route.test.ts` | masks the pii properties of the nodes when the request asks |
+| paths | masked values | `services/api/src/graph/paths-route.test.ts` | refuses an end given as the value of a keyed type and not as its token |
+| paths | conditions on a masked property | `services/api/src/graph/paths-route.test.ts` | refuses an end given as the value of a keyed type and not as its token |
+| paths | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | answers %s as not found, with nothing read |
+| paths | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
+| patterns-and-templates | source grant | `services/api/src/patterns/saved-pattern-list.test.ts` | answers NOT_FOUND for a source the caller may not read |
+| patterns-and-templates | source grant | `services/api/src/patterns/run-service.test.ts` | answers not found, and runs nothing, when the gate denies the probe |
+| patterns-and-templates | source grant | `services/api/src/patterns/saved-pattern-viewer.test.ts` | refuses an Investigator without the grant as before, on their own pattern too |
+| patterns-and-templates | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| patterns-and-templates | role | `services/api/src/patterns/saved-pattern-viewer.test.ts` | is refused for %s, with or without the grant, and nothing is written |
+| patterns-and-templates | role | `services/api/src/identity/route-capability-list.test.ts` | asks Save of every change of an investigation or a pattern and Export of an export |
+| patterns-and-templates | role | `services/api/src/identity/route-capability-list.test.ts` | is declared by the route, or the route is on the reviewed list with its reason |
+| patterns-and-templates | role | `services/api/src/patterns/saved-pattern-sharing-route.test.ts` | answers ACCESS_DENIED to another person for every change and a delete, in any order of checks, and changes nothing |
+| patterns-and-templates | hidden types | `services/api/src/graph/template-hidden-types.test.ts` | answers %s as an undeclared one, and reads nothing |
+| patterns-and-templates | hidden types | `services/api/src/graph/template-hidden-types.test.ts` | answers a restricted relationship type as an undeclared one |
+| patterns-and-templates | hidden types | `services/api/src/patterns/run-hidden-types.test.ts` | refuse a hidden label on the anchor and on every node read by %s |
+| patterns-and-templates | hidden types | `services/api/src/graph/template-hidden-types.test.ts` | refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included |
+| patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | answers every request about another person’s withheld shared pattern as not found, with nothing written or read |
+| patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | gives no next page when all that is left is withheld |
+| patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | shows the person’s own pattern that reaches it by name only, as unavailable for a type the source does not declare |
+| patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | answers a change or a copy of the person’s own withheld pattern as not found, a run as unavailable with no read, and deletes it |
+| patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | is not answered to the person who just sent it |
+| patterns-and-templates | hidden types | `services/api/src/graph/template-run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
+| patterns-and-templates | hidden types | `services/api/src/patterns/run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
+| patterns-and-templates | counts | `services/api/src/graph/template-hidden-types.test.ts` | refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included |
+| patterns-and-templates | counts | `services/api/src/graph/template-run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
+| patterns-and-templates | counts | `services/api/src/patterns/run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
+| patterns-and-templates | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| patterns-and-templates | masked values | `services/api/src/patterns/run-route.test.ts` | masks the personal properties of the nodes when mask is asked, and shows them when it is not |
+| patterns-and-templates | masked values | `services/api/src/patterns/masked-condition-route.test.ts` | judges POST /v1/patterns/%s, which names a condition on a masked property whatever mask the request says |
+| patterns-and-templates | masked values | `services/api/src/patterns/saved-pattern-masked.test.ts` | is listed for its owner with no value they typed |
+| patterns-and-templates | masked values | `services/api/src/patterns/saved-pattern-masked.test.ts` | is renamed with no value in the answer |
+| patterns-and-templates | masked values | `services/api/src/patterns/masked-condition-route.test.ts` | shows a person the policy masks no stored value in the answer to a copy, also for a type the mapping no longer names |
+| patterns-and-templates | conditions on a masked property | `services/api/src/graph/template-run-route.test.ts` | masks the personal properties of the nodes when mask is asked, and refuses a masked run whose stop-list property is personal |
+| patterns-and-templates | conditions on a masked property | `services/api/src/patterns/masked-condition-route.test.ts` | refuses %s with the property, before any read |
+| patterns-and-templates | conditions on a masked property | `services/api/src/patterns/masked-condition-route.test.ts` | judges POST /v1/patterns/%s, which names a condition on a masked property whatever mask the request says |
+| patterns-and-templates | conditions on a masked property | `services/api/src/patterns/masked-condition-route.test.ts` | refuses a save with the property, for a person who is not masked too, and writes nothing |
+| patterns-and-templates | conditions on a masked property | `services/api/src/patterns/masked-condition-route.test.ts` | refuses %s a stored pattern with the property, and writes nothing |
+| patterns-and-templates | conditions on a masked property | `services/api/src/patterns/saved-pattern-sharing-route.test.ts` | leaves out, for another person only, a shared pattern that now holds a condition on personal data, with no cursor at it |
+| patterns-and-templates | access changed since | `services/api/src/patterns/run-service.test.ts` | answers not found, and runs nothing, when the gate denies the probe |
+| patterns-and-templates | access changed since | `services/api/src/patterns/saved-pattern-list.test.ts` | refuses a cursor once the decision on its source changed, and gives the next page until then |
+| patterns-and-templates | access changed since | `services/api/src/patterns/saved-pattern-list.test.ts` | refuses an altered cursor, one of another person and an expired one, each as CURSOR_INVALIDATED |
+| patterns-and-templates | access changed since | `services/api/src/patterns/run-service.test.ts` | gives no page of a cursor made without masking to a request that masks |
+| patterns-and-templates | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
+| patterns-and-templates | access changed since | `services/api/src/patterns/saved-run-route.test.ts` | answers %s as a conflict to try again, reading nothing, never as not valid or not there |
+| patterns-and-templates | access changed since | `services/api/src/patterns/masked-condition-route.test.ts` | refuses the run as changed, with no read, when masking of the source %s after it is planned |
+| patterns-and-templates | access changed since | `services/api/src/patterns/run-route.test.ts` | answers ACCESS_DENIED for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed |
+| patterns-and-templates | access changed since | `services/api/src/patterns/saved-run-service.test.ts` | says a replay may be answered only while the caller still finds the pattern and the source is still configured |
+| listings | source grant | `services/api/src/source-test/route.test.ts` | answers NOT_FOUND to a person who may not read the source, and tests nothing |
+| listings | source grant | `services/api/src/identity/me-capabilities.test.ts` | does not name a source to a person with no grant on it |
+| listings | source grant | `services/api/src/registry/sources.test.ts` | follows the policy from one request to the next |
+| listings | source grant | `services/api/src/registry/readable-descriptions.test.ts` | is answered 304 to a person who may read the source and sends it back, and not once they may not |
+| listings | source grant | `services/api/src/lookup/destinations-route.test.ts` | answers NOT_FOUND for a source that is not configured and for one the person may not read |
+| listings | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| listings | hidden types | `services/api/src/registry/hidden-profile.test.ts` | names no hidden type, row, rule, preset, style rule or excerpt line, and keeps the rest |
+| listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | counts what they may see and names no demo case of a hidden type |
+| listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | leaves out every finding, verdict and count of what they may not see, and stores all of it |
+| listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | writes the state reason again from the findings they may see, counting no other |
+| listings | derived links | `services/api/src/registry/hidden-profile.test.ts` | leaves out a hidden relationship type and keeps the entity types it joins |
+| listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | counts what they may see and names no demo case of a hidden type |
+| listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | leaves out every finding, verdict and count of what they may not see, and stores all of it |
+| listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass |
+| listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | writes the state reason again from the findings they may see, counting no other |
+| listings | masked values | `services/api/src/registry/summary-demo-case.test.ts` | carries the token, never the value, for a keyed type, readable for that source and type only |
+| listings | access changed since | `services/api/src/registry/sources.test.ts` | follows the policy from one request to the next |
+| listings | access changed since | `services/api/src/registry/readable-descriptions.test.ts` | is answered 304 to a person who may read the source and sends it back, and not once they may not |
+| listings | access changed since | `services/api/src/registry/hidden-profile.test.ts` | answers 304 to its own tag and 200 to the tag of another view |
+| outside-lookups | source grant | `services/api/src/lookup/prepare.test.ts` | refuses in front of the gate a person who may not read the source, whatever the gate would allow |
+| outside-lookups | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| outside-lookups | role | `services/api/src/lookup/send.test.ts` | names neither a source nor a destination for a Viewer who sends an approval that is not theirs or not one |
+| outside-lookups | hidden types | `services/api/src/lookup/prepare.test.ts` | holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it |
+| outside-lookups | hidden types | `services/api/src/lookup/prepare.test.ts` | answers a hidden type as one the source does not declare where %s, with one denied event, no read and no approval |
+| outside-lookups | counts | `services/api/src/lookup/prepare.test.ts` | holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it |
+| outside-lookups | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| outside-lookups | masked values | `services/api/src/lookup/send.test.ts` | leaves the masked field out, whatever mask is asked, and sends only what was approved |
+| outside-lookups | masked values | `services/api/src/lookup/prepare.test.ts` | lists a masked, a partly masked and an empty field as not sent with one identical reason, and sends the rest |
+| outside-lookups | masked values | `services/api/src/lookup/send.test.ts` | the mask, the access, and the status of the investigation |
+| exports | source grant | `services/api/src/exports/export-png.test.ts` | answers NOT_FOUND and audits a denial when the policy denies the source, reading nothing |
+| exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND |
+| exports | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| exports | role | `services/api/src/exports/export-download.test.ts` | refuses a Viewer a new export under the role policy, with no row and no file |
+| exports | role | `services/api/src/exports/table-export.test.ts` | is refused at create before anything is read, and the refusal is recorded |
+| exports | role | `services/api/src/exports/export-routes.test.ts` | refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route |
+| exports | role | `services/api/src/exports/table-export.test.ts` | cannot download a file made before the requester became a Viewer: the file is deleted and the export expires |
+| exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers %s as it answers one the source never declared, and asks nothing about it |
+| exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | refuses a column of a property only a hidden type has as one no type has |
+| exports | derived links | `services/api/src/exports/export-hidden-types.test.ts` | leave it out of a %s export of a view and keep the other |
+| exports | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into a %s export of a view |
+| exports | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| exports | masked values | `services/api/src/exports/changing-view-reading.test.ts` | of a %s is kept as masked and says so, though it holds no property to mask |
+| exports | masked values | `services/api/src/exports/export-masking.test.ts` | is the masked file whatever was asked |
+| exports | masked values | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
+| exports | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once masking begins: $name |
+| exports | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once a type becomes hidden: $name |
+| exports | access changed since | `services/api/src/exports/export-routes.test.ts` | refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route |
+| exports | access changed since | `services/api/src/exports/table-export.test.ts` | cannot download a file made before the requester became a Viewer: the file is deleted and the export expires |
+| exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND |
+| exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the policy version changed since the file was made |
+| exports | access changed since | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
+| evidence-packs | source grant | `ee/evidence/src/pack-routes.test.ts` | refuses the %s to a person who may not read the source any more, whatever version they are under |
+| evidence-packs | source grant | `services/api/src/evidence/list-route.test.ts` | lists no pack of an own investigation whose source can no longer be read, in the whole list or in its own list |
+| evidence-packs | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
+| evidence-packs | role | `services/api/src/evidence/capture-route.test.ts` | refuses a missing or malformed key, a body that is not valid and a viewer, and stores nothing |
+| evidence-packs | role | `services/api/src/evidence/capture-route.test.ts` | answers %s to a replay of a capture, with no stored answer and no second pack |
+| evidence-packs | role | `services/api/src/evidence/list-route.test.ts` | answers EVIDENCE_UNAVAILABLE with the reason when the store is not ready, and an empty page with a zero count to a viewer, reading no source and writing no audit event |
+| evidence-packs | role | `services/api/src/evidence/pack-read-route.test.ts` | answers the %s of a pack to a Viewer with a refusal, before any byte is read |
+| evidence-packs | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
+| evidence-packs | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers an evidence capture of a hidden type as one of a type the source never declared |
+| evidence-packs | derived links | `services/api/src/exports/export-hidden-types.test.ts` | capture a derived link only from supports judged for what is hidden from the person |
+| evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
+| evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
+| evidence-packs | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| evidence-packs | masked values | `services/api/src/evidence/capture-route.test.ts` | records a masked capture, and the pack holds no unmasked name |
+| evidence-packs | masked values | `services/api/src/evidence/pack-read-route.test.ts` | refuses the %s of a pack captured unmasked to a person the policy masks now |
+| evidence-packs | masked values | `services/api/src/evidence/capture-route.test.ts` | says masked and keeps no picture when the reveal stops holding before the capture is planned |
+| evidence-packs | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once masking begins: $name |
+| evidence-packs | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once a type becomes hidden: $name |
+| evidence-packs | access changed since | `services/api/src/evidence/capture-route.test.ts` | answers %s to a replay of a capture, with no stored answer and no second pack |
+| evidence-packs | access changed since | `ee/evidence/src/pack-routes.test.ts` | refuses the %s under another version of the policy than the pack was captured under |
+| evidence-packs | access changed since | `ee/evidence/src/pack-routes.test.ts` | refuses the %s once the source of the investigation is another than the pack was captured from |
+| evidence-packs | access changed since | `services/api/src/evidence/pack-read-route.test.ts` | refuses the %s of a pack captured unmasked to a person the policy masks now |
 
 ## Run once per epic
 
@@ -128,54 +381,6 @@ that are there.
 
 | Path | Concern | Missing |
 |---|---|---|
-| expand | source grant | a named test for a source the person holds no grant on |
-| expand | role | a named test of what each role may do here |
-| expand | hidden types | a named test for a person a type is hidden from |
-| expand | derived links | a named test of a derived link that passes through something hidden |
-| expand | counts | a named test of a count that could tell what is hidden |
-| expand | masked values | a named test of a masked value in what is answered |
-| expand | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| expand | access changed since | a named test of access that changes after something was made |
-| counts | source grant | a named test for a source the person holds no grant on |
-| counts | role | a named test of what each role may do here |
-| counts | hidden types | a named test for a person a type is hidden from |
-| counts | derived links | a named test of a derived link that passes through something hidden |
-| counts | counts | a named test of a count that could tell what is hidden |
-| counts | masked values | a named test of a masked value in what is answered |
-| counts | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| counts | access changed since | a named test of access that changes after something was made |
-| derived-links | source grant | a named test for a source the person holds no grant on |
-| derived-links | role | a named test of what each role may do here |
-| derived-links | hidden types | a named test for a person a type is hidden from |
-| derived-links | derived links | a named test of a derived link that passes through something hidden |
-| derived-links | counts | a named test of a count that could tell what is hidden |
-| derived-links | masked values | a named test of a masked value in what is answered |
-| derived-links | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| derived-links | access changed since | a named test of access that changes after something was made |
-| entity-and-edge-reads | source grant | a named test for a source the person holds no grant on |
-| entity-and-edge-reads | role | a named test of what each role may do here |
-| entity-and-edge-reads | hidden types | a named test for a person a type is hidden from |
-| entity-and-edge-reads | derived links | a named test of a derived link that passes through something hidden |
-| entity-and-edge-reads | counts | a named test of a count that could tell what is hidden |
-| entity-and-edge-reads | masked values | a named test of a masked value in what is answered |
-| entity-and-edge-reads | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| entity-and-edge-reads | access changed since | a named test of access that changes after something was made |
-| paths | source grant | a named test for a source the person holds no grant on |
-| paths | role | a named test of what each role may do here |
-| paths | hidden types | a named test for a person a type is hidden from |
-| paths | derived links | a named test of a derived link that passes through something hidden |
-| paths | counts | a named test of a count that could tell what is hidden |
-| paths | masked values | a named test of a masked value in what is answered |
-| paths | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| paths | access changed since | a named test of access that changes after something was made |
-| patterns-and-templates | source grant | a named test for a source the person holds no grant on |
-| patterns-and-templates | role | a named test of what each role may do here |
-| patterns-and-templates | hidden types | a named test for a person a type is hidden from |
-| patterns-and-templates | derived links | a named test of a derived link that passes through something hidden |
-| patterns-and-templates | counts | a named test of a count that could tell what is hidden |
-| patterns-and-templates | masked values | a named test of a masked value in what is answered |
-| patterns-and-templates | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| patterns-and-templates | access changed since | a named test of access that changes after something was made |
 | ask | source grant | a named test for a source the person holds no grant on |
 | ask | role | a named test of what each role may do here |
 | ask | hidden types | a named test for a person a type is hidden from |
@@ -208,38 +413,7 @@ that are there.
 | saved-work | masked values | a named test of a masked value in what is answered |
 | saved-work | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
 | saved-work | access changed since | a named test of access that changes after something was made |
-| exports | source grant | a named test for a source the person holds no grant on |
-| exports | role | a named test of what each role may do here |
-| exports | hidden types | a named test for a person a type is hidden from |
-| exports | derived links | a named test of a derived link that passes through something hidden |
-| exports | counts | a named test of a count that could tell what is hidden |
-| exports | masked values | a named test of a masked value in what is answered |
-| exports | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| exports | access changed since | a named test of access that changes after something was made |
-| evidence-packs | source grant | a named test for a source the person holds no grant on |
-| evidence-packs | role | a named test of what each role may do here |
-| evidence-packs | hidden types | a named test for a person a type is hidden from |
-| evidence-packs | derived links | a named test of a derived link that passes through something hidden |
-| evidence-packs | counts | a named test of a count that could tell what is hidden |
-| evidence-packs | masked values | a named test of a masked value in what is answered |
-| evidence-packs | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| evidence-packs | access changed since | a named test of access that changes after something was made |
-| outside-lookups | source grant | a named test for a source the person holds no grant on |
-| outside-lookups | role | a named test of what each role may do here |
-| outside-lookups | hidden types | a named test for a person a type is hidden from |
-| outside-lookups | derived links | a named test of a derived link that passes through something hidden |
-| outside-lookups | counts | a named test of a count that could tell what is hidden |
-| outside-lookups | masked values | a named test of a masked value in what is answered |
-| outside-lookups | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| outside-lookups | access changed since | a named test of access that changes after something was made |
-| listings | source grant | a named test for a source the person holds no grant on |
-| listings | role | a named test of what each role may do here |
-| listings | hidden types | a named test for a person a type is hidden from |
-| listings | derived links | a named test of a derived link that passes through something hidden |
-| listings | counts | a named test of a count that could tell what is hidden |
-| listings | masked values | a named test of a masked value in what is answered |
-| listings | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| listings | access changed since | a named test of access that changes after something was made |
+| outside-lookups | access changed since | a named test of an approval used after the access has changed; approvals under changed access come later |
 | signed-and-deep-links | source grant | a named test for a source the person holds no grant on |
 | signed-and-deep-links | role | a named test of what each role may do here |
 | signed-and-deep-links | hidden types | a named test for a person a type is hidden from |
@@ -261,3 +435,13 @@ that are there.
 
 | Path | Concern | Why |
 |---|---|---|
+| expand | derived links | an expansion follows the stored relationships of the mapping only |
+| counts | derived links | only stored relationships are counted |
+| counts | conditions on a masked property | a preview and a coverage request take no condition, rank or filter |
+| paths | derived links | a path search walks stored relationships only |
+| patterns-and-templates | derived links | patterns and templates match stored relationships only |
+| listings | conditions on a masked property | a listing takes no filter or condition on a property |
+| outside-lookups | derived links | what is sent is made from the fields of one record, and no relationship is read |
+| outside-lookups | conditions on a masked property | a preparation takes a record and a destination, and no condition or filter |
+| exports | conditions on a masked property | an export request holds references and column names, and no condition or filter |
+| evidence-packs | conditions on a masked property | a capture takes references, and a list takes a limit and a cursor |

@@ -459,6 +459,15 @@ describe('a pattern run: the pages after the first', () => {
     expect(one.reads()).toHaveLength(reads);
   });
 
+  it('gives no page of a cursor made without masking to a request that masks', async () => {
+    const one = rig({ rows });
+    const first = patternRunResponseSchema.parse(await one.run({ limit: 2 }));
+    const cursor = first.status === 'ok' ? (first.nextCursor ?? '') : '';
+    const reads = one.reads().length;
+    expect(await one.run({ limit: 2, cursor, mask: true }).then(() => 'a page', () => 'refused')).toBe('refused');
+    expect(one.reads()).toHaveLength(reads);
+  });
+
   it('hands the delay of an ordered step to the run and to the estimate, in whole minutes', async () => {
     const bounded = definition([step(), step({ after: 'previous', within: { hours: 24 } })]);
     const mapping = patternMappingOf({ heavy_op_threshold: 5 });

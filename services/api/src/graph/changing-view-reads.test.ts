@@ -87,33 +87,41 @@ async function turning(first: Hidden, then: Hidden) {
 const VAULT: Hidden = { entityTypes: ['vault'] };
 const CHANGED = { code: 'CONFLICT', details: { reason: 'read-access-changed' } };
 
-describe.each([
-  ['a restriction that begins', {}, VAULT],
-  ['a restriction that ends', VAULT, {}],
-] as const)('%s between a view and the reads planned from it', (_name, first, then) => {
-  it.each(REQUESTS)('refuses %s as changed at every later decision, and mixes no statement of the two views', async (_request, sends, refusals, send) => {
-    const started = await turning(first, then);
-    const [before, after] = [await turning(first, first), await turning(then, then)];
-    const [planned, changed] = [await before.sent(send), await after.sent(send)];
-    // a source with no rows answers a run as not found, after its reads
-    expect([200, 404], planned.answer.body).toContain(planned.answer.statusCode);
-    expect(planned.statements).toHaveLength(sends);
-    expect(planned.statements).not.toEqual(changed.statements);
-    let refused = 0;
-    for (let question = 1; question <= planned.questions; question += 1) {
-      const { answer, statements, calls } = await started.sent(send, question);
-      if (answer.statusCode === 409) {
-        // refused before the first read, the source is asked nothing at all
-        if (statements.length === 0) expect(calls, String(question)).toEqual([]);
-        refused += 1;
-        expect(refusalOf(answer)).toMatchObject(CHANGED);
-        expect(planned.statements).toEqual(expect.arrayContaining(statements));
-      } else {
-        expect([planned.statements, changed.statements]).toContainEqual(statements);
-      }
+/** At every question of the request, it is either refused as changed or sends the statements of one view and no other. */
+async function heldToOneView(first: Hidden, then: Hidden, sends: number, refusals: number, send: (app: App) => Promise<Sent>): Promise<void> {
+  const started = await turning(first, then);
+  const [before, after] = [await turning(first, first), await turning(then, then)];
+  const [planned, changed] = [await before.sent(send), await after.sent(send)];
+  // a source with no rows answers a run as not found, after its reads
+  expect([200, 404], planned.answer.body).toContain(planned.answer.statusCode);
+  expect(planned.statements).toHaveLength(sends);
+  expect(planned.statements).not.toEqual(changed.statements);
+  let refused = 0;
+  for (let question = 1; question <= planned.questions; question += 1) {
+    const { answer, statements, calls } = await started.sent(send, question);
+    if (answer.statusCode === 409) {
+      // refused before the first read, the source is asked nothing at all
+      if (statements.length === 0) expect(calls, String(question)).toEqual([]);
+      refused += 1;
+      expect(refusalOf(answer)).toMatchObject(CHANGED);
+      expect(planned.statements).toEqual(expect.arrayContaining(statements));
+    } else {
+      expect([planned.statements, changed.statements]).toContainEqual(statements);
     }
-    expect(refused).toBe(refusals);
-    await Promise.all([started.app.close(), before.app.close(), after.app.close()]);
+  }
+  expect(refused).toBe(refusals);
+  await Promise.all([started.app.close(), before.app.close(), after.app.close()]);
+}
+
+describe('a restriction that begins between a view and the reads planned from it', () => {
+  it.each(REQUESTS)('refuses %s as changed at every later decision, and mixes no statement of the two views', async (_request, sends, refusals, send) => {
+    await heldToOneView({}, VAULT, sends, refusals, send);
+  });
+});
+
+describe('a restriction that ends between a view and the reads planned from it', () => {
+  it.each(REQUESTS)('refuses %s as changed at every later decision, and mixes no statement of the two views', async (_request, sends, refusals, send) => {
+    await heldToOneView(VAULT, {}, sends, refusals, send);
   });
 });
 
@@ -129,11 +137,11 @@ async function deciding(first: object, then: object) {
     },
   };
   const started = await startSearchApp({ mapping, declaredTypesOf, policy, respond: source });
-  const sent = async (payload: object, changeAt = Number.POSITIVE_INFINITY) => {
+  const sent = async (payload: object, changeAt = Number.POSITIVE_INFINITY, url = '/v1/graph/expand') => {
     asked = 0;
     from = changeAt;
     const before = started.executor.calls.length;
-    const answer = await started.app.inject({ method: 'POST', url: '/v1/graph/expand', payload });
+    const answer = await started.app.inject({ method: 'POST', url, payload });
     return { answer, calls: started.executor.calls.slice(before).map((call) => call.templateId), questions: asked };
   };
   return { ...started, sent };
@@ -149,10 +157,23 @@ describe('access to the source withdrawn while an expansion is answered', () => 
     expect(planned.calls).toContain('expand-count');
     for (let question = 1; question <= planned.questions; question += 1) {
       const { answer, calls } = await app.sent(filtered, question);
-      expect([answer.statusCode, refusalOf(answer).code], String(question)).toEqual([404, 'NOT_FOUND']);
+      expect([answer.statusCode, answer.statusCode === 200 ? answer.body : refusalOf(answer).code], String(question)).toEqual([404, 'NOT_FOUND']);
       expect(calls, String(question)).not.toContain('expand-count');
       if (question === 1) expect(calls).toEqual([]);
     }
+    await app.app.close();
+  });
+});
+
+describe('access to the source withdrawn after the check in front of a request', () => {
+  it.each([
+    ['a degree preview', '/v1/graph/preview-expansion', { sourceId: 'demo', ref }],
+    ['a path search', '/v1/graph/paths', { sourceId: 'demo', from: ref, to: { ...ref, stableId: 'p2' }, relTypes: ['KNOWS'], maxHops: 2, limit: 5 }],
+  ] as const)('answers %s as not found, with nothing read', async (_request, url, payload) => {
+    const app = await deciding({}, { allowed: false, reason: 'no-grant' });
+    const { answer, calls } = await app.sent(payload, 2, url);
+    expect([answer.statusCode, answer.statusCode === 200 ? answer.body : refusalOf(answer).code]).toEqual([404, 'NOT_FOUND']);
+    expect(calls).toEqual([]);
     await app.app.close();
   });
 });
