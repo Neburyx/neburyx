@@ -100,6 +100,59 @@ describe('the reload step', () => {
     expect(live.typeRules).toEqual({ demo: { viewer: { entities: ['node_a'], relationships: [] } } });
   });
 
+  describe('what is hidden from a role', () => {
+    const NODE_C: Json = { type: 'node_c', label: 'NodeC', stable_id: 'ref' };
+    const [nodeA, nodeB] = baseSource()['entities'] as [Json, Json];
+    const RULE = { viewer: { entities: ['node_a'], relationships: ['LINKS'] } };
+    const ruled = (overrides: Json = {}) => baseSource({ entities: [nodeA, nodeB, NODE_C], hidden_types: RULE, ...overrides });
+    const text = (...sources: Json[]) => stringify({ auth: authBlockOf('sso'), sources }, { aliasDuplicateObjects: false });
+    const of = (value: string) => parseMapping(value, 'held.yaml');
+    const step = (before: string, next: string) => reloadStep({ path: fileWith(next), held: of(before), extensionLoaded: false });
+    const refusal = { kind: 'refused', message: 'hidden_types changed: it applies after a restart' };
+
+    it.each([
+      ['the label of a hidden type alone', { entities: [{ ...nodeA, label: 'CanaryLabel' }, nodeB, NODE_C] }],
+      ['a declared type that takes the label of a hidden one', { entities: [nodeA, nodeB, NODE_C, { type: 'canary_type', label: 'NodeA', stable_id: 'id' }] }],
+      ['the label of a visible type that becomes the label of a hidden one', { entities: [nodeA, { ...nodeB, label: 'NodeA' }, NODE_C] }],
+    ])('refuses a change of %s with the rule as written untouched, naming no type and no label', (_what, change) => {
+      expect(step(text(ruled()), text(ruled(change)))).toEqual(refusal);
+    });
+
+    it('refuses a change of the rule alone, which leaves the mapping hash of the source as it was', () => {
+      const next = text(ruled({ hidden_types: { viewer: { entities: ['node_b'] } } }));
+      expect(of(next).sources[0]?.configHash).toBe(of(text(ruled())).sources[0]?.configHash);
+      expect(step(text(ruled()), next)).toEqual(refusal);
+    });
+
+    it('refuses a new source with a rule, and takes a new source without one', () => {
+      expect(step(text(ruled()), text(ruled(), ruled({ id: 'second' })))).toEqual(refusal);
+      expect(step(text(baseSource()), text(baseSource(), ruled({ id: 'second' })))).toEqual(refusal);
+      expect(step(text(ruled()), text(ruled(), baseSource({ id: 'second' })))).toMatchObject({ kind: 'applied', added: ['second'] });
+    });
+
+    it('refuses to drop a source that has a rule, so that a second reload cannot bring it back without it', () => {
+      const before = text(ruled(), baseSource({ id: 'second' }));
+      expect(step(before, text(baseSource({ id: 'second' })))).toEqual(refusal);
+      // what was refused is still held, so the source without its rule is compared with the one that has it
+      expect(step(before, text(baseSource({ entities: [nodeA, nodeB, NODE_C] }), baseSource({ id: 'second' })))).toEqual(refusal);
+      expect(step(before, text(ruled()))).toMatchObject({ kind: 'applied', removed: ['second'] });
+    });
+
+    it.each([
+      ['a pii mark on a hidden type and on a visible one', { entities: [{ ...nodeA, pii: ['name'] }, { ...nodeB, pii: ['name'] }, NODE_C] }],
+      ['the label of a visible type', { entities: [nodeA, { ...nodeB, label: 'Renamed' }, NODE_C] }],
+      ['a declared type with a label of its own', { entities: [nodeA, nodeB, NODE_C, { type: 'node_d', label: 'NodeD', stable_id: 'id' }] }],
+    ])('applies a change that leaves what is hidden as it was: %s', (_what, change) => {
+      expect(step(text(ruled()), text(ruled(change)))).toMatchObject({ kind: 'applied', changed: ['demo'] });
+    });
+
+    it('finds unchanged a rule written another way that hides the same', () => {
+      const shared = { entities: [nodeA, nodeB, { type: 'node_c', label: 'NodeA', stable_id: 'ref' }] };
+      const named = (entities: string[]) => text(ruled({ ...shared, hidden_types: { viewer: { entities } } }));
+      expect(step(named(['node_a']), named(['node_c', 'node_a']))).toEqual({ kind: 'unchanged' });
+    });
+  });
+
   it('refuses a change of the ai section with the restart message', () => {
     const text = stringify({ ai: { preview: true }, sources: [baseSource()] });
     const step = reloadStep({ path: fileWith(text), held: held(baseSource()), extensionLoaded: false });

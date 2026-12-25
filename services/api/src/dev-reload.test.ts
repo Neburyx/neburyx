@@ -2,7 +2,10 @@ import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { stringify } from 'yaml';
+import type { ProfileExtension } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { createPolicyExtension } from '@neburyx/ee-policy';
 import { SourceGateError } from './gate/allowlist.js';
 import { AppError } from './errors.js';
 import type { SourceGate, SourceGateOptions } from './gate/source-gate.js';
@@ -12,6 +15,8 @@ import { baseSource, fileOf, styleRuleOf, type Json } from './testing/mapping.js
 import { makeExportDirectory } from './testing/export-directory.js';
 import { makeWebRoot } from './testing/web-root.js';
 import { createMemoryAuditStore } from './testing/memory-audit-store.js';
+import { createIdentityExtension } from './testing/identity-build.js';
+import { TOTP_ENVIRONMENT, USER_BASED } from './testing/totp-key.js';
 
 const webRoot = makeWebRoot();
 const exportDirectory = makeExportDirectory();
@@ -265,6 +270,32 @@ describe('the dev reload', () => {
     await settled(r.logs, 'mapping.reload_refused');
     expect(r.logs.find((line) => line.event === 'mapping.reload_refused')?.reason).toBe('the address of source demo changed: it applies after a restart');
     expect(await sourcesOf(result.app)).toEqual(['demo']);
+    await result.app.close();
+  });
+
+  it('refuses a file that takes a type rule off, and goes on hiding the type from the person', async () => {
+    const signedIn = (source: Json): string => stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [source] }, { aliasDuplicateObjects: false });
+    const ruled = baseSource({ hidden_types: { viewer: { entities: ['node_b'] } } });
+    const r = rig(signedIn(ruled));
+    const viewer = { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'viewer' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+    const identity: ProfileExtension = {
+      ...createIdentityExtension(),
+      configure: async () => ({ ok: true }),
+      openStores: () => ({ close: async () => {} }),
+      principalResolver: () => ({ resolve: () => Promise.resolve(viewer) }),
+      requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),
+      policyProvider: createPolicyExtension().policyProvider,
+    };
+    const extensionLoader = { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => identity };
+    const result = await start({ ...r.env, ...TOTP_ENVIRONMENT, DEMO_USER: 'u', DEMO_PASSWORD: 'p' }, { ...r.io, extensionLoader });
+    if (result.exitCode !== 0) throw new Error(`did not start: ${r.errors.join('')}`);
+    const typesSeen = async () => ((await result.app.inject({ url: '/v1/sources/demo/profile', headers: { host: 'localhost:8080' } })).json() as { entityTypes: { type: string }[] }).entityTypes.map((entity) => entity.type);
+    expect(await typesSeen()).toEqual(['node_a']);
+    r.save(signedIn(baseSource()));
+    await settled(r.logs, 'mapping.reload_refused');
+    expect(r.logs.find((line) => line.event === 'mapping.reload_refused')?.reason).toBe('hidden_types changed: it applies after a restart');
+    expect(r.opened).toHaveLength(1);
+    expect(await typesSeen()).toEqual(['node_a']);
     await result.app.close();
   });
 
