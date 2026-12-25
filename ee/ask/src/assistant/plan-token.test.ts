@@ -71,11 +71,28 @@ describe('the plan of a confirmation', () => {
     expect(readPlan(sign, issueChoiceToken(sign, choice, NOW), BINDING, NOW + 1)).toBeUndefined();
   });
 
+  it('cannot be read by whoever holds it: no value, tool or key of the plan stands in its text', () => {
+    const token = issuePlan(sign, BINDING, PLAN, NOW) ?? '';
+    const [, payload = ''] = token.split('.');
+    const text = `${token} ${Buffer.from(payload, 'base64url').toString('latin1')}`;
+    for (const part of ['A-1', 'DEV-884', 'shared', 'widget', 'messageHash', PLAN.messageHash]) expect(text).not.toContain(part);
+  });
+
+  it('is refused, though its signature holds, when its payload was not sealed under this key', () => {
+    const [expiry = '', payload = ''] = (issuePlan(sign, BINDING, PLAN, NOW) ?? '').split('.');
+    const otherKey = (text: string): string => createHmac('sha256', 'another-key').update(text).digest('hex');
+    const [, foreign = ''] = (issuePlan(otherKey, BINDING, PLAN, NOW) ?? '').split('.');
+    const signed: string[] = [];
+    issuePlan((text) => (signed.push(text), sign(text)), BINDING, PLAN, NOW);
+    const signature = sign((signed.at(-1) ?? '').replace(/"[A-Za-z0-9_-]{40,}"\]$/, `"${foreign}"]`));
+    expect(payload).not.toBe(foreign);
+    expect(readPlan(sign, `${expiry}.${foreign}.${signature}`, BINDING, NOW + 1)).toBeUndefined();
+  });
+
   it('holds the hash of the message and of the view, and no result, element or text of the model', () => {
-    const [, payload = ''] = (issuePlan(sign, BINDING, PLAN, NOW) ?? '').split('.');
-    const text = Buffer.from(payload, 'base64url').toString('utf8');
-    expect(text).not.toContain('who else?');
-    expect(Object.keys(JSON.parse(text) as object).sort()).toEqual(['counters', 'fromView', 'messageHash', 'steps', 'viewHash', 'wait']);
+    const read = readPlan(sign, issuePlan(sign, BINDING, PLAN, NOW) ?? '', BINDING, NOW + 1) ?? PLAN;
+    expect(JSON.stringify(read)).not.toContain('who else?');
+    expect(Object.keys(read).sort()).toEqual(['counters', 'fromView', 'messageHash', 'steps', 'viewHash', 'wait']);
     expect(hashKeys(['n2', 'n1'])).toBe(hashKeys(['n1', 'n2']));
   });
 

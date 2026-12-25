@@ -3,8 +3,9 @@ import type { AssistantThreadTurnWrite } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { hiddenBeside, removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, VIEW_BODY, answerOf, heavyResult, nodeOf, ok, okResult, rig, routeAsk, type RigOptions } from '../testing/assistant-rig.js';
+import { BODY, VIEW_BODY, answerOf, heavyResult, nodeOf, ok, okResult, rig, routeAsk, sign, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
+import { openedPayload } from './plan-token.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
 
 afterAll(removeAskFolders);
@@ -37,7 +38,7 @@ const clarify = (over: Record<string, unknown>) => json({ route: 'clarify', inte
 /** The gate refuses a read that names an entity type hidden from the person, so the stand-in for it does too. */
 const gate: NonNullable<RigOptions['run']> = (_continuing, asked) => (JSON.stringify(asked).includes(`"entityType":"${MARK}"`) ? { status: 'refused', refusal: { code: 'NOT_FOUND' } } : { status: 'ok', result: okResult() });
 
-/** What a text says to whoever reads it: a signed token is unreadable only by its signature, so the part before it is decoded. */
+/** What a text says to whoever reads it: the part of a token before its signature is decoded, as a browser can; what it holds encrypted stays unreadable. */
 const readable = (value: unknown): string => JSON.stringify(value).replace(/"\d+\.([A-Za-z0-9_-]{40,})\.[0-9a-f]+"/g, (_token, payload: string) => Buffer.from(payload, 'base64url').toString());
 
 /** One streamed turn over a thread that holds two elements, and everything that reaches the person from it. */
@@ -87,14 +88,27 @@ describe('a name of a hidden type that the model writes into a field of its repl
   });
 });
 
-// the plan of a heavy wait travels to the person, signed and readable
-describe('the plan of a wait that follows a step the gate refused', () => {
-  it('holds nothing the refused step was given', async () => {
-    const heavyOnSecond: NonNullable<RigOptions['run']> = (continuing, asked) => (JSON.stringify(asked).includes('"stableId":"A-2"') ? { status: 'ok', result: heavyResult() } : gate(continuing, asked));
-    const { answer, events, stored } = await turn({ reply: SHARED, step: sequence(json({ tool: 'entity', values: { entityType: MARK, stableId: MARK } }), json({ tool: 'shared', values: { id: 'A-2' } }), DONE), answer: SAID, pending: createMemoryAssistantPendingStore(), run: heavyOnSecond });
+// the plan of a heavy wait travels to the person, who holds it: neither what it shows nor what it seals may hold the name
+describe('the plan of a wait', () => {
+  const heavyOnSecond: NonNullable<RigOptions['run']> = (continuing, asked) => (JSON.stringify(asked).includes('"stableId":"A-2"') ? { status: 'ok', result: heavyResult() } : gate(continuing, asked));
+  const waited = (earlier: unknown) => turn({ reply: SHARED, step: sequence(json(earlier), json({ tool: 'shared', values: { id: 'A-2' } }), DONE), answer: SAID, pending: createMemoryAssistantPendingStore(), run: heavyOnSecond });
+
+  it.each([
+    ['a step that searched for it', { tool: 'search', values: { entityType: 'widget', text: MARK } }],
+    ['a step that ran with it', { tool: 'shared', values: { id: MARK } }],
+  ])('shows nothing of %s to whoever holds it', async (_name, earlier) => {
+    const { answer, events, stored } = await waited(earlier);
     expect(answer).toMatchObject({ status: 'confirmation' });
-    expect(readable(answer)).toContain('"tool":"entity"');
-    expect(readable([answer, events, stored])).not.toContain(MARK);
+    const kept = (value: unknown): string => readable(JSON.parse(JSON.stringify(value, (key, held: unknown) => (key === 'entities' || key === 'values' ? undefined : held))));
+    expect(kept([answer, events, stored])).not.toContain(MARK);
+  });
+
+  it('holds nothing a step the gate refused was given', async () => {
+    const { answer } = await waited({ tool: 'entity', values: { entityType: MARK, stableId: MARK } });
+    if (answer.status !== 'confirmation') throw new Error(`not waiting: ${answer.status}`);
+    const sealed = openedPayload(sign, answer.plan.split('.')[1] ?? '');
+    expect(sealed).toContain('"tool":"entity"');
+    expect(sealed).not.toContain(MARK);
   });
 });
 

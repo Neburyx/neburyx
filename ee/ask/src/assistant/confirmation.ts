@@ -3,7 +3,7 @@ import { screeningNotesOf, type VariantOf } from './screening-notes.js';
 import { ASK_CONTINUE_LIFETIME_MS } from '@neburyx/contracts';
 import type { LoopOutcome, ResumeState } from './turn-outcome.js';
 import { newPendingId, type AssistantPendingStore, type ClaimResult } from './pending-store.js';
-import { hashKeys, hashText, issuePlan, readPlan, type Plan, type PlanBinding } from './plan-token.js';
+import { hashKeys, hashText, issuePlan, peekWait, readPlan, type Plan, type PlanBinding } from './plan-token.js';
 import { heavyOf, subjectOf } from './reads.js';
 import { currentRunId } from './turn-audit.js';
 import type { ItemAccess } from '../questions/item-access.js';
@@ -127,18 +127,6 @@ export type Decision =
   /** The plan is verified and the confirmation claimed: the turn goes on from it. */
   | { readonly kind: 'resume'; readonly plan: Plan; readonly decision: 'confirm' | 'skip'; readonly resume: ResumeState };
 
-/** Reads the tool a plan waits on without trusting it, only to find the definition the signature is bound to; the signature then decides whether the plan is the server's. */
-function peekWaitTool(plan: string): string | undefined {
-  try {
-    const [, payload = ''] = plan.split('.');
-    const parsed: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    const wait = typeof parsed === 'object' && parsed !== null ? (parsed as { wait?: { tool?: unknown; values?: unknown } }).wait : undefined;
-    return typeof wait?.tool === 'string' ? wait.tool : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 const INVALID: AssistantTurnAnswer = { status: 'confirmation-invalid', sentence: ASSISTANT_CONFIRMATION_INVALID_SENTENCE };
 
 /**
@@ -152,19 +140,12 @@ export async function openDecision(ctx: DecideContext, body: { readonly message:
     return { kind: 'answer', answer: INVALID };
   };
   const sign = request.signText;
-  const tool = peekWaitTool(body.confirmation.plan);
-  if (sign === undefined || tool === undefined) return refuse('plan');
+  const wait = sign === undefined ? undefined : peekWait(sign, body.confirmation.plan);
+  if (sign === undefined || wait === undefined) return refuse('plan');
+  const { tool } = wait;
   const now = ctx.now();
-  // the values of the unverified plan are used only to name the definition; a plan whose values were changed fails the signature below
-  const peeked = (() => {
-    try {
-      const [, payload = ''] = body.confirmation.plan.split('.');
-      return (JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { wait?: { values?: Record<string, string> } }).wait?.values ?? {};
-    } catch {
-      return {};
-    }
-  })();
-  const definition = await ctx.definitionOf(tool, peeked);
+  // the values of a plan not verified yet are used only to name the definition; the signature is checked below
+  const definition = await ctx.definitionOf(tool, wait.values);
   if (definition === undefined) return refuse('plan');
   const plan = readPlan(sign, body.confirmation.plan, { principalId: request.principalId, sourceId: ctx.sourceId, investigationId: ctx.investigationId, definition, mask: ctx.mask, access: ctx.access }, now);
   if (plan === undefined) return refuse('plan', tool);

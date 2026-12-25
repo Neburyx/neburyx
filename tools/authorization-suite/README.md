@@ -504,7 +504,8 @@ that are there.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | leaves in the stored turn no element made of what the model wrote for it |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | does not reach the person: %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | is shown only as what the read ran with, for %s |
-| assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | holds nothing the refused step was given |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | holds nothing a step the gate refused was given |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | shows nothing of %s to whoever holds it |
 | assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |

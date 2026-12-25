@@ -2,8 +2,9 @@ import { ASSISTANT_CONFIRMATION_INVALID_SENTENCE, ASSISTANT_LIMIT_SENTENCES, Ext
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
-import { BODY, VIEW_BODY, answerOf, heavyResult, nodeOf, offerOf, ok, okResult, rig, routeAsk, zeroResult, type Rig, type RigOptions } from '../testing/assistant-rig.js';
+import { BODY, VIEW_BODY, answerOf, heavyResult, nodeOf, offerOf, ok, okResult, rig, routeAsk, sign, zeroResult, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
+import { openedPayload } from './plan-token.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
 import type { RecordJob, RecordQueue } from '@neburyx/contracts';
 import { CONFIRMATION_ACTION } from './confirmation.js';
@@ -65,7 +66,7 @@ describe('a heavy step of the loop waits for the analyst', () => {
     expect(r.runs).toHaveLength(3);
   });
 
-  it('keeps no value the person may not be told in the signed plan, and replays that step as not read', async () => {
+  it('keeps no value the person may not be told in the plan, and replays that step as not read', async () => {
     const template = { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } };
     const hiddenTypes = () => hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] });
     const entity = ok(JSON.stringify({ tool: 'entity', values: { entityType: 'gizmo', stableId: 'Z-9' } }));
@@ -75,7 +76,7 @@ describe('a heavy step of the loop waits for the analyst', () => {
     const r = await rig({ reply: SHARED, step: sequence(entity, byId('A-9'), DONE), answer: GOOD, pending, run, intents: { shared: template, byId: template } });
     const first = await answerOf(r.route.handler(r.request(BODY, { hiddenTypes })));
     if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
-    const signed = Buffer.from(first.plan.split('.')[1] ?? '', 'base64url').toString('utf8');
+    const signed = openedPayload(sign, first.plan.split('.')[1] ?? '');
     expect(signed).toContain('"tool":"entity"');
     expect(signed).not.toMatch(/gizmo|Z-9/);
     const answer = await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { hiddenTypes })));
@@ -157,7 +158,7 @@ describe('Confirm runs the step', () => {
   it('holds in its plan tools, accepted values and counters, and none of what the reads returned', async () => {
     const { first } = await waiting();
     const [, payload = ''] = first.plan.split('.');
-    const text = Buffer.from(payload, 'base64url').toString('utf8');
+    const text = openedPayload(sign, payload);
     expect(text).not.toMatch(/Account|display|properties|continueToken|SENTINEL/);
     expect(JSON.parse(text)).toMatchObject({ steps: [{ tool: 'shared' }, { tool: 'byId', values: { id: 'A-2' } }], wait: { tool: 'byId', values: { id: 'A-9' } }, counters: { steps: 2, calls: 4 } });
   });
@@ -243,7 +244,7 @@ describe('Skip, Cancel and a confirmation that is no longer valid', () => {
     const { r, first } = await waiting();
     const readsBefore = r.runs.length;
     const [expiry = '', payload = '', signature = ''] = first.plan.split('.');
-    const altered = `${expiry}.${Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')), wait: { tool: 'byId', values: { id: 'A-1' } } })).toString('base64url')}.${signature}`;
+    const altered = `${expiry}.${Buffer.from(JSON.stringify({ ...JSON.parse(openedPayload(sign, payload)), wait: { tool: 'byId', values: { id: 'A-1' } } })).toString('base64url')}.${signature}`;
     expect(await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: altered, decision: 'confirm' } })))).toMatchObject({ status: 'confirmation-invalid' });
     expect(await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: '0192f000-0000-7000-8000-000000000001', plan: first.plan, decision: 'confirm' } })))).toMatchObject({ status: 'confirmation-invalid' });
     expect(await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { principalId: 'someone-else' })))).toMatchObject({ status: 'confirmation-invalid' });

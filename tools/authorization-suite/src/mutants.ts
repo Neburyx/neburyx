@@ -5886,6 +5886,23 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'the-plan-of-a-wait-can-be-read-by-its-holder',
+    edits: [{
+      file: 'ee/ask/src/assistant/plan-token.ts',
+      find: 'const iv = randomBytes(IV_BYTES);',
+      replace: "return Buffer.from(JSON.stringify(plan), 'utf8').toString('base64url'); const iv = randomBytes(IV_BYTES);",
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/model-text.test.ts',
+      suite: 'the plan of a wait',
+      title: 'shows nothing of a step that searched for it to whoever holds it',
+      declared: 'shows nothing of %s to whoever holds it',
+      row: 'a step that searched for it',
+      failure: "not to contain 'zzmarked'",
+    }],
+  },
+  {
     id: 'a-refused-step-keeps-its-values-in-the-plan-of-a-wait',
     edits: [{
       file: 'ee/ask/src/assistant/agent-turn.ts',
@@ -5895,8 +5912,8 @@ export const mutants: readonly Mutant[] = [
     cases: [{
       path: 'assistant-and-summary',
       file: 'ee/ask/src/assistant/model-text.test.ts',
-      suite: 'the plan of a wait that follows a step the gate refused',
-      title: 'holds nothing the refused step was given',
+      suite: 'the plan of a wait',
+      title: 'holds nothing a step the gate refused was given',
       failure: "not to contain 'zzmarked'",
     }],
   },

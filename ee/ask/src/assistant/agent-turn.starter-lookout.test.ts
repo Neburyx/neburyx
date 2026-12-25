@@ -3,8 +3,9 @@ import { ExtensionRefusal, parseAuditDetail, type AuditEvent, type GraphNode } f
 import { STEP_ACTION } from '@neburyx/ee-assistant-agent';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
+import { VIEW_BODY, V, answerOf, expandResult, nodeOf, ok, rig, sign, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
+import { openedPayload } from './plan-token.js';
 import { heavyResult, okResult } from '../testing/assistant-rig.js';
 import { allowedToolNames } from '../testing/tool-allowlist.js';
 import { productStarterOffer } from './starter-production.js';
@@ -317,7 +318,7 @@ describe('what a turn spent before a wait', () => {
     const r = await rig({ reply: VIEW, agent: { model: final, maxCalls: 8, starter: productStarterOffer({ settings: () => settings.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined }) }, pending, ...over, run: (continuing: boolean, asked: unknown) => ({ status: 'ok' as const, result: JSON.stringify(asked).includes('A-9') && !continuing ? heavyResult() : okResult() }) });
     const first = await answerOf(r.route.handler(r.request(VIEW_BODY)));
     if (first.status !== 'confirmation') throw new Error('not waiting');
-    const counters = (JSON.parse(Buffer.from(first.plan.split('.')[1] ?? '', 'base64url').toString('utf8')) as { counters: Record<string, number> }).counters;
+    const counters = (JSON.parse(openedPayload(sign, first.plan.split('.')[1] ?? '')) as { counters: Record<string, number> }).counters;
     const after = await answerOf(r.route.handler(r.request({ ...VIEW_BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } })));
     return { counters, after, model: final, r };
   };

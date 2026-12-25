@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ASK_CONTINUE_LIFETIME_MS, ASSISTANT_PLAN_MAX_CHARACTERS, ASSISTANT_PLAN_PATTERN, assistantPlanSchema, type AssistantPlan, type AssistantPlanStep } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import type { ItemAccess } from '../questions/item-access.js';
@@ -7,6 +7,10 @@ const LABEL = 'assistant-confirmation';
 /** A plan outlives the row that makes it single-use by a minute, so an expired confirmation is found at its row and said so, not mistaken for a plan that does not verify. */
 const PLAN_LIFETIME_MS = ASK_CONTINUE_LIFETIME_MS + 60_000;
 const SEGMENT = /^[A-Za-z0-9_-]+$/;
+/** What the key of the payload is derived from. It is no canonical text, so no token's signature is ever this key. */
+const KEY_TEXT = 'assistant-confirmation-payload';
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
 
 export type Plan = AssistantPlan;
 export type PlanStep = AssistantPlanStep;
@@ -28,12 +32,38 @@ export const hashKeys = (keys: readonly string[]): string => hashText(canonicalT
 const signedText = (binding: PlanBinding, expiresAtMs: number, payload: string): string =>
   canonicalText([LABEL, 1, binding.principalId, binding.sourceId, binding.investigationId, binding.definition, binding.mask, binding.access.policyVersion, binding.access.sourceIdentity, expiresAtMs, payload]);
 
-/** The plan as the panel holds it: when it expires, the plan as plain text of its own alphabet, and the signature of both with what they are bound to. The label is its own, so it is never valid as a choice or a continue token. */
+/** The plan holds values the model wrote, which the person may not have been told, so whoever holds it cannot read it. */
+function sealed(sign: (text: string) => string, plan: Plan): string {
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', Buffer.from(sign(KEY_TEXT), 'hex'), iv);
+  return Buffer.concat([iv, cipher.update(JSON.stringify(plan), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64url');
+}
+
+/** The text a payload seals; throws for one that was not sealed under this key. */
+export function openedPayload(sign: (text: string) => string, payload: string): string {
+  const bytes = Buffer.from(payload, 'base64url');
+  const decipher = createDecipheriv('aes-256-gcm', Buffer.from(sign(KEY_TEXT), 'hex'), bytes.subarray(0, IV_BYTES), { authTagLength: TAG_BYTES });
+  decipher.setAuthTag(bytes.subarray(bytes.length - TAG_BYTES));
+  return Buffer.concat([decipher.update(bytes.subarray(IV_BYTES, bytes.length - TAG_BYTES)), decipher.final()]).toString('utf8');
+}
+
+/** The plan as the panel holds it: when it expires, the plan encrypted, and the signature of both with what they are bound to. The label is its own, so it is never valid as a choice or a continue token. */
 export function issuePlan(sign: (text: string) => string, binding: PlanBinding, plan: Plan, now: number): string | undefined {
   const expiresAtMs = now + PLAN_LIFETIME_MS;
-  const payload = Buffer.from(JSON.stringify(assistantPlanSchema.parse(plan)), 'utf8').toString('base64url');
+  const payload = sealed(sign, assistantPlanSchema.parse(plan));
   const token = `${expiresAtMs}.${payload}.${sign(signedText(binding, expiresAtMs, payload))}`;
   return token.length <= ASSISTANT_PLAN_MAX_CHARACTERS && ASSISTANT_PLAN_PATTERN.test(token) ? token : undefined;
+}
+
+/** The step a plan says it waits on, before its signature is checked: only to find the definition the signature is bound to. */
+export function peekWait(sign: (text: string) => string, token: string): { readonly tool: string; readonly values: Readonly<Record<string, string>> } | undefined {
+  try {
+    const [, payload = ''] = token.split('.');
+    const parsed = assistantPlanSchema.shape.wait.safeParse((JSON.parse(openedPayload(sign, payload)) as { wait?: unknown }).wait);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The plan of a token that is the signature of exactly this binding and has not expired; an expiry further ahead than the lifetime was not issued here. Anything else is undefined. The signature is compared in constant time. */
@@ -46,7 +76,7 @@ export function readPlan(sign: (text: string) => string, token: string, binding:
   const given = Buffer.from(signature, 'utf8');
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return undefined;
   try {
-    const parsed = assistantPlanSchema.safeParse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')));
+    const parsed = assistantPlanSchema.safeParse(JSON.parse(openedPayload(sign, payload)));
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
