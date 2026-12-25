@@ -49,6 +49,7 @@ describe('the plan of a confirmation', () => {
     ['another investigation', { ...BINDING, investigationId: 'inv-2' }],
     ['another definition of the tool', { ...BINDING, definition: 'e'.repeat(64) }],
     ['another masking', { ...BINDING, mask: true }],
+    ['another version of the access to the source', { ...BINDING, access: { ...ACCESS, policyVersion: 'investigator.g1.s0.m0.r0123456789abcdef' } }],
   ])('is refused for %s', (_name, binding) => {
     expect(readPlan(sign, issuePlan(sign, BINDING, PLAN, NOW) ?? '', binding, NOW + 1)).toBeUndefined();
   });

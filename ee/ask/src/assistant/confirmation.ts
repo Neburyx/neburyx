@@ -73,7 +73,7 @@ export async function waitingAnswer(ctx: WaitContext, outcome: Waiting): Promise
   const definition = await ctx.definitionOf(wait.request.tool.name, wait.request.values);
   const sign = request.signText;
   const heavy = heavyOf(wait.answer.result);
-  if (definition === undefined || sign === undefined || heavy === undefined) return UNAVAILABLE;
+  if (definition === undefined || sign === undefined || heavy === undefined || ctx.access.policyVersion === '') return UNAVAILABLE;
   const now = ctx.now();
   const binding: PlanBinding = { principalId: request.principalId, sourceId: ctx.sourceId, investigationId: ctx.investigationId, definition, mask: ctx.mask, access: ctx.access };
   const runId = currentRunId();

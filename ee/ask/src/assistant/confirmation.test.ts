@@ -66,6 +66,44 @@ describe('a heavy step of the loop waits for the analyst', () => {
     expect(r.runs).toHaveLength(3);
   });
 
+  it.each(['confirm', 'skip'] as const)('refuses to %s once a rule hides the intent of an earlier step, so its stored name reaches no read and no model call', async (decision) => {
+    const naming = (entityType: string) => ({ parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType, stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } });
+    const intents = { shared: naming('widget'), byId: naming('widget'), ofGizmo: naming('gizmo') };
+    const pending = createMemoryAssistantPendingStore();
+    const r = await rig({ reply: SHARED, step: sequence(ok(JSON.stringify({ tool: 'ofGizmo', values: { id: 'Z-9' } })), byId('A-9'), DONE), answer: GOOD, pending, run: runOf(), intents });
+    const under = (version: string, gone: readonly string[]) => ({ policyVersion: () => Promise.resolve(version), hiddenTypes: () => hiddenBeside({ entityTypes: gone, relationshipTypes: [], names: gone }) });
+    const first = await answerOf(r.route.handler(r.request(BODY, under('investigator.g1.s0.m0', []))));
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
+    expect(first.reads).toMatchObject([{ tool: 'shared' }, { tool: 'ofGizmo', read: true }]);
+    const [reads, calls] = [r.runs.length, r.fixture.calls.length];
+    const agents = agentCalls(r);
+
+    const answer = await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision } }, under('investigator.g1.s0.m0.r0123456789abcdef', ['gizmo']))));
+
+    expect(answer).toEqual({ status: 'confirmation-invalid', sentence: ASSISTANT_CONFIRMATION_INVALID_SENTENCE });
+    expect([r.runs.length, r.fixture.calls.length, agentCalls(r)]).toEqual([reads, calls, agents]);
+    expect(events(r).map((event) => event.cause)).toEqual(['shown', 'invalid-plan']);
+  });
+
+  it.each([
+    ['cannot be resolved', () => Promise.reject(new Error('down'))],
+    ['is not stated by the host', undefined],
+  ])('makes nothing wait, and is unavailable, when the version of the access to the source %s', async (_name, policyVersion) => {
+    const pending = createMemoryAssistantPendingStore();
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending, run: runOf() });
+    const answer = await answerOf(r.route.handler(r.request(BODY, { policyVersion })));
+    expect(answer).toMatchObject({ status: 'unavailable', kind: 'service' });
+    expect(pending.rows.size).toBe(0);
+  });
+
+  it('fails a decision, with nothing read, when the version of the access to the source cannot be resolved', async () => {
+    const { r, first, pending } = await waiting();
+    const reads = r.runs.length;
+    await expect(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { policyVersion: () => Promise.reject(new Error('down')) }))).rejects.toThrow('down');
+    expect(r.runs).toHaveLength(reads);
+    expect([...pending.rows.values()]).toMatchObject([{ status: 'waiting' }]);
+  });
+
   it('keeps no value the person may not be told in the plan, and replays that step as not read', async () => {
     const template = { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } };
     const hiddenTypes = () => hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] });
