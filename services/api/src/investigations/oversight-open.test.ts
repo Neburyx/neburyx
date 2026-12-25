@@ -321,6 +321,15 @@ describe('what an oversight open reaches', () => {
     expect(asked).toEqual(['readOversightTarget', 'readForOversight']);
   });
 
+  it('answers one deleted between the two reads as nothing to open, and names no source', async () => {
+    const { save, get, store, events } = await started();
+    await save();
+    store.readForOversight = () => Promise.resolve(undefined);
+    expect((await get()).body.error?.code).toBe('NOT_FOUND');
+    expect(events).toEqual([expect.objectContaining({ action: 'investigation.open.oversight', result: 'refused' })]);
+    expect(events[0]).not.toHaveProperty('sourceId');
+  });
+
   it('does not read the documents of an investigation on a source without a grant', async () => {
     const { save, get, asked } = await started();
     await save({ sourceId: 'secret' });
