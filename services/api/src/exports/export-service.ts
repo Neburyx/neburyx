@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, TransactionNotCommittedError, type SourceProfile, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
+import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, TransactionNotCommittedError, type SourceProfile, type StoredElements, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
 import type { ExportRow, ExportStore } from '../db/exports-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import { AppError } from '../errors.js';
 import { sourceStateOf } from '../investigations/investigation-service.js';
+import type { StoredReferences } from '../investigations/stored-references.js';
+import { checkLimitPassed } from '../investigations/visible-items.js';
 import { sourceChangedRefusal } from '../investigations/read-only.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
@@ -15,6 +17,8 @@ import { hasRevealPermit, isRevealPermitted } from '../masking/reveal-permit.js'
 import { personDecisionOf, type AuditEvent, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
+import { namedElementsOf, rowReferencesOf } from './held-references.js';
+import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from './limits.js';
 import { exportHeaderOf } from './header.js';
 import { exportJsonOf } from './json-file.js';
 import { removeReleasedFile } from './released-file.js';
@@ -37,6 +41,8 @@ interface Deps {
   readonly reader: ShownReader;
   readonly mapping: MappingModel;
   readonly access: SourceAccess;
+  /** Puts a reference into the form a row keeps. */
+  readonly references: Pick<StoredReferences, 'toStored'>;
   readonly policy: PolicyProvider;
   readonly declaredTypesOf?: DeclaredTypesOf | undefined;
   /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
@@ -86,13 +92,26 @@ function exportRecordOf(row: ExportRow): ExportRecord {
   return { id: row.id, status: row.status, format: row.format, filename: row.filename, sizeBytes: row.sizeBytes, createdAt: row.createdAt, expiresAt: row.expiresAt };
 }
 
-function exportBytesOf(format: ExportFormat, source: string, exportedAt: Date, requested: boolean, read: { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[]; readonly omitted: boolean; readonly maskedFields: number; readonly notRetrieved: Parameters<typeof exportHeaderOf>[0]['notRetrieved']; readonly uncounted: number }, summary?: ExportSummary): Buffer {
+/** How a file is made: with masking or not, and whether the person's access hides a type. */
+interface FileFacts {
+  readonly requested: boolean;
+  readonly restricted: boolean;
+}
+
+/** An aggregate counts members the file does not list, so where a type is hidden its count is unknown. The not-yet-retrieved count already is, as the coverage read answers it. */
+function listedEdges(edges: readonly GraphEdge[], restricted: boolean): readonly GraphEdge[] {
+  if (!restricted) return edges;
+  return edges.map((edge) => (edge.memberCount === undefined ? edge : { ...edge, memberCount: { quality: 'unknown' as const, scope: edge.memberCount.scope } }));
+}
+
+function exportBytesOf(format: ExportFormat, source: string, exportedAt: Date, { requested, restricted }: FileFacts, read: { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[]; readonly omitted: boolean; readonly maskedFields: number; readonly notRetrieved: Parameters<typeof exportHeaderOf>[0]['notRetrieved']; readonly uncounted: number }, summary?: ExportSummary): Buffer {
   const header = exportHeaderOf({ source, exportedAt, shown: read.nodes.length, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested, omitted: read.omitted });
-  if (format === 'json') return exportJsonOf(header, read.nodes, read.edges, summary);
+  const edges = listedEdges(read.edges, restricted);
+  if (format === 'json') return exportJsonOf(header, read.nodes, edges, summary);
   return zipOf([
     { name: ENTITIES_FILE, bytes: entitiesCsvOf(header, read.nodes) },
-    { name: RELATIONSHIPS_FILE, bytes: relationshipsCsvOf(header, read.edges) },
-    ...(summary === undefined ? [] : [{ name: SUMMARY_FILE, bytes: summaryCsvOf(header, summary, read.edges) }]),
+    { name: RELATIONSHIPS_FILE, bytes: relationshipsCsvOf(header, edges) },
+    ...(summary === undefined ? [] : [{ name: SUMMARY_FILE, bytes: summaryCsvOf(header, summary, edges) }]),
   ]);
 }
 
@@ -100,14 +119,18 @@ type ExportRead = Parameters<typeof exportBytesOf>[4] & { readonly unresolvedCou
 
 /**
  * Neighbors (loaded) and Last observed (UTC) from the supporting relationships, as the table computes them: the time over every one of them, the neighbours over the ends the browser named as
- * loaded (and the listed rows), each of which must be an end of a read support; `undefined` when one is not.
+ * loaded (and the listed rows), each of which must be an end of a read support; `undefined` when one is not. Where a type is hidden, a number that counts a neighbour the file does not list is
+ * written unknown.
  */
-function computedColumnsOf(nodes: readonly GraphNode[], supporting: readonly GraphEdge[], namedLoaded: readonly ElementRef[]): Pick<TableRowContext, 'lastObserved' | 'neighbors'> | undefined {
+function computedColumnsOf(nodes: readonly GraphNode[], supporting: readonly GraphEdge[], namedLoaded: readonly ElementRef[], restricted: boolean): Pick<TableRowContext, 'lastObserved' | 'neighbors'> | undefined {
   const ends = new Set(supporting.flatMap((edge) => [tableEntityKey(edge.from), tableEntityKey(edge.to)]));
   const named = namedLoaded.map(tableEntityKey);
   if (named.some((key) => !ends.has(key))) return undefined;
-  const loaded = new Set([...nodes.map((node) => tableEntityKey(node.ref)), ...named]);
-  return { lastObserved: latestObservedOf(supporting), neighbors: loadedNeighborCountsOf(loaded, supporting) };
+  const listed = new Set(nodes.map((node) => tableEntityKey(node.ref)));
+  const counted = loadedNeighborCountsOf(new Set([...listed, ...named]), supporting);
+  if (!restricted) return { lastObserved: latestObservedOf(supporting), neighbors: counted };
+  const amongListed = loadedNeighborCountsOf(listed, supporting.filter((edge) => listed.has(tableEntityKey(edge.from)) && listed.has(tableEntityKey(edge.to))));
+  return { lastObserved: latestObservedOf(supporting), neighbors: new Map([...counted].map(([key, count]) => [key, count === amongListed.get(key) ? count : ('unknown' as const)])) };
 }
 
 type TableRead = Awaited<ReturnType<ShownReader['read']>>;
@@ -117,29 +140,29 @@ interface BuiltTable {
   readonly rows: number;
 }
 
-function tableHeader(request: TableExportRequest, read: TableRead, masked: boolean, shown: number, rows: number, sourceId: string, exportedAt: Date) {
-  return exportHeaderOf({ source: sourceId, exportedAt, shown, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: masked, omitted: false, table: tableLineOf(request.tab, rows) });
+function tableHeader(request: TableExportRequest, read: TableRead, requested: boolean, shown: number, rows: number, sourceId: string, exportedAt: Date) {
+  return exportHeaderOf({ source: sourceId, exportedAt, shown, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested, omitted: false, table: tableLineOf(request.tab, rows) });
 }
 
 /** The Entities file, or `undefined` when a support end named as loaded is not an end of a read support. */
-function entitiesFile(request: TableExportRequest, read: TableRead, masked: boolean, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
+function entitiesFile(request: TableExportRequest, read: TableRead, facts: FileFacts, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
   const refs = entityRefsOf(request);
   const nodes = inRequestOrder(refs, read.nodes);
   if (nodes === undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
-  const computed = computedColumnsOf(nodes, read.edges, request.supporting?.loaded ?? []);
+  const computed = computedColumnsOf(nodes, read.edges, request.supporting?.loaded ?? [], facts.restricted);
   if (computed === undefined) return undefined;
-  const header = tableHeader(request, read, masked, nodes.length, nodes.length, profile.sourceId, exportedAt);
+  const header = tableHeader(request, read, facts.requested, nodes.length, nodes.length, profile.sourceId, exportedAt);
   return { bytes: entitiesTableFileOf(header, columns, nodes, { profile, sourceName, ...computed }), rows: nodes.length };
 }
 
 /** The Relationships file, or `undefined` when the read ends are not exactly the ends of the read relationships. */
-function relationshipsFile(request: TableExportRequest, read: TableRead, masked: boolean, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
+function relationshipsFile(request: TableExportRequest, read: TableRead, facts: FileFacts, columns: readonly TableColumn[], profile: SourceProfile, sourceName: string, exportedAt: Date): BuiltTable | undefined {
   const edges = edgesInRequestOrder(request, read.edges);
   if (edges === undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
   const ends = endsOfRead(edges, read.nodes);
   if (ends === undefined) return undefined;
-  const header = tableHeader(request, read, masked, ends.size, edges.length, profile.sourceId, exportedAt);
-  return { bytes: relationshipsTableFileOf(header, columns, edges, ends, { profile, sourceName }), rows: edges.length };
+  const header = tableHeader(request, read, facts.requested, ends.size, edges.length, profile.sourceId, exportedAt);
+  return { bytes: relationshipsTableFileOf(header, columns, listedEdges(edges, facts.restricted), ends, { profile, sourceName }), rows: edges.length };
 }
 
 /** The listed relationships sorted by kind, as the shown reader reads them. */
@@ -168,6 +191,9 @@ interface KeptFile {
   readonly filename: string;
   readonly masked: boolean;
   readonly maskedFields: number;
+  /** Every element the file names. */
+  readonly named: StoredElements;
+  readonly restricted: boolean;
   readonly detail: AuditedExport;
 }
 
@@ -256,6 +282,9 @@ export function createExportService(deps: Deps): ExportService {
 
   /** Stores a built file as an export: the row and the audit event commit together after the file is written. A failure known not to have committed fails a row still `pending` and removes the file; one with an unknown outcome leaves both. */
   async function keep(call: CreateExportCall, source: KeptSource, file: KeptFile): Promise<ExportRecord> {
+    // a restricted person's download reads every held reference again, so a file that holds more than one check reads could never be handed to them
+    const exceeded = file.restricted ? checkLimitPassed(file.named) : undefined;
+    if (exceeded !== undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-too-large', maxEntities: MAX_EXPORT_ENTITIES, maxRelationships: MAX_EXPORT_RELATIONSHIPS, maxAggregates: MAX_EXPORT_AGGREGATES, exceeded });
     const id = randomUUID();
     const row = await deps.store.insertExport({ id, investigationId: call.investigationId, requestedBy: call.principal.id, policyVersion: source.policyVersion, sourceIdentityHash: source.sourceIdentityHash, kind: file.kind, format: file.format, retentionDays: retentionOf(deps.mapping).exportsDays });
     let storageKey: string | null = null;
@@ -264,7 +293,7 @@ export function createExportService(deps: Deps): ExportService {
       if (call.signal?.aborted === true) throw new Error('cancelled');
       const written = await deps.files.write(id, file.bytes);
       storageKey = written.storageKey;
-      await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields }, async (transaction) => {
+      await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields, heldReferences: rowReferencesOf(deps.references, file.named) }, async (transaction) => {
         await record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction);
         committing = true;
       });
@@ -311,7 +340,8 @@ export function createExportService(deps: Deps): ExportService {
     if (request.tab === 'entities' && !touchesListed(entityRefsOf(request), read.edges)) return refuseTable(call, source.sourceId, 'support-not-listed');
     const sourceName = await sourceNameOf(source.sourceId);
     const exportedAt = now();
-    const built = request.tab === 'entities' ? entitiesFile(request, read, plannedFrom.mask, columns, profile, sourceName, exportedAt) : relationshipsFile(request, read, plannedFrom.mask, columns, profile, sourceName, exportedAt);
+    const facts = { requested: plannedFrom.mask, restricted: view.restriction !== undefined };
+    const built = request.tab === 'entities' ? entitiesFile(request, read, facts, columns, profile, sourceName, exportedAt) : relationshipsFile(request, read, facts, columns, profile, sourceName, exportedAt);
     // the ends the browser named only batch the read or pick out the loaded ones: the relationships as read decide them, and any difference stops the request before anything is written
     if (built === undefined) return refuseTable(call, source.sourceId, 'ends-not-matching');
     return keep(call, { ...source, policyVersion }, {
@@ -321,6 +351,8 @@ export function createExportService(deps: Deps): ExportService {
       filename: tableExportFilename(exportedAt),
       masked: plannedFrom.mask,
       maskedFields: read.maskedFields,
+      named: namedElementsOf(read.nodes, read.edges),
+      restricted: facts.restricted,
       detail: { format: 'csv', kind: 'table-csv', tab: request.tab, rows: built.rows, columns: columns.length, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields },
     });
   }
@@ -342,6 +374,7 @@ export function createExportService(deps: Deps): ExportService {
       const read = await deps.reader.read({ traceId: call.traceId, principal: call.principal, sourceId, ...(request.mask === undefined ? {} : { mask: request.mask }), plannedFrom, entities: request.entities, edges: request.edges, aggregates: request.aggregates, derived: request.derived, ...(call.signal === undefined ? {} : { signal: call.signal }) });
 
       const exportedAt = now();
+      const facts = { requested: plannedFrom.mask, restricted: view.restriction !== undefined };
       if (format === 'png') {
         // the browser draws from its own view, so a view in which the read left something out would show more than a file would
         if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
@@ -352,7 +385,7 @@ export function createExportService(deps: Deps): ExportService {
       let included: ReturnType<typeof renderSummary> | undefined;
       if (request.summaryToken !== undefined) {
         try {
-          included = renderSummary({ ...call, request }, { policyVersion, restricted: view.restriction !== undefined }, read);
+          included = renderSummary({ ...call, request }, { policyVersion, restricted: facts.restricted }, read);
         } catch (error) {
           // the refusal says nothing of which check failed
           await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_CREATE_AUDIT_ACTION, result: error instanceof AppError && error.code === 'ACCESS_DENIED' ? 'denied' : 'refused', sourceId, traceId: call.traceId, detail: { export: { format, refusal: 'summary-refused' } } });
@@ -362,10 +395,12 @@ export function createExportService(deps: Deps): ExportService {
       return keep(call, { sourceId, sourceIdentityHash: stored.investigation.sourceIdentityHash, policyVersion }, {
         kind: 'view',
         format,
-        bytes: exportBytesOf(format, sourceId, exportedAt, plannedFrom.mask, read, included?.section),
+        bytes: exportBytesOf(format, sourceId, exportedAt, facts, read, included?.section),
         filename: exportFilename(format, exportedAt),
         masked: plannedFrom.mask,
         maskedFields: read.maskedFields,
+        named: namedElementsOf(read.nodes, read.edges),
+        restricted: facts.restricted,
         detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields, ...(included === undefined ? {} : { summary: { runId: included.runId, kept: included.kept, dropped: included.dropped } }) },
       });
     },

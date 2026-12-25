@@ -291,7 +291,8 @@ export function onlySeen(documents: Documents, seen: StillSeen): Documents {
   };
 }
 
-const withinLimits = ({ entities, stored, aggregates, derived }: References): boolean => entities.length <= MAX_EXPORT_ENTITIES && stored.length <= MAX_EXPORT_RELATIONSHIPS && aggregates.length + derived.length <= MAX_EXPORT_AGGREGATES;
+const limitPassedBy = ({ entities, stored, aggregates, derived }: References) =>
+  entities.length > MAX_EXPORT_ENTITIES ? 'entities' : stored.length > MAX_EXPORT_RELATIONSHIPS ? 'relationships' : aggregates.length + derived.length > MAX_EXPORT_AGGREGATES ? 'aggregates' : undefined;
 
 /** The references of a set given as the API returned them, each once; an aggregated or derived edge needs both its ends too. */
 function referencesIn({ entities, relationships }: StoredElements): References {
@@ -309,6 +310,9 @@ function referencesIn({ entities, relationships }: StoredElements): References {
   return together([{ entities: [...entities, ...ends], stored: [], aggregates: [], derived: [] }, ...relationships.map(listed)]);
 }
 
+/** The limit of a check that a copy passes, so that it could never be found `checked`; `undefined` for one within them. */
+export const checkLimitPassed = (copy: StoredElements): 'entities' | 'relationships' | 'aggregates' | undefined => limitPassedBy(referencesIn(copy));
+
 /** A source that could not be asked at that moment, where a later read may be answered. */
 const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
 
@@ -319,8 +323,8 @@ const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
 export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & Omit<ReferenceReads, 'unreadableIsNoAnswer'> & { readonly copies: readonly StoredElements[]; readonly oneRecord?: boolean; readonly onRead?: (nodes: readonly GraphNode[]) => void }) => Promise<readonly StoredCheckResult[]> {
   return async (call) => {
     const held = call.copies.map((copy) => ([...copy.entities, ...copy.relationships].some((ref) => ref.sourceId !== call.sourceId) ? undefined : referencesIn(copy)));
-    if (call.oneRecord === true && !withinLimits(together(held.filter((set) => set !== undefined)))) throw new AppError('CONFLICT', { reason: 'record-no-longer-valid' });
-    const sets = held.map((set) => (set !== undefined && withinLimits(set) ? set : undefined));
+    if (call.oneRecord === true && limitPassedBy(together(held.filter((set) => set !== undefined))) !== undefined) throw new AppError('CONFLICT', { reason: 'record-no-longer-valid' });
+    const sets = held.map((set) => (set !== undefined && limitPassedBy(set) === undefined ? set : undefined));
     const read = await readAgain(deps, { ...call, unreadableIsNoAnswer: true }, together(sets.filter((set) => set !== undefined)));
     if ('failure' in read) call.onUnchecked?.(read.failure);
     else call.onRead?.(read.nodes);

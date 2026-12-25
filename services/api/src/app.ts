@@ -996,6 +996,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         reader: exportShownReader,
         mapping,
         access,
+        references: createStoredReferences(mapping, referenceKeys),
         policy: seams.policy,
         declaredTypesOf: options.declaredTypesOf,
         stillAllowed,

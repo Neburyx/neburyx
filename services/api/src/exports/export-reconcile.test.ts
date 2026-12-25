@@ -42,7 +42,7 @@ const there = async (path: string): Promise<boolean> => lstat(path).then(() => t
 
 async function row(exports: ReturnType<typeof folder>['exports'], rowId: string, status: 'pending' | 'ready' | 'failed'): Promise<void> {
   await exports.insertExport({ id: rowId, investigationId: 'i', requestedBy: 'u', policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
-  if (status === 'ready') await exports.completeExport(rowId, { filename: 'x.json', storageKey: rowId, sizeBytes: 1, sha256: 'a', masked: false, maskedFieldCount: 0 });
+  if (status === 'ready') await exports.completeExport(rowId, { filename: 'x.json', storageKey: rowId, sizeBytes: 1, sha256: 'a', masked: false, maskedFieldCount: 0, heldReferences: { entities: [], relationships: [] } });
   if (status === 'failed') await exports.failExport(rowId, 'EXPORT_FAILED', 'pending');
   // the cleanup task has already forgotten it, as in the cases that leave a file behind
   await exports.forgetFileCleanup(rowId);

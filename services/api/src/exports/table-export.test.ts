@@ -1,5 +1,7 @@
 import { AppError } from '../errors.js';
-import { AGGREGATE_MEMBERS_SCOPE, aggregateOriginText, derivedOriginText, exportSchema, ORIGIN_WORDS } from '@neburyx/contracts';
+import { AGGREGATE_MEMBERS_SCOPE, aggregateOriginText, derivedOriginText, exportFileSchema, exportSchema, ORIGIN_WORDS } from '@neburyx/contracts';
+import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
@@ -559,13 +561,14 @@ describe('a Viewer and a table export', () => {
     await rig.stop();
   });
 
-  it('may still read the state of an export made before the requester became a Viewer', async () => {
+  it('is told neither the name nor the size of an export made before the requester became a Viewer', async () => {
     const { rig, investigation, person } = await rigFor();
     const record = exportSchema.parse((await rig.create(investigation.id, table())).json());
     person.role = 'viewer';
     const read = await rig.get(record.id);
-    expect(read.statusCode).toBe(200);
-    expect(read.json()).toMatchObject({ id: record.id });
+    expect(read.statusCode).toBe(403);
+    expect(read.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } });
+    expect(read.body).not.toContain(record.filename);
     await rig.stop();
   });
 
@@ -651,6 +654,54 @@ describe('a Viewer and a table export', () => {
     expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired', storageKey: null });
     expect(await rig.files.list()).toEqual([]);
     expect(JSON.stringify(rig.store.exports.keys)).toBe(keys);
+    await rig.stop();
+  });
+});
+
+describe('a figure that counts what a table or view file does not list, for a person a type is hidden from', () => {
+  const restricted = () => ({
+    ...TABLE_RIG,
+    policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }),
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) }),
+    links: ['L-1'],
+    answer: ruledAnswer,
+  });
+  const whole = () => ({ ...TABLE_RIG, links: ['L-1'], answer: ruledAnswer });
+  const neighbours = table({ columns: ['entity', 'neighbors'], rows: [el('widget', 'W-1')], supporting: { edges: [linkRef('L-1')], loaded: [el('gadget', 'GT-1')] } });
+  const aggregateRows = { kind: 'table-csv', format: 'csv', tab: 'relationships', columns: ['origin'], rows: [aggregateRef('W-1')], ends: [el('widget', 'W-1'), el('gadget', 'GT-1')] };
+
+  it.each([
+    ['restricted', restricted, ['"Owner W-1","unknown"']],
+    ['whole', whole, ['"Owner W-1",1']],
+  ] as const)('writes the neighbours of an entity that counts one the table does not list (%s)', async (_name, options, expected) => {
+    const rig = await startExportRig(options());
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, neighbours)).statusCode).toBe(201);
+    expect((await fileLines(rig)).slice(7)).toEqual(expected);
+    await rig.stop();
+  });
+
+  it.each([
+    ['restricted', restricted, { quality: 'unknown', scope: AGGREGATE_MEMBERS_SCOPE }],
+    ['whole', whole, { value: MEMBERS, quality: 'exact', scope: AGGREGATE_MEMBERS_SCOPE }],
+  ] as const)('writes the members of an aggregate in a table (%s)', async (_name, options, count) => {
+    const rig = await startExportRig(options());
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, aggregateRows)).statusCode).toBe(201);
+    expect((await fileLines(rig)).slice(7)).toEqual([`"${aggregateOriginText(count)}"`]);
+    await rig.stop();
+  });
+
+  it.each([
+    ['restricted', restricted, { quality: 'unknown', scope: AGGREGATE_MEMBERS_SCOPE }],
+    ['whole', whole, { value: MEMBERS, quality: 'exact', scope: AGGREGATE_MEMBERS_SCOPE }],
+  ] as const)('writes the members of an aggregate in a view as JSON (%s)', async (_name, options, count) => {
+    const rig = await startExportRig(options());
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, { kind: 'view', format: 'json', entities: [el('widget', 'W-1'), el('gadget', 'GT-1')], aggregates: [aggregateRef('W-1')] })).statusCode).toBe(201);
+    const [row] = rig.store.exports.rows;
+    const file = exportFileSchema.parse(JSON.parse((await rig.files.read(row?.storageKey ?? ''))?.toString('utf8') ?? ''));
+    expect(file.relationships.map((edge) => edge.memberCount)).toEqual([count]);
     await rig.stop();
   });
 });

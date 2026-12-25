@@ -80,6 +80,7 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
         sizeBytes: null,
         sha256: null,
         errorCode: null,
+        heldReferences: null,
         createdAt: new Date(clock.now).toISOString(),
         expiresAt: new Date(clock.now + input.retentionDays * DAY_MS).toISOString(),
       };

@@ -171,6 +171,17 @@ describe('exports against Postgres', () => {
     expect(await rows(rig.database.ownerUrl, `SELECT 1 FROM exports`)).toHaveLength(2);
   });
 
+  it('keeps with a ready row the references its file holds, and reads a row written without them as holding none rather than nothing', async () => {
+    const { rig, principal, create } = await running();
+    const opened = await rig.open();
+    const record = exportSchema.parse((await create(opened.investigation.id)).json());
+    expect((await rig.store.readExport(record.id, principal))?.row.heldReferences).toEqual({ entities: [entity], relationships: [] });
+    // as the release before writes a row: it names no such column
+    const older = await pendingExport(rig, opened.investigation.id, principal);
+    await rows(rig.database.ownerUrl, `UPDATE exports SET status = 'ready', filename = 'a.json', storage_key = id::text, size_bytes = 1, sha256 = 'a' WHERE id = $1`, [older]);
+    expect((await rig.store.readExport(older, principal))?.row.heldReferences).toBeNull();
+  });
+
   it('keeps with a stored refusal what its denied event named, and answers one stored without the columns as before, with no denied event', async () => {
     const events: AuditEvent[] = [];
     const audit = { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) };
@@ -370,7 +381,7 @@ describe('a change of an export that Postgres does not commit', () => {
   });
 });
 
-const completion = (id: string) => ({ filename: 'x.json', storageKey: id, sizeBytes: 1, sha256: 'a'.repeat(64), masked: false, maskedFieldCount: 0 });
+const completion = (id: string) => ({ filename: 'x.json', storageKey: id, sizeBytes: 1, sha256: 'a'.repeat(64), masked: false, maskedFieldCount: 0, heldReferences: { entities: [], relationships: [] } });
 
 async function pendingExport(rig: Awaited<ReturnType<typeof startRig>>, investigationId: string, requestedBy: string): Promise<string> {
   const id = randomUUID();

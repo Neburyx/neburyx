@@ -245,6 +245,7 @@ describe('the summary of an export is never less masked than the file', () => {
     const service = createExportService({
       store: rig.store,
       files: rig.files,
+      references: { toStored: (_source, _type, id) => id },
       reader: { read: (call) => (asked.push(call), Promise.resolve(served)) },
       mapping: rig.mapping,
       access: { require: () => Promise.resolve('none'), requireView: (call) => wholeViewsOf(rig.mapping).requireView(call).then((held) => ({ ...held, masksValues: (values: boolean) => values || served.maskedFields > 0 })), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => undefined, requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },

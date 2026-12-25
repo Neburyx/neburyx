@@ -482,3 +482,15 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
     await rig.stop();
   });
 });
+
+describe('what the row of an export keeps of its file', () => {
+  it.each(['json', 'csv'])('is the references the %s file holds, both ends of a relationship among them, and no value', async (format) => {
+    const rig = await startExportRig({ name: (id) => `Ana Silva ${id}`, widgetMapping: { display: { key_properties: ['widgetId', 'ownerName'] } }, links: ['L-1'] });
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, { kind: 'view', format, entities: [el('widget', 'W-1'), el('gadget', 'GT-1')], edges: [linkRef('L-1')] })).statusCode).toBe(201);
+    const [row] = rows(rig);
+    expect(row?.heldReferences).toEqual({ entities: [el('widget', 'W-1'), el('gadget', 'GT-1')], relationships: [linkRef('L-1')] });
+    expect(JSON.stringify(row?.heldReferences)).not.toContain('Ana Silva');
+    await rig.stop();
+  });
+});

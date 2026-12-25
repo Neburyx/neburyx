@@ -146,8 +146,8 @@ export interface TableRowContext {
   readonly sourceName: string;
   /** The latest observed instant of each entity among the loaded relationships, by `tableEntityKey`. */
   readonly lastObserved?: ReadonlyMap<string, number>;
-  /** The distinct loaded neighbours of each entity, by `tableEntityKey`. */
-  readonly neighbors?: ReadonlyMap<string, number>;
+  /** The distinct loaded neighbours of each entity, by `tableEntityKey`; `unknown` where the number would count what the file does not list and the reader may not be told of. */
+  readonly neighbors?: ReadonlyMap<string, number | 'unknown'>;
   /** The entities a relationship row names at its ends, by `tableEntityKey`. */
   readonly ends?: ReadonlyMap<string, { readonly node: GraphNode; readonly title: string }>;
 }
@@ -190,6 +190,7 @@ function entityCell(row: EntityTableRow, column: TableColumn, context: TableRowC
       return textCell(context.sourceName);
     case 'neighbors': {
       const count = context.neighbors?.get(key);
+      if (count === 'unknown') return textCell(count);
       return count === undefined ? EMPTY : { kind: 'number', value: count };
     }
     default:

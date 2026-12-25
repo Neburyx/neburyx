@@ -1,5 +1,5 @@
 import type { DeniedEvent } from '../seams/refusal-note.js';
-import type { AuditTransaction } from '@neburyx/contracts';
+import type { AuditTransaction, StoredElements } from '@neburyx/contracts';
 import type pg from 'pg';
 import { inTransaction } from './investigations-repository.js';
 
@@ -24,6 +24,8 @@ export interface ExportRow {
   readonly sizeBytes: number | null;
   readonly sha256: string | null;
   readonly errorCode: string | null;
+  /** The elements the file names, as references; `null` for a row made before they were recorded, which says nothing of what its file holds. */
+  readonly heldReferences: StoredElements | null;
   readonly createdAt: string;
   readonly expiresAt: string;
 }
@@ -46,6 +48,7 @@ interface ReadyExport {
   readonly sha256: string;
   readonly masked: boolean;
   readonly maskedFieldCount: number;
+  readonly heldReferences: StoredElements;
 }
 
 /** An export of the requester, with what the download's re-check needs of its investigation. `expiredNow` is the database's answer, so the clock of the API process never decides it. */
@@ -125,11 +128,12 @@ interface ExportRecord {
   readonly size_bytes: string | null;
   readonly sha256: string | null;
   readonly error_code: string | null;
+  readonly held_references: StoredElements | null;
   readonly created_at: Date;
   readonly expires_at: Date;
 }
 
-const COLUMNS = `id, investigation_id, requested_by, policy_version, source_identity_hash, kind, format, masked, masked_field_count, status, filename, storage_key, size_bytes, sha256, error_code, created_at, expires_at`;
+const COLUMNS = `id, investigation_id, requested_by, policy_version, source_identity_hash, kind, format, masked, masked_field_count, status, filename, storage_key, size_bytes, sha256, error_code, held_references, created_at, expires_at`;
 
 function rowOf(record: ExportRecord): ExportRow {
   return {
@@ -148,6 +152,7 @@ function rowOf(record: ExportRecord): ExportRow {
     sizeBytes: record.size_bytes === null ? null : Number(record.size_bytes),
     sha256: record.sha256,
     errorCode: record.error_code,
+    heldReferences: record.held_references,
     createdAt: record.created_at.toISOString(),
     expiresAt: record.expires_at.toISOString(),
   };
@@ -185,8 +190,8 @@ export function createExportStore(pool: pg.Pool): ExportStore {
     async completeExport(id, ready, beforeCommit) {
       await inTransaction(pool, async (client) => {
         const completed = await client.query(
-          `UPDATE exports SET status = 'ready', filename = $2, storage_key = $3, size_bytes = $4, sha256 = $5, masked = $6, masked_field_count = $7, error_code = NULL WHERE id = $1 AND status = 'pending'`,
-          [id, ready.filename, ready.storageKey, ready.sizeBytes, ready.sha256, ready.masked, ready.maskedFieldCount],
+          `UPDATE exports SET status = 'ready', filename = $2, storage_key = $3, size_bytes = $4, sha256 = $5, masked = $6, masked_field_count = $7, held_references = $8, error_code = NULL WHERE id = $1 AND status = 'pending'`,
+          [id, ready.filename, ready.storageKey, ready.sizeBytes, ready.sha256, ready.masked, ready.maskedFieldCount, JSON.stringify(ready.heldReferences)],
         );
         // the expiry job or a purge took the row while the file was written, and its file is theirs to remove
         if (completed.rowCount !== 1) throw new Error('the export is no longer pending');

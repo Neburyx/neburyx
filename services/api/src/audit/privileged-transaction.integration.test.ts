@@ -182,7 +182,7 @@ describe('the publication of an export against Postgres', () => {
     const principal = (await rig.store.localPrincipal()).id;
     const id = '0192f000-0000-7000-8000-0000000000e2';
     await rig.store.insertExport({ id, investigationId: opened.investigation.id, requestedBy: principal, policyVersion: 'none', sourceIdentityHash: 'x', kind: 'view', format: 'json', retentionDays: 7 });
-    const ready = { filename: 'a.json', storageKey: id, sizeBytes: 1, sha256: 'a'.repeat(64), masked: false, maskedFieldCount: 0 };
+    const ready = { filename: 'a.json', storageKey: id, sizeBytes: 1, sha256: 'a'.repeat(64), masked: false, maskedFieldCount: 0, heldReferences: { entities: [], relationships: [] } };
     await expect(
       rig.store.completeExport(id, ready, async (transaction) => {
         await probe.sink.record({ actorId: 'u', actorRole: null, action: 'export.create', result: 'success', traceId: 't' }, { transaction });

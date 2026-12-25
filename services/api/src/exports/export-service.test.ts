@@ -7,6 +7,7 @@ import type { ExportRequest } from '@neburyx/contracts';
 import { AppError, RequestCancelled } from '../errors.js';
 import { createSourceAccess, type SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
+import type { Restriction } from '../mapping/narrow.js';
 import { exportWebRoot, startExportRig } from '../testing/export-rig.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { wholeViewsOf } from '../testing/source-access.js';
@@ -20,12 +21,12 @@ const EMPTY = { nodes: [], edges: [], omitted: false, unresolved: false, unresol
 const request: ExportRequest = { kind: 'view', format: 'json', entities: [], edges: [], aggregates: [], derived: [] };
 
 /** The views of a person nothing is hidden from, whom the policy masks when `masks`. */
-const maskingViewsOf = (mapping: MappingModel, masks: boolean): SourceAccess['requireView'] => (call) =>
+const maskingViewsOf = (mapping: MappingModel, masks: boolean, restriction?: Restriction): SourceAccess['requireView'] => (call) =>
   wholeViewsOf(mapping)
     .requireView(call)
-    .then((held) => ({ ...held, masksValues: (asked: boolean) => masks || asked }));
+    .then((held) => ({ ...held, view: restriction === undefined ? held.view : { ...held.view, restriction }, masksValues: (asked: boolean) => masks || asked }));
 
-async function service(read: ShownReader['read'], audit: { record(event: { action: string; result: string }): Promise<void> } = { record: () => Promise.resolve() }, refusalAudit: { record(event: { action: string; result: string }): Promise<void> } = { record: () => Promise.resolve() }, masks = false) {
+async function service(read: ShownReader['read'], audit: { record(event: { action: string; result: string }): Promise<void> } = { record: () => Promise.resolve() }, refusalAudit: { record(event: { action: string; result: string }): Promise<void> } = { record: () => Promise.resolve() }, masks = false, restriction?: Restriction) {
   const rig = await startExportRig();
   const opened = await rig.open();
   const exports = createExportService({
@@ -33,7 +34,8 @@ async function service(read: ShownReader['read'], audit: { record(event: { actio
     files: rig.files,
     reader: { read },
     mapping: rig.mapping,
-    access: { require: () => Promise.resolve('none'), requireView: maskingViewsOf(rig.mapping, masks), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => undefined, requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
+    references: { toStored: (_source, _type, id) => id },
+    access: { require: () => Promise.resolve('none'), requireView: maskingViewsOf(rig.mapping, masks, restriction), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => undefined, requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
     policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
     audit,
     refusalAudit,
@@ -52,6 +54,7 @@ describe('an export whose policy version cannot be resolved', () => {
       files: rig.files,
       reader: { read: (call) => (reads.push(call), Promise.resolve(EMPTY)) },
       mapping: rig.mapping,
+      references: { toStored: (_source, _type, id) => id },
       // the version comes with the decision the export is planned from, so a decision that cannot be had refuses before any read
       access: createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) }, audit: communitySeams().audit }, logger: { warn: () => undefined } }),
       policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) },
@@ -84,6 +87,31 @@ describe.each([[request], [{ ...request, mask: true }]])('an export that the cli
     await expect(exports.create({ traceId: 't', principal: principalFixture, investigationId: id, request: asked, signal: controller.signal })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
     expect(rig.store.exports.rows).toMatchObject([{ status: 'failed', storageKey: null }]);
     expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+});
+
+describe('an export that holds more than one check of references reads', () => {
+  const end = (entityType: string) => ({ sourceId: 'demo', entityType, stableId: 'X-1' });
+  // the supports a rule-derived relationship names are held too, which is how a file within the export's own limits can pass the check's
+  const many = (): Awaited<ReturnType<ShownReader['read']>> => ({
+    ...EMPTY,
+    edges: Array.from({ length: 301 }, (_unused, index) => ({ ref: { sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: `L-${index}` }, from: end('widget'), to: end('gadget'), type: 'MADE_FROM', direction: 'from-to' as const, semantics: 'stored' as const, properties: [], evidenceRefs: [], qualityFlags: [] })),
+  });
+  const restriction = { entityTypes: ['secret'], relationshipTypes: [] };
+
+  it('is refused for a person something is hidden from, whose download could never check it, and keeps nothing', async () => {
+    const { exports, rig, id } = await service(() => Promise.resolve(many()), undefined, undefined, false, restriction);
+    await expect(exports.create({ traceId: 't', principal: principalFixture, investigationId: id, request })).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'export-too-large', maxRelationships: 300, exceeded: 'relationships' } });
+    expect(rig.store.exports.rows).toEqual([]);
+    expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+
+  it('is made as before for a person nothing is hidden from, with every reference in its row', async () => {
+    const { exports, rig, id } = await service(() => Promise.resolve(many()));
+    await exports.create({ traceId: 't', principal: principalFixture, investigationId: id, request });
+    expect(rig.store.exports.rows[0]?.heldReferences?.relationships).toHaveLength(301);
     await rig.stop();
   });
 });

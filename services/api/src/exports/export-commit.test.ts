@@ -87,6 +87,20 @@ describe('an export whose completion did not answer', () => {
   });
 });
 
+describe('an export whose row cannot take what its file holds', () => {
+  it('hands no file out', async () => {
+    const rig = await startExportRig();
+    Object.assign(rig.store, {
+      completeExport: () => Promise.reject(new TransactionNotCommittedError('ROLLBACK')),
+    });
+    const response = await create(rig);
+    expect(response.json()).toMatchObject({ error: { code: 'EXPORT_FAILED' } });
+    expect(rig.store.exports.rows).toMatchObject([{ status: 'failed', heldReferences: null }]);
+    expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+});
+
 describe('an export whose expiry is not committed', () => {
   it('keeps its file when the expiry task cannot commit', async () => {
     const rig = await startExportRig({ retention: { exports_days: 1 } });

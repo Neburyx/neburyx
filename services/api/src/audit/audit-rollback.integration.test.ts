@@ -141,6 +141,24 @@ describe('the rollback script of docs/audit-storage.md', () => {
     expect(await rows(database.ownerUrl, 'SELECT refusal_access, refusal_event FROM export_idempotency')).toEqual([{ refusal_access: true, refusal_event: { action: 'entity.load' } }]);
   });
 
+  it('takes the migration of the export references out of the history too, and the next migrate applies it again: a row that had references keeps them and one that had none still has none', async () => {
+    const database = await upgraded();
+    const owner = '0192f000-0000-7000-8000-0000000000e1';
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ($1, 'local', 'local', 'Local user')`, [owner]);
+    const held = { entities: [], relationships: [] };
+    const insert = (id: string, references: object | null) =>
+      rows(database.ownerUrl, `INSERT INTO exports (id, requested_by, policy_version, kind, format, expires_at, held_references) VALUES ($1, $2, 'none', 'audit-csv', 'csv', now() + interval '1 day', $3)`, [id, owner, references === null ? null : JSON.stringify(references)]);
+    await insert('0192f000-0000-7000-8000-0000000000f1', held);
+    await insert('0192f000-0000-7000-8000-0000000000f2', null);
+    const stored = () => rows(database.ownerUrl, 'SELECT held_references FROM exports ORDER BY id');
+    const applied = async () => (await rows(database.ownerUrl, `SELECT name FROM kysely_migration WHERE name = '0044-export-references'`)).length;
+    expect(await rollback(database)).toBe('rolled back');
+    expect(await applied()).toBe(0);
+    expect((await migratePlain(database)).code).toBe(0);
+    expect(await applied()).toBe(1);
+    expect(await stored()).toEqual([{ held_references: held }, { held_references: null }]);
+  });
+
   it('refuses a second run and changes nothing', async () => {
     const database = await upgraded();
     expect(await rollback(database)).toBe('rolled back');
