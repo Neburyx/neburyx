@@ -1,6 +1,7 @@
 import { commitTransaction, TransactionNotCommittedError, type AuditTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
 import { z } from 'zod';
+import { errorCode } from '../database-errors.js';
 import { RULE_ROLES, type EffectiveRules } from '../mapping/type-rules.js';
 import { ruleChangesOf, type RuleChange } from '../type-rules/changes.js';
 
@@ -11,6 +12,20 @@ const sourceRules = z.partialRecord(z.enum(RULE_ROLES), z.strictObject({ entitie
 export async function readRecordedTypeRules(db: pg.Pool | pg.PoolClient): Promise<EffectiveRules> {
   const result = await db.query<{ source_id: string; rules: unknown }>('SELECT source_id, rules FROM recorded_type_rules');
   return Object.fromEntries(result.rows.map((row) => [row.source_id, sourceRules.parse(row.rules)]));
+}
+
+const UNDEFINED_TABLE = '42P01';
+/** Asked of the catalog, which every login reads whatever its rights and its search path: a table that is there and out of this login's reach is not taken for none. */
+const RECORD_TABLE = `SELECT 1 FROM pg_catalog.pg_class AS tables JOIN pg_catalog.pg_namespace AS schemas ON schemas.oid = tables.relnamespace WHERE schemas.nspname = 'public' AND tables.relname = 'recorded_type_rules'`;
+
+/** As `readRecordedTypeRules`, and `undefined` where the database has no table of the record yet. Every other failure is thrown: a recorded rule may exist that cannot be read. */
+export async function readRecordedTypeRulesIfMade(db: pg.Pool): Promise<EffectiveRules | undefined> {
+  try {
+    return await readRecordedTypeRules(db);
+  } catch (error) {
+    if (errorCode(error) !== UNDEFINED_TABLE || (await db.query(RECORD_TABLE)).rows.length > 0) throw error;
+    return undefined;
+  }
 }
 
 /** Called inside the transaction of a record that changes something; when it rejects, nothing is recorded. */

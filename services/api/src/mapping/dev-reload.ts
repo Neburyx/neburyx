@@ -6,6 +6,8 @@ import type { ReachabilityCache } from '../source-ping/cache.js';
 import type { LiveMapping } from './live.js';
 import type { MappingModel, SourceModel } from './model.js';
 import { reloadStep } from './reload.js';
+import type { EffectiveRules } from './type-rules.js';
+import { whyNotServed } from '../type-rules/against-record.js';
 
 const DEFAULT_DEBOUNCE_MS = 300;
 
@@ -22,6 +24,8 @@ export interface DevReloadDeps {
   readonly gate: SwitchableGate;
   /** Builds the gate of a mapping; it throws when the gate refuses the mapping. */
   readonly openGate: (mapping: MappingModel) => GateParts;
+  /** The type rules last recorded, `undefined` where the database has no table of them. */
+  readonly recordedRules: () => Promise<EffectiveRules | undefined>;
   readonly syncSources: (sources: readonly SourceModel[]) => Promise<readonly string[]>;
   readonly reachability: ReachabilityCache;
   /** Ends the source ping and the first-contact check, and waits for them. */
@@ -45,7 +49,7 @@ export interface DevReloader {
 
 /**
  * The dev reload: watches the folder of the mapping file (an editor that saves by rename replaces the file, so the file itself would not keep telling) and, a debounce after the last change to it,
- * runs one reload, one at a time. A reload reads and checks the file, builds the new gate, records the sources, and only then replaces the mapping, the gate, the reachability counts and the checks in one step;
+ * runs one reload, one at a time. A reload reads and checks the file, compares it with the recorded type rules, builds the new gate, records the sources, and only then replaces the mapping, the gate, the reachability counts and the checks in one step;
  * anything that fails before that leaves what served until then serving, and says why in the log.
  */
 export function createDevReloader(deps: DevReloadDeps): DevReloader {
@@ -67,6 +71,14 @@ export function createDevReloader(deps: DevReloadDeps): DevReloader {
       deps.logger.info({ event: 'mapping.reload_unchanged' }, 'the mapping file was saved and holds the mapping that is served');
       return { kind: 'unchanged' };
     }
+    // the step compares with the rules that are held, which say nothing of a source that was not in the file
+    let unrecorded: string | undefined;
+    try {
+      unrecorded = whyNotServed(step.mapping, await deps.recordedRules());
+    } catch {
+      return refuse('the recorded type rules could not be read; the mapping that is served stays');
+    }
+    if (unrecorded !== undefined) return refuse(unrecorded);
     let opened: GateParts;
     try {
       opened = deps.openGate(step.mapping);

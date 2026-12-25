@@ -24,8 +24,8 @@ import { MappingError } from './mapping/diagnostics.js';
 import { loadMappingFile } from './mapping/load.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
 import { createLiveMapping } from './mapping/live.js';
-import { effectiveRulesOf, typeRestrictionsIn } from './mapping/type-rules.js';
-import { ruleChangesOf } from './type-rules/changes.js';
+import { typeRestrictionsIn } from './mapping/type-rules.js';
+import { whyNotServed } from './type-rules/against-record.js';
 import { declaredTypesIn } from './identity/source-decision.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
@@ -105,9 +105,6 @@ export interface StartIo {
 }
 
 class StartupStop extends Error {}
-
-const unrecordedRulesMessage = (sourceId: string): string =>
-  `the type rules of source ${sourceId} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record to put this file in force, or start with the file that is recorded`;
 
 /** `closeAdmission` makes the writer of the events of reads refuse every new write: the signal handler calls it when the grace period of a stop is over, so nothing new starts while the process ends. */
 export type StartResult = { readonly exitCode: 0; readonly app: FastifyInstance; readonly closeAdmission?: () => void } | { readonly exitCode: 1 };
@@ -458,8 +455,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     );
     // the checks that count for this process are the ones stored from here on
     const startedAt = new Date().toISOString();
-    const unrecorded = ruleChangesOf(await store.recordedTypeRules(), effectiveRulesOf(mapping), mapping.sources.map((source) => source.id));
-    if (unrecorded.length > 0) throw new StartupStop(unrecorded.map(({ sourceId }) => unrecordedRulesMessage(sourceId)).join('\n'));
+    const unrecorded = whyNotServed(mapping, await store.recordedTypeRules());
+    if (unrecorded !== undefined) throw new StartupStop(unrecorded);
     await store.initialize(identityMode);
     const openedStore = store;
     const exportFiles = createExportFileStore(config.exportDirectory);
@@ -638,6 +635,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           live,
           gate: switchable,
           openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesIn(next, referenceKeys.ruleVersion), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
+          recordedRules: () => openedStore.recordedTypeRules(),
           syncSources: (sources) => openedStore.syncSources(sources),
           reachability,
           pause: async () => {

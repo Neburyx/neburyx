@@ -217,6 +217,19 @@ async function waiting(database: TestDatabase): Promise<number> {
   }
 }
 
+describe('two records at once where the month has no audit partition', () => {
+  it('both finish, though both find it missing', async () => {
+    const database = await migrated();
+    const month = new Date().toISOString().slice(0, 7).split('-');
+    await rows(database.ownerUrl, `DROP TABLE public.audit_events_y${month[0]}m${month[1]}`);
+
+    const runs = await Promise.all([record(database, fileText(RULE)), record(database, fileText(RULE))]);
+
+    expect(runs.map((run) => [run.code, run.err])).toEqual([[0, ''], [0, '']]);
+    expect(await events(database)).toHaveLength(1);
+  });
+});
+
 describe('two records at once, on a first run with no row to lock', () => {
   async function together(database: TestDatabase, first: string, second: string) {
     const writer = heldWriter();
@@ -288,7 +301,7 @@ async function startOn(database: TestDatabase, text: string): Promise<{ readonly
 const STARTED = { code: 0, stderr: '', sourcesOpened: 1, jobsStarted: 1 };
 const refusedFor = (source: string) => ({
   code: 1,
-  stderr: `the type rules of source ${source} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record to put this file in force, or start with the file that is recorded\n`,
+  stderr: `the type rules of source ${source} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record and start every process with this file, or start with the file that is recorded\n`,
   sourcesOpened: 0,
   jobsStarted: 0,
 });
@@ -316,13 +329,42 @@ describe('a start compares the file with the record', () => {
     expect(await stored(database)).toEqual([]);
   });
 
-  it('refuses a database the migration of the record has not reached, saying what to run, with nothing stored', async () => {
+  /** The database as before the migration of the record, but for its history, so that only the missing table tells. */
+  const withoutRecordTable = async (): Promise<TestDatabase> => {
     const database = await installed();
     await rows(database.ownerUrl, 'DROP TABLE recorded_type_rules');
+    return database;
+  };
 
-    expect(await startOn(database, fileText(undefined))).toEqual({ code: 1, stderr: 'the database schema is behind this version; run neburyx migrate\n', sourcesOpened: 0, jobsStarted: 0 });
+  it('starts a file without a rule where the database has no table of the record', async () => {
+    const database = await withoutRecordTable();
+
+    expect(await startOn(database, fileText(undefined))).toEqual(STARTED);
+  });
+
+  it('refuses a file with a rule where the database has no table of the record, saying to migrate first, with nothing stored', async () => {
+    const database = await withoutRecordTable();
+
+    expect(await startOn(database, fileText(RULE))).toEqual({ code: 1, stderr: 'the mapping file has type rules and the database schema is behind this version: run neburyx migrate first\n', sourcesOpened: 0, jobsStarted: 0 });
 
     expect(await rows(database.ownerUrl, 'SELECT * FROM deployment')).toEqual([]);
+    expect(await rows(database.ownerUrl, 'SELECT * FROM sources')).toEqual([]);
+  });
+
+  it.each([
+    ['the login may not read it', (database: TestDatabase) => `REVOKE SELECT ON recorded_type_rules FROM ${database.appRole}`],
+    ['a row of it is damaged', () => `INSERT INTO recorded_type_rules (source_id, rules) VALUES ('demo', '{"viewer": 1}')`],
+    // the table is in its place, and the login cannot reach into the schema that holds it
+    ['the login may not use its schema', (database: TestDatabase) => `REVOKE USAGE ON SCHEMA public FROM PUBLIC, ${database.appRole}`],
+  ])('refuses a file with a rule and one without where the record is there and %s', async (_what, broken) => {
+    const database = await installed();
+    await rows(database.ownerUrl, broken(database));
+
+    for (const rule of [RULE, undefined]) {
+      const refused = await startOn(database, fileText(rule));
+      expect([refused.code, refused.sourcesOpened, refused.jobsStarted], refused.stderr).toEqual([1, 0, 0]);
+      expect(refused.stderr).not.toContain('differ');
+    }
     expect(await rows(database.ownerUrl, 'SELECT * FROM sources')).toEqual([]);
   });
 

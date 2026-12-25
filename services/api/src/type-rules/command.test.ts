@@ -14,6 +14,7 @@ import { largestTypeRules } from '../testing/largest-type-rules.js';
 import { baseSource, type Json } from '../testing/mapping.js';
 import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { runTypeRulesCommand, type TypeRulesIo } from './command.js';
+import { makePartitionOfThisMonth } from './record.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'type-rules-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -494,5 +495,29 @@ describe('the event of the largest rule a file may hold', () => {
       expect(detail.typeRules[role]?.shown.entities).toHaveLength(before.entities.length);
       expect(detail.typeRules[role]?.hidden.relationships).toEqual([...after.relationships].sort());
     }
+  });
+});
+
+describe('making the partition of the month before a record', () => {
+  const pool = (failures: number) => {
+    const calls: unknown[] = [];
+    const query = (_text: string, values: unknown[]) => {
+      calls.push(values[0]);
+      return calls.length <= failures ? Promise.reject(Object.assign(new Error('the table already exists'), { code: '42P07' })) : Promise.resolve({ rows: [] });
+    };
+    return { calls, db: { query } as unknown as pg.Pool };
+  };
+
+  it.each([0, 1])('makes it where %i tries fail, as when two first runs collide', async (failures) => {
+    const { db, calls } = pool(failures);
+    await makePartitionOfThisMonth(db);
+    expect(calls).toHaveLength(failures + 1);
+    expect(new Set(calls)).toEqual(new Set([`${new Date().toISOString().slice(0, 7)}-01`]));
+  });
+
+  it('tries once more and no further, and fails with what the second try met', async () => {
+    const { db, calls } = pool(2);
+    await expect(makePartitionOfThisMonth(db)).rejects.toMatchObject({ code: '42P07' });
+    expect(calls).toHaveLength(2);
   });
 });

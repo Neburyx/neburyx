@@ -14,7 +14,7 @@ import { start, type StartIo } from './start.js';
 import { memoryAppStore, memoryStoreWith } from './testing/app-store.js';
 import { baseSource, fileOf, styleRuleOf, type Json } from './testing/mapping.js';
 import { loadMappingFile } from './mapping/load.js';
-import { effectiveRulesOf } from './mapping/type-rules.js';
+import { effectiveRulesOf, type EffectiveRules } from './mapping/type-rules.js';
 import { makeExportDirectory } from './testing/export-directory.js';
 import { makeWebRoot } from './testing/web-root.js';
 import { createMemoryAuditStore } from './testing/memory-audit-store.js';
@@ -274,6 +274,46 @@ describe('the dev reload', () => {
     expect(r.logs.find((line) => line.event === 'mapping.reload_refused')?.reason).toBe('the address of source demo changed: it applies after a restart');
     expect(await sourcesOf(result.app)).toEqual(['demo']);
     await result.app.close();
+  });
+
+  const RECORDED_DIFFERS = 'the type rules of source second differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record and start every process with this file, or start with the file that is recorded\nthis file has no auth.mode, and rules need a sign-in mode';
+  const HIDDEN: EffectiveRules = { second: { viewer: { entities: ['node_b'], labels: ['NodeB'], relationships: [] } } };
+
+  /** A process started on one source, whose record is read through `read`, told to reload a file that adds a second source without a rule. */
+  async function addingSecond(read: () => Promise<EffectiveRules | undefined>) {
+    const r = rig(fileOf(baseSource()));
+    let started = false;
+    const openStore = () => {
+      const store = memoryAppStore();
+      return { ...store, syncSources: (sources: Parameters<typeof store.syncSources>[0]) => (r.synced.push(sources), store.syncSources(sources)), recordedTypeRules: () => (started ? read() : Promise.resolve({})) };
+    };
+    const result = await start(r.env, { ...r.io, openStore });
+    if (result.exitCode !== 0) throw new Error(`did not start: ${r.errors.join('')}`);
+    started = true;
+    r.save(fileOf(baseSource(), baseSource({ id: 'second' })));
+    return { r, app: result.app };
+  }
+
+  it.each([
+    ['a source added back without the rule it is recorded with', () => Promise.resolve(HIDDEN), RECORDED_DIFFERS],
+    ['a record that cannot be read', () => Promise.reject(Object.assign(new Error('synthetic-secret'), { code: '42501' })), 'the recorded type rules could not be read; the mapping that is served stays'],
+  ])('refuses %s, and records and opens nothing for it', async (_what, read, reason) => {
+    const { r, app } = await addingSecond(read);
+    await settled(r.logs, 'mapping.reload_refused');
+    expect(r.logs.find((line) => line.event === 'mapping.reload_refused')?.reason).toBe(reason);
+    expect([r.opened.length, r.synced.length]).toEqual([1, 1]);
+    expect(await sourcesOf(app)).toEqual(['demo']);
+    await app.close();
+  });
+
+  it.each([
+    ['nothing is recorded', () => Promise.resolve({})],
+    ['the database has no table of the record and the file no rule', () => Promise.resolve(undefined)],
+  ])('adds a source where %s', async (_what, read) => {
+    const { r, app } = await addingSecond(read);
+    await settled(r.logs, 'mapping.reloaded');
+    expect(await sourcesOf(app)).toEqual(['demo', 'second']);
+    await app.close();
   });
 
   it('refuses a file that takes a type rule off, and goes on hiding the type from the person', async () => {

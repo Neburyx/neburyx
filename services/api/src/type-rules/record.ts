@@ -1,4 +1,5 @@
 import type { AuditSinkContext, AuditTransaction } from '@neburyx/contracts';
+import type pg from 'pg';
 import { STORE_QUERY_TIMEOUT_MS, STORE_STATEMENT_TIMEOUT_MS } from '../app-store.js';
 import { createAuditStore, type AuditStore } from '../audit/store-sink.js';
 import { databaseMessage, errorCode } from '../database-errors.js';
@@ -28,13 +29,18 @@ export interface TypeRulesRecorder {
   close(): Promise<void>;
 }
 
+/** Two first runs can both find the month without a partition, and one of them then fails to make it: the second try finds it made. */
+export async function makePartitionOfThisMonth(pool: pg.Pool): Promise<void> {
+  for (const month of monthsToKeep(new Date(), 0)) await ensureAuditPartition(pool, month).catch(() => ensureAuditPartition(pool, month));
+}
+
 /** Not the opener of the other commands: that one refuses a database no API has started on, and rules are recorded before the first start. */
 function openRecorder(url: string): TypeRulesRecorder {
   const pool = createPool(url, () => undefined, { max: 1, statementTimeoutMs: STORE_STATEMENT_TIMEOUT_MS, queryTimeoutMs: STORE_QUERY_TIMEOUT_MS });
   return {
     async recordRules(file, sourceIds, beforeCommit) {
       // the trail takes no event for a month without a partition, and nothing else may have run for months to make this one
-      for (const month of monthsToKeep(new Date(), 0)) await ensureAuditPartition(pool, month);
+      await makePartitionOfThisMonth(pool);
       return recordTypeRules(pool, file, sourceIds, beforeCommit);
     },
     close: () => pool.end(),

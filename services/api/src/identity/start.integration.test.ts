@@ -53,7 +53,7 @@ describe('a database the API cannot use', () => {
     const database = await postgres.newDatabase();
     const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl });
     expect(result.exitCode).toBe(1);
-    expect(stderr).toBe('the database schema is behind this version; run neburyx migrate\n');
+    expect(stderr).toBe('the database has not been migrated\n');
     expect(await rows(database.ownerUrl, `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`)).toEqual([]);
   });
 });

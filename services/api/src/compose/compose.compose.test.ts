@@ -5,9 +5,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { sourcesResponseSchema } from '@neburyx/contracts';
+import { stringify } from 'yaml';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { docker, dockerOk, dockerStream } from '../image/docker.js';
+import { baseSource } from '../testing/mapping.js';
 import { getUnderHost } from '../testing/under-host.js';
 import { planImages } from './image-plan.js';
 import { buildDerivedImage, composeFile, destroyAll, repository, serviceOf, Stack, type EventRecorder, type StackOptions } from './stack.js';
@@ -439,6 +441,53 @@ describe('an upgrade by changing the image tag', () => {
     const ready = await fetch(`${stack.url}/readyz`);
     expect(ready.status).toBe(200);
     expect(await ready.json()).toEqual({ status: 'ready', checks: { database: 'ok', migrations: 'ok', auditAppend: 'ok' }, sources: { reachable: 0, unreachable: 0, unknown: 0 }, audit: { written: 0, failed: 0, dropped: 0, queued: 0 }, auditPartitions: { usable: 3, status: 'ok' }, auditRetention: { status: 'off', blockedMonths: null } });
+  });
+
+  /** Puts the database back to before the migration of the recorded type rules: the table and its line of the history. */
+  async function takeRecordTableBack(stack: Stack): Promise<void> {
+    const taken = await stack.psql("DROP TABLE recorded_type_rules; DELETE FROM kysely_migration WHERE name >= '0045'", 'neburyx_migrate');
+    expect(taken.code, taken.stderr).toBe(0);
+  }
+
+  const readyzOf = async (stack: Stack): Promise<{ readonly status: number; readonly migrations: string }> => {
+    const response = await fetch(`${stack.url}/readyz`);
+    return { status: response.status, migrations: ((await response.json()) as { checks: { migrations: string } }).checks.migrations };
+  };
+
+  it('starts a new api before migrate on a database without the table of the record, and is ready after migrate without a restart', async () => {
+    const stack = await newStack();
+    expect((await stack.up()).code).toBe(0);
+    expect((await stack.compose(['stop', 'api'])).code).toBe(0);
+    await takeRecordTableBack(stack);
+
+    const started = await stack.compose(['up', '-d', '--no-deps', '--force-recreate', 'api']);
+    expect(started.code, started.stderr).toBe(0);
+    await vi.waitFor(async () => expect(await readyzOf(stack)).toEqual({ status: 503, migrations: 'pending' }), { timeout: 60_000, interval: 1000 });
+    const api = await stack.containerId('api');
+    const running = () => dockerOk(['inspect', '--format', '{{.State.StartedAt}} {{.RestartCount}}', api]);
+    const before = await running();
+
+    const migrated = await stack.compose(['run', '--rm', '--no-deps', 'migrate']);
+    expect(migrated.code, migrated.stderr).toBe(0);
+
+    await vi.waitFor(async () => expect(await readyzOf(stack)).toEqual({ status: 200, migrations: 'ok' }), { timeout: 60_000, interval: 1000 });
+    expect([await stack.containerId('api'), await running()]).toEqual([api, before]);
+  });
+
+  it('refuses a file with a type rule before migrate on a database without the table of the record, saying to run it', async () => {
+    const mapping = stringify({ auth: { mode: 'user_based', totp_key_env: 'AUTHENTICATOR_KEY' }, server: { public_url: 'http://localhost:8080' }, sources: [baseSource({ hidden_types: { viewer: { entities: ['node_a'] } } })] }, { aliasDuplicateObjects: false });
+    await withSourceEnv(`AUTHENTICATOR_KEY=${randomBytes(32).toString('base64')}\n`, async () => {
+      const stack = await newStack({ mapping: { text: mapping } });
+      const migrated = await stack.compose(['run', '--rm', 'migrate']);
+      expect(migrated.code, migrated.stderr).toBe(0);
+      await takeRecordTableBack(stack);
+
+      const refused = await stack.compose(['run', '--rm', '--no-deps', '-T', 'api']);
+
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain('the mapping file has type rules and the database schema is behind this version: run neburyx migrate first');
+      expect((await stack.psql('SELECT count(*) FROM deployment')).stdout.trim()).toBe('0');
+    });
   });
 
   it('stops at a failing migration without starting the new api, leaves the database as it was, and recovers on the working image', async () => {

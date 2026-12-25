@@ -392,7 +392,9 @@ describe('a mode in a build with sign-in code', () => {
 
   describe('type rules compared with the recorded ones', () => {
     const differs = (source: string): string =>
-      `the type rules of source ${source} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record to put this file in force, or start with the file that is recorded\n`;
+      `the type rules of source ${source} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record and start every process with this file, or start with the file that is recorded\n`;
+    const NO_MODE = 'this file has no auth.mode, and rules need a sign-in mode\n';
+    const BEFORE_MIGRATE = 'the mapping file has type rules and the database schema is behind this version: run neburyx migrate first\n';
     const HIDES_B = { viewer: { entities: ['node_b'] } };
     const RENAMED = [{ type: 'node_a', label: 'NodeA', stable_id: 'id' }, { type: 'node_b', label: 'NodeRenamed', stable_id: 'key' }];
     let files = 0;
@@ -423,7 +425,6 @@ describe('a mode in a build with sign-in code', () => {
       ['a rule was added', () => ({}), () => written([ruled(HIDES_B)])],
       ['a rule names another type', () => rulesIn(ruled({ viewer: { entities: ['node_a'] } })), () => written([ruled(HIDES_B)])],
       ['a rule was removed', () => rulesIn(ruled(HIDES_B)), () => written([ruled(undefined)])],
-      ['the rules were removed with the sign-in mode', () => rulesIn(ruled(HIDES_B)), () => written([ruled(undefined)], false)],
       ['the file is an older one that hides from fewer roles', () => rulesIn(ruled({ ...HIDES_B, investigator: { entities: ['node_b'] } })), () => written([ruled(HIDES_B)])],
       ['only the label of a hidden type changed', () => rulesIn(ruled(HIDES_B)), () => written([ruled(HIDES_B, { entities: RENAMED })])],
     ])('refuses the start where %s, before anything is written, read from a source or run', async (_what, recorded, file) => {
@@ -431,6 +432,21 @@ describe('a mode in a build with sign-in code', () => {
       const { result, printed, reached } = await attempt(file(), () => Promise.resolve(rules));
       expect(result).toEqual({ exitCode: 1 });
       expect(printed).toBe(differs('demo'));
+      expect(reached).toEqual([0, 0, 0, 0]);
+    });
+
+    it('says of a file without auth.mode that it has none, where its sources have recorded rules', async () => {
+      const recorded = rulesIn(ruled(HIDES_B), ruled(HIDES_B, { id: 'second' }));
+      const { result, printed, reached } = await attempt(written([ruled(undefined), ruled(undefined, { id: 'second' })], false), () => Promise.resolve(recorded));
+      expect(result).toEqual({ exitCode: 1 });
+      expect(printed).toBe(differs('demo') + differs('second') + NO_MODE);
+      expect(reached).toEqual([0, 0, 0, 0]);
+    });
+
+    it('refuses a file with a rule where the database has no table of the record, saying to migrate first', async () => {
+      const { result, printed, reached } = await attempt(written([ruled(HIDES_B)]), () => Promise.resolve(undefined));
+      expect(result).toEqual({ exitCode: 1 });
+      expect(printed).toBe(BEFORE_MIGRATE);
       expect(reached).toEqual([0, 0, 0, 0]);
     });
 
@@ -447,8 +463,8 @@ describe('a mode in a build with sign-in code', () => {
       ['the database schema is behind this version; run neburyx migrate', Object.assign(new Error('relation synthetic-secret does not exist'), { code: '42P01' })],
       ['start-up failed (42501)', Object.assign(new Error('permission denied for synthetic-secret'), { code: '42501' })],
       ['start-up failed (Error, unknown)', new Error('a row holds synthetic-secret')],
-    ])('refuses the start where the record cannot be read, saying "%s" as for any database failure', async (message, failure) => {
-      const { result, printed, reached } = await attempt(written([ruled(undefined)]), () => Promise.reject(failure));
+    ].flatMap(([message, failure]) => [['a rule', HIDES_B, message, failure] as const, ['no rule', undefined, message, failure] as const]))('refuses a file with %s (%o) where the record cannot be read, saying "%s" as for any database failure', async (_what, rule, message, failure) => {
+      const { result, printed, reached } = await attempt(written([ruled(rule)]), () => Promise.reject(failure));
       expect(result).toEqual({ exitCode: 1 });
       expect(printed).toBe(`${message}\n`);
       expect(reached).toEqual([0, 0, 0, 0]);
@@ -456,6 +472,7 @@ describe('a mode in a build with sign-in code', () => {
 
     it.each([
       ['there is no record and no rule', () => ({}), () => written([ruled(undefined)])],
+      ['the database has no table of the record and the file no rule', () => undefined, () => written([ruled(undefined)])],
       ['the rules of the file are the recorded ones', () => rulesIn(ruled(HIDES_B)), () => written([ruled(HIDES_B)])],
       ['a source with a recorded rule is no longer in the file', () => rulesIn(ruled(HIDES_B, { id: 'gone' })), () => written([ruled(undefined)])],
     ])('starts where %s', async (_what, recorded, file) => {

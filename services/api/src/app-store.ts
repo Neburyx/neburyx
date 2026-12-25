@@ -10,7 +10,7 @@ import { checkMigrations, pingDatabase, probeAuditRetention, probeAuditStoreStat
 import { migrationFileNames } from './migrate/provider.js';
 import { probeStepMs, READINESS_LIMIT_MS, runReadiness, type ReadinessReport } from './health/readiness.js';
 import { readIdentity, seedFirstStart } from './db/identity-repository.js';
-import { readRecordedTypeRules } from './db/type-rules-repository.js';
+import { readRecordedTypeRulesIfMade } from './db/type-rules-repository.js';
 import { createExportStore, type ExportStore } from './db/exports-repository.js';
 import { changeInvestigationStatus, createInvestigation, deleteInvestigation, purgeExpiredInvestigations, restoreInvestigation, findReusableInvestigation, readDeletedInvestigation, readForOversight, readInvestigation, readOversightTarget, readInvestigationSourceId, readLibrary, renameInvestigation, saveDraft, appendAiNotes, readAiNotes, readSaveBasis, type InvestigationStore } from './db/investigations-repository.js';
 import { listOwnedViews, type OwnedViewStore } from './db/views-list-repository.js';
@@ -33,8 +33,8 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   deployment(): Promise<Deployment>;
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */
   localPrincipal(): Promise<Principal>;
-  /** The type rules last recorded, by source; a start reads them and writes nothing. */
-  recordedTypeRules(): Promise<EffectiveRules>;
+  /** The type rules last recorded, by source, or `undefined` where the database has no table of them yet; a start and a dev reload read them and write nothing. */
+  recordedTypeRules(): Promise<EffectiveRules | undefined>;
   syncSources(sources: readonly SourceModel[]): Promise<readonly string[]>;
   /** The sources in the mapping; `ids` reads those only, their stored checks included. */
   listSources(ids?: readonly string[]): Promise<readonly SourceRow[]>;
@@ -140,9 +140,9 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     localPrincipal,
     recordedTypeRules: async () => {
       try {
-        return await readRecordedTypeRules(pool);
+        return await readRecordedTypeRulesIfMade(pool);
       } catch (error) {
-        // any other failure keeps its code: a table that is not there yet is a schema that is behind, which the start says with what to run
+        // only an unreachable database is renamed: what else fails keeps its code, for the start to say
         throw isConnectionError(error) ? toStartError(error) : error;
       }
     },

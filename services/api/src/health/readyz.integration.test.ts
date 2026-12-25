@@ -344,8 +344,7 @@ describe('the migrations check of /readyz', () => {
     // the start reads the deployment's reference key, so the column it lives in is there too; migrate makes both again below
     await rows(database.ownerUrl, readFileSync(join(SHIPPED, '0009-reference-key.sql'), 'utf8'));
     // the start refuses a database that cannot take an audit event, so the table the audit writer needs is there too; the migrations that are pending are the others
-    // and the start reads the recorded type rules, so their table is there too
-    for (const file of ['0023-audit-events.sql', '0035-audit-partitions.sql', '0036-audit-append.sql', '0045-recorded-type-rules.sql']) await rows(database.ownerUrl, readFileSync(join(SHIPPED, file), 'utf8'));
+    for (const file of ['0023-audit-events.sql', '0035-audit-partitions.sql', '0036-audit-append.sql']) await rows(database.ownerUrl, readFileSync(join(SHIPPED, file), 'utf8'));
     await rows(database.ownerUrl, `GRANT EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) TO ${database.appRole}`);
     const api = await running({ database });
     try {
