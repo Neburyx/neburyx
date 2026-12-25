@@ -180,6 +180,16 @@ describe('the dev reload', () => {
     await result.app.close();
   });
 
+  it('gives the gate of each mapping the types that mapping declares, which a decision may restrict', async () => {
+    const r = rig(fileOf(baseSource()));
+    const result = await start(r.env, r.io);
+    if (result.exitCode !== 0) throw new Error('did not start');
+    r.save(fileOf(baseSource({ entities: entities([{ type: 'node_c', label: 'NodeC', stable_id: 'id' }]) })));
+    await vi.waitFor(() => expect(r.opened).toHaveLength(2), { timeout: 3000, interval: 10 });
+    expect(r.opened.map((options) => [...(options.declaredTypesOf?.('demo').entityTypes ?? [])])).toEqual([['node_a', 'node_b'], ['node_a', 'node_b', 'node_c']]);
+    await result.app.close();
+  });
+
   it('keeps the mapping that works when the file is invalid, says why in the log without a value, and loads the next good save', async () => {
     const r = rig(fileOf(baseSource()));
     const result = await start(r.env, r.io);

@@ -26,6 +26,10 @@ import { fakeDrivers } from './testing/fake-source-driver.js';
 import { mappingOf, sourceWith } from './testing/gate-fixtures.js';
 import { LOCAL_PRINCIPAL, TestExecutor } from './testing/gate.js';
 import { baseSource, fileOf } from './testing/mapping.js';
+import { loadMappingFile } from './mapping/load.js';
+import { EXPAND_NEIGHBORS_ID } from './gate/templates/expand-neighbors.js';
+import { withOnlineIndexes } from './testing/search-fixtures.js';
+import { entityRows, plainNode } from './testing/entity-fixtures.js';
 import { fittingSchemaAnswer, SERVER_ROW, serverExecutor } from './testing/source-tester.js';
 import { testSourceGate } from './testing/source-gate.js';
 import { SourceGateError } from './gate/allowlist.js';
@@ -306,12 +310,16 @@ describe('a mode in a build with sign-in code', () => {
 
   it('hides from a signed-in person what the file hides from their role on a source, and from no one else', async () => {
     const file = join(folder, 'hides.yaml');
-    const ruled = baseSource({ hidden_types: { viewer: { entities: ['node_b'] }, investigator: { relationships: ['LINKS'] } } });
-    writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [ruled, baseSource({ id: 'open' })] }, { aliasDuplicateObjects: false }));
+    // LINKS joins two pairs, so that a rule naming it is seen to take both
+    const relationships = [{ type: 'LINKS', from: 'node_a', to: 'node_b' }, { type: 'LINKS', from: 'node_b', to: 'node_b' }, { type: 'KNOWS', from: 'node_a', to: 'node_a' }];
+    const ruled = baseSource({ relationships, hidden_types: { viewer: { entities: ['node_b'] }, investigator: { relationships: ['LINKS'] } } });
+    writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [ruled, baseSource({ id: 'open', relationships })] }, { aliasDuplicateObjects: false }));
     let role: 'viewer' | 'investigator' | 'administrator' = 'viewer';
     const principals = { resolve: () => Promise.resolve({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }, { sourceId: 'open', viewSensitive: false }] }) };
     const started = run('user_based', identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider }), { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
-    const executor = new TestExecutor();
+    const [source] = loadMappingFile(file).sources;
+    if (source === undefined) throw new Error('the file has a source');
+    const executor = new TestExecutor(withOnlineIndexes(source, () => Promise.resolve(entityRows(plainNode(['NodeA'], { id: 'x' })))));
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
     const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 });
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
@@ -325,6 +333,11 @@ describe('a mode in a build with sign-in code', () => {
     };
 
     expect([await typesOf('demo'), await typesOf('open')]).toEqual([['node_a'], ['node_a', 'node_b']]);
+    // a read that stays among the types the person may see goes through the gate, which is narrowed as the application is
+    const kept = await readOf('node_a');
+    expect([kept.response.statusCode, kept.statements > 0], kept.response.body).toEqual([200, true]);
+    const sent = executor.calls.find((call) => call.templateId === EXPAND_NEIGHBORS_ID);
+    expect(JSON.stringify([sent?.cypher, sent?.parameters])).toContain('NodeB');
     // answered exactly as a type no mapping declares, with no statement sent
     const [refused, unknown] = [await readOf('node_b'), await readOf('node_z')];
     const answerOf = ({ response, statements }: Awaited<ReturnType<typeof readOf>>) => [response.statusCode, { ...response.json().error, traceId: undefined }, statements];
@@ -333,9 +346,12 @@ describe('a mode in a build with sign-in code', () => {
 
     // the next request is decided by the role the person now has: a hidden relationship type leaves the entity types
     role = 'investigator';
-    expect([await typesOf('demo'), await linksOf('demo'), await linksOf('open')]).toEqual([['node_a', 'node_b'], [], ['LINKS']]);
+    expect([await typesOf('demo'), await linksOf('demo'), await linksOf('open')]).toEqual([['node_a', 'node_b'], ['KNOWS'], ['LINKS', 'LINKS', 'KNOWS']]);
+    expect((await readOf('node_a')).response.statusCode).toBe(200);
     role = 'administrator';
-    expect([await typesOf('demo'), await linksOf('demo')]).toEqual([['node_a', 'node_b'], ['LINKS']]);
+    expect([await typesOf('demo'), await linksOf('demo')]).toEqual([['node_a', 'node_b'], ['LINKS', 'LINKS', 'KNOWS']]);
+    await readOf('node_a');
+    expect(JSON.stringify(executor.calls.filter((call) => call.templateId === EXPAND_NEIGHBORS_ID).map((call) => [call.cypher, call.parameters]))).not.toContain('NodeB');
     expect((await readOf('node_b')).statements).toBeGreaterThan(0);
     await result.app.close();
   });

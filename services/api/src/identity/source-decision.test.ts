@@ -97,7 +97,7 @@ describe('the decision of a person on a source', () => {
     expect(neither).toMatchObject({ maskSensitive: false, policyVersion: 'investigator.g3.s0.m0' });
   });
 
-  it('may restrict a type the mapping declares, only when a test gives the declared types', async () => {
+  it('may restrict a type the mapping declares, only when the declared types are given', async () => {
     const declared: DeclaredTypesOf = () => ({ entityTypes: new Set(['item']), relationshipTypes: new Set(['HELD']) });
     const restricted = () => onSource({ restrictedEntityTypes: ['item'], restrictedRelationshipTypes: ['HELD'] });
     expect(await decide(roles(restricted), signedIn, declared)).toEqual(restricted());

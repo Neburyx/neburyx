@@ -17,7 +17,10 @@ export interface RolePolicyOptions {
   readonly sensitiveGrantOf?: (principal: ResolvedPrincipal) => Promise<boolean>;
   /** Whether a holder of the sensitive-properties grant may turn masking off. Off unless given: the application's extension does not give it, so no one may. */
   readonly reveal?: boolean;
-  /** What the mapping hides from each role on each source. A policy given it restricts those types and says that it enforces the rules; one not given it says nothing, so a mapping with a rule does not start under it. */
+  /**
+   * What the mapping hides from each role on each source. A policy given it restricts those types and says that it enforces the rules; one not given it says nothing, so a mapping with a rule does not start under it.
+   * This is an input of a decision that the policy version does not name: a stored record compares equal across a change of rules.
+   */
   readonly typeRestrictionsOf?: TypeRestrictionsOf;
 }
 

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../errors.js';
+import { declaredTypesIn } from '../identity/source-decision.js';
+import { communitySeams } from '../seams/community-seams.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
+import { createSourceGate, type SourceGateOptions } from './source-gate.js';
 import { auditing, integerTemplate, markerTemplate, mappingOf, nodesTemplate, sourceWith } from '../testing/gate-fixtures.js';
 import { gateRequest, harness, LOCAL_PRINCIPAL, rowsOf, recordingObserver, TestExecutor } from '../testing/gate.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -255,5 +259,24 @@ describe('a source no check has reached, or whose check failed', () => {
     const parts = testSourceGate(mapping, { executor });
     await expect(parts.gate.run(load)).rejects.toMatchObject({ code: 'SOURCE_UNAVAILABLE', reason: 'index-building' });
     expect(executor.calls.map((call) => call.templateId)).toEqual(['schema-indexes']);
+  });
+});
+
+describe('the source gate of a running process', () => {
+  // nothing listens on the port, so a read that gets past the decision ends as a source that does not answer
+  const local = mappingOf(sourceWith('alpha', { uri: 'bolt://127.0.0.1:1' }));
+  const read = async (declaredTypesOf?: SourceGateOptions['declaredTypesOf']): Promise<string> => {
+    const seams = { ...communitySeams(), policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: ['order_line'] } }) };
+    const parts = createSourceGate({ mapping: local, env: { DEMO_USER: 'synthetic', DEMO_PASSWORD: 'synthetic' }, seams, logger: { info: () => undefined, warn: () => undefined }, ...(declaredTypesOf === undefined ? {} : { declaredTypesOf }) });
+    try {
+      return await codeOf(parts.gate.run(connectivity()));
+    } finally {
+      await parts.close();
+    }
+  };
+
+  it('honors a restriction of a type the source declares, and refuses it when it was given no declared types', async () => {
+    expect(await read(declaredTypesIn(local))).toBe('SOURCE_UNAVAILABLE');
+    expect(await read()).not.toBe('SOURCE_UNAVAILABLE');
   });
 });
