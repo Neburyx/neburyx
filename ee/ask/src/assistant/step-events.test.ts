@@ -1,8 +1,9 @@
-import { assistantStepMembersSchema, assistantTurnAnswerSchema } from '@neburyx/contracts';
+import { askRunResultSchema, assistantStepMembersSchema, assistantTurnAnswerSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { hiddenBeside, removeAskFolders } from '../testing/ask-folder.js';
-import { VIEW_BODY, answerOf, offerOf, ok, okResult, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
+import { createMemoryAssistantPendingStore } from './pending-store.js';
+import { VIEW_BODY, answerOf, heavyResult, nodeOf, offerOf, ok, okResult, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 
 afterAll(removeAskFolders);
 
@@ -173,8 +174,8 @@ describe('the steps a streamed turn reports', () => {
         told.push(events.map((event) => event.members));
       }
       expect(told[0]).toEqual(told[1]);
-      const { events } = await streamed(loopOptions({ step: sequence(entity('widget'), DONE), run: gate }), {}, hidden);
-      expect(events.find((event) => event.members['tool'] === 'entity')?.members).toMatchObject({ subject: 'widget, Z-9' });
+      const { events } = await streamed(loopOptions({ step: sequence(entity('widget'), DONE), run: gate }), { message: 'What is Z-9?' }, hidden);
+      expect(events.find((event) => event.members['tool'] === 'entity')?.members).toMatchObject({ subject: 'Z-9' });
     });
 
     it('tells no read of an intent the router names that the source does not offer the person', async () => {
@@ -199,3 +200,44 @@ describe('the steps a streamed turn reports', () => {
 });
 
 export type { Rig };
+
+describe('what a line tells of a value the model wrote', () => {
+  const byId = (id: string) => ok(JSON.stringify({ tool: 'byId', values: { id } }));
+  const asking = (id: string, run: RigOptions['run'] = () => ({ status: 'ok', result: okResult() })): RigOptions => loopOptions({ intents: LABELLED, step: sequence(byId(id), DONE), run });
+  const subjects = (events: { members: Record<string, unknown> }[], answer: unknown): unknown[] => [
+    events.find((event) => event.members['phase'] === 'reading' && event.members['tool'] === 'byId')?.members['subject'],
+    (answer as { reads: { tool: string; subject?: string }[] }).reads.find((read) => read.tool === 'byId')?.subject,
+  ];
+
+  it.each(['Gadget', 'Account A-1'])('tells no line a value the person does not hold (%s)', async (value) => {
+    const { events, answer } = await streamed(asking(value), { message: 'What is here?' });
+    expect(subjects(events, answer)).toEqual([undefined, undefined]);
+    expect(JSON.stringify(events)).not.toContain(value);
+  });
+
+  it('tells the id of an element of the view', async () => {
+    const { events, answer } = await streamed(asking('A-2'), { message: 'What is here?' });
+    expect(subjects(events, answer)).toEqual(['A-2', 'A-2']);
+  });
+
+  it('tells the id of an element an earlier read of the turn gave', async () => {
+    const found = askRunResultSchema.parse({ templateId: 'shared-attribute', result: { status: 'ok', templateId: 'shared-attribute', templateVersion: '1', count: { quality: 'exact', value: 1, scope: 'test' }, matchIds: [nodeOf('A-7').ref], nodes: [nodeOf('A-1'), nodeOf('A-7')], edges: [], notices: [], warnings: [] } });
+    const { events, answer } = await streamed(asking('A-7', () => ({ status: 'ok', result: found })), { message: 'What is here?' });
+    expect(subjects(events, answer)).toEqual(['A-7', 'A-7']);
+  });
+
+  const heavyFor = (id: string): RigOptions['run'] => (continuing, asked) => ({ status: 'ok', result: !continuing && JSON.stringify(asked).includes(`"${id}"`) ? heavyResult() : okResult() });
+
+  it('asks nobody to confirm a read whose subject they cannot be shown: the step ends as not read', async () => {
+    const pending = createMemoryAssistantPendingStore();
+    const { events, answer } = await streamed({ ...asking('Gadget', heavyFor('Gadget')), pending }, { message: 'What is here?' });
+    expect(answer).toMatchObject({ status: 'answered', reads: expect.arrayContaining([{ tool: 'byId', kind: 'intent', label: 'Account by id', read: false }]) });
+    expect([...pending.rows.values()]).toEqual([]);
+    expect(JSON.stringify([events, answer])).not.toContain('Gadget');
+  });
+
+  it('asks to confirm a read of an element of the view, with that element as its subject', async () => {
+    const { answer } = await streamed({ ...asking('A-2', heavyFor('A-2')), pending: createMemoryAssistantPendingStore() }, { message: 'What is here?' });
+    expect(answer).toMatchObject({ status: 'confirmation', step: { tool: 'byId', subject: 'A-2' } });
+  });
+});

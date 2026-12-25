@@ -24,6 +24,9 @@ function namedBy(setting: unknown, key: string): readonly Named[] {
   return Object.entries(setting).flatMap(([name, value]) => namedBy(value, name));
 }
 
+/** The parameters of an intent that take the name of a type or of a derived rule. */
+export const typeParametersOf = (intent: AskIntent): ReadonlySet<string> => new Set(intent.kind === 'template' ? namedBy(intent.settings, '').flatMap(([, name]) => (name.startsWith('$') ? [name.slice(1)] : [])) : []);
+
 /** A query of the folder's own is refused by the gate for a person with a hidden type, so it is not offered to one; a template intent is when all it names is in their view. */
 function permitted(intent: AskIntent, hidden: HiddenTypes): boolean {
   if (intent.kind !== 'template') return false;

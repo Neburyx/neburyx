@@ -387,13 +387,14 @@ describe('a decision reads the earlier steps again, and meets what changed', () 
     const pending = createMemoryAssistantPendingStore();
     const run: Run = (isContinue, asked) => (asks(asked, 'A-9') || asks(asked, 'A-8')) && !isContinue ? { status: 'ok', result: heavyResult() } : { status: 'ok', result: okResult() };
     const r = await rig({ reply: SHARED, step: sequence(byId('A-9'), byId('A-8'), DONE), answer: GOOD, pending, run });
-    const first = await answerOf(r.route.handler(r.request()));
+    const about = { message: 'What do A-9 and A-8 share?' };
+    const first = await answerOf(r.route.handler(r.request({ ...BODY, ...about })));
     if (first.status !== 'confirmation') throw new Error('not waiting');
-    const second = await decide(r, first, 'confirm');
+    const second = await decide(r, first, 'confirm', about);
     if (second.status !== 'confirmation') throw new Error(`no second confirmation: ${JSON.stringify(second).slice(0, 160)}`);
     expect(second.reads.map((entry) => entry.tool)).toEqual(['shared', 'byId']);
     const before = r.runs.length;
-    const done = await decide(r, second, 'confirm');
+    const done = await decide(r, second, 'confirm', about);
     expect(done).toMatchObject({ status: 'answered', route: 'ask' });
     // the first, the step confirmed before (as its one page), then the step now confirmed
     expect(continuing(r).slice(before)).toEqual([false, true, true]);

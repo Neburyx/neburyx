@@ -17,10 +17,11 @@ import { analysisReadOf, starterReadOf, type StarterRead } from './starter-read.
 import { afterReads, toolRegistryOf, type LoopOutcome, type ResumeState } from './turn-outcome.js';
 import type { PlanStep } from './plan-token.js';
 import type { Tool } from './tool-registry.js';
-import { runToolStep, toldValuesOf, type StepOptions, type StepResult, type StepScope } from './tool-step.js';
+import { intentOfTool, runToolStep, subjectValuesOf, toldValuesOf, type StepOptions, type StepResult, type StepScope } from './tool-step.js';
 import { productOutcomeOf } from './step-outcome.js';
 import { screeningOfferOf, type ScreeningTurnOptions } from './screening-offer.js';
 import { shareSteps, stepsOf } from './steps.js';
+import { subjectSeen } from './told.js';
 import { noDescriptionSentence, undescribedNamesOf } from './type-lines.js';
 import { checkTurnAccess, noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, noteStep, startModelCall } from './turn-audit.js';
 import type { ViewInstructions } from './view-instructions.js';
@@ -229,7 +230,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           put(readNotRead('view', 'view'));
           return 'The view is not available.';
         case 'answered':
-          put(readOfAnswer(tool.kind === 'pattern' ? 'pattern' : 'intent', step.answer.patternName ?? tool.name, step.answer));
+          put(readOfAnswer(tool.kind === 'pattern' ? 'pattern' : 'intent', step.answer.patternName ?? tool.name, step.answer, subjectValuesOf({ tool, values: step.answer.entities }, readScope)));
           reads.push({ tool: tool.name, result: step.answer.result, ...(tool.label === undefined ? {} : { label: tool.label }) });
           if (tool.kind === 'intent') askAnswer = step.answer;
           return render();
@@ -243,12 +244,18 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
             put(readNotRead('intent', tool.name));
             return 'Not read.';
           }
-          put(readOfNothing(tool.kind === 'pattern' ? 'pattern' : 'intent', tool.name, told));
+          put(readOfNothing(tool.kind === 'pattern' ? 'pattern' : 'intent', tool.name, subjectValuesOf({ tool, values }, readScope)));
           reads.push({ tool: tool.name, ...(tool.label === undefined ? {} : { label: tool.label }) });
           return 'Nothing was found.';
         case 'heavy':
           done.pop();
-          ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer }, steps: [...done], counters: { steps: Math.max(1, stepsUsed()), rows, spentSteps: stepsUsed(), spentRows: rowsUsed(), starterSteps: reads.filter((read) => read.starter !== undefined).length, starterRows: starterSpent().rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
+          // nobody is asked to confirm a read whose subject they cannot be shown: it ends as one that did not run
+          if (!subjectSeen(readScope.request, intentOfTool(tool, readScope), values)) {
+            steps += 1;
+            put(readNotRead(tool.kind, tool.name));
+            return 'Not read.';
+          }
+          ended = { kind: 'waiting', wait: { request: { tool, values }, answer: step.answer, told: subjectValuesOf({ tool, values }, readScope) }, steps: [...done], counters: { steps: Math.max(1, stepsUsed()), rows, spentSteps: stepsUsed(), spentRows: rowsUsed(), starterSteps: reads.filter((read) => read.starter !== undefined).length, starterRows: starterSpent().rows, calls: callsNow() }, reads: entries, fromView: input.route === 'view' };
           control.stop = true;
           return 'This read needs the analyst to confirm it; the turn waits.';
         case 'typology':

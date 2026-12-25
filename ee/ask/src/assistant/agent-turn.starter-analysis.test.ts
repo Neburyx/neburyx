@@ -132,10 +132,11 @@ describe('the analysis tools in the live turn: the input', () => {
     const read = readAssistantSettings(ENV);
     if (!read.ok) throw new Error('the settings are not valid');
     const r = await rig({ reply: VIEW, ...graphReader, agent: { model, maxCalls: 10, starter: productStarterOffer({ settings: () => read.settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined }) }, pending, run: (continuing, asked) => ({ status: 'ok', result: continuing ? loopResult(subjectOf(asked)) : heavyResult() }) });
-    const first = await answerOf(r.route.handler(r.request(VIEW_BODY)));
+    const about = { ...VIEW_BODY, message: 'What is around K-1?' };
+    const first = await answerOf(r.route.handler(r.request(about)));
     if (first.status !== 'confirmation') throw new Error(`not waiting: ${JSON.stringify(first).slice(0, 200)}`);
     const before = r.elementReads.length;
-    await answerOf(r.route.handler(r.request({ ...VIEW_BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } })));
+    await answerOf(r.route.handler(r.request({ ...about, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } })));
     const input = r.elementReads.slice(before).at(-1);
     expect(idsOf(input?.refs)).toEqual({ entities: ['A-1', 'A-2', 'K-1', 'K-2', 'K-3', 'K-4', 'K-5', 'K-6'], edges: ['M-1', 'M-2', 'M-3', 'M-4', 'M-5', 'M-6'] });
     expect(stepsOf(r.events).map((step) => step?.tool)).toEqual(['view', 'get_elements', 'byId', 'view', 'byId', 'find_cycles']);

@@ -1,4 +1,4 @@
-import { ASK_SAVED_PATTERN_INTENT, ExtensionRefusal, SUMMARY_DEFAULTS, readViewKeys, type AskAnswer, type EdgeRef, type ElementRef, type GraphNode, type SummaryReading, sourceVersionNow } from '@neburyx/contracts';
+import { ASK_SAVED_PATTERN_INTENT, ExtensionRefusal, SUMMARY_DEFAULTS, readViewKeys, type AskAnswer, type AskIntent, type EdgeRef, type ElementRef, type GraphNode, type SummaryReading, sourceVersionNow } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { SummaryHandled } from '../case-summary/summarizer.js';
@@ -9,6 +9,7 @@ import { execute, patternOf, refusal, type Execution } from '../questions/questi
 import { summarizeRun } from '../questions/run-summary.js';
 import { rebuildNotesFor } from '../case-summary/notes-read-route.js';
 import { tellableValues } from './permitted-folder.js';
+import { holdElements, toldValues } from './told.js';
 import { notePropertyValuesSent, noteStep, noteSummaryCalls } from './turn-audit.js';
 import { stepsOf } from './steps.js';
 import { assembleText } from '../case-summary/assemble.js';
@@ -175,10 +176,19 @@ async function run(execution: Execution): Promise<StepResult> {
   }
 }
 
-/** The values of a request for a read as the person may be told them whatever the gate answers: undefined when one names, as a type or a derived rule, what their view does not hold. */
-export function toldValuesOf({ tool, values }: ToolRequest, scope: StepScope): ToolRequest['values'] | undefined {
+export function intentOfTool(tool: ToolRequest['tool'], scope: StepScope): AskIntent | undefined {
   const folder = tool.kind === 'template' ? withTemplateTools(scope.options.folder()) : scope.options.folder();
-  return tellableValues(folder?.intent(scope.sourceId, tool.name), values, scope.request.hiddenTypes?.(scope.sourceId));
+  return folder?.intent(scope.sourceId, tool.name);
+}
+
+/** The values of a request for a read as the turn may keep them whatever the gate answers: undefined when one names, as a type or a derived rule, what the person's view does not hold. */
+export function toldValuesOf({ tool, values }: ToolRequest, scope: StepScope): ToolRequest['values'] | undefined {
+  return tellableValues(intentOfTool(tool, scope), values, scope.request.hiddenTypes?.(scope.sourceId));
+}
+
+/** The values a line about the read may tell the person. */
+export function subjectValuesOf(request: ToolRequest, scope: StepScope): Record<string, string> {
+  return toldValues(scope.request, intentOfTool(request.tool, scope), toldValuesOf(request, scope) ?? {});
 }
 
 /**
@@ -187,6 +197,12 @@ export function toldValuesOf({ tool, values }: ToolRequest, scope: StepScope): T
  * that was cancelled starts no step.
  */
 export async function runToolStep(requested: ToolRequest, scope: StepScope, options: StepOptions = {}): Promise<StepResult> {
+  const result = await runToolRead(requested, scope, options);
+  holdElements(scope.request, result);
+  return result;
+}
+
+async function runToolRead(requested: ToolRequest, scope: StepScope, options: StepOptions): Promise<StepResult> {
   if (scope.request.signal.aborted) throw new Error('the request was cancelled');
   const { tool, values } = requested;
   const steps = stepsOf(scope.request);
@@ -211,7 +227,7 @@ export async function runToolStep(requested: ToolRequest, scope: StepScope, opti
     noteStep();
     return { status: 'typology', lines: scope.options.typology?.(scope.sourceId, scope.request.hiddenTypes?.(scope.sourceId)?.names) ?? [] };
   }
-  steps.reading(tool.name, tool.kind === 'intent' ? tool.label : undefined, toldValuesOf(requested, scope), tool.kind);
+  steps.reading(tool.name, tool.kind === 'intent' ? tool.label : undefined, subjectValuesOf(requested, scope), tool.kind);
   await steps.settled();
   const common = { request: scope.request, capabilities: scope.capabilities, options: scope.options, sourceId: scope.sourceId, mask: scope.mask, continuing: options.continuing === true, action: scope.action, ...(scope.investigationId === undefined ? {} : { investigationId: scope.investigationId }) };
   if (tool.kind === 'pattern') {

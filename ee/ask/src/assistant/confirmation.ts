@@ -95,7 +95,7 @@ export async function waitingAnswer(ctx: WaitContext, outcome: Waiting): Promise
     return UNAVAILABLE;
   }
   await auditConfirmation(request, ctx, 'shown', { tool: wait.request.tool.name });
-  const subject = subjectOf(wait.request.values);
+  const subject = subjectOf(wait.told);
   return {
     status: 'confirmation',
     pendingId,

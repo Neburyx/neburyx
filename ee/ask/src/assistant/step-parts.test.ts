@@ -138,7 +138,7 @@ describe('a streamed turn through the route', () => {
 
   it('refuses a continue turn whose first part cannot be stored, with no line at all', async () => {
     const r = await rig(loopOptions({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }), sinkRejects: isPart }));
-    const first = await answerOf(r.route.handler(r.request(BODY)));
+    const first = await answerOf(r.route.handler(r.request({ ...BODY, message: 'Which accounts does A-1 share a device with?' })));
     if (first.status !== 'answered' || first.route !== 'ask' || !('answer' in first)) throw new Error('no heavy stop');
     const asked: AskAnswer = first.answer;
     if (!('answered' in asked)) throw new Error('no heavy stop');

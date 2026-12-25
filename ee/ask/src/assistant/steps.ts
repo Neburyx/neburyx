@@ -1,6 +1,7 @@
 import { ExtensionRefusal, type AssistantRead, type AssistantReadKind, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import { subjectOf } from './reads.js';
 import { isBookkeepingStep } from './step-classification.js';
+import { shareHeld } from './told.js';
 import { storeThreadDelivery } from './thread-delivery.js';
 import { checkTurnAccess, noteEventLost } from './turn-audit.js';
 
@@ -36,9 +37,10 @@ export interface StepEmitter {
 
 const emitters = new WeakMap<ExtensionRequest, StepEmitter>();
 
-/** A copy of a request (with another signal) tells its steps to the same stream, with the same numbering. */
+/** A copy of a request (with another signal) tells its steps to the same stream, with the same numbering, and holds what the request holds. */
 export function shareSteps(from: ExtensionRequest, to: ExtensionRequest): void {
   emitters.set(to, stepsOf(from));
+  shareHeld(from, to);
 }
 
 function create(request: ExtensionRequest): StepEmitter {

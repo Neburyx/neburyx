@@ -1081,3 +1081,21 @@ describe('a written value that travels through a clarification', () => {
     expect(answer).toMatchObject({ status: 'answered', route: 'ask', answer: { refused: { cause: 'nothing-found' } } });
   });
 });
+
+describe('the subject of a step for an id the model writes from the thread', () => {
+  const byId = (id: string): FixtureReply => ok(JSON.stringify({ tool: 'byId', values: { id } }));
+
+  it.each([
+    ['the gate still gives it', everyone, 'Z-3'],
+    ['it is left out for the person now', ((refs) => refs.entities.filter((ref) => ref.stableId !== 'Z-3').map((ref) => nodeOf(ref.stableId))) as NonNullable<RigOptions['readNodes']>, undefined],
+  ])('tells the element of an earlier turn only while the person can read it: %s', async (_case, readNodes, subject) => {
+    let calls = 0;
+    const t = await follow(() => routeAsk('shared', { id: 'A-1' }), { readNodes, step: () => (calls++ === 0 ? byId('Z-3') : ok('{"done":true}')), run: () => ({ status: 'ok', result: okResult() }) });
+    await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('Z-3') }] }));
+    const events: Record<string, unknown>[] = [];
+    await t.send('And what about that one?', { emit: (_name: string, members: unknown) => void events.push(members as Record<string, unknown>) });
+    const step = events.find((event) => event['phase'] === 'reading' && event['tool'] === 'byId');
+    expect(step).toBeDefined();
+    expect(step?.['subject']).toBe(subject);
+  });
+});

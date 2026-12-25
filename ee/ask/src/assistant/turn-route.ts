@@ -44,6 +44,7 @@ import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
 import { readOfAnswer } from './reads.js';
+import { holdElements, holdMessage, toldValues } from './told.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
@@ -150,10 +151,17 @@ function contextForAgent(context: TurnContext): string {
 
 const summaryInvalid = (): AssistantTurnAnswer => ({ status: 'summary-invalid', sentence: ASSISTANT_SUMMARY_INVALID_SENTENCE });
 
-const answeredAsk = (answer: AskAnswer, reads?: readonly AssistantRead[], stoppedAt?: AssistantLimit): AssistantTurnAnswer => {
+/** The read a turn lists for an answer Ask made itself. */
+function ownReads(run: Execution, answer: AskAnswer): readonly AssistantRead[] {
+  if ('refused' in answer || answer.answered.continueToken !== undefined) return [];
+  const { patternName, intent, entities } = answer.answered;
+  return [readOfAnswer(patternName === undefined ? 'intent' : 'pattern', patternName ?? intent, answer.answered, toldValues(run.request, run.options.folder()?.intent(run.sourceId, run.intent), entities))];
+}
+
+const answeredAsk = (answer: AskAnswer, reads: readonly AssistantRead[] = [], stoppedAt?: AssistantLimit): AssistantTurnAnswer => {
   if ('refused' in answer || answer.answered.continueToken !== undefined) return { status: 'answered', route: 'ask', answer };
-  const { result, intent } = answer.answered;
-  return { status: 'answered', route: 'ask', answer, reads: [...(reads ?? [readOfAnswer(answer.answered.patternName === undefined ? 'intent' : 'pattern', answer.answered.patternName ?? intent, answer.answered)])], coverage: coverageOf(result), ...(stoppedAt === undefined ? {} : { stoppedAt }) };
+  const { result } = answer.answered;
+  return { status: 'answered', route: 'ask', answer, reads: [...reads], coverage: coverageOf(result), ...(stoppedAt === undefined ? {} : { stoppedAt }) };
 };
 
 /** The answer of a turn for what the view answer came to; every exit has one. */
@@ -262,11 +270,12 @@ async function runAndAnswer(run: Execution, followUps?: (answer: AskAnswer) => r
   const intent = run.options.folder()?.intent(run.sourceId, run.intent);
   const kind = run.intent === ASK_SAVED_PATTERN_INTENT ? 'pattern' : 'intent';
   // the router names the intent: one the source does not have is not told before it is refused
-  if (intent !== undefined || kind === 'pattern') stepsOf(run.request).reading(run.intent, intent?.label, tellableValues(intent, run.entities, run.request.hiddenTypes?.(run.sourceId)), kind);
+  if (intent !== undefined || kind === 'pattern') stepsOf(run.request).reading(run.intent, intent?.label, toldValues(run.request, intent, tellableValues(intent, run.entities, run.request.hiddenTypes?.(run.sourceId)) ?? {}), kind);
   await stepsOf(run.request).settled();
   try {
     const answer = await execute(run);
-    const turn = answeredAsk(answer);
+    holdElements(run.request, answer);
+    const turn = answeredAsk(answer, ownReads(run, answer));
     // the read the answer lists is told to a streamed turn as soon as it has finished, before the loop that may go on from it (which does not tell it again)
     if (turn.status === 'answered' && turn.route === 'ask' && turn.reads?.[0] !== undefined) stepsOf(run.request).readDone({ ...turn.reads[0], ...(turn.reads[0].kind === 'intent' && intent?.label !== undefined ? { label: intent.label } : {}) });
     const looped = after === undefined ? undefined : await after(answer);
@@ -413,6 +422,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       return unavailable;
     }
     if (!wanted.every((ref) => reading.nodes.some((node) => node.ref.entityType === ref.entityType && node.ref.stableId === ref.stableId))) return invalid;
+    holdElements(request, reading);
     return runAndAnswer({ request, capabilities: capabilitiesOf(request), options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: choice.intent, entities: choice.entities, keyedRoles: choice.roles, continuing: false, action: ASK_ACTION, investigationId: body.investigationId, access }, followUpsFor(request, access, body));
   }
   /** The continue of a heavy stop finds a catalog template that a tool step of the loop ran, which the router's own `ask` reply never does. */
@@ -517,6 +527,9 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const decided = await openDecision({ request, sourceId: body.sourceId, investigationId: body.investigationId, mask, access, now, store, definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values), toolAvailable: (tool) => registry.find(tool)?.available === true }, body);
     if (decided.kind === 'answer') return decided.answer;
     const { plan } = decided;
+    holdMessage(request, body.message);
+    const viewed = readViewKeys(body.viewElementKeys, body.sourceId);
+    if (viewed.ok) holdElements(request, viewed.refs);
     noteTurn({ route: 'ask' });
     if (plan.runId !== undefined) noteResumes(plan.runId);
     const route: 'ask' | 'view' = plan.fromView ? 'view' : 'ask';
@@ -610,6 +623,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const built = listing === undefined ? undefined : buildPatternCatalog(listing);
     let context: TurnContext | undefined;
     try {
+      holdMessage(request, body.message);
       stepsOf(request).routing();
       context = await contextOf(body, readElements, AbortSignal.any([request.signal, deadline]));
     } catch (error) {
@@ -634,6 +648,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       anchor = undefined;
     }
     const routed = withView(context, viewRead.ok ? viewRead.refs : { entities: [], edges: [], aggregates: [], derived: [] }, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined, anchor);
+    holdElements(request, [...routed.keys.values()]);
     let outcome: RouterOutcome;
     try {
       outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: body.viewElementKeys, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));

@@ -1,0 +1,66 @@
+import type { AskIntent, ExtensionRequest } from '@neburyx/contracts';
+import { roleEntityType } from './clarification.js';
+import { typeParametersOf } from './permitted-folder.js';
+
+/*
+ * The model writes the values of a read, so a line about the read tells one only when the person holds it already: it stands in their message, or it is an element of the view, of the thread or of
+ * a read the gate gave in this turn.
+ */
+
+interface Held {
+  message: string;
+  readonly elements: Map<string, { readonly sourceId: string; readonly entityType: string }[]>;
+}
+
+const requests = new WeakMap<ExtensionRequest, Held>();
+
+function heldBy(request: ExtensionRequest): Held {
+  let found = requests.get(request);
+  if (found === undefined) {
+    found = { message: '', elements: new Map() };
+    requests.set(request, found);
+  }
+  return found;
+}
+
+/** A copy of a request holds what the request holds. */
+export function shareHeld(from: ExtensionRequest, to: ExtensionRequest): void {
+  requests.set(to, heldBy(from));
+}
+
+export function holdMessage(request: ExtensionRequest, message: string): void {
+  heldBy(request).message = message;
+}
+
+/** Holds every element of what the view, the thread or the gate gave: whatever names a source, a type and an id. */
+export function holdElements(request: ExtensionRequest, given: unknown): void {
+  if (typeof given !== 'object' || given === null) return;
+  const { sourceId, entityType, stableId } = given as Record<string, unknown>;
+  if (typeof sourceId === 'string' && typeof entityType === 'string' && typeof stableId === 'string') {
+    const { elements } = heldBy(request);
+    elements.set(stableId, [...(elements.get(stableId) ?? []), { sourceId, entityType }]);
+    return;
+  }
+  for (const value of Object.values(given)) holdElements(request, value);
+}
+
+/** The values a line may tell: the others are left out. A saved pattern's key is no part of a subject and stays. */
+export function toldValues(request: ExtensionRequest, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): Record<string, string> {
+  const { message, elements } = heldBy(request);
+  return Object.fromEntries(
+    Object.entries(values).filter(([name, value]) => {
+      if (name === 'pattern' || message.includes(value)) return true;
+      const placed = intent === undefined ? undefined : roleEntityType(intent, name);
+      const entityType = placed?.startsWith('$') === true ? values[placed.slice(1)] : placed;
+      return (elements.get(value) ?? []).some((held) => (entityType === undefined || held.entityType === entityType) && request.hiddenTypes?.(held.sourceId)?.shown.entityTypes.includes(held.entityType) !== false);
+    }),
+  );
+}
+
+/** Whether the person can see what a read is about, so may be asked to confirm it: no element or text of its subject is left out. The name of a type alone is no subject. */
+export function subjectSeen(request: ExtensionRequest, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): boolean {
+  const told = toldValues(request, intent, values);
+  const types = intent === undefined ? new Set<string>() : typeParametersOf(intent);
+  const subject = Object.keys(values).filter((name) => name !== 'pattern');
+  return subject.every((name) => name in told || types.has(name)) && (subject.length === 0 || subject.some((name) => name in told));
+}

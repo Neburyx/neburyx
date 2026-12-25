@@ -24,7 +24,8 @@ export function readOfResult(kind: AssistantReadKind, tool: string, values: Read
   return { tool, kind, ...(subject === undefined ? {} : { subject }), read: true, ...(known ? { rows: value } : {}), quality: known ? quality : 'unknown', partial: summarizeRun(result).partial };
 }
 
-export const readOfAnswer = (kind: AssistantReadKind, tool: string, answered: Answered): AssistantRead => readOfResult(kind, tool, answered.entities, answered.result);
+/** `values` are those of the answer's entities that may be told. */
+export const readOfAnswer = (kind: AssistantReadKind, tool: string, answered: Answered, values: Readonly<Record<string, string>>): AssistantRead => readOfResult(kind, tool, values, answered.result);
 
 /** A read that ran and found nothing: no rows, and the count is exact. */
 export function readOfNothing(kind: AssistantReadKind, tool: string, values: Readonly<Record<string, string>>): AssistantRead {
