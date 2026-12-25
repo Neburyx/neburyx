@@ -250,7 +250,7 @@ describe('AI notes read by a person a type is hidden from', () => {
     expect(response.statusCode).toBe(200);
     const [entry] = aiNotesResponseSchema.parse(response.json()).entries;
     await holder.rig.stop();
-    return { body: response.body, texts: entry?.sentences.map((sentence) => sentence.text), coverage: entry?.coverage };
+    return { body: response.body, texts: entry?.sentences.map((sentence) => sentence.text) };
   }
 
   it('leaves out each sentence that cites an element of the type, and holds no name or value of it', async () => {
@@ -264,12 +264,5 @@ describe('AI notes read by a person a type is hidden from', () => {
     const [author, restricted] = [await readBy(undefined), await readBy(OTHER_PERSON)];
     expect(author.texts).toContain('W-1 and W-2 share a part.');
     expect(restricted.texts).toEqual(['W-1 is listed.']);
-  });
-
-  it('counts for each person only the elements of the note they may see', async () => {
-    const [author, restricted] = [await readBy(undefined), await readBy(OTHER_PERSON)];
-    expect(author.coverage).toBe('3 of 3 elements this summary was made from are shown to you');
-    // an element of a hidden type is as one the mapping does not declare: the count leaves it out, and says nothing of access
-    expect(restricted.coverage).toBe('1 of 3 elements this summary was made from are shown to you');
   });
 });

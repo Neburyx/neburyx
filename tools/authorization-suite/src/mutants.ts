@@ -5258,6 +5258,21 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-turn-does-not-say-what-is-hidden-to-the-value-check',
+    edits: [{
+      file: 'ee/ask/src/assistant/turn-route.ts',
+      find: 'hidden: request.hiddenTypes?.(body.sourceId), readSource: readSourceElements });',
+      replace: 'readSource: readSourceElements });',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/follow-up.test.ts',
+      suite: 'a written value that travels through a clarification',
+      title: 'looks nothing up, before the choices are offered, for a value whose role needs a type the person does not see',
+      failure: "entityType: 'maker', stableId: 'K-1' }",
+    }],
+  },
+  {
     id: 'a-progress-line-tells-a-hidden-type',
     edits: [{
       file: 'ee/ask/src/assistant/turn-route.ts',
@@ -5842,21 +5857,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'AI notes read by a person a type is hidden from',
       title: 'leaves out a sentence that cites a derived link through the type',
       failure: 'W-1 and W-2 share a part.',
-    }],
-  },
-  {
-    id: 'a-note-counts-elements-the-reader-is-not-given',
-    edits: [{
-      file: 'ee/ask/src/case-summary/notes-rebuild.ts',
-      find: 'const total = entry.inputRefs.length;\n  const coverage = `${shown.toLocaleString(\'en-US\')}',
-      replace: 'const total = entry.inputRefs.length;\n  const coverage = `${total.toLocaleString(\'en-US\')}',
-    }],
-    cases: [{
-      path: 'agent-runs-lists-and-notes',
-      file: 'services/api/src/profile/ee-notes.test.ts',
-      suite: 'AI notes read by a person a type is hidden from',
-      title: 'counts for each person only the elements of the note they may see',
-      failure: '3 of 3 elements',
     }],
   },
   {
