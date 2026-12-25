@@ -161,15 +161,16 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
   // a pack that was not captured masked is not handed to a person the policy masks, unless this call asked for its values and may have them
   if (opened.manifest.policy.redactionProfile !== REDACTION_PROFILE.masked && (await policyMasks()) && !((await request.revealValues?.(record.sourceId)) ?? false)) return refuse('unmasked-record', record, false);
   // for a person a type is hidden from, what the pack names is read again, after it is proved whole: a pack that names something no longer seen is kept and not served
-  let named: ReturnType<typeof packHeldOf>;
+  // a file with a line this reader does not know names nothing that can be checked: it is served as before only where nothing is to be checked
+  let named: ReturnType<typeof packHeldOf> | undefined;
   try {
     named = packHeldOf(opened.bytes, opened.manifest);
   } catch {
-    return refuse('integrity', record, false);
+    named = undefined;
   }
-  const answer = await checkStored({ investigationId: record.investigationId, sourceId: record.sourceId, madeUnder: record.policyVersion, rejectUnfinished: true }, [named.elements]);
+  const answer = await checkStored({ investigationId: record.investigationId, sourceId: record.sourceId, madeUnder: record.policyVersion, rejectUnfinished: true }, [named?.elements ?? { entities: [], relationships: [] }]);
   if (answer.sourceChanged) return refuse('source-changed', record);
-  if (answer.restricted && (answer.copies[0] !== 'checked' || named.statesUnlistedCount)) return refuse('held-elements', record);
+  if (answer.restricted && (named === undefined || answer.copies[0] !== 'checked' || named.statesUnlistedCount)) return refuse('held-elements', record);
   if (action !== READ_AUDIT_ACTION) return opened;
   // a file that passed its hashes but holds a line this reader does not know is refused the same way, and is not recorded as a changed copy
   try {

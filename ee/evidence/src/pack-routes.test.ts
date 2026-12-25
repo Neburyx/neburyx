@@ -1,15 +1,17 @@
 import { EvidencePackError, ExtensionRefusal, type AuditEvent, type AuditSink, type EvidencePackRecord, type EvidencePackStore, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createPackDownloadRoute, createPackReadRoute } from './pack-routes.js';
-import { buildSigned, edge, input, joinChunks, node, testSigner } from './testing/pack-fixtures.js';
+import { checksumsText, sha256Hex } from './checksums.js';
+import { buildSigned, edge, entriesOfBuilt, input, joinChunks, node, testSigner, withEntry, zipEntries } from './testing/pack-fixtures.js';
 import type { PackInput } from './build-pack.js';
 import { createStubEvidencePackStore } from './testing/stub-store.js';
 
 const IDENTITY = 'a'.repeat(64);
 
-async function rig(options: { readonly built?: Partial<PackInput>; readonly statedVersion?: string; readonly recordVersion?: string; readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean; readonly profile?: string } = {}) {
+async function rig(options: { readonly built?: Partial<PackInput>; readonly statedVersion?: string; readonly recordVersion?: string; readonly warned?: Record<string, unknown>[]; readonly hooks?: Partial<ExtensionRequest>; readonly writer?: AuditSink | undefined; readonly fileRecord?: Partial<EvidencePackRecord>; readonly damaged?: boolean; readonly findingFails?: boolean; readonly profile?: string; readonly laterLine?: boolean } = {}) {
   const plain = input(options.built);
-  const built = await buildSigned({ ...plain, manifest: { ...plain.manifest, policy: { ...plain.manifest.policy, ...(options.profile === undefined ? {} : { redactionProfile: options.profile }), ...(options.statedVersion === undefined ? {} : { version: options.statedVersion }) } } });
+  const made = await buildSigned({ ...plain, manifest: { ...plain.manifest, policy: { ...plain.manifest.policy, ...(options.profile === undefined ? {} : { redactionProfile: options.profile }), ...(options.statedVersion === undefined ? {} : { version: options.statedVersion }) } } });
+  const built = options.laterLine === true ? await withLaterLine(made) : made;
   const store = createStubEvidencePackStore();
   await store.append({ packId: 'pack-1', investigationId: 'inv-1', sourceId: 'alpha', createdBy: 'person-1', createdAtUtc: '2026-12-09T10:00:00.000Z', sha256: built.sha256, sourceIdentityHash: IDENTITY, policyVersion: options.recordVersion ?? options.statedVersion ?? '7' }, built.chunks);
   const calls: string[] = [];
@@ -47,6 +49,16 @@ async function rig(options: { readonly built?: Partial<PackInput>; readonly stat
       ...overrides,
     }) as unknown as ExtensionRequest;
   return { store, read: createPackReadRoute(deps), download: createPackDownloadRoute(deps), request, calls, written, queued, bytes: joinChunks(built.chunks) };
+}
+
+/** The pack with one line that holds a key this reader does not know, hashed and signed again: whole, and not readable line by line. */
+async function withLaterLine(made: Awaited<ReturnType<typeof buildSigned>>) {
+  const entries = entriesOfBuilt(made).filter((entry) => entry.name !== 'SHA256SUMS' && entry.name !== 'SHA256SUMS.sig');
+  const [first = '', ...rest] = Buffer.from(entries.find((entry) => entry.name === 'elements.jsonl')?.bytes ?? []).toString('utf8').split('\n');
+  const files = withEntry(entries, 'elements.jsonl', [JSON.stringify({ ...(JSON.parse(first) as object), addedLater: true }), ...rest].join('\n'));
+  const sums = Buffer.from(checksumsText(files), 'utf8');
+  const chunks = [zipEntries([...files, { name: 'SHA256SUMS', bytes: sums }, { name: 'SHA256SUMS.sig', bytes: await testSigner.sign(sums) }])];
+  return { ...made, chunks, sha256: sha256Hex(sums) };
 }
 
 const refusalOf = async (promise: Promise<unknown>) => {
@@ -293,6 +305,18 @@ describe.each(['read', 'download'] as const)('the %s route for a person a type i
     await expect(served(r)).rejects.toBe(failure);
     expect(r.written).toEqual([]);
     expect(r.queued).toEqual([]);
+  });
+
+  it('refuses a pack with a line this reader does not know, since what it names cannot be read again', async () => {
+    const r = await rig({ laterLine: true, hooks: answering('checked') });
+    expect(await refusalOf(served(r))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+    expect(r.written).toEqual([]);
+  });
+
+  it.runIf(route === 'download')('serves a whole pack with a line this reader does not know to a person nothing is hidden from, as its file is unchanged', async () => {
+    const r = await rig({ laterLine: true });
+    await served(r);
+    expect(r.written).toHaveLength(1);
   });
 
   it('reads nothing differently for a person nothing is hidden from, whatever the pack states', async () => {
