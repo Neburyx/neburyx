@@ -98,8 +98,8 @@ const CHANGES_NOT_SAVED = 'Your latest changes in this tab were not saved.';
 // the reason a source test gives for a login that can write, the longest the header shows
 const DEGRADED_REASON = 'The login can write to the source; give Neburyx a login that can only read.';
 
-const HEADERS: readonly { readonly name: string; readonly title?: string; readonly caseRef?: string; readonly readable?: true; readonly source?: { readonly alias?: string; readonly state?: 'degraded'; readonly stateReason?: string } }[] = [
-  { name: 'a short title' },
+const HEADERS: readonly { readonly name: string; readonly title?: string; readonly caseRef?: string; readonly readable?: true; readonly roomy?: true; readonly source?: { readonly alias?: string; readonly state?: 'degraded'; readonly stateReason?: string } }[] = [
+  { name: 'a short title', roomy: true },
   { name: 'a title of narrow letters', title: 'i'.repeat(13) },
   { name: 'a long title', title: 'Shared devices between linked accounts opened in one week', readable: true },
   { name: 'a long title in a wide script', title: '共有端末と連携口座の調査記録第一週分の確認' },
@@ -112,8 +112,8 @@ const HEADERS: readonly { readonly name: string; readonly title?: string; readon
 test.describe('the header of a closed investigation with a change not saved', () => {
   test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
 
-  for (const { name, title, caseRef, readable, source } of HEADERS) {
-    test(`with ${name}, gives way from the title down to its floor, then the case reference, then the note of the pill, whose read-only state is never cut and whose whole text is its tip; nothing overlaps and the actions keep their room`, async ({ page }) => {
+  for (const { name, title, caseRef, readable, roomy, source } of HEADERS) {
+    test(`with ${name}, gives way from the title down to its floor, then a long case reference, then the note of the pill, and never an ordinary reference here; the pill, whose read-only state is never cut, keeps its whole text as its tip; nothing overlaps and the actions keep their room`, async ({ page }) => {
       const shape = await opened(page, 'T1');
       const id = investigationOf(page);
       await closedInvestigation(page, id);
@@ -182,6 +182,7 @@ test.describe('the header of a closed investigation with a change not saved', ()
           text: { ...boxOfElement(text), shown: charactersShown(text, text.clientWidth) },
           reference: { ...boxOfElement(part('.header-reference')), floor: Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-reference-floor')) * Number.parseFloat(getComputedStyle(part('.header-reference')).fontSize) },
           referenceText: boxOfElement(part('.header-reference-text')),
+          ordinaryReference: part('.header-reference').hasAttribute('data-ordinary'),
           // what is painted, in the order of the row: the breadcrumb, the title's text, the reference's, the pill and the menu
           painted: ['.header-identity nav', '.header-title-text', '.header-reference-text', '.header-pill .pill', '.investigation-menu'].map((selector) => boxOfElement(part(selector))),
           pill: { ...boxOfElement(part('.header-pill .pill')), text: part('.header-pill .pill').textContent, tip: part('.header-pill').getAttribute('title') },
@@ -207,7 +208,8 @@ test.describe('the header of a closed investigation with a change not saved', ()
       for (const [what, box] of [['title', measured.text], ['case reference', measured.referenceText], ['note of the pill', measured.note], ['source name', measured.sourceName]] as const) {
         if (box.cut) expect(box.ellipsis, `the cut ${what} ends in an ellipsis`).toBe(true);
       }
-      if (measured.note.cut) expect(measured.reference.width, 'the note of the pill is cut only once the case reference is at its floor').toBeLessThanOrEqual(Math.min(measured.referenceText.natural, measured.reference.floor) + 0.5);
+      if (measured.ordinaryReference) expect(measured.referenceText.cut, 'an ordinary case reference is whole').toBe(false);
+      else if (measured.note.cut) expect(measured.reference.width, 'the note of the pill is cut only once a long case reference is at its floor').toBeLessThanOrEqual(Math.min(measured.referenceText.natural, measured.reference.floor) + 0.5);
       if (measured.referenceText.cut) expect(measured.title.width, 'the case reference is cut only once the title is at its floor').toBeLessThanOrEqual(Math.min(measured.text.natural, measured.title.floor) + 0.5);
       // the source line gives way after the identity: its state first, which its text and tip still hold, then the end of the name, of which it keeps about 8 characters
       expect(measured.source.text, 'the text of the source line').toContain(`· read-only · ${source?.state ?? 'connected'}${source?.stateReason === undefined ? '' : ` · ${source.stateReason}`}`);
@@ -218,7 +220,11 @@ test.describe('the header of a closed investigation with a change not saved', ()
         expect(measured.reason?.ellipsis, 'the cut reason ends in an ellipsis').toBe(true);
         expect(measured.reason?.width ?? 0, 'some of the reason shown at 1440').toBeGreaterThan(0);
       }
-      if (page.viewportSize()?.width === 1440 && !measured.source.capped) expect(measured.sourceStateShown, 'the source line keeps its state at 1440').toBe(true);
+      // "· connected" alone takes only room to spare: it goes before the title gives way. A state that says something is wrong keeps its place in the order
+      const connected = source?.state === undefined;
+      if (connected && measured.text.cut) expect(measured.sourceStateShown, '"connected" is gone before the title is cut').toBe(false);
+      if (roomy === true && page.viewportSize()?.width === 1440) expect(measured.sourceStateShown, '"connected" shows where there is room').toBe(true);
+      if (!connected && page.viewportSize()?.width === 1440 && !measured.source.capped) expect(measured.sourceStateShown, 'the source line keeps its state at 1440').toBe(true);
       expect(measured.source.tip, 'the tip of the source line').toBe((measured.source.text ?? '').replace(/^● /, ''));
       expect(measured.sourceName.cut ? measured.sourceName.shown : measured.sourceName.text.length, 'the source name shows 8 characters, or all of a shorter one').toBeGreaterThanOrEqual(Math.min(8, measured.sourceName.text.length));
       if (measured.sourceName.cut) expect(measured.note.width, 'the source name is cut only once the note of the pill is gone').toBe(0);
@@ -232,7 +238,7 @@ test.describe('the header of a closed investigation with a change not saved', ()
       }
       for (const action of measured.actions.filter((box) => !box.source)) expect(action.scrollWidth, 'an action not squeezed').toBeLessThanOrEqual(action.clientWidth + 0.5);
       expect(measured.actions.at(-1)?.right ?? Infinity, 'the actions inside the header').toBeLessThanOrEqual(measured.bar.right + 0.5);
-      if (measured.note.clientWidth > 0 && !measured.source.capped) expect(measured.sourceStateShown, 'the source line keeps its state while the note of the pill shows, unless the line is at its cap').toBe(true);
+      if (!connected && measured.note.clientWidth > 0 && !measured.source.capped) expect(measured.sourceStateShown, 'the source line keeps its state while the note of the pill shows, unless the line is at its cap').toBe(true);
     });
   }
 
@@ -264,12 +270,14 @@ test.describe('the header of a closed investigation with a change not saved', ()
         return { natural, width: box.width, right: box.right, x: box.x, cut: natural > box.width + 0.01 };
       };
       const floor = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-title-floor')) * Number.parseFloat(getComputedStyle(bar.querySelector('.header-title') ?? bar).fontSize);
-      return { title: textOf('.header-title-text'), reference: textOf('.header-reference-text'), pill: textOf('.header-pill .pill'), menu: textOf('.investigation-menu'), source: textOf('.header-source'), floor };
+      const line = bar.querySelector('.header-source') ?? bar;
+      const lineFloor = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-source-floor')) * Number.parseFloat(getComputedStyle(line).fontSize);
+      return { title: textOf('.header-title-text'), reference: textOf('.header-reference-text'), pill: textOf('.header-pill .pill'), menu: textOf('.investigation-menu'), source: textOf('.header-source'), place: textOf('.header-source .source-status-place'), lineFloor, floor };
     });
     const roomy = await read();
     expect(roomy.title.cut || roomy.reference.cut || roomy.pill.cut, 'all of the header whole at 1920').toBe(false);
-    // the room the row has to spare beyond the least between the identity and the actions
-    const spare = roomy.source.x - roomy.menu.right - 16;
+    // the room the row has to spare: beyond the least between the identity and the actions, and what the source line took only for "· connected"
+    const spare = roomy.source.x - roomy.menu.right - 16 + roomy.source.width - Math.max(roomy.place.width, roomy.lineFloor);
     const deficit = (roomy.title.natural - roomy.floor) / 2;
     await page.setViewportSize({ width: Math.round(1920 - spare - deficit), height: 720 });
     const narrow = await read();

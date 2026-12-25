@@ -70,7 +70,8 @@
 
 /*
  * One row of every part of the header, so that a narrow header takes room from them in one order, each part no further than its floor:
- * the title, then the case reference, then the note of the pill, then the state of the source line and the end of the source's name.
+ * the title, then a long case reference, then the note of the pill, then the state of the source line and the end of the source's name, and a case reference of the ordinary length last of all.
+ * A source that is connected is the exception: "· connected" goes before anything else, as it takes only room the row has to spare.
  * The shrink weights are far apart, as flexbox scales them by each part's width, so that a later part gives way by less than a layout unit while an earlier one can.
  */
 .header-bar {
@@ -124,7 +125,7 @@
 
 /* the width of the title and of the reference is their floor: a flex item gives way no further than the lesser of its width and its text's, so a text shorter than the floor keeps all of it */
 .header-identity > .header-title {
-  flex: 0 1e18 max-content;
+  flex: 0 1e24 max-content;
   width: var(--header-title-floor);
   color: var(--color-text);
   font-size: var(--font-size-title);
@@ -146,15 +147,20 @@
 }
 
 .header-identity > .header-reference {
-  flex: 0 1e12 max-content;
+  flex: 0 1e18 max-content;
   width: var(--header-reference-floor);
   font-family: var(--font-mono);
+}
+
+/* a reference of the ordinary length is what a person works by: it gives way only when nothing else can */
+.header-identity > .header-reference[data-ordinary] {
+  flex-shrink: 1;
 }
 
 /* the pill gives way by its note alone: its state keeps its whole width, so "read-only" is never cut, and the note after it ends in an ellipsis */
 .header-identity > .header-pill {
   display: flex;
-  flex: 0 1e6 auto;
+  flex: 0 1e12 auto;
 }
 
 /* a grid, as its narrowest is its state alone while it is as wide as both when there is room */
@@ -208,13 +214,22 @@
   margin-left: var(--space-10);
 }
 
+/* the frames draw the actions close together: each button's own padding and a small margin keep them apart */
+.header-actions > :is(button, :has(button)):not(.visually-hidden, .header-source) {
+  margin-left: var(--space-2);
+}
+
+.header-actions > :is(.header-save, :has(> .header-save)):not(.visually-hidden) {
+  margin-left: var(--space-6);
+}
+
 /*
- * The source line gives way last: first the end of the reason of its state, then its state, which goes to a second row that is not shown, then the end of the source's name, down to its floor.
+ * The source line gives way after the identity: first the end of the reason of its state, then its state, which goes to a second row that is not shown, then the end of the source's name, down to its floor.
  * Its tip and its text still hold the state, so the dot's colour is not alone in giving it.
  * Its floor is the line's, not the name's, as a width on the name would cap the line's own width.
  */
 .header-actions > .header-source {
-  flex: 0 1 auto;
+  flex: 0 1e6 auto;
   min-width: var(--header-source-floor);
 }
 
@@ -261,6 +276,20 @@
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/*
+ * "· connected" alone asks for no room of the row, so the title never gives way for it: the line takes it from the room the row would leave, and it goes to the hidden second row without that room.
+ * The line's tip and its text still hold it. A state that says something is wrong keeps its room, as above.
+ */
+.header-actions > .header-source:has(.source-status-connected) {
+  flex-grow: 1000;
+}
+
+.header-source .source-status-connected {
+  flex: 0 0 max-content;
+  width: 0;
+  min-width: 0;
 }
 
 .header-badge {

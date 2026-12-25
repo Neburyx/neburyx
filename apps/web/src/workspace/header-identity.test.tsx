@@ -34,6 +34,14 @@ describe('the investigation identity in the header', () => {
     expect(order).toEqual(['Investigations /', 'Suspicious linked accounts', 'REF-2026-1048', 'Saved 09:42 UTC']);
   });
 
+  it.each([
+    ['REF-2026-1041-AB', true],
+    ['REF-2026-1041-ABC', false],
+  ])('marks %s as a reference of the ordinary length, which the header keeps whole longest: %s', (caseRef, ordinary) => {
+    renderApp('/explore', client, stateWith({ ...saved, caseRef }));
+    expect(within(header()).getByText(caseRef).parentElement?.hasAttribute('data-ordinary')).toBe(ordinary);
+  });
+
   it('reads "Unsaved" for an unsaved investigation', () => {
     renderApp('/explore', client, stateWith({ ...saved, save: { kind: 'unsaved' } }));
     expect(within(header()).getByRole('status').textContent).toBe('Unsaved');

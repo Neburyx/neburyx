@@ -29,8 +29,9 @@ function reasonOf(reason: string | null): string {
   return reason === null ? '' : ` · ${reason}`;
 }
 
-/** A source's dot, alias, read-only, state and reason, in parts that a narrow header can let go of one by one: the end of the reason first, then the state, then the end of the alias. */
+/** A source's dot, alias, read-only, state and reason, in parts that a narrow header can let go of one by one: the end of the reason first, then the state, then the end of the alias. "connected" alone is held only where there is room to spare. */
 function SourceParts({ alias, state, reason }: { readonly alias: string; readonly state: string; readonly reason: string }) {
+  const stateClass = state === stateOf('connected') ? 'source-status-state source-status-connected' : 'source-status-state';
   return (
     <p>
       <span className="source-status-place">
@@ -40,7 +41,7 @@ function SourceParts({ alias, state, reason }: { readonly alias: string; readonl
         </span>
         <span className="source-status-access">{READ_ONLY}</span>
       </span>
-      <span className="source-status-state">{state}</span>
+      <span className={stateClass}>{state}</span>
       {reason === '' ? null : <span className="source-status-reason">{reason}</span>}
     </p>
   );

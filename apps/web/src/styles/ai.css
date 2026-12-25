@@ -8,7 +8,7 @@ button.header-ai {
   align-items: center;
   gap: var(--space-6);
   height: var(--button-height);
-  padding: 0 var(--space-8);
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius);
   background: transparent;

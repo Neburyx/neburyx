@@ -32,6 +32,7 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'expand-window.spec.ts',
   'first-open-zoom.spec.ts',
   'first-run.spec.ts',
+  'header-fit.spec.ts',
   'help-menu.spec.ts',
   'home-controls.spec.ts',
   'hung-reads.spec.ts',

@@ -11,6 +11,9 @@ import { isSourceChanged } from '../state/investigation-state.js';
 import { unsavedChangesOf } from '../draft/draft-sync.js';
 import { Slot } from './slots.js';
 
+/** A case reference of up to this many characters is shown whole wherever the header has any room for it. */
+const ORDINARY_REFERENCE_LENGTH = 16;
+
 const NO_INVESTIGATION_OPEN = 'No investigation open';
 
 /** The title of a workspace that belongs to no investigation: the entity's own, as it was read under the masking now set, and its kind while it is not held. */
@@ -64,7 +67,7 @@ export function InvestigationIdentity() {
             <span className="header-title-text">{unsaved && record.startingEntity != null ? <EntityTitle entity={record.startingEntity} /> : record.title}</span>
           </h1>
           {record.caseRef === null ? null : (
-            <span className="header-reference" title={record.caseRef}>
+            <span className="header-reference" title={record.caseRef} data-ordinary={record.caseRef.length <= ORDINARY_REFERENCE_LENGTH ? '' : undefined}>
               <span className="header-reference-text">{record.caseRef}</span>
             </span>
           )}
