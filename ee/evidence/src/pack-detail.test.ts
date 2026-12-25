@@ -1,6 +1,6 @@
 import { EvidencePackError, evidencePackDetailSchema, packManifestSchema, PACK_FILE_NAMES } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { packDetailOf } from './pack-detail.js';
+import { packDetailOf, packHeldOf } from './pack-detail.js';
 import { readZip } from './zip.js';
 import { buildSigned, edge, entriesOfBuilt, input, joinChunks, node, query, withEntry, zipEntries } from './testing/pack-fixtures.js';
 
@@ -17,6 +17,21 @@ async function detailOf(over: Parameters<typeof input>[0] = {}) {
 }
 
 const aggregateEdge = { ...edge, ref: { sourceId: 'alpha', aggregate: { type: 'MADE_BY', from: { sourceId: 'alpha', entityType: 'gadget', stableId: 'a' }, to: { sourceId: 'alpha', entityType: 'gadget', stableId: 'b' } } }, memberCount: { value: 4, quality: 'exact' as const, scope: 'aggregate-members' }, evidenceRefs: [] };
+
+describe('whether a stored pack states a figure of what it does not list', () => {
+  const uncounted = { ...aggregateEdge, memberCount: { quality: 'unknown' as const, scope: 'aggregate-members' } };
+  const over: Parameters<typeof input>[0] = { elements: [{ kind: 'edge', element: uncounted }], evidence: [{ edgeRef: uncounted.ref, evidenceRefs: [] }] };
+  const states = async (value: Parameters<typeof input>[0]) => {
+    const { bytes } = await detailOf(value);
+    return packHeldOf(bytes, manifestOf(bytes)).statesUnlistedCount;
+  };
+
+  it('counts the picture of a view with an aggregate, which draws its member count', async () => {
+    expect(await states({ ...over, viewImage: Buffer.from('a picture') })).toBe(true);
+    expect(await states(over)).toBe(false);
+    expect(await states({ viewImage: Buffer.from('a picture') })).toBe(false);
+  });
+});
 
 describe('the detail of a stored pack', () => {
   it('counts what the pack holds, with its server version and nothing of the database name or the bookmarks', async () => {

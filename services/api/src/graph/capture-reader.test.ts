@@ -184,6 +184,18 @@ describe('a capture for a person a type is hidden from', () => {
     expect(reading.uncounted).toBe(1);
   });
 
+  it('is refused as pack-too-large where it names more than an opening of the pack could check, and only there', async () => {
+    const many: ShownReader['read'] = (call) => (call.readLog?.record(entry()), Promise.resolve({ nodes: [], edges: Array.from({ length: 301 }, (_unused, index) => ({ ...aggregate, ref: { sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'widget', stableId: `L-${index}` }, memberCount: undefined })), omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 }));
+    const restricted = rig({ read: many, restriction: { entityTypes: ['vault'], relationshipTypes: [] } });
+    await expect(restricted.reader(scope, refs())).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'pack-too-large', maxRelationships: 300, exceeded: 'relationships' } });
+    expect((await rig({ read: many }).reader(scope, refs())).reading.edges).toHaveLength(301);
+  });
+
+  it('says who it was read for', async () => {
+    expect((await rig({ read, restriction: { entityTypes: ['vault'], relationshipTypes: [] } }).reader(scope, refs())).restricted).toBe(true);
+    expect((await rig({ read }).reader(scope, refs())).restricted).toBe(false);
+  });
+
   it('states them as read where nothing is hidden', async () => {
     const { reader } = rig({ read });
     const { reading } = await reader(scope, refs());

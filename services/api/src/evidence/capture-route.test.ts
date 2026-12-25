@@ -8,9 +8,10 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DERIVED_EDGE_SUPPORT_ID } from '../gate/templates/derived-edge-support.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { PolicyProvider } from '../seams/seams.js';
-import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
-import { derivedRef, el, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
+import { aggregateRef, aggregateSampleRow, derivedRef, el, endIdsOf, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -444,6 +445,30 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
       await rig.stop();
     });
 
+    it.each([
+      ['leaves out the picture of a view with an aggregate, whose count the canvas draws, for a person a type is hidden from', ['secret'], [aggregateRef('W-1')], false],
+      ['keeps the picture of a view with no aggregate for a person a type is hidden from', ['secret'], [], true],
+      ['keeps the picture of a view with an aggregate where nothing is hidden', [], [aggregateRef('W-1')], true],
+    ])('%s', async (_name, hidden, aggregates, kept) => {
+      const policy: PolicyProvider = {
+        authorizeSource: () => Promise.resolve({ allowed: true }),
+        decidePerson: () => Promise.resolve({ ...communityDecision(), policyVersion: 'investigator.g1' }),
+        decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: hidden, sensitiveGrant: false, policyVersion: 'investigator.g1.s0.m0' }),
+      };
+      const answer: ExportRigOptions['answer'] = (call) => {
+        const [from = '', to = ''] = endIdsOf(call);
+        if (call.templateId === AGGREGATE_SAMPLE_ID) return { status: 'rows', rows: [aggregateSampleRow(from, to)] };
+        const at = { $type: 'dateTime', value: '2026-10-03T12:00:00Z' };
+        return call.templateId === AGGREGATE_SUMMARY_ID ? { status: 'rows', rows: [{ members: 4, first: at, last: at }] } : undefined;
+      };
+      const { rig, store, capture } = await started({ rig: { policy, answer, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) }) } });
+      const investigation = await rig.open();
+      const response = await capture(investigation.id, { ...view, aggregates, viewImage: base64(png()) });
+      expect(response.statusCode, response.body).toBe(201);
+      expect((await packOf(store, response)).files.has('view.png')).toBe(kept);
+      await rig.stop();
+    });
+
     it('keeps the picture of a request the policy masks that asked for the mask', async () => {
       const { rig, store, capture } = await started({ rig: { policy: maskingPolicy() } });
       const investigation = await rig.open();
@@ -655,5 +680,22 @@ describe('the capture handler on a cancel', () => {
     } as unknown as ExtensionRequest;
     await expect(route.handler(request)).rejects.toBeInstanceOf(Error);
     expect((await store.list({ limit: 10 })).packs).toEqual([]);
+  });
+});
+
+describe('a repeated capture after its source was re-pointed', () => {
+  it('is CONFLICT and gives nothing of the pack made from the other database', async () => {
+    const store = memoryAppStore();
+    const packs = createStubEvidencePackStore();
+    const first = await started({ store: packs, rig: { store } });
+    const investigation = await first.rig.open();
+    const key = 'capture-key-before-the-re-point';
+    expect((await first.capture(investigation.id, view, key)).statusCode).toBe(201);
+    const second = await started({ store: packs, rig: { store, database: 'elsewhere' } });
+    const repeat = await second.capture(investigation.id, view, key);
+    expect([repeat.statusCode, errorOf(repeat).code], repeat.body).toEqual([409, 'CONFLICT']);
+    expect(repeat.headers['idempotent-replay']).toBeUndefined();
+    await first.rig.stop();
+    await second.rig.stop();
   });
 });

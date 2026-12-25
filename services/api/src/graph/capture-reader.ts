@@ -3,9 +3,11 @@ import { AppError, RequestCancelled } from '../errors.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { Clock } from '../gate/types.js';
 import { createReadLog, ReadLogFull, type ReadLogEntry } from '../gate/read-log.js';
+import { namedElementsOf } from '../exports/held-references.js';
 import { DEFAULT_SHOWN_LIMITS, type ShownReader } from '../exports/shown-reader.js';
 import { unknownCount, withoutMemberCounts } from '../exports/unlisted-figures.js';
 import type { SourceAccess } from '../investigations/source-access.js';
+import { checkLimitPassed } from '../investigations/visible-items.js';
 import { sourceChangedRefusal } from '../investigations/read-only.js';
 import type { InvestigationService } from '../investigations/investigation-service.js';
 import type { SourceModel } from '../mapping/model.js';
@@ -95,10 +97,16 @@ export function createCaptureReader(deps: CaptureReaderDeps): (scope: ElementsSc
     if (database === undefined) throw new AppError('INTERNAL_ERROR');
     // a pack for a person a type is hidden from states no number of what it does not list, one that is zero included
     const restricted = plannedFrom.restriction !== undefined;
+    // every opening of their pack reads what it names again, so one that names more than a check reads could never be opened
+    const exceeded = restricted ? checkLimitPassed(namedElementsOf(read.nodes, read.edges, { supports: true })) : undefined;
+    if (exceeded !== undefined) {
+      throw new AppError('INVALID_REQUEST', { reason: 'pack-too-large', maxEntities: DEFAULT_SHOWN_LIMITS.maxEntities, maxRelationships: DEFAULT_SHOWN_LIMITS.maxRelationships, maxAggregates: DEFAULT_SHOWN_LIMITS.maxAggregates, exceeded });
+    }
     return {
       reading: { nodes: [...read.nodes], edges: [...(restricted ? withoutMemberCounts(read.edges) : read.edges)], notRetrieved: restricted ? unknownCount(read.notRetrieved) : read.notRetrieved, uncounted: read.uncounted },
       maskedFields: read.maskedFields,
       masked: plannedFrom.mask,
+      restricted,
       window: { from, to },
       database,
       serverVersion: contexts.map((context) => context.serverVersion).find((version) => version !== UNKNOWN_VERSION) ?? UNKNOWN_VERSION,

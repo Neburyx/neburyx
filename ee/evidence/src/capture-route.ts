@@ -138,6 +138,8 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
       // drawn by a client that had not asked for the mask the read was made with: it may show what the pack must not
       const drawnUnmasked = view.masked && (!mask || request.maskRaised === true);
       if (drawnUnmasked) viewImage = undefined;
+      // the canvas labels an aggregate with its member count, which a pack for a person a type is hidden from states nowhere
+      if (view.restricted === true && body.aggregates.length > 0) viewImage = undefined;
       const createdAt = now();
       const packId = newId();
       const built = await assemblePack(

@@ -23,12 +23,14 @@ export function packHeldOf(bytes: Uint8Array, manifest: PackManifest): { readonl
   const elements = linesOf(file(PACK_FILE_NAMES.elements), (value) => packElementLineSchema.parse(value));
   const evidence = linesOf(file(PACK_FILE_NAMES.evidence), (value) => packEvidenceLineSchema.parse(value));
   const edges = elements.flatMap((line) => (line.kind === 'edge' ? [line.element] : []));
+  // the picture of a view with an aggregate draws its member count, which nothing can take out of it
+  const picturesCount = file(PACK_FILE_NAMES.viewImage) !== undefined && edges.some((edge) => 'aggregate' in edge.ref);
   return {
     elements: {
       entities: [...elements.flatMap((line) => (line.kind === 'node' ? [line.element.ref] : [])), ...edges.flatMap((edge) => [edge.from, edge.to])],
       relationships: [...edges.map((edge) => edge.ref), ...evidence.flatMap((line) => [line.edgeRef, ...(line.derivation?.supportingEdgeRefs ?? [])])],
     },
-    statesUnlistedCount: manifest.completeness.notRetrieved?.value !== undefined || edges.some((edge) => edge.memberCount?.value !== undefined),
+    statesUnlistedCount: picturesCount || manifest.completeness.notRetrieved?.value !== undefined || edges.some((edge) => edge.memberCount?.value !== undefined),
   };
 }
 

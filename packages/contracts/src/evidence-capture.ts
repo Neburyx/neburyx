@@ -30,6 +30,8 @@ export interface CapturedView {
   readonly maskedFields: number;
   /** Whether the elements were read with masking on, which the request alone does not tell. */
   readonly masked: boolean;
+  /** Whether a type is hidden from the person the elements were read for: their pack states no number of what it does not list. */
+  readonly restricted?: boolean;
   /** The start of the first read and the end of the last, UTC with milliseconds. */
   readonly window: { readonly from: string; readonly to: string };
   /** The database the reads ran in: the one the adapter reported, or the source's configured one when it reported none. */
