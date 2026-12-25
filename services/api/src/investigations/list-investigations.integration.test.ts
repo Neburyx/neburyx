@@ -2,7 +2,8 @@ import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { investigationListResponseSchema, oversightListResponseSchema, ownedViewListResponseSchema } from '@neburyx/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { encodeStored } from '../reference/stored-text.js';
 import { buildApp } from '../app.js';
 import { createAppStore, type AppStore } from '../app-store.js';
 import { uuidv7 } from '../identity/uuid.js';
@@ -589,15 +590,17 @@ describe('paging, filters and counts of the list against Postgres', () => {
 
   it('matches the name of the type, not the title, where a generated title holds an ID that is personal data now', async () => {
     const { database, app, store, ownerId, add } = await running();
-    const older = await add('demo', at(1));
-    const typed = await add('demo', at(2));
-    const clear = await add('demo', at(3));
-    const cut = await add('demo', at(4));
-    const stored = (id: string, title: string, source: string) => rows(database.ownerUrl, `UPDATE investigations SET title = $2, title_source = $3, starting_entity_type = 'phone', starting_stable_id = '555-0100' WHERE id = $1`, [id, title, source]);
+    const [older, typed, clear, cut, short, middle, encoded] = [await add('demo', at(1)), await add('demo', at(2)), await add('demo', at(3)), await add('demo', at(4)), await add('demo', at(5)), await add('demo', at(6)), await add('demo', at(7))];
+    const stored = (id: string, title: string, source: string | null, stableId = '555-0100') => rows(database.ownerUrl, `UPDATE investigations SET title = $2, title_source = $3, starting_entity_type = 'phone', starting_stable_id = $4 WHERE id = $1`, [id, title, source, stableId]);
     await stored(older, 'Call box 555-0100', 'generated');
     await stored(typed, 'Call box 555-0100', 'typed');
     await stored(clear, 'Call box spare', 'generated');
-    await stored(cut, 'Call box 555-01…', 'generated');
+    // a generated title is cut at the limit; a shorter one that ends in an ellipsis was written by a person
+    await stored(cut, `Call ${'x'.repeat(200 - 13)} 555-01…`, 'generated');
+    await stored(short, 'Call box 555…', null);
+    await stored(middle, 'Call 555-0100 review', null);
+    // an ID that starts like the stored form of one is stored encoded, while its title holds it as it is
+    await stored(encoded, 'Call box ~e1:9', 'generated', encodeStored('~e1:9'));
     const keyed = [{ sourceId: 'demo', entityType: 'phone', name: 'Handle' }];
     const found = (text: string, withheld: { sourceIds: readonly string[]; keyed?: typeof keyed }) =>
       store.readLibrary(async (reader) => {
@@ -606,17 +609,18 @@ describe('paging, filters and counts of the list against Postgres', () => {
         expect(await reader.countMatching(filters)).toBe(listed.length);
         return listed.map((row) => row.id);
       });
-    expect(await found('555', { sourceIds: [] })).toEqual([cut, typed, older]);
-    expect(await found('555', { sourceIds: [], keyed })).toEqual([typed]);
-    expect(await found('call box', { sourceIds: [], keyed })).toEqual([clear, typed]);
-    expect(await found('handle', { sourceIds: [], keyed })).toEqual([cut, older]);
+    expect(await found('555', { sourceIds: [] })).toEqual([middle, short, cut, typed, older]);
+    expect(await found('555', { sourceIds: [], keyed })).toEqual([middle, short, typed]);
+    expect(await found('e1:', { sourceIds: [], keyed })).toEqual([]);
+    expect(await found('call box', { sourceIds: [], keyed })).toEqual([short, clear, typed]);
+    expect(await found('handle', { sourceIds: [], keyed })).toEqual([encoded, cut, older]);
     // a source that is withheld shows the plain title, and no type's name
     expect(await found('handle', { sourceIds: ['demo'], keyed })).toEqual([]);
     await app.close();
   });
 
   it('can use the trigram indexes of the title and the case reference for a fragment of 3 or more characters over 5,000 rows, when the other indexes are not there to be chosen', async () => {
-    const { database, app, ownerId } = await running();
+    const { database, app, store, ownerId } = await running();
     await rows(
       database.ownerUrl,
       `INSERT INTO investigations (id, source_id, source_identity_hash, owner_id, title, case_ref, status)
@@ -633,6 +637,15 @@ describe('paging, filters and counts of the list against Postgres', () => {
       const text = plan.rows.map((row) => String(row['QUERY PLAN'])).join('\n');
       expect(text).toMatch(/investigations_title_trigram/);
       expect(text).toMatch(/investigations_case_ref_trigram/);
+      for (const withheld of [{ sourceIds: ['other'] }, { sourceIds: ['other'], keyed: [{ sourceId: 'demo', entityType: 'phone', name: 'Handle' }] }]) {
+        const sent = vi.spyOn(pg.Client.prototype, 'query');
+        await store.readLibrary((reader) => reader.countMatching({ ownerId: null, sourceIds: ['demo'], status: 'open', sourceId: undefined, text: 'REF-4242', withheld }));
+        const [statement, values] = (sent.mock.calls as unknown as [unknown, unknown[]][]).find(([candidate]) => String(candidate).includes('ILIKE')) ?? ['', []];
+        sent.mockRestore();
+        const real = (await client.query(`EXPLAIN ${String(statement)}`, values)).rows.map((row) => String(row['QUERY PLAN'])).join('\n');
+        expect(real, JSON.stringify(withheld)).toMatch(/investigations_title_trigram/);
+        expect(real, JSON.stringify(withheld)).toMatch(/investigations_case_ref_trigram/);
+      }
     } finally {
       await client.end();
     }

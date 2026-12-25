@@ -1,7 +1,7 @@
 import type { LookupApprovalEntry } from '../db/lookup-approvals-repository.js';
 import { randomBytes } from 'node:crypto';
 import type { AppStore } from '../app-store.js';
-import { layoutDocumentSchema, queryContextDocumentSchema, sourceTestReportSchema, storedAiNotesSchema, type LayoutDocument, type Preferences, type QueryContextDocument } from '@neburyx/contracts';
+import { MAX_TITLE_LENGTH, layoutDocumentSchema, queryContextDocumentSchema, sourceTestReportSchema, storedAiNotesSchema, type LayoutDocument, type Preferences, type QueryContextDocument } from '@neburyx/contracts';
 import type { PingStateChange, SourceCheck } from '../db/source-checks-repository.js';
 import type { SourceRow } from '../db/sources-repository.js';
 import type { Identity } from '../identity/identity.js';
@@ -481,7 +481,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const holdsText = (row: InvestigationRow, fragment: string, withheld: WithheldRows | undefined): boolean => {
         const hidden = withheld !== undefined && (withheld.sourceIds.includes(row.sourceId) || (withheld.current?.some((each) => each.sourceId === row.sourceId && each.identityHash === row.sourceIdentityHash) === false));
         const keyed = withheld?.keyed?.find((each) => each.sourceId === row.sourceId && each.entityType === row.startingEntityType);
-        const holdsKeyed = keyed !== undefined && row.titleSource !== 'typed' && (row.title.includes(row.startingStableId ?? '') || row.title.endsWith('…'));
+        const id = row.startingStableId ?? '';
+        const holdsKeyed = keyed !== undefined && row.titleSource !== 'typed' && (row.title.endsWith(` ${id}`) || (Array.from(row.title).length === MAX_TITLE_LENGTH && row.title.endsWith('…')) || id.startsWith('~e1:'));
         const title = hidden && row.titleSource !== 'typed' ? WITHHELD_TITLE : holdsKeyed ? keyed.name : row.title;
         return title.toLowerCase().includes(fragment) || (row.caseRef?.toLowerCase().includes(fragment) ?? false);
       };

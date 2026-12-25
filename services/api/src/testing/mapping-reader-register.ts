@@ -95,7 +95,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/investigations/source-access.ts': view(17, api('investigations/hidden-types-open.test.ts', 'opens as today for a person nothing is hidden from'), api('audit/hidden-refusal-sweep.test.ts', 'records one denied event for a hidden type, naming no type, and reads nothing'), SWEEP),
   'services/api/src/investigations/stored-references.ts': stored(5, 'turns the identifiers of saved investigations and views into references and back'),
   'services/api/src/investigations/view-service.ts': stored(1, 'restores a saved view'),
-  'services/api/src/investigations/withheld-rows.ts': identity(1, 'the identity of each configured source, which tells a saved investigation whose source changed and names nothing'),
+  'services/api/src/investigations/withheld-rows.ts': stored(3, 'says which stored investigations are withheld, from the identity of each configured source, and which type name a row shows in place of a stored title; a search matches that name only on a row that is not withheld'),
   'services/api/src/lookup/load.ts': operator(2, 'checks the destinations file against the mapping at start-up'),
   'services/api/src/lookup/prepare.ts': view(3, api('lookup/prepare.test.ts', 'answers a hidden type as one the source does not declare where %s, with one denied event, no read and no approval')),
   'services/api/src/lookup/registry.ts': view(1, api('lookup/destinations-route.test.ts', 'leaves out every field of a hidden type, and a destination with none left')),
