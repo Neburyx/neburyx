@@ -10,7 +10,7 @@ const sourceRules = z.partialRecord(z.enum(RULE_ROLES), z.strictObject({ entitie
 
 /** The rules last recorded, by source; a source with no row has none. A row of another shape fails the read: it is never taken for no rules. */
 export async function readRecordedTypeRules(db: pg.Pool | pg.PoolClient): Promise<EffectiveRules> {
-  const result = await db.query<{ source_id: string; rules: unknown }>('SELECT source_id, rules FROM recorded_type_rules');
+  const result = await db.query<{ source_id: string; rules: unknown }>('SELECT source_id, rules FROM public.recorded_type_rules');
   return Object.fromEntries(result.rows.map((row) => [row.source_id, sourceRules.parse(row.rules)]));
 }
 
@@ -43,11 +43,11 @@ export async function recordTypeRules(db: pg.Pool, file: EffectiveRules, sourceI
   try {
     await client.query('BEGIN');
     // the table and not its rows: a first run has no row to lock. Plain reads are not held up.
-    await client.query('LOCK TABLE recorded_type_rules IN EXCLUSIVE MODE');
+    await client.query('LOCK TABLE public.recorded_type_rules IN EXCLUSIVE MODE');
     const changes = ruleChangesOf(await readRecordedTypeRules(client), file, sourceIds);
     for (const { sourceId, after } of changes) {
-      if (after === undefined) await client.query('DELETE FROM recorded_type_rules WHERE source_id = $1', [sourceId]);
-      else await client.query('INSERT INTO recorded_type_rules (source_id, rules) VALUES ($1, $2::jsonb) ON CONFLICT (source_id) DO UPDATE SET rules = excluded.rules', [sourceId, JSON.stringify(after)]);
+      if (after === undefined) await client.query('DELETE FROM public.recorded_type_rules WHERE source_id = $1', [sourceId]);
+      else await client.query('INSERT INTO public.recorded_type_rules (source_id, rules) VALUES ($1, $2::jsonb) ON CONFLICT (source_id) DO UPDATE SET rules = excluded.rules', [sourceId, JSON.stringify(after)]);
     }
     if (changes.length > 0) await beforeCommit(changes, client);
     try {

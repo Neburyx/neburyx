@@ -233,7 +233,7 @@ function fakeDatabase(initial: EffectiveRules, commit: () => { readonly command:
       if (text === 'BEGIN') staged = structuredClone(kept);
       else if (text.startsWith('SELECT source_id')) return Promise.resolve({ rows: Object.entries(staged).map(([source_id, rules]) => ({ source_id, rules })) });
       else if (text.startsWith('DELETE')) delete staged[values[0] ?? ''];
-      else if (text.startsWith('INSERT INTO recorded_type_rules')) staged[values[0] ?? ''] = JSON.parse(values[1] ?? '');
+      else if (text.startsWith('INSERT INTO public.recorded_type_rules')) staged[values[0] ?? ''] = JSON.parse(values[1] ?? '');
       else if (text === 'COMMIT') {
         const answer = commit();
         if (answer.command === 'COMMIT') kept = staged;
