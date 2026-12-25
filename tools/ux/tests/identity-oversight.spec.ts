@@ -121,7 +121,7 @@ test('lists everyone’s work, marked, and opens a row by keyboard as a read-onl
   await expectInsideViewport(page, { banner: headline, pill, views, ...controls }, { bottom: true });
   await expectNoScroll('the pill', pill);
   await expectNoScroll('the banner headline', headline);
-  // at 1440 an ordinary case reference and a name of 18 characters are whole; at 1280 this header has no room for both beside every control
+  // at 1440 an ordinary case reference and a name of 18 characters are whole; at 1280, beside every control, it has no room for the reference whole, even with the name at its floor
   if (page.viewportSize()?.width === 1440) {
     const cut = (part: string) => page.locator(part).evaluate((element) => element.scrollWidth > element.clientWidth);
     expect(await cut('.header-reference-text'), 'the case reference').toBe(false);
