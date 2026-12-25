@@ -5808,6 +5808,51 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-note-shows-a-sentence-that-cites-an-element-the-reader-is-not-given',
+    edits: [{
+      file: 'ee/ask/src/case-summary/notes-rebuild.ts',
+      find: 'if (found === undefined) whole = false;\n        else citations.push({ kind: \'entity\',',
+      replace: 'if (found === undefined) continue;\n        else citations.push({ kind: \'entity\',',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/profile/ee-notes.test.ts',
+      suite: 'AI notes read by a person a type is hidden from',
+      title: 'leaves out each sentence that cites an element of the type, and holds no name or value of it',
+      failure: 'W-1 has one part.',
+    }],
+  },
+  {
+    id: 'a-note-shows-a-sentence-that-cites-a-link-the-reader-is-not-given',
+    edits: [{
+      file: 'ee/ask/src/case-summary/notes-rebuild.ts',
+      find: 'if (found === undefined) whole = false;\n        else {',
+      replace: 'if (found === undefined) continue;\n        else {',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/profile/ee-notes.test.ts',
+      suite: 'AI notes read by a person a type is hidden from',
+      title: 'leaves out a sentence that cites a derived link through the type',
+      failure: 'W-1 and W-2 share a part.',
+    }],
+  },
+  {
+    id: 'a-note-counts-elements-the-reader-is-not-given',
+    edits: [{
+      file: 'ee/ask/src/case-summary/notes-rebuild.ts',
+      find: 'const total = entry.inputRefs.length;\n  const coverage = `${shown.toLocaleString(\'en-US\')}',
+      replace: 'const total = entry.inputRefs.length;\n  const coverage = `${total.toLocaleString(\'en-US\')}',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/profile/ee-notes.test.ts',
+      suite: 'AI notes read by a person a type is hidden from',
+      title: 'counts for each person only the elements of the note they may see',
+      failure: '3 of 3 elements',
+    }],
+  },
+  {
     id: 'a-line-tells-a-name-of-a-type-the-view-does-not-declare',
     edits: [{
       file: 'ee/ask/src/assistant/told.ts',

@@ -3,7 +3,8 @@ import { communityDecision, aiNotesResponseSchema, copyToNotesResponseSchema, ty
 import { createCopyToNotesRoute, createReadAiNotesRoute, sealToken } from '@neburyx/ee-ask';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
-import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
+import { derivedRef, el, endIdsOf, exportWebRoot, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -15,7 +16,7 @@ const OTHER_PERSON = '0192f000-0000-7000-8000-0000000000bb';
 const W1 = el('widget', 'W-1');
 const W2 = el('widget', 'W-2');
 
-async function rigOf(personId: string | undefined, options: { readonly unexportableNode?: string; readonly grantsVersion?: () => number; readonly name?: (id: string) => string } = {}) {
+async function rigOf(personId: string | undefined, options: ExportRigOptions = {}) {
   const rig = await startExportRig({ extension, previewOn: true, caseSummarizer: summarizer, widgets: ['W-1', 'W-2'], principal: () => ({ role: 'investigator', ...(personId === undefined ? {} : { id: personId }) }), ...options });
   const investigation = await rig.open();
   return { rig, investigationId: investigation.id };
@@ -204,5 +205,71 @@ describe('AI notes read by a person something is hidden from', () => {
     expect(read.entries.map((entry) => entry.sentences.length)).toEqual([2]);
     expect(read.entries[0]).not.toHaveProperty('coverage');
     await rig.stop();
+  });
+});
+
+describe('AI notes read by a person a type is hidden from', () => {
+  const PART = el('gadget', 'GT-1');
+  const THROUGH_PART = derivedRef('same-gadget', 'W-1', 'W-2');
+  const source: ExportRigOptions = {
+    policy: restrictingPolicy({ [OTHER_PERSON]: { entityTypes: ['gadget'] } }),
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) }),
+    derived: [SAME_GADGET_RULE],
+    answer: (call) => (call.templateId === 'derived-edge-support' ? Promise.resolve({ status: 'rows', rows: [sameGadgetChain(endIdsOf(call)[0] ?? '', endIdsOf(call)[1] ?? '')] }) : undefined),
+  };
+
+  /** A note of three sentences that hold no title to resolve, so only what each cites decides whether it is shown: an element of the type, a derived link through it, and a widget. */
+  const noteOf = (investigationId: string, personId: string): string => {
+    const cited = [['n1', 'entity', W1], ['n2', 'entity', PART], ['r1', 'relationship', THROUGH_PART]] as const;
+    const sentences = [['W-1 has one part.', 'n2'], ['W-1 and W-2 share a part.', 'r1'], ['W-1 is listed.', 'n1']] as const;
+    return sealToken(
+      keys,
+      {
+        investigationId,
+        generatedBy: personId,
+        policyVersion: 'none',
+        modelRef: 'claude-sonnet-5-5',
+        promptId: 'case-summary',
+        promptVersion: '1',
+        sentences: sentences.map(([text, cite]) => ({ text, cites: [cite] })),
+        inputRefs: cited.map(([key, kind, ref]) => ({ key, kind, ref })),
+        propertyValuesSent: false,
+        runId: '0192f000-0000-7000-8000-0000000000aa',
+        mask: false,
+        wordListVersion: 2,
+        templates: sentences.map(([text]) => ({ storable: true as const, text, placeholders: [] })),
+      },
+      Date.now(),
+    );
+  };
+
+  async function readBy(personId: string | undefined) {
+    const holder = await rigOf(personId, source);
+    expect((await copy(holder, noteOf(holder.investigationId, personId ?? LOCAL_IDENTITY.principal.id))).statusCode).toBe(200);
+    const response = await notes(holder);
+    expect(response.statusCode).toBe(200);
+    const [entry] = aiNotesResponseSchema.parse(response.json()).entries;
+    await holder.rig.stop();
+    return { body: response.body, texts: entry?.sentences.map((sentence) => sentence.text), coverage: entry?.coverage };
+  }
+
+  it('leaves out each sentence that cites an element of the type, and holds no name or value of it', async () => {
+    const [author, restricted] = [await readBy(undefined), await readBy(OTHER_PERSON)];
+    expect(author.texts).toContain('W-1 has one part.');
+    expect(restricted.texts).not.toContain('W-1 has one part.');
+    expect(restricted.body).not.toMatch(/gadget|made_from|GT-1/i);
+  });
+
+  it('leaves out a sentence that cites a derived link through the type', async () => {
+    const [author, restricted] = [await readBy(undefined), await readBy(OTHER_PERSON)];
+    expect(author.texts).toContain('W-1 and W-2 share a part.');
+    expect(restricted.texts).toEqual(['W-1 is listed.']);
+  });
+
+  it('counts for each person only the elements of the note they may see', async () => {
+    const [author, restricted] = [await readBy(undefined), await readBy(OTHER_PERSON)];
+    expect(author.coverage).toBe('3 of 3 elements this summary was made from are shown to you');
+    // an element of a hidden type is as one the mapping does not declare: the count leaves it out, and says nothing of access
+    expect(restricted.coverage).toBe('1 of 3 elements this summary was made from are shown to you');
   });
 });

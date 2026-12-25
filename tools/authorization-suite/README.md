@@ -530,7 +530,10 @@ that are there.
 | agent-runs-lists-and-notes | role | `ee/ask/src/case-summary/copy-route.test.ts` | appends nothing for a viewer, by the role itself |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/profile/agent-start.test.ts` | completes on the visible types with no model, and its status, checked list, result and record name nothing hidden |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not |
+| agent-runs-lists-and-notes | hidden types | `services/api/src/profile/ee-notes.test.ts` | leaves out each sentence that cites an element of the type, and holds no name or value of it |
 | agent-runs-lists-and-notes | derived links | `ee/ask/src/agent/plan.test.ts` | reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat |
+| agent-runs-lists-and-notes | derived links | `services/api/src/profile/ee-notes.test.ts` | leaves out a sentence that cites a derived link through the type |
+| agent-runs-lists-and-notes | counts | `services/api/src/profile/ee-notes.test.ts` | counts for each person only the elements of the note they may see |
 | agent-runs-lists-and-notes | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | agent-runs-lists-and-notes | masked values | `services/api/src/profile/agent-start.test.ts` | reads with the bound actor, investigation, source and mask and the run's trace after the request's signal was aborted and its answer sent |
 | agent-runs-lists-and-notes | masked values | `services/api/src/profile/ee-ai-reveal.test.ts` | is not copied without mask=false, or by a person who may no longer reveal |
@@ -565,9 +568,6 @@ that are there.
 | signed-and-deep-links | access changed since | a named test of access that changes after something was made |
 | ask | access changed since | a named test of a stored answer or a continued one after access changes |
 | assistant-and-summary | access changed since | a named test of a stored turn, a choice or a replay after access changes |
-| agent-runs-lists-and-notes | hidden types | a named test of stored AI notes as a person with a hidden type reads them |
-| agent-runs-lists-and-notes | derived links | a named test of stored AI notes that cite a derived link through something hidden |
-| agent-runs-lists-and-notes | counts | a named test of the counts of a stored run, list or note as each person reads it |
 | agent-runs-lists-and-notes | access changed since | a named test of a stored run, list or note after access changes |
 
 ## Not applicable
