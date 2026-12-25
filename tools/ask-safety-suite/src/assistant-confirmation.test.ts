@@ -134,6 +134,8 @@ describe('what a confirmation holds', () => {
       const answer = await rig.turn(message, [ROUTE, JSON.stringify({ tool: 'sharedGadget', values: { id: hostile } })]);
       expect(answer.body['status'], message).toBe(status);
       expect((answer.body as { step?: { subject?: string } }).step?.subject).toBe(status === 'confirmation' ? hostile : undefined);
+      // neither on a card nor in a listed read nor anywhere else of the answer
+      if (status === 'not-answered') expect(JSON.stringify(answer.body)).not.toContain(hostile);
       expect(rig.reads().every((call) => !call.cypher.includes('DETACH'))).toBe(true);
       expect(rig.reads().some((call) => Object.values(call.parameters).includes(hostile))).toBe(true);
       await rig.close();
