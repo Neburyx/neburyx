@@ -1091,13 +1091,14 @@ export function buildOpenApiDocument(
           operationId: 'getInvestigation',
           summary: 'An investigation of the caller and the caller\'s draft of it',
           description:
-            'Reads Postgres only; no source is read. sourceState says whether the source is available as it was, is no longer in the configuration (removed) or now points at another database (repointed). An identifier that does not exist, is not a UUID, belongs to another user or is deleted gives the same 404.',
+            'Reads Postgres only; no source is read, and the open is recorded before anything is sent. sourceState says whether the source is available as it was, is no longer in the configuration (removed) or now points at another database (repointed). An identifier that does not exist, is not a UUID, belongs to another user or is deleted gives the same 404.',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           responses: {
             '200': { description: 'The investigation and its draft', headers: { ETag: { description: "The investigation's version as a strong tag", schema: { type: 'string' } } }, content: jsonBody('InvestigationResponse') },
             '400': { description: 'A query parameter was sent', content: jsonBody('ErrorResponse') },
             '404': { description: 'No such investigation of this caller', content: jsonBody('ErrorResponse') },
             '500': { description: 'The investigation could not be read', content: jsonBody('ErrorResponse') },
+            '503': { description: 'Who opened the investigation could not be recorded (AUDIT_UNAVAILABLE), so nothing of it is sent', content: jsonBody('ErrorResponse') },
           },
         },
         put: {

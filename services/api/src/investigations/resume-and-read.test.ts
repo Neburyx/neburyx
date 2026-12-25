@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { investigationResponseSchema, openInvestigationResponseSchema, type AuditEvent } from '@neburyx/contracts';
+import { investigationResponseSchema, openInvestigationResponseSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -53,10 +53,23 @@ function row(overrides: Partial<InvestigationRow> = {}): InvestigationRow {
   };
 }
 
-async function started(answer: ExecuteOutcome = entityRows(WIDGET), store: MemoryAppStore = memoryAppStore(), appMapping = mapping) {
+async function started(answer: ExecuteOutcome = entityRows(WIDGET), store: MemoryAppStore = memoryAppStore(), appMapping = mapping, readAudit?: AuditSink) {
   const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), () => Promise.resolve(answer)));
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate, ...(readAudit === undefined ? {} : { seams: { ...communitySeams(), readAudit } }) });
   return { app, store, executor };
+}
+
+/** A durable writer that keeps what it takes, and refuses the opens of investigations while told to. */
+function recordedOpens() {
+  const state = { down: false, opens: [] as AuditEvent[] };
+  const sink: AuditSink = {
+    record: async (event) => {
+      if (event.action !== 'investigation.open') return;
+      if (state.down) throw new Error('the audit store is down');
+      state.opens.push(event);
+    },
+  };
+  return { state, sink };
 }
 
 const asOther = (store: MemoryAppStore): MemoryAppStore => ({ ...store, localPrincipal: () => Promise.resolve({ ...LOCAL_IDENTITY.principal, id: OTHER }) });
@@ -167,6 +180,26 @@ describe('POST /v1/investigations with a case reference', () => {
     await app.close();
   });
 
+  it('records who is answered with a stored investigation of a source that now points elsewhere, and answers nothing of it when that cannot be stored', async () => {
+    const { state, sink } = recordedOpens();
+    const store = memoryAppStore();
+    store.investigations.push(row({ sourceIdentityHash: 'a-hash-of-another-database' }));
+    store.drafts.push(draftFor(row().id, '0192f000-0000-7000-8000-0000000000d1'));
+    const { app } = await started(entityRows(WIDGET), store, mapping, sink);
+    state.down = true;
+    const refused = await post(app, body());
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toEqual({ error: expect.objectContaining({ code: 'AUDIT_UNAVAILABLE' }) });
+    state.down = false;
+    const answered = await post(app, body());
+    expect(answered.statusCode).toBe(200);
+    expect(state.opens).toEqual([{ actorId: ME, actorRole: LOCAL_IDENTITY.principal.role, action: 'investigation.open', result: 'success', sourceId: 'demo', investigationId: row().id, traceId: answered.headers['x-trace-id'] }]);
+    // a new investigation is read from the source, whose event says who saw it
+    expect((await post(app, body({ caseRef: 'CASE-2' }))).statusCode).toBe(201);
+    expect(state.opens).toHaveLength(1);
+    await app.close();
+  });
+
   const failures: readonly (readonly [string, ExecuteOutcome, number, string])[] = [
     ['the entity is gone', entityRows(), 404, 'NOT_FOUND'],
     ['the source is down', { status: 'unavailable', reason: 'unreachable' }, 503, 'SOURCE_UNAVAILABLE'],
@@ -191,6 +224,30 @@ describe('GET /v1/investigations/{id}', () => {
     const created = openInvestigationResponseSchema.parse((await post(parts.app, body())).json());
     return { ...parts, id: created.investigation.id };
   }
+
+  it('gives nothing of an investigation whose open cannot be recorded, and records who saw it once it can', async () => {
+    const { state, sink } = recordedOpens();
+    const { app } = await started(entityRows(WIDGET), memoryAppStore(), mapping, sink);
+    const { id } = openInvestigationResponseSchema.parse((await post(app, body())).json()).investigation;
+    state.down = true;
+    const refused = await app.inject({ method: 'GET', url: `/v1/investigations/${id}` });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toEqual({ error: expect.objectContaining({ code: 'AUDIT_UNAVAILABLE' }) });
+    expect(refused.headers['etag']).toBeUndefined();
+    state.down = false;
+    const answered = await app.inject({ method: 'GET', url: `/v1/investigations/${id}` });
+    expect(answered.statusCode).toBe(200);
+    expect(state.opens).toEqual([{ actorId: ME, actorRole: LOCAL_IDENTITY.principal.role, action: 'investigation.open', result: 'success', sourceId: 'demo', investigationId: id, traceId: answered.headers['x-trace-id'] }]);
+    await app.close();
+  });
+
+  it('records no open of an investigation that is not there to be seen', async () => {
+    const { state, sink } = recordedOpens();
+    const { app } = await started(entityRows(WIDGET), memoryAppStore(), mapping, sink);
+    expect((await app.inject({ method: 'GET', url: '/v1/investigations/0192f000-0000-7000-8000-0000000000ee' })).statusCode).toBe(404);
+    expect(state.opens).toEqual([]);
+    await app.close();
+  });
 
   it('answers the investigation and the caller’s draft, with the version as the ETag, and reads no source', async () => {
     const { app, id, executor } = await opened();

@@ -177,7 +177,7 @@ describe('the written audit rule of each route', () => {
       'GET /v1/other: names a stored answer of another route',
     ]);
     const recorded = PERSISTED_PAYLOADS.map((entry) => ({ ...entry, disposition: 'delivery-event' as const }));
-    expect(faultsOf(ROUTE_RULES, recorded).map((fault) => fault.split(': ')[0])).toEqual(['GET /v1/sources', 'GET /v1/investigations', 'GET /v1/investigations/:id', 'GET /v1/exports/:id']);
+    expect(faultsOf(ROUTE_RULES, recorded).map((fault) => fault.split(': ')[0])).toEqual(['GET /v1/sources', 'GET /v1/investigations', 'GET /v1/exports/:id']);
   });
 });
 

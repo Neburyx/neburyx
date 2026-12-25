@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { AGENT_RUN_ENDED_STATES, agentRunStartResponseSchema, agentRunStatusResponseSchema, edgeRefSegmentOf, entityViewKey, savedPatternSchema, searchResultSchema, type AuditSink } from '@neburyx/contracts';
+import { AGENT_RUN_ENDED_STATES, agentRunStartResponseSchema, agentRunStatusResponseSchema, edgeRefSegmentOf, entityViewKey, openInvestigationResponseSchema, savedPatternSchema, searchResultSchema, type AuditSink } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import { communitySeams } from '../seams/community-seams.js';
@@ -48,6 +48,7 @@ let fuzz: FuzzRig;
 let moreCursor = '';
 let edge = '';
 let savedPattern = '';
+let opened = '';
 
 beforeAll(async () => {
   fuzz = await startFuzzRig({ respond, seams: { policy: communitySeams().policy, readAudit: toggled } });
@@ -55,6 +56,7 @@ beforeAll(async () => {
   const found = searchResultSchema.parse((await fuzz.post('/v1/search/entities', { sourceId: FUZZ_SOURCE, text: 'needle' })).json());
   moreCursor = found.exactNextCursor ?? '';
   savedPattern = savedPatternSchema.parse((await fuzz.post('/v1/patterns', { sourceId: FUZZ_SOURCE, kind: 'definition', name: 'Ring', definition: oneHop })).json()).id;
+  opened = openInvestigationResponseSchema.parse((await fuzz.post('/v1/investigations', { sourceId: FUZZ_SOURCE, entity })).json()).investigation.id;
 }, 60_000);
 
 afterAll(async () => {
@@ -80,6 +82,7 @@ const GRAPH: Readonly<Record<string, () => Promise<{ readonly statusCode: number
   'POST /v1/patterns/run': post('/v1/patterns/run', () => ({ sourceId: FUZZ_SOURCE, definition: oneHop, anchor: ref })),
   'POST /v1/patterns/:id/run': () => fuzz.post(`/v1/patterns/${savedPattern}/run`, { anchor: ref }),
   'POST /v1/investigations': post('/v1/investigations', () => ({ sourceId: FUZZ_SOURCE, entity })),
+  'GET /v1/investigations/:id': () => get(`/v1/investigations/${opened}`)(),
   'GET /v1/patterns': get(`/v1/patterns?sourceId=${FUZZ_SOURCE}`),
   'HEAD /v1/patterns': () => fuzz.app.inject({ method: 'HEAD', url: `/v1/patterns?sourceId=${FUZZ_SOURCE}` }),
 };

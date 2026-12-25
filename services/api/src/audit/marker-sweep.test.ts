@@ -109,6 +109,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(`only a turn of the extension can store a screening; ${SCREENING_PROOF} pins the event`, 'GET /v1/investigations/:id/screenings/:screeningId', 'screening.read'),
   ...because('the elements of a stored screening are read again through the gate, and only a turn of the extension can store a screening; the event is the one POST /v1/graph/read-refs writes here', 'GET /v1/investigations/:id/screenings/:screeningId', 'graph.read_refs'),
   ...because('a denial is recorded with the result refused', 'POST /v1/lookup/deny', 'lookup.approval'),
+  ...because('only a stored investigation of a source that changed is answered with no read; investigations/open-investigation.test.ts pins the event', 'POST /v1/investigations', 'investigation.open'),
 };
 
 const log = eventLog();

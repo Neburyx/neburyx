@@ -1106,12 +1106,21 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const params = z.object({ id: z.uuid() }).safeParse(request.params);
       return params.success ? options.store.readInvestigationSourceId(params.data.id, principalOf(request).id) : undefined;
     });
+    /** Who saw a saved investigation: stored before anything of it is sent, as the event of a read is. */
+    const recordOpened = async (request: FastifyRequest, investigation: { readonly id: string; readonly sourceId: string }): Promise<void> => {
+      if (dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, 'investigations.snapshot') !== 'delivery-event') return;
+      const principal = principalOf(request);
+      await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: principal.id, actorRole: principal.role, action: 'investigation.open', result: 'success', sourceId: investigation.sourceId, investigationId: investigation.id, traceId: request.id }, request.log);
+    };
+
     app.post('/v1/investigations', { config: { permission: 'principal', capability: saving(bodySource) } }, async (request, reply) => {
       const body = openInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       const read = 'value' in body.data.entity && body.data.entity.sourceId === body.data.sourceId ? await seenBy(request.id, principal, body.data.sourceId) : mapping;
       const answer = await investigations.open({ traceId: request.id, principal: principal, request: canonicalOpen(read, referenceKeys, body.data), signal: signalOf(request) });
+      // a stored investigation of a source that changed is answered without reading it: no read's event says who saw it
+      if (answer.body.investigation.sourceState !== 'available') await recordOpened(request, answer.body.investigation);
       return reply
         .code(answer.created ? 201 : 200)
         .header('etag', `"${answer.body.investigation.version}"`)
@@ -1319,6 +1328,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.read({ traceId: request.id, id: params.data.id, principal: principal, signal: signalOf(request) }), request.log);
+      await recordOpened(request, answer.investigation);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
 
