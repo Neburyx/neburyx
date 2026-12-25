@@ -12,6 +12,7 @@ import {
   summaryResponseSchema,
   type AuditEvent,
 } from '@neburyx/contracts';
+import { runEventsOf, runTraceOf } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAuditQueue } from '../audit/queue.js';
@@ -29,18 +30,27 @@ let unreadablePolicy = false;
 /** A policy of its own may let a person save and not use AI features, which no built-in role does. */
 let withoutAi = false;
 let heldReads: { readonly released: Promise<void>; readonly entered: () => void } | undefined;
+/** The policy takes the source away, after this many more decisions on it, while the grants of the person stay as they were. */
+let refuseAfter: number | undefined;
+const sourceTaken = (): boolean => refuseAfter !== undefined && refuseAfter-- <= 0;
+/** What the extension wrote on its durable writer, the events of the runs among them. */
+const durableEvents: AuditEvent[] = [];
+let onDurable: ((event: AuditEvent) => void) | undefined;
 
 const principal = (): Principal => ({ id: person.id, displayName: 'Synthetic Person', role: person.role, grants: person.granted ? [{ sourceId: 'demo', viewSensitive: false }] : [], grantsVersion: 0 });
 const roles = createRolePolicy();
 const policy: PolicyProvider = {
-  authorizeSource: (request) => roles.authorizeSource(request),
+  authorizeSource: (request) => (sourceTaken() ? Promise.resolve({ allowed: false, reason: 'no-grant' }) : roles.authorizeSource(request)),
   decidePerson: async (request) => {
     if (unreadablePolicy) throw new Error('lookup failed');
     const decision = await roles.decidePerson?.(request);
     if (decision === undefined) throw new Error('no decision');
     return withoutAi && decision.allowed ? { ...decision, capabilities: decision.capabilities.filter((capability) => capability !== 'ai') } : decision;
   },
-  decideSource: (request) => (unreadablePolicy ? Promise.reject(new Error('lookup failed')) : (roles.decideSource?.(request) ?? Promise.reject(new Error('no decision')))),
+  decideSource: (request) => {
+    if (sourceTaken()) return Promise.resolve({ allowed: false, reason: 'no-grant' });
+    return unreadablePolicy ? Promise.reject(new Error('lookup failed')) : (roles.decideSource?.(request) ?? Promise.reject(new Error('no decision')));
+  },
 };
 const answer = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => {
   if (heldReads === undefined || call.templateId !== 'entity-load-many') return undefined;
@@ -48,7 +58,7 @@ const answer = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => {
   return heldReads.released.then(() => ({ status: 'rows', rows: [] }));
 };
 
-const start = (options: DeliveryRigOptions = {}) => startDeliveryRig({ sink: { record: async () => undefined } }, { principals: { resolve: async () => principal() }, policy, answer, ...options });
+const start = (options: DeliveryRigOptions = {}) => startDeliveryRig({ sink: { record: async (event) => (durableEvents.push(event), onDurable?.(event), undefined) } }, { principals: { resolve: async () => principal() }, policy, answer, ...options });
 
 let rig: DeliveryRig;
 beforeAll(async () => {
@@ -63,6 +73,8 @@ function asInvestigator(): void {
   unreadablePolicy = false;
   withoutAi = false;
   heldReads = undefined;
+  refuseAfter = undefined;
+  onDurable = undefined;
 }
 beforeEach(asInvestigator);
 
@@ -380,6 +392,23 @@ describe('the agent and a role that may not use AI features', () => {
     } finally {
       release();
     }
+  });
+
+  it('records an element read refused during a run as that of the read, never as the end of the run, whose events still read', async () => {
+    const refusedActions = new Set<string>();
+    // taken away at each decision in turn once the run has said it started, so one of the runs is refused at its read of the elements
+    for (let after = 0; after < 8; after += 1) {
+      asInvestigator();
+      onDurable = (event) => (event.action === 'agent.run.started' ? void (refuseAfter = after) : undefined);
+      const runId = runIdOf(await startRun(rig, `agent-start-${randomUUID()}`));
+      const ofRun = (events: readonly AuditEvent[]) => events.filter((event) => event.traceId === runTraceOf(runId));
+      await expect.poll(() => ofRun(durableEvents).some((event) => event.action === 'agent.run.closed'), { timeout: 3_000 }).toBe(true);
+      for (const event of ofRun(rig.events).filter((entry) => entry.result === 'denied')) refusedActions.add(event.action);
+      const rows = ofRun([...durableEvents, ...rig.events]).filter((event) => event.action === 'agent.run.started' || event.action === 'agent.run.closed');
+      expect(runEventsOf(runId, rows.map((event) => ({ action: event.action, detail: event.detail }))).closed).toBeDefined();
+    }
+    expect(refusedActions).toContain('graph.read_refs');
+    expect(refusedActions).not.toContain('agent.run.closed');
   });
 
   it('does not replay a stored run start to a person whose role changed', async () => {
