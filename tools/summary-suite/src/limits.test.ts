@@ -1,8 +1,8 @@
 import { promptRecordOf, type ModelAnswer, type ModelRequest } from '@neburyx/ee-ask';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defined, expectNoText, hashOfValue, sha256Of, SuiteCheckFailed } from './checks.js';
+import { defined, expectNoText, keyedHashOfValue, sha256Of, SuiteCheckFailed } from './checks.js';
 import { loadCases, readingOf, type LabelledCase } from './cases.js';
-import { failure, replyOf, startRig } from './testing/rig.js';
+import { failure, KEYS, replyOf, startRig } from './testing/rig.js';
 
 const set = loadCases();
 const first = (labelled: LabelledCase): string => defined(labelled.entities[0], 'an entity').name;
@@ -127,7 +127,7 @@ describe('the record of a click and its events', () => {
       for (const event of perCall) expect(event.detail).toMatchObject({ ai: { modelRef: 'claude-sonnet-5-5', promptId: 'case-summary', promptVersion: '1', promptSha256: rig.instructions.sha256, runId, tokensIn: 100, tokensOut: 20 } });
       const refs = [view.nodes.map((node) => node.ref), view.edges.filter((edge) => 'stableId' in edge.ref).map((edge) => edge.ref), [], []];
       expect(closing[0]?.detail).toMatchObject({
-        summary: { elements: view.nodes.length + view.edges.length, elementsSha256: hashOfValue(refs), calls: 2, modelRef: 'claude-sonnet-5-5', instructionsSha256: sha256Of(rig.instructions.text), runId, outcome: 'ok', sentencesKept: 1, sentencesRemoved: 0 },
+        summary: { elements: view.nodes.length + view.edges.length, elementsSha256: keyedHashOfValue(KEYS.current.bytes, 'neburyx.audit.summary-elements.v1', refs), calls: 2, modelRef: 'claude-sonnet-5-5', instructionsSha256: sha256Of(rig.instructions.text), runId, outcome: 'ok', sentencesKept: 1, sentencesRemoved: 0 },
       });
       expectNoText(rig.events, ['SENTINEL-REPLY-TEXT', defined(rig.requests[0], 'a request').values, `${first(labelled)} is listed.`]);
     }

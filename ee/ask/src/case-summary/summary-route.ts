@@ -2,6 +2,7 @@ import { ExtensionRefusal, summaryRequestSchema, summaryResponseSchema, type Cas
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
+import type { TokenKeys } from './token-keys.js';
 import { SUMMARY_CLOSING_ACTION, SummaryHandled, auditInvestigationOf, elementCountOf, elementsHashOf } from './summarizer.js';
 
 const SUMMARY_URL = '/v1/summary';
@@ -9,7 +10,7 @@ const SUMMARY_URL = '/v1/summary';
 type EarlyOutcome = 'tooLarge' | 'read-failed' | 'cancelled' | 'error' | 'unavailable';
 
 /** Records the closing event of a click that ended in the route, before or around the summarizer. The event is queued: a refusal or a failure the route is passing on keeps its own answer, whatever becomes of the event. */
-async function closeEarly(request: ExtensionRequest, role: 'administrator' | 'investigator', body: SummaryRequest, outcome: EarlyOutcome): Promise<void> {
+async function closeEarly(request: ExtensionRequest, role: 'administrator' | 'investigator', body: SummaryRequest, outcome: EarlyOutcome, keys: TokenKeys | undefined): Promise<void> {
   const summarizer = request.caseSummarizer;
   if (summarizer.recordEarlyEnd !== undefined) {
     try {
@@ -21,7 +22,7 @@ async function closeEarly(request: ExtensionRequest, role: 'administrator' | 'in
     }
     return;
   }
-  const detail: CaseSummaryAuditDetail = { elements: elementCountOf(body), elementsSha256: elementsHashOf(body), calls: 0, outcome };
+  const detail: CaseSummaryAuditDetail = { elements: elementCountOf(body), ...(keys === undefined ? {} : { elementsSha256: elementsHashOf(keys, body) }), calls: 0, outcome };
   // the application queues the event and counts and logs its own failures
   await request.audit
     .record({ actorId: request.principalId, actorRole: role, action: SUMMARY_CLOSING_ACTION, result: outcome === 'tooLarge' ? 'refused' : 'failed', sourceId: body.sourceId, ...auditInvestigationOf(body.investigationId), traceId: request.traceId, detail: { summary: detail } })
@@ -32,7 +33,7 @@ async function closeEarly(request: ExtensionRequest, role: 'administrator' | 'in
 const sameNames = (read: unknown, began: unknown): boolean => JSON.stringify(read) === JSON.stringify(began);
 
 /** Drafts the summary of the view the request names, through the application's `CaseSummarizer`; the Community default and a summarizer that is not available both answer that the feature is not in this edition. */
-export function createSummaryRoute(options: { readonly refusals?: RefusalRecorder } = {}): ExtensionRoute {
+export function createSummaryRoute(options: { readonly refusals?: RefusalRecorder; readonly tokenKeys?: () => TokenKeys | undefined } = {}): ExtensionRoute {
   return {
     method: 'POST',
     url: SUMMARY_URL,
@@ -63,13 +64,13 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       const { caseSummarizer } = request;
       const body = summaryRequestSchema.parse(request.body);
       if (!caseSummarizer.availability().available) {
-        await closeEarly(request, role, body, 'unavailable');
+        await closeEarly(request, role, body, 'unavailable', options.tokenKeys?.());
         throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
       }
       const refs = { entities: body.entities, edges: body.edges, aggregates: body.aggregates, derived: body.derived };
       const elements = refs.entities.length + refs.edges.length + refs.aggregates.length + refs.derived.length;
       if (elements > caseSummarizer.maxElements) {
-        await closeEarly(request, role, body, 'tooLarge');
+        await closeEarly(request, role, body, 'tooLarge', options.tokenKeys?.());
         return { status: 'tooLarge', limit: 'elements', elements, cap: caseSummarizer.maxElements };
       }
       const { readElements } = gateClientOf(request);
@@ -77,7 +78,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       // asked before the read: the draft is bound to the decision it started under, and without one nothing is read
       const policyVersion = await sourceVersionNow(request, body.sourceId);
       const unbound = async (): Promise<ExtensionRefusal> => {
-        await closeEarly(request, role, body, 'read-failed');
+        await closeEarly(request, role, body, 'read-failed', options.tokenKeys?.());
         return new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       };
       // a source the person may not read is left to the read, which refuses it as it always has and reads nothing
@@ -86,14 +87,14 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       try {
         reading = await readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true }, refs);
       } catch (error) {
-        await closeEarly(request, role, body, request.signal.aborted ? 'cancelled' : 'read-failed');
+        await closeEarly(request, role, body, request.signal.aborted ? 'cancelled' : 'read-failed', options.tokenKeys?.());
         throw error;
       }
       if (policyVersion === undefined) throw await unbound();
       // the elements, the names that go with them and the version the draft is bound to are of one decision: what changed since the request began ends it, with nothing sent to the model
       const under = reading.readUnder;
       if (under === undefined || under.policyVersion !== policyVersion || !sameNames(under.hiddenTypes, request.hiddenTypes?.(body.sourceId)) || !sameNames(under.typeDescriptions, request.typeDescriptions?.(body.sourceId))) {
-        await closeEarly(request, role, body, 'read-failed');
+        await closeEarly(request, role, body, 'read-failed', options.tokenKeys?.());
         throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
       }
       try {
@@ -104,7 +105,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
           throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         }
         if (error instanceof SummaryHandled) throw error.handled;
-        await closeEarly(request, role, body, request.signal.aborted ? 'cancelled' : 'error');
+        await closeEarly(request, role, body, request.signal.aborted ? 'cancelled' : 'error', options.tokenKeys?.());
         throw error;
       }
     },

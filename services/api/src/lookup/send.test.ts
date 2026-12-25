@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { errorResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { buildApp } from '../app.js';
-import { createSigner, deriveSigningKey } from '../ask/signing-key.js';
+import { createSigner, deriveAuditPayloadKey, deriveSigningKey } from '../ask/signing-key.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { contentHashOf, initialDraftDocuments } from '../investigations/draft.js';
 import { createLogger } from '../logger.js';
@@ -110,7 +112,7 @@ async function started(options: Options = {}) {
   const store = options.store ?? seeded();
   const transport = options.transport ?? createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
   const { person } = options;
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
   return { app, store, queued, durable, lines, executor };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
@@ -306,6 +308,24 @@ describe('POST /v1/lookup/send', () => {
     expect([response.statusCode, response.json()]).toEqual([200, { denied: true }]);
     expect(asked).toEqual([]);
     expect(requestsToStandin()).toBe(0);
+  });
+
+  it('keeps a hash of the payload that only the application\'s key confirms, the same for the same payload under the same key', async () => {
+    const hashes: string[] = [];
+    for (let run = 0; run < 2; run += 1) {
+      reset();
+      const rig = await started({});
+      await sendOf(rig, (await prepare(rig)).approvalToken);
+      const detail = rig.durable.find((event) => event.action === 'lookup.send')?.detail;
+      hashes.push(z.object({ lookup: z.object({ payloadHash: z.string() }) }).parse(detail).lookup.payloadHash);
+    }
+    expect(hashes[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashes[1]).toBe(hashes[0]);
+    const plain = createHash('sha256').update(BODY).digest('hex');
+    // whoever guesses the body cannot confirm the guess from the trail: only the key made for the audit does
+    expect(hashes[0]).not.toBe(plain);
+    expect(hashes[0]).toBe(createSigner(deriveAuditPayloadKey(KEY))(plain));
+    expect(hashes[0]).not.toBe(createSigner(deriveSigningKey(KEY))(plain));
   });
 
   it('sends exactly the prepared payload once, with the first record stored before the request and the second before the answer, and shows the result as outside material', async () => {

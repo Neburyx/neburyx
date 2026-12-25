@@ -1,5 +1,5 @@
 import { renderForExport } from './export-render.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { AuditResult, AuditSink, CaseSummarizer, CaseSummaryAuditDetail, CaseSummaryInput, CaseSummaryOutcome, SummarySentence } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { AuditUnavailableError, type AuditedModelCall } from '@neburyx/ee-ai-runtime';
@@ -74,8 +74,13 @@ export class SummaryHandled extends Error {
   }
 }
 
-export const elementsHashOf = (refs: { readonly entities: readonly unknown[]; readonly edges: readonly unknown[]; readonly aggregates: readonly unknown[]; readonly derived: readonly unknown[] }): string =>
-  createHash('sha256').update(canonicalText([refs.entities, refs.edges, refs.aggregates, refs.derived])).digest('hex');
+const ELEMENTS_PURPOSE = 'neburyx.audit.summary-elements.v1';
+
+/** The event's hash of what was named, under a key of its own made from the operator's summary key, so a reader of the trail cannot confirm a guessed stable ID by hashing it. */
+export const elementsHashOf = (keys: TokenKeys, refs: { readonly entities: readonly unknown[]; readonly edges: readonly unknown[]; readonly aggregates: readonly unknown[]; readonly derived: readonly unknown[] }): string =>
+  createHmac('sha256', createHmac('sha256', keys.current.bytes).update(ELEMENTS_PURPOSE).digest())
+    .update(canonicalText([refs.entities, refs.edges, refs.aggregates, refs.derived]))
+    .digest('hex');
 
 export const elementCountOf = (refs: { readonly entities: readonly unknown[]; readonly edges: readonly unknown[]; readonly aggregates: readonly unknown[]; readonly derived: readonly unknown[] }): number =>
   refs.entities.length + refs.edges.length + refs.aggregates.length + refs.derived.length;
@@ -121,9 +126,10 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
     const publish = async (calls: number, outcome: CaseSummaryAuditDetail['outcome'], result: AuditResult, checked?: Checked): Promise<void> => {
       const sink = options.audit();
       if (sink === undefined) throw new AuditUnavailableError();
+      const keys = options.tokenKeys();
       const detail: CaseSummaryAuditDetail = {
         elements: elementCountOf(input.request),
-        elementsSha256: elementsHashOf(input.request),
+        ...(keys === undefined ? {} : { elementsSha256: elementsHashOf(keys, input.request) }),
         calls,
         modelRef: settings.model,
         promptId: PROMPT_ID,

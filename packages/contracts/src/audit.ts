@@ -115,7 +115,7 @@ export type AskRunAuditDetail = z.infer<typeof askRunAuditDetailSchema>;
 export const CASE_SUMMARY_OUTCOMES = ['ok', 'tooLarge', 'timeLimit', 'unavailable', 'format', 'timeout', 'unreachable', 'rate-limited', 'refused', 'truncated', 'rejected', 'provider-error', 'bad-reply', 'read-failed', 'error', 'cancelled', 'partial', 'unsupported'] as const;
 
 /**
- * What a click of the case summary leaves in its closing audit event: how many elements the request named, the SHA-256 of their references (so one request is told from another without holding a reference), the
+ * What a click of the case summary leaves in its closing audit event: how many elements the request named, a keyed hash of their references (so one request is told from another without holding a reference), the
  * calls made, the model and prompt that were used, and how it ended; never an instruction, the text sent, a reply or an element.
  */
 /** What a capture of an evidence pack left: the pack, its hash, how many elements it holds and its size; never a value, a name or a path. */
@@ -136,7 +136,8 @@ export type EvidencePackAccessAuditDetail = z.infer<typeof evidencePackAccessAud
 
 export const caseSummaryAuditDetailSchema = z.strictObject({
   elements: wholeCount,
-  elementsSha256: sha256Hex,
+  /** A keyed hash of what was named; absent where there is no key to make it with. */
+  elementsSha256: sha256Hex.optional(),
   calls: wholeCount,
   modelRef: label.optional(),
   promptId: label.optional(),
@@ -278,7 +279,7 @@ type ValuesCut = z.infer<typeof valuesCutSchema>;
 
 /**
  * What an outside lookup left in the audit log, one phase at a time. Identifiers, closed lists and counts only: the send identifier (the approval's own), the destination's identifier, the
- * operator's parameter names, the SHA-256 of the payload, the outcome and the bytes read. Never a value, a returned text, a URL or a credential.
+ * operator's parameter names, a keyed hash of the payload, the outcome and the bytes read. Never a value, a returned text, a URL or a credential.
  */
 const lookupAuditDetailSchema = z.discriminatedUnion('phase', [
   z.strictObject({
@@ -422,7 +423,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ sensitiveAccess: sensitiveAccessAuditDetailSchema }),
   z.strictObject({ oversightList: z.strictObject({ status: z.enum(['open', 'closed', 'archived']), rows: wholeCount }) }),
   z.strictObject({ reason: z.enum(['cancelled', 'timeout', ...AI_ROUTE_REFUSAL_REASONS]) }),
-  z.strictObject({ target: z.enum(['entity', 'evidence']), type: z.string() }),
+  z.strictObject({ target: z.enum(['entity', 'evidence']), type: z.string().optional() }),
   z.strictObject({ counts: z.strictObject({ nodes: wholeCount, edges: wholeCount, missing: wholeCount }) }),
   z.strictObject({ delivered: z.strictObject({ items: wholeCount }) }),
   z.strictObject({
@@ -477,7 +478,7 @@ export type AuditDetail =
   /** How many team memberships a sign-in made and ended: counts only, never a group name. */
   | { readonly grantChange?: never; readonly membershipChange: MembershipChangeAuditDetail; readonly roleChange?: never; readonly cut?: never; readonly step?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never; readonly summary?: never; readonly evidencePack?: never; readonly evidencePackAccess?: never; readonly notes?: never; readonly turn?: never; readonly threadClear?: never; readonly lookup?: never; readonly run?: never; readonly savedList?: never }
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly reason: 'cancelled' | 'timeout' | (typeof AI_ROUTE_REFUSAL_REASONS)[number]; readonly target?: never; readonly type?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
-  | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly target: 'entity' | 'evidence'; readonly type: string; readonly reason?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
+  | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly target: 'entity' | 'evidence'; readonly type?: string; readonly reason?: never; readonly counts?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never }
   /** How many items a stored answer that was handed out held: a count only. */
   | { readonly grantChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly delivered: { readonly items: number }; readonly counts?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly export?: never; readonly ai?: never; readonly fileQuery?: never; readonly askRun?: never; readonly oversightList?: never }
   /** A page of the oversight list: the status asked for and how many rows it held; never a title, a name or search text. */

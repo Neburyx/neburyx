@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { RELATIONSHIP_COUNT_LABEL, type CaseSummaryOutcome, type SummarySentence } from '@neburyx/contracts';
 import { z } from 'zod';
 
@@ -315,8 +315,8 @@ function sorted(value: unknown): unknown {
 
 export const sha256Of = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
-/** The SHA-256 of a value written as JSON with its keys in order, worked out here and not by the product. */
-export const hashOfValue = (value: unknown): string => sha256Of(JSON.stringify(sorted(value)));
+/** The HMAC, under a key derived from `key` for one purpose, of a value written as JSON with its keys in order, worked out here and not by the product. */
+export const keyedHashOfValue = (key: Buffer, purpose: string, value: unknown): string => createHmac('sha256', createHmac('sha256', key).update(purpose).digest()).update(JSON.stringify(sorted(value))).digest('hex');
 
 
 const RANK_UP = new Set(['largest', 'biggest', 'greatest', 'highest', 'maximum', 'latest']);

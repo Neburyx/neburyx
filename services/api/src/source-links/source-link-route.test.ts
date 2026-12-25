@@ -217,6 +217,17 @@ describe('GET /v1/source-links/{ref} for an entity', () => {
     await app.close();
   });
 
+  it.each([
+    ['an entity type', entityUrl('TYPED-BY-HAND', 'W-1'), 'entity'],
+    ['a relationship type', edgeUrl({ ...edgeRef(), type: 'TYPED-BY-HAND' }, '?record=R-1'), 'evidence'],
+  ] as const)('keeps no type in the event of a link that names %s the mapping does not declare', async (_name, url, target) => {
+    const { app, linkEvents } = await started(widgetAnswer);
+    await get(app, url);
+    expect(linkEvents().map((event) => event.detail)).toEqual([{ target }]);
+    expect(JSON.stringify(linkEvents())).not.toContain('TYPED-BY-HAND');
+    await app.close();
+  });
+
   it('audits denied for an unreadable source and refused for the other refusals', async () => {
     const { app, linkEvents } = await started(widgetAnswer);
     await get(app, entityUrl('gadget', 'GT-1'));
@@ -358,7 +369,7 @@ describe('GET /v1/source-links/{edgeRef}?record=', () => {
     const events: AuditEvent[] = [];
     const cancelled = { read: cancelledRead };
     const defaults = communitySeams();
-    const service = createSourceLinkService({ access: createSourceAccess({ durableAudit: defaults.audit, mapping, seams: defaults, logger: { warn: () => undefined } }), entities: cancelled, edges: cancelled, audit: { record: (event) => Promise.resolve(void events.push(event)) }, references: keys, logger: { warn: () => undefined } });
+    const service = createSourceLinkService({ access: createSourceAccess({ durableAudit: defaults.audit, mapping, seams: defaults, logger: { warn: () => undefined } }), mapping, entities: cancelled, edges: cancelled, audit: { record: (event) => Promise.resolve(void events.push(event)) }, references: keys, logger: { warn: () => undefined } });
     const principal = (await memoryAppStore().localPrincipal());
     await expect(service.open({ traceId: 'tr-1', principal, link: { form: 'stored', ref: edgeRef() }, record: 'R-1', mask: false, headers: {} })).rejects.toBeInstanceOf(RequestCancelled);
     expect(events).toEqual([]);

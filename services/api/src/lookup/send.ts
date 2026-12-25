@@ -44,6 +44,8 @@ interface Deps {
   /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
   readonly stillAllowed?: ((principal: Principal) => Promise<unknown>) | undefined;
   readonly sign: (text: string) => string;
+  /** What the event keeps of the payload's hash: keyed, so the trail confirms no guess of what was sent. */
+  readonly recordedHash: (payloadHash: string) => string;
   /** The writer of events that must be stored before the request leaves and before its answer is shown. */
   readonly durable: AuditSink;
   /** The queued writer, for what is only a record of what became of an approval. */
@@ -144,7 +146,7 @@ export function createLookupSender(deps: Deps): LookupSender {
           return false;
         };
         // the first record is stored before one byte leaves: when it cannot be, nothing is sent
-        if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: built.hash } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+        if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: deps.recordedHash(built.hash) } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
 
         // a payload leaves only while the person is who the request started as, asked last, after its record is stored
         try {

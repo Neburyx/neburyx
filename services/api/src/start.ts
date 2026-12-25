@@ -13,7 +13,7 @@ import { createEventQueue, type EventQueue } from './audit/queue.js';
 import { PATTERN_AUDIT_ACTIONS, type PatternEvent } from './patterns/pattern-events.js';
 import { AUDIT_STOP_LIMIT_MS, auditSettingsOf } from './audit/settings.js';
 import { ConfigError, parseConfig } from './config.js';
-import { deriveSigningKey } from './ask/signing-key.js';
+import { deriveAuditPayloadKey, deriveSigningKey } from './ask/signing-key.js';
 import { createCursorCodec } from './gate/cursor/codec.js';
 import { isInContainer, warnIfExposed } from './exposure.js';
 import { IdentityModeMismatchError, IdentityStartError } from './identity/errors.js';
@@ -559,6 +559,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       lookup,
       cursors,
       signingKey: deriveSigningKey(cursorKeyMaterial),
+      auditPayloadKey: deriveAuditPayloadKey(cursorKeyMaterial),
       exportFiles,
       degreeVerdicts: usability,
       indexes: gate.indexes,

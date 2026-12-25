@@ -128,7 +128,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/search/facets-group.ts': view(1, SEARCH),
   'services/api/src/search/search-service.ts': view(9, api('search/search-hidden-types.test.ts', 'refuses a filter on a hidden type as it refuses one on a type the source does not declare')),
   'services/api/src/search/searchable.ts': view(1, api('ask/ask-runner.searchable.test.ts', 'are those of the types they may see, and no hidden type is named')),
-  'services/api/src/source-links/source-link-service.ts': view(5, api('source-links/source-link-service.test.ts', 'refuses the link of a type that is hidden from the person as one the view does not declare, and reads nothing')),
+  'services/api/src/source-links/source-link-service.ts': view(8, api('source-links/source-link-service.test.ts', 'refuses the link of a type that is hidden from the person as one the view does not declare, and reads nothing')),
   'services/api/src/source-ping/ping.ts': operator(2, 'checks that each source answers'),
   'services/api/src/source-ping/state.ts': operator(1, 'keeps the state of each source'),
   'services/api/src/source-rebind/command.ts': operator(1, 'the rebind command'),

@@ -6,7 +6,7 @@ import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import { buildLinkAddress } from '../mapping/link-address.js';
-import { isKeyed, type SourceModel } from '../mapping/model.js';
+import { isKeyed, type MappingModel, type SourceModel } from '../mapping/model.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import { readToken } from '../reference/token.js';
 import type { AuditEvent, AuditResult, AuditSink, Principal } from '../seams/seams.js';
@@ -33,6 +33,7 @@ export interface SourceLinkService {
 
 interface Deps {
   readonly access: SourceAccess;
+  readonly mapping: Pick<MappingModel, 'sources'>;
   readonly entities: EntityReader;
   readonly edges: EdgeReader;
   readonly audit: AuditSink;
@@ -70,6 +71,13 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
     traceId: request.traceId,
     ...(detail === undefined ? {} : { detail }),
   });
+
+  /** What the event says was asked for. A type the mapping does not declare is whatever the link holds, so it is not kept. */
+  function detailOf(link: SourceLinkRef): AuditEvent['detail'] {
+    const source = deps.mapping.sources.find((candidate) => candidate.id === link.ref.sourceId);
+    const [target, type, declared] = link.form === 'entity' ? (['entity', link.ref.entityType, source?.entities] as const) : (['evidence', link.ref.type, source?.relationships] as const);
+    return declared?.some((candidate) => candidate.type === type) === true ? { target, type } : { target };
+  }
 
   async function recordFailure(request: SourceLinkRequest, error: unknown, sourceId: string, detail: AuditEvent['detail']): Promise<void> {
     const result = resultOf(error);
@@ -115,7 +123,7 @@ export function createSourceLinkService(deps: Deps): SourceLinkService {
     async open(request) {
       const { link } = request;
       const sourceId = link.ref.sourceId;
-      const detail: AuditEvent['detail'] = { target: link.form === 'entity' ? 'entity' : 'evidence', type: link.form === 'entity' ? link.ref.entityType : link.ref.type };
+      const detail = detailOf(link);
       const { view } = await deps.access.requireView({ traceId: request.traceId, principal: request.principal, sourceId, auditAction: SOURCE_LINK_AUDIT_ACTION, rate: 'count' });
       let address: string;
       try {

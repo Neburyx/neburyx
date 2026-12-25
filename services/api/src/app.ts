@@ -97,7 +97,7 @@ import { searchExactTemplate } from './gate/templates/search-exact.js';
 import { createAskPatternFinder, createAskPatternLister } from './ask/patterns-lister.js';
 import { createFileQueryRunner } from './ask/file-query-run.js';
 import { createAskRunnerFactory } from './ask/ask-runner.js';
-import { createSigner, deriveSigningKey } from './ask/signing-key.js';
+import { createSigner, deriveAuditPayloadKey, deriveSigningKey } from './ask/signing-key.js';
 import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
@@ -151,6 +151,8 @@ export interface AppOptions {
   readonly cursors?: CursorCodec | undefined;
   /** The key that signs the Continue token of a heavy Ask run, derived from the cursor key material; absent, a key made for this copy alone. */
   readonly signingKey?: Buffer | undefined;
+  /** The key of the payload hashes the audit keeps (`deriveAuditPayloadKey`); absent, one made for this process. */
+  readonly auditPayloadKey?: Buffer | undefined;
   /** What the checks showed about how the source answers a count of neighbors; absent, every degree preview is bounded. */
   readonly degreeVerdicts?: DegreeVerdicts | undefined;
   /** Overrides the lifetime and size of the degree preview cache, which is only kept when the verdicts are given. */
@@ -758,6 +760,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       transport: options.lookupTransport ?? createLookupTransport(),
       stillAllowed,
       sign: signApproval,
+      recordedHash: createSigner(options.auditPayloadKey ?? deriveAuditPayloadKey(fallbackKeyMaterial)),
       durable: readAuditOf(options.seams ?? communitySeams()),
       refusalAudit: (options.seams ?? communitySeams()).audit,
       logger: options.logger,
@@ -789,7 +792,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return edgeDetailSchema.parse(detail);
     });
 
-    const sourceLinks = createSourceLinkService({ access, entities, edges, audit: readAuditOf(options.seams ?? communitySeams()), references: referenceKeys, logger: options.logger });
+    const sourceLinks = createSourceLinkService({ access, mapping, entities, edges, audit: readAuditOf(options.seams ?? communitySeams()), references: referenceKeys, logger: options.logger });
     app.get('/v1/source-links/:ref', { exposeHeadRoute: false, config: { permission: 'principal', navigation: true } }, async (request, reply) => {
       const path = sourceLinkPathSchema.safeParse(request.params);
       const query = sourceLinkQuerySchema.safeParse(request.query);
