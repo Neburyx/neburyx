@@ -13,7 +13,7 @@ const controller = new AbortController();
 process.on('SIGINT', () => controller.abort());
 process.on('SIGTERM', () => controller.abort());
 
-// the Enterprise gate takes its server from the environment alone, so it has no reason to read the settings file
+// the `enterprise` gate takes its server from the environment alone, so it has no reason to read the settings file
 const parsed = parseArgs(process.argv.slice(2));
 const connection = parsed.kind === 'run' && parsed.options.gate === 'enterprise' ? { ok: false as const } : neo4jConnection(process.env);
 const code = await runRelease(process.argv.slice(2), {

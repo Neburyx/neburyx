@@ -101,7 +101,6 @@ Path C. You clone the repository, build the image with `docker build -f deploy/d
 ## Questions and problems
 
 - Questions: [GitHub Discussions](../../discussions).
-- Talking to us about Enterprise: [Talk to us about Enterprise](../../discussions).
 - To report a problem: [GitHub Issues](../../issues).
 
 ## Layout

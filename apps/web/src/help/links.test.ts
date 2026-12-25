@@ -99,22 +99,3 @@ describe('the one place that holds the documentation targets', () => {
     expect(readFileSync(join(SOURCE_ROOT, 'workspace', 'legend-panel.tsx'), 'utf8')).toContain('href={STYLE_RULES_GUIDE}');
   });
 });
-
-describe('the discussions link of the README', () => {
-  const DISCUSSIONS = `${REPOSITORY_URL}/discussions`;
-  const README = fileURLToPath(new URL('../../../../README.md', import.meta.url));
-  const RENDERED_AT = `${REPOSITORY_URL}/blob/main/README.md`;
-  const targetOf = (text: string): string | undefined => /\[Talk to us about Enterprise\]\(([^)\s]+)\)/.exec(text.slice(text.indexOf('## Questions and problems')))?.[1];
-  const resolvesTo = (target: string | undefined, value: string): boolean => target !== undefined && new URL(target, RENDERED_AT).href === new URL(value).href;
-
-  it('points at the discussions of the repository, read the way GitHub renders the README', () => {
-    expect(resolvesTo(targetOf(readFileSync(README, 'utf8')), DISCUSSIONS)).toBe(true);
-  });
-
-  it('fails for a README target that differs, a missing one, and a changed address', () => {
-    const readme = '## Questions and problems\n- [Talk to us about Enterprise](../../issues)\n';
-    expect(resolvesTo(targetOf(readme), DISCUSSIONS)).toBe(false);
-    expect(resolvesTo(targetOf('## Questions and problems\n'), DISCUSSIONS)).toBe(false);
-    expect(resolvesTo('../../discussions', `${REPOSITORY_URL}/discussions`)).toBe(true);
-  });
-});

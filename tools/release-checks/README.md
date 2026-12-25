@@ -55,7 +55,7 @@ The suite checks build first (`pnpm build:deps` and the summary suite's own buil
 
 `--cut summary` and `--cut assistant` drop the criteria that rest only on a feature that is cut: the summary's part of C4 for the first, C5 and the assistant's part of C4 for the second. A dropped criterion shows `dropped: the feature is cut`, is never counted as passed, and the `Result:` line is judged on what remains; C1, C2, C3 and C6 are never dropped.
 
-## The Enterprise gate
+## The `enterprise` gate
 
 ```bash
 pnpm check:enterprise --record-dir <folder outside this repository> [--dry-run]

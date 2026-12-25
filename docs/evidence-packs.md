@@ -4,7 +4,7 @@ An evidence pack is a signed zip of the evidence behind an investigation: a mani
 
 ## What turns packs on
 
-Packs are on when both settings are given and good. Neither is part of the mapping file, and neither depends on the Enterprise switch.
+Packs are on when both settings are given and good. Neither is part of the mapping file, and neither depends on the `enterprise` profile.
 
 | Variable | What it holds | When packs are on |
 |---|---|---|

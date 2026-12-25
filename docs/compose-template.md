@@ -260,7 +260,7 @@ NEBURYX_CURSOR_KEY=
 # NEBURYX_TAG=latest
 # NEBURYX_PORT=8080
 
-# Optional. The older switch of the Enterprise scope: leave it empty, or enterprise (the mapping file must then say ai.preview: true too; the AI features do not need it, a provider key in source.env is enough; with only one of the two the migrate service stops and says which is missing). See docs/ai-preview.md.
+# Optional. The older switch of the enterprise profile: leave it empty, or enterprise (the mapping file must then say ai.preview: true too; the AI features do not need it, a provider key in source.env is enough; with only one of the two the migrate service stops and says which is missing). See docs/ai-preview.md.
 # NEBURYX_PROFILE=
 # Optional. Prompt caching of the AI preview, when it is on: on or off (the default is on). An empty value counts as not set.
 # NEBURYX_AI_CACHE=

@@ -106,7 +106,7 @@ The checks read the code. The [input fuzz suite](fuzz-suite.md) tests the same r
 
 ## Community code never imports `ee/`
 
-`ee/` holds the code of the Enterprise and AI features. It is open source and ships in the one image, but Community code never depends on it: `ee/` plugs in through the contract Community defines (`ProfileExtension` in `packages/contracts`) and the registry in `services/api/src/profile/`.
+`ee/` holds the code of sign-in, policy, audit, evidence packs and AI. It is open source and ships in the one image, but Community code never depends on it: `ee/` plugs in through the contract Community defines (`ProfileExtension` in `packages/contracts`) and the registry in `services/api/src/profile/`.
 
 | Rule | Reported |
 |---|---|
