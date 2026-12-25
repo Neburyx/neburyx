@@ -210,6 +210,12 @@ export const mutants: readonly Mutant[] = [
       suite: 'Ask, the assistant and the case summary for a person with no grant for the source',
       title: 'starts no run',
       failure: 'expected 200 to be 503',
+    }, {
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/profile/ee-ai-reveal.test.ts',
+      suite: 'the checked list of a run, saved by a person with no grant on its source',
+      title: 'is refused, with nothing saved, for a person whose grant on the source is gone',
+      failure: 'expected [ 201',
     }],
   },
   {
@@ -5807,6 +5813,7 @@ export const mutants: readonly Mutant[] = [
       failure: '"entities":{"to":"zzmarked"',
     }],
   },
+
   {
     id: 'a-note-shows-a-sentence-that-cites-an-element-the-reader-is-not-given',
     edits: [{

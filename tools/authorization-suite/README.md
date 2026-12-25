@@ -525,6 +525,7 @@ that are there.
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/record-masking.test.ts` | is not available where %s |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ai-notes-capability.test.ts` | refuses %s as not found, and writes nothing |
+| agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-reveal.test.ts` | is refused, with nothing saved, for a person whose grant on the source is gone |
 | agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer %s, and changes no run |
 | agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds |
 | agent-runs-lists-and-notes | role | `ee/ask/src/case-summary/copy-route.test.ts` | appends nothing for a viewer, by the role itself |

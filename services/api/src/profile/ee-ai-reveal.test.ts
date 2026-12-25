@@ -191,6 +191,22 @@ describe('a case summary under a reveal, its copy and what was kept', () => {
   });
 });
 
+describe('the checked list of a run, saved by a person with no grant on its source', () => {
+  it('is refused, with nothing saved, for a person whose grant on the source is gone', async () => {
+    // no sensitive-values grant before or after, so that only the grant on the source differs
+    const held = await started(WITHOUT, true);
+    const runs = `/v1/agent/investigations/${held.rig.investigationId}/runs`;
+    const start = await held.rig.post(runs, { sourceId: 'demo', selection: [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })] }, { 'idempotency-key': `agent-grant-${randomUUID()}` });
+    const { runId } = agentRunStartResponseSchema.parse(start.json());
+    await vi.waitFor(async () => expect((await held.rig.get(`${runs}/${runId}`)).json()).not.toMatchObject({ state: 'running' }), { timeout: 5_000, interval: 10 });
+    held.person.now = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [] };
+    const refused = await held.rig.post(`/v1/investigations/${held.rig.investigationId}/checked-lists`, { runId });
+    expect([refused.statusCode, refused.json()]).toMatchObject([409, { error: { code: 'CONFLICT', details: { reason: 'record-no-longer-valid' } } }]);
+    expect(held.rig.savedListCalls).not.toContain('write');
+    await held.rig.stop();
+  });
+});
+
 describe('the checked list of a run that read with values', () => {
   it('is saved and read again only by requests that ask for the values, each after its event', async () => {
     const held = await started(HOLDER, true);
