@@ -42,7 +42,7 @@ async function decidedSources(policy: PolicyProvider, mapping: MappingModel, pri
  * The sources `/v1/me` lists, each with the decision on it. One whose decision cannot be made is listed too, with none, where the person holds a grant for it, so that a page can tell what is not known now from what is no longer
  * theirs; of a source they hold no grant for, it is an error, as for every other list.
  */
-export async function sourcesOfPerson(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf?: DeclaredTypesOf): Promise<ReadonlyMap<string, ReadableDecision | undefined>> {
+export async function sourcesOfPerson(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<ReadonlyMap<string, ReadableDecision | undefined>> {
   const decided = await askEach(policy, mapping, principal, declaredTypesOf);
   const granted = new Set(principal.grants?.map((grant) => grant.sourceId));
   if (decided.some(({ source, decision }) => undecided(decision) && !granted.has(source.id))) throw new AppError('INTERNAL_ERROR');
@@ -50,14 +50,14 @@ export async function sourcesOfPerson(policy: PolicyProvider, mapping: MappingMo
 }
 
 /** Each source of `decidedSources` as the person may be told of it, by its id. */
-export async function listableViews(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf?: DeclaredTypesOf): Promise<ReadonlyMap<string, SourceView>> {
+export async function listableViews(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<ReadonlyMap<string, SourceView>> {
   return new Map((await decidedSources(policy, mapping, principal, declaredTypesOf)).map(({ source, decision }) => [source.id, sourceViewOf(source, restrictionOf(decision))]));
 }
 
 /**
  * The source as the person may be told of it: what it is made of is theirs to know as far as their decision goes. A source the mapping does not hold and one the policy refuses are the same no, and nothing is read, so nothing is recorded.
  */
-export async function describedSource(policy: PolicyProvider, mapping: MappingModel, principal: Principal, sourceId: string, declaredTypesOf?: DeclaredTypesOf): Promise<{ readonly view: SourceView | undefined; readonly policyUnavailable: boolean }> {
+export async function describedSource(policy: PolicyProvider, mapping: MappingModel, principal: Principal, sourceId: string, declaredTypesOf: DeclaredTypesOf | undefined): Promise<{ readonly view: SourceView | undefined; readonly policyUnavailable: boolean }> {
   const source = mapping.sources.find(({ id }) => id === sourceId);
   // asked for an ID the mapping does not hold too, so that a policy that fails answers both alike
   const decision = await policyAnswer(() => sourceDecisionOf(policy, { principal, sourceId }, declaredTypesOf));

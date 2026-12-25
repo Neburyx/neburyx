@@ -61,7 +61,7 @@ export function namesOfView(source: SourceModel, view: SourceView): Pick<Reading
  * The catalogs of one request, made from the person's view of each source as the request begins, so that nothing a route offers names a type the person may not see. A source the person may not read, and one the policy cannot answer for,
  * gives nothing, as a source that is not configured does.
  */
-export async function routeCatalogsFor(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf?: DeclaredTypesOf): Promise<RouteCatalogs> {
+export async function routeCatalogsFor(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<RouteCatalogs> {
   const views = new Map<string, SourceView>();
   await Promise.all(
     mapping.sources.map(async ({ id }) => {
