@@ -5,7 +5,7 @@ import { EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, parseExtensionRefus
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
-import { AppError, RequestCancelled, errorResponse, errorStatus } from '../errors.js';
+import { AppError, RequestCancelled, RulesRefusal, errorResponse, errorStatus } from '../errors.js';
 import { holdDecision, underOneDecision } from '../gate/one-decision.js';
 import { restrictionOf } from '../mapping/narrow.js';
 import { replayDelivery, replayRefusal } from '../audit/delivery.js';
@@ -194,6 +194,10 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
                 if (error instanceof AppError && error.code === 'NOT_FOUND') throw new AppError(route.investigation.missing);
                 throw error;
               }
+              // what such a route gives or changes is of this source, whether or not it reads it
+              const found = investigation.sourceId;
+              const holding = mount.idempotency;
+              if (holding !== undefined) await policyAnswer(() => sourceDecisionOf(holding.policy, { principal, sourceId: found }, holding.declaredTypesOf));
             }
           }
           const catalogs = await mount.catalogsFor?.(principal);

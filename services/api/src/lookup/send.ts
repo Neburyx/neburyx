@@ -41,7 +41,10 @@ interface Deps {
   readonly mapping: MappingModel;
   readonly store: Pick<InvestigationStore, 'readInvestigation'> & LookupApprovalStore;
   readonly entities: EntityReader;
-  readonly access: Pick<SourceAccess, 'require' | 'requireView'>;
+  /** Asked for what is written or sent of a source with no read of it: it refuses where this process may not serve the source by its rules. */
+  readonly access: Pick<SourceAccess, 'require' | 'requireView' | 'sourceVersion'>;
+  /** Throws where the recorded type rules of the source stop this process. Unlike `access.sourceVersion` it asks no decision. */
+  readonly confirmRules: (sourceId: string) => Promise<void>;
   /** What the answer says of its source, from the decisions of this request. */
   readonly answerTagsFor?: (principal: Principal, sourceId: string) => AnswerTags;
   readonly running: LookupRunning;
@@ -125,6 +128,8 @@ export function createLookupSender(deps: Deps): LookupSender {
   return {
     async deny(call) {
       const { approval, expiresAtMs } = opened(call, call.approvalToken);
+      // the policy is asked only where the recorded rules stop this process, and then only a person who may read the source is refused
+      await deps.confirmRules(approval.sourceId).catch(() => deps.access.sourceVersion({ principal: call.principal, sourceId: approval.sourceId }));
       const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now(), call.beforeWrite);
       if (claim === 'other') throw invalid();
       if (claim === 'used') throw new AppError('CONFLICT', { reason: 'lookup-approval-used' });
@@ -146,6 +151,7 @@ export function createLookupSender(deps: Deps): LookupSender {
           throw error;
         });
       };
+      await deps.access.sourceVersion({ principal, sourceId: approval.sourceId });
       if (expiresAtMs <= now() || !(await stillCurrent(call, approval))) await lapsed(call, approval, unchangedAtClaim);
       if (deps.running.isRunning(principal.id)) throw new AppError('CONFLICT', { reason: 'lookup-running' });
 
@@ -192,6 +198,14 @@ export function createLookupSender(deps: Deps): LookupSender {
         };
         // the first record is stored before one byte leaves: when it cannot be, nothing is sent
         if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: deps.recordedHash(built.hash) } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+
+        // the values are of the source: the rules are confirmed for this send itself, and a refusal leaves nothing
+        try {
+          await deps.access.sourceVersion({ principal, sourceId: approval.sourceId });
+        } catch (error) {
+          if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+          throw error;
+        }
 
         const read: { bytes: number; dispatched: LookupDispatchState } = { bytes: 0, dispatched: 'no' };
         // a payload leaves only while the person is who the request started as, asked last, once the destination is found

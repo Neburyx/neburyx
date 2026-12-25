@@ -797,6 +797,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       store: options.store,
       entities,
       access,
+      confirmRules: async (sourceId) => options.declaredTypesOf?.(sourceId).confirmRules?.(),
       running: lookupRunning,
       transport: options.lookupTransport ?? createLookupTransport(),
       sign: signApproval,

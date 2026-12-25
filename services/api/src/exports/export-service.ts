@@ -3,7 +3,7 @@ import { type AuditTransaction, type CaseSummarizer, type ElementRef, type Creat
 import type { AppStore } from '../app-store.js';
 import type { ExportRow, ExportStore } from '../db/exports-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
-import { AppError } from '../errors.js';
+import { AppError, RulesRefusal } from '../errors.js';
 import { sourceStateOf } from '../investigations/investigation-service.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
 import type { ReadRefsService } from '../graph/read-refs-service.js';
@@ -240,8 +240,20 @@ export function createExportService(deps: Deps): ExportService {
     await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result, sourceId, traceId: call.traceId, detail: { export: { format: row.format, ...(refusal === undefined ? {} : { refusal }) } } });
   }
 
+  /**
+   * The source decision for a file's record or its bytes, asked before anything of the row is told or changed: a refusal by the rules of the source stops here, with nothing recorded, expired or read. Any other failure is
+   * left to the check that records it.
+   */
+  async function decisionFirst(principal: Principal, sourceId: string): Promise<{ readonly asked: ReturnType<typeof sourceDecisionOf> }> {
+    const asked = Promise.resolve().then(() => sourceDecisionOf(deps.policy, { principal, sourceId }, deps.declaredTypesOf));
+    await asked.catch((error: unknown) => {
+      if (error instanceof RulesRefusal) throw error;
+    });
+    return { asked };
+  }
+
   /** What the file's row and the policy alone hold against this person having the bytes of a file of theirs as things stand now; what the file names is not read here. */
-  async function judge(principal: Principal, row: ExportRow, investigation: { readonly sourceId: string; readonly ownerId: string }): Promise<Refusal | Servable> {
+  async function judge(principal: Principal, row: ExportRow, investigation: { readonly sourceId: string; readonly ownerId: string }, asked: ReturnType<typeof sourceDecisionOf>): Promise<Refusal | Servable> {
     const deletes = (reason: DownloadRefusal): Refusal => ({ reason, keepsFile: false, result: 'denied' });
     const source = deps.mapping.sources.find((candidate) => candidate.id === investigation.sourceId);
     // an export made before the identity was recorded cannot be shown to come from the source as it is, so it is refused
@@ -250,7 +262,7 @@ export function createExportService(deps: Deps): ExportService {
     // whatever the policy throws is answered as one fault: it may not choose this answer
     const { decision, person } = await Promise.resolve()
       .then(async () => ({
-        decision: await sourceDecisionOf(deps.policy, { principal, sourceId: investigation.sourceId }, deps.declaredTypesOf),
+        decision: await asked,
         person: await personAnswerOf(deps.policy, principal),
       }))
       .catch(() => {
@@ -300,9 +312,9 @@ export function createExportService(deps: Deps): ExportService {
   }
 
   /** Why the download of a file would be refused now, asked of the download and of the file's own record alike; a check that ends without an answer is recorded and rejects. */
-  async function downloadRefusal(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, row: ExportRow & { readonly format: 'json' | 'csv' }, investigation: { readonly sourceId: string; readonly ownerId: string }): Promise<Refusal | undefined> {
+  async function downloadRefusal(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, row: ExportRow & { readonly format: 'json' | 'csv' }, investigation: { readonly sourceId: string; readonly ownerId: string }, asked: ReturnType<typeof sourceDecisionOf>): Promise<Refusal | undefined> {
     const answered = async (): Promise<Refusal | undefined> => {
-      const judged = await judge(call.principal, row, investigation);
+      const judged = await judge(call.principal, row, investigation, asked);
       if ('reason' in judged) return judged;
       if (judged.restriction === undefined || row.filename === null) return undefined;
       return heldRefusal(call, row.heldReferences, investigation.sourceId, judged.restriction, judged.policyVersion);
@@ -475,11 +487,12 @@ export function createExportService(deps: Deps): ExportService {
       const found = await deps.store.readExport(call.id, call.principal.id);
       if (found === undefined || found.investigation === undefined || found.investigation.deleted) throw new AppError('NOT_FOUND');
       const { row, investigation } = found;
+      const { asked } = await decisionFirst(call.principal, investigation.sourceId);
       const record = exportRecordOf(row);
       // a download of anything but a ready, unexpired file is NOT_FOUND, so its record names no file
       if (row.status !== 'ready' || found.expiredNow) return { ...record, status: row.status === 'ready' ? 'expired' : record.status, filename: null, sizeBytes: null };
       // its name and size are not told to a person its download would be refused; only a download deletes or expires
-      const refusal = await downloadRefusal(call, { ...row, format: record.format }, investigation);
+      const refusal = await downloadRefusal(call, { ...row, format: record.format }, investigation, asked);
       if (refusal === undefined) return record;
       await recordDownloadRefusal(call, record, investigation.sourceId, refusal.result, refusal.reason);
       throw new AppError('ACCESS_DENIED', { reason: refusal.reason });
@@ -497,13 +510,15 @@ export function createExportService(deps: Deps): ExportService {
       if (found === undefined || found.investigation === undefined || found.investigation.deleted) throw new AppError('NOT_FOUND');
       const { row, investigation } = found;
       if (row.status !== 'ready' || row.storageKey === null || row.filename === null || (row.format !== 'json' && row.format !== 'csv')) throw new AppError('NOT_FOUND');
+      // asked before anything of the row can change, so that a process with other rules than the recorded ones expires and refuses nothing
+      const { asked } = await decisionFirst(call.principal, investigation.sourceId);
       if (found.expiredNow) {
         await expire(row.id, row.storageKey);
         throw new AppError('NOT_FOUND');
       }
 
       const refusable = { ...row, storageKey: row.storageKey, format: row.format };
-      const refusal = await downloadRefusal(call, refusable, investigation);
+      const refusal = await downloadRefusal(call, refusable, investigation, asked);
       if (refusal !== undefined) return refuseDownload(call, refusable, investigation.sourceId, refusal);
 
       const bytes = await deps.files.read(row.storageKey);

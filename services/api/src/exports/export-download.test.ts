@@ -5,6 +5,7 @@ import { rmSync } from 'node:fs';
 import { exportSchema, type ElementRef } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { declaredTypesIn } from '../identity/source-decision.js';
 import { expireExports, purgeDeletedInvestigations, removePurgedFiles, type MaintenanceDeps } from '../jobs/maintenance.js';
 import { createLogger } from '../logger.js';
 import { identityHashOf } from '../registry/identity-hash.js';
@@ -12,6 +13,7 @@ import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { communitySeams } from '../seams/community-seams.js';
+import { changingRecord } from '../testing/changing-record.js';
 import { changingRule } from '../testing/changing-rule.js';
 import { el, exportMapping, exportWebRoot, gadget, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
@@ -1254,6 +1256,29 @@ describe('the download of a file for a person a type is hidden from', () => {
     const before = rig.executor.calls.length;
     expect((await rig.download(record.id)).statusCode).toBe(200);
     expect(rig.executor.calls.length).toBe(before);
+  });
+});
+
+describe('a download while the record holds other type rules for the source', () => {
+  it.each([
+    ['other rules are recorded', 'differ', 503, 'SOURCE_UNAVAILABLE'],
+    ['the record cannot be read', 'fail', 500, 'INTERNAL_ERROR'],
+  ] as const)('expires nothing where %s, not even an export past its time, and does so once the record is put back', async (_name, change, status, code) => {
+    const record = changingRecord();
+    const rig = await startExportRig({ declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, record.read) });
+    const { record: made } = await ready(rig);
+    rig.store.exports.clock.now += 30 * DAY;
+    record[change]();
+    const refused = await rig.download(made.id);
+    expect([refused.statusCode, refused.json().error.code]).toEqual([status, code]);
+    expect(refused.headers['content-disposition']).toBeUndefined();
+    expect(firstRow(rig)).toMatchObject({ status: 'ready', storageKey: expect.any(String) });
+    expect(await rig.files.list()).toHaveLength(1);
+    expect(rig.events.filter((event) => event.result === 'denied')).toEqual([]);
+
+    record.restore();
+    expect((await rig.download(made.id)).statusCode).toBe(404);
+    expect(firstRow(rig)).toMatchObject({ status: 'expired' });
     await rig.stop();
   });
 });

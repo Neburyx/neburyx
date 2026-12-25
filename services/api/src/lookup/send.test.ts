@@ -18,9 +18,10 @@ import { grantedOn, maskingPolicy, revealingPolicy } from '../testing/masking-po
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
-import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import { declaredTypesIn, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { changingRecord } from '../testing/changing-record.js';
 import { changingRule } from '../testing/changing-rule.js';
-import { TestExecutor } from '../testing/gate.js';
+import { TEST_REFERENCE_KEYS, TestExecutor } from '../testing/gate.js';
 import { LOOKUP_HOST, destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
 import { sendStates } from '../testing/lookup-send-states.js';
 import { startStandin, type Handler, type Standin } from '../testing/lookup-standin.js';
@@ -1168,5 +1169,51 @@ describe('an outside lookup whose source is decided anew while the request runs'
     const response = await sendOf(rig, prepared.approvalToken, { mask: false });
     expect([response.statusCode, errorOf(response).code]).toEqual([409, 'CONFLICT']);
     expect(standin.requests).toEqual([]);
+  });
+});
+
+describe('an outside lookup of a source for which the record comes to hold other rules than the process has', () => {
+  const recorded = async (onDurable?: (event: AuditEvent, record: ReturnType<typeof changingRecord>) => void) => {
+    reset();
+    const record = changingRecord();
+    const rig = await started({ declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, record.read), onDurable: (event) => onDurable?.(event, record) });
+    return { rig, record };
+  };
+  const denyOf = (rig: Rig, approvalToken: string) => rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken } });
+
+  it.each([
+    ['other rules are recorded', 'differ', 503, 'SOURCE_UNAVAILABLE'],
+    ['the record cannot be read', 'fail', 500, 'INTERNAL_ERROR'],
+  ] as const)('sends nothing of an approval where %s, leaves the approval unused, and sends it once the record is put back', async (_name, change, status, code) => {
+    const { rig, record } = await recorded();
+    const prepared = await prepare(rig);
+    record[change]();
+    const refused = await sendOf(rig, prepared.approvalToken);
+    expect([refused.statusCode, errorOf(refused).code]).toEqual([status, code]);
+    expect(requestsToStandin()).toBe(0);
+    expect(rig.durable.filter((event) => event.action.startsWith('lookup.'))).toEqual([]);
+    record.restore();
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
+    expect(requestsToStandin()).toBe(1);
+  });
+
+  it('sends nothing where the rules are recorded after the record of the send is stored, and records that nothing left', async () => {
+    const { rig } = await recorded((event, record) => void (event.action === 'lookup.send' && record.differ()));
+    const prepared = await prepare(rig);
+    const refused = await sendOf(rig, prepared.approvalToken);
+    expect([refused.statusCode, errorOf(refused).code]).toEqual([503, 'SOURCE_UNAVAILABLE']);
+    expect(requestsToStandin()).toBe(0);
+    expect(rig.durable.filter((event) => event.action === 'lookup.outcome')).toMatchObject([{ result: 'failed', detail: { lookup: { outcome: 'cancelled', dispatched: 'no' } } }]);
+    expect([...rig.durable, ...rig.queued].filter((event) => event.result === 'denied')).toEqual([]);
+  });
+
+  it('does not take a refusal of the person either, so the approval can still be used once the record is put back', async () => {
+    const { rig, record } = await recorded();
+    const prepared = await prepare(rig);
+    record.differ();
+    const refused = await denyOf(rig, prepared.approvalToken);
+    expect([refused.statusCode, errorOf(refused).code]).toEqual([503, 'SOURCE_UNAVAILABLE']);
+    record.restore();
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
   });
 });
