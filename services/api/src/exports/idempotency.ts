@@ -74,8 +74,12 @@ async function replayed(call: Call, started: Replay, decision: { readonly allowe
   };
   // a source that can no longer be read answers as a first request would, one that is not there; a call that was refused the source from the start is still refused it
   if (!decision.allowed || !configured) {
-    if (refusal && started.policyVersion === NO_SOURCE_VERSION && policyVersion === NO_SOURCE_VERSION) return asStored();
-    record(started.statusCode === NOT_FOUND ? started.denied : undefined);
+    const fromTheStart = refusal && started.policyVersion === NO_SOURCE_VERSION && policyVersion === NO_SOURCE_VERSION;
+    // a kept body has the trace id of the first call and the key order of the database, so a not-found is made anew: it reads like that of any source that is not there
+    if (started.statusCode !== NOT_FOUND) {
+      if (fromTheStart) return asStored();
+      record(undefined);
+    } else if (!fromTheStart || started.denied !== undefined) record(started.denied);
     throw new AppError('NOT_FOUND');
   }
   if (refusal && started.policyVersion === policyVersion) return asStored();
@@ -103,7 +107,7 @@ async function replayed(call: Call, started: Replay, decision: { readonly allowe
 /**
  * Runs `work` once per person and key: a repeat with the same request returns the first answer, another request or a call still running is `CONFLICT`, and a repeat after the policy changed `CONFLICT`.
  * A repeat after the person can no longer read the source is `NOT_FOUND`, and after they lost what else the answer needs `ACCESS_DENIED`, each recorded `denied`. A stored refusal is sent again while the policy is the
- * one it was made under, and one of access records its event again. A replay hands a stored success out only after `onReplay` has resolved: the event of the delivery. A first call that ended in a server error is
+ * one it was made under, a `NOT_FOUND` for a source that is not there being made anew, and one of access records its event again. A replay hands a stored success out only after `onReplay` has resolved: the event of the delivery. A first call that ended in a server error is
  * forgotten, so a retry runs again.
  */
 export async function runOnce(

@@ -283,8 +283,9 @@ A retried create must not run twice.
   is recorded `denied`.
 - A stored refusal is sent again with the same status and body while the rules it was made under hold. One the first call
   recorded `denied` records that event again, whether or not it can be written. A call that was refused the source from the
-  start is answered the same way for as long as the source is refused. An answer stored by an earlier release holds no
-  event, so sending it again writes none.
+  start is answered the same way for as long as the source is refused; its `NOT_FOUND` is made anew, with the trace ID of
+  the repeat and no `Idempotent-Replay` header, so it reads like that of any source that is not there. An answer stored by
+  an earlier release holds no event, so sending it again writes none.
 - Example: key `K` with an export of investigation A, then key `K` with an identical body for investigation B. The paths
   differ, so the second call is `CONFLICT`; A's export is never returned for B.
 

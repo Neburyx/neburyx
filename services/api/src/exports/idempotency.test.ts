@@ -85,8 +85,14 @@ describe('a repeated request that is refused', () => {
     expect(await repeated(kept(404, 'entity.load'))).toEqual({ answer: { statusCode: 404, body: { kept: 404 } }, refused: told('entity.load') });
   });
 
-  it('answers it the same when the source is still not readable, which is the version it was stored under', async () => {
-    expect(await repeated(kept(404, 'entity.load', 'refused'), { policy: noPolicy })).toEqual({ answer: { statusCode: 404, body: { kept: 404 } }, refused: told('entity.load') });
+  it('makes the not-found of a call refused the source from the start anew, never the kept body, and records it as the first call did', async () => {
+    expect(await repeated(kept(404, 'entity.load', 'refused'), { policy: noPolicy })).toEqual({ answer: { error: 'NOT_FOUND' }, refused: told('entity.load') });
+    // one kept with no event writes none
+    expect(await repeated(kept(404, undefined, 'refused'), { policy: noPolicy })).toEqual({ answer: { error: 'NOT_FOUND' }, refused: [] });
+  });
+
+  it('sends the kept answer of another refusal of a call refused the source from the start while it is still refused', async () => {
+    expect(await repeated(kept(403, 'export.create', 'refused'), { policy: noPolicy })).toEqual({ answer: { statusCode: 403, body: { kept: 403 } }, refused: told('export.create') });
   });
 
   it('answers a stored success as a source that is not there once the source is not readable, with a denied replay', async () => {
