@@ -240,6 +240,11 @@ nav a[aria-current='page'] .icon {
   line-height: var(--line-height-compact);
 }
 
+.badge-caution {
+  background: var(--color-caution-surface);
+  color: var(--color-caution-text);
+}
+
 a {
   color: var(--color-accent);
 }

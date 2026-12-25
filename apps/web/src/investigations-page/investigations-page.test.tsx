@@ -219,6 +219,8 @@ describe('the Investigations page: the starting-entity labels', () => {
     expect(pillsOf(bodyRows()[0])).toEqual(['Source removed']);
     expect(pillsOf(bodyRows()[1])).toEqual(['Source re-pointed']);
     expect(pillsOf(bodyRows()[2])).toEqual([]);
+    expect(screen.getByText('Source removed').classList.contains('badge-caution')).toBe(true);
+    expect(screen.getByText('Source re-pointed').classList.contains('badge-caution')).toBe(true);
     expect(screen.getByRole('row', { name: /Case 1.*Source removed/ })).toBeTruthy();
     expect(screen.getByRole('row', { name: /Case 2.*Source re-pointed/ })).toBeTruthy();
     await waitFor(() => expect(recorded.readRefs.length).toBeGreaterThan(0));

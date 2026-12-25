@@ -108,7 +108,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
                       </Link>
                     )}
                     {item.status === 'open' ? null : <span className="badge">{STATUS_CHIPS[item.status]}</span>}
-                    {item.sourceState === 'available' ? null : <span className="badge">{SOURCE_CHIPS[item.sourceState]}</span>}
+                    {item.sourceState === 'available' ? null : <span className="badge badge-caution">{SOURCE_CHIPS[item.sourceState]}</span>}
                   </div>
                   {item.caseRef === null ? null : (
                     <div className="investigations-case">
