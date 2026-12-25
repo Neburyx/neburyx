@@ -594,6 +594,35 @@ describe('what a decision still names', () => {
     expect(await confirmed(r)).toMatchObject({ status: 'confirmation', step: { tool: 'byId', subject: 'A-8' } });
   });
 
+  /** A turn that waits, in a thread that holds elements, whose read of them a case can make fail. */
+  const overThread = async (fails: (r: Rig, signal: AbortSignal | undefined) => Error | undefined) => {
+    const threads = createMemoryAssistantThreadStore();
+    const cited = ['A-7', 'A-8'].map((stableId) => ({ sourceId: 'demo', entityType: 'widget', stableId }));
+    await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), intent: 'byId', entities: [], citationRefs: cited, steps: 1 }, await threads.epoch(INVESTIGATION, PERSON));
+    let down = false;
+    const r: Rig = await rig({ reply: SHARED, step: sequence(byId('A-7'), DONE), answer: GOOD, pending: createMemoryAssistantPendingStore(), run: heavyOn(/"A-7"/), threadStore: threads, readNodes: (refs) => refs.entities.map((ref) => nodeOf(ref.stableId)), elementsHold: (_count, signal) => {
+      const error = down ? fails(r, signal) : undefined;
+      return error === undefined ? Promise.resolve() : Promise.reject(error);
+    } });
+    const first = await send(r, {});
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
+    down = true;
+    return { r, decideIt: () => send(r, { confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }) };
+  };
+  const unreachable = () => new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+
+  it('ends at the time limit, not as unavailable, when the time is used up and the thread holds elements', async () => {
+    const { r, decideIt } = await overThread((_r, signal) => (signal?.aborted === true ? unreachable() : undefined));
+    r.expire();
+    expect(await decideIt()).toMatchObject({ status: 'limit', limit: 'time' });
+  });
+
+  it('runs the confirmed step when the elements of the thread cannot be read', async () => {
+    const { r, decideIt } = await overThread((rigNow) => (JSON.stringify(rigNow.elementReads.at(-1)?.refs).includes('A-8') ? unreachable() : undefined));
+    expect(await decideIt()).toMatchObject({ status: 'answered' });
+    expect(r.runs.filter((run) => (run.options as { continue?: boolean } | undefined)?.continue === true)).toHaveLength(1);
+  });
+
   it('names the subject of the confirmed step, though the read that gave it gives it no longer', async () => {
     let reads = 0;
     const found = askRunResultSchema.parse({ ...okResult(), result: { ...okResult().result, nodes: [nodeOf('A-1'), nodeOf('A-7')] } });

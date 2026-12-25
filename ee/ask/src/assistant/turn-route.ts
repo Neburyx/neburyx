@@ -543,7 +543,11 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const deadline = remaining === undefined ? new AbortController().signal : remaining <= 0 ? AbortSignal.abort() : (options.turnDeadline ?? AbortSignal.timeout)(remaining);
     const startedAt = now() - plan.counters.elapsedMs;
     try {
-      const context = await contextOf(body, request.readElements, AbortSignal.any([request.signal, deadline]));
+      // the thread only says which elements a line may name, and the confirmation is spent: a read of it that fails leaves names out and ends nothing
+      const context = await contextOf(body, request.readElements, AbortSignal.any([request.signal, deadline])).catch((error: unknown) => {
+        if (isAuditUnavailableError(error) || request.signal.aborted) throw error;
+        return undefined;
+      });
       holdElements(request, [...(context?.keys.values() ?? [])]);
       const resumeScope = { ...scope, ...(plan.form === undefined ? {} : { form: plan.form }), ...(await askedBeforeOf(request, body)) };
       const resumed = { scope: resumeScope, route, message: body.message, deadline: AbortSignal.any([deadline, signal]), startedAt, callsUsed: plan.counters.calls, resume: decided.resume };
