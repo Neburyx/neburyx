@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ciRunsOf, runsFile } from './ci-runs.ts';
+import { ciRunsOf, runsFile, vitestArguments } from './ci-runs.ts';
 import { ROUTE_LIST_TEST } from './paths.ts';
 import { readRegister } from './register.ts';
 
@@ -29,7 +29,7 @@ for (const file of unrun) process.stderr.write(`no CI job runs ${file}, so it is
 for (const { directory, config, environment, files } of groups.values()) {
   process.stdout.write(`\n${directory}: ${files.length} files, ${config}\n`);
   const cwd = join(repository, directory);
-  const ran = spawnSync(join(cwd, 'node_modules/.bin/vitest'), ['run', '--config', config, ...files], { cwd, env: { ...process.env, ...environment }, stdio: 'inherit' });
+  const ran = spawnSync(join(cwd, 'node_modules/.bin/vitest'), vitestArguments(repository, directory, config, files), { cwd, env: { ...process.env, ...environment }, stdio: 'inherit' });
   failed ||= ran.status !== 0;
 }
 process.exitCode = failed ? 1 : 0;

@@ -169,6 +169,9 @@ export function runsFile(invocation: Invocation, file: string, configOf: ConfigO
 /** The CI jobs that run a file, each once. */
 export const jobsRunning = (file: string, invocations: readonly Invocation[], configOf: ConfigOf): string[] => [...new Set(invocations.filter((each) => runsFile(each, file, configOf)).map((each) => each.job))];
 
+/** A package with no config file is run as its CI job runs it, with none named: naming a file that is not there fails. */
+export const vitestArguments = (repository: string, directory: string, config: string, files: readonly string[]): string[] => ['run', ...(existsSync(join(repository, directory, config)) ? ['--config', config] : []), ...files];
+
 export async function ciRunsOf(repository: string) {
   const invocations = invocationsOf(jobsOfWorkflow(readFileSync(join(repository, '.github/workflows/ci.yml'), 'utf8')), scriptsOf(repository));
   return { invocations, configOf: await configsOf(invocations, repository) };
