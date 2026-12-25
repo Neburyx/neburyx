@@ -43,6 +43,7 @@ export async function verdictRefusal(input: VerdictOverviewInput): Promise<Assis
       sourceId: body.sourceId,
       investigationId: body.investigationId,
       mask: body.mask === true,
+      hiddenNames: request.hiddenTypes?.(body.sourceId)?.names,
       message: OVERVIEW_REQUEST,
       viewElementKeys: body.viewElementKeys,
       actorId: request.principalId,

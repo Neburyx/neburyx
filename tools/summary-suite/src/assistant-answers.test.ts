@@ -54,6 +54,7 @@ async function viewAnswer(mutation: Mutation | undefined, reply: Script, evidenc
     investigationId: 'inv-1',
     mask: false,
     message: 'What is in view?',
+    hiddenNames: undefined,
     viewElementKeys: refs.map((ref) => JSON.stringify(['node', ref.sourceId, ref.entityType, ref.stableId])),
     actorId: 'analyst-1',
     actorRole: 'investigator',

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { AuditUnavailableError } from '@neburyx/ee-ai-runtime';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
+import { hiddenBeside } from '../testing/ask-folder.js';
 import { BODY, VIEW_BODY, VIEW_KEYS, answerOf, ok, rig, type RigOptions } from '../testing/assistant-rig.js';
 import { OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION, OVERVIEW_REQUEST, verdictRefusal } from './verdict-overview.js';
 import type { ViewOutcome } from './view-answer.js';
@@ -53,6 +54,12 @@ describe('a verdict refusal with an overview', () => {
     expect(`${call?.instructions ?? ''}${call?.values ?? ''}`).not.toContain('Earlier turns');
     const plain = await turn({}, { ...LINKED_BODY, message: 'Which accounts are in view?' });
     expect(overviewCalls(plain.t)[0]?.values).toBe(call?.values);
+  });
+
+  it('tells no name of a type hidden from the person that the model writes into the overview', async () => {
+    const hidden = { hiddenTypes: () => hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] }) };
+    const { answer } = await turn({ overview: sentences({ text: 'Account A-1 is linked to Account A-2 through a gizmo.', cites: ['e1', 'n1', 'n2'] }) }, LINKED_BODY, hidden);
+    expect(JSON.stringify(answer)).not.toContain('gizmo');
   });
 
   it('sends it under its own prompt and instructions', async () => {

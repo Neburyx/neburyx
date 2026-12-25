@@ -408,7 +408,7 @@ describe('the outcome of the view answer and the precedence of its stops', () =>
   const inputOf = (t: Awaited<ReturnType<typeof rig>>, progress = { calls: 0, read: 0, readStarted: false }, over: { callsUsed?: number } = {}) => {
     const { readElements } = t.request(VIEW_BODY);
     if (readElements === undefined || t.view === undefined) throw new Error('the rig has no view answer');
-    return { view: t.view, input: { sourceId: 'demo', investigationId: 'inv-1', mask: false, message: 'Which accounts?', viewElementKeys: VIEW_KEYS, actorId: 'p-1', actorRole: 'investigator' as const, traceId: 'tr-1', readElements, signal: new AbortController().signal, deadline: new AbortController().signal, callsUsed: 1, startedAt: t.clock.now, progress, ...over } };
+    return { view: t.view, input: { sourceId: 'demo', investigationId: 'inv-1', mask: false, message: 'Which accounts?', hiddenNames: undefined, viewElementKeys: VIEW_KEYS, actorId: 'p-1', actorRole: 'investigator' as const, traceId: 'tr-1', readElements, signal: new AbortController().signal, deadline: new AbortController().signal, callsUsed: 1, startedAt: t.clock.now, progress, ...over } };
   };
 
   it('returns the calls made and the elements read on every kind of exit', async () => {
