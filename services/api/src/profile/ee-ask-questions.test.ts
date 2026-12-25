@@ -129,16 +129,16 @@ describe('a question whose access changes while it runs', () => {
   });
 
   it.each([
-    ['before the lookup', 'classifying'],
-    ['between the lookup and the read that answers it', 'element'],
-  ] as const)('is refused as a source the person may not read, never as nothing found, when the grant ends %s', async (_name, when) => {
+    ['before the lookup', 'classifying', 'ask.question', [['denied', undefined], ['failed', 'not-found']]],
+    ['between the lookup and the read that answers it', 'element', 'entity.degree_preview', [['failed', 'not-found']]],
+  ] as const)('is refused as a source the person may not read, never as nothing found, when the grant ends %s', async (_name, when, refusedAs, closed) => {
     const { held, policy } = person();
     const end = () => void (held.allowed = false);
     const { app, events } = await started(CLASSIFIED, { policy, ...(when === 'classifying' ? { classifying: end } : { element: () => (end(), undefined) }) });
     const answer = await post(app, '/v1/ask', QUESTION);
     expect([answer.statusCode, answer.json().error.code]).toEqual([404, 'NOT_FOUND']);
-    expect(events.filter((event) => event.result === 'denied')).toHaveLength(1);
-    expect(closing(events)).toEqual([['failed', 'not-found']]);
+    expect(events.filter((event) => event.result === 'denied').map((event) => event.action)).toEqual([refusedAs]);
+    expect(closing(events)).toEqual(closed);
     await app.close();
   });
 
