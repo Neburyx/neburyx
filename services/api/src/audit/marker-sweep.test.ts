@@ -464,7 +464,7 @@ function markedWidgets(call: ExecuteCall): Promise<ExecuteOutcome> | undefined {
 }
 
 async function sweepAi(): Promise<void> {
-  const rig = await startDeliveryRig({ sink: log.sink }, { agent: true, auditMember: log.sink, queued: log.sink, principals, name: (id) => marked(`shown text of ${id}`), answer: markedWidgets });
+  const rig = await startDeliveryRig({ sink: log.sink }, { agent: true, auditMember: log.sink, queued: log.sink, principals, name: (id) => marked(`shown text of ${id}`), answer: markedWidgets, sourceIdentity: marked('identity') });
   log.add(rig.events);
   closing.push(rig.stop);
   const { app, investigationId: id } = rig;

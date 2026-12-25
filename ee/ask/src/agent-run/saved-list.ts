@@ -206,7 +206,7 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
             listId: document.listId,
             runId: row.id,
             ...(replaced === undefined ? {} : { replaced }),
-            versions: { policy: bindings.policyVersion, mask: bindings.mask, mapping: bindings.mappingVersion, plan: bindings.planVersion, sourceIdentity: bindings.sourceIdentity },
+            versions: { policy: bindings.policyVersion, mask: bindings.mask, mapping: bindings.mappingVersion, plan: bindings.planVersion },
             checks: checksOf(document),
           };
           const transaction = work.audit;

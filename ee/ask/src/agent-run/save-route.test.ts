@@ -73,10 +73,11 @@ describe('saving a run\'s checked list', () => {
     await save();
     const event = writer.events[0]?.event;
     expect(event).toMatchObject({ action: CHECKED_LIST_SAVE_ACTION, result: 'success', actorId: PERSON, sourceId: SOURCE, investigationId: INVESTIGATION, traceId: 'trace-1' });
-    expect(event?.detail).toEqual({ savedList: { phase: 'saved', listId: LIST_ID, runId: RUN, versions: { policy: 'p1', mask: false, mapping: 'm1', plan: 'plan.1', sourceIdentity: 'identity-1' }, checks: { completed: 3, partial: 1, failed: 1, 'not-run': 2 } } });
+    expect(event?.detail).toEqual({ savedList: { phase: 'saved', listId: LIST_ID, runId: RUN, versions: { policy: 'p1', mask: false, mapping: 'm1', plan: 'plan.1' }, checks: { completed: 3, partial: 1, failed: 1, 'not-run': 2 } } });
     expect(auditDetailSchema.safeParse(event?.detail).success).toBe(true);
     const text = JSON.stringify(event);
     for (const stepId of ['step-1', 'step-2', 'step-3']) expect(text).not.toContain(key(stepId));
+    expect(text).not.toContain('identity-1');
   });
 
   it('ReauthorizationUsesTheSharedHelper: the record\'s references are read through the gate once each, under the run\'s mask', async () => {

@@ -370,7 +370,7 @@ export type AgentRunAuditDetail = z.infer<typeof agentRunAuditDetailSchema>;
 const SAVED_LIST_REFUSALS = ['investigation-read-only', 'source-changed', 'not-found', 'run-not-ended', 'record-no-longer-valid', 'already-saved'] as const;
 
 /**
- * What a save of a checked list leaves in the audit log: the saved list, its run, the list it replaced, the five bindings it was saved under and how many checks are in each state; or, for a refusal, the reason only. Never a value, a
+ * What a save of a checked list leaves in the audit log: the saved list, its run, the list it replaced, the versions it was saved under and how many checks are in each state; or, for a refusal, the reason only. Never a value, a
  * label or a reference.
  */
 const savedListAuditDetailSchema = z.discriminatedUnion('phase', [
@@ -379,7 +379,8 @@ const savedListAuditDetailSchema = z.discriminatedUnion('phase', [
     listId: z.uuid(),
     runId: z.uuid(),
     replaced: z.uuid().optional(),
-    versions: z.strictObject({ policy: label, mask: z.boolean(), mapping: label, plan: label, sourceIdentity: label }),
+    // `sourceIdentity` is in stored events of earlier releases only: it is a plain hash of the connection, so a guessed address could be confirmed from it
+    versions: z.strictObject({ policy: label, mask: z.boolean(), mapping: label, plan: label, sourceIdentity: label.optional() }),
     checks: z.strictObject({ completed: wholeCount, partial: wholeCount, failed: wholeCount, 'not-run': wholeCount }),
   }),
   z.strictObject({ phase: z.literal('refused'), reason: z.enum(SAVED_LIST_REFUSALS) }),

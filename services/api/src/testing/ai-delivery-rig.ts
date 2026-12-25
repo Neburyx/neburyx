@@ -164,6 +164,8 @@ export interface DeliveryRigOptions {
   readonly auditMember?: AuditSink;
   /** The name each widget holds. */
   readonly name?: (id: string) => string;
+  /** The identity of the connection the investigation was opened on, as a checked list is bound to it. */
+  readonly sourceIdentity?: string;
   readonly logLines?: string[];
   readonly store?: AppStore;
 }
@@ -176,7 +178,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const agentRuns: AgentRunStore & { readonly rows: ReadonlyMap<string, unknown> } = createMemoryAgentRunStore();
   const savedListCalls: string[] = [];
   let savedList: Awaited<ReturnType<SavedListStore['readShown']>>;
-  const held = { status: 'open', sourceIdentity: 'the-source' } as const;
+  const held = { status: 'open', sourceIdentity: options.sourceIdentity ?? 'the-source' } as const;
   const savedLists: SavedListStore = {
     transaction: (work) => {
       savedListCalls.push('write');
