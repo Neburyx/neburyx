@@ -240,6 +240,8 @@ test('offers the reading items on a node, and keeps the lookup outside off with 
   const lookup = actions.getByRole('menuitem', { name: /^Look up outside/ });
   await expect(lookup).toHaveAttribute('aria-disabled', 'true');
   await expect(lookup).toContainText('not in oversight');
+  // the reason takes a line of its own inside the menu's width, and does not widen the menu
+  expect((await actions.boundingBox())?.width).toBeLessThan(340);
   await expectInsideViewport(page, { actions }, { bottom: true });
   expect(state.writes).toEqual([]);
 });
