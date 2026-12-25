@@ -344,7 +344,7 @@ describe('the enterprise code in the one image', () => {
     expect(JSON.parse((await getUnderHost(`${url}/v1/auth/sign-in`, 'localhost:8080')).body)).toEqual({ identityMode: 'sso', organization: 'Example Organization', syntheticData: false });
   });
 
-  it('starts a file without hidden_types as before, and refuses the same file with a rule that hides something, naming the setting', async () => {
+  it('starts a file without hidden_types, and the same file with a rule that the role policy of the image enforces', async () => {
     const mappingWith = (hidden: Record<string, unknown>): string => {
       const folder = mkdtempSync(join(tmpdir(), 'image-rules-'));
       scratch.push(folder);
@@ -362,18 +362,14 @@ describe('the enterprise code in the one image', () => {
     const migrated = await migrateWith(database, without);
     expect(migrated.code, migrated.stderr).toBe(0);
 
-    const refusedName = `neburyx-image-${randomBytes(4).toString('hex')}`;
-    containers.push(refusedName);
-    const refused = await docker(['run', '--name', refusedName, '--add-host', `${HOST_ALIAS}:host-gateway`, '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...extra(mappingWith({ hidden_types: { viewer: { entities: ['node_a'] } } })), TAG]);
-    expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain('invalid configuration: the loaded policy cannot enforce hidden_types');
-
-    const name = `neburyx-image-${randomBytes(4).toString('hex')}`;
-    containers.push(name);
-    await dockerOk(['run', '-d', '--name', name, '--add-host', `${HOST_ALIAS}:host-gateway`, '-p', '127.0.0.1::8080', '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...without, TAG]);
-    const mapping = await dockerOk(['port', name, '8080/tcp']);
-    const url = `http://127.0.0.1:${mapping.split('\n')[0]?.split(':').pop()}`;
-    await vi.waitFor(async () => expect((await fetch(`${url}/healthz`)).status).toBe(200), { timeout: 60_000, interval: 250 });
+    for (const mapping of [without, extra(mappingWith({ hidden_types: { viewer: { entities: ['node_a'] } } }))]) {
+      const name = `neburyx-image-${randomBytes(4).toString('hex')}`;
+      containers.push(name);
+      await dockerOk(['run', '-d', '--name', name, '--add-host', `${HOST_ALIAS}:host-gateway`, '-p', '127.0.0.1::8080', '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...mapping, TAG]);
+      const published = await dockerOk(['port', name, '8080/tcp']);
+      const url = `http://127.0.0.1:${published.split('\n')[0]?.split(':').pop()}`;
+      await vi.waitFor(async () => expect((await fetch(`${url}/healthz`)).status).toBe(200), { timeout: 60_000, interval: 250 });
+    }
   });
 
   it('migrates and starts as the preview with both parts set: the AI status route answers and the edition is enterprise', async () => {
