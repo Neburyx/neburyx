@@ -25,6 +25,7 @@ docker run --rm -e DATABASE_URL=… -e NEBURYX_CONFIG=… -v …:… neburyx sou
 | `migrate` | Creates or upgrades the application database. |
 | `test-source --name <source> [--write-probe]` | Tests one configured source and its mapping (below). |
 | `source rebind <source> [--confirm <source>]` | Confirms a source that was pointed at another database on purpose (below). |
+| `type-rules` | Prints what the mapping file hides from each role and whether that is what is recorded; it changes nothing and reads no source. It needs `DATABASE_URL`, `NEBURYX_CONFIG` and a migrated database, not an API that has started. |
 | `init --source <source> --uri <uri> [--database <name>] [--username-env <name>] [--password-env <name>] [--connect-wait-ms <ms>] [--out <file>]` | Reads the schema of a Neo4j database through the gate and writes a draft mapping, to standard output or to a new file with `--out`; it never overwrites a file. The credentials come from the variables the two `-env` flags name (`NEO4J_USERNAME` and `NEO4J_PASSWORD` by default); the database is `neo4j` unless `--database` names another. |
 | `admin invite --role <administrator\|investigator\|viewer> [--name <name>] [--email <address>] <sign-in name>` | Prints a one-time invite link for a new person (user-based sign-in). |
 | `admin recovery-link --reset <password\|authenticator> <sign-in name>` | Prints a one-time link that resets a person's password or authenticator (user-based sign-in). |

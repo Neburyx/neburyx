@@ -49,7 +49,7 @@ connection.
 `identityMode` and the permitted `sources` (for each, its `sourceId`, `viewSensitive` and `synthetic`; an empty list for a person with no role). The response schema is in
 `packages/contracts/openapi.json`. A database error answers `INTERNAL_ERROR`.
 
-**Commands.** `dist/cli.js` runs `api` (the default), `migrate`, `test-source`, `init` and `source rebind`.
+**Commands.** `dist/cli.js` runs `api` (the default), `migrate`, `test-source`, `init`, `source rebind` and `type-rules`.
 In the container image `docker run … neburyx api` and `docker run … neburyx migrate` start it, and the image
 has more commands (see `deploy/docker/README.md`). The `api` command stops cleanly on `SIGTERM` and `SIGINT`.
 

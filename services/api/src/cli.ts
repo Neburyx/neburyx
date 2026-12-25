@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises';
 import { runSourceRebindCommand } from './source-rebind/command.js';
 import { runInitCommand } from './init/command.js';
 import { runTestSourceCommand } from './source-test/command.js';
+import { runTypeRulesCommand } from './type-rules/command.js';
 import { commandTerminalOf } from './profile/command-terminal.js';
 import { runExtensionCommand } from './profile/extension-command.js';
 import { registeredExtensionLoader } from './profile/extension.js';
@@ -27,6 +28,11 @@ if (command === 'test-source') {
 
 if (command === 'init') {
   const code = await runInitCommand(process.argv.slice(3), process.env, { stdout: process.stdout, stderr: process.stderr });
+  process.exit(code);
+}
+
+if (command === 'type-rules') {
+  const code = await runTypeRulesCommand(process.argv.slice(3), process.env, { stdout: process.stdout, stderr: process.stderr });
   process.exit(code);
 }
 

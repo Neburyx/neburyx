@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { TypeRestrictionsOf } from '@neburyx/contracts';
 import type { EntityModel, MappingModel, TypeRuleModel, TypeRulesModel } from './model.js';
 
-const RULE_ROLES = ['administrator', 'investigator', 'viewer'] as const;
+export const RULE_ROLES = ['administrator', 'investigator', 'viewer'] as const;
 const RULE_KEYS = ['entities', 'relationships'] as const;
 
 const MAP_OF_ROLES = 'must be a map of roles';
