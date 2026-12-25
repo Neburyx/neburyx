@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { type SummaryInstructions } from '../case-summary/instructions.js';
-import { instructionsBuilder, textOf, typologyOverrideOf } from '../case-summary/load-instructions.js';
+import { instructionsBuilder, operatorTextOf, textOf, typologyOverrideOf } from '../case-summary/load-instructions.js';
 import { withoutPassagesNaming } from '../case-summary/withheld-names.js';
+import type { SentText } from '../hidden-name-warning.js';
 
 const SHIPPED_DIRECTORY = fileURLToPath(new URL('../../prompts/', import.meta.url));
 
@@ -25,6 +26,8 @@ export type ViewInstructionsLoad =
       readonly instructionsFor: (sourceTypology: string, hiddenNames?: readonly string[]) => ViewInstructions;
       /** The items of the typology of that source, the operator's file's when one is named. */
       readonly typologyFor: (sourceTypology: string, hiddenNames?: readonly string[]) => readonly string[];
+      /** The prompt, when it is of a file the operator named. */
+      readonly operatorText?: SentText;
     }
   | { readonly ok: false; readonly problems: readonly string[] };
 
@@ -43,5 +46,5 @@ export async function loadViewInstructions(options: LoadOptions = {}): Promise<V
   if (typeof prompt === 'string' || typeof typology === 'string') return { ok: false, problems };
   const instructionsFor = instructionsBuilder(prompt.text, typology?.text);
   const typologyFor = (sourceTypology: string, hiddenNames?: readonly string[]): readonly string[] => typologyLinesOf(withoutPassagesNaming(typology?.text ?? sourceTypology, hiddenNames));
-  return { ok: true, instructions: instructionsFor(''), typology: typologyFor(''), instructionsFor, typologyFor };
+  return { ok: true, instructions: instructionsFor(''), typology: typologyFor(''), instructionsFor, typologyFor, ...operatorTextOf(options.env, PROMPT_SETTING, prompt.text) };
 }

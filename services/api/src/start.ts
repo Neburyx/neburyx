@@ -72,6 +72,7 @@ import { createExportFileStore } from './exports/store.js';
 import { maintenanceTasks } from './jobs/maintenance.js';
 import { TaskConfigError, validateTasks, type Task } from './jobs/tasks.js';
 import { typeDescriptionsOf } from './registry/profile.js';
+import { withheldNamesByRole } from './registry/route-catalogs.js';
 
 const SHIPPED_MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 
@@ -332,7 +333,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       const { evidencePacksDays } = retentionOf(mapping);
       let outcome;
       try {
-        outcome = await extension.configure(mapping.ai ?? {}, env, { sourceIds: mapping.sources.map((source) => source.id), budgets: configureBudgets(mapping.sources), ...(evidencePacksDays === undefined ? {} : { retention: { evidencePacksDays } }), typeDescriptions: Object.fromEntries(mapping.sources.map((source) => [source.id, typeDescriptionsOf(source)])), ...(providerOff && !agentWanted ? { evidenceOnly: true } : {}), features: providerOff ? { ask: false, summary: false, assistant: false } : { ask: enablement.ask, summary: enablement.summary, assistant: enablement.providerConfigured && enablement.assistant }, ...(agentWanted ? { agent: { wanted: true, explicit: agentSettings.agent === 'on', only: agentOnly } } : {}) });
+        outcome = await extension.configure(mapping.ai ?? {}, env, { sourceIds: mapping.sources.map((source) => source.id), budgets: configureBudgets(mapping.sources), ...(evidencePacksDays === undefined ? {} : { retention: { evidencePacksDays } }), typeDescriptions: Object.fromEntries(mapping.sources.map((source) => [source.id, typeDescriptionsOf(source)])), ...(mapping.typeRules === undefined ? {} : { withheldNames: withheldNamesByRole(mapping) }), ...(providerOff && !agentWanted ? { evidenceOnly: true } : {}), features: providerOff ? { ask: false, summary: false, assistant: false } : { ask: enablement.ask, summary: enablement.summary, assistant: enablement.providerConfigured && enablement.assistant }, ...(agentWanted ? { agent: { wanted: true, explicit: agentSettings.agent === 'on', only: agentOnly } } : {}) });
       } catch (error) {
         io.logger.error({ event: 'profile.extension_configure_failed', cause: causeOf(error) }, 'enterprise extension could not be configured');
         io.stderr.write(`${EXTENSION_CONFIGURE_FAILED_MESSAGE}\n`);

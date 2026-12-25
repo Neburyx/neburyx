@@ -1,6 +1,7 @@
 import { ASK_FOLDER_LIMITS } from '@neburyx/contracts';
 import { fileURLToPath } from 'node:url';
 import { readText } from '../folder/load.js';
+import type { SentText } from '../hidden-name-warning.js';
 import { buildSummaryInstructions, type SummaryInstructions } from './instructions.js';
 import { withoutPassagesNaming } from './withheld-names.js';
 
@@ -18,6 +19,8 @@ export type InstructionsLoad =
       readonly instructions: SummaryInstructions;
       /** The instructions for a source whose Ask folder holds the given typology text; the operator's file, when one is named, takes its place. */
       readonly instructionsFor: (sourceTypology: string, hiddenNames?: readonly string[]) => SummaryInstructions;
+      /** The prompt, when it is of a file the operator named. */
+      readonly operatorText?: SentText;
     }
   | { readonly ok: false; readonly problems: readonly string[] };
 
@@ -37,6 +40,12 @@ export async function textOf(env: LoadOptions['env'], setting: string, shipped: 
   const read = await readText(replacement, setting, ASK_FOLDER_LIMITS.classificationBytes);
   if (isPrompt && typeof read !== 'string' && read.text.trim() === '') return `${setting}: the file is empty; the prompt carries the rules the model must follow`;
   return read;
+}
+
+/** A text read by `textOf` as one of the operator's own, which it is when the setting names a file. */
+export function operatorTextOf(env: LoadOptions['env'], setting: string, text: string): { readonly operatorText?: SentText } {
+  const named = env?.[setting];
+  return named === undefined || named === '' ? {} : { operatorText: { from: setting, parts: [text] } };
 }
 
 /** The operator's typology file, read when its setting is set; undefined when it is not, so that the typology of the source's own folder is used. */
@@ -67,5 +76,5 @@ export async function loadSummaryInstructions(options: LoadOptions = {}): Promis
   const problems = [prompt, typology].filter((found): found is string => typeof found === 'string');
   if (typeof prompt === 'string' || typeof typology === 'string') return { ok: false, problems };
   const instructionsFor = instructionsBuilder(prompt.text, typology?.text);
-  return { ok: true, instructions: instructionsFor(''), instructionsFor };
+  return { ok: true, instructions: instructionsFor(''), instructionsFor, ...operatorTextOf(options.env, PROMPT_SETTING, prompt.text) };
 }

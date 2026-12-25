@@ -256,6 +256,27 @@ describe('a mode in a build with sign-in code', () => {
     expect(able.openStore).toHaveBeenCalled();
   });
 
+  it.each([
+    ['warns that a text of the Ask folder names a type a role cannot see, with no path and no other word of the text', { viewer: { entities: ['node_b'] } }, ['source "demo": classification.md names what is hidden from a role (viewer: "node_b", "NodeB", "LINKS") and is sent to the model as written, also for a person of that role; take the name out']],
+    ['gives no such warning when the file hides nothing', undefined, []],
+  ])('%s, and starts', async (_what, rule, warned) => {
+    const file = join(folder, `named-${warned.length}.yaml`);
+    writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [baseSource(rule === undefined ? {} : { hidden_types: rule })] }, { aliasDuplicateObjects: false }));
+    const askFolder = makeAskFolder(['demo']);
+    writeFileSync(join(askFolder, 'demo', 'classification.md'), 'Quokka ledgers concern a node b and every link.');
+    const principals = { resolve: () => Promise.reject(new Error('no request is made')) };
+    const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
+    const started = run('user_based', identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p', NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: askFolder, NEBURYX_AGENT_ENABLED: 'off' });
+    const loader: ExtensionLoader = { load: async () => createEnterpriseExtension({ runStore: () => ({ record: async () => undefined, close: async () => undefined }), summaryRunStore: () => createMemorySummaryRunStore() }), loadIdentity: identity };
+    const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, extensionLoader: loader, tasks: [] });
+    expect(started.errors.join('')).toBe('');
+    expect(result.exitCode).toBe(0);
+    if ('app' in result) await result.app.close();
+    const lines = started.lines.filter((line) => line.includes('ai.hidden_name_sent'));
+    expect(lines.map((line) => (JSON.parse(line) as { msg: string }).msg)).toEqual(warned);
+    for (const text of [askFolder, 'Quokka']) expect(lines.join('')).not.toContain(text);
+  });
+
   it.each([['a sign-in mode', 'sso'], ['no sign-in mode', undefined]])('stops the start for a retention that is too short, with %s, naming the setting and not its value', async (_name, mode) => {
     const started = run(mode, identityWith({}), { NEBURYX_AUDIT_RETENTION_DAYS: '89' });
     expect(await start(started.env, started.io)).toEqual({ exitCode: 1 });

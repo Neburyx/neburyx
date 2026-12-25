@@ -1,10 +1,11 @@
-import type { ExtensionRequest, HiddenTypes, ReadingDecision } from '@neburyx/contracts';
+import { roleSchema, type ConfigureContext, type ExtensionRequest, type HiddenTypes, type ReadingDecision } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
-import type { SourceView } from '../gate/source-view.js';
+import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
 import { analysisRolesOf, relationshipEndsOf, screeningRolesOf } from '../mapping/roles.js';
+import { typeRestrictionsIn } from '../mapping/type-rules.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { typeDescriptionsOf } from './profile.js';
 import { describedSource, describedView } from './readable-sources.js';
@@ -31,6 +32,21 @@ export async function hiddenTypesNowOf(policy: PolicyProvider, mapping: MappingM
   const { view, policyUnavailable } = await describedSource(policy, mapping, principal, sourceId, declaredTypesOf);
   if (policyUnavailable) throw new AppError('INTERNAL_ERROR');
   return hiddenTypesOf(source, view);
+}
+
+/** The names `hiddenTypes` would withhold from a person of each role, for each source whose type rule hides something from that role. */
+export function withheldNamesByRole(mapping: MappingModel): NonNullable<ConfigureContext['withheldNames']> {
+  const restrictionOf = typeRestrictionsIn(mapping);
+  return Object.fromEntries(
+    mapping.sources.flatMap((source) => {
+      const byRole = roleSchema.options.flatMap((role) => {
+        const restriction = restrictionOf(source.id, role);
+        const names = restriction === undefined ? undefined : hiddenTypesOf(source, sourceViewOf(source, restriction))?.names;
+        return names === undefined ? [] : [[role, names] as const];
+      });
+      return byRole.length === 0 ? [] : [[source.id, Object.fromEntries(byRole)] as const];
+    }),
+  );
 }
 
 /** What a reading under this view may name of a source: the names of its types as the person sees them, and what is hidden of it. */

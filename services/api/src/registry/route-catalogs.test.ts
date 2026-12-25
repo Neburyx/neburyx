@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
-import { hiddenTypesNowOf, routeCatalogsFor, type RouteCatalogs } from './route-catalogs.js';
+import { hiddenTypesNowOf, routeCatalogsFor, withheldNamesByRole, type RouteCatalogs } from './route-catalogs.js';
 import type { PolicyProvider } from '../seams/seams.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
@@ -118,5 +118,30 @@ describe('what is hidden of a source, read anew', () => {
     ['says it cannot answer', () => Promise.resolve({ allowed: false as const, reason: 'policy-unavailable' as const })],
   ])('is a failure, and not a hidden type, where the policy %s', async (_how, decideSource) => {
     await expect(now(answering(decideSource))).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+});
+
+describe('the names withheld from a role', () => {
+  const declaring = hiddenMapping({
+    entities: [
+      { type: 'person', label: 'Person', stable_id: 'id', search: ['id'], display: { name: 'Shown name' } },
+      { type: 'member', label: 'Person', stable_id: 'memberId' },
+      { type: 'item', label: 'Item', stable_id: 'id', search: ['id'] },
+      { type: 'vault', label: 'Vault', stable_id: 'id', search: ['id'], display: { name: 'Strongroom' } },
+    ],
+  });
+  const ruled = { ...declaring, typeRules: { demo: { viewer: { entities: ['member'], relationships: [] }, investigator: { entities: [], relationships: ['KNOWS'] } } } };
+
+  it('are none for a mapping with no rule', () => {
+    expect(withheldNamesByRole(declaring)).toEqual({});
+  });
+
+  it('are those of each role the rule names, the type that shares a label with a named one among them, and none of another role', () => {
+    expect(withheldNamesByRole(ruled)).toEqual({ demo: { viewer: ['person', 'Person', 'Shown name', 'member', 'KNOWS', 'OWNS', 'OPENS'], investigator: ['KNOWS'] } });
+  });
+
+  it('are the names a route is handed for a person of that role', async () => {
+    const seen = await handed({ mapping: declaring, ...withHidden({ entityTypes: ['member', 'person'] }) });
+    expect(withheldNamesByRole(ruled)['demo']?.viewer).toEqual(seen.hiddenTypes?.('demo')?.names);
   });
 });

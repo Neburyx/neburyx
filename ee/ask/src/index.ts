@@ -54,6 +54,7 @@ import { OVERVIEW_AUDIT_ACTION, OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION } fr
 import { createAssistantTurnRoute } from './assistant/turn-route.js';
 import { textBudgetOf } from './assistant/thread-text-context.js';
 import { withheldDescriptionWarnings } from './assistant/description-warnings.js';
+import { folderTexts, hiddenNameWarnings, type SentText } from './hidden-name-warning.js';
 import { overPermittedFolder } from './assistant/permitted-folder.js';
 
 /** @public Used by the audited-call integration test of `services/api`, which needs the real audit sink of the application and a real Postgres, so it cannot go through `createEnterpriseExtension()`. */
@@ -364,6 +365,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       let readSettings: SummarySettings | undefined;
       let readKeys: TokenKeys | undefined;
       let readInstructions: ((sourceId: string, hiddenNames?: readonly string[]) => SummaryInstructions) | undefined;
+      let summaryText: SentText | undefined;
       if (features.summary) {
         const settings = readSummarySettings(env);
         if (!settings.ok) return refuse(settings.problems);
@@ -373,6 +375,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
         if (!summary.ok) return refuse(summary.problems);
         readSettings = settings.settings;
         readKeys = keys.keys;
+        summaryText = summary.operatorText;
         readInstructions = (sourceId, hiddenNames) => summary.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '', hiddenNames);
       }
       assistantSettings = assistant?.ok === true ? assistant.settings : undefined;
@@ -385,6 +388,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       instructions = readInstructions;
       summarySettings = readSettings;
       tokenKeys = readKeys;
+      const promptTexts = [summaryText, ...[assistantPrompt, viewPrompt, overviewPrompt].map((prompt) => (prompt?.ok === true ? prompt.operatorText : undefined))].filter((text) => text !== undefined);
+      warnings.push(...hiddenNameWarnings(context.withheldNames, [...folderTexts(loadedFolder, features.assistant), ...promptTexts]));
       const tracingNote = tracingOptIn === undefined ? undefined : tracingNotice(applyTracingSetting(tracingOptIn.optIn));
       if (tracingNote !== undefined) warnings.push({ event: 'assistant.tracing_variables', message: tracingNote });
       return warnings.length === 0 ? providerConfigured.outcome : { ok: true, warnings };
