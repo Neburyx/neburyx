@@ -82,7 +82,7 @@ pending, so the migration `0003-applied-migrations-function.sql` adds a function
 grants it to the app role. The API compares those names with the `.sql` files it ships, so a database
 that has applied a newer migration (after rolling the image back one tag) is still ready.
 
-When the older switch of the AI preview is on, the preview's migrations have a history table of their own, which the app role cannot read either. `0016-applied-preview-migrations-function.sql` adds `public.applied_preview_migrations()`, which returns the names in that history (and nothing while it does not exist yet); `neburyx migrate` grants it too. With the extension loaded, `/readyz` answers `pending` until every migration in `ee/migrations` is applied (and one log line names the missing migrations and `neburyx migrate`); with none loaded, the extension's history is not looked at.
+Where code of `ee/` is loaded, its migrations have a history table of their own, which the app role cannot read either. `0016-applied-preview-migrations-function.sql` adds `public.applied_preview_migrations()`, which returns the names in that history (and nothing while it does not exist yet); `neburyx migrate` grants it too. With the extension loaded, `/readyz` answers `pending` until every migration in `ee/migrations` is applied (and one log line names the missing migrations and `neburyx migrate`); with none loaded, the extension's history is not looked at.
 
 A migration added after those has to be taken out of the history by that script too, and has to be safe to run twice (for example
 `ADD COLUMN IF NOT EXISTS`): otherwise the next `neburyx migrate` after the script finds a file it has to apply that sorts before an

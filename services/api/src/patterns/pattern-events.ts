@@ -7,7 +7,7 @@ import type { Principal } from '../seams/seams.js';
 /**
  * The history of a pattern, in two records.
  * `pattern_events` is the pattern's own history. It is written in every edition, after the commit of the change, through a queue, so a store that cannot take an event never refuses or undoes a change.
- * Each event is also passed to the `AuditSink` seam. A sink that keeps nothing leaves it at that; one that records writes it in `audit_events`, the second record.
+ * Each event is also passed to the `AuditSink` seam. The application's sink stores it in `audit_events`, the second record.
  * An event holds ids, an action and a version, never a definition or a property value.
  */
 

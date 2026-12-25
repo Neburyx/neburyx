@@ -93,7 +93,7 @@ Each table lists every key the product accepts at that level. "Required" means t
 |---|---|---|
 | `sources` | yes | The list of sources. The product reads every source in the file |
 | `retention` | no | How long deleted investigations, export files and evidence packs are kept. It belongs to the deployment, not to a source |
-| `ai` | no | The older switch of the AI preview, which together with `NEBURYX_PROFILE=enterprise` sets the `enterprise` profile and its audit of reads; the AI features do not need it |
+| `ai` | no | The older switch of the AI preview: together with `NEBURYX_PROFILE=enterprise` it loads the AI code and makes `GET /v1/me` report the edition `enterprise`; the AI features do not need it |
 | `auth` | no | How a person is identified. It belongs to the deployment, not to a source |
 | `server` | no | The address browsers use and the proxies in front of the application. Read only with a sign-in mode set |
 | `links` | no | [Signed deep links](signed-links.md). Allowed only with a sign-in mode set |

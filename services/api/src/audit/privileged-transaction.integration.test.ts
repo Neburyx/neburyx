@@ -31,7 +31,7 @@ interface Probe {
   failing: boolean;
 }
 
-/** A sink that stores its events in a table of the test, through the transaction it is handed, as the Enterprise sink does. */
+/** A sink that stores its events in a table of the test, through the transaction it is handed, as the application's audit store does. */
 function probeSink(): Probe {
   const probe: Probe = {
     failing: false,

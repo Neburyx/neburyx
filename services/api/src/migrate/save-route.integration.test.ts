@@ -72,7 +72,7 @@ interface Probe {
   during?: () => Promise<void>;
 }
 
-/** A durable writer that stores its event in a table of the test, through the transaction it is handed, as the Enterprise sink does. */
+/** A durable writer that stores its event in a table of the test, through the transaction it is handed, as the application's audit store does. */
 const probeSink = (probe: Probe): AuditSink => ({
   async record(event: AuditEvent, options) {
     if (probe.failing === 'before') throw new Error('the audit store is down');
