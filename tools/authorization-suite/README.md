@@ -476,7 +476,7 @@ that are there.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out every query and each intent that names the hidden entity type %s |
 | assistant-and-summary | hidden types | `services/api/src/gate/file-query-restricted.test.ts` | is refused before it is sent when %s is hidden, masked or not |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/written-value-check.test.ts` | is not checked when its role needs a hidden type: nothing is read and nothing is named |
-| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | looks nothing up, before the choices are offered, for a value whose role needs a type the person does not see |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | looks nothing up, and offers no choice, for a value whose role needs a type the person does not see |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no such subject for the one read of a turn with no tool loop |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no subject for a read whose value names, where the read takes a type, one the person does not see |
 | assistant-and-summary | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none that names a type the person may not see, in the list and by id |

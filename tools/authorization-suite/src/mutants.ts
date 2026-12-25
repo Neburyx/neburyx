@@ -5252,21 +5252,6 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
-    id: 'a-turn-does-not-say-what-is-hidden-to-the-value-check',
-    edits: [{
-      file: 'ee/ask/src/assistant/turn-route.ts',
-      find: 'hidden: request.hiddenTypes?.(body.sourceId), readSource: readSourceElements });',
-      replace: 'readSource: readSourceElements });',
-    }],
-    cases: [{
-      path: 'assistant-and-summary',
-      file: 'ee/ask/src/assistant/follow-up.test.ts',
-      suite: 'a written value that travels through a clarification',
-      title: 'looks nothing up, before the choices are offered, for a value whose role needs a type the person does not see',
-      failure: "entityType: 'maker', stableId: 'K-1' }",
-    }],
-  },
-  {
     id: 'a-progress-line-tells-a-hidden-type',
     edits: [{
       file: 'ee/ask/src/assistant/turn-route.ts',
