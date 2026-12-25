@@ -1,4 +1,4 @@
-import { NavLink, useMatch } from 'react-router';
+import { Link, NavLink, useMatch } from 'react-router';
 import { HELP_ITEMS } from '../help/help-items.js';
 import { HelpMenu } from '../help/help-menu.js';
 import { BrandMark } from './brand-mark.js';
@@ -17,7 +17,8 @@ function useAssistantTarget(): string {
   return held === null ? ASSISTANT_PATH : `${ASSISTANT_PATH}/${encodeURIComponent(held)}`;
 }
 
-export function Sidebar() {
+/** `section` names the entry a page belongs to when its own address does not say so. */
+export function Sidebar({ section }: { readonly section?: string | undefined }) {
   const assistantTarget = useAssistantTarget();
   const onStartPage = useMatch({ path: '/', end: true }) !== null;
   return (
@@ -31,10 +32,17 @@ export function Sidebar() {
           <ul>
             {NAVIGATION.map((item) => (
               <li key={item.to}>
-                <NavLink to={item.to === ASSISTANT_PATH ? assistantTarget : item.to} end={item.end}>
-                  <span className={`icon ${item.icon}`} aria-hidden="true" />
-                  {item.label}
-                </NavLink>
+                {item.to === section ? (
+                  <Link to={item.to} aria-current="location">
+                    <span className={`icon ${item.icon}`} aria-hidden="true" />
+                    {item.label}
+                  </Link>
+                ) : (
+                  <NavLink to={item.to === ASSISTANT_PATH ? assistantTarget : item.to} end={item.end}>
+                    <span className={`icon ${item.icon}`} aria-hidden="true" />
+                    {item.label}
+                  </NavLink>
+                )}
               </li>
             ))}
           </ul>

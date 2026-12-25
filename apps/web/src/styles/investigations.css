@@ -69,6 +69,13 @@
   font-size: var(--font-size-small);
 }
 
+/* in the row of the filters, level with the buttons beside it */
+.investigations-filter-note-centred {
+  display: flex;
+  align-items: center;
+  min-height: var(--button-height);
+}
+
 .investigations-problem {
   color: var(--color-danger);
 }

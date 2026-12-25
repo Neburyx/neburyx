@@ -140,6 +140,7 @@ nav a {
   text-decoration: none;
 }
 
+.sidebar nav a[aria-current='location'],
 nav a[aria-current='page'] {
   background: var(--color-accent-surface);
   color: var(--color-accent);
@@ -179,6 +180,7 @@ nav a[aria-current='page'] {
   vertical-align: top;
 }
 
+.sidebar nav a[aria-current='location'] .icon,
 nav a[aria-current='page'] .icon {
   background: var(--color-accent);
 }

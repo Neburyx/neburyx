@@ -425,18 +425,3 @@
 .oversight-locked[data-dismissed] .oversight-locked-tip {
   display: none;
 }
-
-/* the frames draw the header of another person's investigation with its actions close together, which also makes room for its longer mark */
-.header-actions .oversight-locked > button.header-ai,
-.header-actions .oversight-locked > button.header-link {
-  padding-inline: var(--space-4);
-}
-
-.header-actions > .oversight-locked,
-.header-actions > :has(> .oversight-locked):not(.visually-hidden) {
-  margin-left: var(--space-2);
-}
-
-.header-actions > .oversight-locked:has(> button.header-save) {
-  margin-left: var(--space-6);
-}

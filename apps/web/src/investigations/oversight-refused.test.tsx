@@ -92,6 +92,8 @@ describe('a refused open of a row of the oversight list', () => {
     expect(screen.getByText(REFUSED_TEXT)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Investigations', level: 1 })).toBeTruthy();
     expect(screen.getByText('Synthetic data')).toBeTruthy();
+    // the page stays under Investigations in the side menu, though its own address is the workspace's
+    expect(screen.getByRole('link', { name: 'Investigations' }).getAttribute('aria-current')).toBe('location');
     const listsBefore = kit.asked.filter((call) => call === 'oversight list').length;
     await userEvent.click(screen.getByRole('button', { name: 'Back to oversight' }));
     await waitFor(() => expect(kit.asked.filter((call) => call === 'oversight list').length).toBeGreaterThan(listsBefore));

@@ -14,7 +14,7 @@ export function RefusedSource({ row, synthetic }: { readonly row: OversightRow; 
   const navigate = useNavigate();
   useEffect(() => heading.current?.focus(), []);
   return (
-    <PageFrame>
+    <PageFrame section={INVESTIGATIONS_PATH}>
       <section className="investigations-page" aria-labelledby={titleId}>
         <PageHeading title={PAGE_TITLE} source={{ alias: row.sourceAlias, synthetic, bare: true }} />
         <div className="refused-source">

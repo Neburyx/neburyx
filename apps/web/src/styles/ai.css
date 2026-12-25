@@ -29,6 +29,11 @@ button.header-ai-unavailable.header-agent {
   color: var(--color-menu-disabled);
 }
 
+/* another person's investigation locks every model control alike */
+.oversight-locked > button.header-ai-unavailable.header-agent {
+  color: var(--color-text-muted);
+}
+
 button.header-ai:hover {
   background: var(--color-surface-muted);
 }

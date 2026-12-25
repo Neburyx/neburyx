@@ -98,7 +98,7 @@ export function FilterBar({ filters, sources, onChange, retentionDays, signedIn,
       ) : null}
       {chips}
       {filters.oversight === true ? (
-        <p className="investigations-filter-note">{OVERSIGHT_NOTE}</p>
+        <p className="investigations-filter-note investigations-filter-note-centred">{OVERSIGHT_NOTE}</p>
       ) : filters.deleted === true ? (
         <p className="investigations-filter-note">{DELETED_FOOTNOTE}</p>
       ) : filters.status === 'open' ? (
