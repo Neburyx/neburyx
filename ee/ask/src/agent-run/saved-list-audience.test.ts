@@ -70,6 +70,7 @@ function documentOf(checks: readonly Check[], over: Partial<SavedCheckedListDocu
 
 const readable = (document: SavedCheckedListDocument, hidden: readonly string[] = []): SavedListDisplay => ({
   bindings: 'current',
+  restricted: false,
   readable: new Set(document.references.filter((held) => !hidden.includes(held))),
 });
 
@@ -387,5 +388,14 @@ describe('the states, reasons and header facts another reader may see', () => {
     expect(text).not.toContain(SEEDED_VALUE);
     expect(text).not.toContain('"reason"');
     expect(answer.list.items.length).toBeGreaterThan(0);
+  });
+});
+
+describe('another reader with no grant on the source', () => {
+  it('is NOT_FOUND with one denied event, told nothing of the list or of its saver', async () => {
+    const lost = showRig({ stored: { document: await savedDocument(), saverName: 'One' }, readers: [PERSON, OTHER], granted: false });
+    await expect(lost.show(OTHER)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(lost.queued.map((event) => [event.actorId, event.action, event.result, event.resourceRef])).toEqual([[OTHER, 'checked-list.read', 'denied', undefined]]);
+    expect([lost.reads.calls, lost.checks.length, lost.delivered.length]).toEqual([0, 0, 0]);
   });
 });

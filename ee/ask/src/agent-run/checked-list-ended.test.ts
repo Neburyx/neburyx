@@ -153,6 +153,18 @@ describe('the list of a run whose record was not kept comes from its audit event
   });
 });
 
+describe('a list read from the audit events under other access or a hidden type', () => {
+  it.each([
+    ['another access', { scope: { policyVersion: 'p2' } }],
+    ['a hidden type', { restricted: true }],
+  ])('shows the fixed figures alone, with no read: %s', async (_label, options) => {
+    const row = cancelledRun({ summary: [step('run-patterns', 'not run', [{ code: 'over-plan-limit', count: { quality: 'exact', value: 4 } }]), step('widen', 'stopped')] });
+    const { list, reads, checks } = rig(storeWith(row), { events: CANCELLED, ...options });
+    expect((await list()).items.flatMap((item) => item.figures)).toEqual([{ kind: 'fixed', unit: 'patterns', count: { quality: 'exact', value: 4 } }]);
+    expect([reads.gate, checks.length]).toEqual([0, 0]);
+  });
+});
+
 describe('a run that reached a limit after a completed step is listed from its record as a partial result', () => {
   it('names the limit, keeps the partial work visible, and calls no check completed that did not complete', async () => {
     const row = finishedRun({

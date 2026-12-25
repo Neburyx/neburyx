@@ -1449,6 +1449,8 @@ A checked list records what a run covered: per pattern and tool a state (`comple
 
 Saving needs a run that ended with a result (`finished`, `found-nothing` or `limit-reached`) with valid bindings, an open investigation, and every reference still readable by the saver. A second save of the same run is `CONFLICT` `already-saved`; a save of another run replaces the first. Anyone who can open the investigation can read it, as `audience: other`: they see plan facts and the limits, not the not-run reasons; references are re-read through the gate for that reader; a list is `stale` when the policy, mapping or source changed.
 
+Reading a run's list or a saved one, and saving one, need the grant of the source, one since removed included. Where a type of the source is hidden from the reader, the references are checked as one request and no `source`, `finding` or `work` figure is shown. Each of the three requests reads under one access: a change between two of its reads is `CONFLICT` `read-access-changed`, and nothing is sent or saved. A list of a removed or re-pointed source shows the plan's fixed figures, and nothing is read from a replacement; with no sign-in a run's list of such a source is `NOT_FOUND`.
+
 ### Audit
 
 Every event of a run carries the trace `run-<runId>`.

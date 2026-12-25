@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
-import type { ElementRefs } from './extension.js';
+import type { ElementRefs, StoredElements } from './extension.js';
 import { elementRefSchema, storedEdgeRefSchema, type ElementRef } from './graph.js';
 
 export type ReadViewKeys = { readonly ok: true; readonly refs: ElementRefs } | { readonly ok: false };
@@ -77,4 +77,10 @@ export function readViewKeys(keys: readonly string[], sourceId: string): ReadVie
   }
   const refs = z.strictObject({ entities: z.array(elementRefSchema), edges: z.array(storedEdgeRefSchema), aggregates: z.array(aggregateEdgeRefSchema), derived: z.array(derivedEdgeRefSchema) }).safeParse(lists);
   return refs.success ? { ok: true, refs: refs.data } : { ok: false };
+}
+
+/** The element a key names, as a stored copy to check; a key that names none holds nothing. */
+export function storedCopyOf(key: string, sourceId: string): StoredElements {
+  const read = readViewKeys([key], sourceId);
+  return read.ok ? { entities: read.refs.entities, relationships: [...read.refs.edges, ...read.refs.aggregates, ...read.refs.derived] } : { entities: [], relationships: [] };
 }

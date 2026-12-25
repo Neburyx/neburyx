@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { auditDetailSchema, savedCheckedListDocumentSchema, saveCheckedListRequestSchema, type ElementRefs, type ExtensionRequest } from '@neburyx/contracts';
+import { auditDetailSchema, ExtensionRefusal, MAX_READ_REFS, savedCheckedListDocumentSchema, saveCheckedListRequestSchema, type ElementRefs, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { checkedListOf } from './checked-list.js';
 import { INVESTIGATION, OTHER, PERSON, RUN, SOURCE, call, finishedRun, key, step } from './checked-list-test-support.js';
@@ -141,5 +141,69 @@ describe('saving a run\'s checked list', () => {
     expect(rows.size).toBe(0);
     expect(queued).toHaveLength(1);
     expect(queued[0]).toMatchObject({ action: CHECKED_LIST_SAVE_REFUSED_ACTION, result: 'refused', detail: { savedList: { phase: 'refused', reason: 'not-found' } } });
+  });
+});
+
+describe('what a save asks of the access the person has now', () => {
+  it('is NOT_FOUND with one denied event once the grant of the source is gone, before anything is looked for', async () => {
+    const lost = saveRig({ granted: false });
+    const refused = await lost.refusal();
+    expect([refused.code, refused.reason]).toEqual(['NOT_FOUND', undefined]);
+    expect(lost.queued.map((event) => [event.action, event.result, event.sourceId, event.investigationId, event.detail])).toEqual([[CHECKED_LIST_SAVE_REFUSED_ACTION, 'denied', SOURCE, INVESTIGATION, { savedList: { phase: 'refused', reason: 'not-found' } }]]);
+    expect([lost.log, lost.reads.keys, lost.rows.size]).toEqual([[], 0, 0]);
+  });
+
+  it('saves nothing and reads nothing from the replacement of a re-pointed or removed source, with the one event of its refusal', async () => {
+    for (const sourceState of ['repointed', 'removed']) {
+      const changed = saveRig({ sourceChanged: true, unreadable: Object.assign(new Error('changed'), { code: 'CONFLICT', details: { reason: 'source-changed', sourceState } }) });
+      await changed.thrown();
+      expect([changed.reads.keys, changed.rows.size, changed.queued.map((event) => event.result)]).toEqual([0, 0, ['denied']]);
+    }
+  });
+
+  it('saves nothing where the source changes between the check of the investigation and the reads of the references', async () => {
+    const changed = saveRig({ sourceChanged: true });
+    const refused = await changed.refusal();
+    expect([refused.code, refused.reason]).toEqual(['CONFLICT', 'record-no-longer-valid']);
+    expect([changed.reads.keys, changed.rows.size]).toEqual([0, 0]);
+  });
+
+  it('answers CONFLICT read-access-changed and saves nothing where the access changes between two reads of the keys', async () => {
+    const references = Array.from({ length: MAX_READ_REFS + 1 }, (_, at) => key(`many-${at}`));
+    const rig = saveRig({ row: finishedRun({ summary: [step('read-selection', 'done')], entries: [call('step-1', 'read-selection', 'ok', { references })] }) });
+    const read = rig.request.readElements;
+    const changed = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+    let chunks = 0;
+    Object.assign(rig.request, {
+      readElements: async (...args: Parameters<NonNullable<typeof read>>) => {
+        chunks += 1;
+        if (chunks > 1) throw changed;
+        return read?.(...args);
+      },
+    });
+    expect(await rig.thrown()).toBe(changed);
+    expect([chunks, rig.rows.size, rig.writer.events.length]).toEqual([2, 0, 0]);
+    expect(rig.log).not.toContain('begin');
+    expect(rig.route.oneDecision).toBe(true);
+  });
+
+  it.each([
+    ['the source is unavailable', 'SOURCE_UNAVAILABLE'],
+    ['the check runs out of time', 'QUERY_TIMEOUT'],
+    ['the read cannot be audited', 'AUDIT_UNAVAILABLE'],
+  ])('refuses with that answer and stores nothing where %s', async (_label, code) => {
+    const failure = Object.assign(new Error('refused'), { code });
+    const rig = saveRig({ restricted: true, checkFailure: failure });
+    expect(await rig.thrown()).toBe(failure);
+    expect([rig.rows.size, rig.writer.events.length]).toEqual([0, 0]);
+    expect(rig.log).not.toContain('begin');
+  });
+
+  it('refuses a list with a reference that does not come back to a person from whom a type is hidden', async () => {
+    const rig = saveRig({ restricted: true, hidden: new Set([key('step-2')]) });
+    const refused = await rig.refusal();
+    expect([refused.code, refused.reason]).toEqual(['CONFLICT', 'record-no-longer-valid']);
+    expect(rig.rows.size).toBe(0);
+    await saveRig({ restricted: true }).save();
   });
 });

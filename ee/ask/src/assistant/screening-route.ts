@@ -1,4 +1,4 @@
-import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, sourceVersionNow, type AuditSink, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles, type StoredElements } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, sourceVersionNow, storedCopyOf, type AuditSink, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles, type StoredElements } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { capMatches, type ScreeningRun } from './screen-list.js';
 import type { FoundScreening, ScreeningStore } from './screening-store.js';
@@ -68,19 +68,13 @@ async function recheck(request: ExtensionRequest, scope: { readonly investigatio
 const madeUnderThisAccess = (held: FoundScreening, sourceVersion: string | undefined, mask: boolean): boolean =>
   sourceVersion === COMMUNITY_POLICY_VERSION || (sourceVersion !== undefined && held.policyVersion === sourceVersion && (held.mask || !mask));
 
-/** The element a key names, as a copy to check; a key that names none holds nothing. */
-function copyOf(key: string, sourceId: string): StoredElements {
-  const read = readViewKeys([key], sourceId);
-  return read.ok ? { entities: read.refs.entities, relationships: [...read.refs.edges, ...read.refs.aggregates, ...read.refs.derived] } : { entities: [], relationships: [] };
-}
-
 /**
  * The elements the person may still be told of. Nothing of a source since removed or re-pointed is served, and where their access hides a type every element the screening holds, screened or not, is read again: one that does not come back,
  * or that no reference names, is left out. A check that cannot finish rejects with why, so that an empty result is never mistaken for one with nothing found.
  */
 async function stillHeld(request: ExtensionRequest, scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined }, elements: readonly Element[]): Promise<{ readonly restricted: boolean; readonly elements: readonly Element[] }> {
   if (request.checkStored === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
-  const held = elements.map((element) => ({ element, copy: copyOf(element.key, scope.sourceId) }));
+  const held = elements.map((element) => ({ element, copy: storedCopyOf(element.key, scope.sourceId) }));
   const { restricted, sourceChanged, copies } = await request.checkStored({ ...scope, rejectUnfinished: true }, held.map(({ copy }) => copy));
   if (sourceChanged) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
   if (!restricted) return { restricted, elements };

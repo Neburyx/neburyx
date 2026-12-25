@@ -22,16 +22,37 @@ const figuresOf = (answer: SavedCheckedListResponse, checkId: string) => answer.
 const statesOf = (answer: SavedCheckedListResponse) => answer.list.items.map((item) => [item.checkId, item.state, item.reason]);
 
 describe('showing a saved checked list to its saver', () => {
-  it.each([false, true])('writes one denied event for a list asked for after the source is lost, and answers the stale list as it did, with the event writer failing: %s', async (queueFails) => {
+  it.each([false, true])('answers the one NOT_FOUND with one denied event once the grant of the source is gone, reading nothing, with the event writer failing: %s', async (queueFails) => {
     const document = await savedDocument();
-    const lost = showRig({ stored: { document, saverName: 'One' }, readable: false, queueFails });
-    const answer = await lost.show();
-    expect(statesOf(answer).length).toBeGreaterThan(0);
-    expect(lost.reads.calls).toBe(0);
-    expect(lost.queued).toEqual(queueFails ? [] : [{ actorId: PERSON, actorRole: 'investigator', action: 'checked-list.read', result: 'denied', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'checked-list', resourceRef: expect.any(String), traceId: 'trace-1' }]);
-    const changed = showRig({ stored: { document, saverName: 'One' }, policyVersion: 'p2' });
-    expect(await changed.show()).toEqual(answer);
-    expect(changed.queued).toEqual([]);
+    for (const over of [{}, { policyVersion: 'p2' }, { stored: undefined }]) {
+      const lost = showRig({ stored: { document, saverName: 'One' }, granted: false, readable: false, queueFails, ...over });
+      expect({ ...((await lost.thrown()) as ExtensionRefusal) }).toEqual({ ...(await showRig({ stored: undefined }).thrown()) as ExtensionRefusal });
+      expect([lost.reads.calls, lost.checks.length, lost.delivered.length]).toEqual([0, 0, 0]);
+      expect(lost.queued).toEqual(queueFails ? [] : [{ actorId: PERSON, actorRole: 'investigator', action: 'checked-list.read', result: 'denied', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'checked-list', traceId: 'trace-1' }]);
+    }
+  });
+
+  it.each(['removed', 'repointed'])('shows the fixed figures alone of a list whose source is %s, with no read and no denied event, to a person who holds its grant', async (sourceState) => {
+    const document = await savedDocument();
+    const rig = showRig({ stored: { document, saverName: 'One' }, readable: false, sourceChanged: true, unreadable: Object.assign(new Error('changed'), { code: 'CONFLICT', details: { reason: 'source-changed', sourceState } }) });
+    const list = (await rig.show()).list;
+    expect(statesOf({ list } as SavedCheckedListResponse).length).toBeGreaterThan(0);
+    expect(list.items.flatMap((item) => item.figures).filter((figure) => figure.kind !== 'fixed')).toEqual([]);
+    expect([rig.reads.calls, rig.checks.length, rig.queued]).toEqual([0, 0, []]);
+    expect(rig.delivered).toHaveLength(1);
+  });
+
+  it('shows the fixed figures alone, with no read, of a list whose source changes after it was found as it was', async () => {
+    const rig = showRig({ stored: { document: await savedDocument(), saverName: 'One' }, sourceChanged: true });
+    expect((await rig.show()).list.items.flatMap((item) => item.figures).filter((figure) => figure.kind !== 'fixed')).toEqual([]);
+    expect([rig.reads.calls, rig.queued]).toEqual([0, []]);
+  });
+
+  it('records, with no sign-in, a stale list of a source that can no longer be read as denied', async () => {
+    const rig = showRig({ stored: { document: await savedDocument(), saverName: 'One' }, policyVersion: 'none', readable: false });
+    await rig.show();
+    expect(rig.queued.map((event) => [event.action, event.result])).toEqual([['checked-list.read', 'denied']]);
+    expect(rig.delivered).toHaveLength(1);
   });
 
   it('writes one denied event when the unmasked list of a lost source is not shown to a person the policy masks', async () => {

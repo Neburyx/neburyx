@@ -2,6 +2,7 @@ import type { AgentRunEntry, AgentRunLead } from '@neburyx/contracts';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
+import { sourceChangedSince } from './status.js';
 
 export type RunRecordAnswer =
   | { readonly ok: true; readonly runId: string; readonly entries: readonly AgentRunEntry[]; readonly leads: readonly AgentRunLead[]; /** The row the record was read from, for the result route's other parts (its summary, usage and state). */ readonly row: RunRow; /** The pages the run's steps read, for information; absent when a step's entry is not in the record. */ readonly pages?: number }
@@ -44,7 +45,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
 
 /**
  * How a stored run's bindings stand for a display of its checked list, never a refusal for a change: `current` when the policy, the mapping and the mask are the run's, else `stale` (a fact the caller acts on and never states); the plan
- * version and the pattern list version each as their own fact. A different source, or an investigation or source no longer readable, is the one NOT_FOUND; a resolution that cannot answer at all is `UNRESOLVED`.
+ * version and the pattern list version each as their own fact. A source removed or re-pointed since the run is `stale`, with nothing said of its pattern list. A different source, or an investigation or source no longer readable, is the one NOT_FOUND; a resolution that cannot answer at all is `UNRESOLVED`.
  */
 export type RunListBindings = { readonly ok: true; readonly bindings: 'current' | 'stale'; readonly planVersion: string; readonly planChanged: boolean; readonly patternsChanged: boolean } | { readonly ok: false; readonly code: 'NOT_FOUND' | 'UNRESOLVED' };
 
@@ -57,6 +58,8 @@ export interface RunListBindingsOptions {
 /** The checked list's variant of the record's accessor: it compares the same six bindings as `createRunRecordReader` and answers what changed instead of refusing, with the plan version the server runs now; a cleared record keeps no plan version, so its plan is compared by the caller from the run's start event. It reads no source and stores nothing. */
 export function createRunListBindings(options: RunListBindingsOptions) {
   return async function bindingsOf(request: StartRequest, row: RunRow): Promise<RunListBindings> {
+    const planChanged = row.planVersion !== '' && options.planVersion !== row.planVersion;
+    if (await sourceChangedSince(request, row)) return { ok: true, bindings: 'stale', planVersion: options.planVersion, planChanged, patternsChanged: false };
     let current: ScopeResolution;
     try {
       current = await options.resolveScope(request, row.investigationId, row.mask);
@@ -65,6 +68,6 @@ export function createRunListBindings(options: RunListBindingsOptions) {
     }
     if (current.status !== 'ok' || current.scope.sourceId !== row.sourceId) return { ok: false, code: 'NOT_FOUND' };
     const stale = current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || current.scope.mask !== row.mask;
-    return { ok: true, bindings: stale ? 'stale' : 'current', planVersion: options.planVersion, planChanged: row.planVersion !== '' && options.planVersion !== row.planVersion, patternsChanged: (current.scope.patternListVersion ?? '') !== row.patternListVersion };
+    return { ok: true, bindings: stale ? 'stale' : 'current', planVersion: options.planVersion, planChanged, patternsChanged: (current.scope.patternListVersion ?? '') !== row.patternListVersion };
   };
 }

@@ -723,7 +723,7 @@ export function buildOpenApiDocument(
           operationId: 'getAgentRunCheckedList',
           summary: 'The checked list of one agent run of the caller',
           description:
-            'A read: no Idempotency-Key. Answers the checked list of a run the caller started on the investigation, once the run has ended: one item per check of the plan, in the plan\'s order, each with its ID, its version, the pattern\'s label where the pack\'s pattern list is still the run\'s, its state (completed, partial, failed or not-run) and, for a check that did not run, its reason from a closed list and the reason\'s class (plan or execution). A check that did not run never reads as checked and found nothing. Built from the run\'s record each time it is read (from its audit events alone, with no count, for a run whose record was not kept), stored nowhere and with no model call. No value and no title. A run of another person, on another investigation, unknown or past its expiry is NOT_FOUND, all the same.',
+            'A read: no Idempotency-Key. Answers the checked list of a run the caller started on the investigation, once the run has ended: one item per check of the plan, in the plan\'s order, each with its ID, its version, the pattern\'s label where the pack\'s pattern list is still the run\'s, its state (completed, partial, failed or not-run) and, for a check that did not run, its reason from a closed list and the reason\'s class (plan or execution). A check that did not run never reads as checked and found nothing. Built from the run\'s record each time it is read (from its audit events alone, with no count, for a run whose record was not kept), stored nowhere and with no model call. No value and no title. A run of another person, on another investigation, unknown or past its expiry, or on a source the caller holds no grant on, is NOT_FOUND, all the same. Where a type of the source is hidden from the caller no source, finding or work figure is shown, and for a source removed or re-pointed since the run only the fixed figures are (with no sign-in that is NOT_FOUND).',
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
             { name: 'runId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
@@ -732,10 +732,11 @@ export function buildOpenApiDocument(
           responses: {
             '200': { description: 'The checked list of the run', content: jsonBody('AgentCheckedListResponse') },
             '400': { description: 'An id is not a UUID, or a query parameter other than mask was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
-            '404': { description: 'The run is not the caller\'s, is on another investigation, is unknown or has expired: NOT_FOUND', content: jsonBody('ErrorResponse') },
-            '409': { description: 'The run is still in progress or waiting: CONFLICT with the reason run-not-ended', content: jsonBody('ErrorResponse') },
+            '404': { description: 'The caller has no grant on the source, or the run is not the caller\'s, is on another investigation, is unknown or has expired: NOT_FOUND', content: jsonBody('ErrorResponse') },
+            '409': { description: 'CONFLICT with the reason run-not-ended (still in progress or waiting) or read-access-changed (the caller\'s access changed while the list was being read)', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR, also when the run cannot be read (no text of the failure)', content: jsonBody('ErrorResponse') },
             '503': { description: 'The references cannot be read again through the gate now, or the scope cannot be resolved (SOURCE_UNAVAILABLE), or the audit events of a run whose record was not kept cannot be read, or name no plan version when the record kept none either (AUDIT_UNAVAILABLE); no list is returned', content: jsonBody('ErrorResponse') },
+            '504': { description: 'The references cannot be checked in time: QUERY_TIMEOUT; no list is returned', content: jsonBody('ErrorResponse') },
           },
         },
       },
@@ -744,16 +745,17 @@ export function buildOpenApiDocument(
           operationId: 'saveCheckedList',
           summary: 'Save the checked list of one of the caller\'s runs to their investigation',
           description:
-            'The body names the run and nothing else: the server builds the list from the run\'s record at the click, reads its references again through the gate for the caller and stores it with the versions it is bound to and its references, never a value. A person keeps one saved list per investigation, and a save of another run replaces it. The list and its audit event are stored in one transaction: when the event cannot be written nothing is stored.',
+            'The body names the run and nothing else, and the caller must hold the grant of the source. The server builds the list from the run\'s record at the click, reads its references again through the gate for the caller and stores it with the versions it is bound to and its references, never a value. A person keeps one saved list per investigation, and a save of another run replaces it. The list and its audit event are stored in one transaction: when the event cannot be written nothing is stored.',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
           requestBody: { required: true, content: jsonBody('SaveCheckedListRequest') },
           responses: {
             '201': { description: 'The list was saved: its ID, when it was saved and the run\'s short ID', content: jsonBody('SaveCheckedListResponse') },
             '400': { description: 'An id is not a UUID, or the body carries anything but the run\'s ID: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
-            '404': { description: 'The investigation, the run or its record is not the caller\'s, is unknown or has expired, or the run has no result: NOT_FOUND', content: jsonBody('ErrorResponse') },
-            '409': { description: 'CONFLICT with the reason investigation-read-only (closed or archived), source-changed, run-not-ended, record-no-longer-valid (a binding changed since the run, or a reference can no longer be read) or already-saved (with the saved list\'s ID and time)', content: jsonBody('ErrorResponse') },
+            '404': { description: 'The caller has no grant on the source, or the investigation, the run or its record is not the caller\'s, is unknown or has expired, or the run has no result: NOT_FOUND', content: jsonBody('ErrorResponse') },
+            '409': { description: 'CONFLICT with the reason investigation-read-only (closed or archived), source-changed, run-not-ended, record-no-longer-valid (a binding changed since the run, or a reference can no longer be read), already-saved (with the saved list\'s ID and time) or read-access-changed (the caller\'s access changed while the references were being read)', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR (no text of the failure)', content: jsonBody('ErrorResponse') },
             '503': { description: 'The source cannot be read now (SOURCE_UNAVAILABLE), or the audit record of the save or of a read cannot be written (AUDIT_UNAVAILABLE); nothing is stored', content: jsonBody('ErrorResponse') },
+            '504': { description: 'The references cannot be checked in time: QUERY_TIMEOUT; nothing is stored', content: jsonBody('ErrorResponse') },
           },
         },
       },
@@ -762,7 +764,7 @@ export function buildOpenApiDocument(
           operationId: 'getSavedCheckedList',
           summary: 'The saved checked list of an investigation the caller may open: their own, else its newest',
           description:
-            'A read: no Idempotency-Key. Addressed by the investigation, never by a list\'s ID; whoever may open the investigation may read it. Built from the stored document alone, so it is shown after the run\'s record has expired, while the investigation is closed or archived, and after the plan changed (planChanged). Its references are read again through the gate for the caller under the mask the query asks for (when it asks for none, the saved mask for the saver and masked for any other reader), and its figures follow what the caller may read now. When the policy or the mapping changed since the save, or the source was re-pointed or removed (before or during the read), only the states, the reasons and the fixed figures are shown, with nothing that says so; a changed source is never read. A reader who is not the saver is shown less: a check that did not run carries no reason; a check with a figure withheld from them, or whose state or code tells of the saver\'s access or data, is left out; the counts are over the checks listed; and the limit of a partial result is named only when it is time or steps. No value and no title.',
+            'A read: no Idempotency-Key. Addressed by the investigation, never by a list\'s ID; whoever may open the investigation and holds the grant of its source may read it. Built from the stored document alone, so it is shown after the run\'s record has expired, while the investigation is closed or archived, and after the plan changed (planChanged). Its references are read again through the gate for the caller under the mask the query asks for (when it asks for none, the saved mask for the saver and masked for any other reader), and its figures follow what the caller may read now; where a type of the source is hidden from them no source, finding or work figure is shown. When the policy or the mapping changed since the save, or the source was re-pointed or removed (before or during the read), only the states, the reasons and the fixed figures are shown, with nothing that says so; a changed source is never read. A reader who is not the saver is shown less: a check that did not run carries no reason; a check with a figure withheld from them, or whose state or code tells of the saver\'s access or data, is left out; the counts are over the checks listed; and the limit of a partial result is named only when it is time or steps. No value and no title.',
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
             { name: 'mask', in: 'query', required: false, schema: { type: 'string', enum: ['true', 'false'] } },
@@ -770,10 +772,12 @@ export function buildOpenApiDocument(
           responses: {
             '200': { description: 'The saved list, when it was saved, the saver\'s name and the run\'s short ID', content: jsonBody('SavedCheckedListResponse') },
             '400': { description: 'The id is not a UUID, or a query parameter other than mask was sent: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
-            '404': { description: 'The investigation has no saved list, or the caller may not open it, or it is deleted or unknown, or the caller lost it during the read: NOT_FOUND, all the same', content: jsonBody('ErrorResponse') },
+            '404': { description: 'The caller has no grant on the source, or the investigation has no saved list, or the caller may not open it, or it is deleted or unknown, or the caller lost it during the read: NOT_FOUND, all the same', content: jsonBody('ErrorResponse') },
+            '409': { description: 'The caller\'s access changed while the list was being read: CONFLICT with the reason read-access-changed', content: jsonBody('ErrorResponse') },
             '429': { description: 'The person has asked too often: RATE_LIMITED; nothing is read again', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR (no text of the failure)', content: jsonBody('ErrorResponse') },
             '503': { description: 'The references cannot be read again through the gate now, after one more try of the part that failed (SOURCE_UNAVAILABLE, with the gate\'s reason), or the audit record of a read cannot be written (AUDIT_UNAVAILABLE, never tried again); no part of the list is returned', content: jsonBody('ErrorResponse') },
+            '504': { description: 'The references cannot be checked in time: QUERY_TIMEOUT; no part of the list is returned', content: jsonBody('ErrorResponse') },
           },
         },
       },

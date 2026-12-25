@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentCheckedListResponseSchema, entityViewKey, type AgentCheckedListResponse, type AuditEvent, type AgentRunEntry, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { ExtensionRefusal, agentCheckedListResponseSchema, entityViewKey, type AgentCheckedListResponse, type AuditEvent, type AgentRunEntry, type ElementRefs, type ExtensionRequest, type PackPatternList, type StoredElements, type SummaryReading } from '@neburyx/contracts';
 import { viewKeysOf } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCheckedListRoute } from './checked-list.js';
 import type { RunEvents } from './audit-reader.js';
@@ -90,7 +90,38 @@ export const storeWith = (...rows: RunRow[]): MemoryAgentRunStore => {
   return store;
 };
 
-export interface RigOptions {
+/** How the person stands on the source now, for the members a host gives a route about their access. */
+export interface AccessOptions {
+  /** Whether the person holds the grant of the source; they do when absent. */
+  readonly granted?: boolean;
+  /** Whether a type of the source is hidden from the person. */
+  readonly restricted?: boolean;
+  /** Whether the source was removed or re-pointed since. */
+  readonly sourceChanged?: boolean;
+  /** What the check of stored copies rejects with, once it has something to check. */
+  readonly checkFailure?: unknown;
+}
+
+const HIDDEN = { entityTypes: ['Vault'], relationshipTypes: [], names: ['Vault'], shown: { entityTypes: ['Item'], relationshipTypes: [], derivedRules: [] } };
+
+/** The grant, the hidden types and the check of stored copies as a host answers them: with a type hidden, a copy that holds a key of `hidden` does not come back. `checks` keeps what each check was asked to read. */
+export function accessOf(options: AccessOptions & { readonly hidden?: ReadonlySet<string> }, checks: (readonly StoredElements[])[] = []): Pick<ExtensionRequest, 'sourceGranted' | 'hiddenTypes' | 'checkStored'> {
+  const gone = ({ entities, relationships }: StoredElements): boolean => viewKeysOf({ entities: [...entities], edges: relationships.filter((ref) => 'stableId' in ref), aggregates: [], derived: [] }).some((each) => options.hidden?.has(each));
+  return {
+    sourceGranted: async () => options.granted !== false,
+    hiddenTypes: () => (options.restricted === true ? HIDDEN : undefined),
+    checkStored: async (_scope, copies) => {
+      if (options.sourceChanged === true) return { restricted: false, sourceChanged: true, copies: copies.map(() => 'unchecked') };
+      if (copies.length === 0) return { restricted: false, sourceChanged: false, copies: [] };
+      checks.push(copies);
+      if (options.checkFailure !== undefined) throw options.checkFailure;
+      if (options.restricted !== true) return { restricted: false, sourceChanged: false, copies: copies.map(() => 'checked') };
+      return { restricted: true, sourceChanged: false, copies: copies.map((copy) => (gone(copy) ? 'unchecked' : 'checked')) };
+    },
+  };
+}
+
+export interface RigOptions extends AccessOptions {
   readonly principalId?: string;
   readonly investigationId?: string;
   readonly patterns?: PackPatternList;
@@ -146,7 +177,9 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
   const route = createAgentRunCheckedListRoute({ store, durable, bindingsOf, ...(options.events === 'none' ? {} : { runEvents }) });
   const investigationId = options.investigationId ?? INVESTIGATION;
   const hidden = options.hidden ?? new Set<string>();
+  const checks: (readonly StoredElements[])[] = [];
   const request = {
+    ...accessOf(options, checks),
     principalId: options.principalId ?? PERSON,
     investigation: { id: investigationId, sourceId: SOURCE },
     readElements: async (_scope: unknown, refs: ElementRefs) => {
@@ -186,7 +219,7 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     const refused = error;
     return { code: refused.code, reason: refused.reason };
   };
-  return { route, reads, eventReads, delivered, queued, list, refusal };
+  return { route, request, reads, checks, eventReads, delivered, queued, list, refusal };
 }
 
 export const states = (answer: AgentCheckedListResponse): Record<string, string> => Object.fromEntries(answer.items.map((item) => [item.checkId, item.reason === undefined ? item.state : `${item.state}/${item.reason}`]));

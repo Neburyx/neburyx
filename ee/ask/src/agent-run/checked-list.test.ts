@@ -180,8 +180,9 @@ describe('the checked list keeps the four states apart and says why a check did 
 
 describe('the event of a checked list that is read', () => {
   it.each([false, true])('is one denied event for a list asked for after the source is lost, the same answer with the event writer failing: %s', async (queueFails) => {
-    const lost = rig(storeWith(finishedRun()), { readable: false, queueFails, resolution: 'not-available' });
+    const lost = rig(storeWith(finishedRun()), { granted: false, readable: false, queueFails, resolution: 'not-available' });
     expect(await lost.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
+    expect([lost.reads.gate, lost.checks.length]).toEqual([0, 0]);
     const masked = rig(storeWith(finishedRun()), { readable: false, queueFails, policyMasks: true });
     expect(await masked.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
     const event = { actorId: PERSON, actorRole: 'investigator', action: 'checked-list.read', result: 'denied', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: RUN, traceId: 'trace-1' };

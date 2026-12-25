@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  COMMUNITY_POLICY_VERSION,
   ExtensionRefusal,
   runShortIdOf,
   SAVED_CHECKED_LIST_RUN_STATES,
@@ -23,10 +24,10 @@ import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { checkedListOf, savedListOf, type SavedListDisplay } from './checked-list.js';
 import { recordedMappingVersion, type RunRow } from './model.js';
 import type { RunRecordAnswer } from './record.js';
-import { readableKeys } from './result.js';
+import { codeOf, listKeysNow } from './list-access.js';
 import type { AgentRunStore } from './run-store.js';
 import type { HeldInvestigation, SavedListStore, SavedListTransaction } from './saved-list-store.js';
-import { recordLostAccess } from './lost-access.js';
+import { recordLostAccess, requireListGrant } from './lost-access.js';
 
 export const CHECKED_LIST_SAVE_ACTION = 'checked-list.save';
 export const CHECKED_LIST_SAVE_REFUSED_ACTION = 'checked-list.save.refused';
@@ -38,6 +39,8 @@ class SaveRefused extends Error {
   constructor(
     readonly reason: RefusalReason,
     readonly answer: unknown,
+    /** Refused because of the person's access; a reference no longer readable and a changed source are of access by their reason. */
+    readonly ofAccess = reason === 'record-no-longer-valid' || reason === 'source-changed',
   ) {
     super(reason);
   }
@@ -45,6 +48,9 @@ class SaveRefused extends Error {
 
 const refusalOf = (reason: Exclude<RefusalReason, 'source-changed' | 'already-saved'>): SaveRefused =>
   new SaveRefused(reason, reason === 'not-found' ? new ExtensionRefusal({ code: 'NOT_FOUND' }) : new ExtensionRefusal({ code: 'CONFLICT', reason }));
+
+/** The save of a person with no grant on the source: the one not found, recorded as denied. */
+const notGranted = (): SaveRefused => new SaveRefused('not-found', new ExtensionRefusal({ code: 'NOT_FOUND' }), true);
 
 const AUDIT_UNAVAILABLE = (): ExtensionRefusal => new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
 
@@ -149,8 +155,8 @@ const checksOf = (document: SavedCheckedListDocument): Extract<SavedListAuditDet
 
 /**
  * `POST /v1/investigations/{id}/checked-lists`: saves the checked list of one of the person's runs that ended with a result, built by the server from the run's record at the click. The body names the run and nothing else. In this order:
- * the investigation must be the person's and open, its source as it was and the run's record valid under every binding; the record's references are read again through the gate for the person, before anything is locked, and one they may no
- * longer read refuses the save. Then, in one transaction, the investigation's row is held, its status and the run's bindings are checked again, the person's earlier list is replaced and the durable event is written: a list is stored
+ * the person must hold the grant of the source; the investigation must be theirs and open, its source as it was and the run's record valid under every binding; the record's references are read again through the gate for the person, before
+ * anything is locked, and one they may no longer read refuses the save. Then, in one transaction, the investigation's row is held, its status and the run's bindings are checked again, the person's earlier list is replaced and the durable event is written: a list is stored
  * if and only if its event is. A refusal writes one queued event with its reason.
  */
 export function createSaveCheckedListRoute(options: SaveCheckedListOptions): ExtensionRoute {
@@ -161,6 +167,7 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
     refusalAction: 'checked-list.save',
     permission: 'principal',
     capability: 'ai',
+    oneDecision: true,
     params: savedCheckedListParamsSchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     requestSchema: saveCheckedListRequestSchema,
@@ -181,14 +188,16 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
         detail: { savedList: detail },
       });
       try {
+        if (request.sourceGranted === undefined) throw new Error('the request cannot tell whether the source is granted');
+        if (!(await request.sourceGranted(bound.sourceId))) throw notGranted();
         const before = openInvestigation(await options.lists.readInvestigation(bound.id, request.principalId));
         await sourceUnchanged(request, bound.id, bound.sourceId);
         const row = await recordOf(options, request, bound.id, runId);
         const built = listOf(request, row);
         const keys = [...new Set([...built.keys.values()].flat())];
-        const readable = await readableKeys(request, row, keys);
+        const checked = await listKeysNow(request, { investigationId: bound.id, sourceId: row.sourceId, mask: row.mask, policyVersion: row.policyVersion }, keys);
         // a list is never saved with a reference dropped: it must be what the person saw
-        if (keys.some((key) => !readable.has(key))) throw refusalOf('record-no-longer-valid');
+        if (checked === 'source-changed' || keys.some((key) => !checked.readable.has(key))) throw refusalOf('record-no-longer-valid');
         return await options.lists.transaction(async (work) => {
           const held = openInvestigation(await work.holdInvestigation(bound.id, request.principalId));
           // a source re-pointed while the references were read: what was read is no longer what the investigation shows
@@ -220,8 +229,7 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
       } catch (error) {
         if (!(error instanceof SaveRefused)) throw error;
         const refusalAudit = request.audit;
-        // a reference the person may no longer read and a changed binding or source are about access; the rest is not
-        const result = error.reason === 'record-no-longer-valid' || error.reason === 'source-changed' ? 'denied' : 'refused';
+        const result = error.ofAccess ? 'denied' : 'refused';
         const refused = event(CHECKED_LIST_SAVE_REFUSED_ACTION, result, { phase: 'refused', reason: error.reason });
         refusalAudit.record(refused).catch(() => refusalAudit.failed?.(refused));
         throw error.answer;
@@ -241,9 +249,6 @@ const CHECKED_LIST_READ_ACTION = 'checked-list.read';
 
 /** The gate could not answer, other than with a refusal of its own: the one stable answer, and no part of the list. */
 const UNREADABLE = (): ExtensionRefusal => new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
-
-/** The code an answer of the host or of the gate carries; an error with none is one the gate could not answer at all. */
-const codeOf = (error: unknown): unknown => (typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined);
 
 /**
  * The request with each chunk's read of the gate tried once more, that chunk alone, when the source could not be reached or the read failed with no answer. A refusal (the audit not written, the rate spent, access lost, the source
@@ -282,7 +287,8 @@ async function displayOf(request: ExtensionRequest, document: SavedCheckedListDo
   const { bindings } = document;
   if (document.sourceId !== sourceId || (await sourceVersionNow(request, sourceId)) !== bindings.policyVersion || request.mappingVersion(sourceId) !== bindings.mappingVersion) return { bindings: 'stale' };
   try {
-    return { bindings: 'current', readable: await readableKeys(withChunkRetried(request), { sourceId, investigationId, mask }, document.references) };
+    const checked = await listKeysNow(request, { sourceId, investigationId, mask, policyVersion: bindings.policyVersion }, document.references, withChunkRetried(request));
+    return checked === 'source-changed' ? { bindings: 'stale' } : { bindings: 'current', ...checked };
   } catch (caught) {
     if (sourceChangedSchema.safeParse(caught).success) return { bindings: 'stale' };
     if (isNotFound(caught)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
@@ -292,7 +298,7 @@ async function displayOf(request: ExtensionRequest, document: SavedCheckedListDo
 
 /**
  * `GET /v1/investigations/{id}/checked-list`: the saved checked list of an investigation the reader may open (the host's binding of the investigation, the one rule every route of an investigation follows): the reader's own, else the
- * investigation's newest, addressed by the investigation and never by a list's identifier. Its saver is shown it whole; any other reader as `audience: other` allows. It is built from the stored document alone, so it stays readable when
+ * investigation's newest, addressed by the investigation and never by a list's identifier, and only while the reader holds the grant of its source. Its saver is shown it whole; any other reader as `audience: other` allows. It is built from the stored document alone, so it stays readable when
  * the run's record has expired, the investigation is closed or the plan has changed; its references are read again through the gate for the reader under the mask they ask for now, and its figures follow what they may see. An
  * investigation the reader may not open, deleted, unknown or with no saved list is the one identical NOT_FOUND. It is mounted wherever the extension is loaded, whether or not the agent is available.
  */
@@ -303,6 +309,7 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
     refusalAction: 'checked-list.read',
     permission: 'principal',
     capability: 'ai',
+    oneDecision: true,
     params: savedCheckedListParamsSchema,
     query: savedCheckedListQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
@@ -310,6 +317,7 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
     async handler(request: ExtensionRequest): Promise<SavedCheckedListResponse> {
       const bound = request.investigation;
       if (bound === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      await requireListGrant(request, bound, CHECKED_LIST_READ_ACTION);
       const stored = await options.lists.readShown(bound.id, request.principalId);
       if (stored === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const lost = { action: CHECKED_LIST_READ_ACTION, investigationId: bound.id, resourceType: 'checked-list', resourceRef: stored.id };
@@ -323,8 +331,8 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       // a reader who asks for no masking is masked, never given the saver's choice; the saver gets the mask they saved under
       const mask = asked === undefined ? audience === 'other' || document.bindings.mask : asked === 'true';
       const display = await displayOf(request, document, bound.id, bound.sourceId, mask);
-      // a source the person lost shows as a stale list, which is still theirs to see
-      if (display.bindings === 'stale') await recordLostAccess(request, bound.sourceId, lost, { stillShown: true });
+      // with a sign-in the grant is held, and a source removed or re-pointed is not a lost one; with none, a stale list of a source that can no longer be read is recorded
+      if (display.bindings === 'stale' && (await sourceVersionNow(request, bound.sourceId)) === COMMUNITY_POLICY_VERSION) await recordLostAccess(request, bound.sourceId, lost, { stillShown: true });
       const list = savedListOf(document, display, document.bindings.planVersion !== options.planVersion(), audience);
       await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id: bound.id, sourceId: bound.sourceId }, { resourceType: 'checked-list', resourceRef: stored.id, detail: { delivered: { items: list.items.length } } });
       return { savedAt: document.savedAt, ...(stored.saverName === '' ? {} : { saverName: stored.saverName }), runShortId: document.runShortId, list };

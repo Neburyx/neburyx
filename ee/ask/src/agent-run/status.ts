@@ -36,7 +36,7 @@ export const answerable = (row: RunRow, nowMs: number): boolean => row.released 
 export const hidesTypes = (request: Pick<ExtensionRequest, 'hiddenTypes'>, sourceId: string): boolean => request.hiddenTypes?.(sourceId) !== undefined;
 
 /** Whether the source was removed or re-pointed since the run, told with no source read; a host that cannot say is one where it was. */
-async function sourceChangedSince(request: ExtensionRequest, row: RunRow): Promise<boolean> {
+export async function sourceChangedSince(request: Pick<ExtensionRequest, 'checkStored'>, row: Pick<RunRow, 'investigationId' | 'sourceId' | 'policyVersion'>): Promise<boolean> {
   if (request.checkStored === undefined) return true;
   return (await request.checkStored({ investigationId: row.investigationId, sourceId: row.sourceId, madeUnder: row.policyVersion }, [])).sourceChanged;
 }

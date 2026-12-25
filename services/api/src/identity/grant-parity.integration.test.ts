@@ -87,7 +87,7 @@ const INVESTIGATION_CASES: readonly InvestigationCase[] = [
   { label: 'POST /v1/investigations/:id/exports', send: (id, key) => post(`/v1/investigations/${id}/exports`, { kind: 'view', format: 'json', entities: [{ sourceId: KNOWN, ...WIDGET }] }, key) },
 ];
 
-const OWN_WORK = 'the person’s own stored work of an assistant, an agent, a screening, a checked list or a file: what is shown of it after a grant is lost is a later feature';
+const OWN_WORK = 'the person’s own stored work of an assistant, an agent, a screening or a file: what is shown of it after a grant is lost is a later feature';
 const RUN_REFUSED = 'a run of a source with no grant answers as a run that does not exist, with one denied event; proved by the run routes’ cases in `profile/agent-start.test.ts`';
 const VIEW = '01a27c1e-0000-7000-8000-000000000001';
 const DRAFT = { notes: null, ...initialDraftDocuments({ entityType: 'widget', stableId: 'W-1' }) };
@@ -106,6 +106,7 @@ const SAVED_WORK: readonly InvestigationCase[] = [
   { label: 'POST /v1/investigations/:id/views/:viewId/restore', send: (id) => ({ method: 'POST', url: `/v1/investigations/${id}/views/${VIEW}/restore`, headers: { 'if-match': '"1"' } }) },
   { label: 'GET /v1/investigations/:id/draft/ai-notes', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}/draft/ai-notes?mask=true` }) },
   { label: 'GET /v1/investigations/:id/screenings/:screeningId', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}/screenings/${VIEW}` }) },
+  { label: 'GET /v1/investigations/:id/checked-list', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}/checked-list` }) },
   { label: 'GET /v1/assistant/investigations/:id/thread', send: (id) => ({ method: 'GET', url: `/v1/assistant/investigations/${id}/thread` }) },
   { label: 'POST /v1/assistant/investigations/:id/thread/clear', send: (id) => post(`/v1/assistant/investigations/${id}/thread/clear`, {}) },
 ];
@@ -153,10 +154,9 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/evidence-packs/status': 'whether evidence packs are on',
   'GET /v1/assistant/threads': 'the person’s own list',
   'GET /v1/exports/:id/download': 'an export the person made while they held the grant: refused as `access-changed`, proved in the saved-investigation case below',
-  'GET /v1/investigations/:id/checked-list': OWN_WORK,
   'GET /v1/investigations/:id/evidence-packs': OWN_WORK,
   'GET /v1/agent/investigations/:id/runs/:runId': RUN_REFUSED,
-  'GET /v1/agent/investigations/:id/runs/:runId/checked-list': OWN_WORK,
+  'GET /v1/agent/investigations/:id/runs/:runId/checked-list': RUN_REFUSED,
   'GET /v1/agent/investigations/:id/runs/:runId/continuation': RUN_REFUSED,
   'GET /v1/agent/investigations/:id/runs/:runId/result': RUN_REFUSED,
   'POST /v1/agent/investigations/:id/runs/:runId/cancel': RUN_REFUSED,

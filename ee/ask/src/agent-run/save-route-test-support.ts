@@ -11,10 +11,11 @@ import {
   type ExtensionRequest,
   type PackPatternList,
   type SavedCheckedListDocument,
+  type StoredElements,
   type SummaryReading,
 } from '@neburyx/contracts';
 import { viewKeysOf } from '@neburyx/ee-assistant-agent';
-import { INVESTIGATION, PERSON, SOURCE, finishedRun, storeWith } from './checked-list-test-support.js';
+import { INVESTIGATION, PERSON, SOURCE, accessOf, finishedRun, storeWith, type AccessOptions } from './checked-list-test-support.js';
 import type { RunRow } from './model.js';
 import { createRunRecordReader } from './record.js';
 import { createSaveCheckedListRoute, createShowSavedListRoute } from './saved-list.js';
@@ -108,7 +109,7 @@ function durableWriter(log: string[], fails = false) {
   return { sink, events };
 }
 
-export interface SaveRigOptions {
+export interface SaveRigOptions extends AccessOptions {
   readonly row?: RunRow;
   readonly hidden?: ReadonlySet<string>;
   readonly durable?: 'fails' | 'none';
@@ -146,6 +147,7 @@ export function saveRig(options: SaveRigOptions = {}) {
   const hidden = options.hidden ?? new Set<string>();
   const reads: { keys: number; underLock: number } = { keys: 0, underLock: 0 };
   const request = {
+    ...accessOf(options),
     principalId: options.principalId ?? PERSON,
     principalRole: 'investigator',
     traceId: 'trace-1',
@@ -201,7 +203,7 @@ export async function savedDocument(): Promise<SavedCheckedListDocument> {
   return document;
 }
 
-export interface ShowOptions {
+export interface ShowOptions extends AccessOptions {
   /** Whether the policy masks the reader. */
   readonly policyMasks?: boolean;
   readonly stored?: { readonly document: SavedCheckedListDocument; readonly saverName: string } | undefined;
@@ -237,8 +239,10 @@ export function showRig(options: ShowOptions) {
   const audit = { record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) };
   const route = createShowSavedListRoute({ lists, durable, planVersion: () => options.planVersion ?? CURRENT_PLAN });
   const hidden = options.hidden ?? new Set<string>();
+  const checks: (readonly StoredElements[])[] = [];
   const request = (principalId = PERSON) =>
     ({
+      ...accessOf(options, checks),
       principalId,
       principalRole: 'investigator',
       traceId: 'trace-1',
@@ -256,7 +260,8 @@ export function showRig(options: ShowOptions) {
       investigationReadable: async () => {
         if (options.unreadable !== undefined) throw options.unreadable;
       },
-      policyVersion: () => (options.readable === false ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1')),
+      // with no sign-in the version is answered for every source
+      policyVersion: () => (options.readable === false && options.policyVersion !== 'none' ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1')),
       mappingVersion: () => options.mappingVersion ?? 'm1',
       readElements: async (scope: { mask: boolean }, refs: ElementRefs) => {
         reads.calls += 1;
@@ -273,5 +278,5 @@ export function showRig(options: ShowOptions) {
       () => undefined,
       (caught: unknown) => caught,
     );
-  return { route, show, thrown, reads, delivered, queued };
+  return { route, show, thrown, reads, checks, delivered, queued };
 }

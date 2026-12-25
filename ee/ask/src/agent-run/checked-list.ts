@@ -32,11 +32,11 @@ import type { StartRequest } from './lifecycle.js';
 import { foundCountsOf, isAuditComplete, type RunEvents, type RunEventsReader } from './audit-reader.js';
 import { AGENT_PLAN_DESCRIPTOR, packPatternToolName, PLAN_CONSTANTS } from '../agent/plan.js';
 import type { RunListBindings } from './record.js';
-import { readableKeys } from './result.js';
+import { codeOf, listKeysNow, type ListKeys } from './list-access.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable, shownLabel } from './status.js';
 import { asShownToOthers, isLimitShownToOthers, isShownToOthers, type SavedListAudience } from './shown-to-others.js';
-import { recordLostAccess } from './lost-access.js';
+import { recordLostAccess, requireRunGrant } from './lost-access.js';
 
 /** The plan step whose calls are the pack's patterns: it is not a check itself, each pattern is one. */
 const RUN_PATTERNS = 'run-patterns';
@@ -211,10 +211,11 @@ interface Built {
 }
 
 /**
- * What the viewer may see of the figures now. `stored`: every figure as the record holds it (the builder alone, with no display). `stale`: a policy, mask or mapping changed since the run, so only the figures the plan fixed are shown. `current`:
- * the keys the gate returned for the viewer now; a `read` figure counts only those, and a check any of whose keys was withheld shows no `source`, `finding` or `work` figure (each would need a new read). Nothing says a figure was withheld.
+ * What the viewer may see of the figures now. `stored`: every figure as the record holds it (the builder alone, with no display). `stale`: a policy, mask, mapping or source changed since the run, so only the figures the plan fixed are shown.
+ * `current`: the keys the gate returned for the viewer now; a `read` figure counts only those, and a check any of whose keys was withheld shows no `source`, `finding` or `work` figure (each would need a new read), as no check does where a type is
+ * hidden from the viewer. Nothing says a figure was withheld.
  */
-type Display = { readonly bindings: 'stored' } | { readonly bindings: 'stale' } | { readonly bindings: 'current'; readonly readable: ReadonlySet<string> };
+type Display = { readonly bindings: 'stored' } | { readonly bindings: 'stale' } | ({ readonly bindings: 'current' } & ListKeys);
 
 const STORED: Display = { bindings: 'stored' };
 
@@ -222,7 +223,7 @@ const STORED: Display = { bindings: 'stored' };
 function shownFigures(calls: readonly AgentRunEntry[], figures: readonly AgentCheckFigure[], display: Display): AgentCheckFigure[] {
   if (display.bindings === 'stored') return [...figures];
   if (display.bindings === 'stale') return figures.filter((figure) => figure.kind === 'fixed');
-  const whole = keysOf(calls).every((each) => display.readable.has(each));
+  const whole = !display.restricted && keysOf(calls).every((each) => display.readable.has(each));
   return whole ? [...figures] : figures.filter((figure) => figure.kind === 'fixed' || figure.kind === 'read');
 }
 
@@ -311,7 +312,7 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'cause' | 'sour
   };
 }
 
-/** What a reader may see of a saved list's figures: `stale` when the policy, the mapping or the source changed since the save, else `current` with the keys the gate returned to the reader now. */
+/** What a reader may see of a saved list's figures: `stale` when the policy, the mapping or the source changed since the save, else `current` with the keys the gate returned to the reader now and whether a type is hidden from them. */
 export type SavedListDisplay = Exclude<Display, { readonly bindings: 'stored' }>;
 
 const countsOf = (items: readonly AgentCheckedListItem[]): AgentCheckedListResponse['counts'] =>
@@ -326,7 +327,7 @@ function shownSavedCheck(document: SavedCheckedListDocument, { check, refs }: Sa
   // a stale binding withholds the same figures from every reader: nothing of it depends on what the reader may read
   if (display.bindings === 'stale') return { check: { ...check, figures: fixed }, withheld: false };
   const keys = refs.flatMap((at) => document.references[at] ?? []);
-  if (keys.every((key) => display.readable.has(key))) return { check, withheld: false };
+  if (!display.restricted && keys.every((key) => display.readable.has(key))) return { check, withheld: false };
   const read = check.figures.some((figure) => figure.kind === 'read') ? readFiguresOf(keys.filter((key) => display.readable.has(key)), document.sourceId) : [];
   const figures = [...read, ...fixed];
   const kept = new Set(figures.map((figure) => `${figure.kind}:${figure.unit}`));
@@ -335,7 +336,8 @@ function shownSavedCheck(document: SavedCheckedListDocument, { check, refs }: Sa
 
 /**
  * The checked list of a saved document as the reader may see it now, from the document alone: its checks with their stored IDs, versions, labels, states and reasons, never the current plan's. A check all of whose references are readable keeps
- * every figure; one with any withheld keeps its fixed figures and its `read` figures counted again from the readable references, and no other; a stale display keeps only the fixed figures. Nothing says a figure was withheld.
+ * every figure; one with any withheld, and every one where a type is hidden from the reader, keeps its fixed figures and its `read` figures counted again from the readable references, and no other; a stale display keeps only the fixed figures.
+ * Nothing says a figure was withheld.
  * For `other`, a reader who is not the saver, a check is listed only when no figure of it is withheld for the reader's access and its state and codes tell nothing of the saver's (`shown-to-others.ts`), a check that did not run without its
  * reason, and a partial result's limit only when it is time or steps. The counts are the listed checks' own.
  */
@@ -435,14 +437,15 @@ function patternItems(outcomes: readonly Outcome[], stepCalls: readonly AgentRun
 const UNREADABLE = (): ExtensionRefusal => new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
 
 /**
- * The record's keys the viewer may read now: each distinct key of the run's entries read again through the gate's registered read, in bounded chunks, for the run's investigation, source and mask; the gate writes its own read rows and the run
- * is not charged. A refusal of the gate is the answer; any other failure is the one stable answer. Nothing is cached: each display reads again.
+ * The record's keys the viewer may read now: each distinct key of the run's entries read again through the gate, for the run's investigation, source and mask; the gate writes its own read rows and the run is not charged. An answer of the gate
+ * that carries a code is the answer; any other failure is the one stable answer. Nothing is cached: each display reads again.
  */
-async function reauthorized(request: ExtensionRequest, row: RunRow): Promise<ReadonlySet<string>> {
+async function reauthorized(request: ExtensionRequest, row: RunRow): Promise<Display> {
   try {
-    return await readableKeys(request, row, keysOf(row.entries));
+    const checked = await listKeysNow(request, row, keysOf(row.entries));
+    return checked === 'source-changed' ? { bindings: 'stale' } : { bindings: 'current', ...checked };
   } catch (caught) {
-    throw caught instanceof ExtensionRefusal ? caught : UNREADABLE();
+    throw codeOf(caught) === undefined ? UNREADABLE() : caught;
   }
 }
 
@@ -475,8 +478,8 @@ export interface AgentRunCheckedListOptions {
 }
 
 /**
- * `GET /v1/agent/investigations/{id}/runs/{runId}/checked-list`: the checked list of a run for the person who started it. A run that is not theirs, on another investigation, unknown or past its expiry is the one identical NOT_FOUND; a run
- * still in progress or waiting is a CONFLICT with no list. Its figures are those the viewer may see now: the bindings are compared and the references read again through the gate on every display.
+ * `GET /v1/agent/investigations/{id}/runs/{runId}/checked-list`: the checked list of a run for the person who started it, while they hold the grant of its source. A run that is not theirs, on another investigation, unknown or past its expiry is
+ * the one identical NOT_FOUND; a run still in progress or waiting is a CONFLICT with no list. Its figures are those the viewer may see now: the bindings are compared and the references read again through the gate on every display.
  */
 export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptions): ExtensionRoute {
   return {
@@ -485,6 +488,7 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
     refusalAction: 'checked-list.read',
     permission: 'principal',
     capability: 'ai',
+    oneDecision: true,
     params: agentCheckedListParamsSchema,
     query: agentCheckedListQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
@@ -492,6 +496,7 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
     async handler(request: ExtensionRequest): Promise<AgentCheckedListResponse> {
       const { id, runId } = request.params as { id: string; runId: string };
       if (request.investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      await requireRunGrant(request, request.investigation, CHECKED_LIST_READ_ACTION, runId);
       await options.expire?.().catch(() => 0);
       let row = await options.store.get(runId);
       const nowMs = await options.store.now();
@@ -524,7 +529,7 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
         if (own === undefined) throw AUDIT_UNREADABLE();
         return released(auditListOf(row, events, own, labels, { planChanged: own !== bindings.planVersion, patternsChanged: bindings.patternsChanged }));
       }
-      const display: Display = bindings.bindings === 'stale' ? { bindings: 'stale' } : { bindings: 'current', readable: await reauthorized(request, row) };
+      const display: Display = bindings.bindings === 'stale' ? { bindings: 'stale' } : await reauthorized(request, row);
       return released(checkedListOf(row, labels, { display, planChanged: bindings.planChanged, patternsChanged: bindings.patternsChanged }));
     },
   };

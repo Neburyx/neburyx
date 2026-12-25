@@ -1,6 +1,6 @@
 import { ExtensionRefusal, MAX_READ_REFS, type AgentCheckedListResponse } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { LIST, PACK_A, PLAN, SOURCE, call, finishedRun, key, rig, step, storeWith, type RigOptions } from './checked-list-test-support.js';
+import { INVESTIGATION, LIST, PACK_A, PERSON, PLAN, RUN, SOURCE, call, finishedRun, key, rig, step, storeWith, type RigOptions } from './checked-list-test-support.js';
 import type { RunRow } from './model.js';
 import { statusOf } from './status.js';
 
@@ -142,5 +142,87 @@ describe('every display reads again through the gate and stores nothing', () => 
     expect(reads.keys).toBe(2 * distinct);
     expect(reads.model).toBe(0);
     expect(JSON.stringify([...store.rows.values()])).toBe(before);
+  });
+});
+
+/** The run as kept, and as one whose record was cleared, whose list is read from its audit events. */
+const KEPT_AND_CLEARED = [
+  ['a kept record', displayRun],
+  ['a cleared record', () => displayRun({ recordCleared: true, planVersion: PLAN })],
+] as const;
+
+/** What a source removed or re-pointed looks like to the parts that would read its scope. */
+const CHANGED_SOURCE: RigOptions = { sourceChanged: true, resolution: 'not-available', readable: false };
+
+describe('the list of a run is told only while the grant of its source is held', () => {
+  it.each(KEPT_AND_CLEARED)('is the one NOT_FOUND with one denied event once it is gone, with nothing read: %s', async (_label, row) => {
+    const lost = listWith({ granted: false }, row());
+    expect(await lost.refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
+    expect(lost.queued).toEqual([{ actorId: PERSON, actorRole: 'investigator', action: 'checked-list.read', result: 'denied', sourceId: SOURCE, investigationId: INVESTIGATION, resourceType: 'agent-run', resourceRef: RUN, traceId: 'trace-1' }]);
+    expect([lost.reads.gate, lost.checks.length, lost.eventReads.length, lost.delivered.length]).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('the list of a run whose source was removed or re-pointed', () => {
+  it.each(KEPT_AND_CLEARED)('keeps its states and the plan\'s fixed figures, reads nothing and records no denied event: %s', async (_label, row) => {
+    const current = await listWith({}, row()).list();
+    const changed = listWith(CHANGED_SOURCE, row());
+    const answer = await changed.list();
+    expect(statesOf(answer)).toEqual(statesOf(current));
+    expect(answer.items.flatMap((item) => item.figures)).toEqual([{ kind: 'fixed', unit: 'patterns', count: { quality: 'exact', value: 4 } }]);
+    expect(answer.patternsChanged).toBeUndefined();
+    expect([changed.reads.gate, changed.checks.length, changed.queued]).toEqual([0, 0, []]);
+    expect(changed.delivered).toHaveLength(1);
+  });
+
+  it('says the plan changed where the server runs another', async () => {
+    expect((await listWith({ ...CHANGED_SOURCE, planVersion: 'plan.2' }).list()).planChanged).toBe(true);
+  });
+});
+
+describe('the list of a run read by a person from whom a type is hidden', () => {
+  it('shows no source, finding or work figure where every key is read, and keeps the states, the read and the fixed figures', async () => {
+    const whole = await listWith({}).list();
+    const { list, reads, checks } = listWith({ restricted: true });
+    const answer = await list();
+    expect(statesOf(answer)).toEqual(statesOf(whole));
+    expect(answer.items.map((item) => item.figures)).toEqual(whole.items.map((item) => item.figures.filter((figure) => figure.kind === 'read' || figure.kind === 'fixed')));
+    expect(checks).toHaveLength(1);
+    expect(reads.gate).toBe(0);
+  });
+
+  it('counts a read figure again from the keys that come back, and leaves out one whose key names no element', async () => {
+    const row = displayRun({ entries: [call('s1', 'read-selection', 'ok', { references: [key('a'), key('b'), 'not-a-key'] })] });
+    const answer = await listWith({ restricted: true, hidden: new Set([key('b')]) }, row).list();
+    expect(answer.items.find((item) => item.checkId === 'read-selection')?.figures).toEqual([{ kind: 'read', unit: 'entities', count: { quality: 'exact', value: 1 } }]);
+  });
+
+  it('shows no work or finding figure of a run that holds no key at all', async () => {
+    const answer = await listWith({ restricted: true }, displayRun({ entries: [], leads: [] })).list();
+    expect(answer.items.flatMap((item) => item.figures).filter((figure) => figure.kind !== 'fixed')).toEqual([]);
+  });
+});
+
+describe('a list of a run that cannot be checked', () => {
+  it.each([
+    ['the source is unavailable', 'SOURCE_UNAVAILABLE'],
+    ['the check runs out of time', 'QUERY_TIMEOUT'],
+    ['the read cannot be audited', 'AUDIT_UNAVAILABLE'],
+    ['access changed between the reads', 'CONFLICT'],
+  ])('is refused with the host\'s own answer, nothing delivered and the run kept, where %s', async (_label, code) => {
+    const failure = Object.assign(new Error('refused'), { code });
+    for (const options of [{ restricted: true, checkFailure: failure }, { failure }]) {
+      const store = storeWith(displayRun());
+      const before = JSON.stringify([...store.rows.values()]);
+      const held = rig(store, options);
+      expect(await held.refusal().catch(() => 'not an extension refusal')).toBe('not an extension refusal');
+      await expect(held.route.handler({ ...held.request, params: { id: INVESTIGATION, runId: RUN } })).rejects.toBe(failure);
+      expect(held.delivered).toEqual([]);
+      expect(JSON.stringify([...store.rows.values()])).toBe(before);
+    }
+  });
+
+  it('reads under one access', () => {
+    expect(listWith({}).route.oneDecision).toBe(true);
   });
 });

@@ -126,6 +126,8 @@ async function withRoute<T>(database: TestDatabase, probe: Probe, work: (save: (
         investigation: { id: INVESTIGATION, sourceId: SOURCE },
         audit: { record: async () => undefined },
         investigationReadable: async () => undefined,
+        sourceGranted: async () => true,
+        checkStored: async (_scope: unknown, copies: readonly unknown[]) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked') }),
         readElements: async (_scope: unknown, refs: ElementRefs) => {
           await onRead?.();
           const shown = refs.entities.filter((ref) => !(changes.hidden ?? new Set()).has(key(ref.stableId)));
