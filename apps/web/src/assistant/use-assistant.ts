@@ -1,4 +1,3 @@
-import { heldAccessOf, heldUnderOf, isOutOfDate } from '../access/held-access.js';
 import type { TurnStep } from '../api/turn-stream.js';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ASSISTANT_VIEW_KEYS_MAX, type AssistantTurnAnswer, type AssistantTurnRequest, type ScreeningNote } from '@neburyx/contracts';
@@ -230,8 +229,7 @@ export function useAssistant(): AssistantModel {
         }
         // an answer made under other access than the record says now stores nothing
         if (!session.admit(result.value)) {
-          const standing = heldAccessOf(state).standing({ sourceId, under: heldUnderOf(result.value) });
-          store.setState({ ...store.getState(), turns: store.getState().turns.filter((turn) => turn.id !== turnId), ...(isOutOfDate(standing) ? { notice: { kind: 'access-changed', why: standing } } : {}) });
+          store.setState({ ...store.getState(), turns: store.getState().turns.filter((turn) => turn.id !== turnId) });
           setFocus('input');
           return;
         }

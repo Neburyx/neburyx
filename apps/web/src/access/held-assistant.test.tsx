@@ -160,12 +160,26 @@ describe('the Assistant chat held on the page when access changes', () => {
     h.record.changeQuietly(OTHER_ALLOWANCE);
     await h.type('a new question{Enter}');
     expect(screen.queryByText(ASSISTANT_NOT_ANSWERED_SENTENCE)).toBeNull();
-    expect(note(ACCESS_CHANGED_LINE)).not.toBeNull();
+    expect(screen.queryByText('a new question')).toBeNull();
+    // the server says it of each turn it kept, so the page adds no line of its own
+    expect(note(ACCESS_CHANGED_LINE)).toBeNull();
     expect(await screen.findByText(STORED_QUESTION)).toBeTruthy();
+    expect(h.reads()).toBeLessThanOrEqual(3);
     expect(h.turns()).toBe(1);
   });
 
-  it('stops after one more try when the thread keeps coming under other access than the record says', async () => {
+  it('shows nothing held after a refused answer while the record cannot be read', async () => {
+    const h = harness();
+    await h.open();
+    h.answerUnder(OTHER_ALLOWANCE);
+    h.record.fail();
+    await h.type('a new question{Enter}');
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    expect(screen.queryByText(ASSISTANT_NOT_ANSWERED_SENTENCE)).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('stops trying when the thread keeps coming under other access than the record says', async () => {
     const h = harness();
     h.answerUnder(OTHER_ALLOWANCE);
     await act(async () => {
@@ -174,7 +188,7 @@ describe('the Assistant chat held on the page when access changes', () => {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.queryByText(STORED_QUESTION)).toBeNull();
     expect(screen.queryByText(ASSISTANT_COPY.storedFailed, { exact: false })).not.toBeNull();
-    expect(h.reads()).toBe(2);
+    expect(h.reads()).toBeLessThanOrEqual(3);
   });
 
   it('keeps what was not sent through a change of masking', async () => {

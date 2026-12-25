@@ -91,13 +91,20 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     if (isSourceChanged(investigation.record?.sourceState) && (held.turns.length > 0 || held.summary !== undefined || session.stored.getState().kind !== 'idle')) session.clear(held.turns.length > 0 || held.summary !== undefined ? { notice: { kind: 'source-changed' } } : {});
   };
   const access = heldAccessOf(state);
-  // a read that was refused is made once more after the record is read; a second refusal stays a failure
+  // a thread read refused because the record was behind is made again once the record is here; a server that keeps disagreeing is left as a failure
   let refusals = 0;
+  const drop = (why: 'changed' | 'repointed'): void => {
+    const held = session.store.getState();
+    session.clear({ input: held.input, ...(held.summary !== undefined ? { notice: { kind: 'access-changed', why } } : {}) });
+  };
   session.admit = (answer) => {
     const held = session.store.getState();
     const made = { sourceId: held.investigationId === null ? null : (state.sourceOfInvestigation(held.investigationId) ?? null), under: heldUnderOf(answer) };
-    if (isOutOfDate(access.standing(made))) {
+    const standing = access.standing(made);
+    if (isOutOfDate(standing)) {
       refusals += 1;
+      // what is held was made before the access this answer was made under
+      if (held.made !== undefined) drop(standing);
       access.reread();
       return false;
     }
@@ -107,12 +114,9 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
   };
   // open or closed: what the session holds is judged each time the person's record is read
   const syncAccess = (): void => {
-    const held = session.store.getState();
-    const standing = access.standing(held.made);
-    if (isOutOfDate(standing)) {
-      const told = held.summary !== undefined || held.notice?.kind === 'access-changed';
-      session.clear({ input: held.input, ...(told ? { notice: { kind: 'access-changed', why: standing } } : {}) });
-    } else if (refusals === 1 && session.stored.getState().kind === 'failed') session.stored.setState(NO_STORED_THREAD);
+    const standing = access.standing(session.store.getState().made);
+    if (isOutOfDate(standing)) drop(standing);
+    else if (refusals > 0 && refusals < 3 && session.stored.getState().kind === 'failed') session.stored.setState(NO_STORED_THREAD);
   };
   const stops = [access.record.subscribe(syncAccess), state.presentation.view.subscribe(syncPanel), state.investigation.subscribe(syncThread), state.mask.subscribe(syncThread), followClearNotice(state, session)];
   const unregisterSession = registerAssistantSession(state, session);
