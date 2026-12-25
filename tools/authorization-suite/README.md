@@ -443,6 +443,8 @@ that are there.
 | ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | looks nothing up for a value whose role needs a type the person does not see |
 | ask | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none that names a type the person may not see, in the list and by id |
 | ask | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none the narrowed mapping cannot run, though nothing says the view was narrowed |
+| ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | runs nothing and says which (%s) |
+| ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | does not reach the person from %s: not in the answer, an event or a row, and nothing runs |
 | ask | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | ask | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | ask | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
@@ -490,6 +492,19 @@ that are there.
 | assistant-and-summary | hidden types | `ee/ask/src/case-summary/load-instructions.test.ts` | leave out of the typology each item that names a hidden type, and hash what is left |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/view-instructions.test.ts` | leave out, of the instructions and of the typology read as a tool, each item that names a hidden type |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/screening-route.test.ts` | shows an element that no longer resolves as skipped (unavailable), as it does one the viewer may not read |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | leaves out a made-up value, the title of an element, and the id of an element of another type |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | leaves out an element whose type has been hidden from the person |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | holds an input a question type declares under that name to the rule of every other input |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no line a value the person does not hold (%s) |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | asks nobody to confirm a read whose subject they cannot be shown: the step ends as not read |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/verdict-overview.test.ts` | tells no name of a type hidden from the person that the model writes into the overview |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | ends as unplaced, with the text in no answer, when another value is one the person does not hold and %s |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | offers no choice that names a type hidden from the person |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | sends back no input the question type does not declare |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | leaves in the stored turn no element made of what the model wrote for it |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | does not reach the person: %s |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | is shown only as what the read ran with, for %s |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | holds nothing the refused step was given |
 | assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
@@ -546,9 +561,7 @@ that are there.
 | signed-and-deep-links | masked values | a named test of a masked value in what is answered |
 | signed-and-deep-links | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
 | signed-and-deep-links | access changed since | a named test of access that changes after something was made |
-| ask | hidden types | a named test that no name from the operator's instructions reaches the person, in any part of an answer or a refusal |
 | ask | access changed since | a named test of a stored answer or a continued one after access changes |
-| assistant-and-summary | hidden types | a named test that no name from the operator's instructions reaches the person, in any part of a reply or its progress |
 | assistant-and-summary | access changed since | a named test of a stored turn, a choice or a replay after access changes |
 | agent-runs-lists-and-notes | hidden types | a named test of stored AI notes as a person with a hidden type reads them |
 | agent-runs-lists-and-notes | derived links | a named test of stored AI notes that cite a derived link through something hidden |

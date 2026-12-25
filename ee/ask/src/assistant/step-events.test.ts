@@ -71,7 +71,7 @@ describe('the steps a streamed turn reports', () => {
     const hiddenTypes = () => hiddenBeside({ entityTypes: ['vault'], relationshipTypes: [], names: ['vault'] });
     const options = loopOptions({ intents: typed, reply: routeAsk('shared', { id: 'A-1', kind: 'vault' }), step: sequence(step, DONE) });
     const subjects = async (given: RigOptions, over: Record<string, unknown> = {}) => {
-      const read = (await streamed(given, { message: 'Show A-1 and A-2' }, over)).events.filter((event) => event.members['phase'] === 'reading');
+      const read = (await streamed(given, { message: 'Show A-1 and A-2 in the vault' }, over)).events.filter((event) => event.members['phase'] === 'reading');
       expect(read.length).toBeGreaterThan(0);
       return read.map((event) => event.members['subject'] ?? '').join('');
     };
@@ -83,7 +83,7 @@ describe('the steps a streamed turn reports', () => {
     const typed = { shared: { parameters: ['id', 'kind'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: '$kind', via: 'USES_SHAPE' } } };
     const hiddenTypes = () => hiddenBeside({ entityTypes: ['vault'], relationshipTypes: [], names: ['vault'] });
     const options: RigOptions = { intents: typed, reply: routeAsk('shared', { id: 'A-1', kind: 'vault' }), run: () => ({ status: 'ok', result: okResult() }) };
-    const subjects = async (over: Record<string, unknown> = {}) => (await streamed(options, { message: 'Show A-1' }, over)).events.filter((event) => event.members['phase'] === 'reading').map((event) => event.members['subject'] ?? '').join('');
+    const subjects = async (over: Record<string, unknown> = {}) => (await streamed(options, { message: 'Show A-1 in the vault' }, over)).events.filter((event) => event.members['phase'] === 'reading').map((event) => event.members['subject'] ?? '').join('');
     expect(await subjects()).toContain('vault');
     expect(await subjects({ hiddenTypes })).toBe('');
   });

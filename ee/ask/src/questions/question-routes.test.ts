@@ -201,7 +201,7 @@ describe('a question of a template intent', () => {
   });
 });
 
-describe('a question whose entities are not the intent\'s parameters', () => {
+describe("a question whose entities are not the intent's parameters", () => {
   it.each([
     ['missing', {}, 'missing-inputs', { parameters: ['id'], found: [], missing: ['id'] }],
     ['extra', { id: 'A-1', more: 'x' }, 'extra-inputs', { parameters: ['id'], found: ['id'], missing: [] }],
