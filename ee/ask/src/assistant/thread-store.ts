@@ -32,6 +32,8 @@ export interface AssistantContextTurn {
   readonly citationRefs: AssistantThreadTurnWrite['citationRefs'];
   /** Whether the turn was made with the mask on. */
   readonly masked: boolean;
+  /** Whether the turn is known to have been written with the mask off; neither is set for a turn that kept no mask, such as one that waits for a confirmation. */
+  readonly unmasked?: true;
 }
 
 /** A read of the thread as the store gives it: each turn as the panel is told of it, and beside it the text it kept, before the mask and the sensitivity version decide what is sent. */
@@ -267,6 +269,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
           entities: assistantThreadTurnWriteSchema.shape.entities.parse(row['entities']),
           citationRefs: assistantThreadTurnWriteSchema.shape.citationRefs.parse(row['citation_refs']),
           masked: row['mask_on'] === true,
+          ...(row['mask_on'] === false ? { unmasked: true as const } : {}),
         }));
       }),
     clearOwn: (investigationId, userId) =>
@@ -429,6 +432,7 @@ export function createMemoryAssistantThreadStore(options: { readonly failOn?: 'e
         entities: turn.entities,
         citationRefs: turn.citationRefs,
         masked: turn.maskOn === true,
+        ...(turn.maskOn === false ? { unmasked: true as const } : {}),
       }));
     },
     async clearOwn(investigationId, userId) {

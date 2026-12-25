@@ -36,6 +36,22 @@ describe('the route that reads the thread of an investigation', () => {
     expect(recorded).toEqual(Array.from({ length: events }, () => refused));
   });
 
+  it('records nothing for a masked person whose thread holds a turn that kept no mask, as one that waits for a confirmation does', async () => {
+    const memory = createMemoryAssistantThreadStore();
+    await memory.append(turn({ question: 'Who?', maskOn: true }), 0);
+    await memory.append(turn({ outcome: 'waiting' }), 0);
+    // the built-in store keeps the version of the decision for every turn, so a turn with no text has something stored of it and no mask
+    const store = { ...memory, read: async (...asked: Parameters<typeof memory.read>) => {
+      const read = await memory.read(...asked);
+      return { ...read, turns: read.turns.map((held) => ({ ...held, stored: held.stored ?? { policyVersion: 'none' } })) };
+    } };
+    const recorded: AuditEvent[] = [];
+    const route = createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => STORED });
+    const answer = assistantThreadResponseSchema.parse(await route.handler(requestOf({ policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event) => void recorded.push(event) } })));
+    expect(answer.turns).toHaveLength(2);
+    expect(recorded).toEqual([]);
+  });
+
   it('declares the investigation of the caller, so a miss is NOT_FOUND before the handler runs, and a GET with no body', () => {
     const route = createAssistantThreadRoute({ threads: () => undefined, limit: () => 100, logger: () => undefined, durable: () => STORED });
     expect(route).toMatchObject({ method: 'GET', url: '/v1/assistant/investigations/:id/thread', permission: 'principal', investigation: { param: 'id', missing: 'NOT_FOUND' } });

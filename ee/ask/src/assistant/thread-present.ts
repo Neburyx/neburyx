@@ -75,8 +75,8 @@ function presentAnswer(stored: StoredTurnText, maskNow: boolean, verified: boole
 /** `none` is only ever the version of a person no sign-in resolved, whose turns are held to none. A version that cannot be asked matches no turn. */
 const madeUnder = (stored: StoredTurnText, sourceVersion: string | undefined): boolean => sourceVersion === 'none' || (sourceVersion !== undefined && stored.policyVersion === sourceVersion);
 
-/** Whether a person the policy masks is shown less of this thread than was kept: it holds a turn not stored as written with the mask on. */
-export const holdsUnmaskedTurns = (read: AssistantThreadRead): boolean => read.turns.some(({ stored }) => stored !== undefined && stored.maskOn !== true);
+/** Whether the thread holds a turn known to have been written with the mask off, which a person the policy masks is shown less of. A turn that kept no mask is not known to be one. */
+export const holdsUnmaskedTurns = (read: AssistantThreadRead): boolean => read.turns.some(({ stored }) => stored?.maskOn === false);
 
 /**
  * The thread as it is sent: each turn with its question as typed (the person's own text; the mask does not change it) and its answer, item by item, as the mask asked for in this read and the sensitivity version of the mapping allow. A turn kept

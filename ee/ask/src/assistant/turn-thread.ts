@@ -96,7 +96,7 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
         // what an earlier turn matched or cited without the mask stays out of what a masked person's question is read against
         if (!(await withheldByPolicy(request, false))) return turns;
         const kept = turns.filter((turn) => turn.masked);
-        if (kept.length < turns.length) await recordHeldBack();
+        if (turns.some((turn) => turn.unmasked)) await recordHeldBack();
         return kept;
       } catch {
         failed('context');

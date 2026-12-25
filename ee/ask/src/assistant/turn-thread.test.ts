@@ -606,11 +606,12 @@ describe('a turn whose run record guard cannot be read', () => {
 });
 
 describe('the thread as a turn of a person who lost the right to values reads it', () => {
-  const written = (question: string, maskOn: boolean): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: 'answered', questionHash: 'a'.repeat(64), question, maskOn, entities: [], citationRefs: [], steps: 0 });
+  const written = (question: string, maskOn?: boolean): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: maskOn === undefined ? 'waiting' : 'answered', questionHash: 'a'.repeat(64), ...(maskOn === undefined ? {} : { question, maskOn }), entities: [], citationRefs: [], steps: 0 });
 
   it.each([
     ['one turn was written without the mask', false, 1, 1],
     ['every turn was written under it', true, 2, 0],
+    ['one turn kept no mask, as one that waits for a confirmation does', undefined, 1, 0],
   ] as const)('records one refused read for the request, however often it reads, when %s', async (_case, firstMasked, kept, events) => {
     const threads = createMemoryAssistantThreadStore();
     await threads.append(written('Who?', firstMasked), 0);
