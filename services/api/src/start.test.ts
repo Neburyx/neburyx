@@ -99,6 +99,8 @@ describe('the maintenance tasks at start', () => {
     const run = io({ startJobRunner });
     delete (run.io as { tasks?: unknown }).tasks;
     const result = await start(DATABASE_ENV, run.io);
+    // a refusal to start is told on stderr alone, so it is compared first: a failure then says why
+    expect(run.errors).toEqual([]);
     expect(result.exitCode).toBe(0);
     expect(seen).toEqual([{ tasks: [{ name: 'purge-deleted-investigations', schedule: '17 3 * * *' }, { name: 'remove-purged-files', schedule: '*/10 * * * *' }, { name: 'purge-deleted-patterns', schedule: '29 3 * * *' }, { name: 'expire-exports', schedule: '41 3 * * *' }, { name: 'audit-partitions', schedule: '23 2 * * *' }, { name: 'purge-pattern-history', schedule: '53 3 * * *' }] }]);
     if ('app' in result) await result.app.close();
@@ -111,6 +113,8 @@ describe('the maintenance tasks at start', () => {
     const run = io({ startJobRunner, extensionLoader: { load: async () => extension } });
     delete (run.io as { tasks?: unknown }).tasks;
     const result = await start({ ...DATABASE_ENV, NEBURYX_EVIDENCE_STORE_DIR: '/var/packs' }, run.io);
+    // a refusal to start is told on stderr alone, so it is compared first: a failure then says why
+    expect(run.errors).toEqual([]);
     expect(result.exitCode).toBe(0);
     expect(seen[0]?.tasks.map((task) => task.name)).toEqual(['purge-deleted-investigations', 'remove-purged-files', 'purge-deleted-patterns', 'expire-exports', 'audit-partitions', 'purge-pattern-history', 'purge-expired-evidence-packs']);
     expect(seen[0]?.tasks.at(-1)?.schedule).toBe('53 3 * * *');
