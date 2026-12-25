@@ -88,6 +88,8 @@ export interface DraftOptions {
   readonly now?: () => number;
   /** Told the number of calls made so far each time one is about to be made, so a failure that follows can say how many there were. */
   readonly onCall?: (calls: number) => void;
+  /** Asked before each call is recorded and sent: one that throws ends the draft with no further call and is thrown to the caller. */
+  readonly stillAllowed?: () => Promise<void>;
   /** Told as each call is about to be made, so the caller can keep a record of it; the case summary keeps its own. */
   readonly trace?: (call: { readonly number: number; readonly instructions: string; readonly values: string }) => CallTrace;
   /** A reply that is not sentences but is one the caller reads itself: when this accepts a reply's text, the draft ends there with that text. Absent, every reply must be sentences, as the case summary has it. */
@@ -159,6 +161,7 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
     try {
       const sentAt = now();
       if (estimateTokens(options.instructions, values) > (options.maxInputTokens ?? NO_GUARD)) return { status: 'tooLarge', calls };
+      await options.stillAllowed?.();
       await options.record?.beforeCall({ number, instructions: options.instructions, values, startedAt: new Date(sentAt) });
       if (options.signal.aborted) {
         // the client gave up while the call was being recorded: the record ends as cancelled and the provider is never asked

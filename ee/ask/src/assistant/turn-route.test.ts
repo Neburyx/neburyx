@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { ASK_SAVED_PATTERN_NOTE, ASSISTANT_NOT_ANSWERED_SENTENCE, ASSISTANT_REFUSAL_SENTENCES, ASSISTANT_TOO_LARGE_SENTENCE, type ExtensionRequest } from '@neburyx/contracts';
+import { ASK_SAVED_PATTERN_NOTE, ASSISTANT_NOT_ANSWERED_SENTENCE, ASSISTANT_REFUSAL_SENTENCES, ASSISTANT_TOO_LARGE_SENTENCE, ExtensionRefusal, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { BODY, MESSAGE, answerOf, offerOf, ok, refusalOf, rig, routeAsk } from '../testing/assistant-rig.js';
+import { BODY, MESSAGE, VIEW_BODY, answerOf, offerOf, ok, okResult, refusalOf, rig, routeAsk } from '../testing/assistant-rig.js';
 import { ROUTER_AUDIT_ACTION, ROUTER_PROMPT_VERSION } from './router.js';
 
 const PATTERN = offerOf('11111111-1111-4111-8111-111111111111', 'Mine');
@@ -201,5 +201,108 @@ describe('an assistant turn: the word limit', () => {
     expect(empty.fixture.calls).toHaveLength(0);
     const hidden = await rig({ readable: 'source' });
     expect(await codeOf(hidden.route.handler(hidden.request({ ...BODY, message: words(5000) })))).toBe('NOT_FOUND');
+  });
+});
+
+const VIEW = ok('{"route":"view"}');
+const SENTENCES = ok(JSON.stringify({ sentences: [{ text: 'A-1 is in view.', cites: ['n1'] }] }));
+const CHANGED = { code: 'CONFLICT', reason: 'read-access-changed' };
+const reasonOf = async (promise: Promise<unknown>) => {
+  const refusal = await refusalOf(promise);
+  return { code: refusal?.code, reason: refusal?.reason };
+};
+
+/** A person whose access a case changes while a turn runs: the version of the decision on their source, as the gate gives it. */
+function access() {
+  const held = { version: 'investigator.g1.s0.m0' };
+  const over: Partial<ExtensionRequest> = { policyVersion: () => Promise.resolve(held.version) };
+  return { held, over, change: () => void (held.version = 'investigator.g2.s0.m0') };
+}
+
+const promptsOf = (calls: readonly { readonly promptId: string }[]) => calls.map((call) => call.promptId);
+
+describe('an assistant turn whose access changes while it runs', () => {
+  it('calls no model when access changes before the message is routed', async () => {
+    const person = access();
+    const { route, request, fixture } = await rig({ investigationAnchor: async () => (person.change(), undefined) });
+    expect(await reasonOf(route.handler(request(BODY, person.over)))).toEqual(CHANGED);
+    expect(fixture.calls).toHaveLength(0);
+  });
+
+  it('asks the router no second time when access changed while its first reply was made', async () => {
+    const person = access();
+    const { route, request, fixture } = await rig({ routerMaxCalls: 3, reply: () => (person.change(), ok('not a route')) });
+    expect(await reasonOf(route.handler(request(BODY, person.over)))).toEqual(CHANGED);
+    expect(promptsOf(fixture.calls)).toEqual(['assistant.route']);
+  });
+
+  it.each(['after the message is routed', 'after the last read of the elements'] as const)('makes no view answer call when access changes %s', async (when) => {
+    const person = access();
+    const routed = () => (person.change(), VIEW);
+    const { route, request, fixture } = await rig({ view: SENTENCES, ...(when === 'after the message is routed' ? { reply: routed } : { elementsHold: () => (person.change(), undefined) }) });
+    expect(await reasonOf(route.handler(request(VIEW_BODY, person.over)))).toEqual(CHANGED);
+    expect(promptsOf(fixture.calls)).toEqual(['assistant.route']);
+  });
+
+  it('repeats no view answer call when access changed while the first one ran', async () => {
+    const person = access();
+    const { route, request, fixture } = await rig({ view: () => (person.change(), ok('not the format')) });
+    expect(await reasonOf(route.handler(request(VIEW_BODY, person.over)))).toEqual(CHANGED);
+    expect(promptsOf(fixture.calls)).toEqual(['assistant.route', 'assistant.view']);
+  });
+
+  it('makes no overview call beside a refusal when access changes after the message is routed', async () => {
+    const person = access();
+    const { route, request, fixture } = await rig({ reply: () => (person.change(), ok('{"route":"refuse","cause":"verdict"}')), view: SENTENCES, overview: SENTENCES });
+    expect(await reasonOf(route.handler(request(VIEW_BODY, person.over)))).toEqual(CHANGED);
+    expect(promptsOf(fixture.calls)).toEqual(['assistant.route']);
+  });
+
+  it('releases no answer when access changes during the last model call', async () => {
+    const person = access();
+    const { route, request, fixture } = await rig({ view: () => (person.change(), SENTENCES) });
+    expect(await reasonOf(route.handler(request(VIEW_BODY, person.over)))).toEqual(CHANGED);
+    expect(fixture.calls).toHaveLength(2);
+  });
+
+  it('releases nothing of a read when access changes as it runs', async () => {
+    const person = access();
+    const { route, request } = await rig({ reply: routeAsk('shared', { id: 'A-1' }), run: () => (person.change(), { status: 'ok', result: okResult() }) });
+    expect(await reasonOf(route.handler(request(BODY, person.over)))).toEqual(CHANGED);
+  });
+
+  it('sends a streamed turn no part that names a read once access has changed', async () => {
+    const person = access();
+    const parts: { phase: string }[] = [];
+    const { route, request } = await rig({ reply: routeAsk('shared', { id: 'A-1' }), run: () => (person.change(), { status: 'ok', result: okResult() }) });
+    expect(await reasonOf(route.handler(request(BODY, { ...person.over, emit: (_name: string, part: unknown) => void parts.push(part as { phase: string }) })))).toEqual(CHANGED);
+    expect(parts.map((part) => part.phase)).toEqual(['routing', 'reading']);
+  });
+
+  it('refuses a source the person may no longer read as one that cannot be read, and asks for that refusal once', async () => {
+    let asked = 0;
+    let granted = true;
+    const over: Partial<ExtensionRequest> = {
+      policyVersion: () => (granted ? Promise.resolve('investigator.g1.s0.m0') : Promise.reject(new Error('no grant'))),
+      askSourceReadable: async () => {
+        asked += 1;
+        if (!granted) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      },
+    };
+    const { route, request, fixture } = await rig({ routerMaxCalls: 3, reply: () => ((granted = false), ok('not a route')) });
+    expect(await codeOf(route.handler(request(BODY, over)))).toBe('NOT_FOUND');
+    expect([asked, fixture.calls.length]).toEqual([2, 1]);
+  });
+
+  it('answers as before while access stays the same', async () => {
+    const person = access();
+    const { route, request, fixture, elementReads } = await rig({ view: SENTENCES });
+    expect((await answerOf(route.handler(request(VIEW_BODY, person.over)))).status).toBe('answered');
+    expect([fixture.calls.length, elementReads.length]).toEqual([2, 1]);
+  });
+
+  it('holds every read of the turn to one decision', async () => {
+    const { route } = await rig();
+    expect(route.oneDecision).toBe(true);
   });
 });

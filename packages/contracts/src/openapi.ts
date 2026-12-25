@@ -577,6 +577,7 @@ export function buildOpenApiDocument(
             '400': { description: 'The body is not one of the two forms (a message, or a continue), or a message holds white space only: INVALID_REQUEST', content: jsonBody('ErrorResponse') },
             '403': { description: 'The assistant is switched off or no AI provider is configured (ACCESS_DENIED with the reason ai-off)', content: jsonBody('ErrorResponse') },
             '404': { description: 'The source or the investigation is not configured or not the caller\'s: NOT_FOUND', content: jsonBody('ErrorResponse') },
+            '409': { description: 'CONFLICT, reason read-access-changed: what the person may see on this source changed while the turn was being made, so nothing is answered or kept in the thread; send the message again. A stream that has started ends with an `error` line of the same code', content: jsonBody('ErrorResponse') },
             '415': { description: 'The body is not JSON: UNSUPPORTED_MEDIA_TYPE', content: jsonBody('ErrorResponse') },
             '429': { description: 'The person has asked too often: RATE_LIMITED', content: jsonBody('ErrorResponse') },
             '500': { description: 'INTERNAL_ERROR', content: jsonBody('ErrorResponse') },

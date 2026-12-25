@@ -18,7 +18,7 @@ import { selectedSectionOf } from './selected-section.js';
 import type { SummaryAttachment } from './summary-attachment.js';
 import { auditInvestigationOf } from '../case-summary/summarizer.js';
 import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
-import { noteCheckRefused, type CheckRefusedReason, noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
+import { checkTurnAccess, noteCheckRefused, type CheckRefusedReason, noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
 import { provenanceOf } from './sensitive-items.js';
 import type { ViewInstructions } from './view-instructions.js';
 
@@ -351,6 +351,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
         signal: turnSignal,
         now,
         onCall: (calls) => void (progress.calls = calls),
+        stillAllowed: checkTurnAccess,
         trace: (call) => {
           const record = startModelCall({ modelRef: options.model.modelRef, promptId, promptVersion, instructionsSha256: sent.sha256, instructions: call.instructions, values: call.values });
           return {

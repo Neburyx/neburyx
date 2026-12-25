@@ -17,6 +17,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { plainNode, plainRelationship } from '../testing/normalize-fixtures.js';
 import { createAgentScript } from '../testing/agent-script.js';
+import { changingPolicy } from '../testing/hidden-types-fixtures.js';
 import { typologyFile } from '../testing/assistant-turns.js';
 
 type AssistantRunStore = ReturnType<typeof createMemoryAssistantRunStore>;
@@ -77,7 +78,7 @@ function tokenKeyFile(): string {
   return file;
 }
 
-async function assistantRig(options: { queuedAudit?: AuditSink; maxSteps?: number; withSummary?: boolean; principal?: ExportRigOptions['principal']; unexportableNode?: string; reply?: string | (() => string); hang?: boolean; runStore?: AssistantRunStore; threadStore?: AssistantThreadStore; principalId?: () => string; logLines?: string[]; recordQueue?: RecordQueue; auditCounts?: () => AuditCounts; requestAudit?: AuditSink; features?: { ask: boolean; summary: boolean; assistant: boolean }; env?: Record<string, string>; modelAudit?: AuditSink; fileQuery?: ExecuteOutcome; answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined } = {}) {
+async function assistantRig(options: { queuedAudit?: AuditSink; maxSteps?: number; withSummary?: boolean; principal?: ExportRigOptions['principal']; unexportableNode?: string; reply?: string | (() => string); hang?: boolean; runStore?: AssistantRunStore; threadStore?: AssistantThreadStore; principalId?: () => string; logLines?: string[]; recordQueue?: RecordQueue; auditCounts?: () => AuditCounts; requestAudit?: AuditSink; features?: { ask: boolean; summary: boolean; assistant: boolean }; env?: Record<string, string>; modelAudit?: AuditSink; fileQuery?: ExecuteOutcome; answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined; grantsVersion?: () => number; denied?: () => boolean; policy?: ExportRigOptions['policy']; declaredTypesOf?: ExportRigOptions['declaredTypesOf'] } = {}) {
   const stub = await modelStub(options.reply ?? '{"route":"refuse","cause":"verdict"}', options.hang === true);
   const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: stub.url, assistantRunStore: () => options.runStore ?? createMemoryAssistantRunStore(), assistantThreadStore: () => options.threadStore ?? createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
   const features = options.features ?? { ask: false, summary: options.withSummary === true, assistant: true };
@@ -90,7 +91,7 @@ async function assistantRig(options: { queuedAudit?: AuditSink; maxSteps?: numbe
   const kept = options.modelAudit ?? { record: async (event: AuditEvent) => void events.push(event) };
   extension.attachAudit?.(options.queuedAudit ?? kept);
   extension.attachDurableAudit?.(kept);
-  const rig = await startExportRig({ extension, links: ['L-1'], ...(options.principal === undefined ? {} : { principal: options.principal }), ...(options.unexportableNode === undefined ? {} : { unexportableNode: options.unexportableNode }), previewOn: true, directAudit: true, ...(options.logLines === undefined ? {} : { logLines: options.logLines }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() }) }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), ...(options.requestAudit === undefined ? {} : { auditMember: options.requestAudit }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), ...(options.fileQuery === undefined && options.answer === undefined ? {} : { answer: (call) => (call.templateId === 'file-query' ? options.fileQuery : armed.open ? options.answer?.(call) : undefined) }) });
+  const rig = await startExportRig({ extension, links: ['L-1'], ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.denied === undefined ? {} : { deny: options.denied }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.principal === undefined ? {} : { principal: options.principal }), ...(options.unexportableNode === undefined ? {} : { unexportableNode: options.unexportableNode }), previewOn: true, directAudit: true, ...(options.logLines === undefined ? {} : { logLines: options.logLines }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() }) }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), ...(options.requestAudit === undefined ? {} : { auditMember: options.requestAudit }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), ...(options.fileQuery === undefined && options.answer === undefined ? {} : { answer: (call) => (call.templateId === 'file-query' ? options.fileQuery : armed.open ? options.answer?.(call) : undefined) }) });
   const investigation = await rig.open();
   armed.open = true;
   const body = { sourceId: 'demo', investigationId: investigation.id, message: 'Is this person guilty?', viewElementKeys: [] };
@@ -266,6 +267,80 @@ describe('the tool loop through the real application', () => {
     expect(assistantTurnAnswerSchema.parse(answer.json())).toMatchObject({ status: 'answered', route: 'ask', steps: 2, calls: 5, stoppedAt: 'steps', reads: [{ tool: 'widgetById', kind: 'intent', read: true }, { tool: 'widgetById', kind: 'intent', subject: 'W-2', read: true }] });
     expect(entityReads(rig) - before).toBe(2);
     expect(everything(rig).filter((event) => event.action === 'assistant.turn.closed')).toMatchObject([{ detail: { turn: { outcome: 'answered', steps: 2, modelCalls: 5, cause: 'limit-steps' } } }]);
+    await rig.stop();
+  });
+});
+
+describe('an assistant turn whose access changes while it runs, in the running application', () => {
+  const ROUTE = '{"route":"ask","intent":"widgetById","entities":{"id":"W-1"}}';
+  const ANSWER = JSON.stringify({ sentences: [{ text: 'Ana Silva is listed.', cites: ['r1'] }] });
+  const widgetOne = (call: ExecuteCall): ExecuteOutcome | undefined => (call.templateId === 'entity-load' ? { status: 'rows', rows: [{ n: widgetNode('W-1') }] } : undefined);
+  const everything = (rig: Awaited<ReturnType<typeof assistantRig>>): AuditEvent[] => [...rig.events, ...rig.rig.events];
+  const closedOf = (rig: Awaited<ReturnType<typeof assistantRig>>) => everything(rig).filter((event) => event.action === 'assistant.turn.closed');
+
+  // the agent's first call is answered with the router's read, so the scripted replies are one for the router and one for the agent's last call
+  it.each([
+    ['during the routing call', { reply: 1 }, 1],
+    ['during the read the agent asked for', { read: true }, 2],
+    ['during the agent\u2019s last call', { reply: 2 }, 3],
+  ] as const)('ends with the refusal of changed access when the grants change %s, with no further model call and nothing of the answer', async (_, at: { readonly reply?: number; readonly read?: boolean }, sent) => {
+    let grants = 1;
+    const replies = sequenceOf(ROUTE, DONE, ANSWER);
+    let replied = 0;
+    const rig = await assistantRig({ maxSteps: 4, grantsVersion: () => grants, answer: (call) => {
+      const read = widgetOne(call);
+      if (read !== undefined && at.read === true) grants += 1;
+      return read;
+    }, reply: () => {
+      if (++replied === at.reply) grants += 1;
+      return replies();
+    } });
+    const answer = await rig.post({ ...rig.body, message: 'Show W-1' });
+    expect(answer.statusCode).toBe(409);
+    expect(answer.json().error).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(answer.body).not.toContain('Ana Silva');
+    expect(rig.stub.bodies).toHaveLength(sent);
+    expect(closedOf(rig)).toMatchObject([{ result: 'refused', detail: { turn: { outcome: 'refused', cause: 'read-access-changed' } } }]);
+    await rig.stop();
+  });
+
+  it('answers the refusal of a source that cannot be read when the grant ends during the turn, with one denied event', async () => {
+    let granted = true;
+    const rig = await assistantRig({ maxSteps: 4, grantsVersion: () => (granted ? 1 : 2), denied: () => !granted, answer: widgetOne, reply: () => {
+      granted = false;
+      return ROUTE;
+    } });
+    const answer = await rig.post({ ...rig.body, message: 'Show W-1' });
+    expect(answer.statusCode).toBe(404);
+    expect(answer.json().error).toMatchObject({ code: 'NOT_FOUND' });
+    expect(rig.stub.bodies).toHaveLength(1);
+    expect(everything(rig).filter((event) => event.result === 'denied')).toHaveLength(1);
+    await rig.stop();
+  });
+
+  it('ends with the refusal of changed access when only what is hidden changes, at one version of the person\u2019s access', async () => {
+    const changing = changingPolicy({ relationshipTypes: ['MADE_FROM'] }, 0);
+    const replies = sequenceOf(ROUTE, DONE, ANSWER);
+    let replied = 0;
+    const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) });
+    const rig = await assistantRig({ maxSteps: 4, policy: changing.policy, declaredTypesOf, answer: widgetOne, reply: () => {
+      // armed by the last model call, after which nothing more is read
+      if (++replied === 3) changing.arm();
+      return replies();
+    } });
+    const answer = await rig.post({ ...rig.body, message: 'Show W-1' });
+    expect(answer.statusCode).toBe(409);
+    expect(answer.json().error).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(answer.body).not.toContain('Ana Silva');
+    expect(rig.stub.bodies).toHaveLength(3);
+    await rig.stop();
+  });
+
+  it('answers as before when the grants stay as they are', async () => {
+    const rig = await assistantRig({ maxSteps: 4, grantsVersion: () => 1, answer: widgetOne, reply: sequenceOf(ROUTE, DONE, ANSWER) });
+    const answer = await rig.post({ ...rig.body, message: 'Show W-1' });
+    expect(answer.json()).toMatchObject({ status: 'answered', route: 'ask' });
+    expect(rig.stub.bodies).toHaveLength(3);
     await rig.stop();
   });
 });

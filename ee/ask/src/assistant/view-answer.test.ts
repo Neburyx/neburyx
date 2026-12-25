@@ -4,6 +4,7 @@ import { createCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answe
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { estimateTokens } from '../case-summary/assemble.js';
+import { sealToken } from '../case-summary/token.js';
 import { hiddenBeside } from '../testing/ask-folder.js';
 import { VIEW_BODY, VIEW_KEYS, answerOf, expandResult, fileQueryResult, ok, refusalOf, rig } from '../testing/assistant-rig.js';
 
@@ -790,3 +791,19 @@ describe('a table answer judged by a check that runs in a worker thread', () => 
   });
 });
 
+
+describe('the reads of the view answer when access changes between them', () => {
+  const keys = { current: { kid: 'cur00001', bytes: Buffer.alloc(32, 1) } };
+  const at = 1_800_000_000_000;
+  const ref = (stableId: string) => ({ sourceId: 'demo', entityType: 'widget', stableId });
+  // a summary that cites an element out of the view, so that the answer makes two reads
+  const token = sealToken(keys, { investigationId: 'inv-1', generatedBy: 'p-1', policyVersion: 'pv-1', modelRef: 'a-model', promptId: 'case-summary', promptVersion: '1', sentences: [{ text: 'Account A-3 is listed.', cites: ['n3'] }], inputRefs: [{ key: 'n3', kind: 'entity', ref: ref('A-3') }], propertyValuesSent: false, runId: RUN_1, mask: false, wordListVersion: 2, templates: [{ storable: false, reason: 'unlisted-word' }] }, at);
+
+  it('is refused as the gate refuses the second read, with no answer call', async () => {
+    const t = await rig({ summaryKeys: keys, view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]), elementsHold: (call) => (call === 2 ? Promise.reject(new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' })) : undefined) });
+    const refusal = await refusalOf(t.route.handler(t.request({ ...VIEW_BODY, summaryToken: token }, { policyVersion: () => Promise.resolve('pv-1') })));
+    expect(refusal).toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(t.elementReads).toHaveLength(2);
+    expect(t.fixture.calls.map((call) => call.promptId)).toEqual(['assistant.route']);
+  });
+});

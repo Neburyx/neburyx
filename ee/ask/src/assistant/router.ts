@@ -2,7 +2,7 @@ import { ASK_SAVED_PATTERN_NOTE, type AskFolder, type AssistantRouterReply } fro
 import { type AuditedModelCall, type FailureCode, type ModelAnswer } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { estimateTokens } from '../case-summary/assemble.js';
-import { noteModelAnswer, startModelCall } from './turn-audit.js';
+import { checkTurnAccess, noteModelAnswer, startModelCall } from './turn-audit.js';
 import { buildAssistantInstructions, type AssistantInstructions } from './instructions.js';
 import { readRouterReply } from './router-reply.js';
 
@@ -90,6 +90,7 @@ function recordable(answer: ModelAnswer): ModelAnswer {
 /** One call of the router: a route, a failure, or `not-a-route` for a reply that is not one. */
 async function routeOnce(options: RouterOptions, instructions: AssistantInstructions, input: RouterInput, values: string, signal: AbortSignal, call: number): Promise<RouterOutcome | 'not-a-route'> {
   let answer;
+  await checkTurnAccess();
   const record = startModelCall({ modelRef: options.model.modelRef, promptId: ROUTER_PROMPT_ID, promptVersion: ROUTER_PROMPT_VERSION, instructionsSha256: instructions.sha256, instructions: instructions.text, values });
   try {
     answer = await options.model.call(

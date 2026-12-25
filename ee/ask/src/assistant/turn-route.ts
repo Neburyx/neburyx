@@ -62,7 +62,7 @@ import type { TokenKeys } from '../case-summary/token-keys.js';
 import type { AssistantThreadStore } from './thread-store.js';
 import type { AssistantSettings } from './settings.js';
 import { verdictRefusal } from './verdict-overview.js';
-import { TURN_CLOSED_ACTION, noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
+import { TURN_CLOSED_ACTION, checkTurnAccess, noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnDecision, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
 import { auditConfirmation, openDecision, waitingAnswer, type WaitContext } from './confirmation.js';
 import type { AssistantPendingStore } from './pending-store.js';
 import { countWords } from './words.js';
@@ -546,6 +546,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     refusalAction: TURN_CLOSED_ACTION,
     permission: 'principal',
     capability: 'ai',
+    oneDecision: true,
     requestSchema: assistantTurnRequestSchema,
     responseSchema: assistantTurnAnswerSchema,
     stream: { events: { step: assistantStepMembersSchema }, maxMs: ASSISTANT_STREAM_MAX_MS },
@@ -553,6 +554,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const answer = await turnAnswer(request);
       // a part withheld because its event could not be stored ends the turn, whatever answer it reached
       await stepsOf(request).settled();
+      // asked after the last read and model call, before the answer is released or stored: nothing made under another access leaves
+      await checkTurnAccess();
       return answer;
     }),
   };
@@ -566,6 +569,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const deadline = total === undefined ? new AbortController().signal : (options.turnDeadline ?? AbortSignal.timeout)(total);
     const body = assistantTurnRequestSchema.parse(request.body);
     bindStepDelivery(request, { durable: options.durable, scope: { id: body.investigationId, sourceId: body.sourceId } });
+    await noteTurnDecision(body.sourceId);
     await sourceReadable(body.sourceId);
     await investigationReadable(body.investigationId, body.sourceId);
     // read before anything of the source is: what this turn is asked to use, or seals for later, is compared with it

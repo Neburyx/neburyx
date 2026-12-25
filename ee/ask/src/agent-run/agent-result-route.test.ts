@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_LEAD_REASONS, AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AuditEvent, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { AGENT_LEAD_REASONS, AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, MAX_READ_REFS, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AuditEvent, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { leadTextOf } from './lead-text.js';
 import type { ScopeResolution } from './lifecycle.js';
@@ -81,10 +81,10 @@ interface Reads {
 }
 
 /** A gate's read by references that returns every entity asked for except the hidden ones. */
-function gateOf(hidden: ReadonlySet<string>, reads: Reads, failure?: Error): NonNullable<ExtensionRequest['readElements']> {
+function gateOf(hidden: ReadonlySet<string>, reads: Reads, failure?: Error, failsFrom = 1): NonNullable<ExtensionRequest['readElements']> {
   return async (scope, refs: ElementRefs) => {
     reads.calls.push({ scope, size: refs.entities.length + refs.edges.length + refs.aggregates.length + refs.derived.length });
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined && reads.calls.length >= failsFrom) throw failure;
     const nodes = refs.entities.filter((ref) => !hidden.has(entityViewKey(ref))).map((ref) => ({ ref }));
     return { nodes, edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0 }, uncounted: 0 } as unknown as SummaryReading;
   };
@@ -95,6 +95,8 @@ interface RigOptions {
   readonly planVersion?: string;
   readonly hidden?: ReadonlySet<string>;
   readonly failure?: Error;
+  /** The number of the first read that fails with `failure`; the first one when absent. */
+  readonly failsFrom?: number;
   readonly patterns?: PackPatternList;
   readonly principalId?: string;
   readonly investigationId?: string;
@@ -125,7 +127,7 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     principalId: options.principalId ?? PERSON,
     params: { id: investigationId, runId: RUN },
     investigation: { id: investigationId, sourceId: SOURCE },
-    readElements: gateOf(options.hidden ?? new Set(), reads, options.failure),
+    readElements: gateOf(options.hidden ?? new Set(), reads, options.failure, options.failsFrom),
     packPatterns: () => options.patterns ?? { version: LIST, patterns: [{ id: 'p0', label: 'First pattern', anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } }] },
     audit,
     principalRole: 'investigator',
@@ -166,6 +168,15 @@ function numbersOf(answer: AgentRunResultResponse): Map<string, number> {
 }
 
 describe('the result route (failure cases first)', () => {
+  it('holds its reads to one decision, and sends and records nothing when access changes between two of them', async () => {
+    const many = keys('many', MAX_READ_REFS + 1);
+    const r = rig(storeWith(row({ entries: [entry('step-1', 'read-selection', many)] })), { failure: new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' }), failsFrom: 2 });
+    expect(r.route.oneDecision).toBe(true);
+    expect(await refusalOf(r.call())).toEqual({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(r.reads.calls).toHaveLength(2);
+    expect(r.delivered).toEqual([]);
+  });
+
   it.each([false, true])('answers the one NOT_FOUND with one denied event once the grant of the source is gone, reading nothing, the event writer failing: %s', async (queueFails) => {
     for (const over of [{}, { policyVersion: 'p2' }]) {
       const r = rig(storeWith(row()), { granted: false, readable: false, queueFails, scope: over });

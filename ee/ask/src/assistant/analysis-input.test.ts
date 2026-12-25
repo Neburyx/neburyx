@@ -147,6 +147,17 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     expect(await readAnalysisInput({ request: broken.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'failed', code: 'unexpected-error', retrieval: { reads: 1, unread: 0, failed: 1, nodes: 0 } });
   });
 
+  it('refuses the input, with nothing of its first call, when access changes between two of its calls, as the gate raises it and as the extension does', async () => {
+    for (const make of [() => Object.assign(new AppError('CONFLICT'), { details: { reason: 'read-access-changed' } }), () => new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' })]) {
+      const rig = rigOf((refs, call) => {
+        if (call === 1) throw make();
+        return answerNodes(refs);
+      });
+      await expect(readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(MAX_READ_REFS + 1), roles: rolesOf(s), limits: LIMITS })).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(rig.asked).toHaveLength(2);
+    }
+  });
+
   it('refuses an input over the limit of the runner, with the counts, and builds nothing', async () => {
     const rig = rigOf(answerNodes);
     const result = await readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(5), roles: rolesOf(s), limits: { maxElements: 3, maxEdges: 10 } });

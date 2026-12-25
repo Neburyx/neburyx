@@ -356,3 +356,31 @@ describe('a call the loop refuses before it runs a tool', () => {
     await expect(runAgent({ ...base(controlOf()), model, tools: [reader([]), answerTool([])], onRefused: () => { throw new Error('writer-down'); } })).rejects.toThrow('writer-down');
   });
 });
+
+describe('the question asked before each call of the model', () => {
+  const calling = (name: string, id: string) => new AIMessage({ content: '', tool_calls: [{ name, args: name === 'answer' ? { text: 'x' } : {}, id }] });
+  const replying = () => fakeModel().respond(calling('read_view', 'c1')).respond(calling('answer', 'c2')).respond(new AIMessage('Done.'));
+
+  it('is awaited before every call, and a refusal of it ends the run with no further call and no further tool, thrown as it is', async () => {
+    for (const [refusedAt, ran] of [[1, []], [2, ['read']]] as const) {
+      const log: string[] = [];
+      const model = replying();
+      const refusal = new Error('no longer allowed');
+      let asked = 0;
+      const run = runAgent({ ...base(controlOf()), model, tools: [reader(log), answerTool(log)], beforeModelCall: () => (++asked === refusedAt ? Promise.reject(refusal) : Promise.resolve()) });
+      await expect(run).rejects.toBe(refusal);
+      expect(model.calls).toHaveLength(refusedAt - 1);
+      expect(log).toEqual(ran);
+    }
+  });
+
+  it('changes nothing of a run it lets through, asked once for each call', async () => {
+    const log: string[] = [];
+    const model = replying();
+    let asked = 0;
+    await runAgent({ ...base(controlOf()), model, tools: [reader(log), answerTool(log)], beforeModelCall: () => Promise.resolve(void (asked += 1)) });
+    expect(log).toEqual(['read', 'answer:x']);
+    expect(asked).toBe(model.calls.length);
+    expect(asked).toBeGreaterThan(1);
+  });
+});

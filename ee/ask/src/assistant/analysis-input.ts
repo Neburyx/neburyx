@@ -1,6 +1,7 @@
 import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, STOP_LISTED_FLAG, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import type { CountLabel } from '@neburyx-kit/contracts';
 import { authorizeStepElements, gateCodeOf, type AnalysisRetrieval, type AnalysisToolName } from '@neburyx/ee-assistant-agent';
+import { isAccessChanged } from '../access-changed.js';
 import { buildProjection, type ProjectionInput, type ProjectionOutcome } from './projection/build.js';
 import type { ProjectionRoles } from './projection/roles.js';
 
@@ -193,7 +194,8 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     try {
       reading = await reader(scope, chunk);
     } catch (error) {
-      if (gateCodeOf(error) !== undefined) throw error;
+      // an input read under two accesses is no input: the whole turn or run is refused, never answered from the calls before
+      if (gateCodeOf(error) !== undefined || isAccessChanged(error)) throw error;
       failed += sizeOf(chunk);
       unread += chunks.slice(call + 1).reduce((total, rest) => total + sizeOf(rest), 0);
       if (isAborted()) return { status: 'stopped', reason: 'cancelled', retrieval: { ...retrievalOf(), stoppedBy: 'cancelled' } };

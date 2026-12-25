@@ -22,7 +22,7 @@ import { productOutcomeOf } from './step-outcome.js';
 import { screeningOfferOf, type ScreeningTurnOptions } from './screening-offer.js';
 import { shareSteps, stepsOf } from './steps.js';
 import { noDescriptionSentence, undescribedNamesOf } from './type-lines.js';
-import { noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, noteStep, startModelCall } from './turn-audit.js';
+import { checkTurnAccess, noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, noteStep, startModelCall } from './turn-audit.js';
 import type { ViewInstructions } from './view-instructions.js';
 import { holdsName } from '../case-summary/withheld-names.js';
 
@@ -617,7 +617,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       return true;
     };
     try {
-      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, onTrim: (kept) => takeBack(kept, true), ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? starterKinds.get(name) ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
+      const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, beforeModelCall: checkTurnAccess, onTrim: (kept) => takeBack(kept, true), ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? starterKinds.get(name) ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
       options.onRun?.(ran);
       if (ran.stubbed > 0) noteTurn({ resultsStubbed: ran.stubbed });
       if (ran.refused || ran.trimmed) limited ??= 'input';

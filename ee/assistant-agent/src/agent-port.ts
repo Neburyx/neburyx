@@ -1,6 +1,7 @@
 import './tracing-guard-load.js';
 import { applyTracingSetting as mirrorTracingSetting, runAgent as runLibraryAgent, type AgentControl, type AgentRun, type AgentRunOptions as LibraryRunOptions, type ToolRequest } from '@neburyx-kit/agent-kit';
 import type { ZodObject, ZodRawShape } from 'zod';
+import { askedBeforeEachCall } from './gated-model.js';
 import { clearTracingVariables, isTracingVariable } from './tracing-guard.js';
 
 export { DEFAULT_TOOL_NAMES, SUPERSEDED_TEXT, ACCEPTED_TEXT, createCheckedAnswer, type AgentControl, type AgentRun, type AnswerCheck } from '@neburyx-kit/agent-kit';
@@ -24,6 +25,8 @@ export interface AgentRunOptions {
   readonly finalTool: string;
   readonly signal: AbortSignal;
   readonly beforeCall?: LibraryRunOptions['beforeCall'];
+  /** Awaited before each call of the model; one that throws ends the run with no call made and is thrown to the caller. */
+  readonly beforeModelCall?: () => Promise<void>;
   readonly onTrim?: LibraryRunOptions['onTrim'];
   /** Called and awaited for each call the loop refuses before it asks a tool to run; one that throws ends the turn and is thrown to the caller. */
   readonly onRefused?: LibraryRunOptions['onRefused'];
@@ -46,7 +49,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
   mirrorTracingOptIn();
   const byName = new Map(options.tools.map((entry) => [entry.name, entry]));
   return runLibraryAgent({
-    model: options.model,
+    model: options.beforeModelCall === undefined ? options.model : askedBeforeEachCall(options.model, options.beforeModelCall),
     system: options.system,
     user: options.user,
     tools: options.tools.map(({ name, description, schema }) => ({ name, description, schema })),

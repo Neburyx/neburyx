@@ -2,7 +2,7 @@ import { ExtensionRefusal, type AssistantRead, type AssistantReadKind, type Audi
 import { subjectOf } from './reads.js';
 import { isBookkeepingStep } from './step-classification.js';
 import { storeThreadDelivery } from './thread-delivery.js';
-import { noteEventLost } from './turn-audit.js';
+import { checkTurnAccess, noteEventLost } from './turn-audit.js';
 
 export const STEP_PART_ACTION = 'assistant.turn.part';
 
@@ -20,7 +20,7 @@ export function bindStepDelivery(request: ExtensionRequest, delivery: StepDelive
 
 /**
  * Tells the client of a streamed turn which step is about to run. Every method does nothing for a request that is not streamed. A part is sent in order, and a data-bearing one (see `STEP_PART_CLASS`) only after its own event is stored on the durable writer;
- * when that fails the part and every later one are withheld and `settled` throws the refusal, so the turn ends with it.
+ * when that fails the part and every later one are withheld and `settled` throws the refusal, so the turn ends with it. So it does when the access of the turn has changed since it started, and then nothing more of the turn is sent.
  */
 export interface StepEmitter {
   routing(): void;
@@ -30,7 +30,7 @@ export interface StepEmitter {
   /** A read that has finished, as the answer will list it. */
   readDone(read: AssistantRead): void;
   answering(): void;
-  /** Resolves when every part told so far has been sent or withheld; throws `AUDIT_UNAVAILABLE` when a part was withheld because its event could not be stored. */
+  /** Resolves when every part told so far has been sent or withheld; throws `AUDIT_UNAVAILABLE` when a part was withheld because its event could not be stored, and the refusal of the access when that withheld it. */
   settled(): Promise<void>;
 }
 
@@ -44,14 +44,21 @@ export function shareSteps(from: ExtensionRequest, to: ExtensionRequest): void {
 function create(request: ExtensionRequest): StepEmitter {
   let n = 0;
   let failed = false;
+  let refused: { readonly error: unknown } | undefined;
   let tail: Promise<void> = Promise.resolve();
   const send = (phase: 'routing' | 'reading-view' | 'reading' | 'read-done' | 'answering', rest: Record<string, unknown> = {}): void => {
     if (request.emit === undefined) return;
     n += 1;
     const members = { n, phase, ...rest };
     tail = tail.then(async () => {
-      if (failed) return;
+      if (failed || refused !== undefined) return;
       if (!isBookkeepingStep(members)) {
+        try {
+          await checkTurnAccess();
+        } catch (error) {
+          refused = { error };
+          return;
+        }
         const delivery = deliveries.get(request);
         try {
           await storeThreadDelivery(delivery?.durable ?? (() => undefined), request, STEP_PART_ACTION, delivery?.scope);
@@ -79,6 +86,7 @@ function create(request: ExtensionRequest): StepEmitter {
     answering: () => send('answering'),
     settled: async () => {
       await tail;
+      if (refused !== undefined) throw refused.error;
       if (failed) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
     },
   };

@@ -3,6 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import type { AuditResult, AuditSink, CaseSummarizer, CaseSummaryAuditDetail, CaseSummaryInput, CaseSummaryOutcome, SummarySentence } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { AuditUnavailableError, type AuditedModelCall } from '@neburyx/ee-ai-runtime';
+import { checkTurnAccess } from '../assistant/turn-audit.js';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { canonicalText } from '../questions/canonical.js';
 import { citationsOf, retrievalLine, summaryLine } from './coverage.js';
@@ -213,6 +214,8 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
           totalTimeoutMs: settings.totalTimeoutMs,
           signal: input.deadline === undefined ? signal : AbortSignal.any([signal, input.deadline]),
           onCall: (calls) => void (callsMade = calls),
+          // a summary drafted inside an assistant turn is one of its model calls; asked for on its own, this does nothing
+          stillAllowed: checkTurnAccess,
           ...(options.now === undefined ? {} : { now: options.now }),
         });
         if (drafted.status === 'timeLimit') return record({ status: 'timeLimit', calls: drafted.calls }, drafted.checked);

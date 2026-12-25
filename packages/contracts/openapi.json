@@ -1989,6 +1989,16 @@
               }
             }
           },
+          "409": {
+            "description": "CONFLICT, reason read-access-changed: what the person may see on this source changed while the turn was being made, so nothing is answered or kept in the thread; send the message again. A stream that has started ends with an `error` line of the same code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "415": {
             "description": "The body is not JSON: UNSUPPORTED_MEDIA_TYPE",
             "content": {

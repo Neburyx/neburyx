@@ -38,6 +38,7 @@ import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
 import { buildPatternCatalog, type BuiltPatternCatalog } from '../patterns/index.js';
 import { summarizeRun } from './run-summary.js';
+import { isAccessChanged } from '../access-changed.js';
 import { currentRunId, isReplaying, noteEventLost, noteRun } from '../assistant/turn-audit.js';
 import { summaryOfFileQuery, summaryOfRun } from '../summary/attach.js';
 import { canonicalText } from './canonical.js';
@@ -389,12 +390,6 @@ export async function execute(run: Execution): Promise<AskAnswer> {
 function causeOfError(error: unknown): NonNullable<AskRunAuditDetail['cause']> {
   const code: unknown = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
   return typeof code === 'string' && (ERROR_CODES as readonly string[]).includes(code) ? causeOfCode(code) : 'internal-error';
-}
-
-/** Whether an error is the gate's refusal of a read made under another access than the question started with. */
-function isAccessChanged(error: unknown): boolean {
-  const held = typeof error === 'object' && error !== null ? (error as { readonly code?: unknown; readonly reason?: unknown; readonly details?: { readonly reason?: unknown } }) : undefined;
-  return held?.code === 'CONFLICT' && (held.details?.reason ?? held.reason) === 'read-access-changed';
 }
 
 /** A question whose access changed while it ran: nothing of it is answered; the event says refused, and the row of the run is one the gate failed. */

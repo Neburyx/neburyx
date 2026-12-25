@@ -1484,3 +1484,40 @@ describe('counts and what the model is told of a removal, through the answer too
     });
   });
 });
+
+describe('an agent turn whose access changes while it runs', () => {
+  const CHANGED = { code: 'CONFLICT', reason: 'read-access-changed' };
+  const ANSWER = [{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 is in view.`, cites: ['n1'] }] }] } }];
+  function access() {
+    const held = { version: 'investigator.g1.s0.m0' };
+    return { over: { policyVersion: () => Promise.resolve(held.version) }, change: () => void (held.version = 'investigator.g2.s0.m0') };
+  }
+  const reasonOf = (promise: Promise<unknown>) => promise.then(() => undefined, (error: unknown) => ({ code: (error as { code?: unknown }).code, reason: (error as { reason?: unknown }).reason }));
+  const viewThenAnswer = () => fakeModel().respondWithTools([{ name: 'view', args: {} }]).respondWithTools(ANSWER).respond(new AIMessage('Done.'));
+
+  it('calls the agent no model when access changes before its first call', async () => {
+    const person = access();
+    const r = await rig({ reply: () => (person.change(), VIEW), agent: { model: viewThenAnswer() } });
+    expect(await reasonOf(r.route.handler(r.request(VIEW_BODY, person.over)))).toEqual(CHANGED);
+    expect(modelEvents(r)).toHaveLength(0);
+  });
+
+  it('makes no further call of the agent when access changes after a tool has read', async () => {
+    const person = access();
+    const r = await rig({ reply: VIEW, agent: { model: viewThenAnswer() }, elementsHold: () => (person.change(), undefined) });
+    expect(await reasonOf(r.route.handler(r.request(VIEW_BODY, person.over)))).toEqual(CHANGED);
+    expect(modelEvents(r)).toHaveLength(1);
+    expect(r.elementReads).toHaveLength(1);
+  });
+
+  it('releases no answer when access changes during the last call of the agent', async () => {
+    const person = access();
+    const model = fakeModel()
+      .respondWithTools([{ name: 'view', args: {} }])
+      .respond(() => (person.change(), new AIMessage({ content: '', tool_calls: ANSWER.map((call) => ({ ...call, id: 'last', type: 'tool_call' as const })) })))
+      .respond(new AIMessage('Done.'));
+    const r = await rig({ reply: VIEW, agent: { model } });
+    expect(await reasonOf(r.route.handler(r.request(VIEW_BODY, person.over)))).toEqual(CHANGED);
+    expect(modelEvents(r)).toHaveLength(2);
+  });
+});

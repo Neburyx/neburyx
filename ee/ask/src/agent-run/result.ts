@@ -147,6 +147,7 @@ export function createAgentRunResultRoute(options: AgentRunResultOptions): Exten
     refusalAction: 'agent.run.result.read',
     permission: 'principal',
     capability: 'ai',
+    oneDecision: true,
     params: agentRunStatusParamsSchema,
     query: agentRunStatusQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },

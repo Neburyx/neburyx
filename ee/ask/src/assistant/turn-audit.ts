@@ -4,6 +4,7 @@ import {
   assistantTurnAuditDetailSchema,
   isTokenCount,
   listsOfBlocks,
+  sourceVersionNow,
   tablesOfBlocks,
   tokenCount,
   type AssistantThreadResponse,
@@ -16,7 +17,9 @@ import {
   type ExtensionLogger,
   type ExtensionRequest,
 } from '@neburyx/contracts';
-import type { ModelAnswer } from '@neburyx/ee-ai-runtime';
+import { gateClientOf, type ModelAnswer } from '@neburyx/ee-ai-runtime';
+import { gateCodeOf } from '@neburyx/ee-assistant-agent';
+import { isAccessChanged } from '../access-changed.js';
 import { refusalFactsOf, refusalRowOf, type RefusalFacts, type RefusalRecorder } from '../audit-refusal.js';
 import { bookkeepingAnswerOf } from './turn-classification.js';
 import { createTurnRun, type CallRecord, type TurnRun, type TurnRunDeps } from './turn-run.js';
@@ -33,6 +36,9 @@ type Usage = { readonly kind: 'known'; readonly inputTokens: number; readonly ou
 
 /** What a turn knows as it runs: ids, codes, hashes and counts, never a message, a reply or a value. */
 interface TurnNotes {
+  readonly request: ExtensionRequest;
+  /** The decision on the turn's source as it was first read, and the last check against it. */
+  access?: { readonly sourceId: string; readonly version: string | undefined; checked: Promise<void>; differs?: true };
   /** Opens the turn's run when the turn passes its first checks. */
   readonly open: (started: { readonly sourceId: string; readonly investigationId: string; readonly threadEpoch?: number; readonly guardLost?: () => void }) => TurnRun;
   readonly openThread: (started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string }) => Promise<TurnThread | undefined>;
@@ -151,6 +157,30 @@ export const stampProvenance = <T extends AssistantTurnAnswer>(answer: T, proven
   PROVENANCE.set(answer, provenance);
   return answer;
 };
+
+/** Keeps the version of the person's decision on the turn's source, read before the turn's first check of it: every later check is against this one. */
+export const noteTurnDecision = async (sourceId: string): Promise<void> => {
+  const notes = scope.getStore();
+  if (notes === undefined) return;
+  notes.access = { sourceId, version: await sourceVersionNow(notes.request, sourceId), checked: Promise.resolve() };
+};
+
+/**
+ * Reads the decision on the turn's source again: before a model call, before a streamed part that names a read, and before the answer is released or stored. A lost grant is refused as an unreadable source is, with its `denied` event,
+ * and any other difference is `CONFLICT`, `read-access-changed`. A refusal is kept: every later check gives it again without asking, so it is recorded once. Outside a turn it does nothing.
+ */
+export function checkTurnAccess(): Promise<void> {
+  const notes = scope.getStore();
+  const access = notes?.access;
+  if (notes === undefined || access === undefined) return Promise.resolve();
+  access.checked = access.checked.then(async () => {
+    if ((await sourceVersionNow(notes.request, access.sourceId)) === access.version) return;
+    access.differs = true;
+    await gateClientOf(notes.request).sourceReadable?.(access.sourceId);
+    throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+  });
+  return access.checked;
+}
 
 /** The turn passed the checks that come before it: from here on it ends in a closing event, and the investigation's epoch is read before the turn does any other work. `questionHash` is the keyed hash of the message, for the thread. */
 export const noteTurnStarted = async (started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string; readonly questionHash?: string; readonly question?: string; readonly maskOn?: boolean }): Promise<void> => {
@@ -342,11 +372,10 @@ function endingOf(notes: TurnNotes, answer: AssistantTurnAnswer): Ending {
   }
 }
 
-const endingOfError = (error: unknown): Ending => ({
-  outcome: 'failed',
-  result: 'failed',
-  failureKind: error instanceof ExtensionRefusal ? codeOf(error.code) : 'internal',
-});
+const endingOfError = (error: unknown): Ending =>
+  isAccessChanged(error)
+    ? { outcome: 'refused', result: 'refused', cause: 'read-access-changed' }
+    : { outcome: 'failed', result: 'failed', failureKind: error instanceof ExtensionRefusal ? codeOf(error.code) : 'internal' };
 
 function detailOf(notes: TurnNotes, ending: Ending): AssistantTurnAuditDetail {
   const route = ending.route ?? notes.route;
@@ -440,8 +469,8 @@ function storeThread(request: ExtensionRequest, notes: TurnNotes, ending: Ending
   const route = ending.route ?? notes.route;
   const kept = ending.outcome === 'confirmation' ? ('waiting' as const) : ending.outcome === 'answered' || ending.outcome === 'refused' ? ending.outcome : undefined;
   if (notes.thread === undefined || route === undefined || kept === undefined) return;
-  // a summary that could not be used leaves nothing in the thread, even when the turn had been placed on a route
-  if (ending.cause === 'summary-invalid') return;
+  // a summary that could not be used, or a turn refused because the access changed, leaves nothing in the thread, even when the turn had been placed on a route
+  if (ending.cause === 'summary-invalid' || ending.cause === 'read-access-changed') return;
   const text = textOf(request, notes, kept, outcome);
   if (text === undefined) {
     notes.thread.refused('binding');
@@ -505,7 +534,9 @@ async function close(request: ExtensionRequest, options: TurnAuditOptions, notes
     notes.eventLost ??= TURN_CLOSED_ACTION;
     return false;
   }
-  notes.run?.settle(true);
+  // the replies made before access changed or ended are not kept, whether this turn's check or a read of its own found it
+  const lost = notes.access?.differs === true || ending?.cause === 'read-access-changed' || ('error' in outcome && gateCodeOf(outcome.error) === 'NOT_FOUND');
+  notes.run?.settle(!lost);
   if (ending !== undefined) storeThread(request, notes, ending, outcome);
   return true;
 }
@@ -538,7 +569,7 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
   const runDeps: TurnRunDeps = { runs: options.runs ?? (() => undefined), settings: options.settings ?? (() => undefined), now: options.now ?? Date.now, logger: options.logger };
   const threadDeps: TurnThreadDeps = { threads: options.threads ?? (() => undefined), queue: options.records ?? (() => undefined), now: options.now ?? Date.now, logger: options.logger };
   return async (request) => {
-    const notes: TurnNotes = { calls: 0, logger: options.logger, open: (started) => createTurnRun(runDeps, request, started), openThread: (started) => openTurnThread(threadDeps, request, started) };
+    const notes: TurnNotes = { request, calls: 0, logger: options.logger, open: (started) => createTurnRun(runDeps, request, started), openThread: (started) => openTurnThread(threadDeps, request, started) };
     let answer: AssistantTurnAnswer;
     try {
       answer = await scope.run(notes, () => handler(request));

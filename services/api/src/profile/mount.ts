@@ -6,7 +6,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
 import { AppError, RequestCancelled, errorResponse, errorStatus } from '../errors.js';
-import { underOneDecision } from '../gate/one-decision.js';
+import { holdDecision, underOneDecision } from '../gate/one-decision.js';
+import { restrictionOf } from '../mapping/narrow.js';
 import { noteWithheld, replayDelivery, replayRefusal } from '../audit/delivery.js';
 import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
@@ -428,6 +429,8 @@ function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principa
   return async (sourceId) => {
     const decision = await decisionFor(idempotency, principal, sourceId);
     if (!decision.allowed) throw new AppError('ACCESS_DENIED');
+    // a route held to one decision is refused here too when only what is hidden changed, which the version alone does not say
+    holdDecision(sourceId, { restriction: restrictionOf(decision), policyVersion: decision.policyVersion });
     return decision.policyVersion;
   };
 }

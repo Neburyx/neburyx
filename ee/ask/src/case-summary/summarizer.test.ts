@@ -1,4 +1,4 @@
-import type { AuditEvent, CaseSummaryInput, GraphNode } from '@neburyx/contracts';
+import type { AuditEvent, CaseSummaryInput, ExtensionRequest, GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AuditUnavailableError, createAuditedModelCall } from '@neburyx/ee-ai-runtime';
 import { promptRecordOf, type ModelProvider, type ModelRequest } from '@neburyx/ee-ai-runtime';
@@ -6,6 +6,7 @@ import { buildSummaryInstructions } from './instructions.js';
 import { openToken } from './token.js';
 import { createMemorySummaryRunStore } from './run-store.js';
 import { queuedSummaryRunStore } from './queued-run-store.js';
+import { noteTurnDecision, withTurnAudit } from '../assistant/turn-audit.js';
 import { inlineChecks } from '../testing/assistant-rig.js';
 import { createCaseSummarizer, SummaryHandled, type ReplyObservation } from './summarizer.js';
 import type { SummarySettings } from './settings.js';
@@ -700,5 +701,23 @@ describe('a click whose records are written through a queue that has not taken t
     expect(memory.runs).toEqual([]);
     for (const job of jobs) await job.write();
     expect(memory.runs[0]?.outcome).toBe('cancelled');
+  });
+});
+
+describe('a summary drafted in an assistant turn', () => {
+  it('calls no model once the access of the turn has changed, and ends as that refusal', async () => {
+    const { summarizer, requests } = summarizerWith([GOOD]);
+    let version = 'investigator.g1.s0.m0';
+    const request = { policyVersion: () => Promise.resolve(version), askSourceReadable: async () => undefined } as unknown as ExtensionRequest;
+    const turn = withTurnAudit({ durable: () => undefined, logger: () => undefined }, async () => {
+      await noteTurnDecision('demo');
+      version = 'investigator.g2.s0.m0';
+      await summarizer.summarize(input(), new AbortController().signal);
+      return { status: 'cancelled' };
+    });
+    const error: unknown = await turn(request).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(SummaryHandled);
+    expect((error as SummaryHandled).handled).toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(requests).toEqual([]);
   });
 });

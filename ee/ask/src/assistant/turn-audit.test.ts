@@ -6,6 +6,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { loadAskFolder } from '../folder/load.js';
 import { capabilitiesOf, execute } from '../questions/question-routes.js';
+import { createMemoryAssistantRunStore } from './run-store.js';
+import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { BODY, answerOf, fileQueryResult, heavyResult, ok, okResult, rig, routeAsk, type Rig } from '../testing/assistant-rig.js';
 import { TURN_CLOSED_ACTION, noteTurn, noteTurnStarted, withTurnAudit } from './turn-audit.js';
 import { ROUTER_AUDIT_ACTION, ROUTER_PROMPT_VERSION } from './router.js';
@@ -505,5 +507,60 @@ describe('the documentation of the closing event', () => {
     expect(doc).toContain('`propertyValuesSent`');
     expect(doc).toContain('it says that values were sent and never holds one');
     expect(doc).toContain('absent when the turn made no model call');
+  });
+});
+
+describe('a turn whose access changes while it runs', () => {
+  const PERSON = '0192f000-0000-7000-8000-000000000001';
+  const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+  const BASE = { ...BODY, investigationId: INVESTIGATION };
+
+  async function kept(options: Parameters<typeof rig>[0]) {
+    const threads = createMemoryAssistantThreadStore();
+    const r = await rig({ ...options, threadStore: threads, records: { enqueue: (job) => void job.write().catch(() => undefined) } });
+    return { r, turns: () => threads.threads.get(`${INVESTIGATION}:${PERSON}`)?.turns ?? [] };
+  }
+
+  it('is closed as refused for the change, and nothing of it is kept in the thread as answered or as a reply in the run record', async () => {
+    let version = 'investigator.g1.s0.m0';
+    const runs = createMemoryAssistantRunStore();
+    const { r, turns } = await kept({ reply: SHARED, runStore: runs, run: () => ((version = 'investigator.g2.s0.m0'), { status: 'ok', result: okResult() }) });
+    await run(r, BASE, { principalId: PERSON, policyVersion: () => Promise.resolve(version) });
+    const { event, turn } = turnOf(r.events);
+    expect([event?.result, turn.outcome, turn.cause]).toEqual(['refused', 'refused', 'read-access-changed']);
+    expect(turns()).toEqual([]);
+    expect(runs.runs[0]?.callEnds).toEqual([expect.objectContaining({ status: 'answered' })]);
+    expect(runs.runs[0]?.callEnds[0]).not.toHaveProperty('replyText');
+  });
+
+  it('is kept with the version its reads were made under when nothing changes', async () => {
+    const runs = createMemoryAssistantRunStore();
+    const { r, turns } = await kept({ reply: SHARED, runStore: runs });
+    await run(r, BASE, { principalId: PERSON, policyVersion: () => Promise.resolve('investigator.g4.s0.m0') });
+    expect(turns().map((turn) => [turn.outcome, turn.policyVersion])).toEqual([['answered', 'investigator.g4.s0.m0']]);
+    expect(runs.runs[0]?.callEnds[0]).toHaveProperty('replyText');
+  });
+
+  it('is refused as a source that cannot be read when the grant ends, with one denied event, and is not kept', async () => {
+    let granted = true;
+    const denied: AuditEvent[] = [];
+    const runs = createMemoryAssistantRunStore();
+    const { r, turns } = await kept({ reply: SHARED, runStore: runs, run: () => ((granted = false), { status: 'ok', result: okResult() }) });
+    const over: Partial<ExtensionRequest> = {
+      principalId: PERSON,
+      policyVersion: () => (granted ? Promise.resolve('investigator.g1.s0.m0') : Promise.reject(new Error('no grant'))),
+      // as the gate answers: a denied event, then the source as one that is not there
+      askSourceReadable: async () => {
+        if (granted) return;
+        denied.push({ actorId: PERSON, actorRole: 'investigator', action: 'ask.question', result: 'denied', sourceId: 'demo', traceId: 'tr-1' });
+        throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      },
+    };
+    const result = await run(r, BASE, over);
+    expect((result as { error: ExtensionRefusal }).error.code).toBe('NOT_FOUND');
+    expect(denied).toHaveLength(1);
+    expect(turns()).toEqual([]);
+    expect(turnOf(r.events).turn.outcome).toBe('failed');
+    expect(runs.runs[0]?.callEnds[0]).not.toHaveProperty('replyText');
   });
 });
