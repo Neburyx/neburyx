@@ -131,6 +131,7 @@ export interface HarnessOptions {
   readonly redact?: GateDeps['redact'];
   readonly clock?: () => number;
   readonly schemaReadTally?: SchemaReadTally;
+  readonly declaredTypesOf?: GateDeps['declaredTypesOf'];
 }
 
 export function harness(options: HarnessOptions = {}): Harness {
@@ -153,6 +154,7 @@ export function harness(options: HarnessOptions = {}): Harness {
     logger: { warn: (fields, message) => void logs.push({ fields, message }) },
     observer,
     schemaReadTally: options.schemaReadTally,
+    ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }),
   });
   return { gate, system, indexes, executor, observer, logs };
 }

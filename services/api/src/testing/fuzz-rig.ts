@@ -282,10 +282,10 @@ export interface FuzzRigOptions {
   /** Seams in place of the Community ones, for the application and, but for `gatePolicy`, for the gate. */
   readonly seams?: Partial<Seams>;
   readonly gatePolicy?: PolicyProvider;
+  /** The types a policy may name for the mapping, for the application and the gate. */
+  readonly declaredTypesOf?: DeclaredTypesOf;
   /** Turns on the degree cache of previews, as a server with a source check does. */
   readonly degreeVerdicts?: DegreeVerdicts;
-  /** The types a policy may name for the mapping. */
-  readonly declaredTypesOf?: DeclaredTypesOf;
   readonly store?: AppStore;
   readonly lookup?: Parameters<typeof buildApp>[0]['lookup'];
   readonly sourceTester?: Parameters<typeof buildApp>[0]['sourceTester'];

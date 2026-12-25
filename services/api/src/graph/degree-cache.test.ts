@@ -36,10 +36,18 @@ describe('the degree preview cache', () => {
     ['another degree verdict', { verdictRevision: 1 }],
     ['another role', { role: 'viewer' as const }],
     ['another source version', { policyVersion: 'investigator.g2.s0.m0' }],
+    ['a source version that names a rule', { policyVersion: 'investigator.g1.s0.m0.r0123456789abcdef' }],
   ])('does not serve an answer stored for %s', (_name, other) => {
     const cache = createDegreeCache();
     cache.set(key(), preview('P-1'));
     expect(cache.get(key(other))).toBeUndefined();
+  });
+
+  it('does not serve an answer stored under one rule to a request under another, or under none', () => {
+    const cache = createDegreeCache();
+    cache.set(key({ policyVersion: 'investigator.g1.s0.m0.r0123456789abcdef' }), preview('P-1'));
+    expect(cache.get(key({ policyVersion: 'investigator.g1.s0.m0.rfedcba9876543210' }))).toBeUndefined();
+    expect(cache.get(key())).toBeUndefined();
   });
 
   it('never serves a masked answer to an unmasked request, nor the reverse', () => {

@@ -1,12 +1,13 @@
-import { createRolePolicy } from '@neburyx/ee-policy';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Principal } from '../seams/seams.js';
-import { FUZZ_SOURCE, startFuzzRig } from '../testing/fuzz-rig.js';
+import { changingRule } from '../testing/changing-rule.js';
+import { FUZZ_MAPPING, FUZZ_SOURCE, startFuzzRig } from '../testing/fuzz-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 
 const signedIn = (role: 'investigator' | 'viewer', grantsVersion: number, grants = [{ sourceId: FUZZ_SOURCE, viewSensitive: false }]): Principal => ({ ...LOCAL_PRINCIPAL, role, grantsVersion, grants });
 let person = signedIn('investigator', 1);
-const rig = await startFuzzRig({ seams: { policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(person) } } });
+const rule = changingRule(FUZZ_MAPPING);
+const rig = await startFuzzRig({ declaredTypesOf: rule.declaredTypesOf, seams: { policy: rule.policy, principals: { resolve: () => Promise.resolve(person) } } });
 
 const expand = (cursor?: string) => rig.post('/v1/graph/expand', { sourceId: FUZZ_SOURCE, ref: { entityType: 'widget', stableId: 'W-1' }, neighborTypes: ['gadget'], limit: 2, ...(cursor === undefined ? {} : { cursors: { gadget: cursor } }) });
 
@@ -44,5 +45,26 @@ describe('the cursor of an expansion under a role policy', () => {
     const unknown = await rig.post('/v1/graph/expand', { sourceId: 'no-such-source', ref: { entityType: 'widget', stableId: 'W-1' }, neighborTypes: ['gadget'], limit: 2 });
     expect([refused.statusCode, refused.json()]).toMatchObject([unknown.statusCode, { error: { code: (unknown.json() as { error: { code: string } }).error.code } }]);
     expect(rig.executor.calls).toEqual([]);
+  });
+});
+
+describe('the cursor of an expansion and the rule that applied to it', () => {
+  const hiding = (type: string) => ({ entityTypes: [], relationshipTypes: [type] });
+  const [first, second] = [...new Set(FUZZ_MAPPING.sources[0]?.relationships.map((relationship) => relationship.type))].filter((type) => type !== FUZZ_MAPPING.sources[0]?.relationships[0]?.type);
+
+  afterEach(() => rule.change());
+
+  it.each([
+    ['a rule is added', undefined, first],
+    ['the rule hides something else', first, second],
+    ['the rule is taken back', first, undefined],
+  ])('is CURSOR_INVALIDATED and runs no statement once %s, and pages on when the rule is as it was', async (_name, before, after) => {
+    if (before !== undefined) rule.change(hiding(before));
+    const cursor = await firstCursor();
+    rule.change(after === undefined ? undefined : hiding(after));
+    expect((await expand(cursor)).json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
+    expect(rig.executor.calls).toEqual([]);
+    rule.change(before === undefined ? undefined : hiding(before));
+    expect((await expand(cursor)).statusCode).toBe(200);
   });
 });

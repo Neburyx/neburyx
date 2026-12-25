@@ -7,10 +7,16 @@ import { createSessionStore, parseSessionSettings } from '@neburyx/ee-auth/testi
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
+import { referenceKeyOf } from '../db/reference-key-repository.js';
 import { createCursorCodec } from '../gate/cursor/codec.js';
+import { parseMapping } from '../mapping/load.js';
+import { typeRestrictionsIn } from '../mapping/type-rules.js';
+import { deriveReferenceKeys } from '../reference/keys.js';
 import { rows, runInProcess, testPool } from '../testing/database.js';
+import { hiddenSource } from '../testing/hidden-types-fixtures.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { USER_BASED } from '../testing/totp-key.js';
+import { declaredTypesIn, sourceVersionOf } from './source-decision.js';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
 const SIGN_IN_BUILD = { extensionLoader: { load: async () => ({ name: 'none', routeGroups: [] }), loadIdentity: async () => createIdentityExtension() } };
@@ -127,5 +133,38 @@ describe('the policy version of a person who changes role', () => {
     await rows(database.ownerUrl, "UPDATE users SET display_name = 'Alice B', updated_at = now() WHERE id = $1", [ALICE]);
     expect(await request.version()).toBe(before);
     await request.close();
+  });
+});
+
+describe('the part of a version that names a rule', () => {
+  const file = stringify({ auth: USER_BASED, sources: [hiddenSource({ hidden_types: { viewer: { entities: ['vault'] } } })] }, { aliasDuplicateObjects: false });
+
+  /** What a process makes of the file and the database at its start: the mapping, the key the database holds and the role policy; then the version it gives the person on the source. */
+  async function versionFromProcess(database: TestDatabase): Promise<string> {
+    const limits = parseSessionSettings({});
+    if (!limits.ok) throw new Error('the default limits are invalid');
+    const pool = testPool(database.appUrl);
+    try {
+      const mapping = parseMapping(file, 'neburyx.yaml');
+      const { ruleVersion } = deriveReferenceKeys(await referenceKeyOf(pool));
+      const sessions = createSessionStore({ pool, limits: limits.limits });
+      const token = await sessions.issue(ALICE);
+      const principal = token === undefined ? undefined : await sessions.lookup(token);
+      if (principal === undefined) throw new Error('no session was issued');
+      const policy = createRolePolicy({ typeRestrictionsOf: typeRestrictionsIn(mapping) });
+      return await sourceVersionOf(policy, { principal, sourceId: 'demo' }, declaredTypesIn(mapping, ruleVersion));
+    } finally {
+      await pool.end();
+    }
+  }
+
+  it('is the same from two processes that start on one database at once, and from one that starts after them', async () => {
+    const database = await withPerson('viewer');
+    await rows(database.ownerUrl, "INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('demo', 'demo', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')");
+    await rows(database.ownerUrl, 'INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, $2, $1)', [ALICE, 'demo']);
+    const [first, second] = await Promise.all([versionFromProcess(database), versionFromProcess(database)]);
+    expect(first).toMatch(/^viewer\.g1\.s0\.m1\.r[0-9a-f]{16}$/);
+    expect(second).toBe(first);
+    expect(await versionFromProcess(database)).toBe(first);
   });
 });

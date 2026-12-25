@@ -6,6 +6,9 @@ import { AppError } from '../errors.js';
 import type { Principal } from '../seams/seams.js';
 import { notingRefusals } from '../seams/refusal-note.js';
 import { memoryExports } from '../testing/memory-exports.js';
+import { sourceVersionOf } from '../identity/source-decision.js';
+import { changingRule } from '../testing/changing-rule.js';
+import { hiddenMapping } from '../testing/hidden-types-fixtures.js';
 import { fingerprintOf, replayedSourceOf, runOnce, type ReplayedUnder } from './idempotency.js';
 
 type Refused = { readonly event: { readonly action: string } | undefined; readonly sourceConfigured: boolean };
@@ -40,6 +43,25 @@ describe('a stored answer made before the version of the source was kept', () =>
 
   it('is replayed to a person no sign-in resolved', async () => {
     await expect(runOnce(deps(stored), call(), never, () => undefined)).resolves.toMatchObject({ replayed: true });
+  });
+});
+
+describe('a stored answer made under another rule', () => {
+  const person: Principal = { ...principal, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+  const vault = { entityTypes: ['vault'], relationshipTypes: [] };
+  const item = { entityTypes: ['item'], relationshipTypes: [] };
+
+  it.each([
+    ['a rule that was added', undefined, vault],
+    ['a rule that hides something else', vault, item],
+    ['a rule that was taken back', vault, undefined],
+  ])('is not replayed after %s', async (_name, made, asked) => {
+    const rule = changingRule(hiddenMapping(), made);
+    const stored = { outcome: 'replay' as const, statusCode: 200, response: { data: 1 }, policyVersion: await sourceVersionOf(rule.policy, { principal: person, sourceId: 'demo' }, rule.declaredTypesOf) };
+    const held = { ...deps(stored), policy: rule.policy, declaredTypesOf: rule.declaredTypesOf };
+    await expect(runOnce(held, { ...call(), principal: person }, never, () => undefined)).resolves.toMatchObject({ replayed: true });
+    rule.change(asked);
+    await expect(runOnce(held, { ...call(), principal: person }, never, () => undefined)).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 });
 

@@ -1,5 +1,4 @@
 import { rmSync } from 'node:fs';
-import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
@@ -9,6 +8,7 @@ import { identityHashOf } from '../registry/identity-hash.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Principal, Seams } from '../seams/seams.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryNamedView } from '../testing/app-store.js';
+import { changingRule } from '../testing/changing-rule.js';
 import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -17,7 +17,7 @@ import { makeWebRoot } from '../testing/web-root.js';
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 
-const entities = [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }];
+const entities = [{ type: 'widget', label: 'Widget', stable_id: 'widgetId' }, { type: 'gadget', label: 'Gadget', stable_id: 'gadgetId' }];
 const source = (id: string) => baseSource({ id, uri: `neo4j+s://${id}.example.test:7687`, entities, relationships: [] });
 const mapping = parseMapping(fileOf(source('north'), source('east'), source('west')), 'neburyx.yaml');
 
@@ -49,10 +49,11 @@ function view(owner: InvestigationRow, seconds: number): MemoryNamedView {
 
 async function started() {
   const who = { person: person() };
-  const seams: Seams = { ...communitySeams(), policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(who.person) } };
+  const rule = changingRule(mapping);
+  const seams: Seams = { ...communitySeams(), policy: rule.policy, principals: { resolve: () => Promise.resolve(who.person) } };
   const store = memoryAppStore();
   const executor = new TestExecutor(() => Promise.reject(new Error('a list reads no source')));
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, declaredTypesOf: rule.declaredTypesOf, gate: testSourceGate(mapping, { executor, seams, declaredTypesOf: rule.declaredTypesOf }).gate });
   const [first, second, deletedOne, deletedTwo] = [investigation(1), investigation(2), investigation(3), investigation(4)];
   store.investigations.push(first, second, deletedOne, deletedTwo);
   store.namedViews.push(view(first, 1), view(first, 2));
@@ -70,7 +71,7 @@ async function started() {
     };
   };
   const lists = { investigations: '/v1/investigations', ofOneSource: '/v1/investigations?source=north', deleted: '/v1/investigations?deleted=true', views: '/v1/views', viewsOfOne: `/v1/investigations/${first.id}/views` };
-  return { app, who, paged, lists };
+  return { app, who, rule, paged, lists };
 }
 
 const LISTS = ['investigations', 'ofOneSource', 'deleted', 'views', 'viewsOfOne'] as const;
@@ -96,6 +97,16 @@ describe('a page of a list of the person\'s saved work and their access', () => 
     const next = await paged(lists.viewsOfOne);
     who.person = after;
     expect(await next()).toBe('CURSOR_INVALIDATED');
+    await app.close();
+  });
+
+  it.each(LISTS)('ends the pages of %s once a rule hides something on a source', async (list) => {
+    const { app, rule, paged, lists } = await started();
+    const next = await paged(lists[list]);
+    rule.change({ entityTypes: ['gadget'], relationshipTypes: [] });
+    expect(await next()).toBe('CURSOR_INVALIDATED');
+    rule.change();
+    expect(await next()).toBe('next page');
     await app.close();
   });
 

@@ -6,6 +6,8 @@ import { fakeClock, gateRequest, harness, LOCAL_PRINCIPAL, rowsOf, SOURCE_A, SOU
 import { DEFAULT_BUDGETS } from './budgets.js';
 import type { Row, Template } from './types.js';
 import { versionedPolicy } from '../testing/versioned-policy.js';
+import { changingRule } from '../testing/changing-rule.js';
+import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 
 const CYPHER = 'MATCH (n:Item) WHERE n.key = $key AND ($cursor IS NULL OR n.title > $cursor.title) RETURN n.title AS title ORDER BY n.title LIMIT $limit + 1';
 
@@ -99,6 +101,22 @@ describe('a template that numbers its pages', () => {
     const policy = rig(counting(), { seams: { policy: versionedPolicy(() => 2) }, cursors: createCursorCodec({ key: TEST_CURSOR_KEY, clock: fakeClock(1_000_000).now }) });
     expect(await code(policy.gate.run(request(other)))).toBe('CURSOR_INVALIDATED');
     expect(executor.calls).toHaveLength(1);
+  });
+
+  it('refuses a cursor made under another rule, so that the page number it holds is not carried over, and reads nothing', async () => {
+    const rule = changingRule(mappingOf(sourceWith(SOURCE_A)), { entityTypes: ['order_line'], relationshipTypes: [] });
+    const { gate, executor } = rig(counting(), { seams: { policy: rule.policy }, declaredTypesOf: rule.declaredTypesOf });
+    const principal = { ...LOCAL_PRINCIPAL, role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: SOURCE_A, viewSensitive: false }] };
+    const first = await gate.run(request({ principal }));
+    const next = () => gate.run(request({ principal, cursor: first.nextCursor }));
+    expect((await next()).pageIndex).toBe(2);
+    for (const other of [{ entityTypes: [], relationshipTypes: ['KNOWS'] }, undefined]) {
+      rule.change(other);
+      expect(await code(next())).toBe('CURSOR_INVALIDATED');
+    }
+    expect(executor.calls).toHaveLength(2);
+    rule.change({ entityTypes: ['order_line'], relationshipTypes: [] });
+    expect((await next()).pageIndex).toBe(2);
   });
 
   it('refuses a cursor with one changed character, whatever page it names', async () => {

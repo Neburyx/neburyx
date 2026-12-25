@@ -12,7 +12,8 @@ import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { communitySeams } from '../seams/community-seams.js';
-import { el, exportWebRoot, gadget, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
+import { changingRule } from '../testing/changing-rule.js';
+import { el, exportMapping, exportWebRoot, gadget, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { makeToken } from '../reference/token.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
@@ -360,6 +361,22 @@ describe('GET /v1/exports/{id}/download', () => {
     const response = await rig.create(id, { kind: 'view', format: 'json', entities: [], edges: [], aggregates: [], derived: [] });
     expect(response.statusCode).toBe(403);
     expect(rig.store.exports.rows).toEqual([]);
+    await rig.stop();
+  });
+
+  it.each([
+    ['a rule that was added', undefined, { entityTypes: ['gadget'], relationshipTypes: [] }],
+    ['a rule that hides something else', { entityTypes: ['gadget'], relationshipTypes: [] }, { entityTypes: [], relationshipTypes: ['MADE_FROM'] }],
+    ['a rule that was taken back', { entityTypes: ['gadget'], relationshipTypes: [] }, undefined],
+  ])('refuses a file made before %s, and deletes it', async (_name, made, asked) => {
+    const rule = changingRule(exportMapping(), made);
+    const rig = await startExportRig({ policy: rule.policy, declaredTypesOf: rule.declaredTypesOf, principals: { resolve: () => Promise.resolve(signedIn()) } });
+    const { record } = await ready(rig);
+    expect(firstRow(rig).policyVersion).toMatch(made === undefined ? /\.m1$/ : /\.r[0-9a-f]{16}$/);
+    expect((await rig.download(record.id)).statusCode).toBe(200);
+    rule.change(asked);
+    expect((await rig.download(record.id)).json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(await rig.files.list()).toEqual([]);
     await rig.stop();
   });
 
