@@ -117,7 +117,7 @@ function versionPartsOf({ restrictedEntityTypes: entityTypes, restrictedRelation
  * the version `none` for a person a sign-in resolved, or a restricted type the mapping does not declare. The version returned for a signed-in person ends with what the policy does not write: `.r` and the name of what
  * is restricted, then `.p` and the name of the source's personal marks. A changed rule or mark is so a changed version, whatever else is the same.
  */
-export async function sourceDecisionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf?: DeclaredTypesOf): Promise<PolicyDecision> {
+export async function sourceDecisionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf: DeclaredTypesOf | undefined): Promise<PolicyDecision> {
   return keep(request, await decidedOn(policy, request, declaredTypesOf));
 }
 
@@ -147,7 +147,7 @@ async function decidedOn(policy: PolicyProvider, request: SourceAuthorizationReq
 }
 
 /** The policy version of the decision for a person on a source. A person with no such decision has none, so what would bind to it is refused. */
-export async function sourceVersionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf?: DeclaredTypesOf): Promise<string> {
+export async function sourceVersionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf: DeclaredTypesOf | undefined): Promise<string> {
   const decision = await sourceDecisionOf(policy, request, declaredTypesOf);
   if (!decision.allowed) throw new AppError('ACCESS_DENIED');
   return decision.policyVersion;
@@ -161,7 +161,7 @@ export async function sourceVersionOf(policy: PolicyProvider, request: SourceAut
 export async function listDecisionOf(
   policy: PolicyProvider,
   { principal, configured, listed }: { readonly principal: SourceAuthorizationRequest['principal']; readonly configured: readonly string[]; readonly listed: readonly string[] },
-  declaredTypesOf?: DeclaredTypesOf,
+  declaredTypesOf: DeclaredTypesOf | undefined,
 ): Promise<{ readonly version: string; readonly versions: ReadonlyMap<string, string>; readonly restrictions: ReadonlyMap<string, Restriction> }> {
   const person = await personAnswerOf(policy, principal);
   const community = person.allowed && person.policyVersion === COMMUNITY_POLICY_VERSION && principal.grantsVersion === undefined;

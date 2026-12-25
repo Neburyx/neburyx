@@ -134,7 +134,7 @@ describe('the version of a list over several sources', () => {
     decidePerson: () => Promise.resolve(person({ maskSensitive: false })),
     decideSource: ({ sourceId }) => Promise.resolve(refused.includes(sourceId) ? { allowed: false, reason: 'no-grant' } : onSource({ maskSensitive: masked.includes(sourceId), policyVersion: `investigator.g3.s0.m${masked.includes(sourceId) ? 1 : 0}` })),
   });
-  const version = async (policy: PolicyProvider, configured: readonly string[] = ['a', 'b'], principal: Principal = signedIn) => (await listDecisionOf(policy, { principal, configured, listed: [] })).version;
+  const version = async (policy: PolicyProvider, configured: readonly string[] = ['a', 'b'], principal: Principal = signedIn) => (await listDecisionOf(policy, { principal, configured, listed: [] }, undefined)).version;
 
   it('is the same for the same decisions, whatever the order of the sources', async () => {
     expect(await version(listed(), ['b', 'a'])).toBe(await version(listed(), ['a', 'b']));
@@ -167,7 +167,7 @@ describe('a policy with no decision on a source', () => {
   it('reads as before, with the version none, for a person no sign-in resolved', async () => {
     expect(await decide(communitySeams().policy, LOCAL_PRINCIPAL)).toEqual(communityDecision());
     expect(await decide(asked, LOCAL_PRINCIPAL)).toEqual({ ...communityDecision(), maskSensitive: true });
-    expect(await sourceDecisionOf(asked, { principal: LOCAL_PRINCIPAL, sourceId: 'other' })).toEqual({ allowed: false, reason: 'no-grant' });
+    expect(await sourceDecisionOf(asked, { principal: LOCAL_PRINCIPAL, sourceId: 'other' }, undefined)).toEqual({ allowed: false, reason: 'no-grant' });
   });
 
   it('is refused for a signed-in person, whatever the person decision', async () => {
