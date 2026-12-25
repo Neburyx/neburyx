@@ -4,6 +4,7 @@ import { AuditUnavailableError, buildSummaryInstructions, createAuditedModelCall
 import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { el, exportWebRoot, linkRef, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -483,6 +484,18 @@ describe('POST /v1/summary: a replay is authorized like a new call, and a failur
     const key = freshKey();
     await post(rig, rig.body, key);
     expect((await post(rig, rig.body, key)).headers['idempotent-replay']).toBe('true');
+    expect(calls).toHaveLength(1);
+    await rig.rig.stop();
+  });
+
+  it('is CONFLICT for a repeat by a person a type is hidden from, and summarizes nothing again', async () => {
+    const calls: CaseSummaryInput[] = [];
+    const policy = restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } });
+    const rig = await appOf({ summarizer: stubSummarizer(undefined, calls), policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) }) });
+    const key = freshKey();
+    expect((await post(rig, rig.body, key)).statusCode).toBe(200);
+    const repeat = await post(rig, rig.body, key);
+    expect([repeat.statusCode, repeat.json()], repeat.body).toEqual([409, expect.objectContaining({ error: expect.objectContaining({ code: 'CONFLICT' }) })]);
     expect(calls).toHaveLength(1);
     await rig.rig.stop();
   });

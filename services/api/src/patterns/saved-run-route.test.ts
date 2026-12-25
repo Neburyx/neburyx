@@ -357,3 +357,40 @@ describe('an idempotent saved run', () => {
     await changed.app.close();
   });
 });
+
+describe('a repeated run after its source was re-pointed', () => {
+  const repointed = parseMapping(fileOf(baseSource({ id: 'demo', database: 'elsewhere', entities: PATTERN_ENTITIES, relationships: PATTERN_RELATIONSHIPS, derived: [DERIVED_RULE], patterns: [SHARED_PRESET] })), 'neburyx.yaml');
+
+  it('is CONFLICT for a saved run and for a run of a definition, and neither is answered from the other database\'s stored run', async () => {
+    const before = await started();
+    const id = await saved(before);
+    const direct = { sourceId: 'demo', definition: DEFINITION, anchor: ANCHOR };
+    const run = (context: PatternApp) => context.app.inject({ method: 'POST', url: '/v1/patterns/run', headers: { 'idempotency-key': 'a-direct-run-before-the-re-point' }, payload: direct });
+    expect((await post(before, id, { anchor: ANCHOR })).statusCode).toBe(200);
+    expect((await run(before)).statusCode).toBe(200);
+    const after = await started({ sharing: before.store, mapping: repointed });
+    for (const response of [await post(after, id, { anchor: ANCHOR }), await run(after)]) {
+      expect([response.statusCode, codeOf(response)], response.body).toEqual([409, 'CONFLICT']);
+      expect(response.headers['idempotent-replay']).toBeUndefined();
+    }
+    await before.app.close();
+    await after.app.close();
+  });
+});
+
+describe('a repeated saved run by a person a type is hidden from', () => {
+  it('is CONFLICT where the stored answer states a count, and reads no second run', async () => {
+    const free = await started();
+    const owner = (await free.store.localPrincipal()).id;
+    const declaredTypesOf = () => ({ entityTypes: new Set(PATTERN_ENTITIES.map((row) => row.type)), relationshipTypes: new Set(PATTERN_RELATIONSHIPS.map((row) => row.type)) });
+    const context = await started({ sharing: free.store, declaredTypesOf, policy: restrictingPolicy({ [owner]: { entityTypes: ['shop'] } }) });
+    const id = await saved(context);
+    const first = await post(context, id, { anchor: ANCHOR });
+    expect(first.json(), first.body).toMatchObject({ status: 'ok', count: { value: expect.any(Number) } });
+    const repeat = await post(context, id, { anchor: ANCHOR });
+    expect([repeat.statusCode, codeOf(repeat)], repeat.body).toEqual([409, 'CONFLICT']);
+    expect(reads(context)).toHaveLength(1);
+    await free.app.close();
+    await context.app.close();
+  });
+});
