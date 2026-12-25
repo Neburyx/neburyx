@@ -1,6 +1,7 @@
 import { entityViewKey, ExtensionRefusal, type AuditEvent, type AuditSink, type ExtensionRequest, type PackPattern } from '@neburyx/contracts';
 import { assert } from 'vitest';
 import { PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createAgentRuns, type RunDispatchContext, type RunPlan, type ScopeResolution, type StartRequest } from '../agent-run/lifecycle.js';
 import { DEFAULT_RUN_LIMITS, type RunLimits, type RunRow } from '../agent-run/model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from '../agent-run/run-store.js';
@@ -69,7 +70,10 @@ export async function heavyRig(script: Script = {}, store: MemoryAgentRunStore =
   const deps = {
     store,
     runEvents: rowEvidence(store),
-    durable: script.durable ?? (() => ({ record: async (_event: AuditEvent) => undefined }) as unknown as AuditSink),
+    durable: () => {
+      const writer = script.durable === undefined ? { record: async (_event: AuditEvent) => undefined } : script.durable();
+      return writer === undefined ? undefined : checkedAuditSink<AuditSink>(writer);
+    },
     queue: () => undefined,
     resolveScope: (): Promise<ScopeResolution> => Promise.resolve(script.scope?.() ?? { status: 'ok' as const, scope: RIG_SCOPE }),
     createDispatch: (context: RunDispatchContext) => {
@@ -105,7 +109,7 @@ export async function heavyRig(script: Script = {}, store: MemoryAgentRunStore =
     ownerId: 'owner-1',
   };
   const agent = createAgentRuns(deps);
-  const request = { principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 't', audit: { record: () => undefined } as unknown as AuditSink, askClassifier: undefined as never, caseSummarizer: undefined as never } as StartRequest;
+  const request = { principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 't', audit: checkedAuditSink<AuditSink>({ record: async () => undefined }), askClassifier: undefined as never, caseSummarizer: undefined as never } as StartRequest;
   const plan = script.plan ?? lookForMePlan(selection, patterns, PLAN_CONSTANTS, undefined, script.boundOf, script.heavyStepPercent);
   const started = await agent.start({ request, investigationId: INVESTIGATION, descriptor: { ...AGENT_PLAN_DESCRIPTOR, patterns: patterns.length }, plan });
   if (!started.ok) throw new Error(`start ${started.code}`);

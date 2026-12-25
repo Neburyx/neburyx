@@ -7,6 +7,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { AuditEvent, RecordJob } from '@neburyx/contracts';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createEventQueue } from '../audit/queue.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -183,7 +184,7 @@ export async function startAssistantApp(options: AssistantAppOptions) {
   if (configured?.ok !== true) throw new Error(`the extension was not configured: ${JSON.stringify(configured)}`);
   const sinkOpened = options.stores === true || options.threads === true ? extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined }) : undefined;
   const modelEvents: AuditEvent[] = [];
-  const kept = { record: (event: AuditEvent) => (modelEvents.push(event), Promise.resolve()) };
+  const kept = checkedAuditSink({ record: (event: AuditEvent) => (modelEvents.push(event), Promise.resolve()) });
   extension.attachAudit?.(kept);
   extension.attachDurableAudit?.(kept);
   const logs: string[] = [];

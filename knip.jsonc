@@ -75,8 +75,8 @@
       "includeEntryExports": true
     },
     "packages/contracts": {
-      // Run as node dist/generate.js by the generate script.
-      "entry": ["src/index.ts", "src/generate.ts"]
+      // generate.ts is run as node dist/generate.js by the generate script; testing.ts is the ./testing subpath, which the test support of other packages imports.
+      "entry": ["src/index.ts", "src/generate.ts", "src/testing.ts"]
     },
     "packages/test-neo4j": {
       // Exported as the ./check subpath, run by hand.

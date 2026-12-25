@@ -1,4 +1,5 @@
 import type { AskFolder, AuditEvent, ProfileExtension } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { fileQueryDepsOf } from '../../../services/api/src/gate/file-query.js';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import type { MappingModel } from '../../../services/api/src/mapping/model.js';
@@ -72,7 +73,7 @@ export async function startRig(options: RigOptions): Promise<Rig> {
     ...(options.mapping === undefined ? {} : { mapping: options.mapping }),
     ...(options.respond === undefined ? {} : { respond: options.respond }),
     ...(options.held === undefined ? {} : { held: options.held }),
-    audit: { record: (event) => (appEvents.push(event), Promise.resolve()) },
+    audit: checkedAuditSink({ record: (event) => (appEvents.push(event), Promise.resolve()) }),
     fileQueries: fileQueryDepsOf(options.gateFolder ?? (() => extension.askFolder?.()), options.textCheck),
     appOptions: { extension, previewOn: true },
   });

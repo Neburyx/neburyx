@@ -1,8 +1,9 @@
 import { createCopyToNotesRoute, createReadAiNotesRoute } from '@neburyx/ee-ask';
 import { aiNotesResponseSchema, type AiNotesCapability, type AuditEvent, type AuditSink, type CopyToNotesResponse, type ElementRefs, type ElementsScope, type ExtensionRequest, type SummaryReading } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { INVESTIGATION, KEYS, VERSION } from './rig.js';
 
-const STORED: AuditSink = { record: async () => undefined };
+const STORED: AuditSink = checkedAuditSink({ record: async () => undefined });
 const SAVE = { state: 'unsaved', savedAt: null } as const;
 
 /** Whatever the route stores: the entries in the order they were appended. */
@@ -26,7 +27,7 @@ const request = (over: Partial<ExtensionRequest>, aiNotes: AiNotesCapability): E
   principalRole: 'investigator',
   previewOn: true,
   traceId: 'tr-1',
-  audit: { record: async () => undefined },
+  audit: checkedAuditSink({ record: async () => undefined }),
   askClassifier: { availability: () => ({ available: false, reason: 'x' }), classify: async () => ({ status: 'failed' }) } as never,
   caseSummarizer: { maxElements: 300, availability: () => ({ available: true }), summarize: async () => ({ status: 'timeLimit', calls: 1 }) },
   policyVersion: () => Promise.resolve(VERSION),
@@ -69,7 +70,7 @@ export function startNotesRig(options: { readonly createCopyRoute?: typeof creat
       },
     },
     events,
-    copy: async (token, over = {}) => (await copyRoute.handler(request({ body: { summaryToken: token, version }, audit: { record: async (event) => void events.push(event) }, ...over }, aiNotes))) as CopyToNotesResponse,
+    copy: async (token, over = {}) => (await copyRoute.handler(request({ body: { summaryToken: token, version }, audit: checkedAuditSink({ record: async (event) => void events.push(event) }), ...over }, aiNotes))) as CopyToNotesResponse,
     read: async (reading, options = {}) => {
       const route = createReadAiNotesRoute({ maxRefs: () => options.maxRefs ?? 300, durable: () => STORED });
       const answer = await route.handler(

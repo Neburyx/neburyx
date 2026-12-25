@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import type { TemplateDefinition } from '../gate/catalog.js';
 import type { MappingModel } from '../mapping/model.js';
 import { parseMapping } from '../mapping/load.js';
@@ -35,8 +36,8 @@ export function auditing(): { readonly seams: Pick<Seams, 'policy' | 'coordinato
     seams: {
       policy: { ...defaults.policy, authorizeSource: (request) => (asked.push(1), defaults.policy.authorizeSource(request)) },
       coordinator: defaults.coordinator,
-      audit: { record: (event) => (events.push(event), Promise.resolve()) },
-    readAudit: { record: (event) => (events.push(event), Promise.resolve()) },
+      audit: checkedAuditSink({ record: (event) => (events.push(event), Promise.resolve()) }),
+    readAudit: checkedAuditSink({ record: (event) => (events.push(event), Promise.resolve()) }),
     },
   };
 }

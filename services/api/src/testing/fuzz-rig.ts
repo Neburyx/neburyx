@@ -6,6 +6,7 @@ import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Seams } from '../seams/seams.js';
 import { createCopyToNotesRoute, createReadAiNotesRoute, createSummaryRoute, guardAiRouteGroup } from '@neburyx/ee-ask';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { afterAll, expect } from 'vitest';
 import { buildApp } from '../app.js';
 import { assembleGate } from '../gate/assemble.js';
@@ -25,7 +26,7 @@ import { makeWebRoot } from './web-root.js';
 import { gateLoggerInto } from './source-gate.js';
 import { versionedPolicy } from './versioned-policy.js';
 
-const STORED_EVENTS: AuditSink = { record: async () => undefined };
+const STORED_EVENTS: AuditSink = checkedAuditSink({ record: async () => undefined });
 
 /** The summarizer of the fuzz rig: it drafts one fixed sentence, so a summary request exercises the re-read of its elements through the gate. */
 const FUZZ_SUMMARIZER: CaseSummarizer = {

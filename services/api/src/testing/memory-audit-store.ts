@@ -1,4 +1,5 @@
 import type { AuditEvent, AuditWriteOptions } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import type { AuditStore } from '../audit/store-sink.js';
 
 export interface MemoryAuditStore extends AuditStore {
@@ -18,7 +19,7 @@ export function createMemoryAuditStore(): MemoryAuditStore {
     failWrites: false,
     refused: 0,
     failProbe: false,
-    sink: {
+    sink: checkedAuditSink({
       record(event: AuditEvent, _options?: AuditWriteOptions) {
         if (store.failWrites) {
           store.refused += 1;
@@ -27,7 +28,7 @@ export function createMemoryAuditStore(): MemoryAuditStore {
         store.events.push(event);
         return Promise.resolve();
       },
-    },
+    }),
     get ordinary() {
       return store.sink;
     },

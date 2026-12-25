@@ -1,4 +1,5 @@
 import type { AskRunner } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { assembleGate } from '../gate/assemble.js';
 import type { ExecuteCall } from '../gate/executor.js';
 import { createAskRunnerFactory } from '../ask/ask-runner.js';
@@ -102,8 +103,8 @@ export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: n
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
     policy: restricted?.policy ?? { ...defaults.policy, authorizeSource: (request) => (request.sourceId === 'locked' ? Promise.resolve({ allowed: false, reason: 'not the caller\'s' }) : defaults.policy.authorizeSource(request)) },
     coordinator: defaults.coordinator,
-    audit: { record: (event) => (events.push(event), Promise.resolve()) },
-    readAudit: { record: (event) => (store.down ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) },
+    audit: checkedAuditSink({ record: (event) => (events.push(event), Promise.resolve()) }),
+    readAudit: checkedAuditSink({ record: (event) => (store.down ? Promise.reject(new Error('the store is down')) : (events.push(event), Promise.resolve())) }),
   };
   const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => 1_000_000, referenceKeys: TEST_REFERENCE_KEYS, ...declared });
   const access = createSourceAccess({ durableAudit: seams.audit, mapping, seams, ...declared, logger: { warn: () => undefined } });

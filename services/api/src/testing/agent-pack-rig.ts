@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { agentRunAuditDetailSchema, agentRunStatusResponseSchema, assistantStepAuditDetailSchema, entityViewKey, openInvestigationResponseSchema, type AuditEvent } from '@neburyx/contracts';
 import { createEnterpriseExtension, createMemoryAgentRunStore, runTraceOf, type AgentRunDeps, type AgentRunStore, type RunAuditReader } from '@neburyx/ee-ask';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { expect, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { parseMapping } from '../mapping/load.js';
@@ -111,7 +112,7 @@ export async function packRig(pack: Pack, env: Readonly<Record<string, string>> 
     newId: () => randomUUID(),
     onConnectionError: () => undefined,
   });
-  const sink = { record: async (event: AuditEvent) => void durable.push(event) };
+  const sink = checkedAuditSink({ record: async (event: AuditEvent) => void durable.push(event) });
   extension.attachAudit?.(sink);
   extension.attachDurableAudit?.(sink);
   const gateCalls: string[] = [];

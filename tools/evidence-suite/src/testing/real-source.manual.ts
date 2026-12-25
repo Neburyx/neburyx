@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { evidencePackCreatedSchema, expandResponseSchema, openInvestigationResponseSchema, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { it } from 'vitest';
 import { buildApp } from '../../../../services/api/src/app.js';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from '../../../../services/api/src/exports/limits.js';
@@ -74,7 +75,7 @@ it('measures a capture against a real source', async () => {
   const parts = createSourceGate({ mapping, env: loginsFrom(required(ENV_FILE_VARIABLE)), seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit }, logger: { warn: () => undefined } });
   const extension: ProfileExtension = {
     name: 'evidence',
-    routeGroups: [{ routes: [createCaptureRoute({ current: () => ({ ready: true, store, signer: testSigner }), audit: () => ({ record: () => Promise.resolve() }) })] }],
+    routeGroups: [{ routes: [createCaptureRoute({ current: () => ({ ready: true, store, signer: testSigner }), audit: () => checkedAuditSink({ record: () => Promise.resolve() }) })] }],
   };
   const appStore = memoryAppStore();
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: appStore, mapping, gate: parts.gate, seams: defaults, referenceKeys: TEST_REFERENCE_KEYS, extension, previewOn: true });

@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createSchemaReadTally, type SchemaReadTally } from '../gate/schema-read-tally.js';
 import { afterAll } from 'vitest';
 import { buildApp } from '../app.js';
@@ -90,8 +91,8 @@ export async function startSearchApp(options: SearchAppOptions = {}) {
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const lines: string[] = [];
-  const audit = options.audit ?? { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) };
-  const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit: notingRefusals(audit), readAudit: notingRefusals(options.readAudit ?? audit) };
+  const audit = checkedAuditSink(options.audit ?? { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) });
+  const seams = { policy: options.policy ?? defaults.policy, coordinator: options.coordinator ?? defaults.coordinator, audit: notingRefusals(audit), readAudit: notingRefusals(options.readAudit === undefined ? audit : checkedAuditSink(options.readAudit)) };
   const schemaReads = options.schemaReadTally ?? createSchemaReadTally();
   const parts = testSourceGate(mapping, {
     executor,

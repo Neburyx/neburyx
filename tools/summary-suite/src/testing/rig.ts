@@ -10,6 +10,7 @@ import {
   type ModelRequest,
 } from '@neburyx/ee-ask';
 import type { AuditEvent, CaseSummarizer, CaseSummaryInput, CaseSummaryOutcome, SummaryReading, SummarySentence } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { z } from 'zod';
 
 const summaryReplySchema = z.strictObject({ sentences: z.array(z.strictObject({ text: z.string().min(1), cites: z.array(z.string().min(1)) })).max(12) });
@@ -89,7 +90,7 @@ export function startRig(options: RigOptions): Rig {
       return { status: 'ok', text: answer, usage: { kind: 'known', inputTokens: 100, outputTokens: 20 }, model: 'claude-sonnet-5-5', prompt: promptRecordOf(request) };
     },
   };
-  const model = createAuditedModelCall({ provider, configuration: { model: 'claude-sonnet-5-5' }, sink: { record: async (event) => void events.push(event) } });
+  const model = createAuditedModelCall({ provider, configuration: { model: 'claude-sonnet-5-5' }, sink: checkedAuditSink({ record: async (event) => void events.push(event) }) });
   const settings = { ...DEFAULT_SETTINGS, ...options.settings };
   const instructions = options.instructions ?? buildSummaryInstructions(options.prompt ?? 'PROMPT', options.typology ?? 'TYPOLOGY');
   const summarizer = (options.factory ?? createCaseSummarizer)({
@@ -97,7 +98,7 @@ export function startRig(options: RigOptions): Rig {
     settings,
     instructions,
     model: () => model,
-    audit: () => ({ record: async (event) => void events.push(event) }),
+    audit: () => checkedAuditSink({ record: async (event) => void events.push(event) }),
     tokenKeys: () => KEYS,
     runs: () => store,
     availability: () => ({ available: true }),

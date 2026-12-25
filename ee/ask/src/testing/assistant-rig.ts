@@ -14,6 +14,7 @@ import { createAssistantTurnRoute } from '../assistant/turn-route.js';
 import { createRefusalRecorder, type RefusalRecorder } from '../audit-refusal.js';
 import { AGENT_PROMPT_ID, AGENT_PROMPT_VERSION, createAgentTurn } from '../assistant/agent-turn.js';
 import { auditChatModel, libraryHookOf, type AgentChatModel, type AgentRun } from '@neburyx/ee-assistant-agent';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import type { AssistantRunStore } from '../assistant/run-store.js';
 import type { AssistantThreadStore } from '../assistant/thread-store.js';
@@ -297,7 +298,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
   const sourceReads: Rig['sourceReads'] = [];
   const clock = { now: NOW };
   let modelEvents = 0;
-  const sink: AuditSink = {
+  const sink: AuditSink = checkedAuditSink<AuditSink>({
     record: (event) => {
       if (options.sink === 'fails') return Promise.reject(new Error('down'));
       if (options.sinkRejects?.(event) === true) return Promise.reject(new Error('down'));
@@ -315,7 +316,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       if (gate === undefined || event.detail === undefined || !('ai' in event.detail)) return Promise.resolve(store());
       return gate(event).then(store);
     },
-  };
+  });
   const viaAdapter: AuditEvent[] = [];
   const adapter = createProductAuditAdapter({ sink: { record: (event) => (viaAdapter.push(event), sink.record(event)) } });
   const fixture = createFixtureProvider({ replies: { [replyKey(ROUTER_PROMPT_ID, ROUTER_PROMPT_VERSION)]: options.reply ?? ok('{"route":"view"}'), ...(options.view === undefined ? {} : { [replyKey(VIEW_PROMPT_ID, VIEW_PROMPT_VERSION)]: options.view }), ...(options.overview === undefined ? {} : { [replyKey(OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION)]: options.overview }) } });

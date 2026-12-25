@@ -2,6 +2,7 @@ import { GET_ELEMENTS_DESCRIPTOR, GET_ELEMENTS_OPERATION, type ReadToolSpec, typ
 import { z } from 'zod';
 import type { AskRun, AskRunInput, AskRunScope, AskRunner, AuditEvent, AuditSink, ElementRefs, ElementsScope, ExtensionRequest, GraphNode, SummaryReading } from '@neburyx/contracts';
 import type { GateOperation } from '@neburyx/ee-ai-runtime';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import type { CeilingLimits, HostCeilings } from '../host-ceilings.js';
 import { createHostDispatch, type HostDispatchOptions, type HostTool } from '../host-dispatch.js';
 
@@ -93,19 +94,19 @@ const itemsRows = (args: Readonly<Record<string, unknown>>): number => (Array.is
 export function hostRig(script: RigScript = {}, over: Partial<HostDispatchOptions> = {}, writer: 'ok' | 'rejects' | 'none' = 'ok', starter?: { readonly spec: ReadToolSpec; readonly operation?: string; readonly clamps?: HostTool['clamps']; readonly countFields?: HostTool['countFields']; readonly rowsAtMost?: HostTool['rowsAtMost']; readonly lowersToFit?: HostTool['lowersToFit']; readonly describe?: HostTool['describe']; readonly wait?: HostTool['wait']; readonly parametersOf?: HostTool['parametersOf']; readonly resolve?: HostTool['resolve']; readonly counts?: HostTool['counts']; readonly names?: HostTool['names']; readonly reads?: HostTool['reads']; readonly keysPerPage?: HostTool['keysPerPage']; readonly findings?: HostTool['findings']; readonly wrap?: (implementation: ToolImplementation) => ToolImplementation }) {
   const events: AuditEvent[] = [];
   const calls: Calls = { readElements: [], checks: [], runs: [], continuing: [], runner: [] };
-  const sink: AuditSink = {
+  const sink: AuditSink = checkedAuditSink<AuditSink>({
     record: async (event) => {
       if (writer === 'rejects') throw new Error('down');
       events.push(event);
     },
-  };
+  });
   const request = {
     principalId: PERSON,
     principalRole: 'investigator',
     previewOn: true,
     traceId: script.traceId ?? 'tr-1',
     signal: script.signal ?? new AbortController().signal,
-    audit: { record: async () => undefined },
+    audit: checkedAuditSink({ record: async () => undefined }),
     askSourceReadable: async () => {
       calls.checks.push('source');
       await script.sourceReadable?.();

@@ -15,6 +15,7 @@ import {
   type SummaryReading,
 } from '@neburyx/contracts';
 import { viewKeysOf } from '@neburyx/ee-assistant-agent';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { INVESTIGATION, PERSON, SOURCE, accessOf, finishedRun, storeWith, type AccessOptions } from './checked-list-test-support.js';
 import type { RunRow } from './model.js';
 import { createRunRecordReader } from './record.js';
@@ -99,13 +100,13 @@ function memoryLists(log: string[], investigation: HeldInvestigation | undefined
 /** A durable writer that keeps an event only when it was written with the store's transaction. */
 function durableWriter(log: string[], fails = false) {
   const events: { readonly event: AuditEvent; readonly transaction: unknown }[] = [];
-  const sink: AuditSink = {
+  const sink: AuditSink = checkedAuditSink({
     async record(event, options) {
       log.push('audit');
       if (fails) throw new Error('the audit store is down');
       events.push({ event, transaction: options?.transaction });
     },
-  };
+  });
   return { sink, events };
 }
 
@@ -156,7 +157,7 @@ export function saveRig(options: SaveRigOptions = {}) {
     params: { id: INVESTIGATION },
     body: { runId: options.runId ?? row.id },
     investigation: { id: INVESTIGATION, sourceId: SOURCE },
-    audit: { record: async (event: AuditEvent) => void queued.push(event) },
+    audit: checkedAuditSink({ record: async (event: AuditEvent) => void queued.push(event) }),
     investigationReadable: async () => {
       log.push('investigation-readable');
       if (options.unreadable !== undefined) throw options.unreadable;
@@ -238,9 +239,9 @@ export function showRig(options: ShowOptions) {
   const reads: { calls: number; keys: number; masks: boolean[] } = { calls: 0, keys: 0, masks: [] };
   const lists: Pick<SavedListStore, 'readShown'> = { readShown: async () => (options.stored === undefined ? undefined : { id: SHOWN_LIST_ID, ...options.stored }) };
   const delivered: AuditEvent[] = [];
-  const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
+  const durable = () => checkedAuditSink({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
   const queued: AuditEvent[] = [];
-  const audit = { record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) };
+  const audit = checkedAuditSink({ record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) });
   const route = createShowSavedListRoute({ lists, durable, planVersion: () => options.planVersion ?? CURRENT_PLAN });
   const hidden = options.hidden ?? new Set<string>();
   const checks: (readonly StoredElements[])[] = [];

@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { afterAll } from 'vitest';
 import type { AuditCounts, AuditEvent, AuditSink, ProfileExtension, ResolvedPrincipal } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import type { PatternHistory } from '../patterns/pattern-events.js';
 import { buildApp } from '../app.js';
 import { createLogger } from '../logger.js';
@@ -53,12 +54,12 @@ export interface RecordingAudit {
 export function recordingAudit(): RecordingAudit {
   const events: AuditEvent[] = [];
   return {
-    sink: {
+    sink: checkedAuditSink({
       record: (event) => {
         events.push(event);
         return Promise.resolve();
       },
-    },
+    }),
     events,
   };
 }

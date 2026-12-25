@@ -1,11 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { expect } from 'vitest';
 import { openInvestigationResponseSchema, saveViewResponseSchema } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { buildApp } from '../app.js';
 import { createAppStore, type AppStore } from '../app-store.js';
 import { createLogger } from '../logger.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { MappingModel } from '../mapping/model.js';
+import { communitySeams } from '../seams/community-seams.js';
+import { readAuditOf } from '../seams/seams.js';
 import { entityRows, plainNode } from './entity-fixtures.js';
 import { TestExecutor } from './gate.js';
 import { runCli } from './cli.js';
@@ -40,7 +43,9 @@ export async function startRig(postgres: TestPostgres, appMapping: MappingModel,
     }
     return Promise.resolve(answer?.(call) ?? entityRows(WIDGET));
   }));
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate, ...extra });
+  const defaults = communitySeams();
+  const seams = { ...defaults, audit: checkedAuditSink(defaults.audit), readAudit: checkedAuditSink(readAuditOf(defaults)) };
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate, seams, ...extra });
   const get = (url: string) => app.inject({ method: 'GET', url });
   const open = async (caseRef?: string) => {
     const response = await app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, ...(caseRef === undefined ? {} : { caseRef }) } });

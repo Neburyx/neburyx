@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { evidencePackCreatedSchema, type AuditEvent, type AuditSink, type EvidencePackStore, type EvidenceUnavailableReason, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, createListRoutes, createPackDownloadRoute, createPackReadRoute, type PackSigner } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { exportWebRoot, startExportRig, type ExportRigOptions } from '../../../../services/api/src/testing/export-rig.js';
 
 export { el, linkRef } from '../../../../services/api/src/testing/export-rig.js';
@@ -28,13 +29,13 @@ export async function startSuite(setup: SuiteSetup = {}) {
   const store = setup.store ?? createStubEvidencePackStore();
   const signer = setup.signer ?? testSigner;
   const audits: AuditEvent[] = [];
-  const audit: AuditSink = {
+  const audit: AuditSink = checkedAuditSink<AuditSink>({
     record: (event) => {
       if (setup.auditFails === true) return Promise.reject(new Error('the writer is down'));
       audits.push(event);
       return Promise.resolve();
     },
-  };
+  });
   const sink = setup.wrapAudit === undefined ? audit : setup.wrapAudit(audit);
   const current = () => (setup.unavailable === undefined ? ({ ready: true, store, signer } as const) : ({ ready: false, reason: setup.unavailable } as const));
   const readDeps = { current, durable: () => sink, logger: () => undefined };

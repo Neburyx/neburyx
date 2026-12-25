@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import type { ElementRef, GraphEdge, GraphNode } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createApiClient, type ApiClient } from '../../../apps/web/src/api/client.js';
 import { createExpandStore, type ExpandStore } from '../../../apps/web/src/api/expand-store.js';
 import { addResultToGraph } from '../../../apps/web/src/patterns/add-to-graph.js';
@@ -220,7 +221,7 @@ export async function startOn(backing: Backing, options: { readonly delayMs?: nu
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const slots = createReadSlots();
-  const seams = { policy: defaults.policy, coordinator: slots, audit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }, readAudit: { record: (event: AuditEvent) => (events.push(event), Promise.resolve()) } };
+  const seams = { policy: defaults.policy, coordinator: slots, audit: checkedAuditSink({ record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }), readAudit: checkedAuditSink({ record: (event: AuditEvent) => (events.push(event), Promise.resolve()) }) };
   const verdicts = createUsabilityRecord();
   verdicts.observe({ sourceId: backing.hub.sourceId, checkedAt: '2026-11-02T10:00:00.000Z', server: { product: 'Neo4j Kernel', version: '5.26.32', edition: 'community' }, mappingChecks: { status: 'pass', findings: [] }, degreeChecks: { status: 'not-run', foundOn: null, types: [], warnings: [] } });
   const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: () => time.now });

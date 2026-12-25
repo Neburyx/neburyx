@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore, type RunEventsReader, type SavedListStore } from '@neburyx/ee-ask';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createEventQueue } from '../audit/queue.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
@@ -56,7 +57,7 @@ export function selectiveWriter(): SelectiveWriter {
   return {
     stored,
     refused,
-    sink: {
+    sink: checkedAuditSink({
       record: (event) => {
         if (rejected.has(event.action)) {
           refused.push(event.action);
@@ -65,7 +66,7 @@ export function selectiveWriter(): SelectiveWriter {
         stored.push(event);
         return Promise.resolve();
       },
-    },
+    }),
     rejectOnly: (actions) => {
       rejected = new Set(actions);
     },
@@ -302,7 +303,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const opened = extension.openStores?.({ databaseUrl: options.databaseUrl ?? 'postgres://app@db.example.test:5432/neburyx', poolSize: real ? 4 : 1, connectionTimeoutMs: waitMs, statementTimeoutMs: waitMs, queryTimeoutMs: waitMs, newId: () => randomUUID(), onConnectionError: () => undefined });
   const records = createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } });
   extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
-  extension.attachAudit?.(options.queued ?? { record: async () => undefined });
+  extension.attachAudit?.(checkedAuditSink(options.queued ?? { record: async () => undefined }));
   extension.attachDurableAudit?.(writer.sink);
   const armed = { open: false };
   const rig = await startExportRig({

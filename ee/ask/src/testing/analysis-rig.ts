@@ -1,6 +1,7 @@
 import type { AnalysisRoles, AuditEvent, AuditSink, ElementRefs, ExtensionRequest, GraphEdge, GraphNode, GraphProperty, SummaryReading } from '@neburyx/contracts';
 import { ANALYSIS_LIMIT_DEFAULTS, createCoverageStore, createHostDispatch, createReadRecord, installAnalysisTools, type AnalysisSettings, type HostTool, type RunCeilings, type StarterAnalysisOptions, type StarterAnalysisTools } from '@neburyx/ee-assistant-agent';
 import { analysisRunnerForTest } from '@neburyx/ee-assistant-agent/testing';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { readAnalysisInput, type AnalysisInput } from '../assistant/analysis-input.js';
 import { EDGE_ROLE, NODE_ROLES, type ProjectionRoles } from '../assistant/projection/roles.js';
 
@@ -127,7 +128,7 @@ export function analysisRig(options: RigOptions): AnalysisRig {
   const reads: ElementRefs[] = [];
   const scopes: AnalysisRig['scopes'] = [];
   const inputs: AnalysisInput[] = [];
-  const sink: AuditSink = options.sink ?? { record: async (event) => void events.push(event) };
+  const sink: AuditSink = checkedAuditSink<AuditSink>(options.sink ?? { record: async (event) => void events.push(event) });
   const controller = new AbortController();
   const request = {
     principalId: 'p',

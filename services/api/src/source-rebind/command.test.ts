@@ -37,6 +37,9 @@ const mapping = parseMapping(mappingYaml('alpha', 'beta'), 'neburyx.yaml');
 const [alpha, beta] = mapping.sources;
 if (alpha === undefined || beta === undefined) throw new Error('the fixture has two sources');
 const CURRENT = identityHashOf(alpha);
+// shaped as stored hashes are, or the event of a rebind is refused
+const OLD = 'a'.repeat(64);
+const OLDER = 'b'.repeat(64);
 
 const environment = (extra: Record<string, string | undefined> = {}) => ({ DATABASE_URL, NEBURYX_CONFIG: mappingFile('alpha', 'beta'), NEBURYX_CURSOR_KEY: KEY, ...SECRET_ENV, ...extra });
 const server = { product: 'Neo4j Kernel', version: '5.26.32', edition: 'community', versionSupported: true, operations: [] };
@@ -52,7 +55,7 @@ interface Setup {
 
 function storeOf({ options = {}, tested = true }: Setup = {}): MemoryAppStore {
   const store = memoryStoreWith({ sources: [alpha, beta].map((source) => ({ id: source.id, alias: source.id, state: 'unknown', stateReason: null, synthetic: false, lastTestAt: null })), ...options });
-  store.investigations.push(investigation('i1', 'alpha', 'old-hash'), investigation('i2', 'alpha', CURRENT), investigation('i3', 'alpha', 'older-hash'), investigation('i4', 'beta', 'beta-old'));
+  store.investigations.push(investigation('i1', 'alpha', OLD), investigation('i2', 'alpha', CURRENT), investigation('i3', 'alpha', OLDER), investigation('i4', 'beta', 'beta-old'));
   if (tested) void store.recordSourceCheck({ id: 'c1', report: reportFromServer(alpha, server, false, '2026-11-09T10:00:00.000Z'), triggeredBy: null, identityHash: CURRENT, configHash: alpha.configHash });
   return store;
 }
@@ -262,15 +265,15 @@ describe('the event of a rebind', () => {
     const result = await run(REBIND);
     expect(result.code).toBe(0);
     expect(result.audit.events).toEqual([
-      { actorId: 'system', actorRole: 'system', action: 'source.rebind', result: 'success', sourceId: 'alpha', traceId: expect.stringMatching(/^tr-cli-\d+$/), detail: { rebind: { identityHash: keyed(CURRENT), investigations: 2, oldIdentityHashes: ['old-hash', 'older-hash'].map(keyed).sort(), oldIdentityHashCount: 2 } } },
+      { actorId: 'system', actorRole: 'system', action: 'source.rebind', result: 'success', sourceId: 'alpha', traceId: expect.stringMatching(/^tr-cli-\d+$/), detail: { rebind: { identityHash: keyed(CURRENT), investigations: 2, oldIdentityHashes: [OLD, OLDER].map(keyed).sort(), oldIdentityHashCount: 2 } } },
     ]);
   });
 
   it('names ten of the identities the investigations had, and says how many there were', async () => {
     const store = storeOf();
-    const olds = Array.from({ length: 11 }, (_, index) => `hash-${String(index).padStart(2, '0')}`);
+    const olds = Array.from({ length: 11 }, (_, index) => String(index).padStart(64, '0'));
     store.investigations.length = 0;
-    store.investigations.push(...olds.map((hash, index) => investigation(`i${index}`, 'alpha', hash)), investigation('again', 'alpha', 'hash-00'));
+    store.investigations.push(...olds.map((hash, index) => investigation(`i${index}`, 'alpha', hash)), investigation('again', 'alpha', '0'.repeat(64)));
     const result = await run(REBIND, environment(), store);
     expect(result.audit.events[0]?.detail).toEqual({ rebind: { identityHash: keyed(CURRENT), investigations: 12, oldIdentityHashes: olds.slice(0, 10).map(keyed).sort(), oldIdentityHashCount: 11 } });
   });
@@ -287,7 +290,7 @@ describe('the event of a rebind', () => {
     const other = await detailUnder(Buffer.alloc(32, 6).toString('base64'));
     expect(other?.identityHash).not.toBe(first?.identityHash);
     expect(JSON.stringify([first, other])).not.toContain(CURRENT);
-    expect(JSON.stringify([first, other])).not.toContain('old-hash');
+    expect(JSON.stringify([first, other])).not.toContain(OLD);
   });
 
   it('keys them for the run alone where no key is set', async () => {
@@ -296,7 +299,7 @@ describe('the event of a rebind', () => {
     expect((await detailUnder(undefined))?.identityHash).not.toBe(first?.identityHash);
     expect(first?.oldIdentityHashes).not.toContain(first?.identityHash);
     expect(JSON.stringify(first)).not.toContain(CURRENT);
-    expect(JSON.stringify(first)).not.toContain('old-hash');
+    expect(JSON.stringify(first)).not.toContain(OLD);
   });
 
   it('exits 1, names the setting and changes nothing for a key that is not one', async () => {

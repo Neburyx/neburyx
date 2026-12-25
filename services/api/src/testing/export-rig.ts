@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openInvestigationResponseSchema, type AuditCounts, type CaseSummarizer, type PolicyProvider, type ProfileExtension, type PrincipalResolver, communityDecision, type ResolvedPrincipal } from '@neburyx/contracts';
+import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { stringify } from 'yaml';
 import { buildApp } from '../app.js';
 import { createExportFileStore } from '../exports/store.js';
@@ -200,13 +201,13 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   const tamper = options.tamper;
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), tamper === undefined ? scripted : async (call) => tamper(await scripted(call), call)));
   const events: AuditEvent[] = [];
-  const stored: AuditSink = {
+  const stored: AuditSink = checkedAuditSink({
     record: (event) => {
       if (options.failAudit?.(event.action) === true) return Promise.reject(new Error('the sink is down'));
       events.push(event);
       return Promise.resolve();
     },
-  };
+  });
   const queued = queuedAudit(stored);
   const defaults = communitySeams();
   const versioned = options.grantsVersion === undefined ? undefined : versionedPolicy(options.grantsVersion, () => options.deny?.() !== true);
