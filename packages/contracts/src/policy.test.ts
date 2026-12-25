@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { roleSchema } from './me.js';
-import { CAPABILITIES, allowanceOf, communityDecision, policyDecisionSchema, policyVersionSchema, rolePolicyDecisionSchema, sameAllowance } from './policy.js';
+import { CAPABILITIES, allowanceOf, communityDecision, policyDecisionSchema, policyVersionSchema, rolePolicyDecisionSchema, sameAllowance, sourcePolicyVersionSchema } from './policy.js';
 
 const allowed = { ...communityDecision(), policyVersion: 'viewer.g0' };
 
@@ -38,6 +38,32 @@ describe('the policy decision', () => {
   it('accepts the version of a person on one source, with the sensitive-properties grant and the masking, and no other form', () => {
     for (const version of ['viewer.g0.s0.m1', 'investigator.g3.s1.m0', 'administrator.g12.s1.m1']) expect(policyVersionSchema.safeParse(version).success, version).toBe(true);
     for (const version of ['viewer.g0.s0', 'viewer.g0.m1', 'viewer.g0.s2.m0', 'viewer.g0.m1.s0', 'viewer.g0.s0.m1.r1', 'none.s0.m0']) expect(policyVersionSchema.safeParse(version).success, version).toBe(false);
+  });
+
+  it('accepts the version of a person on a source that names the rule of what is hidden there, after the four parts and in no other place or spelling', () => {
+    const rule = 'r0123456789abcdef';
+    for (const version of [`viewer.g0.s0.m1.${rule}`, `administrator.g12.s1.m0.${rule}`]) {
+      expect(policyVersionSchema.safeParse(version).success, version).toBe(true);
+      expect(sourcePolicyVersionSchema.safeParse(version).success, version).toBe(true);
+    }
+    for (const version of [
+      `viewer.g0.${rule}`,
+      `viewer.g0.${rule}.s0.m1`,
+      `viewer.g0.s0.${rule}.m1`,
+      `none.${rule}`,
+      'viewer.g0.s0.m1.r',
+      'viewer.g0.s0.m1.r0123456789abcde',
+      'viewer.g0.s0.m1.r0123456789abcdef0',
+      'viewer.g0.s0.m1.r0123456789ABCDEF',
+      'viewer.g0.s0.m1.r0123456789abcdeg',
+      'viewer.g0.s0.m1.x0123456789abcdef',
+      `viewer.g0.s0.m1${rule}`,
+      `viewer.g0.s0.m1.${rule}.${rule}`,
+      `viewer.g0.s0.m1.${rule} `,
+    ]) {
+      expect(policyVersionSchema.safeParse(version).success, version).toBe(false);
+      expect(sourcePolicyVersionSchema.safeParse(version).success, version).toBe(false);
+    }
   });
 
   it('refuses a role policy that answers with the Community version', () => {

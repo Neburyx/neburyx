@@ -85,6 +85,17 @@ describe('a stored pack whose manifest states the version of a decision on the s
   });
 });
 
+describe('a pack captured under a rule', () => {
+  const made = 'investigator.g4.s0.m1.r0123456789abcdef';
+
+  it.each(['investigator.g4.s0.m1.rfedcba9876543210', 'investigator.g4.s0.m1'])('is neither read nor downloaded once the version is %s', async (now) => {
+    const held = await rig({ statedVersion: made });
+    const under = { policyVersion: () => Promise.resolve(now) };
+    for (const route of [held.read, held.download]) expect(await refusalOf(route.handler(held.request(under)))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+    expect(held.calls).not.toContain('read');
+  });
+});
+
 describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable', 'policyVersion', 'policyMasks', 'checkStored'] as const)('a host that cannot check %s', (missing) => {
   it('answers the same ACCESS_DENIED for a real id and an invented one, before any lookup, and queues one refusal', async () => {
     for (const route of ['read', 'download'] as const) {

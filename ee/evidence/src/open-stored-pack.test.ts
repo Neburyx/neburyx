@@ -39,6 +39,15 @@ describe('opening a stored pack', () => {
     expect(opened?.bytes).toEqual(bytes);
   });
 
+  it('opens a pack captured under a rule with that version on its record, and as damaged with the version of another rule or of none', async () => {
+    const stated = 'investigator.g2.s0.m1.r0123456789abcdef';
+    const built = await buildSigned(input({ manifest: { ...input().manifest, policy: { ...input().manifest.policy, version: stated } } }));
+    const bytes = joinChunks(built.chunks);
+    expect(await open(bytes, built.sha256, testSigner, { policyVersion: stated })).toMatchObject({ manifest: { formatVersion: 2, policy: { version: stated } } });
+    await refused(open(bytes, built.sha256, testSigner, { policyVersion: 'investigator.g2.s0.m1.rfedcba9876543210' }));
+    await refused(open(bytes, built.sha256, testSigner, { policyVersion: 'investigator.g2.s0.m1' }));
+  });
+
   it('returns nothing when the record is gone', async () => {
     expect(await openStoredPack({ read: async () => undefined }, testSigner, 'pack-1')).toBeUndefined();
   });

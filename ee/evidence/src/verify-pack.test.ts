@@ -35,6 +35,11 @@ describe('an untouched pack', () => {
     expect(verifyPack(joinChunks(pack.chunks), testPublicKeyPem)).toMatchObject({ ok: true, report: { partial: true, unavailableEvidenceRefs: 2 } });
   });
 
+  it.each(['investigator.g2.s0.m1', 'investigator.g2.s0.m1.r0123456789abcdef'])('passes a pack that states the version of a decision, %s', async (version) => {
+    const pack = await built({ manifest: { ...input().manifest, policy: { ...input().manifest.policy, version } } });
+    expect(verifyPack(joinChunks(pack.chunks), testPublicKeyPem)).toMatchObject({ ok: true, report: { packId: 'pack-1' } });
+  });
+
   it('passes with and without the picture of the view, and says which', async () => {
     const without = verifyPack(joinChunks((await built()).chunks), testPublicKeyPem);
     const withImage = verifyPack(joinChunks((await built({ viewImage: PNG })).chunks), testPublicKeyPem);
@@ -156,6 +161,7 @@ describe('damage', () => {
     ['format 2 that states the version of a person', 2, 'investigator.g2'],
     ['format 2 that states a number', 2, 7],
     ['format 1 that states a text', 1, 'investigator.g2.s0.m0'],
+    ['format 2 whose rule part is cut short', 2, 'investigator.g2.s0.m0.r0123456789abcde'],
   ])('refuses a signed manifest of %s', async (_name, formatVersion, version) => {
     const entries = await entriesOf();
     const parsed = JSON.parse(Buffer.from(entries.find((entry) => entry.name === 'manifest.json')?.bytes ?? []).toString('utf8')) as { policy: Record<string, unknown> };

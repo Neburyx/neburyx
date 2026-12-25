@@ -46,6 +46,17 @@ describe('a stale binding keeps the states and withholds the figures, as the sta
     }
   });
 
+  it('takes a version that names another rule, or none, for a changed policy, and the same rule for the same', async () => {
+    const under = 'viewer.g0.s0.m1.r0123456789abcdef';
+    const made = displayRun({ policyVersion: under });
+    const current = await listWith({ scope: { policyVersion: under } }, made).list();
+    expect(current.items.flatMap((item) => item.figures).some((figure) => figure.kind !== 'fixed')).toBe(true);
+    for (const policyVersion of ['viewer.g0.s0.m1.rfedcba9876543210', 'viewer.g0.s0.m1']) {
+      const stale = await listWith({ scope: { policyVersion } }, made).list();
+      expect(stale.items.flatMap((item) => item.figures).every((figure) => figure.kind === 'fixed'), policyVersion).toBe(true);
+    }
+  });
+
   it('agrees with the status route under the same change: states shown, counts withheld', () => {
     const row = displayRun({ summary: displayRun().summary.map((entry) => ({ ...entry, count: { quality: 'exact', value: 3 } })) });
     const status = statusOf(row, row.endedAtMs ?? 0, false);
