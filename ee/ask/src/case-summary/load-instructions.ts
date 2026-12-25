@@ -45,7 +45,7 @@ export async function textOf(env: LoadOptions['env'], setting: string, shipped: 
 /** A text read by `textOf` as one of the operator's own, which it is when the setting names a file. */
 export function operatorTextOf(env: LoadOptions['env'], setting: string, text: string): { readonly operatorText?: SentText } {
   const named = env?.[setting];
-  return named === undefined || named === '' ? {} : { operatorText: { from: setting, parts: [text] } };
+  return named === undefined || named === '' ? {} : { operatorText: { from: setting, partsFor: () => [text] } };
 }
 
 /** The operator's typology file, read when its setting is set; undefined when it is not, so that the typology of the source's own folder is used. */

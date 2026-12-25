@@ -1,4 +1,4 @@
-import { roleSchema, type ConfigureContext, type ExtensionRequest, type HiddenTypes, type ReadingDecision } from '@neburyx/contracts';
+import type { ConfigureContext, ExtensionRequest, HiddenTypes, ReadingDecision } from '@neburyx/contracts';
 import { AppError } from '../errors.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
@@ -34,15 +34,18 @@ export async function hiddenTypesNowOf(policy: PolicyProvider, mapping: MappingM
   return hiddenTypesOf(source, view);
 }
 
-/** The names `hiddenTypes` would withhold from a person of each role, for each source whose type rule hides something from that role. */
-export function withheldNamesByRole(mapping: MappingModel): NonNullable<ConfigureContext['withheldNames']> {
+/** The roles the sign-in code's policy gives the `ai` capability. That policy is loaded after the extension is configured, so they are named here, and a test holds the two together. */
+const AI_ROLES = ['administrator', 'investigator'] as const;
+
+/** For each source, what `hiddenTypes` would say to a person of each role that may use the AI features and from whom the source's type rule hides something. */
+export function hiddenTypesByAiRole(mapping: MappingModel): NonNullable<ConfigureContext['hiddenTypesByRole']> {
   const restrictionOf = typeRestrictionsIn(mapping);
   return Object.fromEntries(
     mapping.sources.flatMap((source) => {
-      const byRole = roleSchema.options.flatMap((role) => {
+      const byRole = AI_ROLES.flatMap((role) => {
         const restriction = restrictionOf(source.id, role);
-        const names = restriction === undefined ? undefined : hiddenTypesOf(source, sourceViewOf(source, restriction))?.names;
-        return names === undefined ? [] : [[role, names] as const];
+        const hidden = restriction === undefined ? undefined : hiddenTypesOf(source, sourceViewOf(source, restriction));
+        return hidden === undefined ? [] : [[role, hidden] as const];
       });
       return byRole.length === 0 ? [] : [[source.id, Object.fromEntries(byRole)] as const];
     }),

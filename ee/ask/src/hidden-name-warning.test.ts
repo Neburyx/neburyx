@@ -1,10 +1,10 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ConfigureContext, ConfigureOutcome } from '@neburyx/contracts';
+import type { ConfigureContext, ConfigureOutcome, HiddenTypes } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createEnterpriseExtension } from './index.js';
-import { makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
+import { hiddenBeside, makeAskFolder, removeAskFolders } from './testing/ask-folder.js';
 
 const prompts = mkdtempSync(join(tmpdir(), 'hidden-name-'));
 afterAll(() => {
@@ -14,7 +14,10 @@ afterAll(() => {
 
 const CANARY = 'Quokka ledgers hum beneath the violet turbine.';
 const EVENT = 'ai.hidden_name_sent';
-const WITHHELD: NonNullable<ConfigureContext['withheldNames']> = { demo: { viewer: ['shape_card', 'ShapeCard'] } };
+/** What is hidden from a role: the names looked for, and by default no type that a template intent of the test folders names, so that the role is offered them. */
+const hides = (names: readonly string[], entityTypes: readonly string[] = ['gizmo'], relationshipTypes: readonly string[] = []): HiddenTypes => hiddenBeside({ entityTypes, relationshipTypes, names });
+const CARDS = ['shape_card', 'ShapeCard'];
+const HIDDEN: NonNullable<ConfigureContext['hiddenTypesByRole']> = { demo: { investigator: hides(CARDS) } };
 const NAMED = `${CANARY}\nAsk about a shape card when the person wants one.`;
 
 const PROMPT_SETTINGS = ['NEBURYX_SUMMARY_PROMPT_FILE', 'NEBURYX_ASSISTANT_PROMPT_FILE', 'NEBURYX_ASSISTANT_VIEW_PROMPT_FILE', 'NEBURYX_ASSISTANT_OVERVIEW_PROMPT_FILE'] as const;
@@ -44,14 +47,14 @@ function folderOf(input: { readonly sources?: readonly string[]; readonly classi
 interface Start {
   readonly folder?: string;
   readonly env?: Readonly<Record<string, string>>;
-  readonly withheld?: ConfigureContext['withheldNames'];
+  readonly hidden?: ConfigureContext['hiddenTypesByRole'];
   readonly features?: ConfigureContext['features'];
   readonly sources?: readonly string[];
 }
 
 async function configure(start: Start): Promise<ConfigureOutcome> {
   const env = { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: start.folder ?? folderOf(), ...start.env };
-  const context = { sourceIds: start.sources ?? ['demo'], withheldNames: 'withheld' in start ? start.withheld : WITHHELD, ...(start.features === undefined ? {} : { features: start.features }) };
+  const context = { sourceIds: start.sources ?? ['demo'], hiddenTypesByRole: 'hidden' in start ? start.hidden : HIDDEN, ...(start.features === undefined ? {} : { features: start.features }) };
   const outcome = await createEnterpriseExtension().configure?.({ preview: true }, env, context);
   if (outcome === undefined) throw new Error('the extension has no configure');
   return outcome;
@@ -63,7 +66,7 @@ async function warningsOf(start: Start): Promise<string[]> {
   return (outcome.warnings ?? []).filter((warning) => warning.event === EVENT).map((warning) => warning.message);
 }
 
-const warningFor = (from: string, roles = 'viewer: "shape_card", "ShapeCard"', sourceId = 'demo'): string =>
+const warningFor = (from: string, roles = 'investigator: "shape_card", "ShapeCard"', sourceId = 'demo'): string =>
   `source "${sourceId}": ${from} names what is hidden from a role (${roles}) and is sent to the model as written, also for a person of that role; take the name out`;
 
 /** Every text the warning is about names the hidden type, and carries the canary. */
@@ -90,21 +93,36 @@ describe('the warning for a text of the operator that names a hidden type', () =
   });
 
   it('is given once for a text and source, with each role it is hidden from and the names hidden from that one', async () => {
-    const withheld = { demo: { viewer: ['shape_card', 'LINKS'], investigator: ['LINKS'], administrator: ['absent_type'] } };
-    const messages = await warningsOf({ folder: folderOf({ classification: 'A link joins a shape card to another.' }), withheld });
-    expect(messages).toEqual([warningFor('classification.md', 'viewer: "shape_card", "LINKS"; investigator: "LINKS"')]);
+    const hidden = { demo: { investigator: hides(['shape_card', 'LINKS']), administrator: hides(['LINKS']), viewer: hides(['absent_type']) } };
+    const messages = await warningsOf({ folder: folderOf({ classification: 'A link joins a shape card to another.' }), hidden });
+    expect(messages).toEqual([warningFor('classification.md', 'investigator: "shape_card", "LINKS"; administrator: "LINKS"')]);
   });
 
   it('is given for each source a prompt is sent with, and for a classification text only for its own source', async () => {
-    const withheld = { demo: { viewer: ['shape_card'] }, other: { investigator: ['shape_card'] } };
+    const hidden = { demo: { investigator: hides(['shape_card']) }, other: { administrator: hides(['shape_card']) } };
     const folder = folderOf({ sources: ['demo', 'other'] });
     writeFileSync(join(folder, 'other', 'classification.md'), NAMED);
-    const messages = await warningsOf({ folder, sources: ['demo', 'other'], withheld, env: { NEBURYX_SUMMARY_PROMPT_FILE: fileOf(NAMED) } });
+    const messages = await warningsOf({ folder, sources: ['demo', 'other'], hidden, env: { NEBURYX_SUMMARY_PROMPT_FILE: fileOf(NAMED) } });
     expect(messages).toEqual([
-      warningFor('NEBURYX_SUMMARY_PROMPT_FILE', 'viewer: "shape_card"'),
-      warningFor('classification.md', 'investigator: "shape_card"', 'other'),
-      warningFor('NEBURYX_SUMMARY_PROMPT_FILE', 'investigator: "shape_card"', 'other'),
+      warningFor('NEBURYX_SUMMARY_PROMPT_FILE', 'investigator: "shape_card"'),
+      warningFor('classification.md', 'administrator: "shape_card"', 'other'),
+      warningFor('NEBURYX_SUMMARY_PROMPT_FILE', 'administrator: "shape_card"', 'other'),
     ]);
+  });
+
+  it.each([
+    ['an entity type', hides(CARDS, ['shape'])],
+    ['a relationship type', hides(CARDS, [], ['USES_SHAPE'])],
+    ['the type it starts from', hides(CARDS, ['widget'])],
+  ])('leaves out an intent the role is not offered because it names %s hidden from it', async (_what, hidden) => {
+    const folder = folderOf({ intents: { shape_cards: template(`${CANARY} Shape cards`) } });
+    expect(await warningsOf({ folder, hidden: { demo: { investigator: hidden } } })).toEqual([]);
+  });
+
+  it('names for an intent only the roles that are offered it, and still warns of every role for a text sent to all', async () => {
+    const hidden = { demo: { investigator: hides(CARDS), administrator: hides(CARDS, ['shape']) } };
+    const messages = await warningsOf({ folder: folderOf({ classification: NAMED, intents: { shape_cards: template() } }), hidden });
+    expect(messages).toEqual([warningFor('classification.md', 'investigator: "shape_card", "ShapeCard"; administrator: "shape_card", "ShapeCard"'), warningFor(INTENTS)]);
   });
 
   it.each([
@@ -115,11 +133,11 @@ describe('the warning for a text of the operator that names a hidden type', () =
     ['wrapped over two lines of a paragraph', 'compare the shape\ncard with another', ['shape_card']],
     ['of a type hidden because it shares a label with the named one', 'the gizmo records', ['gadget', 'Gadget', 'gizmo']],
   ])('finds a name %s', async (_how, text, names) => {
-    expect(await warningsOf({ folder: folderOf({ classification: text }), withheld: { demo: { viewer: names } } })).toHaveLength(1);
+    expect(await warningsOf({ folder: folderOf({ classification: text }), hidden: { demo: { investigator: hides(names) } } })).toHaveLength(1);
   });
 
   it('finds a name in the label of a template intent alone, and in its name alone', async () => {
-    expect(await warningsOf({ folder: folderOf({ intents: { plain: template('Every Shape Card') } }) })).toEqual([warningFor(INTENTS, 'viewer: "shape_card", "ShapeCard"')]);
+    expect(await warningsOf({ folder: folderOf({ intents: { plain: template('Every Shape Card') } }) })).toEqual([warningFor(INTENTS)]);
     expect(await warningsOf({ folder: folderOf({ intents: { 'shape-cards-by-id': template() } }) })).toEqual([warningFor(INTENTS)]);
   });
 
@@ -136,14 +154,15 @@ describe('the warning for a text of the operator that names a hidden type', () =
 
   it('is not given with no rule, or when no text names what is hidden', async () => {
     const start = everywhere();
-    expect(await warningsOf({ ...start, withheld: undefined })).toEqual([]);
-    expect(await warningsOf({ ...start, withheld: { demo: { viewer: ['absent_type'] } } })).toEqual([]);
+    expect(await warningsOf({ ...start, hidden: undefined })).toEqual([]);
+    expect(await warningsOf({ ...start, hidden: {} })).toEqual([]);
+    expect(await warningsOf({ ...start, hidden: { demo: { investigator: hides(['absent_type']) } } })).toEqual([]);
   });
 
   it('is not given for a shipped prompt, nor for a query of the folder, which no person with a hidden type is offered', async () => {
     const folder = folderOf({ intents: { shape_cards: query } });
     // words the shipped prompts hold
-    expect(await warningsOf({ folder, withheld: { demo: { viewer: ['sentence', 'element'] } } })).toEqual([]);
+    expect(await warningsOf({ folder, hidden: { demo: { investigator: hides(['sentence', 'element']) } } })).toEqual([]);
     expect(await warningsOf({ folder })).toEqual([]);
   });
 

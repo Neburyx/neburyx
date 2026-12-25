@@ -389,7 +389,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       summarySettings = readSettings;
       tokenKeys = readKeys;
       const promptTexts = [summaryText, ...[assistantPrompt, viewPrompt, overviewPrompt].map((prompt) => (prompt?.ok === true ? prompt.operatorText : undefined))].filter((text) => text !== undefined);
-      warnings.push(...hiddenNameWarnings(context.withheldNames, [...folderTexts(loadedFolder, features.assistant), ...promptTexts]));
+      warnings.push(...hiddenNameWarnings(context.hiddenTypesByRole, [...folderTexts(loadedFolder, features.assistant), ...promptTexts]));
       const tracingNote = tracingOptIn === undefined ? undefined : tracingNotice(applyTracingSetting(tracingOptIn.optIn));
       if (tracingNote !== undefined) warnings.push({ event: 'assistant.tracing_variables', message: tracingNote });
       return warnings.length === 0 ? providerConfigured.outcome : { ok: true, warnings };

@@ -1,11 +1,12 @@
-import type { ExtensionRequest, ProfileExtension } from '@neburyx/contracts';
+import { roleSchema, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { rmSync } from 'node:fs';
 import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
-import { hiddenTypesNowOf, routeCatalogsFor, withheldNamesByRole, type RouteCatalogs } from './route-catalogs.js';
+import { hiddenTypesByAiRole, hiddenTypesNowOf, routeCatalogsFor, type RouteCatalogs } from './route-catalogs.js';
 import type { PolicyProvider } from '../seams/seams.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
@@ -121,7 +122,7 @@ describe('what is hidden of a source, read anew', () => {
   });
 });
 
-describe('the names withheld from a role', () => {
+describe('what is hidden from the roles that may use the AI features', () => {
   const declaring = hiddenMapping({
     entities: [
       { type: 'person', label: 'Person', stable_id: 'id', search: ['id'], display: { name: 'Shown name' } },
@@ -130,18 +131,34 @@ describe('the names withheld from a role', () => {
       { type: 'vault', label: 'Vault', stable_id: 'id', search: ['id'], display: { name: 'Strongroom' } },
     ],
   });
-  const ruled = { ...declaring, typeRules: { demo: { viewer: { entities: ['member'], relationships: [] }, investigator: { entities: [], relationships: ['KNOWS'] } } } };
+  const rule = { entities: ['member'], relationships: [] };
+  const ruledFor = (roles: readonly string[]) => ({ ...declaring, typeRules: { demo: Object.fromEntries(roles.map((role) => [role, rule])) } });
+  const namesByRole = (hidden: ReturnType<typeof hiddenTypesByAiRole>) => Object.fromEntries(Object.entries(hidden['demo'] ?? {}).map(([role, each]) => [role, each.names]));
 
-  it('are none for a mapping with no rule', () => {
-    expect(withheldNamesByRole(declaring)).toEqual({});
+  it('is nothing for a mapping with no rule, and nothing for a rule of a viewer alone', () => {
+    expect(hiddenTypesByAiRole(declaring)).toEqual({});
+    expect(hiddenTypesByAiRole(ruledFor(['viewer']))).toEqual({});
   });
 
-  it('are those of each role the rule names, the type that shares a label with a named one among them, and none of another role', () => {
-    expect(withheldNamesByRole(ruled)).toEqual({ demo: { viewer: ['person', 'Person', 'Shown name', 'member', 'KNOWS', 'OWNS', 'OPENS'], investigator: ['KNOWS'] } });
+  it('is given for exactly the roles the role policy lets use the AI features', async () => {
+    const policy = createRolePolicy();
+    const able = await Promise.all(
+      roleSchema.options.map(async (role) => {
+        const decision = await policy.decidePerson?.({ principal: { ...LOCAL_IDENTITY.principal, role, grantsVersion: 1 } });
+        return decision?.allowed === true && decision.capabilities.includes('ai') ? [role] : [];
+      }),
+    );
+    expect(able.flat()).toEqual(['administrator', 'investigator']);
+    expect(Object.keys(hiddenTypesByAiRole(ruledFor(roleSchema.options))['demo'] ?? {})).toEqual(able.flat());
   });
 
-  it('are the names a route is handed for a person of that role', async () => {
+  it('names what the rule of each role hides, the type that shares a label with a named one among them', () => {
+    const ruled = { ...declaring, typeRules: { demo: { investigator: rule, administrator: { entities: [], relationships: ['KNOWS'] } } } };
+    expect(namesByRole(hiddenTypesByAiRole(ruled))).toEqual({ investigator: ['person', 'Person', 'Shown name', 'member', 'KNOWS', 'OWNS', 'OPENS'], administrator: ['KNOWS'] });
+  });
+
+  it('is what a route is handed for a person of that role, the view included', async () => {
     const seen = await handed({ mapping: declaring, ...withHidden({ entityTypes: ['member', 'person'] }) });
-    expect(withheldNamesByRole(ruled)['demo']?.viewer).toEqual(seen.hiddenTypes?.('demo')?.names);
+    expect(hiddenTypesByAiRole(ruledFor(['investigator']))['demo']?.investigator).toEqual(seen.hiddenTypes?.('demo'));
   });
 });

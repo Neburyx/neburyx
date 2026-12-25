@@ -611,8 +611,8 @@ export interface ConfigureContext {
   readonly retention?: { readonly evidencePacksDays?: number };
   /** The types of each source with the description the mapping gives each, so that the extension can say at start-up which descriptions it will not use. */
   readonly typeDescriptions?: Readonly<Record<string, TypeDescriptions>>;
-  /** For each source and role a type rule hides something from, the names the product withholds from that role, so that the extension can say at start-up which of the operator's texts name one. */
-  readonly withheldNames?: Readonly<Record<string, Readonly<Partial<Record<NonNullable<ResolvedPrincipal['role']>, readonly string[]>>>>>;
+  /** For each source, what a type rule hides from each role that may use the AI features, so that the extension can say at start-up which of the operator's texts name some of it. */
+  readonly hiddenTypesByRole?: Readonly<Record<string, Readonly<Partial<Record<NonNullable<ResolvedPrincipal['role']>, HiddenTypes>>>>>;
   /**
    * Given to the sign-in code alone: the mode and provider the mapping names, the origin browsers use, as `server.public_url` gave it, the organization's name,
    * the `auth.session`, `auth.lockout` and `auth.sign_in_limits` blocks as written, the allowlist of `auth.break_glass`, the name of the variable `auth.totp_key_env` gives and the `links` block.

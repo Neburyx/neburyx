@@ -29,7 +29,7 @@ export const typeParametersOf = (intent: AskIntent): ReadonlyMap<string, keyof H
   new Map(intent.kind === 'template' ? namedBy(intent.settings, '').flatMap(([kind, name]) => (name.startsWith('$') ? [[name.slice(1), kind] as const] : [])) : []);
 
 /** A query of the folder's own is refused by the gate for a person with a hidden type, so it is not offered to one; a template intent is when all it names is in their view. */
-function permitted(intent: AskIntent, hidden: HiddenTypes): boolean {
+export function permitted(intent: AskIntent, hidden: HiddenTypes): boolean {
   if (intent.kind !== 'template') return false;
   return namedBy(intent.settings, '').every(([kind, name]) => name.startsWith('$') || hidden.shown[kind].includes(name));
 }
