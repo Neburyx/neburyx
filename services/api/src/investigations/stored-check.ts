@@ -18,7 +18,7 @@ interface StoredCheckDeps extends VisibleItemsDeps {
 export function createStoredCheck(deps: StoredCheckDeps): (context: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }) => NonNullable<ExtensionRequest['checkStored']> {
   const check = createReferenceCheck(deps);
   return ({ traceId, principal, signal }) =>
-    async ({ investigationId, sourceId, madeUnder }, copies) => {
+    async ({ investigationId, sourceId, madeUnder, rejectUnfinished }, copies) => {
       const asked = copies.map((): 'checked' => 'checked');
       if (madeUnder === COMMUNITY_POLICY_VERSION) return { restricted: false, sourceChanged: false, copies: asked };
       const { investigation } = await deps.investigations.stored({ id: investigationId, principal });
@@ -29,6 +29,20 @@ export function createStoredCheck(deps: StoredCheckDeps): (context: { readonly t
       if (!sameAllowance(madeUnder, policyVersion)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { restriction } = view;
       if (restriction === undefined) return { restricted: false, sourceChanged: false, copies: asked };
-      return { restricted: true, sourceChanged: false, copies: await check({ traceId, principal, sourceId, restriction, judgedUnder: policyVersion, copies, ...(signal === undefined ? {} : { signal }) }) };
+      let unfinished: AppError | undefined;
+      const answered = await check({
+        traceId,
+        principal,
+        sourceId,
+        restriction,
+        judgedUnder: policyVersion,
+        copies,
+        ...(signal === undefined ? {} : { signal }),
+        onUnchecked: (failure) => {
+          unfinished = failure;
+        },
+      });
+      if (rejectUnfinished === true && unfinished !== undefined) throw unfinished;
+      return { restricted: true, sourceChanged: false, copies: answered };
     };
 }

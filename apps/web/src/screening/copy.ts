@@ -1,3 +1,4 @@
+import { EXPORT_HIDDEN_NOTE } from '@neburyx/contracts';
 import type { ScreeningElement } from '@neburyx/contracts';
 
 type SkipReason = NonNullable<ScreeningElement['skipReason']>;
@@ -36,6 +37,9 @@ export const SCREENING_COPY = {
   outsideView: 'Outside the current view',
   foot: 'Local lists only. Nothing left this server.',
   partlyScreenedChip: 'Partly screened',
+  matchesNotShownUncounted: 'Matches not shown, cap reached',
+  /** Stands wherever no figure is sent, whether or not anything was left out, so it says nothing about what the person cannot read. */
+  readableOnly: EXPORT_HIDDEN_NOTE,
   noMatchAmongCompared: 'No match among the values compared',
   nothingScreenedTitle: 'Nothing was screened',
   nothingScreenedNoList: 'No operator list is loaded on this server, so there was nothing to compare against. This is not “no match”.',

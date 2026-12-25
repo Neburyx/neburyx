@@ -1,5 +1,8 @@
-import { ExtensionRefusal, MAX_READ_REFS, screeningResponseSchema, type AuditEvent, type ElementRefs, type ElementsScope, type ExtensionRequest, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { communityDecision, entityViewKey, ExtensionRefusal, MAX_READ_REFS, screeningResponseSchema, type AuditEvent, type ElementRefs, type ElementsScope, type ExtensionRequest, type GraphNode, type ProfileExtension, type SummaryReading } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { communitySeams } from '../../../../services/api/src/seams/community-seams.js';
+import type { Seams } from '../../../../services/api/src/seams/seams.js';
+import { searchMappingOf, startSearchApp, widget } from '../../../../services/api/src/testing/search-app.js';
 import type { ScreeningRun } from './screen-list.js';
 import { createScreeningRoute } from './screening-route.js';
 import { createScreeningStore, type ScreeningBinding } from './screening-store.js';
@@ -44,6 +47,10 @@ function requestOf(read: (scope: ElementsScope, refs: ElementRefs) => Promise<Su
     caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), summarize: () => Promise.reject(new Error('unused')) } as never,
     signal: new AbortController().signal,
     investigation: { id: INVESTIGATION, sourceId: SOURCE },
+    sourceGranted: () => Promise.resolve(true),
+    policyVersion: () => Promise.resolve('none'),
+    // with no sign-in nothing of a stored copy is asked about
+    checkStored: (_scope, copies) => Promise.resolve({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }),
     params: { id: INVESTIGATION, screeningId: 'unset' },
     query: { mask: 'false' },
     screeningRoles: () => new Map([['widget', { names: ['label'], identifiers: [{ property: 'serial', kind: 'serialtag' }] }]]),
@@ -170,7 +177,7 @@ describe('the route that reads a screening', () => {
     const read = (_scope: ElementsScope, refs: ElementRefs) => Promise.resolve(reading(refs.entities.filter((entity) => entity.stableId === 'b').map((entity) => nodeOf(entity.stableId))));
     const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(read)));
     expect(shown.elements.map((item) => [item.state, item.skipReason, item.matches.length])).toEqual([['skipped', 'unavailable', 0], ['screened', undefined, 1]]);
-    expect(shown.coverage.matches.value).toBe(1);
+    expect(shown.coverage).toMatchObject({ matches: { value: 1 } });
   });
 
   it('shows every screened element as skipped (unavailable) when the mapping no longer says what to screen, as nothing can then be checked against the mask', async () => {
@@ -191,8 +198,7 @@ describe('the route that reads a screening', () => {
     const run = runOf([{ ...matched('a'), matchedCount: 14 }], { matches: { quality: 'lowerBound', value: 14, scope: 'matches' }, matchesNotShown: { quality: 'lowerBound', value: 13, scope: 'matches' } });
     const { ask, screeningId } = setup(run);
     const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(everyone())));
-    expect(shown.coverage.matches).toEqual({ quality: 'lowerBound', value: 14, scope: 'matches' });
-    expect(shown.coverage.matchesNotShown).toEqual({ quality: 'lowerBound', value: 13, scope: 'matches' });
+    expect(shown.coverage).toMatchObject({ matches: { quality: 'lowerBound', value: 14, scope: 'matches' }, matchesNotShown: { quality: 'lowerBound', value: 13, scope: 'matches' } });
   });
 });
 
@@ -212,6 +218,20 @@ describe('the cap of matches a viewer sees', () => {
     const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(everyone())));
     expect(shown.elements.map((item) => [item.matches.length, item.matchedCount])).toEqual([[3, 3], [0, 3]]);
     expect(shown.coverage).toMatchObject({ matches: { value: 6 }, matchesNotShown: { value: 3 }, matchCap: 3 });
+  });
+});
+
+describe('what a restricted viewer is told of a partly screened element that is still listed', () => {
+  // the panel says "no match" among the compared values of such an element exactly when its count of matches is 0, so the route must never lower that count and keep the element listed
+  it('keeps the count of matches the run found, also past the cap, and lists an element masked now as skipped instead', async () => {
+    const partly = (id: string, found: number) => element(id, { state: 'partly-screened', notCompared: [{ reason: 'masked', count: 1 }], matches: Array.from({ length: found }, (_, at) => match(`e-${id}-${at}`)), matchedCount: found });
+    const run = runOf([partly('left-out', 2), partly('first', 1), partly('past-cap', 1), partly('none', 0), partly('masked-now', 1)], { matchCap: 1 });
+    const { ask, screeningId } = setup(run);
+    const read = (_scope: ElementsScope, refs: ElementRefs) => Promise.resolve(reading(refs.entities.map((entity) => nodeOf(entity.stableId, entity.stableId === 'masked-now' ? ['label'] : []))));
+    const restricted: ExtensionRequest['checkStored'] = (_scope, copies) => Promise.resolve({ restricted: true, sourceChanged: false, copies: copies.map((_, at) => (at === 0 ? ('unchecked' as const) : ('checked' as const))) });
+    const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(read, { checkStored: restricted })));
+    expect(shown.elements.map((item) => [item.key, item.state, item.matches.length, item.matchedCount])).toEqual([[key('first'), 'partly-screened', 1, 1], [key('past-cap'), 'partly-screened', 0, 1], [key('none'), 'partly-screened', 0, 0], [key('masked-now'), 'skipped', 0, 0]]);
+    expect(shown.coverage).toEqual({ complete: true });
   });
 });
 
@@ -235,7 +255,7 @@ describe('the store of finished screenings', () => {
     const store = createScreeningStore({ maxHeld: 2 });
     const [first, second, third] = [store.put(OWNER, runOf([])), store.put(OWNER, runOf([])), store.put(OWNER, runOf([]))];
     const asked = { userId: OWNER.userId, investigationId: INVESTIGATION, sourceId: SOURCE };
-    expect([store.find(first, asked), store.find(second, asked), store.find(third, asked)].map((run) => run !== undefined)).toEqual([false, true, true]);
+    expect([store.find(first, asked), store.find(second, asked), store.find(third, asked)].map((found) => found !== undefined)).toEqual([false, true, true]);
   });
 
   it('forgets a screening once it has expired and gives room to a new one', () => {
@@ -296,5 +316,211 @@ describe('the event of a screening that is read', () => {
     const { ask, screeningId } = setup(runOf([skipped]), { auditFailure: new Error('the audit store is down') });
     expect(await refusalOf(ask(screeningId, requestOf(everyone(), {}, seen)))).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(seen.refs).toEqual([]);
+  });
+});
+
+const UNDER = 'investigator.g1.s0.m0';
+const SCREENED_ENTITIES = [
+  { type: 'widget', label: 'Widget', stable_id: 'widgetId', search: ['widgetId', 'ownerName'], screening: { names: ['ownerName'] } },
+  { type: 'gadget', label: 'Gadget', stable_id: 'gadgetId', search: ['gadgetId'] },
+];
+const demoRef = (stableId: string, entityType = 'widget') => ({ sourceId: 'demo', entityType, stableId });
+const demoElement = (stableId: string, over: Partial<Element> = {}, entityType = 'widget'): Element => ({ key: entityViewKey(demoRef(stableId, entityType)), entityType, state: 'screened', notCompared: [], matches: [], matchedCount: 0, ...over });
+const demoMatched = (stableId: string): Element => demoElement(stableId, { matches: [match(`e-${stableId}`)], matchedCount: 1 });
+const SKIPPED = { state: 'skipped', skipReason: 'nothing-to-compare' } as const;
+
+/** The real application and gate with the screening route alone, for a signed-in person whose type `gadget` is hidden once a case says so. A widget whose ID starts `widget-gained` has gained that type since. */
+async function applicationOf(run: ScreeningRun, binding: Partial<ScreeningBinding> = {}) {
+  const held = { granted: true, hidden: false, auditRefused: false, changeAfter: Number.POSITIVE_INFINITY, decisions: 0, changeOnRead: false, changed: false, failing: undefined as 'unavailable' | 'timeout' | undefined };
+  const policy: Seams['policy'] = {
+    authorizeSource: () => Promise.resolve(held.granted ? { allowed: true } : { allowed: false, reason: 'no-grant' }),
+    decidePerson: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1' }),
+    decideSource: () => {
+      held.decisions += 1;
+      if (!held.granted) return Promise.resolve({ allowed: false, reason: 'no-grant' });
+      const sensitiveGrant = held.changed || held.decisions > held.changeAfter;
+      return Promise.resolve({ ...communityDecision(), sensitiveGrant, restrictedEntityTypes: held.hidden ? ['gadget'] : [], policyVersion: sensitiveGrant ? 'investigator.g1.s1.m0' : UNDER });
+    },
+  };
+  const events: AuditEvent[] = [];
+  const audit = {
+    record: async (event: AuditEvent) => {
+      if (held.auditRefused && event.action === 'graph.read_refs') throw new Error('the audit is down');
+      events.push(event);
+    },
+  };
+  const store = createScreeningStore();
+  const extension: ProfileExtension = { name: 'screening', routeGroups: [{ routes: [createScreeningRoute({ store: () => store, durable: () => audit })] }] };
+  const rig = await startSearchApp({
+    mapping: searchMappingOf({ entities: SCREENED_ENTITIES }),
+    rows: [widget(1)],
+    held: ['widget/widget-first', 'widget/widget-second', 'widget/widget-gained', 'widget/widget-gained-too', 'gadget/gadget-first'],
+    policy,
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }),
+    appOptions: { extension, previewOn: true, seams: { ...communitySeams(), audit, readAudit: audit, policy } },
+  });
+  const opened = await rig.app.inject({ method: 'POST', url: '/v1/investigations', payload: JSON.stringify({ sourceId: 'demo', entity: demoRef('widget-first') }), headers: { 'content-type': 'application/json' } });
+  expect(opened.statusCode).toBeLessThan(300);
+  const investigationId = opened.json<{ investigation: { id: string } }>().investigation.id;
+  const person = await rig.store.localPrincipal();
+  const screeningId = store.put({ userId: person.id, investigationId, sourceId: 'demo', mask: false, policyVersion: UNDER, ...binding }, run);
+  const execute = rig.executor.execute.bind(rig.executor);
+  rig.executor.execute = async (call) => {
+    if (!call.templateId.startsWith('entity-load')) return execute(call);
+    if (held.changeOnRead) held.changed = true;
+    if (held.failing === 'unavailable') return { status: 'unavailable', reason: 'unreachable' };
+    if (held.failing === 'timeout') return { status: 'timeout' };
+    const answer = await execute(call);
+    // as the source answers a statement that refuses the label of the hidden type
+    const refused = /NOT \w+:`Gadget`/.test(call.cypher);
+    return answer.status === 'rows' && refused ? { ...answer, rows: answer.rows.filter((row) => !JSON.stringify(row).includes('widget-gained')) } : answer;
+  };
+  events.length = 0;
+  rig.executor.calls.length = 0;
+  held.decisions = 0;
+  const read = async (query = '', id = screeningId) => {
+    const answer = await rig.app.inject({ url: `/v1/investigations/${investigationId}/screenings/${id}${query}` });
+    const body = answer.json<{ error?: { code: string; details?: { reason?: string } } }>();
+    return { status: answer.statusCode, code: body.error?.code, reason: body.error?.details?.reason, text: answer.body.replace(/"traceId":"[^"]*"/, '"traceId":"-"'), shown: () => screeningResponseSchema.parse(body) };
+  };
+  return { ...rig, held, read, events, screeningEvents: () => events.filter((event) => event.action === 'screening.read'), stop: () => rig.app.close() };
+}
+
+const RUN_OF_ONE = runOf([demoMatched('widget-first')]);
+const UNKNOWN_ID = '0192f000-0000-7000-8000-0000000000ff';
+
+describe('a screening of a person with no grant on its source', () => {
+  it('is NOT_FOUND with one denied event and no read, the same for a screening held and for one that is not', async () => {
+    const rig = await applicationOf(RUN_OF_ONE);
+    rig.held.granted = false;
+    const answer = await rig.read();
+    expect(answer).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(rig.screeningEvents().map((event) => [event.result, event.sourceId])).toEqual([['denied', 'demo']]);
+    expect((await rig.read('', UNKNOWN_ID)).text).toBe(answer.text);
+    expect(rig.executor.calls).toEqual([]);
+    rig.held.granted = true;
+    expect((await rig.read()).status).toBe(200);
+    await rig.stop();
+  });
+});
+
+describe('a screening made under other access than the person has now', () => {
+  it.each([
+    ['another count of their grants', { policyVersion: 'investigator.g0.s0.m0' }, ''],
+    ['another role', { policyVersion: 'viewer.g1.s0.m0' }, ''],
+    ['another grant of sensitive values', { policyVersion: 'investigator.g1.s1.m0' }, ''],
+    ['no recorded version', { policyVersion: undefined }, ''],
+    ['the version of no sign-in', { policyVersion: 'none' }, ''],
+    ['values, where this read is masked', {}, '?mask=true'],
+  ])('answers as an expired one, with no source read: %s', async (_label, binding, query) => {
+    const { policyVersion, ...rest } = { policyVersion: UNDER as string | undefined, ...binding };
+    const rig = await applicationOf(RUN_OF_ONE, { ...rest, policyVersion } as Partial<ScreeningBinding>);
+    const answer = await rig.read(query);
+    expect(answer).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(answer.text).toBe((await rig.read(query, UNKNOWN_ID)).text);
+    expect(rig.executor.calls).toEqual([]);
+    expect(rig.screeningEvents()).toEqual([]);
+    await rig.stop();
+  });
+
+  it('shows one made masked to a read that asks for no mask', async () => {
+    const rig = await applicationOf(RUN_OF_ONE, { mask: true });
+    expect((await rig.read('?mask=false')).status).toBe(200);
+    await rig.stop();
+  });
+
+  it.each([
+    ['re-pointed', { sourceIdentityHash: 'another-database' }, {}],
+    ['removed', { sourceId: 'gone' }, { sourceId: 'gone' }],
+  ])('answers as an expired one, with no source read, once the source is %s', async (_label, change, binding) => {
+    const rig = await applicationOf(RUN_OF_ONE, binding);
+    Object.assign(rig.store.investigations[0] as object, change);
+    const answer = await rig.read();
+    expect(answer).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(rig.executor.calls).toEqual([]);
+    expect(rig.screeningEvents()).toEqual([]);
+    await rig.stop();
+  });
+});
+
+describe('a screening read by a person from whom a type is hidden', () => {
+  const run = runOf([
+    demoMatched('widget-first'),
+    demoMatched('widget-gained'),
+    demoElement('widget-gained-too', SKIPPED),
+    demoElement('widget-second', SKIPPED),
+    demoElement('gadget-first', SKIPPED, 'gadget'),
+    element('unused', { key: JSON.stringify(['unresolved', 1]), entityType: undefined, state: 'skipped', skipReason: 'unavailable' }),
+    demoElement('widget-gone', { state: 'not-reached' }),
+  ], { complete: false, stoppedIn: 'list-one' });
+
+  it('is read again element by element, screened or not; what does not come back is left out and no figure is sent', async () => {
+    const rig = await applicationOf(run);
+    rig.held.hidden = true;
+    const answer = await rig.read();
+    const shown = answer.shown();
+    expect(shown.elements.map((item) => [item.key, item.state, item.matches.length])).toEqual([[entityViewKey(demoRef('widget-first')), 'screened', 1], [entityViewKey(demoRef('widget-second')), 'skipped', 0]]);
+    expect(shown.coverage).toEqual({ complete: false });
+    expect(answer.text).not.toMatch(/widget-gained|widget-gone|gadget-first|unresolved|stoppedIn/);
+    expect(rig.screeningEvents().map((event) => event.detail)).toEqual([{ delivered: { items: 2 } }]);
+    await rig.stop();
+  });
+
+  it('sends no figure where nothing it holds comes back', async () => {
+    const rig = await applicationOf(runOf([element('unused', { key: JSON.stringify(['unresolved', 1]), entityType: undefined, state: 'skipped', skipReason: 'unavailable' })]));
+    rig.held.hidden = true;
+    const shown = (await rig.read()).shown();
+    expect([shown.elements, shown.coverage]).toEqual([[], { complete: true }]);
+    await rig.stop();
+  });
+});
+
+describe('a screening read while the access to its source changes', () => {
+  const run = runOf([demoMatched('widget-first'), demoElement('widget-second', SKIPPED)]);
+
+  it.each([
+    ['as the elements are read', true, { changeOnRead: true }],
+    ['as the elements are read, with no type hidden', false, { changeOnRead: true }],
+    ['between the decision of the check and that of its read', true, { changeAfter: 3 }],
+  ])('is CONFLICT and sends nothing, where it changes %s', async (_label, hidden, change) => {
+    const rig = await applicationOf(hidden ? run : runOf([demoMatched('widget-first'), demoElement('widget-second', SKIPPED)]));
+    Object.assign(rig.held, { hidden }, change);
+    const answer = await rig.read();
+    expect(answer).toMatchObject({ status: 409, code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(answer.text).not.toContain('list-one');
+    expect(rig.screeningEvents()).toEqual([]);
+    await rig.stop();
+  });
+});
+
+describe('a screening that cannot be checked', () => {
+  // nothing of it was screened, so the check of what it holds is its only read
+  const skippedOnly = runOf([demoElement('widget-first', SKIPPED), demoElement('widget-second', SKIPPED)]);
+
+  it.each([
+    ['the source is unavailable', { failing: 'unavailable' as const }, 503, 'SOURCE_UNAVAILABLE'],
+    ['the source does not answer in time', { failing: 'timeout' as const }, 504, 'QUERY_TIMEOUT'],
+    ['the read cannot be audited', { auditRefused: true }, 503, 'AUDIT_UNAVAILABLE'],
+  ])('is refused, sends nothing and is kept, where %s', async (_label, fault, status, code) => {
+    const rig = await applicationOf(skippedOnly);
+    Object.assign(rig.held, { hidden: true }, fault);
+    const answer = await rig.read();
+    expect(answer).toMatchObject({ status, code });
+    expect(answer.text).not.toContain('widget-');
+    expect(rig.screeningEvents()).toEqual([]);
+    Object.assign(rig.held, { failing: undefined, auditRefused: false });
+    expect((await rig.read()).shown().elements).toHaveLength(2);
+    await rig.stop();
+  });
+});
+
+describe('a screening read with no change of access and no hidden type', () => {
+  it('is shown with its matches and every figure, the skipped element it holds not read', async () => {
+    const rig = await applicationOf(runOf([demoMatched('widget-first'), demoElement('widget-gone', SKIPPED)]));
+    const shown = (await rig.read()).shown();
+    expect(shown.elements.map((item) => [item.state, item.matches.length])).toEqual([['screened', 1], ['skipped', 0]]);
+    expect(shown.coverage).toMatchObject({ matches: { value: 1 }, skipped: { value: 1 }, complete: true });
+    expect(rig.executor.calls.filter((call) => call.templateId.startsWith('entity-load'))).toHaveLength(1);
+    await rig.stop();
   });
 });

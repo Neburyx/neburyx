@@ -1,14 +1,14 @@
-import { ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, type AuditSink, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, sourceVersionNow, type AuditSink, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles, type StoredElements } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { capMatches, type ScreeningRun } from './screen-list.js';
-import type { ScreeningStore } from './screening-store.js';
-import { storeThreadDelivery } from './thread-delivery.js';
+import type { FoundScreening, ScreeningStore } from './screening-store.js';
+import { requireThreadSource, storeThreadDelivery } from './thread-delivery.js';
 
 const SCREENING_URL = '/v1/investigations/:id/screenings/:screeningId';
 const SCREENING_READ_ACTION = 'screening.read';
 
 type Element = ScreeningRun['elements'][number];
-type ScreenedLabel = ScreeningResponse['coverage']['screened'];
+type ScreenedLabel = ScreeningRun['coverage']['screened'];
 
 const canonical = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -62,6 +62,32 @@ async function recheck(request: ExtensionRequest, scope: { readonly investigatio
   });
 }
 
+/**
+ * Whether a held screening may be served under the person's access now: made under the very version their decision on the source has, and not with the mask off where this read masks. With no sign-in there is nothing to differ.
+ */
+const madeUnderThisAccess = (held: FoundScreening, sourceVersion: string | undefined, mask: boolean): boolean =>
+  sourceVersion === COMMUNITY_POLICY_VERSION || (sourceVersion !== undefined && held.policyVersion === sourceVersion && (held.mask || !mask));
+
+/** The element a key names, as a copy to check; a key that names none holds nothing. */
+function copyOf(key: string, sourceId: string): StoredElements {
+  const read = readViewKeys([key], sourceId);
+  return read.ok ? { entities: read.refs.entities, relationships: [...read.refs.edges, ...read.refs.aggregates, ...read.refs.derived] } : { entities: [], relationships: [] };
+}
+
+/**
+ * The elements the person may still be told of. Nothing of a source since removed or re-pointed is served, and where their access hides a type every element the screening holds, screened or not, is read again: one that does not come back,
+ * or that no reference names, is left out. A check that cannot finish rejects with why, so that an empty result is never mistaken for one with nothing found.
+ */
+async function stillHeld(request: ExtensionRequest, scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined }, elements: readonly Element[]): Promise<{ readonly restricted: boolean; readonly elements: readonly Element[] }> {
+  if (request.checkStored === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+  const held = elements.map((element) => ({ element, copy: copyOf(element.key, scope.sourceId) }));
+  const { restricted, sourceChanged, copies } = await request.checkStored({ ...scope, rejectUnfinished: true }, held.map(({ copy }) => copy));
+  if (sourceChanged) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+  if (!restricted) return { restricted, elements };
+  const named = ({ entities, relationships }: StoredElements): boolean => entities.length + relationships.length > 0;
+  return { restricted, elements: held.filter(({ copy }, at) => named(copy) && copies[at] === 'checked').map(({ element }) => element) };
+}
+
 /** The size and coverage of what is shown: the counts of the elements as they read now, and the matches of the elements still shown as findings. The figures of the run itself (the cap, the comparisons, whether it finished) stand. */
 function coverageOf(stored: ScreeningRun['coverage'], elements: readonly Element[]): ScreeningResponse['coverage'] {
   const count = (state: Element['state']): number => elements.filter((element) => element.state === state).length;
@@ -104,8 +130,9 @@ export interface ScreeningRouteOptions {
 }
 
 /**
- * One screening of the caller's own, in an investigation of theirs: the result the store holds, with every element read again through the gate for this viewer and this request's mask before it is shown. A screening that is another
- * person's, of another investigation or source, expired or unknown is `NOT_FOUND` with the same body in every case, so the route is not a way to learn that one exists. The response and the logs hold no value of a list or of an element.
+ * One screening of the caller's own, in an investigation of theirs on a source they hold the grant of: the result the store holds, with every element read again through the gate for this viewer and this request's mask before it is shown. A screening that is another
+ * person's, of another investigation or source, expired or unknown, made under other access or of a source since removed or re-pointed is `NOT_FOUND` with the same body in every case, so the route is not a way to learn that one exists. Where
+ * the person's access hides a type, the result holds no figure of its coverage. The response and the logs hold no value of a list or of an element.
  */
 export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionRoute {
   return {
@@ -114,6 +141,7 @@ export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionR
     refusalAction: 'screening.read',
     permission: 'principal',
     capability: 'ai',
+    oneDecision: true,
     params: screeningParamsSchema,
     query: screeningQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
@@ -122,18 +150,22 @@ export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionR
       const { investigation } = request;
       const store = options.store();
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+      await requireThreadSource(request, SCREENING_READ_ACTION, investigation);
       const { screeningId } = screeningParamsSchema.parse(request.params);
-      const run = store.find(screeningId, { userId: request.principalId, investigationId: investigation.id, sourceId: investigation.sourceId });
-      if (run === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      const found = store.find(screeningId, { userId: request.principalId, investigationId: investigation.id, sourceId: investigation.sourceId });
       const mask = screeningQuerySchema.parse(request.query ?? {}).mask === 'true';
+      const sourceVersion = await sourceVersionNow(request, investigation.sourceId);
+      if (found === undefined || !madeUnderThisAccess(found, sourceVersion, mask)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      const { run } = found;
+      const held = await stillHeld(request, { investigationId: investigation.id, sourceId: investigation.sourceId, madeUnder: sourceVersion }, run.elements);
       // the run's cap is applied here, over the elements still readable: a match of an element this viewer can no longer see takes no room from one they can
-      const elements = capMatches(await recheck(request, { investigationId: investigation.id, sourceId: investigation.sourceId, mask }, run.elements), run.coverage.matchCap);
+      const elements = capMatches(await recheck(request, { investigationId: investigation.id, sourceId: investigation.sourceId, mask }, held.elements), run.coverage.matchCap);
       await storeThreadDelivery(options.durable, request, SCREENING_READ_ACTION, investigation, { resourceType: 'screening', resourceRef: screeningId, detail: { delivered: { items: elements.length } } });
       return {
         screeningId,
         lists: run.lists.map((list) => ({ listId: list.listId, version: list.version, provenance: list.provenance, sha256: list.sha256, loadedAt: list.loadedAt, entryCount: list.entryCount })),
         elements: elements.map((element) => ({ key: element.key, ...(element.entityType === undefined ? {} : { entityType: element.entityType }), state: element.state, ...(element.skipReason === undefined ? {} : { skipReason: element.skipReason }), notCompared: [...element.notCompared], matches: element.matches.map(presentMatch), matchedCount: element.matchedCount })),
-        coverage: coverageOf(run.coverage, elements),
+        coverage: held.restricted ? { complete: run.coverage.complete } : coverageOf(run.coverage, elements),
       };
     },
   };

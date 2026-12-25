@@ -142,6 +142,50 @@ describe('the Screening panel: the results of a stored screening', () => {
     expect(screen.getByText('9 entities · 2 operator lists · no network · stopped'.replace('9', '2'))).toBeTruthy();
   });
 
+  it('draws no count where the server sends no figure, still says the run stopped, and draws every card', async () => {
+    const elements = [
+      element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 3 }),
+      element('ent-2', { state: 'partly-screened', notCompared: [{ reason: 'masked', count: 1 }] }),
+      element('ent-3', { state: 'partly-screened', notCompared: [{ reason: 'masked', count: 1 }] }),
+      element('ent-4', { state: 'partly-screened', notCompared: [{ reason: 'masked', count: 1 }] }),
+      element('ent-5', { state: 'partly-screened', notCompared: [{ reason: 'masked', count: 1 }] }),
+      element('ent-6', { state: 'skipped', skipReason: 'nothing-to-compare' }),
+      element('ent-7', { state: 'not-reached' }),
+      element('ent-8'),
+    ];
+    const h = harness(async () => ok({ ...result(elements), coverage: { complete: false } }));
+    render(h.tree);
+    expect(await screen.findByText('Screening stopped at its comparison limit')).toBeTruthy();
+    const panel = page();
+    expect(within(panel).getByText('2 operator lists · no network · stopped')).toBeTruthy();
+    expect([...panel.querySelectorAll('.screening-heading-title')].map((heading) => heading.textContent)).toEqual(['Possible matches', 'Partly screened', 'Not shown', 'Skipped', 'Not reached', 'No match']);
+    expect(panel.querySelectorAll('.screening-heading-note')).toHaveLength(4);
+    expect(within(panel).getByText(SCREENING_COPY.matchesNotShownUncounted)).toBeTruthy();
+    expect(within(panel).getAllByText('Not compared: 1 value masked')).toHaveLength(4);
+    expect(within(panel).getAllByText(SCREENING_COPY.noMatchAmongCompared)).toHaveLength(4);
+    expect(within(panel).queryByRole('button', { name: /partly screened/ })).toBeNull();
+    expect(panel.textContent).not.toMatch(/cap: \d|\d entit|2 matches/);
+  });
+
+  it.each([
+    ['nothing is left to list', [] as ReturnType<typeof element>[], []],
+    ['every match is left out and unmatched elements remain', [element('ent-1')], []],
+    ['a possible match is still listed', [element('ent-1', { matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1 }), element('ent-2')], ['Possible matches', 'No match']],
+  ])('says that only what can be read now is listed where no figure is sent and %s', async (_name, elements, headings) => {
+    const h = harness(async () => ok({ ...result(elements), coverage: { complete: true } }));
+    render(h.tree);
+    expect(await screen.findByText(SCREENING_COPY.readableOnly)).toBeTruthy();
+    expect([...page().querySelectorAll('.screening-heading-title')].map((heading) => heading.textContent)).toEqual(headings);
+    if (headings.length === 0) expect(page().textContent).not.toMatch(/no match|nothing close|nothing matched/i);
+  });
+
+  it('draws no such line where the figures are sent', async () => {
+    const h = harness(async () => ok(result([element('ent-1')])));
+    render(h.tree);
+    expect(await screen.findByText(/no network/)).toBeTruthy();
+    expect(screen.queryByText(SCREENING_COPY.readableOnly)).toBeNull();
+  });
+
   it('draws a partly screened element with what was not compared, and never says "no match" without "among the values compared"', async () => {
     const elements = [
       element('ent-1', { state: 'partly-screened', matches: [match('list-one', 'v3', 'IR-0042', 'Same name')], matchedCount: 1, notCompared: [{ reason: 'masked', count: 1 }] }),

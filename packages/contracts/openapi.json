@@ -3730,7 +3730,7 @@
       "get": {
         "operationId": "readScreening",
         "summary": "One screening against the operator's watchlists, as the person who ran it may read it now",
-        "description": "Present only when the assistant is mounted in this build; otherwise this path answers 404 (not mounted). Returns the screening the caller ran in this investigation: the lists used (list ID, version, provenance, SHA-256, load time, entry count), the possible matches (element reference, list ID, version, provenance, entry ID, reasons, explanation, score), the elements screened in part, skipped or not reached with their reasons, the elements with no match, and the size and coverage with count labels and the cap on matches with how many were not shown. A screening is kept only for a short time and only in memory, so a restart ends it. Every element is read again through the gate for the caller with the mask of the request (query mask, default off); an element that no longer resolves, or whose screened properties are masked for the caller, is returned as skipped (unavailable or masked), never as a match or as no match. A screening of another person, of another investigation or source, an expired one and one that does not exist are all answered NOT_FOUND alike. The response holds no name or identifier value of a list or of an element.",
+        "description": "Present only when the assistant is mounted in this build; otherwise this path answers 404 (not mounted). Returns the screening the caller ran in this investigation: the lists used (list ID, version, provenance, SHA-256, load time, entry count), the possible matches (element reference, list ID, version, provenance, entry ID, reasons, explanation, score), the elements screened in part, skipped or not reached with their reasons, the elements with no match, and the size and coverage with count labels and the cap on matches with how many were not shown. A screening is kept only for a short time and only in memory, so a restart ends it. Every element is read again through the gate for the caller with the mask of the request (query mask, default off); an element that no longer resolves, or whose screened properties are masked for the caller, is returned as skipped (unavailable or masked), never as a match or as no match. A screening of another person, of another investigation or source, an expired one and one that does not exist are all answered NOT_FOUND alike, and so is one made under another version of the person’s access, one made with the mask off and asked masked, and one of a source since removed or re-pointed; none of these reads the source. A person with no grant on the source is answered NOT_FOUND. Where the person’s access hides a type, every element the screening holds is read again, one that does not come back is left out, and coverage holds complete and no figure; a check that cannot finish is refused and the screening is kept. The response holds no name or identifier value of a list or of an element.",
         "parameters": [
           {
             "name": "id",
@@ -3803,7 +3803,17 @@
             "description": "The feature of the route group is switched off (ACCESS_DENIED with the reason ai-off); or the person's role may not use AI features (ACCESS_DENIED with the reason role-not-allowed); or the person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "404": {
-            "description": "The route is not mounted, the investigation is not the caller's, or the screening is not the caller's, is expired or does not exist: NOT_FOUND",
+            "description": "The route is not mounted, the investigation is not the caller's, the caller has no grant on its source, or the screening is not the caller's, is expired, was made under other access or does not exist: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The caller's access changed while the screening was being read: CONFLICT with the reason read-access-changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -13423,284 +13433,300 @@
             }
           },
           "coverage": {
-            "type": "object",
-            "properties": {
-              "screened": {
+            "anyOf": [
+              {
                 "type": "object",
                 "properties": {
-                  "quality": {
-                    "type": "string",
-                    "enum": [
-                      "exact",
-                      "lowerBound"
-                    ]
+                  "screened": {
+                    "type": "object",
+                    "properties": {
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "lowerBound"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "value",
+                      "scope"
+                    ],
+                    "additionalProperties": false
                   },
-                  "value": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
+                  "partlyScreened": {
+                    "type": "object",
+                    "properties": {
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "lowerBound"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "value",
+                      "scope"
+                    ],
+                    "additionalProperties": false
                   },
-                  "scope": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "quality",
-                  "value",
-                  "scope"
-                ],
-                "additionalProperties": false
-              },
-              "partlyScreened": {
-                "type": "object",
-                "properties": {
-                  "quality": {
-                    "type": "string",
-                    "enum": [
-                      "exact",
-                      "lowerBound"
-                    ]
+                  "matched": {
+                    "type": "object",
+                    "properties": {
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "lowerBound"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "value",
+                      "scope"
+                    ],
+                    "additionalProperties": false
                   },
-                  "value": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
+                  "skipped": {
+                    "type": "object",
+                    "properties": {
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "lowerBound"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "value",
+                      "scope"
+                    ],
+                    "additionalProperties": false
                   },
-                  "scope": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "quality",
-                  "value",
-                  "scope"
-                ],
-                "additionalProperties": false
-              },
-              "matched": {
-                "type": "object",
-                "properties": {
-                  "quality": {
-                    "type": "string",
-                    "enum": [
-                      "exact",
-                      "lowerBound"
-                    ]
-                  },
-                  "value": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "scope": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "quality",
-                  "value",
-                  "scope"
-                ],
-                "additionalProperties": false
-              },
-              "skipped": {
-                "type": "object",
-                "properties": {
-                  "quality": {
-                    "type": "string",
-                    "enum": [
-                      "exact",
-                      "lowerBound"
-                    ]
-                  },
-                  "value": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "scope": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "quality",
-                  "value",
-                  "scope"
-                ],
-                "additionalProperties": false
-              },
-              "skippedByReason": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string",
-                  "enum": [
-                    "unavailable",
-                    "masked",
-                    "no-roles",
-                    "nothing-to-compare",
-                    "no-list-for-kind"
-                  ]
-                },
-                "additionalProperties": {
-                  "type": "object",
-                  "properties": {
-                    "quality": {
+                  "skippedByReason": {
+                    "type": "object",
+                    "propertyNames": {
                       "type": "string",
                       "enum": [
-                        "exact",
-                        "lowerBound"
+                        "unavailable",
+                        "masked",
+                        "no-roles",
+                        "nothing-to-compare",
+                        "no-list-for-kind"
                       ]
                     },
-                    "value": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
-                    },
-                    "scope": {
-                      "type": "string",
-                      "minLength": 1
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "quality": {
+                          "type": "string",
+                          "enum": [
+                            "exact",
+                            "lowerBound"
+                          ]
+                        },
+                        "value": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "scope": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "quality",
+                        "value",
+                        "scope"
+                      ],
+                      "additionalProperties": false
                     }
                   },
-                  "required": [
-                    "quality",
-                    "value",
-                    "scope"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "notReached": {
-                "type": "object",
-                "properties": {
-                  "quality": {
-                    "type": "string",
-                    "enum": [
-                      "exact",
-                      "lowerBound"
-                    ]
+                  "notReached": {
+                    "type": "object",
+                    "properties": {
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "lowerBound"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "value",
+                      "scope"
+                    ],
+                    "additionalProperties": false
                   },
-                  "value": {
+                  "matches": {
+                    "type": "object",
+                    "properties": {
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "lowerBound"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "value",
+                      "scope"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "matchCap": {
                     "type": "integer",
-                    "minimum": 0,
+                    "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
                   },
-                  "scope": {
+                  "matchesNotShown": {
+                    "type": "object",
+                    "properties": {
+                      "quality": {
+                        "type": "string",
+                        "enum": [
+                          "exact",
+                          "lowerBound"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "scope": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "quality",
+                      "value",
+                      "scope"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "comparisons": {
+                    "type": "object",
+                    "properties": {
+                      "spent": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "budget": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "spent",
+                      "budget"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  },
+                  "stoppedIn": {
                     "type": "string",
                     "minLength": 1
                   }
                 },
                 "required": [
-                  "quality",
-                  "value",
-                  "scope"
+                  "screened",
+                  "partlyScreened",
+                  "matched",
+                  "skipped",
+                  "skippedByReason",
+                  "notReached",
+                  "matches",
+                  "matchCap",
+                  "matchesNotShown",
+                  "comparisons",
+                  "complete"
                 ],
                 "additionalProperties": false
               },
-              "matches": {
+              {
                 "type": "object",
                 "properties": {
-                  "quality": {
-                    "type": "string",
-                    "enum": [
-                      "exact",
-                      "lowerBound"
-                    ]
-                  },
-                  "value": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "scope": {
-                    "type": "string",
-                    "minLength": 1
+                  "complete": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
-                  "quality",
-                  "value",
-                  "scope"
+                  "complete"
                 ],
                 "additionalProperties": false
-              },
-              "matchCap": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "matchesNotShown": {
-                "type": "object",
-                "properties": {
-                  "quality": {
-                    "type": "string",
-                    "enum": [
-                      "exact",
-                      "lowerBound"
-                    ]
-                  },
-                  "value": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "scope": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "quality",
-                  "value",
-                  "scope"
-                ],
-                "additionalProperties": false
-              },
-              "comparisons": {
-                "type": "object",
-                "properties": {
-                  "spent": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "budget": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "spent",
-                  "budget"
-                ],
-                "additionalProperties": false
-              },
-              "complete": {
-                "type": "boolean"
-              },
-              "stoppedIn": {
-                "type": "string",
-                "minLength": 1
               }
-            },
-            "required": [
-              "screened",
-              "partlyScreened",
-              "matched",
-              "skipped",
-              "skippedByReason",
-              "notReached",
-              "matches",
-              "matchCap",
-              "matchesNotShown",
-              "comparisons",
-              "complete"
-            ],
-            "additionalProperties": false
+            ]
           }
         },
         "required": [

@@ -14,7 +14,7 @@ const element: ElementRef = { sourceId: 'demo', entityType: 'person', stableId: 
 const COPIES: readonly StoredElements[] = [{ entities: [element], relationships: [] }];
 const HIDING: Restriction = { entityTypes: ['vault'], relationshipTypes: [] };
 
-function rig(options: { readonly state?: 'available' | 'removed' | 'repointed'; readonly of?: string; readonly restriction?: Restriction; readonly now?: string; readonly then?: string; readonly read?: () => Promise<never>; readonly signal?: AbortSignal } = {}) {
+function rig(options: { readonly state?: 'available' | 'removed' | 'repointed'; readonly of?: string; readonly restriction?: Restriction; readonly now?: string; readonly then?: string; readonly read?: (call: ReadRefsCall) => Promise<never>; readonly signal?: AbortSignal; readonly timeoutMs?: number } = {}) {
   const views: unknown[] = [];
   const reads: ReadRefsCall[] = [];
   const investigations = { stored: () => Promise.resolve({ investigation: { sourceId: options.of ?? 'demo', sourceState: options.state ?? 'available' } }) } as unknown as Pick<InvestigationService, 'stored'>;
@@ -27,13 +27,14 @@ function rig(options: { readonly state?: 'available' | 'removed' | 'repointed'; 
   const readRefs: ReadRefsService = {
     read: async (call) => {
       reads.push(call);
-      if (options.read !== undefined) await options.read();
+      if (options.read !== undefined) await options.read(call);
       return { nodes: [], edges: [], missing: { entities: [], edges: [] } };
     },
   };
-  const check = createStoredCheck({ investigations, access, readRefs })({ traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+  const check = createStoredCheck({ investigations, access, readRefs, ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) })({ traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, ...(options.signal === undefined ? {} : { signal: options.signal }) });
   const of = (madeUnder: string | undefined = UNDER, copies = COPIES) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder }, copies);
-  return { of, views, reads };
+  const whole = () => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder: UNDER, rejectUnfinished: true }, COPIES);
+  return { of, whole, views, reads };
 }
 
 describe('whether copies kept of an investigation may still be served', () => {
@@ -96,6 +97,20 @@ describe('whether copies kept of an investigation may still be served', () => {
   it('leaves any other internal error an error', async () => {
     const { of } = rig({ restriction: HIDING, read: () => Promise.reject(new AppError('INTERNAL_ERROR')) });
     await expect(of()).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it.each([
+    ['the source cannot be reached', new AppError('SOURCE_UNAVAILABLE'), 'SOURCE_UNAVAILABLE'],
+    ['a read runs out of time', new AppError('QUERY_TIMEOUT'), 'QUERY_TIMEOUT'],
+    ['a record cannot be read', new AppError('INTERNAL_ERROR', undefined, 'unreadable-node'), 'INTERNAL_ERROR'],
+  ])('rejects with why, for a caller that asks for a whole check, where %s', async (_label, failure, code) => {
+    const { whole } = rig({ restriction: HIDING, read: () => Promise.reject(failure) });
+    await expect(whole()).rejects.toMatchObject({ code });
+  });
+
+  it('rejects, for a caller that asks for a whole check, where its own time runs out', async () => {
+    const { whole } = rig({ restriction: HIDING, timeoutMs: 5, read: (call) => new Promise<never>((_resolve, reject) => call.signal?.addEventListener('abort', () => reject(new RequestCancelled()))) });
+    await expect(whole()).rejects.toMatchObject({ code: 'QUERY_TIMEOUT' });
   });
 
   it('is not checked for another source than the investigation’s', async () => {

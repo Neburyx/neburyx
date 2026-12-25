@@ -105,6 +105,7 @@ const SAVED_WORK: readonly InvestigationCase[] = [
   { label: 'POST /v1/investigations/:id/views/:viewId/delete', send: (id) => post(`/v1/investigations/${id}/views/${VIEW}/delete`, {}, { 'if-match': '"1"' }) },
   { label: 'POST /v1/investigations/:id/views/:viewId/restore', send: (id) => ({ method: 'POST', url: `/v1/investigations/${id}/views/${VIEW}/restore`, headers: { 'if-match': '"1"' } }) },
   { label: 'GET /v1/investigations/:id/draft/ai-notes', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}/draft/ai-notes?mask=true` }) },
+  { label: 'GET /v1/investigations/:id/screenings/:screeningId', send: (id) => ({ method: 'GET', url: `/v1/investigations/${id}/screenings/${VIEW}` }) },
   { label: 'GET /v1/assistant/investigations/:id/thread', send: (id) => ({ method: 'GET', url: `/v1/assistant/investigations/${id}/thread` }) },
   { label: 'POST /v1/assistant/investigations/:id/thread/clear', send: (id) => post(`/v1/assistant/investigations/${id}/thread/clear`, {}) },
 ];
@@ -154,7 +155,6 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
   'GET /v1/exports/:id/download': 'an export the person made while they held the grant: refused as `access-changed`, proved in the saved-investigation case below',
   'GET /v1/investigations/:id/checked-list': OWN_WORK,
   'GET /v1/investigations/:id/evidence-packs': OWN_WORK,
-  'GET /v1/investigations/:id/screenings/:screeningId': OWN_WORK,
   'GET /v1/agent/investigations/:id/runs/:runId': RUN_REFUSED,
   'GET /v1/agent/investigations/:id/runs/:runId/checked-list': OWN_WORK,
   'GET /v1/agent/investigations/:id/runs/:runId/continuation': RUN_REFUSED,

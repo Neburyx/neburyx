@@ -18,6 +18,11 @@ export interface ScreeningBinding {
   readonly policyVersion?: string;
 }
 
+/** A held screening with the access it was made under, which whoever serves it compares with the person's now. */
+export interface FoundScreening extends Pick<ScreeningBinding, 'mask' | 'policyVersion'> {
+  readonly run: ScreeningRun;
+}
+
 export interface ScreeningStore {
   /** Keeps a finished screening for its owner and returns its opaque ID. A `pending` screening cannot be found until it is released: it is kept back while the audit event of its step is being stored. */
   put(binding: ScreeningBinding, run: ScreeningRun, options?: { readonly pending?: boolean }): string;
@@ -26,7 +31,7 @@ export interface ScreeningStore {
   /** Forgets a screening, when its step could not be recorded: no result is kept that was not audited. */
   drop(id: string): void;
   /** The screening, only for the person, investigation and source it is bound to and only before it expires; an ID that is not theirs, is another investigation's, has expired or never existed is the same `undefined`. */
-  find(id: string, asked: Omit<ScreeningBinding, 'mask' | 'policyVersion'>): ScreeningRun | undefined;
+  find(id: string, asked: Omit<ScreeningBinding, 'mask' | 'policyVersion'>): FoundScreening | undefined;
   /** The variant of the fixed line of a held, released screening (a pending, dropped or expired one has none), for the turn that ran it to say; never given to a client by ID alone. */
   variantOf(id: string): ScreeningVariant | undefined;
 }
@@ -86,7 +91,8 @@ export function createScreeningStore(options: { readonly ttlMs?: number; readonl
         return undefined;
       }
       const { binding } = entry;
-      return binding.userId === asked.userId && binding.investigationId === asked.investigationId && binding.sourceId === asked.sourceId ? entry.run : undefined;
+      if (binding.userId !== asked.userId || binding.investigationId !== asked.investigationId || binding.sourceId !== asked.sourceId) return undefined;
+      return { run: entry.run, mask: binding.mask, ...(binding.policyVersion === undefined ? {} : { policyVersion: binding.policyVersion }) };
     },
   };
 }

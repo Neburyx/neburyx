@@ -9,6 +9,8 @@ export interface ScreeningSubject {
 
 export type ScreeningMatch = ScreeningElement['matches'][number];
 
+type ScreeningCounts = Extract<ScreeningResponse['coverage'], { readonly matches: unknown }>;
+
 export interface ScreeningEntry {
   readonly element: ScreeningElement;
   readonly subject: ScreeningSubject;
@@ -16,7 +18,8 @@ export interface ScreeningEntry {
 
 export interface ScreeningView {
   readonly lists: ScreeningResponse['lists'];
-  readonly coverage: ScreeningResponse['coverage'];
+  /** The figures of the run; absent where the server sends none, and then no count is drawn. */
+  readonly counts: ScreeningCounts | undefined;
   /** Every element, as the result lists them. */
   readonly total: number;
   /** Fully screened elements with at least one possible match shown: the cards of Possible matches. */
@@ -28,7 +31,7 @@ export interface ScreeningView {
   readonly notShown: readonly ScreeningEntry[];
   /** Fully screened elements with no match: counted, and named by the lists they were screened against. */
   readonly noMatch: number;
-  /** No list was loaded, or no element was compared at all: the panel says so and never "no match". */
+  /** No list was loaded, or no element was compared at all: the panel says so and never "no match". Where no figure is sent, elements may have been left out, so it is never said that none was compared. */
   readonly nothingScreened: 'no-list' | 'all-skipped' | undefined;
   readonly stopped: boolean;
   /** The session's masking is on and the result holds an element that is masked now. */
@@ -45,9 +48,10 @@ export function screeningViewOf(response: ScreeningResponse, subjectOf: (element
   const screened = by((entry) => entry.element.state === 'screened');
   const matched = screened.filter((entry) => entry.element.matches.length > 0);
   const compared = entries.filter((entry) => entry.element.state === 'screened' || entry.element.state === 'partly-screened').length;
+  const counts = 'matches' in response.coverage ? response.coverage : undefined;
   return {
     lists: response.lists,
-    coverage: response.coverage,
+    counts,
     total: entries.length,
     matched,
     partly: by((entry) => entry.element.state === 'partly-screened'),
@@ -55,7 +59,7 @@ export function screeningViewOf(response: ScreeningResponse, subjectOf: (element
     notReached: by((entry) => entry.element.state === 'not-reached'),
     notShown: by((entry) => hiddenCount(entry.element) > 0),
     noMatch: screened.filter((entry) => entry.element.matchedCount === 0).length,
-    nothingScreened: response.lists.length === 0 ? 'no-list' : compared === 0 && entries.every((entry) => entry.element.state === 'skipped') ? 'all-skipped' : undefined,
+    nothingScreened: response.lists.length === 0 ? 'no-list' : counts !== undefined && compared === 0 && entries.every((entry) => entry.element.state === 'skipped') ? 'all-skipped' : undefined,
     stopped: !response.coverage.complete,
     maskedNow: masked && entries.some((entry) => entry.element.skipReason === 'masked'),
   };

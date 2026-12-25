@@ -239,9 +239,10 @@ export interface ExtensionRequest {
   /**
    * Whether copies kept of the caller's investigation may still be served, one answer for each, in order. `sourceChanged`: the source was removed or re-pointed, so nothing made from it is served. `restricted`: the caller's access to the source
    * hides a type; then each copy's elements were read again through the gate, as one request. `madeUnder` is the caller's version the copies were judged to be of; a decision that allows other things by the time of the reads rejects with `CONFLICT`
-   * `read-access-changed`. With no sign-in nothing is read.
+   * `read-access-changed`. With no sign-in nothing is read. With `rejectUnfinished`, a check the source gave no answer to, or that ran out of time, rejects with that read's own error instead of answering its copies
+   * `unreachable` or `unchecked`, so that a copy that could not be checked is told from one that holds something no longer seen.
    */
-  readonly checkStored?: (scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined }, copies: readonly StoredElements[]) => Promise<StoredCheck>;
+  readonly checkStored?: (scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined; readonly rejectUnfinished?: boolean }, copies: readonly StoredElements[]) => Promise<StoredCheck>;
   /** Resolves when the investigation is the caller's and is for the source, and the source is as the investigation left it; rejects with `NOT_FOUND`, or the source-changed refusal, otherwise. */
   readonly investigationReadable?: (investigationId: string, sourceId: string) => Promise<void>;
   /** Resolves the identity of the source of the caller's investigation as the application holds it now, after the checks of `investigationReadable` (and rejecting as it does); what an evidence pack recorded is compared with. Absent, a route that compares it refuses. */

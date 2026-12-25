@@ -106,7 +106,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/investigations/:id/evidence-packs': { releases: 'source', events: [...durable('graph.read_refs', 'request.replay'), ...privileged('evidence.pack.create')] },
   'GET /v1/evidence-packs/:id': { releases: 'source', events: durable('evidence.pack.read') },
   'GET /v1/evidence-packs/:id/download': { releases: 'source', events: durable('evidence.pack.download') },
-  'GET /v1/investigations/:id/screenings/:screeningId': { releases: 'source', events: durable('graph.read_refs', 'screening.read') },
+  'GET /v1/investigations/:id/screenings/:screeningId': { releases: 'source', events: [...durable('graph.read_refs', 'screening.read'), ...queued('screening.read')] },
 
   'POST /v1/ask': { releases: 'source', events: durable('ask.classify', 'ask.question', 'graph.read_refs', 'ask.file_query'), runsAskedReads: true, note: '`ask.file_query` is written when the question names a query of the operator’s own folder' },
   'POST /v1/ask/continue': { releases: 'source', events: durable('ask.continue'), runsAskedReads: true },

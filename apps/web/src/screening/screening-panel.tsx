@@ -57,10 +57,10 @@ function ListsUsed({ lists }: { readonly lists: ScreeningResponse['lists'] }) {
   );
 }
 
-function Heading({ title, count, note }: { readonly title: string; readonly count: string; readonly note?: string }) {
+function Heading({ title, count, note }: { readonly title: string; readonly count: string | undefined; readonly note?: string | undefined }) {
   return (
     <h3 className="screening-heading">
-      <span className="screening-heading-title">{`${title} · ${count}`}</span>
+      <span className="screening-heading-title">{count === undefined ? title : `${title} · ${count}`}</span>
       {note === undefined ? null : <span className="screening-heading-note">{note}</span>}
     </h3>
   );
@@ -145,13 +145,14 @@ function Banner({ title, children, tone = 'neutral' }: { readonly title: string;
 /** Frame O: the first cards of a long group, then one row that says how many more there are and opens them; every card stays reachable. */
 const PARTLY_SHOWN_FIRST = 2;
 
-function PartlyScreened({ entries, count, onSelect }: { readonly entries: readonly ScreeningEntry[]; readonly count: number; readonly onSelect: (entry: ScreeningEntry) => void }) {
+function PartlyScreened({ entries, count, onSelect }: { readonly entries: readonly ScreeningEntry[]; readonly count: number | undefined; readonly onSelect: (entry: ScreeningEntry) => void }) {
   const [open, setOpen] = useState(false);
-  const collapsible = entries.length > PARTLY_SHOWN_FIRST + 1; // a row that hides one card would only cost a click
+  // a row that hides one card would only cost a click; the row says how many it hides, so with no figure every card is drawn
+  const collapsible = count !== undefined && entries.length > PARTLY_SHOWN_FIRST + 1;
   const drawn = collapsible && !open ? entries.slice(0, PARTLY_SHOWN_FIRST) : entries;
   return (
     <section>
-      <Heading title={SCREENING_COPY.partlyScreened} count={String(count)} note={SCREENING_COPY.partlyScreenedNote} />
+      <Heading title={SCREENING_COPY.partlyScreened} count={count === undefined ? undefined : String(count)} note={SCREENING_COPY.partlyScreenedNote} />
       <ul className="screening-cards">
         {drawn.map((entry) => (
           <PartlyCard key={entry.element.key} entry={entry} onSelect={onSelect} />
@@ -167,16 +168,17 @@ function PartlyScreened({ entries, count, onSelect }: { readonly entries: readon
 }
 
 function Results({ view, onSelect }: { readonly view: ScreeningView; readonly onSelect: (entry: ScreeningEntry) => void }) {
-  const { coverage } = view;
-  const reached = coverage.matchesNotShown.value > 0;
+  const { counts } = view;
+  const reached = counts !== undefined && counts.matchesNotShown.value > 0;
   // the heading counts the possible matches drawn under it, and says so when the run was stopped and the count is a lower bound; a run whose matches all sit under Partly screened has no such section
   const shownMatches = view.matched.reduce((shown, entry) => shown + entry.element.matches.length, 0);
   const anyCard = view.matched.length > 0 || view.partly.some((entry) => entry.element.matches.length > 0);
-  const stoppedIn = coverage.stoppedIn;
+  const stoppedIn = counts?.stoppedIn;
   return (
     <>
       {view.maskedNow ? <Banner title={SCREENING_COPY.maskingTitle}>{SCREENING_COPY.maskingBody}</Banner> : null}
-      <p className="screening-summary">{`${entitiesText(view.total)} · ${listsText(view.lists.length)} · ${SCREENING_COPY.noNetwork}${view.stopped ? ` · ${SCREENING_COPY.stopped}` : ''}`}</p>
+      <p className="screening-summary">{`${counts === undefined ? '' : `${entitiesText(view.total)} · `}${listsText(view.lists.length)} · ${SCREENING_COPY.noNetwork}${view.stopped ? ` · ${SCREENING_COPY.stopped}` : ''}`}</p>
+      {counts === undefined ? <p className="screening-reason">{SCREENING_COPY.readableOnly}</p> : null}
       {view.stopped ? <Banner title={SCREENING_COPY.stoppedTitle} tone="caution">{`${stoppedIn === undefined ? SCREENING_COPY.stoppedEarly : SCREENING_COPY.stoppedIn(stoppedIn)} ${SCREENING_COPY.stoppedBody}`}</Banner> : null}
       {view.nothingScreened === 'no-list' ? <Banner title={SCREENING_COPY.nothingScreenedTitle}>{`${SCREENING_COPY.nothingScreenedNoList} ${SCREENING_COPY.nothingScreenedLoad}`}</Banner> : null}
       {view.nothingScreened === 'all-skipped' ? <Banner title={SCREENING_COPY.nothingScreenedTitle}>{SCREENING_COPY.nothingScreenedAllSkipped}</Banner> : null}
@@ -185,19 +187,19 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
         <section>
           <Heading
             title={SCREENING_COPY.possibleMatches}
-            count={`${coverage.matches.quality === 'lowerBound' ? '≥ ' : ''}${shownMatches}`}
-            note={SCREENING_COPY.capNote(capLabel(coverage.matches.quality), coverage.matchCap, reached)}
+            count={counts === undefined ? undefined : `${counts.matches.quality === 'lowerBound' ? '≥ ' : ''}${shownMatches}`}
+            note={counts === undefined ? undefined : SCREENING_COPY.capNote(capLabel(counts.matches.quality), counts.matchCap, reached)}
           />
           <ul className="screening-cards">
             {view.matched.flatMap((entry) => entry.element.matches.map((match, index) => <Card key={`${entry.element.key}\u0000${match.listId}\u0000${match.entryId}\u0000${match.term.kind}\u0000${index}`} entry={entry} match={match} onSelect={onSelect} />))}
           </ul>
         </section>
       ) : null}
-      {view.partly.length > 0 ? <PartlyScreened entries={view.partly} count={coverage.partlyScreened.value} onSelect={onSelect} /> : null}
+      {view.partly.length > 0 ? <PartlyScreened entries={view.partly} count={counts?.partlyScreened.value} onSelect={onSelect} /> : null}
       {anyCard ? <p className="screening-rule">{SCREENING_COPY.notAFinding}</p> : null}
       {view.notShown.length > 0 ? (
         <section>
-          <Heading title={SCREENING_COPY.notShown} count={entitiesText(view.notShown.length)} note={shownMatches > 0 ? capNote(coverage.matchesNotShown.quality) : SCREENING_COPY.capStated(coverage.matchCap, reached, coverage.matchesNotShown.quality)} />
+          <Heading title={SCREENING_COPY.notShown} count={counts === undefined ? undefined : entitiesText(view.notShown.length)} note={counts === undefined ? undefined : shownMatches > 0 ? capNote(counts.matchesNotShown.quality) : SCREENING_COPY.capStated(counts.matchCap, reached, counts.matchesNotShown.quality)} />
           <ul className="screening-cards">
             {view.notShown.map((entry) => (
               <li key={entry.element.key} className="screening-card">
@@ -205,7 +207,7 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
                   <Subject entry={entry} />
                   <Chip text={SCREENING_COPY.possibleMatch} tone="caution" />
                 </div>
-                <p className="screening-reason">{matchesNotShown(entry.element.matchedCount - entry.element.matches.length, coverage.matchesNotShown.quality)}</p>
+                <p className="screening-reason">{counts === undefined ? SCREENING_COPY.matchesNotShownUncounted : matchesNotShown(entry.element.matchedCount - entry.element.matches.length, counts.matchesNotShown.quality)}</p>
               </li>
             ))}
           </ul>
@@ -213,18 +215,19 @@ function Results({ view, onSelect }: { readonly view: ScreeningView; readonly on
       ) : null}
       {view.skipped.length > 0 ? (
         <section>
-          <Heading title={SCREENING_COPY.skipped} count={String(coverage.skipped.value)} note={SCREENING_COPY.notScreened} />
+          <Heading title={SCREENING_COPY.skipped} count={counts === undefined ? undefined : String(counts.skipped.value)} note={SCREENING_COPY.notScreened} />
           {view.skipped.some((entry) => entry.element.skipReason === 'unavailable') ? <p className="screening-reason">{SCREENING_COPY.unavailableNote}</p> : null}
           <Rows entries={view.skipped} chip={(entry) => SCREENING_COPY.reasons[entry.element.skipReason ?? 'unavailable']} />
         </section>
       ) : null}
       {view.notReached.length > 0 ? (
         <section>
-          <Heading title={SCREENING_COPY.notReached} count={String(coverage.notReached.value)} note={SCREENING_COPY.notScreened} />
+          <Heading title={SCREENING_COPY.notReached} count={counts === undefined ? undefined : String(counts.notReached.value)} note={SCREENING_COPY.notScreened} />
           <Rows entries={view.notReached} chip={() => SCREENING_COPY.notReachedChip} />
         </section>
       ) : null}
-      {view.noMatch > 0 && view.lists.length > 0 ? <Heading title={SCREENING_COPY.noMatch} count={String(view.noMatch)} note={SCREENING_COPY.noMatchNote(listsLine(view.lists))} /> : null}
+      {/* where no figure is sent, matches may have been left out: "No match" stands only beside a possible match */}
+      {view.noMatch > 0 && view.lists.length > 0 && (counts !== undefined || anyCard || view.notShown.length > 0) ? <Heading title={SCREENING_COPY.noMatch} count={counts === undefined ? undefined : String(view.noMatch)} note={SCREENING_COPY.noMatchNote(listsLine(view.lists))} /> : null}
     </>
   );
 }

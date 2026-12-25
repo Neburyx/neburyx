@@ -31,7 +31,9 @@ export const element = (stableId: string, over: Partial<ScreeningElement> = {}):
   ...over,
 });
 
-export function result(elements: readonly ScreeningElement[], over: Partial<ScreeningResponse> = {}): ScreeningResponse {
+type Counted = ScreeningResponse & { coverage: Extract<ScreeningResponse['coverage'], { readonly matches: unknown }> };
+
+export function result(elements: readonly ScreeningElement[], over: Partial<Counted> = {}): Counted {
   const total = elements.reduce((sum, item) => sum + item.matchedCount, 0);
   const shown = elements.reduce((sum, item) => sum + item.matches.length, 0);
   const count = (state: ScreeningElement['state']) => elements.filter((item) => item.state === state).length;

@@ -42,6 +42,13 @@ describe('the sections of a screening result', () => {
     expect(screeningViewOf(result([element('s', { state: 'skipped', skipReason: 'unavailable' })]), subjectOf, true).maskedNow).toBe(false);
   });
 
+  it('holds no figure where the server sends none, still says the run stopped, and never says that nothing was compared', () => {
+    const base = result([element('s', { state: 'skipped', skipReason: 'no-roles' })]);
+    const view = screeningViewOf({ ...base, coverage: { complete: false } }, subjectOf, false);
+    expect([view.counts, view.stopped, view.nothingScreened]).toEqual([undefined, true, undefined]);
+    expect(screeningViewOf({ ...base, elements: [], coverage: { complete: true } }, subjectOf, false).nothingScreened).toBeUndefined();
+  });
+
   it('is stopped when the run did not finish', () => {
     const base = result([element('a')]);
     expect(screeningViewOf({ ...base, coverage: { ...base.coverage, complete: false } }, subjectOf, false).stopped).toBe(true);

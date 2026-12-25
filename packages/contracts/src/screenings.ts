@@ -62,12 +62,15 @@ export const screeningCoverageSchema = z.strictObject({
   stoppedIn: z.string().min(1).optional(),
 });
 
+/** What a result says of its run where the person's access hides a type: whether it finished, and no figure, since a figure could count elements the result does not hold. */
+const screeningUncountedCoverageSchema = z.strictObject({ complete: screeningCoverageSchema.shape.complete });
+
 /** `GET /v1/investigations/:id/screenings/:screeningId`: one screening as the person who ran it may read it now, with every element checked again against their access and mask. */
 export const screeningResponseSchema = z.strictObject({
   screeningId: z.string().min(1),
   lists: z.array(listUsedSchema),
   elements: z.array(screeningElementSchema),
-  coverage: screeningCoverageSchema,
+  coverage: z.union([screeningCoverageSchema, screeningUncountedCoverageSchema]),
 });
 
 /** The line the server writes in the Assistant when screening ran: fixed text, never a model's, and nothing of what the screening found. */

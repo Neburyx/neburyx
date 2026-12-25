@@ -310,7 +310,7 @@ const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
  * As `createVisibleItems`, for copies that hold references and no documents: for each, whether everything it holds still comes back. A copy that holds something of another source, or more than the limits, is `unchecked` and is not read; one that
  * holds nothing is `checked`.
  */
-export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets' | 'onUnchecked'> & { readonly judgedUnder?: string; readonly copies: readonly StoredElements[] }) => Promise<readonly StoredCheckResult[]> {
+export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & { readonly judgedUnder?: string; readonly copies: readonly StoredElements[] }) => Promise<readonly StoredCheckResult[]> {
   return async (call) => {
     const sets = call.copies.map((copy) => {
       if ([...copy.entities, ...copy.relationships].some((ref) => ref.sourceId !== call.sourceId)) return undefined;
@@ -318,6 +318,7 @@ export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCa
       return withinLimits(set) ? set : undefined;
     });
     const read = await readAgain(deps, { ...call, unreadableIsNoAnswer: true }, together(sets.filter((set) => set !== undefined)));
+    if ('failure' in read) call.onUnchecked?.(read.failure);
     return sets.map((set): StoredCheckResult => {
       if (set === undefined) return 'unchecked';
       if (set.entities.length + set.stored.length + set.aggregates.length + set.derived.length === 0) return 'checked';
