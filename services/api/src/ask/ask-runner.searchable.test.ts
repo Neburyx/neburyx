@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAskRunnerFactory } from './ask-runner.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
-import { NEEDLE, PACK_A, PACK_B, mappingOf, narrowingRig, type NarrowingNames } from '../testing/narrowing-rig.js';
+import { NEEDLE, PACK_A, PACK_B, mappingOf, narrowingRig, restrictedTo, type NarrowingNames } from '../testing/narrowing-rig.js';
 
 describe.each([['the first pack', PACK_A], ['a second pack with other names', PACK_B]])('the searchable properties of a source, on %s', (_pack, names) => {
   const listed = (names: NarrowingNames, personal: boolean) => [
@@ -55,10 +55,25 @@ describe('the searchable properties for a person with a hidden type', () => {
     const mapping = mappingOf(PACK_A);
     const rigged = narrowingRig(PACK_A, { hidden: { entityTypes: [PACK_A.otherType] } });
     const run = await rigged.runnerOf().searchableProperties();
+    expect(run.status === 'ok' && run.types.map((each) => each.entityType)).toEqual([PACK_A.type]);
     expect(run).toMatchObject({ status: 'ok', types: [{ entityType: PACK_A.type }] });
-    expect(run.status === 'ok' && run.types.length).toBe(1);
     expect(JSON.stringify(run)).not.toContain(PACK_A.otherType);
     expect(mapping.sources[0]?.entities.map((entity) => entity.type)).toContain(PACK_A.otherType);
+  });
+});
+
+describe('a property a person may not search by', () => {
+  it('is not listed for a masked request where it is personal data', async () => {
+    const run = await narrowingRig(PACK_A).runnerOf(LOCAL_PRINCIPAL, { mask: true }).searchableProperties();
+    expect(run.status === 'ok' ? run.types.flatMap((type) => type.exact) : run.status).not.toContain(PACK_A.other);
+  });
+
+  it('is refused, with no read, where it counts what a type hidden from the person adds to', async () => {
+    const mapping = mappingOf(PACK_A, { degreeProperty: true });
+    const restricted = narrowingRig(PACK_A, { mapping, restricted: restrictedTo(PACK_A) });
+    const run = await restricted.runnerOf().searchNarrowed({ params: { entityTypes: [PACK_A.type, PACK_A.otherType], text: NEEDLE }, narrow: { group: 'exact', property: PACK_A.property } });
+    expect(run.status).toBe('refused');
+    expect(restricted.executor.calls).toEqual([]);
   });
 });
 

@@ -58,7 +58,22 @@ describe('the saved patterns offered to Ask', () => {
     const { save, list, find } = rig(createSourceAccess({ durableAudit: seams.audit, mapping, seams, declaredTypesOf, logger: { warn: () => undefined } }), mapping);
     const seen = await save();
     const withTool = await save({ anchorType: 'maker', steps: [{ relationshipTypes: ['USES_TOOL'], direction: 'out', arrivesAt: 'tool' }] });
+    expect((await list(OWNER)).offers).toHaveLength(1);
     expect((await list(OWNER)).offers.map((offer) => offer.id)).toEqual([seen.id]);
+    expect([await find(OWNER, withTool.id), (await find(OWNER, seen.id))?.id]).toEqual([undefined, seen.id]);
+  });
+
+  it('holds none the narrowed mapping cannot run, though nothing says the view was narrowed', async () => {
+    const mapping = savedMappingOf();
+    const source = mapping.sources.find((candidate) => candidate.id === 'demo');
+    if (source === undefined) throw new Error('no source');
+    // stands in for the source check: the tool type is gone from the view, and the view says of nothing that it is hidden
+    const narrowed = { ...source, entities: source.entities.filter((entity) => entity.type !== 'tool'), relationships: source.relationships.filter((relationship) => relationship.type !== 'USES_TOOL') };
+    const access = { requireView: async () => ({ policyVersion: 'none', view: { source: narrowed, restriction: undefined }, masksValues: () => false }) } as unknown as SourceAccess;
+    const { save, list, find } = rig(access, mapping);
+    const seen = await save();
+    const withTool = await save({ anchorType: 'maker', steps: [{ relationshipTypes: ['USES_TOOL'], direction: 'out', arrivesAt: 'tool' }] });
+    expect((await list(OWNER)).offers).toHaveLength(1);
     expect([await find(OWNER, withTool.id), (await find(OWNER, seen.id))?.id]).toEqual([undefined, seen.id]);
   });
 

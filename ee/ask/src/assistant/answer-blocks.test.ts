@@ -15,4 +15,14 @@ describe('the answer of several blocks', () => {
     expect(combined?.citations.map((citation) => citation.key)).toEqual(['s1', 'n1']);
     expect(combined?.coverage.summary).toBe('The answer cites 1 of the 2 elements the reads returned.');
   });
+
+  it('shows no label that names a hidden type, though it is a heading a list may carry', () => {
+    const list = { kind: 'sentences', list: true, label: 'Notes', sentences: [{ text: 'One element is listed.', cites: ['n1'] }], citations: [ELEMENT], coverage: COVERAGE, model: 'm', calls: 1 } as unknown as Judged;
+    const labelWith = (withheld: readonly string[] | undefined) => {
+      const block = combineOutcomes([list], { ...BASIS, checkedText: { text: '', withheld } } as unknown as AnswerBasis)?.blocks[0];
+      return block?.kind === 'list' ? block.label : 'no list';
+    };
+    expect(labelWith(undefined)).toBe('Notes');
+    expect(labelWith(['notes'])).toBeUndefined();
+  });
 });

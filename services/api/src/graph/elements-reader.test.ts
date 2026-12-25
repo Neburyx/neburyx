@@ -1,12 +1,14 @@
 import { MAX_READ_REFS } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it } from 'vitest';
 import { AppError, RequestCancelled } from '../errors.js';
 import type { ShownReader } from '../exports/shown-reader.js';
 import { parseMapping } from '../mapping/load.js';
+import { communitySeams } from '../seams/community-seams.js';
 import type { Principal } from '../seams/seams.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { wholeViewsOf } from '../testing/source-access.js';
-import type { SourceAccess } from '../investigations/source-access.js';
+import { createSourceAccess, type SourceAccess } from '../investigations/source-access.js';
 import { createElementsReader, createInvestigationIdentity, createSourceElementsReader } from './elements-reader.js';
 
 const principal = { id: 'p', displayName: 'P', role: 'investigator' } as Principal;
@@ -42,6 +44,19 @@ describe('the reader of the elements of a view', () => {
     expect(await read(scope, refs)).toEqual({ nodes: [], edges: [], unresolved: 2, omitted: true, notRetrieved: { value: 148, quality: 'lowerBound', scope: 'coverage' }, uncounted: 25, readUnder: { policyVersion: 'none', hiddenTypes: undefined, typeDescriptions: expect.anything() as unknown } });
     // every batch of the reading is held to the one decision, its version included
     expect(calls).toMatchObject([{ traceId: 't', principal, sourceId: 'demo', mask: true, entities: refs.entities, edges: [], aggregates: [], derived: [], plannedFrom: { mask: true, policyVersion: 'none' } }]);
+  });
+
+  it('reads nothing for a person with no grant on the source, by the check of the source alone', async () => {
+    let reads = 0;
+    // stands in for the gate and answers whatever it is asked, so that only the check of the source can refuse
+    const shownReader = reader(async () => (reads += 1, { nodes: [], edges: [], omitted: false, unresolved: false, unresolvedCount: 0, maskedFields: 0, notRetrieved: EXACT, uncounted: 0 }));
+    const seams = { ...communitySeams(), policy: createRolePolicy() };
+    const real = createSourceAccess({ durableAudit: seams.audit, mapping: MAPPING, seams, logger: { warn: () => undefined } });
+    const grantless = { ...principal, grantsVersion: 1, grants: [] } as Principal;
+    const read = createElementsReader({ mapping: MAPPING, shownReader, investigations: investigations(), access: real, principal: grantless, traceId: 't', signal: new AbortController().signal });
+    const answered = await read(scope, refs).then(() => 'read', (error: unknown) => (error as AppError).code);
+    expect(answered).toBe('NOT_FOUND');
+    expect(reads).toBe(0);
   });
 
   it('refuses a source that was re-pointed before it reads anything', async () => {

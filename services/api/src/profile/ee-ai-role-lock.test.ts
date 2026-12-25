@@ -89,6 +89,7 @@ async function expectRefused(call: () => Promise<Answer>, of: DeliveryRig = rig)
   const since = marks(of);
   const response = await call();
   expect(response.statusCode).toBe(403);
+  expect((errorResponseSchema.parse(response.json()).error.details as { reason?: string } | undefined)?.reason).toBe('role-not-allowed');
   expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'role-not-allowed' } } });
   const { traceId } = errorResponseSchema.parse(response.json()).error;
   const { events, ...done } = since();
@@ -158,6 +159,45 @@ describe('Ask and a role that may not use AI features', () => {
     const since = marks();
     expect((await rig.get('/v1/ai/status')).statusCode).toBe(200);
     expect(since()).toEqual({ ...NOTHING, events: [] });
+  });
+});
+
+describe('Ask, the assistant and the case summary for a person with no grant for the source', () => {
+  async function expectNotThere(call: () => Promise<Answer>): Promise<void> {
+    const since = marks();
+    expect((await call()).statusCode).toBe(404);
+    expect(since()).toMatchObject({ model: 0, reads: 0, runs: 0 });
+  }
+
+  it('answers a question as a source that is not there, before the model or the source is reached', async () => {
+    person.granted = false;
+    await expectNotThere(() => rig.ask('Which widget is W-1?'));
+  });
+
+  it('drafts no case summary', async () => {
+    person.granted = false;
+    await expectNotThere(() => rig.summary());
+  });
+
+  it('takes no assistant turn', async () => {
+    person.granted = false;
+    await expectNotThere(() => rig.turn('What is in view?'));
+  });
+
+  it('starts no run', async () => {
+    person.granted = false;
+    const since = marks();
+    expect((await startRun(rig, `agent-start-${randomUUID()}`)).statusCode).toBe(503);
+    expect(since()).toMatchObject({ model: 0, reads: 0 });
+  });
+
+  it('names the investigation in neither the list of chats nor the lookup', async () => {
+    rig.stub.script('{"route":"refuse"}');
+    expect((await rig.turn('What is in view?')).statusCode).toBe(200);
+    const named = async () => [(await rig.get('/v1/assistant/threads')).body, (await rig.post('/v1/assistant/threads/lookup', { investigationIds: [rig.investigationId] })).body].map((body) => body.includes(rig.investigationId));
+    await expect.poll(named).toEqual([true, true]);
+    person.granted = false;
+    expect(await named()).toEqual([false, false]);
   });
 });
 

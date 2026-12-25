@@ -3,7 +3,7 @@ import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import { pluralOf, tableTitle, ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_REFUSAL_SENTENCES, ExtensionRefusal, askRunResultSchema, sentencesOfBlocks, type AskRunResult, type AssistantBlocks } from '@neburyx/contracts';
 import { removalNoteOf } from '@neburyx-kit/grounded-answers';
 import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
-import { BODY, VIEW_BODY, answerOf, degreeResult, expandEarlierResult, expandResult, heavyResult, lowerBoundResult, nodeOf, ok, okResult, rig, routeAsk, zeroResult, V, type Rig } from '../testing/assistant-rig.js';
+import { BODY, VIEW_BODY, answerOf, degreeResult, expandEarlierResult, expandResult, heavyResult, lowerBoundResult, nodeOf, ok, okResult, rig, routeAsk, zeroResult, V, refusalOf, type Rig } from '../testing/assistant-rig.js';
 import { answerDescription } from './agent-turn.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
@@ -556,6 +556,23 @@ describe('the application tools of the agent', () => {
     const r = await rig({ reply: VIEW, agent: { model } });
     const answer = await answerOf(r.route.handler(r.request(VIEW_BODY)));
     expect(answer.status).not.toBe('answered');
+    expect(r.elementReads).toHaveLength(0);
+  });
+});
+
+describe('a role that may not use AI features, at the turn itself', () => {
+  const codeOf = async (r: Rig) => ((await refusalOf(r.route.handler(r.request(VIEW_BODY, { principalRole: 'viewer' })))) as { code?: string } | undefined)?.code;
+
+  it('is refused a question the router sends to the agent, before its model is asked', async () => {
+    const model = fakeModel().respond(new AIMessage('Done.'));
+    const r = await rig({ reply: ASK, agent: { model } });
+    expect(await codeOf(r)).toBe('ACCESS_DENIED');
+    expect(modelEvents(r)).toHaveLength(0);
+  });
+
+  it('is refused a question the router sends to the view, before an element is read', async () => {
+    const r = await rig({ reply: VIEW, view: ok('{"sentences":[{"text":"A-1 is in view.","cites":["n1"]}]}') });
+    expect(await codeOf(r)).toBe('ACCESS_DENIED');
     expect(r.elementReads).toHaveLength(0);
   });
 });

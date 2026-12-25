@@ -53,6 +53,7 @@ describe('the meaning route of a turn', () => {
   it('refuses a viewer as the view route does, before anything is answered, and writes no answered event', async () => {
     const t = await rig({ reply: meaning('widget') });
     const refusal = await refusalOf(t.route.handler(t.request({ ...VIEW_BODY, message: 'What is a widget?' }, { principalRole: 'viewer', typeDescriptions: () => types })));
+    expect((refusal as { code?: string } | undefined)?.code).toBe('ACCESS_DENIED');
     expect(refusal).toMatchObject({ code: 'ACCESS_DENIED' });
   });
 

@@ -35,3 +35,13 @@ describe('a stored record and the masking policy', () => {
     expect(answer).toMatchObject(given ? { ok: true } : { ok: false, code: 'RECORD_NO_LONGER_VALID' });
   });
 });
+
+describe('the source of a stored record, each check of it alone', () => {
+  it.each([
+    ['the source is not readable', { sourceReadable: async () => false }],
+    ['the person has no version of access to the source', { policyVersion: () => Promise.resolve(undefined) }],
+  ])('is not available where %s', async (_where, over) => {
+    const resolved = await resolveRecordScope({ ...requestOf(async () => false), ...over } as unknown as ExtensionRequest, INVESTIGATION, false);
+    expect(resolved.status).toBe('not-available');
+  });
+});

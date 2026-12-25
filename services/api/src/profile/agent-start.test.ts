@@ -282,8 +282,8 @@ describe('who may start, and one run at a time', () => {
   });
 });
 
-describe('a run reads through gate members built for the run, never the start request\'s', () => {
-  it('reads with the bound actor, investigation, source and mask and the run\'s trace after the request\'s signal was aborted and its answer sent', async () => {
+describe("a run reads through gate members built for the run, never the start request's", () => {
+  it("reads with the bound actor, investigation, source and mask and the run's trace after the request's signal was aborted and its answer sent", async () => {
     const calledOnRequest: string[] = [];
     const gateCalls: { traceId: string; aborted: boolean; scope?: unknown }[] = [];
     const aborted = new AbortController();
@@ -880,6 +880,7 @@ describe('a run by a person a type is hidden from', () => {
 
   it('completes on the visible types with no model, and its status, checked list, result and record name nothing hidden', async () => {
     const cut = await runBy(['gadget']);
+    expect(cut.patterns).toBe(0);
     expect(cut).toMatchObject({ state: 'finished', patterns: 0, calls: 0 });
     expect(cut.said).not.toMatch(/gadget|MADE_FROM|Shared made/iu);
     const whole = await runBy([]);

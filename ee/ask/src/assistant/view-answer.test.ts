@@ -588,7 +588,7 @@ describe('a tool request in the view reply', () => {
   });
 });
 
-describe('the form of the view answer is the router\'s to choose', () => {
+describe("the form of the view answer is the router's to choose", () => {
   const GOOD = reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]);
   const viewCall = (t: Awaited<ReturnType<typeof rig>>) => t.fixture.calls.find((call) => call.promptId === 'assistant.view');
 

@@ -101,8 +101,13 @@ describe('the rows of a table judged against the count of the cited elements', (
     const rows = [{ text: 'Figure A', cites: ['n1'] }, { text: 'Figure B', cites: ['n2'] }];
     const judged = (columns: readonly string[] | undefined, withheld: readonly string[] | undefined) => judgeTableRows({ rows, columns, checks: createCheckRunner({ thresholdMs: 60000 }), judge: judgeCheck, text: { ...text, withheld }, timeoutMs: 5000, signal: new AbortController().signal, drop: () => false });
     expect(await judged(['Figure'], undefined)).toMatchObject({ removed: 0, positions: [0, 1] });
+    const withoutB = await judged(['Figure'], ['B']);
+    expect('rejected' in withoutB ? withoutB.rejected : withoutB).toEqual([]);
     expect(await judged(['Figure'], ['B'])).toMatchObject({ kept: [{ text: 'Figure A' }], removed: 1, rejected: [], positions: [0] });
     expect(await judged(['Figure'], ['figures'])).toMatchObject({ kept: [], removed: 2, rejected: [] });
+    expect(await judged(['Title'], undefined)).toMatchObject({ removed: 0 });
+    const withoutTitle = await judged(['Title'], ['title']);
+    expect('kept' in withoutTitle ? withoutTitle.kept : withoutTitle).toEqual([]);
   });
 
   it('removes a row whose cell holds a number no cited line holds, though it equals the number of cited elements', async () => {

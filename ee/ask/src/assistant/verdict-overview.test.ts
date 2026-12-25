@@ -187,9 +187,9 @@ describe('a verdict refusal with no overview to show', () => {
 
   it('is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED', async () => {
     const { t, answer } = await noOverview({}, LINKED_BODY, { principalRole: 'viewer' });
-    expect(answer).toEqual(PLAIN);
     expect(t.elementReads).toHaveLength(0);
     expect(overviewCalls(t)).toHaveLength(0);
+    expect(answer).toEqual(PLAIN);
   });
 
   it('refuses the turn with AUDIT_UNAVAILABLE, and shows no overview, when the sink of audit events is failing', async () => {

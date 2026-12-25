@@ -9,6 +9,7 @@ import type { AppStore } from '../app-store.js';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore, type SavedListStore } from '@neburyx/ee-ask';
 import { createEventQueue } from '../audit/queue.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import { createAgentScript } from './agent-script.js';
 import { makeAskFolder } from './ask-folder.js';
@@ -175,6 +176,12 @@ export interface DeliveryRigOptions {
   readonly sourceIdentity?: string;
   readonly logLines?: string[];
   readonly store?: AppStore;
+  /** The types the mapping declares, which lets the policy hide some of them. */
+  readonly declaredTypesOf?: DeclaredTypesOf;
+  /** What the operator wrote for the model about each source, in place of the line the rig's folder has. */
+  readonly instructions?: string;
+  /** Settings of the extension beside the rig's own, or in place of them. */
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 /** The real application, mounted through the real profile mount with the real enterprise extension (Ask, the summary and the assistant on), a stub provider, and the writer the test gives as the durable writer of the extension. */
@@ -232,16 +239,19 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
       auditReader: () => ({ read: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }), close: async () => undefined }),
     },
   });
+  const folder = makeAskFolder(sourceIds, { ...INTENTS, ...options.moreIntents });
+  if (options.instructions !== undefined) for (const sourceId of sourceIds) writeFileSync(join(folder, sourceId, 'classification.md'), options.instructions);
   const configured = await extension.configure?.(
     {},
     {
       NEBURYX_ASK_API_KEY: 'not-a-real-key',
-      NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(sourceIds, { ...INTENTS, ...options.moreIntents }),
+      NEBURYX_ASK_MAPPING_FOLDER: folder,
       NEBURYX_ASK_MAX_RETRIES: '0',
       NEBURYX_ASSISTANT_MAX_STEPS: String(options.maxSteps ?? 4),
       NEBURYX_ASSISTANT_TYPOLOGY_FILE: typologyFile(),
       NEBURYX_SUMMARY_TOKEN_KEY_FILE: tokenKeyFile(),
       NEBURYX_SUMMARY_MAX_INPUT_TOKENS: '100000',
+      ...options.env,
     },
     { sourceIds, features: options.features ?? { ask: true, summary: true, assistant: true }, ...(options.agent === true ? { agent: { wanted: true, explicit: true, only: false } } : {}) },
   );

@@ -111,6 +111,7 @@ describe('the investigations a list of chats may name', () => {
     store.investigations.push(deleted);
     await store.deleteInvestigation({ investigationId: deleted.id, ownerId: ME, expectedVersion: 1, retentionDays: 30, beforeCommit: async () => undefined });
     const run = await through(store, (all) => [...idsOf(all), '0192f000-0000-7000-8000-0000000fffff', 'not-an-id']);
+    expect(run.named).toHaveLength(1);
     expect(run.named.map((each) => each.id)).toEqual([live.id]);
   });
 

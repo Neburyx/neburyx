@@ -241,6 +241,13 @@ describe('copy to notes', () => {
     expect(h.appended).toEqual([]);
   });
 
+  it('appends nothing for a viewer, by the role itself', async () => {
+    const h = rig();
+    const refusal = await call(h.request(sealed(), { principalRole: 'viewer' })).then(() => undefined, (error: unknown) => error);
+    expect((refusal as { code?: string } | undefined)?.code).toBe('ACCESS_DENIED');
+    expect(h.appended).toEqual([]);
+  });
+
   it('refuses a viewer, an unavailable summary and a missing capability with ACCESS_DENIED', async () => {
     const h = rig();
     await expect(call(h.request(sealed(), { principalRole: 'viewer' }))).rejects.toBeInstanceOf(ExtensionRefusal);

@@ -49,7 +49,9 @@ describe('a written value of a person with a hidden type', () => {
   });
 
   it('is not checked when its role needs a hidden type: nothing is read and nothing is named', async () => {
-    expect(await check('gadget', 'K-1')).toEqual({ answer: undefined, reads: [] });
+    const checked = await check('gadget', 'K-1');
+    expect(checked.reads).toEqual([]);
+    expect(checked.answer).toBeUndefined();
   });
 
   it('is not checked when the role needs a type nothing declares either, also with every type hidden', async () => {

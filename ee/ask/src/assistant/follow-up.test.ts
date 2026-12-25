@@ -1073,6 +1073,16 @@ describe('a written value that travels through a clarification', () => {
     expect(ranFor(t.rig)).toHaveLength(0);
   });
 
+  it('looks nothing up, before the choices are offered, for a value whose role needs a type the person does not see', async () => {
+    const mixed = { pair: { ...PAIR.pair, settings: { ...PAIR.pair.settings, ends: [PAIR.pair.settings.ends[0], { entityType: 'maker', stableId: '$second' }] } } };
+    const t = await follow(() => clarifying(['c1', 'c2'], { intent: 'pair', role: 'first', entities: { second: 'K-1' } }), { readNodes: everyone, intents: mixed, source: ['gadget/K-1'], types: [...TYPES, 'maker'], wholeFolder: true, ...NOT_FOUND });
+    await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2')] }));
+    const hiddenTypes = () => hiddenBeside({ entityTypes: ['maker'], relationshipTypes: [], names: ['maker'] });
+    const answer = await answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, message: FOLLOW_UP, viewElementKeys: [] }, { principalId: PERSON, hiddenTypes })));
+    expect(t.rig.sourceReads).toEqual([]);
+    expect(answer.status).toBe('clarification');
+  });
+
   it('runs the intent after a choice when the written value still fits', async () => {
     const t = await clarified(['widget/K-1']);
     const clarification = await t.send(WRITTEN);

@@ -427,6 +427,98 @@ that are there.
 | oversight | conditions on a masked property | `services/api/src/investigations/oversight-open.test.ts` | leaves out, unlisted, a filter that names a type the mapping no longer has and a key that is personal data on another |
 | oversight | access changed since | `services/api/src/investigations/oversight-list.test.ts` | refuses a cursor of the own list and one made before a grant changed |
 | oversight | access changed since | `services/api/src/investigations/oversight-open.test.ts` | judges each open by the access of that moment: none without the grant, and nothing of a type hidden since |
+| ask | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | answers a question as a source that is not there, before the model or the source is reached |
+| ask | source grant | `services/api/src/profile/ee-ask-questions.test.ts` | refuses a source the person may not read as not found, before the classifier is asked |
+| ask | source grant | `ee/ask/src/questions/question-routes.test.ts` | refuses a source the person may not read before the classifier is asked |
+| ask | source grant | `ee/ask/src/questions/question-routes.test.ts` | refuses before anything when the application gives no signing capability, and a source the person may not read after the token |
+| ask | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a question before the provider or the source is reached, and records it as denied |
+| ask | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer at %s before the body is judged |
+| ask | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets an intent over it as one the folder does not have, with no read of the source |
+| ask | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | is refused, with no read, where it counts what a type hidden from the person adds to |
+| ask | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | are those of the types they may see, and no hidden type is named |
+| ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | gets no intent that names one and no query of the folder, each as an intent the folder does not have |
+| ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | leaves out a relationship type that is hidden, and runs an intent that names none |
+| ask | hidden types | `services/api/src/gate/file-query-restricted.test.ts` | is refused before it is sent when %s is hidden, masked or not |
+| ask | hidden types | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not |
+| ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | looks nothing up for a value whose role needs a type the person does not see |
+| ask | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none that names a type the person may not see, in the list and by id |
+| ask | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none the narrowed mapping cannot run, though nothing says the view was narrowed |
+| ask | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
+| ask | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
+| ask | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
+| ask | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets no marked value in an answer to a question, though the request asks for no mask |
+| ask | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| ask | masked values | `ee/ask/src/questions/question-routes.test.ts` | passes the mask of the request to the run |
+| ask | conditions on a masked property | `services/api/src/ask/ask-runner.searchable.test.ts` | is not listed for a masked request where it is personal data |
+| ask | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
+| ask | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
+| ask | conditions on a masked property | `services/api/src/gate/file-query-mask.test.ts` | refuses %s under the mask before the source is called, and runs it without |
+| assistant-and-summary | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | drafts no case summary |
+| assistant-and-summary | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | takes no assistant turn |
+| assistant-and-summary | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | names the investigation in neither the list of chats nor the lookup |
+| assistant-and-summary | source grant | `services/api/src/graph/elements-reader.test.ts` | reads nothing for a person with no grant on the source, by the check of the source alone |
+| assistant-and-summary | source grant | `services/api/src/investigations/chat-investigations.test.ts` | names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was |
+| assistant-and-summary | source grant | `ee/ask/src/assistant/turn-route.test.ts` | answers NOT_FOUND for a source the caller cannot read, with no model call |
+| assistant-and-summary | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer %s |
+| assistant-and-summary | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds |
+| assistant-and-summary | role | `services/api/src/profile/ee-summary.test.ts` | refuses a viewer with ACCESS_DENIED and does not call the summarizer |
+| assistant-and-summary | role | `ee/ask/src/assistant/agent-turn.test.ts` | is refused a question the router sends to the agent, before its model is asked |
+| assistant-and-summary | role | `ee/ask/src/assistant/meaning.test.ts` | refuses a viewer as the view route does, before anything is answered, and writes no answered event |
+| assistant-and-summary | role | `ee/ask/src/assistant/agent-turn.test.ts` | is refused a question the router sends to the view, before an element is read |
+| assistant-and-summary | role | `ee/ask/src/assistant/verdict-overview.test.ts` | is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is answered by the assistant with no name of it in the answer, the stored turn or any request to the model |
+| assistant-and-summary | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | is refused, with no read, where it counts what a type hidden from the person adds to |
+| assistant-and-summary | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | are those of the types they may see, and no hidden type is named |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary that takes a reference of it as one that could not be read |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/restricted-registry.test.ts` | name no intent, label, parameter or type that is hidden, in any request to a model |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out every query and each intent that names the hidden entity type %s |
+| assistant-and-summary | hidden types | `services/api/src/gate/file-query-restricted.test.ts` | is refused before it is sent when %s is hidden, masked or not |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/written-value-check.test.ts` | is not checked when its role needs a hidden type: nothing is read and nothing is named |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | looks nothing up, before the choices are offered, for a value whose role needs a type the person does not see |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no such subject for the one read of a turn with no tool loop |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no subject for a read whose value names, where the read takes a type, one the person does not see |
+| assistant-and-summary | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none that names a type the person may not see, in the list and by id |
+| assistant-and-summary | hidden types | `services/api/src/ask/patterns-lister.test.ts` | holds none the narrowed mapping cannot run, though nothing says the view was narrowed |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | repeats to the model no rejected sentence and no refused column label that names one |
+| assistant-and-summary | hidden types | `ee/ask/src/case-summary/summary-route.test.ts` | gives the summarizer the names of the hidden types beside what the gate returned, and no name when nothing is hidden |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | keeps a sentence that uses it out of a case summary |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | keeps %s that uses it out of an answer from the view and of the stored turn |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/answer-blocks.test.ts` | shows no label that names a hidden type, though it is a heading a list may carry |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/table.test.ts` | removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/view-answer.test.ts` | keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | asks for its instructions and the typology without what is hidden from the person |
+| assistant-and-summary | hidden types | `ee/ask/src/case-summary/load-instructions.test.ts` | leave out of the typology each item that names a hidden type, and hash what is left |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/view-instructions.test.ts` | leave out, of the instructions and of the typology read as a tool, each item that names a hidden type |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/screening-route.test.ts` | shows an element that no longer resolves as skipped (unavailable), as it does one the viewer may not read |
+| assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
+| assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
+| assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
+| assistant-and-summary | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
+| assistant-and-summary | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets no marked value from the assistant, and none is sent to the model or stored |
+| assistant-and-summary | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary with no marked value in it or in what was sent for it |
+| assistant-and-summary | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| assistant-and-summary | masked values | `services/api/src/profile/ee-summary.test.ts` | applies the mask of the request |
+| assistant-and-summary | masked values | `ee/ask/src/assistant/screening-route.test.ts` | reads the screened elements again for this viewer with the mask of the request, in calls of at most the gate’s limit, and not the skipped ones |
+| assistant-and-summary | masked values | `ee/ask/src/assistant/screening-masked.test.ts` | shows no match on a name the person may not see (query "%s") |
+| assistant-and-summary | conditions on a masked property | `services/api/src/ask/ask-runner.searchable.test.ts` | is not listed for a masked request where it is personal data |
+| assistant-and-summary | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
+| assistant-and-summary | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
+| assistant-and-summary | conditions on a masked property | `services/api/src/gate/file-query-mask.test.ts` | refuses %s under the mask before the source is called, and runs it without |
+| agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | starts no run |
+| agent-runs-lists-and-notes | source grant | `ee/ask/src/record-masking.test.ts` | is not available where %s |
+| agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost |
+| agent-runs-lists-and-notes | source grant | `services/api/src/profile/ai-notes-capability.test.ts` | refuses %s as not found, and writes nothing |
+| agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer %s, and changes no run |
+| agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds |
+| agent-runs-lists-and-notes | role | `ee/ask/src/case-summary/copy-route.test.ts` | appends nothing for a viewer, by the role itself |
+| agent-runs-lists-and-notes | hidden types | `services/api/src/profile/agent-start.test.ts` | completes on the visible types with no model, and its status, checked list, result and record name nothing hidden |
+| agent-runs-lists-and-notes | hidden types | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not |
+| agent-runs-lists-and-notes | derived links | `ee/ask/src/agent/plan.test.ts` | reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat |
+| agent-runs-lists-and-notes | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| agent-runs-lists-and-notes | masked values | `services/api/src/profile/agent-start.test.ts` | reads with the bound actor, investigation, source and mask and the run's trace after the request's signal was aborted and its answer sent |
+| agent-runs-lists-and-notes | masked values | `services/api/src/profile/ee-ai-reveal.test.ts` | is not copied without mask=false, or by a person who may no longer reveal |
+| agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
+| agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
 
 ## Run once per epic
 
@@ -437,30 +529,6 @@ that are there.
 
 | Path | Concern | Missing |
 |---|---|---|
-| ask | source grant | a named test for a source the person holds no grant on |
-| ask | role | a named test of what each role may do here |
-| ask | hidden types | a named test for a person a type is hidden from |
-| ask | derived links | a named test of a derived link that passes through something hidden |
-| ask | counts | a named test of a count that could tell what is hidden |
-| ask | masked values | a named test of a masked value in what is answered |
-| ask | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| ask | access changed since | a named test of access that changes after something was made |
-| assistant-and-summary | source grant | a named test for a source the person holds no grant on |
-| assistant-and-summary | role | a named test of what each role may do here |
-| assistant-and-summary | hidden types | a named test for a person a type is hidden from |
-| assistant-and-summary | derived links | a named test of a derived link that passes through something hidden |
-| assistant-and-summary | counts | a named test of a count that could tell what is hidden |
-| assistant-and-summary | masked values | a named test of a masked value in what is answered |
-| assistant-and-summary | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| assistant-and-summary | access changed since | a named test of access that changes after something was made |
-| agent-runs-lists-and-notes | source grant | a named test for a source the person holds no grant on |
-| agent-runs-lists-and-notes | role | a named test of what each role may do here |
-| agent-runs-lists-and-notes | hidden types | a named test for a person a type is hidden from |
-| agent-runs-lists-and-notes | derived links | a named test of a derived link that passes through something hidden |
-| agent-runs-lists-and-notes | counts | a named test of a count that could tell what is hidden |
-| agent-runs-lists-and-notes | masked values | a named test of a masked value in what is answered |
-| agent-runs-lists-and-notes | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| agent-runs-lists-and-notes | access changed since | a named test of access that changes after something was made |
 | saved-work | source grant | a named test for a source the person holds no grant on |
 | saved-work | role | a named test of what each role may do here |
 | saved-work | hidden types | a named test for a person a type is hidden from |
@@ -478,6 +546,14 @@ that are there.
 | signed-and-deep-links | masked values | a named test of a masked value in what is answered |
 | signed-and-deep-links | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
 | signed-and-deep-links | access changed since | a named test of access that changes after something was made |
+| ask | hidden types | a named test that no name from the operator's instructions reaches the person, in any part of an answer or a refusal |
+| ask | access changed since | a named test of a stored answer or a continued one after access changes |
+| assistant-and-summary | hidden types | a named test that no name from the operator's instructions reaches the person, in any part of a reply or its progress |
+| assistant-and-summary | access changed since | a named test of a stored turn, a choice or a replay after access changes |
+| agent-runs-lists-and-notes | hidden types | a named test of stored AI notes as a person with a hidden type reads them |
+| agent-runs-lists-and-notes | derived links | a named test of stored AI notes that cite a derived link through something hidden |
+| agent-runs-lists-and-notes | counts | a named test of the counts of a stored run, list or note as each person reads it |
+| agent-runs-lists-and-notes | access changed since | a named test of a stored run, list or note after access changes |
 
 ## Not applicable
 

@@ -44,7 +44,7 @@ interface Rig {
   request(body: unknown, over?: Partial<ExtensionRequest>): ExtensionRequest;
 }
 
-async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: unknown; classify?: () => Promise<AskClassification>; run?: (continuing: boolean) => AskRun; sink?: 'fails'; /** Only the durable writer rejects; the queue and the gate's events are stored. */ durable?: 'fails' | 'none'; /** The durable writer holds each acknowledgement until this promise settles. */ hold?: Promise<void>; readable?: boolean; source?: readonly string[]; sourceOmits?: boolean; types?: readonly string[]; keyed?: readonly string[]; lookups?: boolean } = {}): Promise<Rig> {
+async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: unknown; classify?: () => Promise<AskClassification>; run?: (continuing: boolean) => AskRun; sink?: 'fails'; /** Only the durable writer rejects; the queue and the gate's events are stored. */ durable?: 'fails' | 'none'; /** The durable writer holds each acknowledgement until this promise settles. */ hold?: Promise<void>; readable?: boolean; source?: readonly string[]; sourceOmits?: boolean; types?: readonly string[]; keyed?: readonly string[]; lookups?: boolean; /** The folder is handed to the routes whole, as if nothing cut it to the person's view. */ whole?: boolean } = {}): Promise<Rig> {
   const folder: AskFolder | undefined = await loadAskFolder({ folder: makeAskFolder([SOURCE], options.intents), sourceIds: [SOURCE] }).then((loaded) => (loaded.ok ? loaded.folder : undefined));
   const events: AuditEvent[] = [];
   const rows: Omit<RunRecord, 'id'>[] = [];
@@ -129,7 +129,7 @@ async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: u
     body,
     ...over,
   });
-  const over = (create: typeof createAskQuestionRoute): ExtensionRoute => overPermittedFolder(() => folder, (cut) => create({ ...routeOptions, folder: cut }));
+  const over = (create: typeof createAskQuestionRoute): ExtensionRoute => (options.whole === true ? create(routeOptions) : overPermittedFolder(() => folder, (cut) => create({ ...routeOptions, folder: cut })));
   return { route: over(createAskQuestionRoute), continueRoute: over(createAskContinueRoute), events, rows, runs, lookups, classified, signals, logs, lost, durable, control, request };
 }
 
@@ -335,7 +335,8 @@ describe('the one access of a question', () => {
 describe('what comes before a question is classified', () => {
   it('refuses a source the person may not read before the classifier is asked', async () => {
     const { route, request, classified, events } = await rig({ readable: false });
-    expect(await refusalOf(route.handler(request(ASK)))).toMatchObject({ code: 'NOT_FOUND' });
+    const refused = await refusalOf(route.handler(request(ASK)));
+    expect((refused as { code?: string } | undefined)?.code).toBe('NOT_FOUND');
     expect(classified).toEqual([]);
     expect(events).toEqual([]);
   });
@@ -900,6 +901,13 @@ describe('a written value on Ask', () => {
     expect(lookups).toHaveLength(1);
   });
 
+  it('looks nothing up for a value whose role needs a type the person does not see', async () => {
+    const hiddenTypes = () => hiddenBeside({ entityTypes: ['widget'], relationshipTypes: [], names: ['widget'] });
+    const { route, request, lookups } = await rig({ ...classifying('K-1'), source: ['gadget/K-1'], types: TYPES, whole: true, ...NO_ANCHOR });
+    await route.handler(request(ASK, { hiddenTypes }));
+    expect(lookups).toEqual([]);
+  });
+
   it('looks a file query intent up for nothing: no entity type is known for its values', async () => {
     const { route, request, runs, lookups } = await rig({ classify: async () => ({ ok: true, intent: 'byId', entities: { id: 'K-1' } }), source: [], types: TYPES });
     await route.handler(request(ASK));
@@ -1134,7 +1142,9 @@ describe('a person with a hidden type', () => {
   it('gets no intent that names one and no query of the folder, each as an intent the folder does not have', async () => {
     for (const intent of ['shared', 'byId']) {
       const { route, request, runs, events } = await rig({ classify: async () => ({ ok: true, intent, entities: { id: 'A-1' } }) });
-      expect(await route.handler(request(ASK, { hiddenTypes }))).toEqual({ refused: { cause: 'unknown-intent', sentence: ASK_REFUSAL_SENTENCES['unknown-intent'] } });
+      const answer = (await route.handler(request(ASK, { hiddenTypes }))) as object;
+      expect(Object.keys(answer)).toEqual(['refused']);
+      expect(answer).toEqual({ refused: { cause: 'unknown-intent', sentence: ASK_REFUSAL_SENTENCES['unknown-intent'] } });
       expect(runs).toEqual([]);
       expect(detailOf(events[0])).toMatchObject({ outcome: 'refused', cause: 'unknown-intent' });
       expect(JSON.stringify([detailOf(events[0])['intent'], detailOf(events[0])['querySha256']])).toBe('[null,null]');

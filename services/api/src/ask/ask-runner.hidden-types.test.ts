@@ -64,6 +64,7 @@ describe('an Ask run for a person a type is hidden from', () => {
   it('answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name', async () => {
     const { rule, derive } = rig({ entityTypes: ['vault'] });
     const hidden = await rule('through-vault');
+    expect(hidden.status).toBe('refused');
     expect(hidden).toEqual(await rule('unheard-of'));
     expect(hidden).toMatchObject({ status: 'refused' });
     expect(JSON.stringify(hidden)).not.toContain('through-vault');
@@ -80,7 +81,9 @@ describe('an Ask run for a person a type is hidden from', () => {
     const { rule, derive } = rig({ entityTypes: ['vault'] });
     const result = { ruleId: 'through-item', ruleVersion: 1, count: { quality: 'unknown', scope: 'derived:neighbors' }, nodes: [], edges: [], warnings: [] };
     derive.mockResolvedValueOnce({ ref: { sourceId: 'demo', ...REF }, results: [result] } as never);
-    expect(await rule('through-item')).toMatchObject({ status: 'ok', result: { result: { results: [result] } } });
+    const answer = await rule('through-item');
+    expect(JSON.stringify(answer).match(/"quality":"\w+"/g)).toEqual(['"quality":"unknown"']);
+    expect(answer).toMatchObject({ status: 'ok', result: { result: { results: [result] } } });
   });
 
   it('keeps the name and the exact zero of a rule the person holds', async () => {
@@ -91,6 +94,7 @@ describe('an Ask run for a person a type is hidden from', () => {
   it('answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not', async () => {
     const { pattern, run } = rig({ entityTypes: ['vault'] });
     const hidden = await pattern('own-vault');
+    expect(hidden.status === 'refused' && hidden.refusal.code).toBe('NOT_FOUND');
     expect(hidden).toEqual(await pattern('unheard-of'));
     expect(hidden).toMatchObject({ status: 'refused', refusal: { code: 'NOT_FOUND' } });
     expect(run).not.toHaveBeenCalled();

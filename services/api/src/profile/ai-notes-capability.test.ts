@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { AI_NOTES_MAX_ENTRIES, AI_NOTES_MAX_SENTENCES, type AiNotesCapability, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
@@ -7,6 +8,8 @@ import type { InvestigationRow } from '../db/investigations-repository.js';
 import { contentHashOf, initialDraftDocuments } from '../investigations/draft.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
+import { communitySeams } from '../seams/community-seams.js';
+import type { Seams } from '../seams/seams.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { LOCAL_IDENTITY, memoryAppStore, type MemoryAppStore } from '../testing/app-store.js';
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
@@ -40,13 +43,13 @@ function seeded(overrides: Partial<InvestigationRow> = {}): MemoryAppStore {
 const entry = (tokenId: string, extra: Record<string, unknown> = {}) => ({ tokenId, sentences: [{ text: 'a sentence' }], inputRefs: [{ key: 'n1' }], ...extra });
 
 /** Calls the capability from inside a route of an extension, as the real routes do. */
-async function through(store: MemoryAppStore, work: (notes: AiNotesCapability) => Promise<unknown>) {
+async function through(store: MemoryAppStore, work: (notes: AiNotesCapability) => Promise<unknown>, seams?: Seams) {
   const handler = async (request: ExtensionRequest): Promise<unknown> => {
     if (request.aiNotes === undefined) return { missing: true };
     return work(request.aiNotes);
   };
   const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe', permission: 'principal', responseSchema: z.unknown(), handler }] }] };
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS, extension, previewOn: true });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { referenceKeys: TEST_REFERENCE_KEYS }).gate, referenceKeys: TEST_REFERENCE_KEYS, extension, previewOn: true, ...(seams === undefined ? {} : { seams }) });
   const answer = await app.inject({ url: '/v1/probe' });
   await app.close();
   return { status: answer.statusCode, body: answer.json() as unknown };
@@ -147,5 +150,21 @@ describe('the AI notes capability: the check of a write', () => {
     await through(store, async (notes) => (await notes.canWrite(ID), { ok: true }));
     expect(store.drafts[0]?.aiNotes).toBeUndefined();
     expect(store.drafts[0]?.version).toBe(1);
+  });
+});
+
+describe('the AI notes capability of a person with no grant on the source', () => {
+  const grantless = { id: ME, displayName: 'A person', role: 'investigator' as const, grantsVersion: 1, grants: [] };
+  const seams: Seams = { ...communitySeams(), policy: createRolePolicy(), principals: { resolve: async () => grantless } };
+
+  it.each([
+    ['an append', (notes: AiNotesCapability) => append(notes, 't1', 3)],
+    ['the check of a write', (notes: AiNotesCapability) => notes.canWrite(ID).then(() => ({}))],
+  ])('refuses %s as not found, and writes nothing', async (_what, work) => {
+    const store = seeded();
+    const before = JSON.stringify([store.investigations, store.drafts]);
+    const answer = await through(store, work, seams);
+    expect(answer.status).toBe(404);
+    expect(JSON.stringify([store.investigations, store.drafts])).toBe(before);
   });
 });

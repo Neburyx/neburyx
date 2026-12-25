@@ -65,6 +65,29 @@ describe('the steps a streamed turn reports', () => {
     expect(phases(events)).toEqual(['routing', 'reading', 'read-done', 'reading', 'read-done', 'answering']);
   });
 
+  it('tells no subject for a read whose value names, where the read takes a type, one the person does not see', async () => {
+    const typed = { byId: LABELLED.byId, shared: { parameters: ['id', 'kind'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: '$kind', via: 'USES_SHAPE' } } };
+    const step = ok(JSON.stringify({ tool: 'shared', values: { id: 'A-2', kind: 'vault' } }));
+    const hiddenTypes = () => hiddenBeside({ entityTypes: ['vault'], relationshipTypes: [], names: ['vault'] });
+    const options = loopOptions({ intents: typed, reply: routeAsk('shared', { id: 'A-1', kind: 'vault' }), step: sequence(step, DONE) });
+    const subjects = async (given: RigOptions, over: Record<string, unknown> = {}) => {
+      const read = (await streamed(given, { message: 'Show A-1 and A-2' }, over)).events.filter((event) => event.members['phase'] === 'reading');
+      expect(read.length).toBeGreaterThan(0);
+      return read.map((event) => event.members['subject'] ?? '').join('');
+    };
+    expect(await subjects(options)).toContain('vault');
+    expect(await subjects(options, { hiddenTypes })).toBe('');
+  });
+
+  it('tells no such subject for the one read of a turn with no tool loop', async () => {
+    const typed = { shared: { parameters: ['id', 'kind'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: '$kind', via: 'USES_SHAPE' } } };
+    const hiddenTypes = () => hiddenBeside({ entityTypes: ['vault'], relationshipTypes: [], names: ['vault'] });
+    const options: RigOptions = { intents: typed, reply: routeAsk('shared', { id: 'A-1', kind: 'vault' }), run: () => ({ status: 'ok', result: okResult() }) };
+    const subjects = async (over: Record<string, unknown> = {}) => (await streamed(options, { message: 'Show A-1' }, over)).events.filter((event) => event.members['phase'] === 'reading').map((event) => event.members['subject'] ?? '').join('');
+    expect(await subjects()).toContain('vault');
+    expect(await subjects({ hiddenTypes })).toBe('');
+  });
+
   it('shows the id as the tool and no label for an intent without one', async () => {
     const { events } = await streamed(loopOptions(), { message: 'Show A-1 and A-2' });
     const first = events.find((event) => event.members['phase'] === 'reading');
