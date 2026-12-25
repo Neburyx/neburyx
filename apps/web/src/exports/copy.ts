@@ -55,7 +55,7 @@ export const SUMMARY_REFUSED = 'The summary could not be included, so nothing wa
 export const downloadLabel = (format: PictureFormat, masked = false): string => `Download ${FORMAT_NAMES[format]}${masked ? ' (masked)' : ''}`;
 
 export const MASK_BUTTON = 'Mask critical fields';
-export const maskHint = (names: readonly string[] | undefined, revealed: boolean): string => `Hides fields marked pii in neburyx.yaml${names === undefined || names.length === 0 ? '' : ` (${names.join(', ')})`}.${revealed ? '' : ' Enterprise: fields your policy masks stay masked.'}`;
+export const maskHint = (names: readonly string[] | undefined, revealed: boolean): string => `Hides fields marked pii in neburyx.yaml${names === undefined || names.length === 0 ? '' : ` (${names.join(', ')})`}.${revealed ? '' : ' Fields your policy masks stay masked.'}`;
 export const MASK_OFF_STATE = 'Off · exports include all values';
 export const MASK_LOCKED_BY_SWITCH = 'Locked on while the view is masked';
 export const MASK_LOCKED_BY_POLICY = "Your organization’s policy masks these fields in every export. You cannot turn this off.";

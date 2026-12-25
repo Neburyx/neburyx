@@ -8,7 +8,7 @@ import { builtInKeyBindings } from '../test-utils.js';
 import { KeyBindingsProvider } from '../workspace/key-binding-registry.js';
 import { HELP_ITEMS, type HelpItem } from './help-items.js';
 import { HelpMenu } from './help-menu.js';
-import { HELP_LINKS, opensInNewTab } from './links.js';
+import { HELP_LINKS } from './links.js';
 
 const ready = () => clientWith({ me: me(), sources: [source('a')] });
 const helpButton = () => screen.getByRole('button', { name: 'Help' });
@@ -34,31 +34,28 @@ describe('the Help item', () => {
 });
 
 describe('the Help menu', () => {
-  it('lists the six items in the order of the design, with the divider before the Enterprise item and the shortcut key on the first', async () => {
+  it('lists the five items in order, with no divider and the shortcut key on the first', async () => {
     renderApp('/', ready());
     await userEvent.click(helpButton());
     const menu = screen.getByRole('menu', { name: 'Help' });
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Take the tour', 'Keyboard shortcuts⌘/', 'Documentation↗', 'Try with demo data↗', 'Talk to us about Enterprise↗', 'Report a problem↗']);
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Take the tour', 'Keyboard shortcuts⌘/', 'Documentation↗', 'Try with demo data↗', 'Report a problem↗']);
     expect(helpButton().getAttribute('aria-expanded')).toBe('true');
-    const separators = within(menu).getAllByRole('separator');
-    expect(separators).toHaveLength(1);
-    expect(separators[0]?.nextElementSibling?.textContent).toContain('Talk to us about Enterprise');
+    expect(within(menu).queryAllByRole('separator')).toEqual([]);
   });
 
-  it('opens each of the four links as its address needs (a new tab without the opener for an https address) and closes', async () => {
+  it('opens each of the three links in a new tab without the opener and closes', async () => {
     renderApp('/', ready());
     const expected: Record<string, string> = {
       Documentation: HELP_LINKS.documentation,
       'Try with demo data': HELP_LINKS.demoData,
-      'Talk to us about Enterprise': HELP_LINKS.enterprise,
       'Report a problem': HELP_LINKS.problem,
     };
     for (const [name, href] of Object.entries(expected)) {
       await userEvent.click(helpButton());
       const link = screen.getByRole('menuitem', { name: new RegExp(`^${name}`) });
       expect(link.getAttribute('href')).toBe(href);
-      expect(link.getAttribute('target')).toBe(opensInNewTab(href) ? '_blank' : null);
-      expect(link.getAttribute('rel')?.split(' ').sort() ?? null).toEqual(opensInNewTab(href) ? ['noopener', 'noreferrer'] : null);
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')?.split(' ').sort()).toEqual(['noopener', 'noreferrer']);
       link.addEventListener('click', (event) => event.preventDefault());
       await userEvent.click(link);
       expect(screen.queryByRole('menu')).toBeNull();
@@ -96,26 +93,8 @@ describe('the Help menu', () => {
     expect(box).toHaveProperty('value', 'ACC-1');
   });
 
-  it.each([
-    ['an https address', 'https://example.test/inquiries', { target: '_blank', rel: 'noopener noreferrer' }],
-    ['a mailto address', 'mailto:inquiries@example.test', { target: null, rel: null }],
-  ])('opens an Enterprise item holding %s the way its shape needs', async (_name, href, expected) => {
-    const item: HelpItem = { kind: 'link', id: 'enterprise', label: 'Talk to us about Enterprise', href };
-    render(
-      <ClientStateProvider state={createClientState()}>
-        <KeyBindingsProvider registry={builtInKeyBindings()}>
-          <HelpMenu items={[item]} />
-        </KeyBindingsProvider>
-      </ClientStateProvider>,
-    );
-    await userEvent.click(helpButton());
-    const link = screen.getByRole('menuitem', { name: /^Talk to us about Enterprise/ });
-    expect(link.getAttribute('href')).toBe(href);
-    expect({ target: link.getAttribute('target'), rel: link.getAttribute('rel') }).toEqual(expected);
-  });
-
-  it('shows what its list holds: a seventh item gives seven items', async () => {
-    const sixth: HelpItem = { kind: 'link', id: 'extra', label: 'Seventh', href: 'https://example.com/tour' };
+  it('shows what its list holds: a sixth item gives six items', async () => {
+    const sixth: HelpItem = { kind: 'link', id: 'extra', label: 'Sixth', href: 'https://example.com/tour' };
     render(
       <ClientStateProvider state={createClientState()}>
         <KeyBindingsProvider registry={builtInKeyBindings()}>
@@ -124,7 +103,7 @@ describe('the Help menu', () => {
       </ClientStateProvider>,
     );
     await userEvent.click(helpButton());
-    expect(screen.getAllByRole('menuitem')).toHaveLength(7);
+    expect(screen.getAllByRole('menuitem')).toHaveLength(6);
   });
 });
 

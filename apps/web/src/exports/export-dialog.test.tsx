@@ -237,7 +237,7 @@ describe('the Mask critical fields button', () => {
     await openedWith({ profile: piiProfile(['holder']) });
     const box = within(dialog());
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
-    expect(box.getByText('Hides fields marked pii in neburyx.yaml (holder). Enterprise: fields your policy masks stay masked.')).toBeTruthy();
+    expect(box.getByText('Hides fields marked pii in neburyx.yaml (holder). Fields your policy masks stay masked.')).toBeTruthy();
     expect(box.getByText('Off · exports include all values')).toBeTruthy();
     expect(box.getByText('masking: off')).toBeTruthy();
     expect(box.getByRole('button', { name: 'Download JSON' })).toBeTruthy();

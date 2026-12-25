@@ -65,7 +65,6 @@ export const WIDTH_DEPENDENT: readonly string[] = [
   'policy-lock.spec.ts',
   'saved-list.spec.ts',
   'saved-patterns.spec.ts',
-  'sources-enterprise.spec.ts',
   'starting-hint.spec.ts',
   'summary-panel.spec.ts',
   'supernode-panel.spec.ts',

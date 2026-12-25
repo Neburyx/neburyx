@@ -1,8 +1,7 @@
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useClientState } from '../state/context.js';
 import { useKeyBindings } from '../workspace/key-binding-registry.js';
 import type { HelpItem } from './help-items.js';
-import { opensInNewTab } from './links.js';
 
 const HELP_BUTTON_LABEL = 'Help';
 const EXTERNAL_MARK = '↗';
@@ -72,33 +71,31 @@ export function HelpMenu({ items }: { readonly items: readonly HelpItem[] }) {
       </button>
       {open ? (
         <div ref={panel} id={menuId} className="menu-panel help-menu-panel" role="menu" aria-label={HELP_BUTTON_LABEL} onKeyDown={onKeyDown} style={{ left: place.left, bottom: place.bottom }}>
-          {items.map((item) => (
-            <Fragment key={item.id}>
-              {item.dividerBefore === true ? <div role="separator" className="menu-separator" /> : null}
-              {item.kind === 'link' ? (
-                <a role="menuitem" className="menu-row" href={item.href} {...(opensInNewTab(item.href) ? { target: '_blank', rel: 'noopener noreferrer' } : {})} onClick={close}>
-                  <span className="menu-label">{item.label}</span>
-                  <span className="menu-hint" aria-hidden="true">
-                    {EXTERNAL_MARK}
-                  </span>
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="menu-row"
-                  onClick={() => {
-                    close();
-                    button.current?.focus();
-                    item.run(state);
-                  }}
-                >
-                  <span className="menu-label">{item.label}</span>
-                  <span className="menu-hint">{bindings.find((binding) => binding.id === item.bindingId)?.shown.join(' ')}</span>
-                </button>
-              )}
-            </Fragment>
-          ))}
+          {items.map((item) =>
+            item.kind === 'link' ? (
+              <a key={item.id} role="menuitem" className="menu-row" href={item.href} target="_blank" rel="noopener noreferrer" onClick={close}>
+                <span className="menu-label">{item.label}</span>
+                <span className="menu-hint" aria-hidden="true">
+                  {EXTERNAL_MARK}
+                </span>
+              </a>
+            ) : (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                className="menu-row"
+                onClick={() => {
+                  close();
+                  button.current?.focus();
+                  item.run(state);
+                }}
+              >
+                <span className="menu-label">{item.label}</span>
+                <span className="menu-hint">{bindings.find((binding) => binding.id === item.bindingId)?.shown.join(' ')}</span>
+              </button>
+            ),
+          )}
         </div>
       ) : null}
     </div>

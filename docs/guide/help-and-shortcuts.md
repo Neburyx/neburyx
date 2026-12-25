@@ -4,7 +4,7 @@
 
 **Help** is at the bottom of the left sidebar of **Home**, above the source status. It is not on the other pages, and not inside an investigation, where the left side is a narrow rail of tools. Choose **Home** in the sidebar to find it.
 
-![The Home page with the Help menu open at the bottom left. It lists Take the tour, Keyboard shortcuts with the shortcut command-slash, Documentation, Try with demo data, Talk to us about Enterprise and Report a problem. The last four have a small arrow that shows they open another page.](../images/guide/help-menu.png)
+![The Home page with the Help menu open at the bottom left. It lists Take the tour, Keyboard shortcuts with the shortcut command-slash, Documentation, Try with demo data and Report a problem. The last three have a small arrow that shows they open another page.](../images/guide/help-menu.png)
 
 | Item | What it does |
 |---|---|
@@ -12,7 +12,6 @@
 | **Keyboard shortcuts** (`⌘/`) | Opens the list of shortcuts, [below](#keyboard-shortcuts). |
 | **Documentation** | Opens the documentation in a new tab: the release's own version in a release image, or the `main` version in a build from source. |
 | **Try with demo data** | Opens the page that sets up the synthetic demo, [Try Neburyx on demo data](../try-with-demo-data.md). |
-| **Talk to us about Enterprise** | Opens the project's discussions page on GitHub in a new tab. |
 | **Report a problem** | Opens the project's issues page on GitHub in a new tab. Do not paste real data into it. |
 
 An item with an arrow opens another page in a new tab. In a release image the documentation links open the documents of that release.

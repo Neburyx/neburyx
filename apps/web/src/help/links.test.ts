@@ -7,22 +7,11 @@ import { docsLinksFor, HELP_LINKS, REPOSITORY_URL, STYLE_RULES_GUIDE } from './l
 
 const SAMPLE_REPOSITORY = 'https://repository.example/owner/name';
 const published = (target: string): URL => new URL(target.replace(REPOSITORY_URL, SAMPLE_REPOSITORY));
-const { enterprise, ...REPOSITORY_LINKS } = HELP_LINKS;
-
-/** An https address, or `mailto:` and one plain address: the two forms the Enterprise-interest target may take. */
-function isInterestTarget(value: string): boolean {
-  if (value.startsWith('mailto:')) return /^mailto:[^\s@?,;]+@[^\s@?,;]+\.[^\s@?,;]+$/.test(value);
-  try {
-    return new URL(value).protocol === 'https:' && !/\s/.test(value);
-  } catch {
-    return false;
-  }
-}
 
 describe('the help link targets', () => {
   it('builds every target from the one repository constant', () => {
-    for (const target of Object.values(REPOSITORY_LINKS)) expect(target.startsWith(`${REPOSITORY_URL}/`) || target.startsWith(`${REPOSITORY_URL}#`)).toBe(true);
-    expect(Object.values(REPOSITORY_LINKS).every((target) => target.split(REPOSITORY_URL).length === 2)).toBe(true);
+    for (const target of Object.values(HELP_LINKS)) expect(target.startsWith(`${REPOSITORY_URL}/`) || target.startsWith(`${REPOSITORY_URL}#`)).toBe(true);
+    expect(Object.values(HELP_LINKS).every((target) => target.split(REPOSITORY_URL).length === 2)).toBe(true);
   });
 
   it('holds the address of the public repository, as an https address with no trailing slash', () => {
@@ -30,14 +19,14 @@ describe('the help link targets', () => {
     expect(REPOSITORY_URL.endsWith('/')).toBe(false);
   });
 
-  it.each(Object.entries(REPOSITORY_LINKS))('has %s as an https address with no query string once the repository address is put in', (_name, target) => {
+  it.each(Object.entries(HELP_LINKS))('has %s as an https address with no query string once the repository address is put in', (_name, target) => {
     const url = published(target);
     expect(url.protocol).toBe('https:');
     expect(url.search).toBe('');
   });
 
   it('names the places the menu points at and the install guide', () => {
-    expect(REPOSITORY_LINKS).toEqual({
+    expect(HELP_LINKS).toEqual({
       documentation: `${REPOSITORY_URL}/tree/main/docs`,
       demoData: `${REPOSITORY_URL}/blob/main/docs/try-with-demo-data.md`,
       problem: `${REPOSITORY_URL}/issues`,
@@ -46,7 +35,7 @@ describe('the help link targets', () => {
   });
 
   it('holds no fragment: every target is a whole page', () => {
-    expect(Object.values(REPOSITORY_LINKS).filter((target) => published(target).hash !== '')).toEqual([]);
+    expect(Object.values(HELP_LINKS).filter((target) => published(target).hash !== '')).toEqual([]);
   });
 
   it('points the demo-data item at the demo-data page, which exists in the repository', () => {
@@ -69,7 +58,6 @@ describe('the documentation links of a release build and of a build with no vers
     expect(docsLinksFor('1.2.3')).toEqual({
       documentation: `${REPOSITORY_URL}/tree/v1.2.3/docs`,
       demoData: `${REPOSITORY_URL}/blob/v1.2.3/docs/try-with-demo-data.md`,
-      enterprise: `${REPOSITORY_URL}/discussions`,
       problem: `${REPOSITORY_URL}/issues`,
       installGuide: `${REPOSITORY_URL}/blob/v1.2.3/docs/install.md`,
       styleRulesGuide: `${REPOSITORY_URL}/blob/v1.2.3/docs/mapping-guide.md#style-rules`,
@@ -85,7 +73,7 @@ describe('the documentation links of a release build and of a build with no vers
   it('change nothing but the documentation targets between the two cases', () => {
     const released = docsLinksFor('1.2.3');
     const unreleased = docsLinksFor(undefined);
-    expect({ enterprise: released.enterprise, problem: released.problem }).toEqual({ enterprise: unreleased.enterprise, problem: unreleased.problem });
+    expect(released.problem).toBe(unreleased.problem);
     expect(documentationOf(released).map((target) => target.replace('/v1.2.3/', '/main/'))).toEqual(documentationOf(unreleased));
   });
 
@@ -112,64 +100,21 @@ describe('the one place that holds the documentation targets', () => {
   });
 });
 
-describe('the Enterprise-interest target', () => {
-  it('is an https address or one plain mailto address', () => {
-    expect(isInterestTarget(enterprise)).toBe(true);
-  });
-
-  it.each([
-    ['an https address', 'https://example.test/inquiries'],
-    ['a mailto address', 'mailto:inquiries@example.test'],
-  ])('accepts %s', (_name, value) => {
-    expect(isInterestTarget(value)).toBe(true);
-  });
-
-  it.each([
-    ['an http address', 'http://example.test/inquiries'],
-    ['a javascript address', 'javascript:alert(1)'],
-    ['a data address', 'data:text/html,hello'],
-    ['an address with no scheme', 'inquiries@example.test'],
-    ['a mailto address with a query', 'mailto:inquiries@example.test?subject=hello'],
-    ['a mailto address with two addresses', 'mailto:one@example.test,two@example.test'],
-    ['a mailto address with a space', 'mailto:inquiries @example.test'],
-    ['an empty value', ''],
-  ])('refuses %s', (_name, value) => {
-    expect(isInterestTarget(value)).toBe(false);
-  });
-});
-
-describe('the one place that holds the Enterprise-interest target', () => {
-  const SOURCE_ROOT = fileURLToPath(new URL('..', import.meta.url));
-  const files = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(folder, entry.name)) : [join(folder, entry.name)]));
-  const exempt = [join(SOURCE_ROOT, 'help', 'links.ts')];
-
-  it('is held as a string by help/links.ts only: every other file of apps/web/src takes it from the constant', () => {
-    const holding = files(SOURCE_ROOT).filter((file) => !exempt.includes(file) && readFileSync(file, 'utf8').includes(enterprise));
-    expect(holding).toEqual([]);
-  });
-
-  it('is read by the Help menu and the Sources page from the constant, not copied', () => {
-    expect(readFileSync(join(SOURCE_ROOT, 'help', 'help-items.ts'), 'utf8')).toContain('HELP_LINKS.enterprise');
-    expect(readFileSync(join(SOURCE_ROOT, 'sources', 'enterprise-link.tsx'), 'utf8')).toContain('HELP_LINKS.enterprise');
-  });
-});
-
-describe('the Enterprise link of the README', () => {
+describe('the discussions link of the README', () => {
+  const DISCUSSIONS = `${REPOSITORY_URL}/discussions`;
   const README = fileURLToPath(new URL('../../../../README.md', import.meta.url));
   const RENDERED_AT = `${REPOSITORY_URL}/blob/main/README.md`;
-  const enterpriseTargetOf = (text: string): string | undefined => /\[Talk to us about Enterprise\]\(([^)\s]+)\)/.exec(text.slice(text.indexOf('## Questions and problems')))?.[1];
+  const targetOf = (text: string): string | undefined => /\[Talk to us about Enterprise\]\(([^)\s]+)\)/.exec(text.slice(text.indexOf('## Questions and problems')))?.[1];
   const resolvesTo = (target: string | undefined, value: string): boolean => target !== undefined && new URL(target, RENDERED_AT).href === new URL(value).href;
 
-  it('points where the Help menu does, read the way GitHub renders the README', () => {
-    expect(resolvesTo(enterpriseTargetOf(readFileSync(README, 'utf8')), enterprise)).toBe(true);
+  it('points at the discussions of the repository, read the way GitHub renders the README', () => {
+    expect(resolvesTo(targetOf(readFileSync(README, 'utf8')), DISCUSSIONS)).toBe(true);
   });
 
-  it('fails for a README target that differs, a missing one, and a changed constant', () => {
+  it('fails for a README target that differs, a missing one, and a changed address', () => {
     const readme = '## Questions and problems\n- [Talk to us about Enterprise](../../issues)\n';
-    expect(resolvesTo(enterpriseTargetOf(readme), enterprise)).toBe(false);
-    expect(resolvesTo(enterpriseTargetOf('## Questions and problems\n'), enterprise)).toBe(false);
-    expect(resolvesTo('../../discussions', 'mailto:inquiries@example.test')).toBe(false);
-    expect(resolvesTo('mailto:inquiries@example.test', 'mailto:inquiries@example.test')).toBe(true);
+    expect(resolvesTo(targetOf(readme), DISCUSSIONS)).toBe(false);
+    expect(resolvesTo(targetOf('## Questions and problems\n'), DISCUSSIONS)).toBe(false);
     expect(resolvesTo('../../discussions', `${REPOSITORY_URL}/discussions`)).toBe(true);
   });
 });

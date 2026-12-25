@@ -42,7 +42,7 @@ export function leftOutText(count: number): string {
 export const COUNTING_DERIVED = 'Counting rule-derived neighbors…';
 export const LINKED = 'Linked';
 export const MASK_SWITCH_LABEL = 'Mask sensitive values';
-export const MASK_NOTE = 'Fields marked pii in neburyx.yaml. Enterprise: turning masking off needs the sensitive-properties grant and is audited; a role without it stays masked.';
+export const MASK_NOTE = 'Fields marked pii in neburyx.yaml. With sign-in on, turning masking off needs the sensitive-properties grant and is audited; a role without it stays masked.';
 export const fieldsShown = (count: number): string => (count === 1 ? '1 sensitive field is shown' : `${count} sensitive fields are shown`);
 export const fieldsMasked = (count: number): string => (count === 1 ? '1 field masked in this view' : `${count} fields masked in this view`);
 export const LOCKED_BY_POLICY = 'Locked by policy';

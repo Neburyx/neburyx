@@ -7,7 +7,7 @@ import { RETRY_NAMES } from '../failure-copy.js';
 import { answeredData, retainedFailure } from '../shell/shell-data.js';
 import { useStoreSelector } from '../state/store.js';
 import { useClientState } from '../state/context.js';
-import { opensInNewTab, STYLE_RULES_GUIDE } from '../help/links.js';
+import { STYLE_RULES_GUIDE } from '../help/links.js';
 import { focusLegendToggle } from './legend-toggle.js';
 import { LegendSample, type SampleKind } from './legend-samples.js';
 
@@ -131,7 +131,7 @@ function StyleRules() {
         })}
       </ul>
       <p className="legend-note">Rules run after your access policy. A rule on a masked property never changes how an item looks.</p>
-      <a className="legend-link" href={STYLE_RULES_GUIDE} {...(opensInNewTab(STYLE_RULES_GUIDE) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+      <a className="legend-link" href={STYLE_RULES_GUIDE} target="_blank" rel="noopener noreferrer">
         Edit rules in neburyx.yaml
       </a>
     </>

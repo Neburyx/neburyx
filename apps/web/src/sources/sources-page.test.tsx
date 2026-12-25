@@ -13,12 +13,10 @@ import { clientWith, counted, me, renderApp, source, testReport } from '../test-
 import type { SourceProfile, SourceTestReport } from '@neburyx/contracts';
 import { createApiClient, type ApiResult } from '../api/client.js';
 import { testProfile } from '../dev/test-profile.js';
-import { HELP_LINKS } from '../help/links.js';
 import { createExcerpts } from './excerpts.js';
 import { ExcerptsProvider } from './excerpts-context.js';
 import { createTestRuns } from './test-runs.js';
 import { TestRunsProvider } from './test-runs-context.js';
-import { EnterpriseLink } from './enterprise-link.js';
 import { SourcesPage } from './sources-page.js';
 
 const profiled = (overrides: Partial<ApiClient> = {}): ApiClient => fakeClient({ getProfile: async (id) => ({ ok: true, value: testProfile(id) }), ...overrides });
@@ -806,35 +804,8 @@ describe('the Sources page', () => {
   });
 });
 
-describe('the Enterprise link on the Sources page', () => {
-  const link = () => within(main()).getByRole('link', { name: 'Talk to us about Enterprise' });
-
-  it.each([
-    ['sources listed', () => answering([[source('a')]])],
-    ['no source configured', () => answering([[]])],
-    ['sources that could not be read', () => answering(['fail'])],
-    ['sources still loading', () => profiled({ getMe: async () => ({ ok: true, value: me() }), getSources: () => new Promise<never>(() => undefined) })],
-  ])('is on the page, with the address of the Help menu, when the page shows %s', (_name, client) => {
-    render(<Harness client={client()} />);
-    expect(link().getAttribute('href')).toBe(HELP_LINKS.enterprise);
-  });
-
-  it('comes after the content of the page, so it takes the last tab stop', async () => {
-    render(<Harness client={answering([[source('a')]])} />);
-    await within(main()).findByRole('list', { name: 'Configured sources' });
-    const controls = within(main()).getAllByRole('link').concat(within(main()).getAllByRole('button'));
-    const last = controls.filter((control) => !(control.compareDocumentPosition(link()) & Node.DOCUMENT_POSITION_PRECEDING) || control === link()).length;
-    expect(last).toBe(controls.length);
-  });
-
-  it('opens an https address in a new tab with no referrer, as the Help menu does', () => {
-    render(<EnterpriseLink address="https://example.test/inquiries" />);
-    const anchor = screen.getByRole('link', { name: 'Talk to us about Enterprise' });
-    expect(anchor.getAttribute('target')).toBe('_blank');
-    expect(anchor.getAttribute('rel')).toBe('noopener noreferrer');
-  });
-
-  it('makes no request to any other origin when every control of the page is used and the link is followed, whether the sources are read or not', async () => {
+describe('the requests of the Sources page', () => {
+  it('makes no request to any other origin when every control of the page is used, whether the sources are read or not', async () => {
     const asked: string[] = [];
     const answer = (input: string): Response => {
       if (input === '/v1/me') return new Response(JSON.stringify(me()));
@@ -855,29 +826,17 @@ describe('the Enterprise link on the Sources page', () => {
       const detail = await screen.findByRole('region', { name: 'alpha health' });
       await user.click(within(main()).getByRole('button', { name: /beta/ }));
       await user.click(within(detail.ownerDocument.body).getByRole('button', { name: 'Test source' }));
-      const anchor = link();
-      anchor.addEventListener('click', (event) => event.preventDefault());
-      await user.click(anchor);
       listed.unmount();
       let refused = false;
       render(<Harness client={createApiClient(async (input) => (asked.push(input), input === '/v1/sources' && !refused ? ((refused = true), new Response('{}', { status: 503 })) : answer(input)))} />);
       await user.click(await screen.findByRole('button', { name: 'Try again' }));
       expect(asked.length).toBeGreaterThan(3);
       expect(asked.filter((url) => !url.startsWith('/') || url.startsWith('//'))).toEqual([]);
-      expect(asked.some((url) => url.includes(HELP_LINKS.enterprise))).toBe(false);
       expect(beacon).not.toHaveBeenCalled();
     } finally {
       opened.mockRestore();
       direct.mockRestore();
       Reflect.deleteProperty(navigator, 'sendBeacon');
     }
-  });
-
-  it('opens a mailto address in the mail program, with no new tab', () => {
-    render(<EnterpriseLink address="mailto:inquiries@example.test" />);
-    const anchor = screen.getByRole('link', { name: 'Talk to us about Enterprise' });
-    expect(anchor.getAttribute('href')).toBe('mailto:inquiries@example.test');
-    expect(anchor.hasAttribute('target')).toBe(false);
-    expect(anchor.hasAttribute('rel')).toBe(false);
   });
 });
