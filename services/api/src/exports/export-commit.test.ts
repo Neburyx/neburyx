@@ -90,9 +90,9 @@ describe('an export whose completion did not answer', () => {
 describe('an export whose row cannot take what its file holds', () => {
   it('hands no file out', async () => {
     const rig = await startExportRig();
-    Object.assign(rig.store, {
-      completeExport: () => Promise.reject(new TransactionNotCommittedError('ROLLBACK')),
-    });
+    const complete = rig.store.completeExport.bind(rig.store);
+    const refused: typeof complete = (id, ready, beforeCommit) => (ready.heldReferences.entities.length > 0 ? Promise.reject(new TransactionNotCommittedError('ROLLBACK')) : complete(id, ready, beforeCommit));
+    Object.assign(rig.store, { completeExport: refused });
     const response = await create(rig);
     expect(response.json()).toMatchObject({ error: { code: 'EXPORT_FAILED' } });
     expect(rig.store.exports.rows).toMatchObject([{ status: 'failed', heldReferences: null }]);

@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { el, exportWebRoot, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { grantedOn, revealingPolicy } from '../testing/masking-policy.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
-import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -494,6 +494,48 @@ describe('what the row of an export keeps of its file', () => {
     expect(row?.heldReferences).toEqual({ entities: [el('widget', 'W-1'), el('gadget', 'GT-1')], relationships: [linkRef('L-1')] });
     expect(JSON.stringify(row?.heldReferences)).not.toContain('Ana Silva');
     await rig.stop();
+  });
+});
+
+describe('what the row of a table of entities keeps', () => {
+  it.each([
+    ['neighbors', []],
+    ['lastObserved', [linkRef('L-1')]],
+  ] as const)('is the listed entities and never the other end of a support, and the supports only where a column is taken from them (%s)', async (column, relationships) => {
+    const rig = await startExportRig({ links: ['L-1'] });
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', column], rows: [el('widget', 'W-1')], supporting: { edges: [linkRef('L-1')], aggregates: [], loaded: [] } });
+    expect(response.statusCode, response.body).toBe(201);
+    expect(rows(rig)[0]?.heldReferences).toEqual({ entities: [el('widget', 'W-1')], relationships });
+    await rig.stop();
+  });
+});
+
+describe('a view with no entity to count, for a person a type is hidden from', () => {
+  it('states no number of what is not retrieved in its header', async () => {
+    const rig = await startExportRig({ links: ['L-1'], policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }), declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) }) });
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, { kind: 'view', format: 'png', entities: [], edges: [linkRef('L-1')] });
+    expect(response.statusCode, response.body).toBe(201);
+    expect((response.json() as { header: { coverage: { notRetrieved: unknown } } }).header.coverage.notRetrieved).toEqual({ quality: 'unknown', scope: 'not yet retrieved' });
+    await rig.stop();
+  });
+});
+
+describe('a repeated export request after its source was re-pointed', () => {
+  it('is CONFLICT and gives nothing of the file made from the other database', async () => {
+    const store = memoryAppStore();
+    const first = await startExportRig({ store });
+    const investigation = await first.open();
+    const body = { kind: 'view', format: 'json', entities: [el('widget', 'W-1')] };
+    const key = 'export-key-before-the-re-point';
+    expect((await first.create(investigation.id, body, key)).statusCode).toBe(201);
+    const second = await startExportRig({ store, database: 'elsewhere' });
+    const repeat = await second.create(investigation.id, body, key);
+    expect([repeat.statusCode, repeat.json()], repeat.body).toEqual([409, expect.objectContaining({ error: expect.objectContaining({ code: 'CONFLICT' }) })]);
+    expect(repeat.headers['idempotent-replay']).toBeUndefined();
+    await first.stop();
+    await second.stop();
   });
 });
 

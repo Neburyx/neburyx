@@ -19,7 +19,7 @@ import { hasRevealPermit, isRevealPermitted } from '../masking/reveal-permit.js'
 import { personDecisionOf, type AuditEvent, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
-import { apiReferencesOf, namedElementsOf, rowReferencesOf } from './held-references.js';
+import { apiReferencesOf, namedByEntityTable, namedElementsOf, rowReferencesOf } from './held-references.js';
 import { withoutMemberCounts } from './unlisted-figures.js';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from './limits.js';
 import { exportHeaderOf } from './header.js';
@@ -253,7 +253,7 @@ export function createExportService(deps: Deps): ExportService {
     if (!person.allowed || !person.capabilities.includes('export')) return deletes('export-not-allowed');
     if (decision.policyVersion !== row.policyVersion) return deletes('access-changed');
     // a file that was not made masked is not handed to a person the policy masks, unless this request asked for its values and that is on record
-    if (!row.masked && decision.maskSensitive && !isRevealPermitted(principal, investigation.sourceId, decision.policyVersion)) {
+    if (row.sha256 !== null && !row.masked && decision.maskSensitive && !isRevealPermitted(principal, investigation.sourceId, decision.policyVersion)) {
       // one who may still reveal only did not ask: nothing is handed out, and the file is kept for a request that does
       return { reason: 'access-changed', keepsFile: decision.mayReveal === true };
     }
@@ -380,7 +380,7 @@ export function createExportService(deps: Deps): ExportService {
       filename: tableExportFilename(exportedAt),
       masked: plannedFrom.mask,
       maskedFields: read.maskedFields,
-      named: namedElementsOf(read.nodes, read.edges, { supports: false }),
+      named: request.tab === 'relationships' ? namedElementsOf(read.nodes, read.edges, { supports: false }) : namedByEntityTable(read.nodes, columns.some((column) => column.kind === 'builtIn' && column.id === 'lastObserved') ? read.edges : []),
       restricted: facts.restricted,
       detail: { format: 'csv', kind: 'table-csv', tab: request.tab, rows: built.rows, columns: columns.length, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields },
     });

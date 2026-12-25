@@ -30,6 +30,11 @@ export function namedElementsOf(nodes: readonly GraphNode[], edges: readonly Gra
   };
 }
 
+/** What a table of entities names: the entities it lists and, where a column is taken from them, the supporting relationships themselves; never the other end of one, which the file does not name. */
+export function namedByEntityTable(listed: readonly GraphNode[], supports: readonly GraphEdge[]): StoredElements {
+  return { entities: distinct(listed.map((node) => node.ref)), relationships: distinct(supports.map((edge) => edge.ref)) };
+}
+
 /** References as a row keeps them: every ID in the form PostgreSQL can hold, a keyed type's as its token. */
 export function rowReferencesOf(references: Pick<StoredReferences, 'toStored'>, named: StoredElements): StoredElements {
   return convertedAll(named, { element: (ref) => ({ ...ref, stableId: references.toStored(ref.sourceId, ref.entityType, ref.stableId) }), own: encodeStored });

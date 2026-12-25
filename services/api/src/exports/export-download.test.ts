@@ -14,6 +14,7 @@ import { el, exportWebRoot, idsOf, startExportRig, type ExportRig } from '../tes
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -50,6 +51,16 @@ describe('GET /v1/exports/{id}', () => {
     expect(JSON.stringify(response.json())).not.toMatch(/storage|sha256/);
     rig.store.exports.rows[0] = { ...firstRow(rig), status: 'failed', errorCode: 'EXPORT_FAILED' };
     expect((await rig.get(record.id)).json()).toMatchObject({ status: 'failed' });
+    await rig.stop();
+  });
+
+  it.each(['pending', 'failed'] as const)('gives a %s row to a person the policy masks, for whom no file with values was made', async (status) => {
+    const rig = await startExportRig({ policy: maskingPolicy() });
+    const { record } = await ready(rig);
+    rig.store.exports.rows[0] = { ...firstRow(rig), status, masked: false, filename: null, storageKey: null, sizeBytes: null, sha256: null, errorCode: status === 'failed' ? 'EXPORT_FAILED' : null };
+    const response = await rig.get(record.id);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toMatchObject({ status });
     await rig.stop();
   });
 

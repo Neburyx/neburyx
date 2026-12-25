@@ -8,6 +8,7 @@ import type { CoverageService } from '../graph/coverage-service.js';
 import { READ_REFS_AUDIT_ACTION, type ReadRefsService } from '../graph/read-refs-service.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { Principal } from '../seams/seams.js';
+import { unknownCount } from './unlisted-figures.js';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from './limits.js';
 
 interface ShownReference {
@@ -187,7 +188,7 @@ export function createShownReader(deps: Deps): ShownReader {
       // no figure of what was not returned for a person a type is hidden from: it would count what is hidden with what is gone
       const unresolvedCount = plannedFrom.restriction !== undefined ? 0 : Math.max(0, entities.length - nodes.length) + Math.max(0, edges.length + aggregates.length + derived.length - items.length);
 
-      let notRetrieved = EMPTY_COUNT;
+      let notRetrieved = plannedFrom.restriction === undefined ? EMPTY_COUNT : unknownCount(EMPTY_COUNT);
       let uncounted = 0;
       if (exportable.length > 0) {
         const wanted = loadedCounts(exportable, relationships);
