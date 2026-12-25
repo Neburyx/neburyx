@@ -44,12 +44,15 @@ export function holdElements(request: ExtensionRequest, given: unknown): void {
   for (const value of Object.values(given)) holdElements(request, value);
 }
 
+/** A saved pattern is named by the product under this key; a question type may declare an input of the same name, which is a value like any other. */
+const isPatternKey = (intent: AskIntent | undefined, name: string): boolean => name === 'pattern' && intent?.parameters.includes(name) !== true;
+
 /** The values a line may tell: the others are left out. A saved pattern's key is no part of a subject and stays. */
 export function toldValues(request: ExtensionRequest, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): Record<string, string> {
   const { message, elements } = heldBy(request);
   return Object.fromEntries(
     Object.entries(values).filter(([name, value]) => {
-      if (name === 'pattern' || message.includes(value)) return true;
+      if (isPatternKey(intent, name) || message.includes(value)) return true;
       const placed = intent === undefined ? undefined : roleEntityType(intent, name);
       const entityType = placed?.startsWith('$') === true ? values[placed.slice(1)] : placed;
       return (elements.get(value) ?? []).some((held) => (entityType === undefined || held.entityType === entityType) && request.hiddenTypes?.(held.sourceId)?.shown.entityTypes.includes(held.entityType) !== false);
@@ -61,6 +64,6 @@ export function toldValues(request: ExtensionRequest, intent: AskIntent | undefi
 export function subjectSeen(request: ExtensionRequest, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): boolean {
   const told = toldValues(request, intent, values);
   const types = intent === undefined ? new Set<string>() : typeParametersOf(intent);
-  const subject = Object.keys(values).filter((name) => name !== 'pattern');
+  const subject = Object.keys(values).filter((name) => !isPatternKey(intent, name));
   return subject.every((name) => name in told || types.has(name)) && (subject.length === 0 || subject.some((name) => name in told));
 }

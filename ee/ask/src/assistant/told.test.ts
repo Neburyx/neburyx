@@ -34,6 +34,12 @@ describe('the values a line about a read may tell', () => {
     expect(toldValues(request(), INTENT, { pattern: 'p-1', id: 'A-1' })).toEqual({ pattern: 'p-1' });
   });
 
+  it('holds an input a question type declares under that name to the rule of every other input', () => {
+    const own = { kind: 'template', parameters: ['id', 'pattern'], settings: { ref: { entityType: 'widget', stableId: '$id' }, text: '$pattern' } } as unknown as AskIntent;
+    expect(toldValues(holding(), own, { id: 'A-1', pattern: 'MARKED-NAME' })).toEqual({ id: 'A-1' });
+    expect(subjectSeen(holding(), own, { id: 'A-1', pattern: 'MARKED-NAME' })).toBe(false);
+  });
+
   it('lets a read be confirmed only when its whole subject can be told, the name of a type aside', () => {
     expect(subjectSeen(holding(), INTENT, { id: 'A-1', kind: 'gizmo' })).toBe(true);
     expect(subjectSeen(holding(), INTENT, { id: 'Gadget' })).toBe(false);
