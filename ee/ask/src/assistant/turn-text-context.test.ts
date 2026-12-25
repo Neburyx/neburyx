@@ -58,7 +58,7 @@ async function run(over: { readonly env?: Record<string, string>; readonly mask?
   void seed;
   const made = await rig({ reply: UNPLACED, threadStore: store === undefined ? counted : store(counted), records: immediate, settingsEnv: env ?? {}, loopStub: async (input) => (given.push({ context: input.context }), undefined), readNodes: () => [nodeOf('A-1', 'Live title')], ...options });
   if (rigOut !== undefined) rigOut.r = made;
-  const answer = await made.route.handler(made.request({ ...BODY, investigationId: INVESTIGATION, ...(mask === true ? { mask: true } : {}) }, { principalId: PERSON, ...(signal === undefined ? {} : { signal }), ...(sourceVersion === undefined ? {} : { policyVersion: () => Promise.resolve(sourceVersion) }), sensitivityVersion: () => { if (version === null) throw new Error('no version'); return versionOf?.() ?? version ?? VERSION; } }));
+  const answer = await made.route.handler(made.request({ ...BODY, investigationId: INVESTIGATION, ...(mask === true ? { mask: true } : {}) }, { principalId: PERSON, ...(signal === undefined ? {} : { signal }), ...(sourceVersion === undefined ? {} : { policyVersion: () => Promise.resolve(sourceVersion), checkStored: (_scope, copies) => Promise.resolve({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) }), sensitivityVersion: () => { if (version === null) throw new Error('no version'); return versionOf?.() ?? version ?? VERSION; } }));
   await drain();
   return { given, rig: made, threads, reads, answer };
 }

@@ -15,7 +15,7 @@ const THREAD_READ_FAILED = 'assistant-thread.read-failed';
  * Asks the application which of the turns made under the access the person has now may still be drawn. Turns of other access are not drawn at all, so nothing is read for them; the source is asked about for every thread of a signed-in person, a removed
  * or re-pointed one serving no turn.
  */
-async function checkTurns(request: ExtensionRequest, scope: { readonly id: string; readonly sourceId: string }, read: AssistantThreadRead, sourceVersion: string | undefined, floored: boolean): Promise<TurnChecks | undefined> {
+export async function checkTurns(request: ExtensionRequest, scope: { readonly id: string; readonly sourceId: string }, read: AssistantThreadRead, sourceVersion: string | undefined, floored: boolean): Promise<TurnChecks | undefined> {
   // a version that cannot be told is asked about too: a removed source draws as unchecked, not as other access
   if (sourceVersion === COMMUNITY_POLICY_VERSION || read.turns.length === 0) return undefined;
   if (request.checkStored === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });

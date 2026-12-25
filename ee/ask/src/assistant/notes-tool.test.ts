@@ -1,4 +1,5 @@
-import { AI_NOTES_MAX_SENTENCES, ExtensionRefusal, type AiNotesCapability, sentencesOfBlocks, type AssistantBlocks } from '@neburyx/contracts';
+import { AI_NOTES_MAX_SENTENCES, ExtensionRefusal, type AiNotesCapability, type ExtensionRequest, sentencesOfBlocks, type AssistantBlocks } from '@neburyx/contracts';
+import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { answerOf, nodeOf, ok, rig, routeAsk } from '../testing/assistant-rig.js';
@@ -110,5 +111,42 @@ describe('a turn that reads the person\'s own AI notes', () => {
     const r = await turn(sentences({ text: 'Account A-1 is linked to Account A-2.', cites: ['a1'] }));
     await answerOf(r.route.handler(r.request(undefined, { aiNotes: watched })));
     expect(calls).toEqual([]);
+  });
+});
+
+describe('the notes a model is given', () => {
+  const counted = (): Record<string, unknown> => {
+    const entry = stored('tok-1');
+    const relationship = { sourceId: 'demo', aggregate: { type: 'LINKED', from: A1, to: A2 } };
+    const [plain] = entry['sentences'] as Record<string, unknown>[];
+    return { ...entry, sentences: [plain, { text: 'SENTINEL-COUNT ‹count#1› times.', placeholders: [{ name: '‹count#1›', descriptor: { kind: 'count', relationship, scope: 'members' } }], cites: [{ key: 'n1', kind: 'entity', ref: A1 }] }] };
+  };
+  const reading = (restricted: boolean) => ({ nodes: [nodeOf('A-1'), nodeOf('A-2')], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0, ...(restricted ? { readUnder: { policyVersion: 'p2', hiddenTypes: { entityTypes: ['gadget'], relationshipTypes: [] } } } : {}) });
+  /** Everything the loop's model was sent in a turn that asked for the notes. */
+  const given = async (readElements: NonNullable<ExtensionRequest['readElements']>): Promise<string> => {
+    const call = (name: string, args: Record<string, unknown>) => new AIMessage({ content: '', tool_calls: [{ name, args, id: name, type: 'tool_call' }] });
+    const model = fakeModel()
+      .respond(call('shared', { id: 'A-1' }))
+      .respond(call('ai-notes', {}))
+      .respond(call('answer', { blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-1 is listed.', cites: ['r1'] }] }] }))
+      .respond(new AIMessage('Done.'));
+    const r = await rig({ reply: SHARED, agent: { model } });
+    await r.route.handler(r.request(undefined, { aiNotes: capability([counted()]), readElements })).catch(() => undefined);
+    return JSON.stringify(model.calls.map((sent) => sent.messages.map((message) => message.content)));
+  };
+
+  it('holds no sentence that states a member count for a person a type is hidden from', async () => {
+    const sent = await given(async () => reading(true) as never);
+    expect(sent).toContain('is linked to');
+    expect(sent).not.toContain('SENTINEL-COUNT');
+  });
+
+  it.each([
+    ['the source gives no answer', new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' })],
+    ['the read fails', new Error('the read failed')],
+  ])('holds nothing of the notes when they cannot be checked because %s', async (_, error) => {
+    const sent = await given(() => Promise.reject(error));
+    expect(sent).not.toContain('is linked to');
+    expect(sent).not.toContain('SENTINEL-COUNT');
   });
 });

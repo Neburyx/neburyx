@@ -1,13 +1,17 @@
-import type { ElementRefs, StoredAnswer, StoredTurnText, SummaryReading } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { ExtensionRefusal, type ElementRefs, type StoredAnswer, type StoredTurnText, type SummaryReading } from '@neburyx/contracts';
+import { afterAll, describe, expect, it } from 'vitest';
 import { estimateTokens } from '../case-summary/assemble.js';
 import { THREAD_TEXT_INTRO, threadTextContext } from './thread-text-context.js';
 import { presentThread } from './thread-present.js';
+import { createMemoryAssistantThreadStore } from './thread-store.js';
+import { removeAskFolders } from '../testing/ask-folder.js';
+import { BODY, nodeOf, ok, rig } from '../testing/assistant-rig.js';
 import type { AssistantThreadRead } from './thread-store.js';
 
 const REF = { sourceId: 'demo', entityType: 'widget', stableId: 'A-1' };
 const OTHER = { sourceId: 'elsewhere', entityType: 'widget', stableId: 'Z-9' };
 const VERSION = 'sv1:a';
+afterAll(removeAskFolders);
 const turn = (stored: StoredTurnText | undefined, seq = 1) => ({ id: `0192f000-0000-7000-8000-0000000000${String(seq).padStart(2, '0')}`, seq, at: '2026-11-18T10:00:00.000Z', route: 'view' as const, outcome: 'answered' as const, citedElements: 1, steps: 0, ...(stored === undefined ? {} : { stored }) });
 const readOf = (...turns: ReturnType<typeof turn>[]): AssistantThreadRead => ({ turns, earlierTurns: 0, previousThreadClearedAt: null, epoch: 0 });
 const stored = (answer: StoredAnswer, over: Partial<StoredTurnText> = {}): StoredTurnText => ({ question: 'Who holds the item?', maskOn: false, answer, sensitivityVersion: VERSION, ...over });
@@ -227,5 +231,35 @@ describe('the stored text given to the loop', () => {
   it('names no entity type, property or relationship of any pack in its fixed line', () => {
     expect(THREAD_TEXT_INTRO).toMatch(/^[A-Za-z ,.:'-]+$/u);
     expect(THREAD_TEXT_INTRO).not.toMatch(/account|customer|transaction|person|claim|policy/iu);
+  });
+});
+
+describe('access that changes between the reads that rebuild the earlier turns', () => {
+  const PERSON = '0192f000-0000-7000-8000-000000000001';
+  const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+
+  /** A turn whose earlier turn ran over an element and says a value of it, so that both the router's context and the loop's text read it again. */
+  async function later(elementsHold: (call: number, held: { version: string }) => Promise<void> | undefined) {
+    const threads = createMemoryAssistantThreadStore();
+    await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', intent: 'shared', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref: REF }], citationRefs: [REF], steps: 1, question: 'Who holds the item?', maskOn: false, sensitivityVersion: VERSION, answer: sentences(bound('(title)')), policyVersion: 'investigator.g1.s0.m0' }, 0);
+    const held = { version: 'investigator.g1.s0.m0' };
+    const given: unknown[] = [];
+    const r = await rig({ reply: ok('{"route":"refuse","cause":"unplaced"}'), threadStore: threads, records: { enqueue: (job) => void job.write().catch(() => undefined) }, loopStub: async (input) => (given.push(input.context), undefined), readNodes: () => [nodeOf('A-1', 'Live title')], elementsHold: (call) => elementsHold(call, held) });
+    const call = r.route.handler(r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, sensitivityVersion: () => VERSION, policyVersion: () => Promise.resolve(held.version), checkStored: async (_scope, copies) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) }));
+    return { r, call, given };
+  }
+
+  it('refuses the turn, with no loop, when the gate refuses the second read for changed access', async () => {
+    const t = await later((call) => (call === 2 ? Promise.reject(new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' })) : undefined));
+    await expect(t.call).rejects.toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(t.r.elementReads).toHaveLength(2);
+    expect(t.given).toEqual([]);
+  });
+
+  it('refuses the turn, with no model call, when the decision differs after the first read', async () => {
+    const t = await later((call, held) => ((held.version = call === 1 ? 'investigator.g2.s0.m0' : held.version), undefined));
+    await expect(t.call).rejects.toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(t.r.fixture.calls).toEqual([]);
+    expect(t.given).toEqual([]);
   });
 });

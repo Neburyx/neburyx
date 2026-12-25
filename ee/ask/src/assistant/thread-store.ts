@@ -36,6 +36,9 @@ export interface AssistantContextTurn {
   readonly unmasked?: true;
 }
 
+/** A turn of the context as the store gives it, with the id that says which turn of a read of the thread it is. */
+type StoredContextTurn = AssistantContextTurn & { readonly id: string };
+
 /** A read of the thread as the store gives it: each turn as the panel is told of it, and beside it the text it kept, before the mask and the sensitivity version decide what is sent. */
 export interface AssistantThreadRead {
   /** Each turn with the text it kept and the references of what it ran and cited, both for the route alone. */
@@ -71,7 +74,7 @@ export interface AssistantThreadStore {
   /** The caller's own thread of the investigation, its most recent `limit` turns and how many older ones there are, and when the caller's previous thread was cleared if they have no thread since. */
   read(investigationId: string, userId: string, limit: number): Promise<AssistantThreadRead>;
   /** The caller's own most recent `limit` turns of the investigation with the references they ran and cited, oldest first; none for a caller with no thread. */
-  readContext(investigationId: string, userId: string, limit: number): Promise<readonly AssistantContextTurn[]>;
+  readContext(investigationId: string, userId: string, limit: number): Promise<readonly StoredContextTurn[]>;
   /** Deletes the caller's own thread of the investigation and blanks the text of the model calls of their runs of it, in one transaction; true when a thread was deleted, false when they had none. Another person's thread and another investigation are not touched. */
   clearOwn(investigationId: string, userId: string): Promise<boolean>;
   /** The caller's own threads, newest last turn first (ties by thread id), `limit` of them after the position given: one statement over the application's tables, never the source. Nothing here says whether the investigation may be shown: the application's `chatInvestigations` decides that. */
@@ -112,7 +115,7 @@ const TURN_OWNER = 'SELECT h.investigation_id, h.user_id FROM assistant_turns t 
 const READ_TURNS =
   'SELECT t.id, t.seq, t.at, t.route, t.outcome, t.cause, t.intent, t.steps, jsonb_array_length(t.citation_refs) AS cited, t.question_text, t.mask_on, t.answer, t.sensitivity_version, t.policy_version, t.entities, t.citation_refs, h.id AS thread_id FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
 const READ_CONTEXT =
-  'SELECT t.route, t.outcome, t.cause, t.intent, t.entities, t.citation_refs, t.mask_on FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
+  'SELECT t.id, t.route, t.outcome, t.cause, t.intent, t.entities, t.citation_refs, t.mask_on FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
 const COUNT_TURNS = 'SELECT count(*)::int AS n FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2';
 const READ_CLEARED = 'SELECT cleared_at FROM assistant_thread_clears WHERE investigation_id = $1 AND user_id = $2';
 const DELETE_OWN_THREAD = 'DELETE FROM assistant_threads WHERE investigation_id = $1 AND user_id = $2';
@@ -270,6 +273,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
       withClient(async (client) => {
         const rows = (await client.query(READ_CONTEXT, [investigationId, userId, limit])).rows;
         return [...rows].reverse().map((row) => ({
+          id: String(row['id']),
           route: assistantThreadTurnWriteSchema.shape.route.parse(row['route']),
           outcome: assistantThreadTurnWriteSchema.shape.outcome.parse(row['outcome']),
           ...(row['cause'] === null || row['cause'] === undefined ? {} : { cause: String(row['cause']) }),
@@ -434,6 +438,7 @@ export function createMemoryAssistantThreadStore(options: { readonly failOn?: 'e
     async readContext(investigationId, userId, limit) {
       fail('read');
       return (threads.get(key(investigationId, userId))?.turns ?? []).slice(-limit).map((turn) => ({
+        id: turn.id,
         route: turn.route,
         outcome: turn.outcome,
         ...(turn.cause === undefined ? {} : { cause: turn.cause }),

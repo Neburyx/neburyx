@@ -606,7 +606,9 @@ describe('a turn whose run record guard cannot be read', () => {
 });
 
 describe('the thread as a turn of a person who lost the right to values reads it', () => {
-  const written = (question: string, maskOn?: boolean): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: maskOn === undefined ? 'waiting' : 'answered', questionHash: 'a'.repeat(64), ...(maskOn === undefined ? {} : { question, maskOn }), entities: [], citationRefs: [], steps: 0 });
+  // the right to values is no part of the version, so the earlier turns are still of the person's access
+  const VERSION = 'investigator.g1.s0.m0';
+  const written = (question: string, maskOn?: boolean): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: maskOn === undefined ? 'waiting' : 'answered', questionHash: 'a'.repeat(64), ...(maskOn === undefined ? {} : { question, maskOn }), entities: [], citationRefs: [], steps: 0, policyVersion: VERSION });
 
   it.each([
     ['one turn was written without the mask', false, 1, 1],
@@ -617,12 +619,47 @@ describe('the thread as a turn of a person who lost the right to values reads it
     await threads.append(written('Who?', firstMasked), 0);
     await threads.append(written('And where?', true), 0);
     const recorded: AuditEvent[] = [];
-    const request = { principalId: PERSON, principalRole: 'investigator', traceId: 'tr-1', policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event: AuditEvent) => void recorded.push(event) } };
+    const request = { principalId: PERSON, principalRole: 'investigator', traceId: 'tr-1', policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event: AuditEvent) => void recorded.push(event) }, policyVersion: async () => VERSION, checkStored: async (_scope: unknown, copies: readonly unknown[]) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) };
     const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as never, { sourceId: 'demo', investigationId: INVESTIGATION });
     expect(await thread?.context(10)).toHaveLength(kept);
     await thread?.context(10);
     await thread?.text(10, true, () => undefined);
     const refused = { actorId: PERSON, actorRole: 'investigator', action: 'assistant.thread.context', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' };
     expect(recorded).toEqual(Array.from({ length: events }, () => refused));
+  });
+
+  it('records the refused read for a turn made without the mask under other access, which the turn is not given', async () => {
+    const threads = createMemoryAssistantThreadStore();
+    await threads.append({ ...written('Who?', false), policyVersion: 'investigator.g1.s1.m0' }, 0);
+    const recorded: AuditEvent[] = [];
+    const request = { principalId: PERSON, principalRole: 'investigator', traceId: 'tr-1', policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event: AuditEvent) => void recorded.push(event) }, policyVersion: async () => VERSION, checkStored: async (_scope: unknown, copies: readonly unknown[]) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) };
+    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as never, { sourceId: 'demo', investigationId: INVESTIGATION });
+    const refused = [{ actorId: PERSON, actorRole: 'investigator', action: 'assistant.thread.context', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' }];
+    expect(await thread?.context(10)).toEqual([]);
+    expect(recorded).toEqual(refused);
+    await thread?.text(10, true, () => undefined);
+    expect(recorded).toEqual(refused);
+  });
+});
+
+describe('the earlier turns a signed-in person with no restriction is answered with', () => {
+  const PERSON = '0192f000-0000-7000-8000-000000000001';
+  const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+  const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'A-1' };
+
+  /** What the router and the loop are given of one earlier turn, for a person whose version of the decision is this one. */
+  async function sent(stored: string | undefined, now: string): Promise<unknown> {
+    const threads = createMemoryAssistantThreadStore();
+    await threads.append({ id: '0192f000-0000-7000-8000-0000000000b1', investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', intent: 'shared', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'Who holds the item?', maskOn: false, sensitivityVersion: 'sv1:a', answer: { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: '3 items are listed.', cites: [ref] }] }] }, ...(stored === undefined ? {} : { policyVersion: stored }) }, 0);
+    const given: unknown[] = [];
+    const r = await rig({ reply: ok('{"route":"refuse","cause":"unplaced"}'), threadStore: threads, loopStub: async (input) => (given.push(input.context), undefined), readNodes: () => [nodeOf('A-1')] });
+    await r.route.handler(r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, sensitivityVersion: () => 'sv1:a', policyVersion: () => Promise.resolve(now), checkStored: async (_scope, copies) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) }));
+    return { router: r.fixture.calls.map((call) => call.values), loop: given };
+  }
+
+  it('are the ones given with no sign-in, to the letter, when only the grants counter has moved', async () => {
+    const before = await sent(undefined, 'none');
+    expect(JSON.stringify(before)).toContain('3 items are listed.');
+    expect(await sent('investigator.g1.s0.m0', 'investigator.g2.s0.m0')).toEqual(before);
   });
 });

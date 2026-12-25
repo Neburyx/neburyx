@@ -361,3 +361,13 @@ describe('the sentence keys in the text of a reply', () => {
   });
 });
 
+
+describe('a summary attached under other access', () => {
+  it.each(['pv-2', 'investigator.g2.s1.m0'])('gives no model call any of its sentences, now under %s', async (now) => {
+    const t = await withSummary({ view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]) });
+    const answer = await answerOf(t.route.handler(t.request({ ...VIEW_BODY, summaryToken: tokenOf() }, { policyVersion: () => Promise.resolve(now) })));
+    expect(answer).toEqual({ status: 'summary-invalid', sentence: ASSISTANT_SUMMARY_INVALID_SENTENCE });
+    expect(t.fixture.calls).toEqual([]);
+    expect(t.elementReads).toEqual([]);
+  });
+});

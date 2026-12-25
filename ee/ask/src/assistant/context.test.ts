@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { removeAskFolders } from '../testing/ask-folder.js';
+import { BODY, nodeOf, rig } from '../testing/assistant-rig.js';
 import { buildContext, withView } from './context.js';
-import type { AssistantContextTurn } from './thread-store.js';
+import { createMemoryAssistantThreadStore, type AssistantContextTurn } from './thread-store.js';
+
+afterAll(removeAskFolders);
 
 const turn = (over: Partial<AssistantContextTurn>): AssistantContextTurn => ({ route: 'ask', outcome: 'answered', intent: 'shared', entities: [], citationRefs: [], masked: false, ...over });
 const read = () => Promise.resolve({ nodes: [], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 });
@@ -90,5 +94,24 @@ describe('the view the router is given, with the thread\'s anchor', () => {
       const text = withView(undefined, viewOf(ref), ref.sourceId, undefined, ref).viewText ?? '';
       expect(lines(text)).toEqual([`c1 | ${JSON.stringify(ref.entityType)} | ${JSON.stringify(ref.stableId)} (anchor)`]);
     }
+  });
+});
+
+describe('the router\'s context of a turn made under other access', () => {
+  const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
+  const PERSON = '0192f000-0000-7000-8000-000000000001';
+  const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+
+  it.each([
+    ['under the same access', 'investigator.g1.s0.m0', false, true],
+    ['under other access', 'investigator.g1.s1.m0', false, false],
+    ['on a source since re-pointed', 'investigator.g1.s0.m0', true, false],
+  ])('holds the turn made %s only where a read would draw it: a recording model is given nothing else of it', async (_, now, sourceChanged, drawn) => {
+    const threads = createMemoryAssistantThreadStore();
+    await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', intent: 'shared', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'Who holds the item?', maskOn: false, policyVersion: 'investigator.g1.s0.m0' }, 0);
+    const r = await rig({ threadStore: threads, readNodes: () => [nodeOf('W-1', 'Live title')] });
+    await r.route.handler(r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, policyVersion: () => Promise.resolve(now), checkStored: async (_scope, copies) => ({ restricted: false, sourceChanged, copies: copies.map(() => (sourceChanged ? 'unchecked' as const : 'checked' as const)) }) }));
+    const sent = r.fixture.calls[0]?.values ?? '';
+    for (const part of ['ask "shared"', 'ran for id = c1', 'Live title']) expect(sent.includes(part), part).toBe(drawn);
   });
 });

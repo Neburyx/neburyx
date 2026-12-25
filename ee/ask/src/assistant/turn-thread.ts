@@ -1,9 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { ASSISTANT_EPOCH_HEADER, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
+import { ASSISTANT_EPOCH_HEADER, COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
+import { gateCodeOf } from '@neburyx/ee-assistant-agent';
+import { isAccessChanged } from '../access-changed.js';
+import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { recordLostAccess } from '../agent-run/lost-access.js';
 import { THREAD_CONTEXT_ACTION } from './thread-delivery.js';
-import { holdsUnmaskedTurns, presentThread } from './thread-present.js';
-import { AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadStore } from './thread-store.js';
+import { holdsUnmaskedTurns, presentThread, type TurnChecks } from './thread-present.js';
+import { checkTurns } from './thread-route.js';
+import { AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadRead, type AssistantThreadStore } from './thread-store.js';
+
+/** What stands for a check that could not be made: every turn counts as made under other access, so only its question is given. */
+const nothingChecked = (): TurnChecks => ({ sourceChanged: true, restricted: true, of: new Map() });
+
+/** A failure of a read of the earlier turns that is the turn's own: a change of access, a lost grant or an event that could not be stored. Any other leaves the turn to go on without them. */
+const endsTheTurn = (error: unknown): boolean => isAccessChanged(error) || isAuditUnavailableError(error) || gateCodeOf(error) !== undefined;
+
+/** The earlier turns as the store holds them and what may be drawn of them now. */
+interface Standing {
+  readonly read: AssistantThreadRead;
+  readonly floored: boolean;
+  readonly sourceVersion: string | undefined;
+  readonly checks: TurnChecks | undefined;
+}
 
 export interface TurnThreadDeps {
   readonly threads: () => AssistantThreadStore | undefined;
@@ -26,9 +44,12 @@ export interface TurnThread {
   write(input: TurnThreadInput): void;
   /** A write that was refused before it was built (a binding the classifier could not have approved): nothing is stored, and the failure is counted as a failed record write. */
   refused(step: string): void;
-  /** The person's last `limit` turns of the thread as the router's context; a thread that cannot be read is counted as a failed record and gives none, so the turn goes on without it. */
+  /**
+   * The person's last `limit` turns of the thread as the router's context: only those a read of the thread would draw now, so nothing of a turn of other access, of a source since changed or not checked. A thread that cannot be read is counted as
+   * a failed record and gives none, so the turn goes on without it; a change of access, a lost grant or an event that could not be stored rejects.
+   */
   context(limit: number): Promise<readonly AssistantContextTurn[]>;
-  /** The person's last `limit` turns of the thread as a read of it presents them for this mask and sensitivity version, for the loop's text context; a thread that cannot be read is counted as a failed record and gives none. */
+  /** The person's last `limit` turns of the thread as a read of it presents them for this mask and sensitivity version, for the loop's text context; it gives none, or rejects, as `context` does. */
   text(limit: number, maskNow: boolean, sensitivityVersion: () => string | undefined): Promise<AssistantThreadResponse | undefined>;
 }
 
@@ -83,6 +104,36 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
     recordedHeldBack = true;
     await recordLostAccess(request, started.sourceId, { action: THREAD_CONTEXT_ACTION, investigationId: started.investigationId }, { madeMasked: false, stillShown: true });
   };
+
+  const readStanding = async (limit: number): Promise<Standing> => {
+    const read = await store.read(started.investigationId, request.principalId, limit);
+    const floored = await withheldByPolicy(request, false);
+    // the version is looked up after the read, as the thread route does, so that a text is never presented under a version older than the one it was read under
+    const sourceVersion = await sourceVersionNow(request, started.sourceId);
+    const checks = await checkTurns(request, { id: started.investigationId, sourceId: started.sourceId }, read, sourceVersion, floored).catch((error: unknown) => {
+      if (endsTheTurn(error)) throw error;
+      try {
+        deps.logger()?.warn({ event: 'assistant-thread.not-checked', turnId }, 'the earlier turns of a thread could not be checked');
+      } catch {
+        // a logger that fails changes nothing
+      }
+      return nothingChecked();
+    });
+    return { read, floored, sourceVersion, checks };
+  };
+  // read and checked once for the turn: the router, the view answer and the loop are given the same turns, and the elements are read again once
+  let standing: { readonly limit: number; readonly of: Promise<Standing> } | undefined;
+  const standingOf = (limit: number): Promise<Standing> => {
+    if (standing?.limit !== limit) standing = { limit, of: readStanding(limit) };
+    return standing.of;
+  };
+  /** The turns a read of the thread would draw now; `undefined` for all of them, which is what a read draws with no sign-in, so nothing is read or checked to learn it. */
+  const drawnNow = async (limit: number): Promise<ReadonlySet<string> | undefined> => {
+    if (policyVersion === COMMUNITY_POLICY_VERSION) return undefined;
+    const { read, floored, sourceVersion, checks } = await standingOf(limit);
+    return new Set(presentThread(read, false, undefined, floored, sourceVersion, checks).turns.flatMap((turn) => (turn.accessChanged === true || turn.unchecked === true ? [] : [turn.id])));
+  };
+
   return {
     turnId,
     epoch,
@@ -92,25 +143,26 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
     refused: (step) => failed(step),
     async context(limit) {
       try {
-        const turns = await store.readContext(started.investigationId, request.principalId, limit);
         // what an earlier turn matched or cited without the mask stays out of what a masked person's question is read against
-        if (!(await withheldByPolicy(request, false))) return turns;
-        const kept = turns.filter((turn) => turn.masked);
-        if (turns.some((turn) => turn.unmasked)) await recordHeldBack();
-        return kept;
-      } catch {
+        const drawn = await drawnNow(limit);
+        const stored = await store.readContext(started.investigationId, request.principalId, limit);
+        const floored = await withheldByPolicy(request, false);
+        // asked of every stored turn: one made under other access is left out below, and it is still one the person may no longer see
+        if (floored && stored.some((turn) => turn.unmasked)) await recordHeldBack();
+        return stored.filter((turn) => (drawn?.has(turn.id) ?? true) && (!floored || turn.masked));
+      } catch (error) {
+        if (endsTheTurn(error)) throw error;
         failed('context');
         return [];
       }
     },
     async text(limit, maskNow, sensitivityVersion) {
       try {
-        // the version is looked up after the read, as the thread route does, so that a text is never presented under a version older than the one it was read under
-        const read = await store.read(started.investigationId, request.principalId, limit);
-        const floored = await withheldByPolicy(request, false);
+        const { read, floored, sourceVersion, checks } = await standingOf(limit);
         if (floored && holdsUnmaskedTurns(read)) await recordHeldBack();
-        return presentThread(read, maskNow, sensitivityVersion(), floored, await sourceVersionNow(request, started.sourceId));
-      } catch {
+        return presentThread(read, maskNow, sensitivityVersion(), floored, sourceVersion, checks);
+      } catch (error) {
+        if (endsTheTurn(error)) throw error;
         failed('context-text');
         return undefined;
       }

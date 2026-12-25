@@ -345,6 +345,26 @@ describe('an assistant turn whose access changes while it runs, in the running a
   });
 });
 
+describe('what the model is given of an earlier turn in the running application', () => {
+  const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
+
+  it.each([
+    ['of the same access, the grants counter moved since', 'investigator.g0.s0.m0', true],
+    ['made under other access', 'investigator.g1.s1.m0', false],
+    ['that records no access', undefined, false],
+  ])('gives the router what a turn %s ran only where a read of the thread would draw it', async (_, policyVersion, drawn) => {
+    const threads = createMemoryAssistantThreadStore();
+    const rig = await assistantRig({ threadStore: threads, grantsVersion: () => 1 });
+    const earlier = { id: randomUUID(), investigationId: rig.body.investigationId, userId: LOCAL_IDENTITY.principal.id, at: new Date(), route: 'ask' as const, outcome: 'answered' as const, intent: 'sentinelIntent', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'SENTINEL-QUESTION', maskOn: false, ...(policyVersion === undefined ? {} : { policyVersion }) };
+    expect(await threads.append(earlier, 0)).toBe('stored');
+    const answer = await rig.post();
+    expect(answer.statusCode).toBe(200);
+    expect(rig.stub.bodies).toHaveLength(1);
+    expect(rig.stub.bodies[0]?.includes('sentinelIntent')).toBe(drawn);
+    await rig.stop();
+  });
+});
+
 describe('the ask route through the real gate', () => {
   it('runs the intent once through the gate as the caller and answers the agent’s cited sentence over its result, with one event and no value in it', async () => {
     const rig = await assistantRig({ reply: sequenceOf('{"route":"ask","intent":"widgetById","entities":{"id":"W-1"}}', DONE, JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] })) });

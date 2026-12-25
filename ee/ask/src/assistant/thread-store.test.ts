@@ -229,9 +229,9 @@ describe('the read of the Postgres store', () => {
 describe('the read of the context of the Postgres store', () => {
   it('reads the caller’s own turns of the investigation in one statement, newest first and bounded, and answers them oldest first with their references', async () => {
     const entities = [{ role: 'id', ref: { sourceId: 'demo', entityType: 'widget', stableId: 'A-1' } }];
-    const { held, statements } = pool({ turns: [{ route: 'refuse', outcome: 'refused', cause: 'verdict', intent: null, entities: [], citation_refs: [] }, { route: 'ask', outcome: 'answered', cause: null, intent: 'one', entities, citation_refs: [], mask_on: true }] });
+    const { held, statements } = pool({ turns: [{ id: 't-2', route: 'refuse', outcome: 'refused', cause: 'verdict', intent: null, entities: [], citation_refs: [] }, { id: 't-1', route: 'ask', outcome: 'answered', cause: null, intent: 'one', entities, citation_refs: [], mask_on: true }] });
     const read = await createPgAssistantThreadStore(CONTEXT, { createPool: () => held }).readContext(INVESTIGATION, OWNER, 3);
-    expect(read).toEqual([{ route: 'ask', outcome: 'answered', intent: 'one', entities, citationRefs: [], masked: true }, { route: 'refuse', outcome: 'refused', cause: 'verdict', entities: [], citationRefs: [], masked: false }]);
+    expect(read).toEqual([{ id: 't-1', route: 'ask', outcome: 'answered', intent: 'one', entities, citationRefs: [], masked: true }, { id: 't-2', route: 'refuse', outcome: 'refused', cause: 'verdict', entities: [], citationRefs: [], masked: false }]);
     expect(statements).toHaveLength(1);
     expect(statements[0]).toMatch(/h\.investigation_id = \$1 AND h\.user_id = \$2 ORDER BY t\.seq DESC LIMIT \$3/);
   });

@@ -5,6 +5,7 @@ import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { estimateTokens } from '../case-summary/assemble.js';
 import { sealToken } from '../case-summary/token.js';
+import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { hiddenBeside } from '../testing/ask-folder.js';
 import { VIEW_BODY, VIEW_KEYS, answerOf, expandResult, fileQueryResult, ok, refusalOf, rig } from '../testing/assistant-rig.js';
 
@@ -805,5 +806,27 @@ describe('the reads of the view answer when access changes between them', () => 
     expect(refusal).toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
     expect(t.elementReads).toHaveLength(2);
     expect(t.fixture.calls.map((call) => call.promptId)).toEqual(['assistant.route']);
+  });
+});
+
+describe('the view answer after a turn made under other access', () => {
+  const PERSON = '0192f000-0000-7000-8000-000000000001';
+  const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+  const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'Z-7' };
+
+  it.each([
+    ['under other access', 'investigator.g1.s1.m0', false, false],
+    ['on a source since re-pointed', 'investigator.g1.s0.m0', true, false],
+    ['under the same access', 'investigator.g1.s0.m0', false, true],
+  ])('is given what the turn made %s ran and cited only where a read would draw it', async (_, now, sourceChanged, drawn) => {
+    const threads = createMemoryAssistantThreadStore();
+    await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', intent: 'shared', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'SENTINEL-QUESTION', maskOn: false, answer: { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'SENTINEL-ANSWER', cites: [ref] }] }] }, policyVersion: 'investigator.g1.s0.m0' }, 0);
+    const t = await rig({ threadStore: threads, view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]) });
+    await answerOf(t.route.handler(t.request({ ...VIEW_BODY, investigationId: INVESTIGATION }, { principalId: PERSON, policyVersion: () => Promise.resolve(now), checkStored: async (_scope, copies) => ({ restricted: false, sourceChanged, copies: copies.map(() => (sourceChanged ? 'unchecked' as const : 'checked' as const)) }) })));
+    expect(t.fixture.calls.map((call) => call.promptId)).toEqual(['assistant.route', 'assistant.view']);
+    const [router, view] = t.fixture.calls.map((call) => call.values);
+    expect(router?.includes('ask "shared"')).toBe(drawn);
+    expect(view?.includes('ask "shared"')).toBe(drawn);
+    expect(JSON.stringify(t.fixture.calls)).not.toMatch(/SENTINEL-(QUESTION|ANSWER)/u);
   });
 });
