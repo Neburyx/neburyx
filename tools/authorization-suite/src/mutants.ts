@@ -5860,6 +5860,98 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-read-that-found-nothing-tells-a-value-the-person-does-not-hold',
+    edits: [{
+      file: 'ee/ask/src/assistant/agent-turn.ts',
+      find: "'intent', tool.name, subjectValuesOf({ tool, values }, readScope)));\n          reads.push",
+      replace: "'intent', tool.name, values));\n          reads.push",
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/step-events.test.ts',
+      suite: 'what a line tells of a value the model wrote',
+      title: 'tells no line a value the person does not hold for a read that found nothing',
+      failure: "not to contain 'Gadget'",
+    }],
+  },
+  {
+    id: 'the-line-of-a-turn-with-no-tool-loop-tells-a-value-the-person-does-not-hold',
+    edits: [{
+      file: 'ee/ask/src/assistant/turn-route.ts',
+      find: 'toldValues(run.request, run.sourceId, intent, tellableValues(',
+      replace: '((_request, _source, _intent, shown) => shown)(run.request, run.sourceId, intent, tellableValues(',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/step-events.test.ts',
+      suite: 'what a line tells of a value the model wrote',
+      title: 'tells no line of a turn with no tool loop a value the person does not hold',
+      failure: "expected [ 'Gadget', undefined ]",
+    }],
+  },
+  {
+    id: 'the-read-of-a-turn-with-no-tool-loop-tells-a-value-the-person-does-not-hold',
+    edits: [{
+      file: 'ee/ask/src/assistant/turn-route.ts',
+      find: 'toldValues(run.request, run.sourceId, run.options.folder()?.intent(run.sourceId, run.intent), entities)',
+      replace: 'entities',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/step-events.test.ts',
+      suite: 'what a line tells of a value the model wrote',
+      title: 'tells no line of a turn with no tool loop a value the person does not hold',
+      failure: "expected [ undefined, 'Gadget' ]",
+    }],
+  },
+  {
+    id: 'a-clarification-looks-up-a-value-the-person-does-not-hold',
+    edits: [{
+      file: 'ee/ask/src/assistant/turn-route.ts',
+      find: 'if (kept !== undefined) {\n            const unfit = await writtenValuesRefusal',
+      replace: 'if (found !== undefined) {\n            const unfit = await writtenValuesRefusal',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/follow-up.test.ts',
+      suite: 'the values a clarification sends back with each choice',
+      title: 'does not look up a value the person does not hold',
+      failure: "not to contain 'MARKED-NAME'",
+    }],
+  },
+  {
+    id: 'a-key-that-is-not-held-offers-choices-with-values-the-person-does-not-hold',
+    edits: [{
+      file: 'ee/ask/src/assistant/turn-route.ts',
+      find: ': choiceValues(request, body.sourceId, intentOfReply, role, resolved.entities);',
+      replace: ': resolved.entities;',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/follow-up.test.ts',
+      suite: 'the values a clarification sends back with each choice',
+      title: 'ends as unplaced, with the text in no answer, when another value is one the person does not hold and the router names a key that is not held',
+      declared: 'ends as unplaced, with the text in no answer, when another value is one the person does not hold and %s',
+      row: "'the router names a key that is not held'",
+      failure: "status: 'clarification'",
+    }],
+  },
+  {
+    id: 'a-line-tells-the-id-of-an-element-of-another-type',
+    edits: [{
+      file: 'ee/ask/src/assistant/told.ts',
+      find: '(entityType === undefined || held.entityType === entityType) && ',
+      replace: '',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/told.test.ts',
+      suite: 'the values a line about a read may tell',
+      title: 'leaves out a made-up value, the title of an element, and the id of an element of another type',
+      failure: "expected { id: 'gad-1' }",
+    }],
+  },
+  {
     id: 'a-line-tells-a-name-of-a-type-the-view-does-not-declare',
     edits: [{
       file: 'ee/ask/src/assistant/told.ts',

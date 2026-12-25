@@ -249,6 +249,19 @@ describe('what a line tells of a value the model wrote', () => {
     expect(subjects(events, answer)).toEqual(['A-7', 'A-7']);
   });
 
+  it('tells no line a value the person does not hold for a read that found nothing', async () => {
+    const { events } = await streamed(asking('Gadget', () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } })), { message: 'What is here?' });
+    const done = events.map((event) => event.members['read'] as { tool: string } | undefined).find((read) => read?.tool === 'byId');
+    expect(done).toMatchObject({ read: true, rows: 0 });
+    expect(JSON.stringify(events)).not.toContain('Gadget');
+  });
+
+  it('tells no line of a turn with no tool loop a value the person does not hold', async () => {
+    const { events, answer } = await streamed({ intents: LABELLED, reply: routeAsk('byId', { id: 'Gadget' }), run: () => ({ status: 'ok', result: okResult() }) }, { message: 'What is here?' });
+    expect(subjects(events, answer)).toEqual([undefined, undefined]);
+    expect(JSON.stringify(events)).not.toContain('Gadget');
+  });
+
   const heavyFor = (id: string): RigOptions['run'] => (continuing, asked) => ({ status: 'ok', result: !continuing && JSON.stringify(asked).includes(`"${id}"`) ? heavyResult() : okResult() });
 
   it('asks nobody to confirm a read whose subject they cannot be shown: the step ends as not read', async () => {

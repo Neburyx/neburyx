@@ -503,6 +503,9 @@ that are there.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | offers no choice that names a type hidden from the person |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | sends back no input the question type does not declare |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | leaves in the stored turn no element made of what the model wrote for it |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no line a value the person does not hold for a read that found nothing |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no line of a turn with no tool loop a value the person does not hold |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | does not look up a value the person does not hold |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | does not reach the person: %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | is shown only as what the read ran with, for %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | holds nothing a step the gate refused was given |
