@@ -291,7 +291,7 @@ test('works the reading controls, adds to the graph in the page only, and writes
   await page.getByRole('menuitemradio', { name: 'Grid', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Layout: Grid' })).toBeVisible();
   await page.getByRole('button', { name: /^Table · / }).click();
-  await expect(page.getByRole('region', { name: 'Table' }).getByRole('table')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Table' }).getByRole('grid')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(state.writes).toEqual([]);
 });
