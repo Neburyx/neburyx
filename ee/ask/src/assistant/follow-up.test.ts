@@ -1141,6 +1141,15 @@ describe('the values a clarification sends back with each choice', () => {
     expect(t.rig.runs).toHaveLength(0);
   });
 
+  it('names, in the reads of the answer to a choice, a written value the choice sends back', async () => {
+    const t = await held(clarify('paths', 'from', { to: 'K-9' }));
+    const clarification = await t.send('and what connects it to K-9?');
+    if (clarification.status !== 'clarification') throw new Error(`not a clarification: ${clarification.status}`);
+    const chosen = clarification.candidates[0]?.choice;
+    const answer = await answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice: chosen }, { principalId: PERSON })));
+    expect(answer).toMatchObject({ status: 'answered', reads: [{ subject: expect.stringContaining('K-9') }] });
+  });
+
   it('does not look up a value the person does not hold', async () => {
     for (const reply of [clarify('paths', 'from', { to: 'MARKED-NAME' }), unheldKey({ to: 'MARKED-NAME' })]) {
       const t = await held(reply);

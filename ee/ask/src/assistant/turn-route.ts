@@ -44,7 +44,7 @@ import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
 import { readOfAnswer } from './reads.js';
-import { choiceValues, holdElements, holdMessage, toldValues } from './told.js';
+import { choiceValues, holdElements, holdMessage, holdSentBack, toldValues } from './told.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
@@ -293,7 +293,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   const runOptions = { folder: options.folder, runs: () => undefined, logger: options.logger, durable: options.durable, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.now === undefined ? {} : { now: options.now }), ...(options.typology === undefined ? {} : { typology: options.typology }), ...(options.notesMaxRefs === undefined ? {} : { notesMaxRefs: options.notesMaxRefs }) };
 
   /** The last turns of this person's thread as the router is shown them, read again through the gate; a failure of the gate's read is the caller's to answer. */
-  async function contextOf(body: Extract<AssistantTurnRequest, { message: string }>, readElements: ExtensionRequest['readElements'], signal: AbortSignal): Promise<TurnContext | undefined> {
+  async function contextOf(body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined }, readElements: ExtensionRequest['readElements'], signal: AbortSignal): Promise<TurnContext | undefined> {
     const limit = options.contextTurns?.();
     if (limit === undefined || readElements === undefined) return undefined;
     const turns = await readTurnContext(limit);
@@ -423,6 +423,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     }
     if (!wanted.every((ref) => reading.nodes.some((node) => node.ref.entityType === ref.entityType && node.ref.stableId === ref.stableId))) return invalid;
     holdElements(request, reading);
+    holdSentBack(request, choice.entities);
     return runAndAnswer({ request, capabilities: capabilitiesOf(request), options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: choice.intent, entities: choice.entities, keyedRoles: choice.roles, continuing: false, action: ASK_ACTION, investigationId: body.investigationId, access }, followUpsFor(request, access, body));
   }
   /** The continue of a heavy stop finds a catalog template that a tool step of the loop ran, which the router's own `ask` reply never does. */
@@ -447,6 +448,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       await bookkeepEvent(continueOptions, request, CONTINUE_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
       return { status: 'continue-invalid', sentence: ASSISTANT_CONTINUE_INVALID_SENTENCE };
     }
+    holdSentBack(request, asked.entities);
     return runAndAnswer({ request, capabilities, options: continueOptions, sourceId: body.sourceId, mask, intent: asked.intent, entities: asked.entities, continuing: true, action: CONTINUE_ACTION, investigationId: body.investigationId, access, ...(offer === undefined ? {} : { offer }) }, followUpsFor(request, access, body));
   }
 
@@ -528,6 +530,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     if (decided.kind === 'answer') return decided.answer;
     const { plan } = decided;
     holdMessage(request, body.message);
+    // the card named every value of the step that waits, or it was not offered
+    holdSentBack(request, plan.wait.values);
     const viewed = readViewKeys(body.viewElementKeys, body.sourceId);
     if (viewed.ok) holdElements(request, viewed.refs);
     noteTurn({ route: 'ask' });
@@ -539,6 +543,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const deadline = remaining === undefined ? new AbortController().signal : remaining <= 0 ? AbortSignal.abort() : (options.turnDeadline ?? AbortSignal.timeout)(remaining);
     const startedAt = now() - plan.counters.elapsedMs;
     try {
+      const context = await contextOf(body, request.readElements, AbortSignal.any([request.signal, deadline]));
+      holdElements(request, [...(context?.keys.values() ?? [])]);
       const resumeScope = { ...scope, ...(plan.form === undefined ? {} : { form: plan.form }), ...(await askedBeforeOf(request, body)) };
       const resumed = { scope: resumeScope, route, message: body.message, deadline: AbortSignal.any([deadline, signal]), startedAt, callsUsed: plan.counters.calls, resume: decided.resume };
       const looped = await agent(resumed);

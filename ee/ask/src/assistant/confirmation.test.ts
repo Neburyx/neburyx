@@ -573,3 +573,31 @@ describe('the text a decision keeps in the thread', () => {
     expect(heldIn(threads).slice(before).filter((turn) => turn.question !== undefined || turn.answer !== undefined)).toEqual([]);
   });
 });
+
+describe('what a decision still names', () => {
+  const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+  const PERSON = '0192f000-0000-7000-8000-000000000001';
+  const BASE = { ...BODY, investigationId: INVESTIGATION, message: 'Who else?' };
+  const heavyOn = (ids: RegExp): NonNullable<RigOptions['run']> => (continuing, asked) => ({ status: 'ok', result: !continuing && ids.test(JSON.stringify(asked)) ? heavyResult() : okResult() });
+  const send = (r: Rig, body: Record<string, unknown>) => answerOf(r.route.handler(r.request({ ...BASE, ...body }, { principalId: PERSON })));
+  const confirmed = async (r: Rig) => {
+    const first = await send(r, {});
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
+    return send(r, { confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } });
+  };
+
+  it('offers a second heavy read on an element of the thread after the first was confirmed', async () => {
+    const threads = createMemoryAssistantThreadStore();
+    const cited = ['A-7', 'A-8'].map((stableId) => ({ sourceId: 'demo', entityType: 'widget', stableId }));
+    await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), intent: 'byId', entities: [], citationRefs: cited, steps: 1 }, await threads.epoch(INVESTIGATION, PERSON));
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-7'), byId('A-8'), DONE), answer: GOOD, pending: createMemoryAssistantPendingStore(), run: heavyOn(/"A-[78]"/), threadStore: threads, readNodes: (refs) => refs.entities.map((entity) => nodeOf(entity.stableId)) });
+    expect(await confirmed(r)).toMatchObject({ status: 'confirmation', step: { tool: 'byId', subject: 'A-8' } });
+  });
+
+  it('names the subject of the confirmed step, though the read that gave it gives it no longer', async () => {
+    let reads = 0;
+    const found = askRunResultSchema.parse({ ...okResult(), result: { ...okResult().result, nodes: [nodeOf('A-1'), nodeOf('A-7')] } });
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-7'), DONE), answer: GOOD, pending: createMemoryAssistantPendingStore(), run: (continuing, asked) => (JSON.stringify(asked).includes('"A-7"') ? { status: 'ok', result: continuing ? okResult() : heavyResult() } : { status: 'ok', result: reads++ === 0 ? found : okResult() }) });
+    expect(await confirmed(r)).toMatchObject({ status: 'answered', reads: expect.arrayContaining([expect.objectContaining({ tool: 'byId', subject: 'A-7', read: true })]) });
+  });
+});

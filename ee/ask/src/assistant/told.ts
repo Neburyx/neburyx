@@ -4,11 +4,13 @@ import { tellableValues, typeParametersOf } from './permitted-folder.js';
 
 /*
  * The model writes the values of a read, so a line about the read tells one only when the person holds it already: it stands in their message, or it is an element of the view, of the thread or of
- * a read the gate gave in this turn. The name of a type or of a derived rule is told when their view of the source declares it.
+ * a read the gate gave in this turn, or it is a value the product showed them and signed, which a confirmation, a continue or a choice sends back. The name of a type or of a derived rule is told when
+ * their view of the source declares it.
  */
 
 interface Held {
   message: string;
+  readonly sentBack: Set<string>;
   readonly elements: Map<string, { readonly sourceId: string; readonly entityType: string }[]>;
 }
 
@@ -17,7 +19,7 @@ const requests = new WeakMap<ExtensionRequest, Held>();
 function heldBy(request: ExtensionRequest): Held {
   let found = requests.get(request);
   if (found === undefined) {
-    found = { message: '', elements: new Map() };
+    found = { message: '', sentBack: new Set(), elements: new Map() };
     requests.set(request, found);
   }
   return found;
@@ -30,6 +32,12 @@ export function shareHeld(from: ExtensionRequest, to: ExtensionRequest): void {
 
 export function holdMessage(request: ExtensionRequest, message: string): void {
   heldBy(request).message = message;
+}
+
+/** Holds the values of a token the product signed after showing them, once the token is verified. */
+export function holdSentBack(request: ExtensionRequest, values: Readonly<Record<string, string>>): void {
+  const { sentBack } = heldBy(request);
+  for (const value of Object.values(values)) sentBack.add(value);
 }
 
 /** Holds every element of what the view, the thread or the gate gave: whatever names a source, a type and an id. */
@@ -55,13 +63,14 @@ function declared(request: ExtensionRequest, sourceId: string, kind: keyof Hidde
 
 /** The values a line may tell: the others are left out. A saved pattern's key is no part of a subject and stays. */
 export function toldValues(request: ExtensionRequest, sourceId: string, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): Record<string, string> {
-  const { message, elements } = heldBy(request);
+  const { message, sentBack, elements } = heldBy(request);
   const types = intent === undefined ? undefined : typeParametersOf(intent);
   return Object.fromEntries(
     Object.entries(values).filter(([name, value]) => {
       if (isPatternKey(intent, name) || message.includes(value)) return true;
       const kind = types?.get(name);
       if (kind !== undefined) return declared(request, sourceId, kind, value);
+      if (sentBack.has(value)) return true;
       const placed = intent === undefined ? undefined : roleEntityType(intent, name);
       const entityType = placed?.startsWith('$') === true ? values[placed.slice(1)] : placed;
       return (elements.get(value) ?? []).some((held) => (entityType === undefined || held.entityType === entityType) && request.hiddenTypes?.(held.sourceId)?.shown.entityTypes.includes(held.entityType) !== false);

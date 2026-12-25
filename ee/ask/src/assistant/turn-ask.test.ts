@@ -183,6 +183,12 @@ describe('the continue of a heavy stop', () => {
     return { ...r, token: first.answered.continueToken, continueBody };
   }
 
+  it('names, in the reads of its answer, the value the continue sends back', async () => {
+    const r = await stopped({ reply: routeAsk('shared', { id: 'K-9' }) });
+    const answer = await answerOf(r.route.handler(r.request(r.continueBody({ entities: { id: 'K-9' } }))));
+    expect(answer).toMatchObject({ status: 'answered', reads: [{ subject: 'K-9' }] });
+  });
+
   it('reads one bounded first page, with no router call, and answers the cited result; the token works again until it expires', async () => {
     const r = await stopped();
     const calls = r.fixture.calls.length;
