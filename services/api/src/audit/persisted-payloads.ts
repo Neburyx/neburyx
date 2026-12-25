@@ -11,7 +11,7 @@ export interface PersistedPayload {
   /** What of the source the answer holds, as a person would name it. */
   readonly fields: readonly string[];
   readonly disposition: PersistedPayloadDisposition;
-  /** Why the answer is sent with no event of its own while it is `exempt`. */
+  /** Why the entry has the disposition it has. */
   readonly reason: string;
 }
 

@@ -20,6 +20,7 @@ import {
   type AuditEvent,
   type ProfileExtension,
 } from '@neburyx/contracts';
+import { createScreeningRoute, createScreeningStore } from '@neburyx/ee-ask';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { createCaptureRoute, createListRoutes, createPackDownloadRoute, createPackReadRoute, purgeExpiredPacks } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
@@ -71,7 +72,6 @@ const RULES = { ...ROUTE_RULES, ...COMMAND_RULES };
 
 /** The test that proves, over Postgres, what the sign-in routes and the account and grant commands record. */
 const POSTGRES_PROOF = 'services/api/src/identity/account-event-markers.integration.test.ts';
-const SCREENING_PROOF = 'ee/ask/src/assistant/screening-route.test.ts';
 
 const NEEDS_SIGN_IN_TABLES = `its event is written in the transaction of the account and session tables, which need Postgres; ${POSTGRES_PROOF} proves it`;
 const NEEDS_ACCOUNT_TABLES = `the host command writes its event in the transaction of the account tables, which need Postgres; ${POSTGRES_PROOF} proves it`;
@@ -106,10 +106,8 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(NEEDS_ACCOUNT_TABLES, 'admin break-glass', 'user.break_glass.create', 'user.break_glass.replace', 'user.break_glass.unlock'),
   ...because(NEEDS_ACCOUNT_TABLES, 'grant', 'admin.grants.update'),
   ...because(NEEDS_ACCOUNT_TABLES, 'revoke', 'admin.grants.update'),
-  ...because(`only a turn of the extension can store a screening; ${SCREENING_PROOF} pins the event`, 'GET /v1/investigations/:id/screenings/:screeningId', 'screening.read'),
-  ...because('the elements of a stored screening are read again through the gate, and only a turn of the extension can store a screening; the event is the one POST /v1/graph/read-refs writes here', 'GET /v1/investigations/:id/screenings/:screeningId', 'graph.read_refs'),
   ...because('a denial is recorded with the result refused', 'POST /v1/lookup/deny', 'lookup.approval'),
-  ...because('only a stored investigation of a source that changed is answered with no read; investigations/open-investigation.test.ts pins the event', 'POST /v1/investigations', 'investigation.open'),
+  ...because('only a stored investigation of a source that changed is answered with no read; investigations/resume-and-read.test.ts pins the event', 'POST /v1/investigations', 'investigation.open'),
 };
 
 const log = eventLog();
@@ -352,6 +350,22 @@ async function sweepEvidenceGroup(): Promise<void> {
   closing.push(() => rig.app.close());
   const found = searchResultSchema.parse(ok(await send(rig.app, 'POST', '/v1/search/entities', { sourceId: 'demo', text: record })).json());
   await scenario('POST /v1/search/entities/more', async () => ok(await send(rig.app, 'POST', '/v1/search/entities/more', { sourceId: 'demo', text: record, group: 'evidence', cursor: found.evidence.nextCursor ?? '' })));
+}
+
+// a screening is stored by a turn of the assistant; here one is put in the store as a turn leaves it, and read back through the real route, gate and reader
+async function sweepScreening(): Promise<void> {
+  const screenings = createScreeningStore();
+  const route = createScreeningRoute({ store: () => screenings, durable: () => log.sink });
+  const rig = await startExportRig({ extension: { name: 'screening', routeGroups: [{ routes: [route] }] }, principals, auditMember: log.sink, widgets: () => true, name: () => marked('shown text') });
+  log.add(rig.events);
+  closing.push(rig.stop);
+  const { app } = rig;
+  const { investigation } = openInvestigationResponseSchema.parse(ok(await send(app, 'POST', '/v1/investigations', { sourceId: 'demo', entity: el('widget', marked('W-5')), caseRef: marked('screened') })).json());
+  const none = { quality: 'exact' as const, value: 0, scope: 'elements' };
+  const elements = [{ key: entityViewKey(el('widget', marked('W-5'))), entityType: 'widget', state: 'screened' as const, notCompared: [], matches: [], matchedCount: 0 }];
+  const coverage = { screened: none, partlyScreened: none, matched: none, skipped: none, skippedByReason: {}, notReached: none, matches: none, matchCap: 10, matchesNotShown: none, comparisons: { spent: 1, budget: 1000 }, complete: true };
+  const screeningId = screenings.put({ userId: person.id, investigationId: investigation.id, sourceId: 'demo', mask: false }, { lists: [], elements, coverage });
+  await scenario('GET /v1/investigations/:id/screenings/:screeningId', async () => ok(await send(app, 'GET', `/v1/investigations/${investigation.id}/screenings/${screeningId}?mask=false`)));
 }
 
 // something is hidden from this person, because only then do a draft save and a view restore read the stored elements again and record it
@@ -673,6 +687,7 @@ beforeAll(async () => {
   await sweepGraph();
   await sweepEvidenceGroup();
   await sweepInvestigations();
+  await sweepScreening();
   await sweepEvidence();
   await sweepAi();
   await sweepDecision(PACKS[0]);
@@ -712,6 +727,13 @@ describe('what every route and command records', () => {
     expect(missing.filter((each) => !(each in NOT_WRITTEN))).toEqual([]);
   });
 
+  it('records no open of an investigation for the list of them or for the details of an export', () => {
+    for (const rule of ['GET /v1/investigations', 'GET /v1/exports/:id']) {
+      expect(ran.has(rule)).toBe(true);
+      expect((ran.get(rule) ?? []).map((event) => event.action)).not.toContain('investigation.open');
+    }
+  });
+
   it('has a reason only for an event that a rule names and that was not written so', () => {
     const stale = Object.keys(NOT_WRITTEN).filter((key) => {
       const [rule = '', event = ''] = key.split(' > ');
@@ -725,12 +747,6 @@ describe('what every route and command records', () => {
     const postgres = readFileSync(join(repoRoot, POSTGRES_PROOF), 'utf8');
     expect(provedBy(POSTGRES_PROOF).length).toBeGreaterThan(0);
     expect(provedBy(POSTGRES_PROOF).filter(([rule]) => !postgres.includes(`'${rule}'`))).toEqual([]);
-    const screening = readFileSync(join(repoRoot, SCREENING_PROOF), 'utf8');
-    expect(provedBy(SCREENING_PROOF)).toHaveLength(1);
-    for (const [rule = '', event = ''] of provedBy(SCREENING_PROOF)) {
-      expect(screening).toContain(`url: '${rule.slice('GET '.length)}'`);
-      expect(screening).toContain(`action: '${event}', result: 'success'`);
-    }
   });
 
   it('keeps no marker in any stored event, whichever writer took it', () => {
