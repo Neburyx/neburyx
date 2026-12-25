@@ -26,6 +26,8 @@ import { createCaptureRoute, createListRoutes, createPackDownloadRoute, createPa
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
+import { assembleGate } from '../gate/assemble.js';
+import type { SourceGateOptions } from '../gate/source-gate.js';
 import { createSigner, deriveAuditPayloadKey, deriveSigningKey } from '../ask/signing-key.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { purgeDeletedInvestigations, purgeDeletedPatterns } from '../jobs/maintenance.js';
@@ -33,6 +35,9 @@ import { createLogger } from '../logger.js';
 import { loadLookupConfig } from '../lookup/load.js';
 import { createLookupTransport } from '../lookup/transport.js';
 import { parseMapping } from '../mapping/load.js';
+import { createNeo4jExecutor } from '../sources/executor.js';
+import { runSourceRebindCommand } from '../source-rebind/command.js';
+import { runTestSourceCommand } from '../source-test/command.js';
 import { createSourceTester } from '../source-test/tester.js';
 import { SCHEMA_INDEXES_ID } from '../gate/templates/schema-indexes.js';
 import { communitySeams } from '../seams/community-seams.js';
@@ -45,6 +50,9 @@ import { removeAskFolders } from '../testing/ask-folder.js';
 import { eventLog, MARKER, marked, markedSource, markerPaths } from '../testing/audit-markers.js';
 import { entityRows, plainNode } from '../testing/entity-fixtures.js';
 import { idleExportDeps } from '../testing/export-deps.js';
+import { fakeProbeDriver } from '../testing/fake-probe-driver.js';
+import { fakeDrivers } from '../testing/fake-source-driver.js';
+import { sourceWith } from '../testing/gate-fixtures.js';
 import { aggregateRef, el, exportWebRoot, idsOf, linkRef, startExportRig, widget, gadget } from '../testing/export-rig.js';
 import { FUZZ_SOURCE, respond, startFuzzRig } from '../testing/fuzz-rig.js';
 import { TestExecutor } from '../testing/gate.js';
@@ -52,6 +60,7 @@ import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { destinationOf, LOOKUP_HOST, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
 import { startStandin } from '../testing/lookup-standin.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
+import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { MEMORY_TRANSACTION } from '../testing/memory-transaction.js';
 import { plainNode as sourceNode, plainRelationship } from '../testing/normalize-fixtures.js';
 import { PACKS, repoRoot, type Pack } from '../testing/pack-fixtures.js';
@@ -60,7 +69,7 @@ import { searchModelOf, withOnlineIndexes } from '../testing/search-fixtures.js'
 import { SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { fittingIndexes } from '../testing/fitting-schema.js';
-import { fittingSchemaAnswer, serverExecutor } from '../testing/source-tester.js';
+import { fittingSchemaAnswer, SERVER_ROW, serverExecutor } from '../testing/source-tester.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { COMMAND_RULES, ROUTE_RULES } from './route-rules.js';
 
@@ -82,8 +91,6 @@ const NO_WRITER = 'writes no event, and is given no audit writer';
 const NO_SCENARIO: Readonly<Record<string, string>> = {
   migrate: NEEDS_DATABASE,
   init: NEEDS_DATABASE,
-  'test-source --write-probe': NEEDS_DATABASE,
-  'source rebind': NEEDS_DATABASE,
   grants: NEEDS_DATABASE,
   'verify-audit': NEEDS_DATABASE,
   link: NO_WRITER,
@@ -611,6 +618,38 @@ async function sweepSourceTest(): Promise<void> {
   await scenario('test-source', () => tester.run({ traceId: 'command', principal: person, sourceId: 'demo' }));
 }
 
+// each of these two commands writes an event of its own; the address, the database and both logins it is given hold the marker
+async function sweepCommands(): Promise<void> {
+  const folder = mkdtempSync(join(tmpdir(), 'nbx-marker-commands-'));
+  const file = join(folder, 'neburyx.yaml');
+  const auth = { kind: 'basic', username_env: 'QZMK_USER_NAME', password_env: 'QZMK_USER_SECRET' };
+  writeFileSync(file, fileOf(sourceWith('demo', { uri: `neo4j+s://${MARKER}-host.example.test:7687`, database: marked('database'), auth })));
+  const env = { DATABASE_URL: `postgres://${MARKER}_role:${marked('store password')}@${MARKER}-store.example.test:5432/neburyx`, NEBURYX_CONFIG: file, QZMK_USER_NAME: marked('login'), QZMK_USER_SECRET: marked('password') };
+  const audit = createMemoryAuditStore();
+  log.add(audit.events);
+  let said = '';
+  const io = { stdout: { write: () => undefined }, stderr: { write: (text: string) => (said += text) }, openAuditStore: () => audit };
+  const store = memoryAppStore();
+  store.localPrincipal = () => Promise.resolve(person);
+  const openSourceGate = (options: SourceGateOptions) => {
+    const defaults = communitySeams();
+    const executor = createNeo4jExecutor({ sources: options.mapping.sources, env: options.env, logger: options.logger, createDriver: fakeDrivers({ rows: [SERVER_ROW], privileges: [] }).factory });
+    const parts = assembleGate({ mapping: options.mapping, seams: { policy: defaults.policy, coordinator: defaults.coordinator, audit: defaults.audit, readAudit: options.seams.readAudit ?? defaults.audit }, executor, logger: options.logger });
+    return { ...parts, close: () => executor.close() };
+  };
+
+  await scenario('test-source --write-probe', async () => {
+    const code = await runTestSourceCommand(['--name', 'demo', '--write-probe'], env, { ...io, openStore: () => store, openSourceGate, openProbeDriver: fakeProbeDriver().factory });
+    expect(code, said).toBe(0);
+  });
+  await scenario('source rebind', async () => {
+    const change = { investigations: 1, oldIdentityHashes: ['0'.repeat(64)], oldIdentityHashCount: 1 };
+    const openStore = () => ({ rebindSource: (_sourceId: string, _identityHash: string, beforeCommit: Parameters<typeof store.rebindSource>[2]) => beforeCommit(change, MEMORY_TRANSACTION).then(() => ({ outcome: 'rebound' as const, count: 1 })), close: () => Promise.resolve() });
+    expect(await runSourceRebindCommand(['rebind', 'demo', '--confirm', 'demo'], env, { ...io, openStore }), said).toBe(0);
+  });
+  rmSync(folder, { recursive: true, force: true });
+}
+
 async function signInExtension(mode: 'sso' | 'user_based') {
   const identity = createIdentityExtension();
   const sso = { issuer: 'https://id.example.test', clientId: 'neburyx', clientSecretEnv: 'OIDC_CLIENT_SECRET' };
@@ -693,6 +732,7 @@ beforeAll(async () => {
   await sweepDecision(PACKS[0]);
   await sweepLookup(webRoot);
   await sweepSourceTest();
+  await sweepCommands();
   await sweepSignIn(webRoot);
   await sweepRemovals();
 }, 50_000);
