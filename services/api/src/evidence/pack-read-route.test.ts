@@ -610,6 +610,17 @@ describe('the pack of a person a type is hidden from, through the application', 
     await rig.stop();
   });
 
+  it('gives a repeated capture the ID and facts of the pack it made, and captures nothing again', async () => {
+    const { rig, investigation, packId, loads } = await restricted();
+    const before = loads();
+    const repeat = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { ...json, 'idempotency-key': 'capture-key-00000001-abc' }, payload: JSON.stringify(view) });
+    expect(repeat.statusCode, repeat.body).toBe(201);
+    expect(repeat.headers['idempotent-replay']).toBe('true');
+    expect(repeat.json()).toMatchObject({ packId });
+    expect(loads()).toBe(before);
+    await rig.stop();
+  });
+
   it('sends nothing when the read by references cannot be recorded', async () => {
     const { rig, after, summary } = await restricted();
     after.unrecorded = 'graph.read_refs';

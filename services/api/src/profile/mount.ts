@@ -29,6 +29,8 @@ const NEVER_ABORTED = new AbortController();
 /** What a route that declares itself idempotent is run with: the store of the keys, the policy of the source and its version, and whether the person may still read the source. */
 interface ExtensionIdempotency {
   readonly store: Pick<AppStore, 'startIdempotent' | 'finishIdempotent' | 'forgetIdempotent'>;
+  /** What the fingerprint of a request holds of its source (see `replayedSourceOf`). */
+  readonly sourceIdentity: (sourceId: string) => string;
   readonly policy: PolicyProvider;
   readonly declaredTypesOf?: DeclaredTypesOf | undefined;
   readonly stillReadable: (sourceId: string) => Promise<boolean>;
@@ -389,10 +391,11 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               principal,
               sourceId,
               key,
-              fingerprint: fingerprintOf({ method: route.method, path: path ?? '', query, body: replayedBodyOf(request) }),
+              fingerprint: fingerprintOf({ method: route.method, path: path ?? '', query, body: replayedBodyOf(request), source: idempotency.sourceIdentity(sourceId) }),
               traceId: request.id,
               sourceConfigured: () => idempotency.stillReadable(sourceId),
               ...(recheck === undefined ? {} : { stillReadable: () => recheck(build()) }),
+              ...(route.idempotent.restricted === 'facts' ? { shownUnderRestriction: () => Promise.resolve(true) } : {}),
               onReplay: replayDelivery({ sink: idempotency.replayAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
               onRefused: replayRefusal({ sink: idempotency.refusalAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
             },

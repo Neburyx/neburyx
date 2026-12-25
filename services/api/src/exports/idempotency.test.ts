@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { communityDecision } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { replayRefusal } from '../audit/delivery.js';
@@ -5,7 +6,7 @@ import { AppError } from '../errors.js';
 import type { Principal } from '../seams/seams.js';
 import { notingRefusals } from '../seams/refusal-note.js';
 import { memoryExports } from '../testing/memory-exports.js';
-import { runOnce } from './idempotency.js';
+import { fingerprintOf, replayedSourceOf, runOnce, type ReplayedUnder } from './idempotency.js';
 
 type Refused = { readonly event: { readonly action: string } | undefined; readonly sourceConfigured: boolean };
 
@@ -241,5 +242,96 @@ describe('a call that ends after its key was claimed again', () => {
         throw new Error('the first call failed late');
       }),
     ).toEqual({ statusCode: 201, body: { of: 'second' }, replayed: true });
+  });
+});
+
+describe('a repeated request of a person the source’s decision hides a type from', () => {
+  const hiding = { authorizeSource: async () => ({ allowed: true as const }), decideSource: async () => ({ ...communityDecision(), restrictedEntityTypes: ['vault'] }) };
+  const declaredTypesOf = () => ({ entityTypes: new Set(['vault']), relationshipTypes: new Set<string>() });
+  const stored = (statusCode: number) => ({ outcome: 'replay' as const, statusCode, response: { kept: statusCode }, policyVersion: 'none' });
+
+  async function repeated(statusCode: number, shown: ((response: unknown, under: ReplayedUnder) => Promise<boolean>) | undefined, onReplay = vi.fn(async () => undefined)) {
+    const refused: Refused[] = [];
+    const held = { ...deps(stored(statusCode)), policy: hiding, declaredTypesOf };
+    const answer = await runOnce(held, { ...call(onReplay, (told) => void refused.push(told)), ...(shown === undefined ? {} : { shownUnderRestriction: shown }) }, never, () => undefined).then(
+      (made) => ({ statusCode: made.statusCode }),
+      (error: unknown) => ({ error: (error as AppError).code }),
+    );
+    return { answer, refused, onReplay, store: held.store };
+  }
+
+  it.each([['has no check of what it holds', undefined], ['holds something that cannot be shown', async () => false]] as const)('does not send a stored success that %s: CONFLICT, recorded, and no event of a delivery', async (_name, shown) => {
+    const { answer, refused, onReplay } = await repeated(200, shown);
+    expect(answer).toEqual({ error: 'CONFLICT' });
+    expect(refused).toEqual([{ event: undefined, sourceConfigured: true }]);
+    expect(onReplay).not.toHaveBeenCalled();
+  });
+
+  it('sends one whose check passes, told the restriction and the version, after the event of the delivery', async () => {
+    const shown = vi.fn(async () => true);
+    const { answer, onReplay } = await repeated(200, shown);
+    expect(answer).toEqual({ statusCode: 200 });
+    expect(shown).toHaveBeenCalledWith({ kept: 200 }, { restriction: { entityTypes: ['vault'], relationshipTypes: [] }, policyVersion: 'none' });
+    expect(onReplay).toHaveBeenCalledOnce();
+  });
+
+  it.each(['SOURCE_UNAVAILABLE', 'QUERY_TIMEOUT', 'AUDIT_UNAVAILABLE'] as const)('passes the %s of a check on, keeps the key and records nothing', async (code) => {
+    const { answer, refused, onReplay, store } = await repeated(200, () => Promise.reject(new AppError(code)));
+    expect(answer).toEqual({ error: code });
+    expect(refused).toEqual([]);
+    expect(onReplay).not.toHaveBeenCalled();
+    expect(store.forgetIdempotent).not.toHaveBeenCalled();
+  });
+
+  it('sends a stored refusal as before, which holds nothing to check', async () => {
+    const shown = vi.fn(async () => false);
+    expect((await repeated(400, shown)).answer).toEqual({ statusCode: 400 });
+    expect(shown).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing of a person nothing is hidden from', async () => {
+    const shown = vi.fn(async () => false);
+    await expect(runOnce(deps(stored(200)), { ...call(), shownUnderRestriction: shown }, never, () => undefined)).resolves.toMatchObject({ replayed: true });
+    expect(shown).not.toHaveBeenCalled();
+  });
+});
+
+describe('a key repeated with another fingerprint', () => {
+  const noPolicy = { authorizeSource: async () => ({ allowed: false as const, reason: 'no' }) };
+  async function repeated(over: { readonly policy?: typeof noPolicy; readonly configured?: boolean } = {}) {
+    const refused: Refused[] = [];
+    const store = { startIdempotent: vi.fn(async () => ({ outcome: 'conflict' as const })), finishIdempotent: vi.fn(async () => undefined), forgetIdempotent: vi.fn(async () => undefined) };
+    const held = { store, policy: over.policy ?? deps(undefined as never).policy };
+    const answer = await runOnce(held, { ...call(undefined, (told) => void refused.push(told)), sourceConfigured: async () => over.configured ?? true }, never, () => undefined).then(() => 'answered', (error: unknown) => (error as AppError).code);
+    return { answer, refused };
+  }
+
+  it('is CONFLICT while the source is there and the person may read it', async () => {
+    expect(await repeated()).toEqual({ answer: 'CONFLICT', refused: [] });
+  });
+
+  it('is NOT_FOUND, recorded, for a source that was removed or that they may no longer read, whatever else differs', async () => {
+    expect(await repeated({ configured: false })).toEqual({ answer: 'NOT_FOUND', refused: [{ event: undefined, sourceConfigured: false }] });
+    expect(await repeated({ policy: noPolicy })).toEqual({ answer: 'NOT_FOUND', refused: [{ event: undefined, sourceConfigured: true }] });
+    expect(await repeated({ policy: noPolicy, configured: false })).toEqual({ answer: 'NOT_FOUND', refused: [{ event: undefined, sourceConfigured: false }] });
+  });
+});
+
+describe('the fingerprint of a request', () => {
+  const request = { method: 'POST', path: '/v1/patterns/run', query: '', body: { sourceId: 'demo' } };
+  const sources = [{ id: 'demo', uri: 'bolt://one.example:7687', database: 'neo4j' }];
+
+  it('differs for a source that was re-pointed, and for one removed', () => {
+    const at = (list: typeof sources) => fingerprintOf({ ...request, source: replayedSourceOf(list, 'demo') });
+    expect(at(sources)).toBe(at([...sources]));
+    expect(at([{ id: 'demo', uri: 'bolt://two.example:7687', database: 'neo4j' }])).not.toBe(at(sources));
+    expect(at([{ id: 'demo', uri: 'bolt://one.example:7687', database: 'other' }])).not.toBe(at(sources));
+    expect(replayedSourceOf([], 'demo')).toBe('');
+  });
+
+  it('is not the one kept before the source was part of it', () => {
+    const earlier = createHash('sha256').update(`POST\n/v1/patterns/run\n\n{"sourceId":"demo"}`).digest('hex');
+    expect(fingerprintOf({ ...request, source: replayedSourceOf(sources, 'demo') })).not.toBe(earlier);
+    expect(fingerprintOf({ ...request, source: '' })).not.toBe(earlier);
   });
 });

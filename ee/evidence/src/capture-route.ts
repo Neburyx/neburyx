@@ -95,6 +95,7 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
     successStatus: 201,
     answerTags: 'investigation',
     idempotent: {
+      restricted: 'facts',
       sourceOf: (_body, investigation) => {
         if (investigation === undefined) throw new Error('the capture route has no investigation');
         return investigation.sourceId;

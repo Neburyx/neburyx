@@ -37,7 +37,8 @@ import { EMPTY_WATCHLISTS, type WatchlistRegistry } from './watchlists/registry.
 import { EMPTY_LOOKUP, type LookupRegistry } from './lookup/registry.js';
 import { recordDelivery, replayDelivery, replayRefusal } from './audit/delivery.js';
 import { dispositionOf, PERSISTED_PAYLOADS, type PersistedPayload } from './audit/persisted-payloads.js';
-import { fingerprintOf, IDEMPOTENT_REPLAY_HEADER, idempotencyKeyOf, runOnce } from './exports/idempotency.js';
+import { fingerprintOf, IDEMPOTENT_REPLAY_HEADER, idempotencyKeyOf, replayedSourceOf, runOnce, type ReplayedUnder } from './exports/idempotency.js';
+import { elementsOfStoredRun } from './exports/replayed-run.js';
 import { raiseMaskFloor, replayedBodyOf, revealValuesOf } from './masking/floor.js';
 import { createRevealRecorder } from './masking/reveal.js';
 import { DEFAULT_SHOWN_LIMITS, createShownReader } from './exports/shown-reader.js';
@@ -73,7 +74,7 @@ import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
 import { createDraftBasis } from './investigations/draft-basis.js';
 import { createStoredCheck } from './investigations/stored-check.js';
-import { createVisibleItems } from './investigations/visible-items.js';
+import { createReferenceCheck, createVisibleItems } from './investigations/visible-items.js';
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
 import { personAnswerOf, type DeclaredTypesOf } from './identity/source-decision.js';
@@ -638,6 +639,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         policy: (options.seams ?? communitySeams()).policy,
         declaredTypesOf: options.declaredTypesOf,
         stillReadable: (sourceId) => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)),
+        sourceIdentity: (sourceId) => replayedSourceOf(mapping.sources, sourceId),
         replayAudit: readAuditOf(options.seams ?? communitySeams()),
         refusalAudit: (options.seams ?? communitySeams()).audit,
       },
@@ -903,6 +905,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return templateListResponseSchema.parse(templateList.list(view.source));
     });
 
+    const readRefs = createReadRefsService({ gate: options.gate, access, audit: auditSink, logger: options.logger });
+    const checkStoredRefs = createReferenceCheck({ access, readRefs });
+    /** Whether a stored answer of a run may be sent again to a person a type is hidden from: it states no count and everything it names still comes back to them. */
+    const storedRunShown = async (call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly signal: AbortSignal }, under: ReplayedUnder, response: unknown): Promise<boolean> => {
+      const elements = elementsOfStoredRun(response);
+      if (elements === undefined) return false;
+      let failure: AppError | undefined;
+      const [result] = await checkStoredRefs({ ...call, restriction: under.restriction, judgedUnder: under.policyVersion, copies: [elements], onUnchecked: (error) => void (failure = error) });
+      // the source gave no answer: the read's own error, and the key is kept
+      if (failure !== undefined) throw failure;
+      return result === 'checked';
+    };
     const templateRuns = createTemplateRunService({ gate: options.gate, mapping, access, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }), ...(options.templateProbes === undefined ? {} : { probes: options.templateProbes }) });
     const runSeams = options.seams ?? communitySeams();
     app.post('/v1/templates/:id/run', { config: { permission: 'principal' } }, async (request, reply) => {
@@ -914,7 +928,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = body.data.sourceId;
       const answer = await keepingDecisions(() => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
-        { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
+        { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), shownUnderRestriction: (response, under) => storedRunShown({ traceId: request.id, principal, sourceId, signal: signalOf(request) }, under, response), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await templateRuns.run({ traceId: request.id, principal, sourceId, id: params.data.id, params: body.data.params, mask: body.data.mask === true, continue: body.data.continue === true, signal: signalOf(request) });
           return { statusCode: 200, body: { ...templateRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
@@ -934,7 +948,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = body.data.sourceId;
       const answer = await keepingDecisions(() => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
-        { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
+        { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), shownUnderRestriction: (response, under) => storedRunShown({ traceId: request.id, principal, sourceId, signal: signalOf(request) }, under, response), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await patternRuns.run({ traceId: request.id, principal, sourceId, definition: body.data.definition, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
           return { statusCode: 200, body: { ...patternRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
@@ -945,7 +959,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       return reply.code(answer.statusCode).send(answer.body);
     });
 
-    const readRefs = createReadRefsService({ gate: options.gate, access, audit: auditSink, logger: options.logger });
     app.post('/v1/graph/read-refs', { config: { permission: 'principal' } }, async (request) => {
       const body = readRefsRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
@@ -1034,7 +1047,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         if (stored === undefined) throw new AppError('NOT_FOUND');
         const answer = await keepingDecisions(() => runOnce(
           { store: options.store, policy: seams.policy, declaredTypesOf: options.declaredTypesOf },
-          { principal, sourceId: stored.investigation.sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === stored.investigation.sourceId)), stillReadable: async () => {
+          { principal, sourceId: stored.investigation.sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, stored.investigation.sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === stored.investigation.sourceId)), shownUnderRestriction: (response) => {
+            const made = createExportResponseSchema.safeParse(response);
+            // a file's record holds its ID and facts; the header of a picture states how many items are shown
+            return Promise.resolve(made.success && made.data.format !== 'png');
+          }, stillReadable: async () => {
             // a replay never reaches the work, so what a role may not make is asked here too, under the refusal the route gives it
             if (body.data.kind === 'table-csv' && principal.role === 'viewer') throw new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' });
             return (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined;
@@ -1287,7 +1304,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = pattern.sourceId;
       const answer = await keepingDecisions(() => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
-        { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
+        { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), shownUnderRestriction: (response, under) => storedRunShown({ traceId: request.id, principal, sourceId, signal: signalOf(request) }, under, response), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
           return { statusCode: 200, body: { ...savedPatternRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };

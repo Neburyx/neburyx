@@ -3,6 +3,9 @@ import { IDEMPOTENCY_KEY_PATTERN } from '@neburyx/contracts';
 import type { ExportStore, IdempotencyStart } from '../db/exports-repository.js';
 import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
+import type { SourceModel } from '../mapping/model.js';
+import { restrictionOf, type Restriction } from '../mapping/narrow.js';
+import { identityHashOf } from '../registry/identity-hash.js';
 import { policyAnswer } from '../registry/readable-sources.js';
 import { withRefusalNote, type DeniedEvent, type RefusalNote } from '../seams/refusal-note.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
@@ -20,9 +23,24 @@ export function idempotencyKeyOf(header: unknown): string | undefined {
   return typeof header === 'string' && IDEMPOTENCY_KEY_PATTERN.test(header) ? header : undefined;
 }
 
-/** A SHA-256 of the method, the concrete path, the query string and the canonical JSON body, so the same key with another request is told apart. */
-export function fingerprintOf(request: { readonly method: string; readonly path: string; readonly query: string; readonly body: unknown }): string {
-  return createHash('sha256').update(`${request.method}\n${request.path}\n${request.query}\n${canonicalJson(request.body ?? null)}`).digest('hex');
+/**
+ * A SHA-256 of the method, the concrete path, the query string, the canonical JSON body and the identity of the source the request is about, so the same key with another request is told apart: one made of a source
+ * since re-pointed is another request.
+ */
+export function fingerprintOf(request: { readonly method: string; readonly path: string; readonly query: string; readonly body: unknown; readonly source: string }): string {
+  return createHash('sha256').update(`${request.method}\n${request.path}\n${request.query}\n${canonicalJson(request.body ?? null)}\n${request.source}`).digest('hex');
+}
+
+/** The identity of a source for the fingerprint of a request; empty for one that is not configured. */
+export function replayedSourceOf(sources: readonly Pick<SourceModel, 'id' | 'uri' | 'database'>[], sourceId: string): string {
+  const found = sources.find((source) => source.id === sourceId);
+  return found === undefined ? '' : identityHashOf(found);
+}
+
+/** What a stored success is judged by where the person's access hides a type. */
+export interface ReplayedUnder {
+  readonly restriction: Restriction;
+  readonly policyVersion: string;
 }
 
 export interface Answer {
@@ -32,6 +50,8 @@ export interface Answer {
   /** Set by the work of a call whose answer must not be kept for replay: a retry with the key runs again. */
   readonly forget?: boolean;
 }
+
+type Decision = Awaited<ReturnType<typeof sourceDecisionOf>>;
 
 interface Deps {
   readonly store: Pick<ExportStore, 'startIdempotent' | 'finishIdempotent' | 'forgetIdempotent'>;
@@ -57,12 +77,17 @@ interface Call {
   /** What else the person must still hold for the stored answer, beside the source: false when they have lost it, `unavailable` when the answer cannot be given for a reason that is not their access. */
   readonly stillReadable?: () => Promise<boolean | 'unavailable'>;
   readonly onReplay?: () => Promise<void>;
+  /**
+   * Whether a stored success may be sent again to a person the source's decision hides a type from: true only when what it holds can be checked and still is all theirs. Absent, it never is. A check the source gave no answer to
+   * rejects with the read's own error, so the key is kept for a retry.
+   */
+  readonly shownUnderRestriction?: (response: unknown, under: ReplayedUnder) => Promise<boolean>;
   readonly onRefused: (refused: RefusedReplay) => void;
 }
 
 type Replay = Extract<IdempotencyStart, { outcome: 'replay' }>;
 
-async function replayed(call: Call, started: Replay, decision: { readonly allowed: boolean }, policyVersion: string): Promise<Answer> {
+async function replayed(call: Call, started: Replay, decision: Decision, policyVersion: string): Promise<Answer> {
   const configured = await call.sourceConfigured();
   const record = (event: DeniedEvent | undefined): void => call.onRefused({ event, sourceConfigured: configured });
   const answer = { statusCode: started.statusCode, body: started.response, replayed: true };
@@ -97,6 +122,12 @@ async function replayed(call: Call, started: Replay, decision: { readonly allowe
     throw new AppError('ACCESS_DENIED');
   }
   if (started.policyVersion !== policyVersion) throw new AppError('CONFLICT');
+  // a stored refusal holds no data; a success is judged by what it holds where the person is not shown a whole source
+  const restriction = restrictionOf(decision);
+  if (restriction !== undefined && !refusal && (await call.shownUnderRestriction?.(started.response, { restriction, policyVersion })) !== true) {
+    recordOnce();
+    throw new AppError('CONFLICT');
+  }
   // a stored answer that holds data of a read leaves only with an event of its own that the store has taken, and a refusal leaves the record in place, so the same key is answered once the store takes events again
   await call.onReplay?.();
   // an answer that held a refusal beside its data records it again
@@ -120,7 +151,13 @@ export async function runOnce(
   const decision = await policyAnswer(() => sourceDecisionOf(deps.policy, { principal: call.principal, sourceId: call.sourceId }, deps.declaredTypesOf));
   const policyVersion = decision.allowed ? decision.policyVersion : NO_SOURCE_VERSION;
   const started = await deps.store.startIdempotent({ userId: call.principal.id, key: call.key, fingerprint: call.fingerprint, policyVersion });
-  if (started.outcome === 'conflict') throw new AppError('CONFLICT');
+  if (started.outcome === 'conflict') {
+    // a source that is gone or no longer theirs is not there, whatever else the request differs by
+    const configured = await call.sourceConfigured();
+    if (decision.allowed && configured) throw new AppError('CONFLICT');
+    call.onRefused({ event: undefined, sourceConfigured: configured });
+    throw new AppError('NOT_FOUND');
+  }
   if (started.outcome === 'replay') return replayed(call, started, decision, policyVersion);
   const note: RefusalNote = { traceId: call.traceId };
   try {

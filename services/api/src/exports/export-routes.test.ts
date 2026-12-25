@@ -7,6 +7,8 @@ import { CAPABILITIES, communityDecision, exportFileSchema, exportSchema, type P
 import { afterAll, describe, expect, it } from 'vitest';
 import { el, exportWebRoot, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { grantedOn, revealingPolicy } from '../testing/masking-policy.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
+import { LOCAL_IDENTITY } from '../testing/app-store.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -491,6 +493,40 @@ describe('what the row of an export keeps of its file', () => {
     const [row] = rows(rig);
     expect(row?.heldReferences).toEqual({ entities: [el('widget', 'W-1'), el('gadget', 'GT-1')], relationships: [linkRef('L-1')] });
     expect(JSON.stringify(row?.heldReferences)).not.toContain('Ana Silva');
+    await rig.stop();
+  });
+});
+
+describe('a repeated export request of a person a type is hidden from', () => {
+  const restricted = () => startExportRig({ policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }), declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) }) });
+  const asked = (format: string) => ({ kind: 'view', format, entities: [el('widget', 'W-1')] });
+
+  it.each(['json', 'csv'])('is given the ID and facts of the %s file it made, and builds nothing more', async (format) => {
+    const rig = await restricted();
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    const first = await rig.create(investigation.id, asked(format), key);
+    expect(first.statusCode).toBe(201);
+    const second = await rig.create(investigation.id, asked(format), key);
+    expect(second.headers['idempotent-replay']).toBe('true');
+    expect(second.json()).toEqual(first.json());
+    expect(rows(rig)).toHaveLength(1);
+    await rig.stop();
+  });
+
+  it('is CONFLICT for the header of a picture, which states how many items are shown, and a new key makes it', async () => {
+    const rig = await restricted();
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    expect((await rig.create(investigation.id, asked('png'), key)).statusCode).toBe(201);
+    const reads = rig.executor.calls.length;
+    const repeat = await rig.create(investigation.id, asked('png'), key);
+    expect(repeat.statusCode).toBe(409);
+    expect(repeat.json()).toMatchObject({ error: { code: 'CONFLICT' } });
+    expect(repeat.body).not.toContain('coverage');
+    expect(repeat.headers['idempotent-replay']).toBeUndefined();
+    expect(rig.executor.calls.length).toBe(reads);
+    expect((await rig.create(investigation.id, asked('png'), rig.newKey())).statusCode).toBe(201);
     await rig.stop();
   });
 });

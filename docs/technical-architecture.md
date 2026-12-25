@@ -372,7 +372,7 @@ The first start inserts a `local` administrator (issuer `local`, subject `local`
 | Table | Purpose | Notable columns and constraints |
 |---|---|---|
 | `exports` | one row per export file | `investigation_id` (nullable, cascade); `view_id`; `requested_by`; `kind` in `view`, `table-csv`, `audit-csv`; `format` in `json`, `csv`, `png`; `masked`, `masked_field_count`; `status` in `pending`, `ready`, `failed`, `expired`; `filename`, `storage_key`, `size_bytes`, `sha256`; `expires_at`; `source_identity_hash`; `held_references` (`jsonb`, `0044`: the entities and relationships the file names, as stored references and no value; `NULL` for a row made before the column, which is not an empty list). An `audit-csv` has no investigation. The file itself is on disk, not in the row. |
-| `export_idempotency` | stored answers of calls that carry an `Idempotency-Key` | primary key (`user_id`, `key`); key matches `^[A-Za-z0-9_-]{16,64}$`; `fingerprint` (SHA-256 of method, path, query and canonical body); `policy_version`; `state` in `running`, `done`; `status_code`; `response jsonb`; `refusal_access` and `refusal_event` (for a refusal, whether it was recorded `denied`, and what that event named: action, resource and fixed detail, no value; also set for an answer that held a refusal beside its data). Rows older than 24 hours are deleted. |
+| `export_idempotency` | stored answers of calls that carry an `Idempotency-Key` | primary key (`user_id`, `key`); key matches `^[A-Za-z0-9_-]{16,64}$`; `fingerprint` (SHA-256 of method, path, query, canonical body and the source's identity); `policy_version`; `state` in `running`, `done`; `status_code`; `response jsonb`; `refusal_access` and `refusal_event` (for a refusal, whether it was recorded `denied`, and what that event named: action, resource and fixed detail, no value; also set for an answer that held a refusal beside its data). Rows older than 24 hours are deleted. |
 | `file_cleanup` | export files waiting to be removed from disk | `storage_key` primary key, `created_at` |
 
 **Audit and history**
@@ -2808,10 +2808,11 @@ A missing or malformed key answers `INVALID_REQUEST`. An extension idempotent ro
 | Rule | Behaviour |
 |---|---|
 | Scope | One row per (person, key). |
-| Fingerprint | SHA-256 of method, path, query and the canonical JSON of the body. |
+| Fingerprint | SHA-256 of method, path, query, the canonical JSON of the body and the identity hash of the source's configuration (address and database). |
 | Retention | 24 hours (`interval '24 hours'`); older rows are deleted at start and by `deleteStaleIdempotent`. |
 | Same key, same fingerprint, finished | The stored status and body are replayed with `Idempotent-Replay: true`. First the caller's access is checked again and the policy version must match (`CONFLICT` otherwise). Once the source is lost or gone the answer is `NOT_FOUND`, whatever was stored (a call refused the source from the start stays as answered, its `NOT_FOUND` made anew with no `Idempotent-Replay` header); once something else a stored success needs is lost it is `ACCESS_DENIED`; a loss of access is recorded `denied`. A replay of a stored success records a `request.replay` audit event before it is sent. A stored refusal is sent again while the policy version matches, and one of access records its `denied` event again. |
-| Same key, different fingerprint | `CONFLICT`. |
+| Same key, different fingerprint | `CONFLICT`; `NOT_FOUND`, recorded, where the source is not readable or not configured. |
+| Hidden types | Where the decision restricts a type, a stored success is replayed only where its route says it holds IDs and facts (export file records, pack capture, agent start) or it is a run answer that states no count and everything it names reads again through the gate. Otherwise `CONFLICT`, recorded. A check the source gives no answer to is that read's error, and the key is kept. |
 | Same key while the first call is running | `CONFLICT`. A running row older than 15 minutes counts as abandoned and is taken over. |
 | What is stored | Success answers and 4xx application errors. Answers with status 500 or above, and `RATE_LIMITED`, are forgotten, so a retry runs again; the one exception is `POST /v1/investigations/:id/exports`, where a `RATE_LIMITED` answer is stored and replayed (`services/api/src/app.ts`). |
 | Not kept by route | `POST /v1/summary` does not keep a `failed` or `timeLimit` answer; `POST /v1/agent/investigations/:id/runs` forgets the key when its answer could not be stored. |

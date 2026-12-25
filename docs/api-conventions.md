@@ -273,17 +273,26 @@ A retried create must not run twice.
   saved-pattern runs, summary runs and the start of an agent run. It is not asked of reads, of writes guarded by a version, or of deletes. A missing or malformed key is
   `INVALID_REQUEST`.
 - For 24 hours the server keeps, for the user, the key, a fingerprint of the request (a SHA-256 of the method, the concrete
-  path with its ids, the query string and the canonical JSON body) and the first response. A call that ended in a server error
+  path with its ids, the query string, the canonical JSON body and the identity of the source) and the first response. A call that ended in a server error
   (status 500 or above) is not kept, so a retry runs it again.
 - A repeat with the same key and the same fingerprint returns the first response with `Idempotent-Replay: true` and does not
   run the operation again. A repeat while the first call is still running is `CONFLICT`. The same key with a different
-  fingerprint is `CONFLICT`.
+  fingerprint is `CONFLICT`, so a repeat after its source was re-pointed is one too; for a source the person can no longer
+  read, or one that left the configuration, it is `NOT_FOUND`.
 - A replay is authorized like a new call. If the user can no longer read the source, or it left the configuration, the
   replay is `NOT_FOUND`, as a first call would be, whatever the stored answer was; if they lost something else a stored
   success needs (a saved pattern they may no longer run, a role that no longer makes that file), it is `ACCESS_DENIED`, as
   it also is while a feature the answer needs is off. If the policy has changed since the first response, the stored
   response is not returned; the call is `CONFLICT` (send a new key) and the operation is not run again. A loss of access
   is recorded `denied`.
+- For a person a type is hidden from, a stored success that states a count, or whose elements cannot be checked, is not
+  sent again: the repeat is the same `CONFLICT`, nothing runs, and a new key runs it. That is a summary, every template,
+  pattern and saved-pattern run that returned matches or an estimate, and the header of a picture. The record of an export
+  file, a captured pack and the start of an agent run hold IDs and facts only and are replayed. A run answer with no count
+  is replayed after everything it names is read again; when the source cannot be read the answer is that read's retryable
+  error and the key is kept.
+- After an upgrade, a repeat of a request whose key was stored by the version before answers `CONFLICT` until the key
+  expires (24 hours); the request with a new key runs.
 - A stored refusal is sent again with the same status and body while the rules it was made under hold. One the first call
   recorded `denied` records that event again, whether or not it can be written. A call that was refused the source from the
   start is answered the same way for as long as the source is refused; its `NOT_FOUND` is made anew, with the trace ID of

@@ -1,18 +1,19 @@
 import { rmSync } from 'node:fs';
-import { patternRunResponseSchema } from '@neburyx/contracts';
+import { communityDecision, patternRunResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { redactItems } from '../gate/redact/index.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { Seams } from '../seams/seams.js';
+import type { PolicyProvider, Seams } from '../seams/seams.js';
 import { versionedPolicy } from '../testing/versioned-policy.js';
 import { DERIVED_RULE, hidingRedact } from '../testing/derived-fixtures.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { TestExecutor } from '../testing/gate.js';
 import { linkedMappingOf } from '../testing/linked-entities-fixtures.js';
-import { PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, noMatchRow, oneStepRow, patternMappingOf } from '../testing/pattern-fixtures.js';
+import { PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, noMatchRow, oneStepRow, patternMappingOf, plainMaker, plainRel } from '../testing/pattern-fixtures.js';
+import { idsOf } from '../testing/export-rig.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -380,6 +381,83 @@ describe('POST /v1/patterns/run with the audit store held or down', () => {
     expect(response.statusCode).toBe(503);
     expect(codeOf(response)).toBe('AUDIT_UNAVAILABLE');
     expect(response.body).not.toMatch(/W-1|W-2/);
+    await app.close();
+  });
+});
+
+describe('an idempotent pattern run of a person a type is hidden from', () => {
+  const HIDING: PolicyProvider = {
+    authorizeSource: () => Promise.resolve({ allowed: true }),
+    decidePerson: () => Promise.resolve({ ...communityDecision(), policyVersion: 'investigator.g1' }),
+    decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: ['vault'], sensitiveGrant: false, policyVersion: 'investigator.g1.s0.m0' }),
+  };
+
+  /** A run that may be rewritten as it is stored, to hold no count, and a source and an audit store the test can then take away. */
+  async function hidden(options: { readonly countUnknown?: boolean } = {}) {
+    const after: { gone: boolean; fails: ExecuteOutcome | undefined; unrecorded: boolean } = { gone: false, fails: undefined, unrecorded: false };
+    const mapping = patternMappingOf();
+    const store = memoryAppStore();
+    const finish = store.finishIdempotent.bind(store);
+    store.finishIdempotent = (userId, key, statusCode, response, denied) => {
+      const run = response as { readonly count?: { readonly scope: string } };
+      return finish(userId, key, statusCode, options.countUnknown === true && run.count !== undefined ? { ...run, count: { quality: 'unknown', scope: run.count.scope } } : response, denied);
+    };
+    const answer = (call: ExecuteCall): Promise<ExecuteOutcome> => {
+      if (call.templateId === 'pattern') return Promise.resolve({ status: 'rows', rows: [oneStepRow('W-1', 'W-2')] });
+      if (call.templateId === 'pattern-count') return Promise.resolve({ status: 'rows', rows: [{ matches: 1, bounded: false, stopListed: false, supernodes: 0 }] });
+      if (after.fails !== undefined) return Promise.resolve(after.fails);
+      if (call.templateId === 'entity-load-many') return Promise.resolve({ status: 'rows', rows: idsOf(call).flatMap((id, i) => (after.gone && id === 'W-2' ? [] : [{ i, dup: false, n: plainMaker(id) }])) });
+      const [a, x] = [plainMaker('W-1'), plainMaker('W-2')];
+      return Promise.resolve({ status: 'rows', rows: call.templateId === 'edge-load-many' ? idsOf(call).map((id, i) => ({ i, dup: false, a, r: plainRel('LINKS', a, x, id), b: x })) : [] });
+    };
+    const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(mapping.sources[0] as never)), answer));
+    const defaults = communitySeams();
+    const sink: Seams['audit'] = { record: (event) => (after.unrecorded && event.action === 'graph.read_refs' ? Promise.reject(new Error('down')) : Promise.resolve()) };
+    const seams = { ...defaults, policy: HIDING, audit: sink, readAudit: sink };
+    const declared = { entityTypes: new Set([...PATTERN_ENTITIES, 'vault'].map((entry) => (typeof entry === 'string' ? entry : entry.type))), relationshipTypes: new Set<string>() };
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor, declaredTypesOf: () => declared, seams: { policy: HIDING, coordinator: defaults.coordinator, audit: sink, readAudit: sink } }).gate, seams, declaredTypesOf: () => declared, templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
+    const loads = () => executor.calls.filter((call) => call.templateId === 'entity-load-many').length;
+    return { app, executor, after, loads };
+  }
+
+  it('is CONFLICT on the repeat of an answer that states a count, reads nothing again, and runs under a new key', async () => {
+    const { app, executor, loads } = await hidden();
+    expect((await post(app, request())).statusCode).toBe(200);
+    const repeat = await post(app, request());
+    expect({ status: repeat.statusCode, code: codeOf(repeat) }).toEqual({ status: 409, code: 'CONFLICT' });
+    expect([reads(executor).length, loads()]).toEqual([1, 0]);
+    expect((await post(app, request(), 'another-key-of-sixteen-chars')).statusCode).toBe(200);
+    expect(reads(executor)).toHaveLength(2);
+    await app.close();
+  });
+
+  it('replays an answer that states no count once everything it names is read again, and is CONFLICT when one is gone', async () => {
+    const { app, executor, after, loads } = await hidden({ countUnknown: true });
+    expect((await post(app, request())).statusCode).toBe(200);
+    const repeat = await post(app, request());
+    expect(repeat.statusCode, repeat.body).toBe(200);
+    expect(repeat.headers['idempotent-replay']).toBe('true');
+    expect(loads()).toBeGreaterThan(0);
+    after.gone = true;
+    const gone = await post(app, request());
+    expect({ status: gone.statusCode, code: codeOf(gone) }).toEqual({ status: 409, code: 'CONFLICT' });
+    expect(reads(executor)).toHaveLength(1);
+    await app.close();
+  });
+
+  it('answers a retryable error and keeps the key while the source cannot be read, or the read cannot be recorded', async () => {
+    const { app, executor, after } = await hidden({ countUnknown: true });
+    expect((await post(app, request())).statusCode).toBe(200);
+    after.fails = { status: 'unavailable', reason: 'database' };
+    const down = await post(app, request());
+    expect({ status: down.statusCode, code: codeOf(down) }).toEqual({ status: 503, code: 'SOURCE_UNAVAILABLE' });
+    after.fails = undefined;
+    after.unrecorded = true;
+    const unrecorded = await post(app, request());
+    expect({ status: unrecorded.statusCode, code: codeOf(unrecorded) }).toEqual({ status: 503, code: 'AUDIT_UNAVAILABLE' });
+    after.unrecorded = false;
+    expect((await post(app, request())).headers['idempotent-replay']).toBe('true');
+    expect(reads(executor)).toHaveLength(1);
     await app.close();
   });
 });

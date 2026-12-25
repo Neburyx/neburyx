@@ -3704,7 +3704,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call (CONFLICT); or the source was re-pointed or removed since the investigation was made (CONFLICT with the reason source-changed)",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or a caller a type is hidden from repeats the call (CONFLICT); or the source was re-pointed or removed since the investigation was made (CONFLICT with the reason source-changed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5696,7 +5696,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT: the same key with another request or while the first call runs, or the policy changed; or the source changed (reason source-changed); or what the person may see on the source changed while the file was read (reason read-access-changed)",
+            "description": "CONFLICT: the same key with another request or while the first call runs, the policy changed, or a repeated picture request of a caller a type is hidden from; or the source changed (reason source-changed); or what the person may see on the source changed while the file was read (reason read-access-changed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9248,7 +9248,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer stated a count. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9425,7 +9425,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer stated a count. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9682,7 +9682,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, or the policy changed since the first call. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer stated a count. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
