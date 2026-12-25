@@ -2762,7 +2762,7 @@ No compression plugin is registered.
 
 A page cursor (`services/api/src/gate/cursor/codec.ts`) is `v1.<base64url payload>.<base64url HMAC-SHA256>`. The payload is signed, not encrypted, and holds: source (or null), person, policy version, filter hash, sort, target, target version, expiry and position. A cursor expires 30 minutes after it is made (`CURSOR_TTL_MS`). Verification checks the base64url form, the MAC (timing-safe), the schema, the expiry, and that every binding field equals the current request's. `limit` is not bound. Any failure answers `409 CURSOR_INVALIDATED` with no detail. A cursor is therefore valid only for the same person, source, filters, sort and policy version.
 
-`NEBURYX_CURSOR_KEY` is a base64 value of at least 32 bytes (`services/api/src/config.ts`; an invalid value is a configuration error and the start fails). It is optional. When it is unset, `services/api/src/start.ts` logs the warning `cursor.key_not_set` and uses 32 random bytes: cursors and Ask continue tokens then do not survive a restart and are not valid across two copies of the API. The same material derives the signing key for Ask continue tokens and summary tokens (`services/api/src/ask/signing-key.ts`). [docs/install.md](install.md) shows how to make one; [docs/run-locally.md](run-locally.md) covers the development file.
+`NEBURYX_CURSOR_KEY` is a base64 value of at least 32 bytes (`services/api/src/config.ts`; an invalid value is a configuration error and the start fails). It is optional. When it is unset, `services/api/src/start.ts` logs the warning `cursor.key_not_set` and uses 32 random bytes: cursors and Ask continue tokens then do not survive a restart and are not valid across two copies of the API. The same material derives the signing key for Ask continue tokens and summary tokens, and the key of the hashes the audit keeps of an outside lookup's payload and of the identities `source rebind` moved (`services/api/src/ask/signing-key.ts`); those hashes stop comparing with earlier ones when the key changes. [docs/install.md](install.md) shows how to make one; [docs/run-locally.md](run-locally.md) covers the development file.
 
 #### Field limits
 
@@ -2868,7 +2868,7 @@ Settings are environment variables, plus one mapping file named by `NEBURYX_CONF
 | `NEBURYX_PORT` | listen port, 1 to 65535 | `8080` | `config.ts` |
 | `NEBURYX_WEB_ROOT` | folder with the built web app; must hold a readable `index.html` | `apps/web/dist` (the image sets `/app/web`) | `config.ts`, `start.ts` |
 | `NEBURYX_CONFIG` | the mapping file; unset means no sources | unset | `config.ts` |
-| `NEBURYX_CURSOR_KEY` | base64 of at least 32 bytes, for cursors | a random key per start | `config.ts`, `start.ts` |
+| `NEBURYX_CURSOR_KEY` | base64 of at least 32 bytes, for cursors, tokens and the audit's keyed hashes | a random key per start | `config.ts`, `start.ts` |
 | `NEBURYX_EXPORT_DIR` | absolute folder for export files (made with mode 0700, files 0600) | `/data/exports` | `config.ts` |
 | `NEBURYX_WATCHLISTS_FOLDER` | folder of watchlists, read once at start | unset | `config.ts` |
 | `NEBURYX_LOOKUP_CONFIG` | file for external lookups | unset | `config.ts` |
