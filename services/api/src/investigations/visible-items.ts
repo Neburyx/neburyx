@@ -61,6 +61,8 @@ const UNREADABLE_RECORD: ReadonlySet<string> = new Set(['unreadable-node', 'unre
 interface ReferenceReads {
   readonly judgedUnder?: string;
   readonly unreadableIsNoAnswer?: boolean;
+  /** The action a refusal of the source is recorded under, where the route that asks has one of its own. */
+  readonly auditAction?: string;
 }
 
 /** The deadline of a whole check, long enough for the largest draft of entities and stored relationships and shorter than the usual limit of a proxy. */
@@ -202,7 +204,7 @@ async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | '
   const goneEdges = new Set<string>();
   const queue = chunksOf(asked);
   if (queue.length === 0) return { gone, goneEdges };
-  const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: READ_REFS_AUDIT_ACTION, rate: 'count' });
+  const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: call.auditAction ?? READ_REFS_AUDIT_ACTION, rate: 'count' });
   if (restrictionKeyOf(view.restriction) !== restrictionKeyOf(call.restriction) || (call.judgedUnder !== undefined && !sameAllowance(call.judgedUnder, policyVersion))) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
   const plannedFrom = { restriction: view.restriction, mask: masksValues(false), policyVersion };
   const deadline = AbortSignal.timeout(timeoutMs);
@@ -310,7 +312,7 @@ const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
  * As `createVisibleItems`, for copies that hold references and no documents: for each, whether everything it holds still comes back. A copy that holds something of another source, or more than the limits, is `unchecked` and is not read; one that
  * holds nothing is `checked`.
  */
-export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & { readonly judgedUnder?: string; readonly copies: readonly StoredElements[] }) => Promise<readonly StoredCheckResult[]> {
+export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & { readonly judgedUnder?: string; readonly auditAction?: string; readonly copies: readonly StoredElements[] }) => Promise<readonly StoredCheckResult[]> {
   return async (call) => {
     const sets = call.copies.map((copy) => {
       if ([...copy.entities, ...copy.relationships].some((ref) => ref.sourceId !== call.sourceId)) return undefined;

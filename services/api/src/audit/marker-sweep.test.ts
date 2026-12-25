@@ -121,6 +121,7 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because('the stand-in source of the probe’s run answers no schema, so the test stops before it looks for duplicates; the row of test-source proves the event', 'test-source --write-probe', 'source.stable_id_duplicates'),
   ...because(`a heavy step of this turn waits for a decision, so it offers no continue; ${TURN_PROOF} proves it`, 'POST /v1/assistant/turns', 'assistant.continue'),
   ...because('a denial is recorded with the result refused', 'POST /v1/lookup/deny', 'lookup.approval'),
+  ...because('only a person something is hidden from has stored elements read again; profile/ee-thread-check.test.ts pins the event', 'GET /v1/assistant/investigations/:id/thread', 'graph.read_refs'),
   ...because('only a stored investigation of a source that changed is answered with no read; investigations/resume-and-read.test.ts pins the event', 'POST /v1/investigations', 'investigation.open'),
 };
 

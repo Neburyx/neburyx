@@ -59,7 +59,7 @@ export interface ExtensionMount {
   /** Whether the caller still has the investigation of a view and its source, for one request; absent, a route that asks it refuses. */
   readonly investigationReadableFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationReadable'];
   /** Whether stored copies of an investigation's source may still be served to the caller, for one request. */
-  readonly checkStoredFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal?: AbortSignal }) => ExtensionRequest['checkStored'];
+  readonly checkStoredFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal?: AbortSignal; readonly auditAction?: string }) => ExtensionRequest['checkStored'];
   /** The identity of the source of the caller's investigation as the application holds it now, after the checks of `investigationReadable`; absent, a route that compares it refuses. */
   readonly investigationIdentityFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['investigationIdentity'];
   /** The entity the caller's investigation was opened on, from its record, for one request; absent, no anchor reaches a view. */
@@ -176,7 +176,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const unmarkedSourceElements = signal === undefined ? undefined : mount.readSourceElementsFor?.({ principal, traceId, signal, ...refusedAs });
             const readSourceElements = unmarkedSourceElements === undefined ? undefined : markReadElements(unmarkedSourceElements);
             const investigationReadable = mount.investigationReadableFor?.({ principal, traceId });
-            const checkStored = mount.checkStoredFor?.({ principal, traceId, ...(signal === undefined ? {} : { signal }) });
+            const checkStored = mount.checkStoredFor?.({ principal, traceId, ...(signal === undefined ? {} : { signal }), ...refusedAs });
             const investigationIdentity = mount.investigationIdentityFor?.({ principal, traceId });
             const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId });
             const askPatterns = mount.askPatternsFor?.({ principal, traceId });

@@ -14,7 +14,7 @@ const element: ElementRef = { sourceId: 'demo', entityType: 'person', stableId: 
 const COPIES: readonly StoredElements[] = [{ entities: [element], relationships: [] }];
 const HIDING: Restriction = { entityTypes: ['vault'], relationshipTypes: [] };
 
-function rig(options: { readonly state?: 'available' | 'removed' | 'repointed'; readonly of?: string; readonly restriction?: Restriction; readonly now?: string; readonly then?: string; readonly read?: (call: ReadRefsCall) => Promise<never>; readonly signal?: AbortSignal; readonly timeoutMs?: number } = {}) {
+function rig(options: { readonly action?: string; readonly state?: 'available' | 'removed' | 'repointed'; readonly of?: string; readonly restriction?: Restriction; readonly now?: string; readonly then?: string; readonly read?: (call: ReadRefsCall) => Promise<never>; readonly signal?: AbortSignal; readonly timeoutMs?: number } = {}) {
   const views: unknown[] = [];
   const reads: ReadRefsCall[] = [];
   const investigations = { stored: () => Promise.resolve({ investigation: { sourceId: options.of ?? 'demo', sourceState: options.state ?? 'available' } }) } as unknown as Pick<InvestigationService, 'stored'>;
@@ -31,7 +31,7 @@ function rig(options: { readonly state?: 'available' | 'removed' | 'repointed'; 
       return { nodes: [], edges: [], missing: { entities: [], edges: [] } };
     },
   };
-  const check = createStoredCheck({ investigations, access, readRefs, ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) })({ traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+  const check = createStoredCheck({ investigations, access, readRefs, ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) })({ traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, ...(options.action === undefined ? {} : { auditAction: options.action }), ...(options.signal === undefined ? {} : { signal: options.signal }) });
   const of = (madeUnder: string | undefined = UNDER, copies = COPIES) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder }, copies);
   const whole = () => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder: UNDER, rejectUnfinished: true }, COPIES);
   return { of, whole, views, reads };
@@ -116,6 +116,12 @@ describe('whether copies kept of an investigation may still be served', () => {
   it('is not checked for another source than the investigation’s', async () => {
     const { of } = rig({ of: 'other' });
     await expect(of()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('asks for the source under the action of the route that asks, so that a refusal is recorded under it', async () => {
+    const { of, views } = rig({ restriction: HIDING, action: 'screening.read' });
+    await of();
+    expect(views).toEqual([expect.objectContaining({ auditAction: 'screening.read' }), expect.objectContaining({ auditAction: 'screening.read' })]);
   });
 
   it('leaves a read that cannot be audited as AUDIT_UNAVAILABLE', async () => {

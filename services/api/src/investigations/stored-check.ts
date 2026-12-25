@@ -15,9 +15,9 @@ interface StoredCheckDeps extends VisibleItemsDeps {
  * Whether copies kept of an investigation's source may still be served to the person: nothing of a source since removed or re-pointed, and where their access hides a type, only a copy whose elements all read again through the gate.
  * With no sign-in nothing is asked.
  */
-export function createStoredCheck(deps: StoredCheckDeps): (context: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }) => NonNullable<ExtensionRequest['checkStored']> {
+export function createStoredCheck(deps: StoredCheckDeps): (context: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal; readonly auditAction?: string }) => NonNullable<ExtensionRequest['checkStored']> {
   const check = createReferenceCheck(deps);
-  return ({ traceId, principal, signal }) =>
+  return ({ traceId, principal, signal, auditAction }) =>
     async ({ investigationId, sourceId, madeUnder, rejectUnfinished }, copies) => {
       const asked = copies.map((): 'checked' => 'checked');
       if (madeUnder === COMMUNITY_POLICY_VERSION) return { restricted: false, sourceChanged: false, copies: asked };
@@ -25,7 +25,7 @@ export function createStoredCheck(deps: StoredCheckDeps): (context: { readonly t
       if (investigation.sourceId !== sourceId) throw new AppError('NOT_FOUND');
       if (investigation.sourceState !== 'available') return { restricted: false, sourceChanged: true, copies: copies.map(() => 'unchecked') };
       if (copies.length === 0) return { restricted: false, sourceChanged: false, copies: [] };
-      const { view, policyVersion } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: READ_REFS_AUDIT_ACTION });
+      const { view, policyVersion } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: auditAction ?? READ_REFS_AUDIT_ACTION });
       if (!sameAllowance(madeUnder, policyVersion)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
       const { restriction } = view;
       if (restriction === undefined) return { restricted: false, sourceChanged: false, copies: asked };
@@ -36,6 +36,7 @@ export function createStoredCheck(deps: StoredCheckDeps): (context: { readonly t
         sourceId,
         restriction,
         judgedUnder: policyVersion,
+        ...(auditAction === undefined ? {} : { auditAction }),
         copies,
         ...(signal === undefined ? {} : { signal }),
         onUnchecked: (failure) => {
