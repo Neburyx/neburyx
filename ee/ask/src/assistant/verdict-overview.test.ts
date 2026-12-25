@@ -239,6 +239,18 @@ describe('the overview step when the view path stops it', () => {
     }
   });
 
+  it('hands the view path the names hidden from the person on the source of the turn, so that a sentence that states one is not shown', async () => {
+    const given: (readonly string[] | undefined)[] = [];
+    const hidden = { entityTypes: ['sprocket'], relationshipTypes: [], names: ['sprocket'] };
+    const asked = input(stopped('unsupported'));
+    await verdictRefusal({
+      ...asked,
+      request: { ...asked.request, hiddenTypes: (sourceId: string) => (sourceId === body.sourceId ? hidden : undefined) } as unknown as ExtensionRequest,
+      overview: (view) => (given.push(view.hiddenNames), Promise.resolve(stopped('unsupported'))),
+    });
+    expect(given).toEqual([['sprocket']]);
+  });
+
   it('ends the turn as cancelled on a cancel and as the view path ends it when the audit cannot be recorded, and answers the plain refusal only for the gate’s own refusal, rethrowing any other failure', async () => {
     await expect(verdictRefusal(input(stopped('cancelled')))).rejects.toThrow('cancelled');
     const aborted = new AbortController();
