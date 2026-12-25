@@ -7,6 +7,7 @@ import { canvasOf, drawing, menuOf, screenOf } from './support/workspace.ts';
 
 const SOURCE = 'banking-demo';
 const TITLE = 'Mule account sweep';
+const PLAIN_TITLE = 'Investigation';
 const CASE = 'REF-2026-1041';
 const OPEN_BANNER = 'Read-only · oversight · this open is audited';
 const LIST_BANNER = "Oversight · read-only. No entity or relationship counts are shown. Opening another person's investigation is read-only and is recorded in the audit log.";
@@ -32,7 +33,13 @@ async function deployment(page: Page, sourceState?: 'repointed' | 'removed'): Pr
   const id = await openFixture(page, 'T1', sourceState === undefined ? {} : { sourceState });
   const read = investigationResponseSchema.parse(await (await page.request.get(`/v1/investigations/${id}`)).json());
   const { version: _version, ...investigation } = read.investigation;
-  const theirs = oversightOpenResponseSchema.parse({ investigation: { ...investigation, title: TITLE, caseRef: CASE, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout: read.draft.layout, queryContext: read.draft.queryContext });
+  // of a removed or re-pointed source the API answers nothing that was read from it: no start, no graph and, for a title it made itself, a plain one
+  const gone = sourceState !== undefined;
+  const title = gone ? PLAIN_TITLE : TITLE;
+  const startingEntity = gone ? null : investigation.startingEntity;
+  const layout = gone ? { ...read.draft.layout, nodes: [], edges: [], groups: [] } : read.draft.layout;
+  const queryContext = gone ? { ...read.draft.queryContext, loaded: { nodes: [], edges: [] }, expansions: [] } : read.draft.queryContext;
+  const theirs = oversightOpenResponseSchema.parse({ investigation: { ...investigation, title, caseRef: CASE, startingEntity, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout, queryContext });
   const state: Deployment = { granted: true, theirs: true, own: true, writes: [] };
   const context = page.context();
   page.on('request', (request) => {
@@ -51,7 +58,7 @@ async function deployment(page: Page, sourceState?: 'repointed' | 'removed'): Pr
   await context.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: { ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, agent: { available: true } } }));
   await context.route((url) => url.pathname === '/v1/investigations' && url.searchParams.get('oversight') === 'true', (route) => {
     const items = state.granted && state.theirs
-      ? [{ id, title: TITLE, caseRef: CASE, status: 'open', sourceId: SOURCE, sourceAlias: SOURCE, sourceState: 'available', startingEntity: investigation.startingEntity, createdAt: investigation.createdAt, lastEditedAt: investigation.lastEditedAt, access: 'oversight', owner: { name: 'Maya Chen' } }]
+      ? [{ id, title, caseRef: CASE, status: 'open', sourceId: SOURCE, sourceAlias: SOURCE, sourceState: sourceState ?? 'available', startingEntity, createdAt: investigation.createdAt, lastEditedAt: investigation.lastEditedAt, access: 'oversight', owner: { name: 'Maya Chen' } }]
       : [];
     const answer = oversightListResponseSchema.parse({
       items,
@@ -76,15 +83,15 @@ async function deployment(page: Page, sourceState?: 'repointed' | 'removed'): Pr
 }
 
 // a browser puts a space where the hidden part of the name starts
-const openOnRow = (page: Page) => page.getByRole('link', { name: new RegExp(`^Open read-only ?: ${TITLE}$`) });
+const openOnRow = (page: Page, title = TITLE) => page.getByRole('link', { name: new RegExp(`^Open read-only ?: ${title}$`) });
 
-async function listOfEveryone(page: Page): Promise<void> {
+async function listOfEveryone(page: Page, title = TITLE): Promise<void> {
   await page.goto('/investigations');
   const chip = page.getByRole('button', { name: 'Oversight (Administrator)' });
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(LIST_BANNER)).toBeVisible();
-  await expect(openOnRow(page)).toBeVisible();
+  await expect(openOnRow(page, title)).toBeVisible();
 }
 
 test.afterEach(async ({ page }) => void (await page.request.post('/__support/reset')));
@@ -114,6 +121,10 @@ test('lists everyone’s work, marked, and opens a row by keyboard as a read-onl
   await expectInsideViewport(page, { banner: headline, pill, views, ...controls }, { bottom: true });
   await expectNoScroll('the pill', pill);
   await expectNoScroll('the banner headline', headline);
+  // an ordinary case reference is never cut, and at 1440 a name of 18 characters is whole too
+  const cut = (part: string) => page.locator(part).evaluate((element) => element.scrollWidth > element.clientWidth);
+  expect(await cut('.header-reference-text'), 'the case reference').toBe(false);
+  if (page.viewportSize()?.width === 1440) expect(await cut('.header-title-text'), 'the name').toBe(false);
 
   const exporting = controls['Export'];
   if (exporting === undefined) throw new Error('NO_EXPORT');
@@ -141,6 +152,7 @@ test('says that the source of a row is no longer granted, and goes back to the l
   await expect(page.getByText(`The investigation ${TITLE} (${CASE}) is on ${SOURCE}, whose grant was removed.`, { exact: false })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: /Investigations/ })).toBeVisible();
   const card = page.locator('.refused-source');
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Investigations' })).toHaveAttribute('aria-current', 'location');
   // frame N7b: a card 560 wide
   expect(Math.round((await boxOf(card)).width)).toBe(560);
   const back = page.getByRole('button', { name: 'Back to oversight' });
@@ -299,9 +311,10 @@ test('works the reading controls, adds to the graph in the page only, and writes
 for (const [sourceState, words] of [['removed', 'The source this investigation used is no longer configured.'], ['repointed', 'This source now points to a different database.']] as const) {
   test(`says of another person's investigation that its source was ${sourceState}, with the oversight mark and nothing written`, async ({ page }) => {
     const state = await deployment(page, sourceState);
-    await listOfEveryone(page);
-    await openOnRow(page).click();
+    await listOfEveryone(page, PLAIN_TITLE);
+    await openOnRow(page, PLAIN_TITLE).click();
     await expect(page.getByText(words).first()).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: PLAIN_TITLE })).toBeAttached();
     await expect(page.getByText('Oversight · read-only', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
     expect(state.writes).toEqual([]);
