@@ -24,6 +24,8 @@ import { MappingError } from './mapping/diagnostics.js';
 import { loadMappingFile } from './mapping/load.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
 import { createLiveMapping } from './mapping/live.js';
+import { typeRestrictionsIn } from './mapping/type-rules.js';
+import { declaredTypesIn } from './identity/source-decision.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
 import { createSchemaReadTally } from './gate/schema-read-tally.js';
@@ -350,6 +352,9 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     aiShare = share.share;
   }
 
+  // in dev mode the mapping can be replaced by a reload, so what reads it takes it from a live mapping; otherwise it is the model loaded above
+  const live = config.dev ? createLiveMapping(mapping) : undefined;
+  const served: MappingModel = live ?? mapping;
   // the sign-in code is loaded for a mode alone, whatever the AI and evidence settings, and says who a person is before anything is written
   let identity: ProfileExtension | undefined;
   let principals: PrincipalResolver | undefined;
@@ -384,7 +389,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       for (const warning of outcome?.warnings ?? []) io.logger.warn({ event: warning.event }, warning.message);
       principals = identity.principalResolver?.();
       guard = identity.requestGuard?.();
-      policy = identity.policyProvider?.();
+      policy = identity.policyProvider?.({ typeRestrictionsOf: typeRestrictionsIn(served) });
     } catch (error) {
       io.logger.error({ event: 'identity.configure_failed', cause: identityCauseOf(error) }, 'sign-in code could not be configured');
       io.stderr.write(`${IDENTITY_CONFIGURE_FAILED_MESSAGE}\n`);
@@ -516,12 +521,10 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit, ...(principals === undefined ? {} : { principals }), ...(policy === undefined ? {} : { policy }) };
     copyQueue = audit.copyQueue;
     const schemaReadTally = createSchemaReadTally();
-    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
+    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, declaredTypesOf: declaredTypesIn(mapping), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
     const initialGate = sourceGate;
-    // in dev mode the mapping and the gate can be replaced by a reload, so what the app, the checks and the ping hold is a live mapping and a switchable gate; otherwise it is the model and the gate made here
+    // in dev mode the gate can be replaced by a reload as the mapping can, so what the app, the checks and the ping hold is a switchable gate; otherwise it is the gate made here
     const switchable = config.dev ? createSwitchableGate(initialGate) : undefined;
-    const live = config.dev ? createLiveMapping(mapping) : undefined;
-    const served: MappingModel = live ?? mapping;
     const gate = switchable ?? initialGate;
     const results = await createStartupChecker({ system: gate.system, mapping, store: observingStore, logger: io.logger }).run();
     // a read of a source is refused when its event cannot be stored, so a start that cannot store the events of its own checks does not go on
@@ -555,6 +558,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       gate: gate.gate,
       catalog: gate.catalog,
       seams,
+      declaredTypesOf: declaredTypesIn(served),
       extension,
       ...(identity === undefined ? {} : { identity }),
       server,
@@ -626,7 +630,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           path: config.mappingPath,
           live,
           gate: switchable,
-          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
+          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesIn(next), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
           syncSources: (sources) => openedStore.syncSources(sources),
           reachability,
           pause: async () => {

@@ -1,5 +1,5 @@
 import type { AuditEvent, AuditSinkContext, PolicyProvider } from '@neburyx/contracts';
-import { createRolePolicy } from '@neburyx/ee-policy';
+import { createPolicyExtension, createRolePolicy } from '@neburyx/ee-policy';
 import { createIdentityExtension } from './testing/identity-build.js';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import { authBlockOf, SSO_PROVIDER, SSO_SECRET_ENV } from './testing/sign-in-mapping.js';
@@ -301,6 +301,42 @@ describe('a mode in a build with sign-in code', () => {
     const result = await start(started.env, { ...started.io, openSourceGate });
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
     expect([seen, takes]).toEqual([[policy], 1]);
+    await result.app.close();
+  });
+
+  it('hides from a signed-in person what the file hides from their role on a source, and from no one else', async () => {
+    const file = join(folder, 'hides.yaml');
+    const ruled = baseSource({ hidden_types: { viewer: { entities: ['node_b'] }, investigator: { relationships: ['LINKS'] } } });
+    writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [ruled, baseSource({ id: 'open' })] }, { aliasDuplicateObjects: false }));
+    let role: 'viewer' | 'investigator' | 'administrator' = 'viewer';
+    const principals = { resolve: () => Promise.resolve({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }, { sourceId: 'open', viewSensitive: false }] }) };
+    const started = run('user_based', identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider }), { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
+    const executor = new TestExecutor();
+    const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
+    const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 });
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    const profileOf = async (source: string) => (await result.app.inject({ url: `/v1/sources/${source}/profile`, headers: HERE })).json();
+    const typesOf = async (source: string) => (await profileOf(source)).entityTypes.map((entity: { type: string }) => entity.type);
+    const linksOf = async (source: string) => (await profileOf(source)).relationshipTypes.map((row: { type: string }) => row.type);
+    const readOf = async (entityType: string) => {
+      executor.calls.length = 0;
+      const response = await result.app.inject({ method: 'POST', url: '/v1/graph/expand', headers: HERE, payload: { sourceId: 'demo', ref: { entityType, stableId: 'x' }, neighborTypes: ['node_a'], limit: 2 } });
+      return { response, statements: executor.calls.length };
+    };
+
+    expect([await typesOf('demo'), await typesOf('open')]).toEqual([['node_a'], ['node_a', 'node_b']]);
+    // answered exactly as a type no mapping declares, with no statement sent
+    const [refused, unknown] = [await readOf('node_b'), await readOf('node_z')];
+    const answerOf = ({ response, statements }: Awaited<ReturnType<typeof readOf>>) => [response.statusCode, { ...response.json().error, traceId: undefined }, statements];
+    expect(answerOf(refused)).toEqual(answerOf(unknown));
+    expect([refused.response.statusCode >= 400, refused.statements]).toEqual([true, 0]);
+
+    // the next request is decided by the role the person now has: a hidden relationship type leaves the entity types
+    role = 'investigator';
+    expect([await typesOf('demo'), await linksOf('demo'), await linksOf('open')]).toEqual([['node_a', 'node_b'], [], ['LINKS']]);
+    role = 'administrator';
+    expect([await typesOf('demo'), await linksOf('demo')]).toEqual([['node_a', 'node_b'], ['LINKS']]);
+    expect((await readOf('node_b')).statements).toBeGreaterThan(0);
     await result.app.close();
   });
 

@@ -11,7 +11,7 @@ import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { mappingOf } from '../testing/gate-fixtures.js';
 import { baseSource } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
-import { decisionMadeFor, keepingDecisions, listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from './source-decision.js';
+import { decisionMadeFor, declaredTypesIn, keepingDecisions, listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from './source-decision.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -102,6 +102,14 @@ describe('the decision of a person on a source', () => {
     const restricted = () => onSource({ restrictedEntityTypes: ['item'], restrictedRelationshipTypes: ['HELD'] });
     expect(await decide(roles(restricted), signedIn, declared)).toEqual(restricted());
     expect(await decide(roles(() => onSource({ restrictedEntityTypes: ['other'] })), signedIn, declared)).toEqual(UNREADABLE);
+  });
+});
+
+describe('the declared types of a mapping', () => {
+  it('are those of the source asked about, and none for a source the mapping does not hold', () => {
+    const declared = declaredTypesIn(mappingOf(baseSource()));
+    expect(declared('demo')).toEqual({ entityTypes: new Set(['node_a', 'node_b']), relationshipTypes: new Set(['LINKS']) });
+    expect(declared('other')).toEqual({ entityTypes: new Set(), relationshipTypes: new Set() });
   });
 });
 

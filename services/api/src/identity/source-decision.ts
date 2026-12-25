@@ -4,15 +4,24 @@ import { allowanceOf, COMMUNITY_POLICY_VERSION, policyDecisionSchema, type Polic
 import { z } from 'zod';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
 import { AppError } from '../errors.js';
+import type { MappingModel } from '../mapping/model.js';
 import { personDecisionOf, type PolicyProvider } from '../seams/seams.js';
 
-/** The types a source's mapping declares. Only a test gives them, which lets a decision restrict some of them; without them a decision that restricts any type is refused. */
+/** The types a source's mapping declares. A decision may restrict some of them; without them a decision that restricts any type is refused. */
 interface DeclaredTypes {
   readonly entityTypes: ReadonlySet<string>;
   readonly relationshipTypes: ReadonlySet<string>;
 }
 
 export type DeclaredTypesOf = (sourceId: string) => DeclaredTypes;
+
+/** The declared types of the sources of a mapping, read at each call; a source the mapping does not hold declares none. */
+export function declaredTypesIn(mapping: MappingModel): DeclaredTypesOf {
+  return (sourceId) => {
+    const source = mapping.sources.find((each) => each.id === sourceId);
+    return { entityTypes: new Set(source?.entities.map((entity) => entity.type)), relationshipTypes: new Set(source?.relationships.map((relationship) => relationship.type)) };
+  };
+}
 
 /** Whether the policy decides on a source itself, beside the person: only such a decision can permit a reveal. */
 export const decidesOnSources = (policy: PolicyProvider): boolean => policy.decideSource !== undefined;

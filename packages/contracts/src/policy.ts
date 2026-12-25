@@ -104,8 +104,22 @@ export interface PersonAuthorizationRequest {
 
 export type SourceDecision = { readonly allowed: true } | { readonly allowed: false; readonly reason: string };
 
+/** What a source's mapping hides from one role: the entity types it names with every type that shares a label with one of them, and the relationship types it names. */
+export interface TypeRestriction {
+  readonly entityTypes: readonly string[];
+  readonly relationshipTypes: readonly string[];
+}
+
+/** The restriction of a role on a source, from the mapping the process holds at the time of the call; undefined where it hides nothing from that role there. */
+export type TypeRestrictionsOf = (sourceId: string, role: NonNullable<ResolvedPrincipal['role']>) => TypeRestriction | undefined;
+
+/** What the application tells the sign-in code's policy when it asks for it. */
+export interface PolicyContext {
+  readonly typeRestrictionsOf: TypeRestrictionsOf;
+}
+
 export interface PolicyProvider {
-  /** Set by a provider that restricts what a source's mapping hides from a role. Without it, a process whose mapping holds such a rule does not start. */
+  /** Set by a provider that restricts, in every decision on a source, what `PolicyContext` gave it for the person's role there. Without it, a process whose mapping holds such a rule does not start. */
   readonly enforcesTypeRules?: true;
   authorizeSource(request: SourceAuthorizationRequest): Promise<SourceDecision>;
   /** What the person may do, with no source in question: their capabilities, the sensitive-properties grant, the restricted types and the policy version. A provider without it is read as the Community policy, except that the person's `pii` values are masked. */

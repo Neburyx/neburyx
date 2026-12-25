@@ -7,6 +7,7 @@ import type { CursorCodec } from './cursor/codec.js';
 import type { FileQueryDeps } from './file-query.js';
 import type { SchemaReadTally } from './schema-read-tally.js';
 import type { Clock, Gate, GateLogger, GateObserver, IndexReader, SystemRunner, TemplateCatalog } from './types.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 
 export interface SourceGateOptions {
   readonly mapping: MappingModel;
@@ -23,6 +24,8 @@ export interface SourceGateOptions {
   readonly fileQueries?: FileQueryDeps;
   /** The process's count of schema reads by trace. */
   readonly schemaReadTally?: SchemaReadTally;
+  /** The types each source of the mapping declares, which a decision may restrict; absent, a decision that restricts any type is refused. */
+  readonly declaredTypesOf?: DeclaredTypesOf;
 }
 
 export interface SourceGate {
@@ -54,6 +57,7 @@ export function createSourceGate(options: SourceGateOptions): SourceGate {
       ...(options.observer === undefined ? {} : { observer: options.observer }),
       ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }),
       ...(options.schemaReadTally === undefined ? {} : { schemaReadTally: options.schemaReadTally }),
+      ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }),
     });
     return { gate, system, indexes, catalog, close: () => executor.close() };
   } catch (error) {

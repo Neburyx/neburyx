@@ -10,6 +10,7 @@ import { loadMappingFile, MAX_MAPPING_BYTES, parseMapping } from './load.js';
 import { nodeProblems } from './subset.js';
 import { SSO_PROVIDER } from '../testing/sign-in-mapping.js';
 import { USER_BASED } from '../testing/totp-key.js';
+import { typeRestrictionsIn } from './type-rules.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'mapping-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -477,6 +478,13 @@ describe('hidden_types', () => {
 
   it('refuses a rule that hides something where there is no sign-in mode', () => {
     expect(issuesOf(written({ viewer: { entities: ['node_a'] } }, {}, {}))).toMatchObject([{ path: 'sources[0].hidden_types', context: 'source demo', reason: SIGN_IN }]);
+  });
+
+  it('answers for a role on a source with every type that shares a label with a named one, and for nothing else', () => {
+    const entities = [{ type: 'node_a', label: 'NodeA', stable_id: 'id' }, { type: 'node_b', label: 'Shared', stable_id: 'key' }, { type: 'node_c', label: 'Shared', stable_id: 'id' }];
+    const restrictionOf = typeRestrictionsIn(parseMapping(written({ viewer: { entities: ['node_b'], relationships: ['LINKS'] } }, { entities }), 'neburyx.yaml'));
+    expect(restrictionOf('demo', 'viewer')).toEqual({ entityTypes: ['node_b', 'node_c'], relationshipTypes: ['LINKS'] });
+    expect([restrictionOf('demo', 'investigator'), restrictionOf('demo', 'administrator'), restrictionOf('other', 'viewer'), restrictionOf('constructor', 'viewer')]).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it.each([

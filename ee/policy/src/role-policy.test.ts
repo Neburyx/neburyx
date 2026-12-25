@@ -200,3 +200,34 @@ describe('the allowance a decision on a source gives, which is every part of its
     expect(await allowance('investigator', true)).not.toEqual(await allowance('investigator', false));
   });
 });
+
+describe('the types a mapping hides from a role', () => {
+  const hidden = { entityTypes: ['node_b', 'node_c'], relationshipTypes: ['LINKS'] };
+  const ruled = createRolePolicy({ typeRestrictionsOf: (sourceId, role) => (sourceId === 'one' && role === 'viewer' ? hidden : undefined) });
+  const plain = createRolePolicy();
+  const both = [{ sourceId: 'one', viewSensitive: false }, { sourceId: 'two', viewSensitive: false }];
+
+  it('are what the decision of that role on that source restricts', async () => {
+    const decision = await ruled.decideSource?.({ principal: person('viewer', both), sourceId: 'one' });
+    expect(decision).toMatchObject({ allowed: true, restrictedEntityTypes: ['node_b', 'node_c'], restrictedRelationshipTypes: ['LINKS'] });
+  });
+
+  it.each([
+    ['another role', 'investigator', 'one'],
+    ['another source', 'viewer', 'two'],
+  ] as const)('leave the decision of %s field for field as with no rule', async (_name, role, sourceId) => {
+    const principal = person(role, both);
+    expect(await ruled.decideSource?.({ principal, sourceId })).toEqual(await plain.decideSource?.({ principal, sourceId }));
+  });
+
+  it('change no decision about the person alone, and no refusal', async () => {
+    const principal = person('viewer', both);
+    expect(await ruled.decidePerson?.({ principal })).toEqual(await plain.decidePerson?.({ principal }));
+    expect(await ruled.decideSource?.({ principal: person('viewer', []), sourceId: 'one' })).toEqual({ allowed: false, reason: 'no-grant' });
+  });
+
+  it('are said to be enforced only by a policy that was given them', () => {
+    expect(ruled.enforcesTypeRules).toBe(true);
+    expect(plain).not.toHaveProperty('enforcesTypeRules');
+  });
+});

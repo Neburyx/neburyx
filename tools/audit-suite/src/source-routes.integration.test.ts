@@ -49,7 +49,7 @@ vi.mock(import('@neburyx/ee-policy'), async (original) => {
     createPolicyExtension: () => {
       const extension = actual.createPolicyExtension();
       // the application's own policy, but where a call needs a person who may reveal
-      return { ...extension, policyProvider: () => (switches.reveals ? actual.createRolePolicy({ reveal: true }) : extension.policyProvider?.()) };
+      return { ...extension, policyProvider: (context: Parameters<NonNullable<typeof extension.policyProvider>>[0]) => (switches.reveals ? actual.createRolePolicy({ ...context, reveal: true }) : extension.policyProvider?.(context)) };
     },
   };
 });

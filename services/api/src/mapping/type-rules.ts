@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { EntityModel, TypeRuleModel, TypeRulesModel } from './model.js';
+import type { TypeRestrictionsOf } from '@neburyx/contracts';
+import type { EntityModel, MappingModel, TypeRuleModel, TypeRulesModel } from './model.js';
 
 const RULE_ROLES = ['administrator', 'investigator', 'viewer'] as const;
 const RULE_KEYS = ['entities', 'relationships'] as const;
@@ -75,4 +76,15 @@ export function buildTypeRules(raw: RawTypeRules | undefined, declared: { readon
     if (rule.entities.length > 0 || rule.relationships.length > 0) rules[role] = rule;
   }
   return Object.keys(rules).length === 0 ? undefined : rules;
+}
+
+/** What the mapping hides from a role on a source, with every type that shares a label with a named one. Read from the model at each call, so a live mapping answers with what the process holds now. */
+export function typeRestrictionsIn(mapping: MappingModel): TypeRestrictionsOf {
+  return (sourceId, role) => {
+    const rules = mapping.typeRules;
+    const rule = rules !== undefined && Object.hasOwn(rules, sourceId) ? rules[sourceId]?.[role] : undefined;
+    const source = mapping.sources.find((each) => each.id === sourceId);
+    if (rule === undefined || source === undefined) return undefined;
+    return { entityTypes: [...hiddenByLabel(source.entities, rule.entities).types], relationshipTypes: rule.relationships };
+  };
 }

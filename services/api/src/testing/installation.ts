@@ -17,12 +17,12 @@ import type { SourceGate, SourceGateOptions } from '../gate/source-gate.js';
 import type { Task } from '../jobs/tasks.js';
 import type { StartIo } from '../start.js';
 import { composeProfileExtensions } from '../profile/compose.js';
-import { parseMapping } from '../mapping/load.js';
+import { loadMappingFile } from '../mapping/load.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
 import { makeAskFolder, removeAskFolders } from './ask-folder.js';
 import { entityRows, plainNode } from './entity-fixtures.js';
 import { TestExecutor } from './gate.js';
-import { baseSource, fileOf } from './mapping.js';
+import { baseSource } from './mapping.js';
 import { withOnlineIndexes } from './search-fixtures.js';
 import { codeAt, codeOf, HOST, ORIGIN, PASSWORD, SECURE_ORIGIN, useSignInRig } from './sign-in-rig.js';
 import { exportDirectory, webRoot } from './start-api.js';
@@ -136,7 +136,8 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         : { ...USER_BASED, sign_in_limits: { per_address: 1000 }, ...more };
     const declared = { ...SOURCE, entities: [...ENTITIES, ...moreEntities], ...declares };
     const file = rig.mappingFile(name, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources], ...(links === undefined ? {} : { links }) });
-    const mapping = parseMapping(fileOf(declared, ...moreSources), 'neburyx.yaml');
+    // read as the application reads it, with the sign-in block a rule needs
+    const mapping = loadMappingFile(file);
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has a source');
     const data = withOnlineIndexes(source, (call) => respond?.(call) ?? scripted(call));

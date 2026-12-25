@@ -1,4 +1,4 @@
-import { CAPABILITIES, type Capability, type PersonAuthorizationRequest, type PolicyDecision, type PolicyProvider, type ResolvedPrincipal, type SourceAuthorizationRequest, type SourceDecision } from '@neburyx/contracts';
+import { CAPABILITIES, type Capability, type PersonAuthorizationRequest, type PolicyDecision, type PolicyProvider, type ResolvedPrincipal, type SourceAuthorizationRequest, type SourceDecision, type TypeRestrictionsOf } from '@neburyx/contracts';
 
 type Role = NonNullable<ResolvedPrincipal['role']>;
 
@@ -17,6 +17,8 @@ export interface RolePolicyOptions {
   readonly sensitiveGrantOf?: (principal: ResolvedPrincipal) => Promise<boolean>;
   /** Whether a holder of the sensitive-properties grant may turn masking off. Off unless given: the application's extension does not give it, so no one may. */
   readonly reveal?: boolean;
+  /** What the mapping hides from each role on each source. A policy given it restricts those types and says that it enforces the rules; one not given it says nothing, so a mapping with a rule does not start under it. */
+  readonly typeRestrictionsOf?: TypeRestrictionsOf;
 }
 
 const REFUSED_NO_ROLE: PolicyDecision = { allowed: false, reason: 'no-role' };
@@ -51,10 +53,17 @@ export function createRolePolicy(options: RolePolicyOptions = {}): PolicyProvide
     if (grant === undefined) return REFUSED_NO_GRANT;
     const sensitive = holdsGrantOn(role, [grant]);
     const decision = allowedOf(role, sensitive, `${role}.g${grantsVersion}`);
-    return { ...decision, ...revealOf(role, [grant]), policyVersion: `${decision.policyVersion}.s${sensitive ? 1 : 0}.m${decision.maskSensitive ? 1 : 0}` };
+    const hidden = options.typeRestrictionsOf?.(sourceId, role);
+    return {
+      ...decision,
+      ...(hidden === undefined ? {} : { restrictedEntityTypes: [...hidden.entityTypes], restrictedRelationshipTypes: [...hidden.relationshipTypes] }),
+      ...revealOf(role, [grant]),
+      policyVersion: `${decision.policyVersion}.s${sensitive ? 1 : 0}.m${decision.maskSensitive ? 1 : 0}`,
+    };
   }
 
   return {
+    ...(options.typeRestrictionsOf === undefined ? {} : { enforcesTypeRules: true as const }),
     async authorizeSource(request: SourceAuthorizationRequest): Promise<SourceDecision> {
       const decision = await decideSource(request);
       return decision.allowed ? { allowed: true } : { allowed: false, reason: decision.reason };
