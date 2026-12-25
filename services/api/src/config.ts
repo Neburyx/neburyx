@@ -180,3 +180,13 @@ export function parseCommandConfig(env: Readonly<Record<string, string | undefin
   const failed = result.error.issues.flatMap((issue) => (issue.path[0] === 'databaseUrl' || issue.path[0] === 'mappingPath' ? [keys[issue.path[0]]] : []));
   throw new ConfigError([...new Set(failed)]);
 }
+
+const keyedCommandConfigSchema = configSchema.pick({ databaseUrl: true, mappingPath: true, cursorKey: true });
+
+/** As `parseCommandConfig`, for a command that also hashes with the application's own key. */
+export function parseKeyedCommandConfig(env: Readonly<Record<string, string | undefined>>): z.infer<typeof keyedCommandConfigSchema> {
+  const result = keyedCommandConfigSchema.safeParse({ databaseUrl: env[keys.databaseUrl], mappingPath: env[keys.mappingPath], cursorKey: env[keys.cursorKey] });
+  if (result.success) return result.data;
+  const failed = result.error.issues.flatMap((issue) => (issue.path[0] === 'databaseUrl' || issue.path[0] === 'mappingPath' || issue.path[0] === 'cursorKey' ? [keys[issue.path[0]]] : []));
+  throw new ConfigError([...new Set(failed)]);
+}

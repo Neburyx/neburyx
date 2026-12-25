@@ -409,7 +409,7 @@ export const retentionAuditDetailSchema = z.union([
   z.strictObject({ events: wholeCount }),
 ]);
 
-/** What a rebind of a source left: the identity its investigations have now, how many were changed, and the identities they had before, the first ten of them, with how many there were. */
+/** What a rebind of a source left: the identity, as a keyed hash, that its investigations have now, how many were changed, and the identities they had before, the first ten of them, with how many there were. */
 const rebindAuditDetailSchema = z.strictObject({ identityHash: sha256Hex, investigations: wholeCount, oldIdentityHashes: z.array(sha256Hex).max(10), oldIdentityHashCount: wholeCount });
 
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts and codes only. */
@@ -461,7 +461,7 @@ export const auditDetailSchema = z.union([
 ]);
 
 export type AuditDetail =
-  /** What a rebind of a source changed: identity hashes and counts, never an address or a name. */
+  /** What a rebind of a source changed: keyed identity hashes and counts, never an address or a name. */
   | { readonly rebind: z.infer<typeof rebindAuditDetailSchema>; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never; }
   /** How the check of a deep link went: the outcome only, never the link. */
   | { readonly link: { readonly outcome: LinkOutcome }; readonly grantChange?: never; readonly roleChange?: never; readonly membershipChange?: never; readonly cut?: never; readonly step?: never; readonly retention?: never; readonly ai?: never; readonly counts?: never; readonly export?: never; readonly reason?: never; readonly target?: never; readonly type?: never; readonly fileQuery?: never; readonly askRun?: never }

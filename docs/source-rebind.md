@@ -18,7 +18,7 @@ neburyx test-source --name <source>
 neburyx source rebind <source> --confirm <source>
 ```
 
-On a terminal the command asks for the source ID again instead of taking `--confirm`. It needs the same `DATABASE_URL` and `NEBURYX_CONFIG` as `test-source`. It does the following, in one database transaction, and refuses without writing anything when a step does not hold:
+On a terminal the command asks for the source ID again instead of taking `--confirm`. It needs the same `DATABASE_URL` and `NEBURYX_CONFIG` as `test-source`. Give it the application's `NEBURYX_CURSOR_KEY` as well: the identities in its audit event are keyed with it, and without it they cannot be compared with those of another rebind ([audit-events.md](audit-events.md)). It does the following, in one database transaction, and refuses without writing anything when a step does not hold:
 
 1. The ID is exactly one source of the mapping file, and the database holds it as an active source (no other case, no prefix).
 2. The source row of the database holds the connection hash that the mapping has now, which means the API has started since the change and synced it.

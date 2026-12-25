@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { parseMapping } from '../mapping/load.js';
+import { createSigner, deriveAuditPayloadKey } from '../ask/signing-key.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { memoryStoreWith, type MemoryAppStore, type MemoryAppStoreOptions } from '../testing/app-store.js';
 import { sourceWith } from '../testing/gate-fixtures.js';
@@ -19,7 +20,10 @@ const DATABASE_URL = 'postgres://app_user:MARKER_DB_PASSWORD@db.example.test:543
 const URI = 'neo4j+s://MARKER_HOST.example.test:7687';
 const AUTH = { kind: 'basic', username_env: 'MARKER_USER_VAR', password_env: 'MARKER_PASS_VAR' };
 const SECRET_ENV = { MARKER_USER_VAR: 'MARKER_USER_VALUE', MARKER_PASS_VAR: 'MARKER_PASS_VALUE' };
-const LEAKS = ['MARKER_DB_PASSWORD', 'MARKER_HOST', 'MARKER_USER', 'MARKER_PASS', 'db.example.test', 'app_user', 'neo4j+s', 'MARKER_DB_NAME'];
+const KEY = Buffer.alloc(32, 5).toString('base64');
+const keyedUnder = (key: string) => createSigner(deriveAuditPayloadKey(Buffer.from(key, 'base64')));
+const keyed = keyedUnder(KEY);
+const LEAKS = [KEY, 'MARKER_DB_PASSWORD', 'MARKER_HOST', 'MARKER_USER', 'MARKER_PASS', 'db.example.test', 'app_user', 'neo4j+s', 'MARKER_DB_NAME'];
 
 let counter = 0;
 const mappingYaml = (...ids: string[]) => fileOf(...ids.map((id) => sourceWith(id, { uri: URI, database: 'MARKER_DB_NAME', auth: AUTH })));
@@ -34,7 +38,7 @@ const [alpha, beta] = mapping.sources;
 if (alpha === undefined || beta === undefined) throw new Error('the fixture has two sources');
 const CURRENT = identityHashOf(alpha);
 
-const environment = (extra: Record<string, string | undefined> = {}) => ({ DATABASE_URL, NEBURYX_CONFIG: mappingFile('alpha', 'beta'), ...SECRET_ENV, ...extra });
+const environment = (extra: Record<string, string | undefined> = {}) => ({ DATABASE_URL, NEBURYX_CONFIG: mappingFile('alpha', 'beta'), NEBURYX_CURSOR_KEY: KEY, ...SECRET_ENV, ...extra });
 const server = { product: 'Neo4j Kernel', version: '5.26.32', edition: 'community', versionSupported: true, operations: [] };
 
 function investigation(id: string, sourceId: string, hash: string): InvestigationRow {
@@ -251,11 +255,11 @@ describe('a failure', () => {
 describe('the event of a rebind', () => {
   const REBIND = ['rebind', 'alpha', '--confirm', 'alpha'];
 
-  it('is one event of the system, with the source, the new identity, how many investigations changed and the identities they had', async () => {
+  it('is one event of the system, with the source, the new identity, how many investigations changed and the identities they had, each keyed', async () => {
     const result = await run(REBIND);
     expect(result.code).toBe(0);
     expect(result.audit.events).toEqual([
-      { actorId: 'system', actorRole: 'system', action: 'source.rebind', result: 'success', sourceId: 'alpha', traceId: expect.stringMatching(/^tr-cli-\d+$/), detail: { rebind: { identityHash: CURRENT, investigations: 2, oldIdentityHashes: ['old-hash', 'older-hash'], oldIdentityHashCount: 2 } } },
+      { actorId: 'system', actorRole: 'system', action: 'source.rebind', result: 'success', sourceId: 'alpha', traceId: expect.stringMatching(/^tr-cli-\d+$/), detail: { rebind: { identityHash: keyed(CURRENT), investigations: 2, oldIdentityHashes: ['old-hash', 'older-hash'].map(keyed).sort(), oldIdentityHashCount: 2 } } },
     ]);
   });
 
@@ -265,7 +269,43 @@ describe('the event of a rebind', () => {
     store.investigations.length = 0;
     store.investigations.push(...olds.map((hash, index) => investigation(`i${index}`, 'alpha', hash)), investigation('again', 'alpha', 'hash-00'));
     const result = await run(REBIND, environment(), store);
-    expect(result.audit.events[0]?.detail).toEqual({ rebind: { identityHash: CURRENT, investigations: 12, oldIdentityHashes: olds.slice(0, 10), oldIdentityHashCount: 11 } });
+    expect(result.audit.events[0]?.detail).toEqual({ rebind: { identityHash: keyed(CURRENT), investigations: 12, oldIdentityHashes: olds.slice(0, 10).map(keyed).sort(), oldIdentityHashCount: 11 } });
+  });
+
+  const detailUnder = async (key: string | undefined) => {
+    const detail = (await run(REBIND, environment({ NEBURYX_CURSOR_KEY: key }))).audit.events[0]?.detail;
+    return detail !== undefined && 'rebind' in detail ? detail.rebind : undefined;
+  };
+
+  it('shows the same identities again under the same key, other ones under another, and never the plain hash of a connection', async () => {
+    const first = await detailUnder(KEY);
+    expect(await detailUnder(KEY)).toEqual(first);
+    expect(first?.oldIdentityHashes).not.toContain(first?.identityHash);
+    const other = await detailUnder(Buffer.alloc(32, 6).toString('base64'));
+    expect(other?.identityHash).not.toBe(first?.identityHash);
+    expect(JSON.stringify([first, other])).not.toContain(CURRENT);
+    expect(JSON.stringify([first, other])).not.toContain('old-hash');
+  });
+
+  it('keys them for the run alone where no key is set', async () => {
+    const first = await detailUnder(undefined);
+    expect(first?.identityHash).toMatch(/^[0-9a-f]{64}$/);
+    expect((await detailUnder(undefined))?.identityHash).not.toBe(first?.identityHash);
+    expect(first?.oldIdentityHashes).not.toContain(first?.identityHash);
+    expect(JSON.stringify(first)).not.toContain(CURRENT);
+    expect(JSON.stringify(first)).not.toContain('old-hash');
+  });
+
+  it('exits 1, names the setting and changes nothing for a key that is not one', async () => {
+    const store = storeOf();
+    const before = JSON.stringify(hashes(store));
+    const result = await run(REBIND, environment({ NEBURYX_CURSOR_KEY: 'too-short' }), store);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('NEBURYX_CURSOR_KEY');
+    expect(result.err).not.toContain('too-short');
+    expect(JSON.stringify(hashes(store))).toBe(before);
+    expect(result.audit.events).toEqual([]);
+    noLeak(result);
   });
 
   it('changes nothing and exits 1 when it cannot be stored', async () => {

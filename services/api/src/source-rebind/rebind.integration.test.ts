@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAppStore, type AppStore } from '../app-store.js';
 import { contentHashOf, initialDraftDocuments } from '../investigations/draft.js';
 import { uuidv7 } from '../identity/uuid.js';
+import { createSigner, deriveAuditPayloadKey } from '../ask/signing-key.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { runCli } from '../testing/cli.js';
 import { rows } from '../testing/database.js';
@@ -123,12 +124,14 @@ describe('rebinding a source on PostgreSQL', () => {
 });
 
 describe('the event of a rebind on PostgreSQL', () => {
+  const KEY = Buffer.alloc(32, 5);
+  const keyed = createSigner(deriveAuditPayloadKey(KEY));
   const hex = (n: number) => n.toString(16).padStart(64, '0');
 
   async function rebind(database: TestDatabase) {
     let out = '';
     let err = '';
-    const code = await runSourceRebindCommand(['rebind', 'alpha', '--confirm', 'alpha'], { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: configPath }, { stdout: { write: (text) => (out += text) }, stderr: { write: (text) => (err += text) } });
+    const code = await runSourceRebindCommand(['rebind', 'alpha', '--confirm', 'alpha'], { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: configPath, NEBURYX_CURSOR_KEY: KEY.toString('base64') }, { stdout: { write: (text) => (out += text) }, stderr: { write: (text) => (err += text) } });
     return { code, out, err };
   }
 
@@ -145,7 +148,7 @@ describe('the event of a rebind on PostgreSQL', () => {
     const database = await stale(11);
     expect(await rebind(database)).toMatchObject({ code: 0, out: 'Source: alpha\nInvestigations rebound: 11\n', err: '' });
     const events = await written(database);
-    expect(events).toEqual([{ actor_role: 'system', result: 'success', source_id: 'alpha', detail: { rebind: { identityHash: CURRENT, investigations: 11, oldIdentityHashes: Array.from({ length: 10 }, (_, index) => hex(index + 1)), oldIdentityHashCount: 11 } } }]);
+    expect(events).toEqual([{ actor_role: 'system', result: 'success', source_id: 'alpha', detail: { rebind: { identityHash: keyed(CURRENT), investigations: 11, oldIdentityHashes: Array.from({ length: 10 }, (_, index) => keyed(hex(index + 1))).sort(), oldIdentityHashCount: 11 } } }]);
     expect(await rebind(database)).toMatchObject({ code: 0, out: 'Source: alpha\nInvestigations rebound: 0\n' });
     expect(await written(database)).toEqual(events);
   });

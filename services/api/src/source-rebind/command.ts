@@ -1,8 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import type { AuditSinkContext } from '@neburyx/contracts';
 import { createAppStore, type AppStore } from '../app-store.js';
+import { createSigner, deriveAuditPayloadKey } from '../ask/signing-key.js';
 import { createAuditStore, type AuditStore } from '../audit/store-sink.js';
 import { SOURCE_REBIND_USAGE, parseRebindArgs } from '../commands.js';
-import { ConfigError, parseCommandConfig } from '../config.js';
+import { ConfigError, parseKeyedCommandConfig } from '../config.js';
 import { databaseMessage } from '../database-errors.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { MappingError } from '../mapping/diagnostics.js';
@@ -57,7 +59,7 @@ export async function runSourceRebindCommand(args: readonly string[], env: Reado
 
   let config;
   try {
-    config = parseCommandConfig(env);
+    config = parseKeyedCommandConfig(env);
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
     io.stderr.write(`${error.message}\n`);
@@ -83,10 +85,12 @@ export async function runSourceRebindCommand(args: readonly string[], env: Reado
 
   const store = (io.openStore ?? ((url, directory) => createAppStore(url, () => undefined, { migrationsDirectory: directory })))(config.databaseUrl, io.migrationsDirectory ?? SHIPPED_MIGRATIONS);
   const identityHash = identityHashOf(source);
+  // the trail is copied to other systems and an address is easy to guess, so the identities in the event are keyed; with no key set they are keyed for this run alone, as the API does for what it keeps
+  const keyed = createSigner(deriveAuditPayloadKey(config.cursorKey ?? randomBytes(32)));
   const auditStore = (io.openAuditStore ?? createAuditStore)({ databaseUrl: config.databaseUrl, poolSize: AUDIT_POOL_SIZE, connectionTimeoutMs: AUDIT_TIMEOUT_MS, statementTimeoutMs: AUDIT_TIMEOUT_MS, queryTimeoutMs: AUDIT_TIMEOUT_MS, newId: uuidv7, onConnectionError: () => undefined });
   try {
     const result = await store.rebindSource(source.id, identityHash, async (change, transaction) => {
-      const rebind = { identityHash, investigations: change.investigations, oldIdentityHashes: [...change.oldIdentityHashes], oldIdentityHashCount: change.oldIdentityHashCount };
+      const rebind = { identityHash: keyed(identityHash), investigations: change.investigations, oldIdentityHashes: change.oldIdentityHashes.map(keyed).sort(), oldIdentityHashCount: change.oldIdentityHashCount };
       try {
         await auditStore.sink.record({ actorId: 'system', actorRole: 'system', action: REBIND_AUDIT_ACTION, result: 'success', sourceId: source.id, traceId: `tr-cli-${Date.now()}`, detail: { rebind } }, { transaction });
       } catch {
