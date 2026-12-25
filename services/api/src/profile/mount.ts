@@ -88,6 +88,7 @@ export interface ExtensionMount {
   readonly sensitiveKeys?: ExtensionRequest['sensitiveKeys'];
   readonly sensitivityVersion?: ExtensionRequest['sensitivityVersion'];
   readonly mappingVersion?: ExtensionRequest['mappingVersion'];
+  readonly sourceIdentity?: ExtensionRequest['sourceIdentity'];
   /** The approved lists for one request, with the request's signal; absent, the extension has none. */
   readonly watchlistsFor?: (context: { readonly signal: AbortSignal }) => ExtensionRequest['watchlists'];
   /** The signal that is aborted when the client gives up the request. */
@@ -257,6 +258,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(mount.sensitiveKeys === undefined ? {} : { sensitiveKeys: mount.sensitiveKeys }),
               ...(mount.sensitivityVersion === undefined ? {} : { sensitivityVersion: mount.sensitivityVersion }),
               ...(mount.mappingVersion === undefined ? {} : { mappingVersion: mount.mappingVersion }),
+              ...(mount.sourceIdentity === undefined ? {} : { sourceIdentity: mount.sourceIdentity }),
               ...(watchlists === undefined ? {} : { watchlists }),
               ...catalogs,
               gateFor: ({ traceId, signal }) => gateForWork(traceId, signal),

@@ -47,6 +47,7 @@ import { readOfAnswer } from './reads.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
+import { issuedAccessOf, itemAccessOf, type ItemAccess } from '../questions/item-access.js';
 import type { RouterInput, RouterOutcome } from './router.js';
 import type { AssistantRunStore } from './run-store.js';
 import { issueChoiceToken, verifyChoiceToken } from './choice-token.js';
@@ -354,7 +355,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   }
 
   /** A key the router named that is not an element of the context: the elements it may mean, as a clarification, or the fixed refusal when there are none or more than one role is in doubt. */
-  async function clarifyUnheld(request: ExtensionRequest, reply: Extract<AssistantRouterReply, { route: 'ask' }>, unheld: readonly string[], others: AskEntities, context: TurnContext | undefined, body: Extract<AssistantTurnRequest, { message: string }>, readElements: ExtensionRequest['readElements'], signal: AbortSignal): Promise<AssistantTurnAnswer> {
+  async function clarifyUnheld(request: ExtensionRequest, access: ItemAccess, reply: Extract<AssistantRouterReply, { route: 'ask' }>, unheld: readonly string[], others: AskEntities, context: TurnContext | undefined, body: Extract<AssistantTurnRequest, { message: string }>, readElements: ExtensionRequest['readElements'], signal: AbortSignal): Promise<AssistantTurnAnswer> {
     const [role] = unheld;
     const intent = options.folder()?.intent(body.sourceId, reply.intent);
     const entityType = role === undefined || unheld.length > 1 || intent === undefined ? undefined : roleEntityType(intent, role);
@@ -362,33 +363,33 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const view = readViewKeys(body.viewElementKeys, body.sourceId);
     const read = (refs: ElementRefs) => (readElements === undefined ? Promise.resolve({ nodes: [], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) : readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal }, refs));
     const candidates = await candidatesFor({ entityType, context, viewEntities: view.ok ? view.refs.entities : [], read });
-    return candidates.length === 0 || role === undefined ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, body, reply.intent, role, others, Object.keys(reply.elements ?? {}).filter((held) => !unheld.includes(held))));
+    return candidates.length === 0 || role === undefined ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, access, body, reply.intent, role, others, Object.keys(reply.elements ?? {}).filter((held) => !unheld.includes(held))));
   }
 
-  /** Seals what a choice or a follow-up sends: the intent, the roles whose value is an element, the values, and the token that binds them to this person, investigation, intent definition and masking. */
-  function sealOf(request: ExtensionRequest, body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined }): (intentName: string, roles: readonly string[], entities: AskEntities) => AssistantChoice {
+  /** Seals what a choice or a follow-up sends: the intent, the roles whose value is an element, the values, and the token that binds them to this person, investigation, intent definition, masking and access. */
+  function sealOf(request: ExtensionRequest, access: ItemAccess, body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined }): (intentName: string, roles: readonly string[], entities: AskEntities) => AssistantChoice {
     const { signText } = capabilitiesOf(request);
     return (intentName, roles, entities) => {
       const found = options.folder()?.intent(body.sourceId, intentName);
-      const binding = { principalId: request.principalId, sourceId: body.sourceId, investigationId: body.investigationId, intent: intentName, definition: found === undefined ? '' : definitionOf(found), roles, entities, mask: body.mask === true };
+      const binding = { principalId: request.principalId, sourceId: body.sourceId, investigationId: body.investigationId, intent: intentName, definition: found === undefined ? '' : definitionOf(found), roles, entities, mask: body.mask === true, access };
       return { intent: intentName, roles: [...roles], entities, choiceToken: issueChoiceToken(signText, binding, (options.now ?? Date.now)()) };
     };
   }
 
   /** What each candidate of a clarification sends when it is picked: the values with the candidate's own for the role, and the roles that are elements. */
-  function choicesOf(request: ExtensionRequest, body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined }, intentName: string, role: string, others: AskEntities, elementRoles: readonly string[]): (candidate: Candidate) => AssistantChoice {
-    const seal = sealOf(request, body);
+  function choicesOf(request: ExtensionRequest, access: ItemAccess, body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined }, intentName: string, role: string, others: AskEntities, elementRoles: readonly string[]): (candidate: Candidate) => AssistantChoice {
+    const seal = sealOf(request, access, body);
     return (candidate) => seal(intentName, [role, ...elementRoles], { ...others, [role]: candidate.ref.stableId });
   }
 
   /** The follow-ups of an answered Ask turn: other template questions of the folder the elements of the answer can be put to, each sealed. */
-  function followUpsFor(request: ExtensionRequest, body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined }): (answer: AskAnswer) => readonly FollowUp[] {
-    const seal = sealOf(request, body);
+  function followUpsFor(request: ExtensionRequest, access: ItemAccess, body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined }): (answer: AskAnswer) => readonly FollowUp[] {
+    const seal = sealOf(request, access, body);
     return (answer) => followUpsOf({ answer, folder: options.folder(), sourceId: body.sourceId, seal });
   }
 
   /** A choice of a clarification or a follow-up: the token is checked against exactly what it binds, each element it fills is read again through the gate, and only then the intent runs, with no model call. */
-  async function choiceTurn(request: ExtensionRequest, body: Extract<AssistantTurnRequest, { choice: unknown }>, readElements: ExtensionRequest['readElements'], signal: AbortSignal, deadline: AbortSignal): Promise<AssistantTurnAnswer> {
+  async function choiceTurn(request: ExtensionRequest, access: ItemAccess, body: Extract<AssistantTurnRequest, { choice: unknown }>, readElements: ExtensionRequest['readElements'], signal: AbortSignal, deadline: AbortSignal): Promise<AssistantTurnAnswer> {
     const { choice } = body;
     const found = options.folder()?.intent(body.sourceId, choice.intent);
     const invalid: AssistantTurnAnswer = { status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE };
@@ -400,7 +401,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       if (entityType === undefined || value === undefined || !found.parameters.includes(role)) return invalid;
       wanted.push({ sourceId: body.sourceId, entityType, stableId: value });
     }
-    const binding = { principalId: request.principalId, sourceId: body.sourceId, investigationId: body.investigationId, intent: choice.intent, definition: definitionOf(found), roles: choice.roles, entities: choice.entities, mask: body.mask === true };
+    const binding = { principalId: request.principalId, sourceId: body.sourceId, investigationId: body.investigationId, intent: choice.intent, definition: definitionOf(found), roles: choice.roles, entities: choice.entities, mask: body.mask === true, access };
     if (!verifyChoiceToken(capabilitiesOf(request).signText, choice.choiceToken, binding, (options.now ?? Date.now)())) return invalid;
     let reading;
     try {
@@ -412,12 +413,12 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       return unavailable;
     }
     if (!wanted.every((ref) => reading.nodes.some((node) => node.ref.entityType === ref.entityType && node.ref.stableId === ref.stableId))) return invalid;
-    return runAndAnswer({ request, capabilities: capabilitiesOf(request), options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: choice.intent, entities: choice.entities, keyedRoles: choice.roles, continuing: false, action: ASK_ACTION, investigationId: body.investigationId }, followUpsFor(request, body));
+    return runAndAnswer({ request, capabilities: capabilitiesOf(request), options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: choice.intent, entities: choice.entities, keyedRoles: choice.roles, continuing: false, action: ASK_ACTION, investigationId: body.investigationId, access }, followUpsFor(request, access, body));
   }
   /** The continue of a heavy stop finds a catalog template that a tool step of the loop ran, which the router's own `ask` reply never does. */
   const continueOptions = { ...runOptions, folder: () => withTemplateTools(options.folder()) };
 
-  async function continueTurn(request: ExtensionRequest, body: AssistantTurnRequest, asked: Extract<AssistantTurnRequest, { continue: unknown }>['continue']): Promise<AssistantTurnAnswer> {
+  async function continueTurn(request: ExtensionRequest, access: ItemAccess, body: AssistantTurnRequest, asked: Extract<AssistantTurnRequest, { continue: unknown }>['continue']): Promise<AssistantTurnAnswer> {
     const capabilities = capabilitiesOf(request);
     const mask = body.mask === true;
     let offer: AskPatternOffer | undefined;
@@ -431,12 +432,12 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const found = continueOptions.folder()?.intent(body.sourceId, asked.intent);
       definition = found === undefined ? undefined : definitionOf(found);
     }
-    const binding = { principalId: request.principalId, sourceId: body.sourceId, intent: asked.intent, definition: definition ?? '', entities: asked.entities, mask, investigationId: body.investigationId };
+    const binding = { principalId: request.principalId, sourceId: body.sourceId, intent: asked.intent, definition: definition ?? '', entities: asked.entities, mask, access, investigationId: body.investigationId };
     if (definition === undefined || !verifyContinueToken(capabilities.signText, asked.continueToken, binding, (options.now ?? Date.now)())) {
       await bookkeepEvent(continueOptions, request, CONTINUE_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
       return { status: 'continue-invalid', sentence: ASSISTANT_CONTINUE_INVALID_SENTENCE };
     }
-    return runAndAnswer({ request, capabilities, options: continueOptions, sourceId: body.sourceId, mask, intent: asked.intent, entities: asked.entities, continuing: true, action: CONTINUE_ACTION, investigationId: body.investigationId, ...(offer === undefined ? {} : { offer }) }, followUpsFor(request, body));
+    return runAndAnswer({ request, capabilities, options: continueOptions, sourceId: body.sourceId, mask, intent: asked.intent, entities: asked.entities, continuing: true, action: CONTINUE_ACTION, investigationId: body.investigationId, access, ...(offer === undefined ? {} : { offer }) }, followUpsFor(request, access, body));
   }
 
   /** The fingerprint of the definition of a tool a plan waits on, as the continue of Ask binds it: a folder intent or catalog template by its definition, a saved pattern by its id and version. */
@@ -450,17 +451,17 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   }
 
   /** What a turn that waits for a confirmation needs to keep it; a heavy step with no store to keep it in stops the turn as Ask's heavy stop does. */
-  function waitingOf(request: ExtensionRequest, body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined; readonly viewElementKeys: readonly string[] }, message: string, startedAt: number, form?: 'table'): (waiting: Extract<LoopOutcome, { kind: 'waiting' }>) => Promise<AssistantTurnAnswer> {
+  function waitingOf(request: ExtensionRequest, access: ItemAccess, body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined; readonly viewElementKeys: readonly string[] }, message: string, startedAt: number, form?: 'table'): (waiting: Extract<LoopOutcome, { kind: 'waiting' }>) => Promise<AssistantTurnAnswer> {
     return (waiting) => {
       const store = options.pending?.();
       if (store === undefined) return Promise.resolve(answeredAsk({ answered: waiting.wait.answer }));
-      const ctx: WaitContext = { ...(form === undefined ? {} : { form }), request, sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: body.viewElementKeys, startedAt, now: options.now ?? Date.now, store, ...(options.screeningVariant === undefined ? {} : { variantOf: options.screeningVariant }), definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values) };
+      const ctx: WaitContext = { ...(form === undefined ? {} : { form }), request, sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, access, message, viewElementKeys: body.viewElementKeys, startedAt, now: options.now ?? Date.now, store, ...(options.screeningVariant === undefined ? {} : { variantOf: options.screeningVariant }), definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values) };
       return waitingAnswer(ctx, waiting);
     };
   }
 
   /** The turn answered by the deepagents turn from the start; undefined when none is configured or it cannot start, and the route goes on as it did before it. */
-  async function agentAnswer(request: ExtensionRequest, body: Extract<AssistantTurnRequest, { message: string }>, run: { readonly route: 'ask' | 'view'; readonly callsUsed: number; readonly startedAt: number; readonly deadline: AbortSignal; readonly context: TurnContext | undefined; readonly patterns: StepScope['patterns']; readonly form?: 'table'; readonly askedTypes?: readonly string[] }): Promise<AssistantTurnAnswer | undefined> {
+  async function agentAnswer(request: ExtensionRequest, access: ItemAccess, body: Extract<AssistantTurnRequest, { message: string }>, run: { readonly route: 'ask' | 'view'; readonly callsUsed: number; readonly startedAt: number; readonly deadline: AbortSignal; readonly context: TurnContext | undefined; readonly patterns: StepScope['patterns']; readonly form?: 'table'; readonly askedTypes?: readonly string[] }): Promise<AssistantTurnAnswer | undefined> {
     const agent = options.agentTurn?.();
     if (agent === undefined) return undefined;
     if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
@@ -471,10 +472,10 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const context = run.context === undefined ? stored : stored === undefined ? contextForAgent(run.context) : `${contextForAgent(run.context)}\n\n${stored}`;
       const looped = await agent({ scope: { ...scope, ...(await askedBeforeOf(request, body)) }, route: run.route, message: body.message, deadline: run.deadline, startedAt: run.startedAt, callsUsed: run.callsUsed, ...(context === undefined ? {} : { context }) });
       if (looped === undefined) return undefined;
-      const turn = await loopAnswer(looped, run.route, waitingOf(request, body, body.message, run.startedAt, run.form), options.screeningVariant);
+      const turn = await loopAnswer(looped, run.route, waitingOf(request, access, body, body.message, run.startedAt, run.form), options.screeningVariant);
       // an answer of the ask route that rests on a read of one of the folder's questions carries the follow-ups of Ask's own answer to that read
       if (turn?.status === 'answered' && turn.route === 'ask' && 'blocks' in turn && run.route === 'ask' && looped.kind === 'blocks' && looped.askAnswer !== undefined) {
-        const chips = followUpsFor(request, body)({ answered: looped.askAnswer });
+        const chips = followUpsFor(request, access, body)({ answered: looped.askAnswer });
         if (chips.length > 0) return carryProvenance(turn, { ...turn, followUps: chips.map((chip) => ({ titles: [...chip.titles], choice: chip.choice })) });
       }
       return turn ?? undefined;
@@ -500,7 +501,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   }
 
   /** The decision of the analyst on a waiting confirmation: verified, claimed once, and then the turn goes on, or ends if it was a cancel. */
-  async function confirmationTurn(request: ExtensionRequest, body: Extract<AssistantTurnRequest, { confirmation: unknown }>, signal: AbortSignal): Promise<AssistantTurnAnswer> {
+  async function confirmationTurn(request: ExtensionRequest, access: ItemAccess, body: Extract<AssistantTurnRequest, { confirmation: unknown }>, signal: AbortSignal): Promise<AssistantTurnAnswer> {
     const store = options.pending?.();
     if (store === undefined) throw unsupported();
     const now = options.now ?? Date.now;
@@ -513,7 +514,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const built = listing === undefined ? undefined : buildPatternCatalog(listing);
     const scope = { request, capabilities: capabilitiesOf(request), options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask, investigationId: body.investigationId, viewElementKeys: body.viewElementKeys, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
     const registry = toolRegistryOf(scope, body.viewElementKeys.length > 0);
-    const decided = await openDecision({ request, sourceId: body.sourceId, investigationId: body.investigationId, mask, now, store, definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values), toolAvailable: (tool) => registry.find(tool)?.available === true }, body);
+    const decided = await openDecision({ request, sourceId: body.sourceId, investigationId: body.investigationId, mask, access, now, store, definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values), toolAvailable: (tool) => registry.find(tool)?.available === true }, body);
     if (decided.kind === 'answer') return decided.answer;
     const { plan } = decided;
     noteTurn({ route: 'ask' });
@@ -529,7 +530,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const resumed = { scope: resumeScope, route, message: body.message, deadline: AbortSignal.any([deadline, signal]), startedAt, callsUsed: plan.counters.calls, resume: decided.resume };
       const looped = await agent(resumed);
       if (looped === undefined) return { status: 'unavailable', kind: 'service', readStarted: true };
-      return (await loopAnswer(looped, route, waitingOf(request, body, body.message, startedAt, plan.form), options.screeningVariant, true)) ?? { status: 'unavailable', kind: 'service', readStarted: true };
+      return (await loopAnswer(looped, route, waitingOf(request, access, body, body.message, startedAt, plan.form), options.screeningVariant, true)) ?? { status: 'unavailable', kind: 'service', readStarted: true };
     } catch (error) {
       if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');
@@ -567,18 +568,21 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     bindStepDelivery(request, { durable: options.durable, scope: { id: body.investigationId, sourceId: body.sourceId } });
     await sourceReadable(body.sourceId);
     await investigationReadable(body.investigationId, body.sourceId);
+    // read before anything of the source is: what this turn is asked to use, or seals for later, is compared with it
+    const usesWaiting = 'choice' in body || 'confirmation' in body || 'continue' in body;
+    const access = await (usesWaiting ? itemAccessOf : issuedAccessOf)(request, body.sourceId);
     const typeDescriptions = describe?.(body.sourceId);
     if ('choice' in body) {
       await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-choice', 1, body.choice.intent]), maskOn: body.mask === true });
-      return choiceTurn(request, body, readElements, AbortSignal.any([request.signal, deadline]), deadline);
+      return choiceTurn(request, access, body, readElements, AbortSignal.any([request.signal, deadline]), deadline);
     }
     if ('confirmation' in body) {
       await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-confirmation', 1, body.message]), question: body.message, maskOn: body.mask === true });
-      return confirmationTurn(request, body, AbortSignal.any([request.signal, deadline]));
+      return confirmationTurn(request, access, body, AbortSignal.any([request.signal, deadline]));
     }
     if ('continue' in body) {
       await noteTurnStarted({ sourceId: body.sourceId, investigationId: body.investigationId, ...(body.turnId === undefined ? {} : { turnId: body.turnId }), ...hashOf(request, ['assistant-continue', 1, body.continue.intent]), maskOn: body.mask === true });
-      return continueTurn(request, body, body.continue);
+      return continueTurn(request, access, body, body.continue);
     }
     const { message } = body;
     const words = countWords(message);
@@ -639,12 +643,12 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       case 'failed':
         return { status: 'unavailable', kind: kindOf(outcome.code), readStarted: false };
       case 'unplaced':
-        return (await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
+        return (await agentAnswer(request, access, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
       case 'routed': {
         const { reply } = outcome;
         if (reply.route === 'refuse' && reply.cause === 'unplaced') {
           // a message the router could not place goes to the agent, as one the router never answered does; only the agent's own end is the refusal
-          return (await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
+          return (await agentAnswer(request, access, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
         }
         if (reply.route === 'refuse') return reply.cause === 'verdict' ? verdictRefusal({ overview: options.overview?.(), request, body, readElements, deadline, startedAt, callsUsed: outcome.calls }) : refused(reply.cause);
         if (reply.route === 'meaning') {
@@ -673,7 +677,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             if (unavailable === undefined) throw error;
             return unavailable;
           }
-          return candidates === undefined || candidates.length === 0 ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, body, reply.intent, reply.role, othersOfClarify(reply, routed), Object.keys(reply.elements ?? {})));
+          return candidates === undefined || candidates.length === 0 ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, access, body, reply.intent, reply.role, othersOfClarify(reply, routed), Object.keys(reply.elements ?? {})));
         }
         if (reply.route === 'view' || reply.route === 'meaning') {
           noteTurn({ route: 'view' });
@@ -687,7 +691,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
           if (readElements === undefined || (answerView === undefined && options.agentTurn?.() === undefined)) return { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
           if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
           // an attached summary is read beside the view by the view answer, which holds the rules for it; the agent is not given it
-          const agented = summary !== undefined ? undefined : await agentAnswer(request, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing }, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }) });
+          const agented = summary !== undefined ? undefined : await agentAnswer(request, access, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing }, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }) });
           if (agented !== undefined) return agented;
           if (answerView === undefined) return { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
           const progress: ViewProgress = { calls: 0, read: 0, readStarted: false };
@@ -719,7 +723,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
           const unfit = await writtenValuesRefusal(request, body, reply.intent, reply.entities, AbortSignal.any([request.signal, deadline]), deadline);
           if (unfit !== undefined) return unfit;
           try {
-            return await clarifyUnheld(request, reply, resolved.unheld, resolved.entities, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
+            return await clarifyUnheld(request, access, reply, resolved.unheld, resolved.entities, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
           } catch (error) {
             if (request.signal.aborted) throw new Error('the request was cancelled');
             const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
@@ -727,10 +731,10 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             return unavailable;
           }
         }
-        const agentedAsk = await agentAnswer(request, body, { route: 'ask', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } });
+        const agentedAsk = await agentAnswer(request, access, body, { route: 'ask', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } });
         if (agentedAsk !== undefined) return agentedAsk;
-        const execution: Execution = { request, capabilities, options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: reply.intent, entities: resolved.entities, keyedRoles: Object.keys(reply.elements ?? {}), continuing: false, action: ASK_ACTION, investigationId: body.investigationId, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
-        return runAndAnswer(execution, followUpsFor(request, body));
+        const execution: Execution = { request, capabilities, options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: reply.intent, entities: resolved.entities, keyedRoles: Object.keys(reply.elements ?? {}), continuing: false, action: ASK_ACTION, investigationId: body.investigationId, access, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
+        return runAndAnswer(execution, followUpsFor(request, access, body));
       }
       default: {
         const unreachable: never = outcome;

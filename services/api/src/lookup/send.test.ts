@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
-import { errorResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema } from '@neburyx/contracts';
+import { LOOKUP_APPROVAL_MINUTES, errorResponseSchema, lookupPrepareResponseSchema, lookupSendResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -26,7 +26,7 @@ import { baseSource, fileOf } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { makeWebRoot } from '../testing/web-root.js';
-import { issueApproval } from './approval.js';
+import { issueApproval, openApproval } from './approval.js';
 import { loadLookupConfig } from './load.js';
 import { createLookupTransport, type LookupTransport } from './transport.js';
 
@@ -42,10 +42,9 @@ afterAll(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-const mapping = parseMapping(
-  fileOf(baseSource({ id: 'demo', entities: [{ type: 'node_a', label: 'NodeA', stable_id: 'id', title: 'NodeA {id}', search: ['code'], filterable: ['status'], pii: [{ property: 'name', class: 'name' }] }, { type: 'node_b', label: 'NodeB', stable_id: 'key' }] })),
-  'neburyx.yaml',
-);
+const mappingOf = (over: Record<string, unknown> = {}) =>
+  parseMapping(fileOf(baseSource({ id: 'demo', entities: [{ type: 'node_a', label: 'NodeA', stable_id: 'id', title: 'NodeA {id}', search: ['code'], filterable: ['status'], pii: [{ property: 'name', class: 'name' }] }, { type: 'node_b', label: 'NodeB', stable_id: 'key' }], ...over })), 'neburyx.yaml');
+const mapping = mappingOf();
 const [demo] = mapping.sources;
 if (demo === undefined) throw new Error('the fixture has a source');
 
@@ -75,6 +74,8 @@ const FOUND = { status: 'found', items: [{ data: { note: RESULT_TEXT, nested: { 
 
 interface Options {
   readonly store?: MemoryAppStore;
+  /** The configuration of this run of the application; absent, the one the investigation was opened under. */
+  readonly mapping?: ReturnType<typeof mappingOf>;
   /** What the source holds; read through a function so a test can change it between prepare and send. */
   readonly node?: () => ExecuteOutcome;
   readonly registry?: ReturnType<typeof registryOf>;
@@ -108,11 +109,12 @@ async function started(options: Options = {}) {
   };
   const executor = new TestExecutor(withOnlineIndexes(demo as NonNullable<typeof demo>, () => Promise.resolve((options.node ?? (() => entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' }))))())));
   const policy = options.policy ?? communitySeams().policy;
-  const gate = testSourceGate(mapping, { executor, seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: queuedSink } }).gate;
+  const configured = options.mapping ?? mapping;
+  const gate = testSourceGate(configured, { executor, seams: { ...communitySeams(), policy, audit: queuedSink, readAudit: queuedSink } }).gate;
   const store = options.store ?? seeded();
   const transport = options.transport ?? createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
   const { person } = options;
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: configured, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
   return { app, store, queued, durable, lines, executor };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
@@ -754,5 +756,114 @@ describe('an outside lookup and the Viewer role', () => {
     expect(requestsToStandin()).toBe(1);
     expect(rig.durable.map((event) => event.action)).toEqual(expect.arrayContaining(['lookup.send', 'lookup.outcome']));
     expect(lookupEvents(rig.queued).filter((event) => event.result === 'denied')).toEqual([]);
+  });
+});
+
+describe('an approval made under other access, or for a source since changed', () => {
+  const signedIn = (over: Partial<Principal> = {}): Principal => ({ ...LOCAL_IDENTITY.principal, ...grantedOn(true), ...over });
+  const EXPIRED = { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES };
+  const refusedIn = (rig: Rig) => rig.queued.filter((event) => event.action === 'lookup.approval' && event.result === 'refused').map((event) => event.detail);
+  const expectNothing = (rig: Rig, reads: number): void => {
+    expect(standin.requests).toEqual([]);
+    expect(rig.executor.calls).toHaveLength(reads);
+    expect(rig.durable.filter((event) => event.action === 'lookup.send')).toEqual([]);
+  };
+  /** The approval a prepared token names, signed again with the members changed. */
+  const reissued = (token: string, over: Record<string, unknown>): string => {
+    const opened = openApproval(sign, token, Date.now());
+    if (opened === undefined) throw new Error('not an approval');
+    const { policyVersion: _version, sourceMark: _mark, ...rest } = opened.approval;
+    return issueApproval(sign, { ...rest, ...over }, Date.now()).token;
+  };
+
+  it('is expired once the access changed, with nothing read or sent, and is used up', async () => {
+    reset();
+    let person = signedIn();
+    const rig = await started({ policy: revealingPolicy(), person: () => person });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.length;
+    const first = person;
+    person = signedIn({ grantsVersion: 2 });
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, EXPIRED]);
+    expectNothing(rig, reads);
+    expect(refusedIn(rig)).toEqual([{ lookup: { phase: 'approval', reason: 'expired', destinationId: 'outside-one' } }]);
+    // the access as it was again does not bring the approval back
+    person = first;
+    expect(errorOf(await sendOf(rig, prepared.approvalToken, { mask: false })).details).toEqual({ reason: 'lookup-approval-used' });
+    expect(standin.requests).toEqual([]);
+  });
+
+  it('holds nothing made from the address of its source that the holder could read', async () => {
+    reset();
+    const rig = await started();
+    const [, payload = ''] = (await prepare(rig)).approvalToken.split('.');
+    expect(Buffer.from(payload, 'base64url').toString('utf8')).not.toContain(identityHashOf(demo as NonNullable<typeof demo>));
+  });
+
+  it('is expired for a signed-in person when it records no access, and no other person is told apart by it', async () => {
+    reset();
+    const rig = await started({ policy: revealingPolicy(), person: () => signedIn() });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.length;
+    const response = await sendOf(rig, reissued(prepared.approvalToken, {}), { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, EXPIRED]);
+    expectNothing(rig, reads);
+  });
+
+  it.each([
+    ['re-pointed', mappingOf({ database: 'another' })],
+    ['removed', mappingOf({ id: 'other_source' })],
+  ])('is expired, for a signed-in person and with no sign-in, once the source was %s', async (_case, changed) => {
+    for (const who of [{ policy: revealingPolicy(), person: () => signedIn() }, {}]) {
+      reset();
+      const store = seeded();
+      const before = await started({ ...who, store });
+      const prepared = await prepare(before);
+      const after = await started({ ...who, store, mapping: changed });
+      const [source] = changed.sources;
+      // the investigation is bound to what is configured now, so only the approval says which source it was made for
+      if (source?.id === 'demo') for (const [index, investigation] of store.investigations.entries()) store.investigations[index] = { ...investigation, sourceIdentityHash: identityHashOf(source) };
+      const response = await sendOf(after, prepared.approvalToken, { mask: false });
+      expect([response.statusCode, errorOf(response).details]).toEqual([409, EXPIRED]);
+      expectNothing(after, 0);
+    }
+  });
+
+  it('answers as before for a person who no longer holds the source, with the event of the refusal', async () => {
+    reset();
+    let person = signedIn();
+    const rig = await started({ policy: revealingPolicy(), person: () => person });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.length;
+    person = signedIn({ grantsVersion: 2, grants: [] });
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
+    expectNothing(rig, reads);
+    expect(rig.queued.filter((event) => event.result === 'denied' && event.action === 'entity.load')).toMatchObject([{ sourceId: 'demo' }]);
+  });
+
+  it('reads and sends nothing when the access cannot be decided, and leaves the approval to be sent', async () => {
+    reset();
+    const failing = { on: false };
+    const inner = revealingPolicy();
+    const policy: PolicyProvider = { ...inner, decideSource: (request) => (failing.on ? Promise.reject(new Error('the policy is down')) : (inner.decideSource as NonNullable<PolicyProvider['decideSource']>)(request)) };
+    const rig = await started({ policy, person: () => signedIn() });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.length;
+    failing.on = true;
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).code]).toEqual([500, 'INTERNAL_ERROR']);
+    expectNothing(rig, reads);
+    failing.on = false;
+    expect((await sendOf(rig, prepared.approvalToken, { mask: false })).statusCode).toBe(200);
+  });
+
+  it('is sent, with no sign-in, when it records no access, as before', async () => {
+    reset();
+    const rig = await started();
+    const prepared = await prepare(rig);
+    expect((await sendOf(rig, reissued(prepared.approvalToken, {}), { mask: false })).statusCode).toBe(200);
+    expect(standin.requests).toHaveLength(1);
   });
 });

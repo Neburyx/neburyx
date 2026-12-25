@@ -1,4 +1,4 @@
-import { LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupDispatchState, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupDispatchState, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
@@ -6,10 +6,12 @@ import { noteWithheld } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import { sourceStateOf } from '../investigations/investigation-service.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
+import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
 import { hasRevealPermit } from '../masking/reveal-permit.js';
+import { identityHashOf } from '../registry/identity-hash.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
-import { openApproval, type Approval } from './approval.js';
+import { openApproval, sourceMarkOf, type Approval } from './approval.js';
 import { buildPayload } from './payload.js';
 import type { LookupRegistry } from './registry.js';
 import { shownItems } from './result-text.js';
@@ -39,6 +41,7 @@ interface Deps {
   readonly mapping: MappingModel;
   readonly store: Pick<InvestigationStore, 'readInvestigation'> & LookupApprovalStore;
   readonly entities: EntityReader;
+  readonly access: Pick<SourceAccess, 'require'>;
   readonly running: LookupRunning;
   readonly transport: LookupTransport;
   /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
@@ -85,6 +88,29 @@ export function createLookupSender(deps: Deps): LookupSender {
     }
   }
 
+  /** Whether the approval is still of what the person may do on the source, and of the source its id names now; asked before anything is read. */
+  async function stillCurrent(call: { readonly traceId: string; readonly principal: Principal }, approval: Approval): Promise<boolean> {
+    const source = deps.mapping.sources.find((candidate) => candidate.id === approval.sourceId);
+    if (source === undefined) return false;
+    let version: string;
+    try {
+      version = await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.id });
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') throw changed();
+      throw error;
+    }
+    const mark = sourceMarkOf(deps.sign, identityHashOf(source));
+    if (version === COMMUNITY_POLICY_VERSION) return (approval.sourceMark ?? mark) === mark;
+    return approval.policyVersion === version && approval.sourceMark === mark;
+  }
+
+  /** Uses up an approval that can no longer be sent, and refuses it as expired. */
+  async function lapsed(call: { readonly traceId: string; readonly principal: Principal }, approval: Approval): Promise<never> {
+    const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now());
+    if (claim === 'expired' || claim === 'claimed') await queued(call, approval, 'expired');
+    throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
+  }
+
   return {
     async deny(call) {
       const { approval, expiresAtMs } = opened(call, call.approvalToken);
@@ -100,11 +126,7 @@ export function createLookupSender(deps: Deps): LookupSender {
       const { principal, request } = call;
       const { approval, expiresAtMs } = opened(call, request.approvalToken);
       const binding = { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId };
-      if (expiresAtMs <= now()) {
-        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
-        if (claim === 'expired' || claim === 'claimed') await queued(call, approval, 'expired');
-        throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
-      }
+      if (expiresAtMs <= now() || !(await stillCurrent(call, approval))) await lapsed(call, approval);
       if (deps.running.isRunning(principal.id)) throw new AppError('CONFLICT', { reason: 'lookup-running' });
 
       // what the approval was made for must still be what is configured, readable and unchanged, or nothing is sent and nothing says which

@@ -357,6 +357,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
     signText: sign,
     policyMasks: async () => false,
     policyVersion: () => Promise.resolve('none'),
+    sourceIdentity: () => 'source-identity',
     askSourceReadable: async () => {
       reads.push('source');
       if (options.readable === 'source' || options.readable === 'both') throw new ExtensionRefusal({ code: 'NOT_FOUND' });

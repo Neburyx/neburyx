@@ -179,6 +179,8 @@ export interface ExtensionRequest {
   readonly policyVersion?: (sourceId: string) => Promise<string>;
   /** The version of the mapping of a source as the application holds it now (its configuration hash); absent, no version is readable. */
   readonly mappingVersion?: (sourceId: string) => string;
+  /** Which source an id names as the application holds it now (its address and database), so that nothing made for a source since removed or re-pointed is used; a removed source has none, an empty text. Absent, a route that binds a record to it refuses. */
+  readonly sourceIdentity?: (sourceId: string) => string;
   /** Whether the policy masks the `pii` properties of what the caller reads, so that a record made without the mask is not served; absent, a route that serves a stored record refuses. */
   readonly policyMasks?: () => Promise<boolean>;
   /** True when the masking floor turned on the mask of a body that had not asked for it: what the client sent beside it was made without the mask. */

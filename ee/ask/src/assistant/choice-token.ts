@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { ASK_CONTINUE_LIFETIME_MS, ASK_CONTINUE_TOKEN_PATTERN, type AskEntities } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
+import type { ItemAccess } from '../questions/item-access.js';
 
 const LABEL = 'assistant-choice';
 
@@ -15,10 +16,11 @@ export interface ChoiceBinding {
   readonly roles: readonly string[];
   readonly entities: AskEntities;
   readonly mask: boolean;
+  readonly access: ItemAccess;
 }
 
 const textOf = (binding: ChoiceBinding, expiresAtMs: number): string =>
-  canonicalText([LABEL, 1, binding.principalId, binding.sourceId, binding.investigationId, binding.intent, binding.definition, binding.roles, binding.entities, binding.mask, expiresAtMs]);
+  canonicalText([LABEL, 1, binding.principalId, binding.sourceId, binding.investigationId, binding.intent, binding.definition, binding.roles, binding.entities, binding.mask, binding.access.policyVersion, binding.access.sourceIdentity, expiresAtMs]);
 
 /** A token for one choice of a clarification: when it expires and the HMAC of what it binds, made with the application's signing capability. Its label is its own, so it is never a token of a heavy stop's Continue, and the other way round. */
 export function issueChoiceToken(sign: (text: string) => string, binding: ChoiceBinding, now: number): string {

@@ -1,15 +1,42 @@
 import { ASSISTANT_PLAN_MAX_CHARACTERS, ASSISTANT_PLAN_PATTERN } from '@neburyx/contracts';
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { canonicalText } from '../questions/canonical.js';
 import { issueChoiceToken, verifyChoiceToken } from './choice-token.js';
 import { hashKeys, hashText, issuePlan, readPlan, type Plan, type PlanBinding } from './plan-token.js';
 
 const sign = (text: string): string => createHmac('sha256', 'a-test-key').update(text).digest('hex');
 const NOW = 2_000_000;
-const BINDING: PlanBinding = { principalId: 'u-1', sourceId: 'demo', investigationId: 'inv-1', definition: 'd'.repeat(64), mask: false };
+const ACCESS = { policyVersion: 'investigator.g1.s0.m0', sourceIdentity: 'a'.repeat(64) };
+const BINDING: PlanBinding = { principalId: 'u-1', sourceId: 'demo', investigationId: 'inv-1', definition: 'd'.repeat(64), mask: false, access: ACCESS };
 const PLAN: Plan = { messageHash: hashText('who else?'), viewHash: hashKeys(['n1', 'n2']), fromView: false, steps: [{ tool: 'shared', values: { id: 'A-1' } }], wait: { tool: 'shared-attribute', values: { entityType: 'widget', stableId: 'DEV-884' } }, counters: { steps: 2, rows: 5, calls: 3, elapsedMs: 900 } };
 
 describe('the plan of a confirmation', () => {
+  it.each([
+    ['another grant of access', { ...ACCESS, policyVersion: 'investigator.g2.s0.m0' }],
+    ['another role', { ...ACCESS, policyVersion: 'viewer.g1.s0.m0' }],
+    ['a source that was removed', { ...ACCESS, sourceIdentity: '' }],
+    ['a source that was re-pointed', { ...ACCESS, sourceIdentity: 'b'.repeat(64) }],
+  ])('is refused under %s', (_name, access) => {
+    expect(readPlan(sign, issuePlan(sign, BINDING, PLAN, NOW) ?? '', { ...BINDING, access }, NOW + 1)).toBeUndefined();
+  });
+
+  it('is refused, with the values its steps hold, once the request is masked', () => {
+    const token = issuePlan(sign, BINDING, PLAN, NOW) ?? '';
+    expect(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')).toContain('DEV-884');
+    const masked = { ...BINDING, mask: true, access: { ...ACCESS, policyVersion: 'investigator.g1.s0.m1' } };
+    expect(readPlan(sign, token, masked, NOW + 1)).toBeUndefined();
+    expect(readPlan(sign, token, { ...BINDING, mask: true }, NOW + 1)).toBeUndefined();
+    expect(readPlan(sign, token, { ...BINDING, access: masked.access }, NOW + 1)).toBeUndefined();
+  });
+
+  it('is refused when it was signed with no record of the access it was made under', () => {
+    const payload = Buffer.from(JSON.stringify(PLAN), 'utf8').toString('base64url');
+    const expiry = NOW + 1000;
+    const before = `${expiry}.${payload}.${sign(canonicalText(['assistant-plan', 1, 'u-1', 'demo', 'inv-1', BINDING.definition, false, expiry, payload]))}`;
+    expect(readPlan(sign, before, BINDING, NOW + 1)).toBeUndefined();
+  });
+
   it('is read back as it was made, for exactly what it is bound to', () => {
     const token = issuePlan(sign, BINDING, PLAN, NOW) ?? '';
     expect(ASSISTANT_PLAN_PATTERN.test(token)).toBe(true);
@@ -39,7 +66,7 @@ describe('the plan of a confirmation', () => {
 
   it('is never valid as a choice token or a continue token, and a choice token is never valid as a plan', () => {
     const plan = issuePlan(sign, BINDING, PLAN, NOW) ?? '';
-    const choice = { principalId: 'u-1', sourceId: 'demo', investigationId: 'inv-1', intent: 'shared', definition: 'd'.repeat(64), roles: ['id'], entities: { id: 'A-1' }, mask: false };
+    const choice = { principalId: 'u-1', sourceId: 'demo', investigationId: 'inv-1', intent: 'shared', definition: 'd'.repeat(64), roles: ['id'], entities: { id: 'A-1' }, mask: false, access: ACCESS };
     expect(verifyChoiceToken(sign, plan, choice, NOW + 1)).toBe(false);
     expect(readPlan(sign, issueChoiceToken(sign, choice, NOW), BINDING, NOW + 1)).toBeUndefined();
   });

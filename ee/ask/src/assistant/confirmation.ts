@@ -6,6 +6,7 @@ import { newPendingId, type AssistantPendingStore, type ClaimResult } from './pe
 import { hashKeys, hashText, issuePlan, readPlan, type Plan, type PlanBinding } from './plan-token.js';
 import { heavyOf, subjectOf } from './reads.js';
 import { currentRunId } from './turn-audit.js';
+import type { ItemAccess } from '../questions/item-access.js';
 
 export const CONFIRMATION_ACTION = 'assistant.confirmation';
 
@@ -40,6 +41,8 @@ export interface WaitContext {
   readonly sourceId: string;
   readonly investigationId: string;
   readonly mask: boolean;
+  /** The person's access when the turn began, which the plan is bound to. */
+  readonly access: ItemAccess;
   readonly message: string;
   readonly viewElementKeys: readonly string[];
   readonly startedAt: number;
@@ -64,7 +67,7 @@ export async function waitingAnswer(ctx: WaitContext, outcome: Waiting): Promise
   const heavy = heavyOf(wait.answer.result);
   if (definition === undefined || sign === undefined || heavy === undefined) return UNAVAILABLE;
   const now = ctx.now();
-  const binding: PlanBinding = { principalId: request.principalId, sourceId: ctx.sourceId, investigationId: ctx.investigationId, definition, mask: ctx.mask };
+  const binding: PlanBinding = { principalId: request.principalId, sourceId: ctx.sourceId, investigationId: ctx.investigationId, definition, mask: ctx.mask, access: ctx.access };
   const runId = currentRunId();
   const plan = issuePlan(
     sign,
@@ -110,6 +113,7 @@ export interface DecideContext {
   readonly sourceId: string;
   readonly investigationId: string;
   readonly mask: boolean;
+  readonly access: ItemAccess;
   readonly now: () => number;
   readonly store: AssistantPendingStore;
   readonly definitionOf: (tool: string, values: Readonly<Record<string, string>>) => Promise<string | undefined>;
@@ -162,7 +166,7 @@ export async function openDecision(ctx: DecideContext, body: { readonly message:
   })();
   const definition = await ctx.definitionOf(tool, peeked);
   if (definition === undefined) return refuse('plan');
-  const plan = readPlan(sign, body.confirmation.plan, { principalId: request.principalId, sourceId: ctx.sourceId, investigationId: ctx.investigationId, definition, mask: ctx.mask }, now);
+  const plan = readPlan(sign, body.confirmation.plan, { principalId: request.principalId, sourceId: ctx.sourceId, investigationId: ctx.investigationId, definition, mask: ctx.mask, access: ctx.access }, now);
   if (plan === undefined) return refuse('plan', tool);
   // a cancel reads nothing, so it never needs the step: it is claimed and dropped as usual
   if (body.confirmation.decision !== 'cancel' && !ctx.toolAvailable(tool)) return refuse('step', tool);

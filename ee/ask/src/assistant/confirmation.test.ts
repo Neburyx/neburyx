@@ -267,6 +267,45 @@ describe('Skip, Cancel and a confirmation that is no longer valid', () => {
   });
 });
 
+describe('a confirmation under other access than it was made under', () => {
+  const made = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0'), sourceIdentity: () => 'first-identity' };
+  const changes = [
+    ['another grant of access', { ...made, policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+    ['a removed source', { ...made, sourceIdentity: () => '' }],
+    ['a re-pointed source', { ...made, sourceIdentity: () => 'second-identity' }],
+  ] as const;
+  const waitingSignedIn = async () => {
+    const pending = createMemoryAssistantPendingStore();
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending, run: runOf() });
+    const first = await answerOf(r.route.handler(r.request(BODY, made)));
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
+    const body = (decision: 'confirm' | 'skip' | 'cancel') => ({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision } });
+    return { r, pending, body };
+  };
+
+  it.each(changes.flatMap(([name, over]) => (['confirm', 'skip', 'cancel'] as const).map((decision) => [decision, name, over] as const)))('refuses %s under %s as no longer valid, with nothing read and the row left unused', async (decision, _name, over) => {
+    const { r, pending, body } = await waitingSignedIn();
+    const reads = [r.runs.length, r.elementReads.length, agentCalls(r)];
+    expect(await answerOf(r.route.handler(r.request(body(decision), over)))).toMatchObject({ status: 'confirmation-invalid' });
+    expect([r.runs.length, r.elementReads.length, agentCalls(r)]).toEqual(reads);
+    expect([...pending.rows.values()].map((row) => row.status)).toEqual(['waiting']);
+  });
+
+  it('reads nothing and leaves the confirmation waiting when the access cannot be decided', async () => {
+    const { r, pending, body } = await waitingSignedIn();
+    const reads = [r.runs.length, r.elementReads.length, agentCalls(r), r.fixture.calls.length];
+    const failing = { ...made, policyVersion: () => Promise.reject(new Error('no decision')) };
+    await expect(r.route.handler(r.request(body('confirm'), failing))).rejects.toThrow('no decision');
+    expect([r.runs.length, r.elementReads.length, agentCalls(r), r.fixture.calls.length]).toEqual(reads);
+    expect([...pending.rows.values()].map((row) => row.status)).toEqual(['waiting']);
+  });
+
+  it('runs the step as before when nothing changed', async () => {
+    const { r, body } = await waitingSignedIn();
+    expect(await answerOf(r.route.handler(r.request(body('confirm'), made)))).toMatchObject({ status: 'answered', route: 'ask' });
+  });
+});
+
 describe('the limits of a turn that goes on after a decision', () => {
   it('has the fixed sentences of the limits, none with a digit', () => {
     for (const sentence of Object.values(ASSISTANT_LIMIT_SENTENCES)) expect(sentence).not.toMatch(/\d/);

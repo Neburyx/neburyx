@@ -98,6 +98,8 @@ async function rig(options: { patterns?: readonly AskPatternOffer[]; intents?: u
     },
     caseSummarizer: UNAVAILABLE_SUMMARIZER, signal: new AbortController().signal,
     signText: sign,
+    policyVersion: () => Promise.resolve('none'),
+    sourceIdentity: () => 'source-identity',
     askSourceReadable: async () => {
       if (options.readable === false) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
     },
@@ -543,6 +545,43 @@ describe('a result that stops as heavy, and Continue', () => {
     expect(await refusalOf(other.handler(rigged.request(continueBody(first.answered.continueToken))))).toMatchObject({ reason: 'continue-invalid' });
     expect(rigged.events.at(-1)).toMatchObject({ action: 'ask.continue', result: 'refused' });
     expect(rigged.events.at(-1)?.sourceId).toBeUndefined();
+  });
+
+  it.each([
+    ['other access', { policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+    ['a removed source', { sourceIdentity: () => '' }],
+    ['a re-pointed source', { sourceIdentity: () => 'another-identity' }],
+  ])('refuses a token issued before %s, runs nothing and writes an event with the refusal', async (_name, access) => {
+    const { rigged, first } = await heavyAnswer();
+    const runsBefore = rigged.runs.length;
+    expect(await refusalOf(rigged.continueRoute.handler(rigged.request(continueBody(first.answered.continueToken), access)))).toMatchObject({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
+    expect(rigged.runs).toHaveLength(runsBefore);
+    expect(rigged.events.at(-1)).toMatchObject({ action: 'ask.continue', result: 'refused' });
+  });
+
+  it('continues under the access the token was issued under', async () => {
+    const rigged = await rig({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
+    const signedIn = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0') };
+    const first = (await rigged.route.handler(rigged.request(ASK, signedIn))) as { answered: { continueToken: string } };
+    await expect(rigged.continueRoute.handler(rigged.request(continueBody(first.answered.continueToken), signedIn))).resolves.toMatchObject({ answered: { outcome: 'complete' } });
+  });
+
+  it.each([
+    ['a source that is configured', SOURCE],
+    ['one that is not', 'other'],
+  ])('refuses a person who no longer holds the source as for any read of it, for %s, and runs nothing', async (_name, sourceId) => {
+    const { rigged, first } = await heavyAnswer();
+    const runsBefore = rigged.runs.length;
+    const lost = { sourceGranted: async () => false, askSourceReadable: async () => Promise.reject(new ExtensionRefusal({ code: 'NOT_FOUND' })) };
+    expect(await refusalOf(rigged.continueRoute.handler(rigged.request(continueBody(first.answered.continueToken, { sourceId }), lost)))).toMatchObject({ code: 'NOT_FOUND' });
+    expect(rigged.runs).toHaveLength(runsBefore);
+  });
+
+  it('runs nothing when the access cannot be decided', async () => {
+    const { rigged, first } = await heavyAnswer();
+    const runsBefore = rigged.runs.length;
+    await expect(rigged.continueRoute.handler(rigged.request(continueBody(first.answered.continueToken), { policyVersion: () => Promise.reject(new Error('no decision')) }))).rejects.toThrow('no decision');
+    expect(rigged.runs).toHaveLength(runsBefore);
   });
 
   it('refuses a token of another person and an expired one', async () => {

@@ -642,6 +642,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       sensitivityVersion: (sourceId) => sensitivityVersionOf(mapping.sources.find((source) => source.id === sourceId)),
       // a source that is no longer in the mapping has no version, so nothing bound to one matches it
       mappingVersion: (sourceId) => mapping.sources.find((source) => source.id === sourceId)?.configHash ?? '',
+      sourceIdentity: (sourceId) => {
+        const source = mapping.sources.find((candidate) => candidate.id === sourceId);
+        return source === undefined ? '' : identityHashOf(source);
+      },
       watchlistsFor: ({ signal }) => createWatchlistsCapability(options.watchlists ?? EMPTY_WATCHLISTS, signal),
       ...(options.schemaReads === undefined ? {} : { schemaReadsFor: options.schemaReads.track }),
       revealValuesFor: (request) => revealValuesOf(floorPolicy, revealRecorder, request),
@@ -759,6 +763,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       mapping,
       store: options.store,
       entities,
+      access,
       running: lookupRunning,
       transport: options.lookupTransport ?? createLookupTransport(),
       stillAllowed,

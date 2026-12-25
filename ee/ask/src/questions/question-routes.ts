@@ -43,6 +43,7 @@ import { summaryOfFileQuery, summaryOfRun } from '../summary/attach.js';
 import { canonicalText } from './canonical.js';
 import { refusalOfValues } from './written-values.js';
 import { issueContinueToken, verifyContinueToken } from './continue-token.js';
+import { issuedAccessOf, itemAccessOf, type ItemAccess } from './item-access.js';
 import type { RunStore } from './run-store.js';
 
 const ASK_QUESTION_URL = '/v1/ask';
@@ -186,6 +187,8 @@ export interface Execution {
   readonly action: string;
   /** Of a run for a thread: the investigation, which a continue token binds. */
   readonly investigationId?: string;
+  /** The access a continue token of this run binds, where the caller read it already; absent, it is read before the source is. */
+  readonly access?: ItemAccess;
   /** Of a question: the saved patterns the classifier was shown. */
   readonly patterns?: PatternContext;
   /** Of a continue of a saved pattern: the pattern the route found by its id. */
@@ -351,6 +354,8 @@ export async function execute(run: Execution): Promise<AskAnswer> {
     return unfit;
   }
   noteRun({ intent: name, ...(templateId === undefined ? {} : { templateId }), paramsHash, entities: prepared.bindings ?? [] });
+  // read before the source is, so that a token never says a later access than its result was read under
+  const access = run.access ?? (await issuedAccessOf(request, sourceId));
   let outcome: AskRun;
   try {
     outcome = await capabilities.askRunner({ sourceId, mask: run.mask }).run(input, run.continuing ? { continue: true } : undefined);
@@ -376,7 +381,7 @@ export async function execute(run: Execution): Promise<AskAnswer> {
   await writeEvent(options, request, run.action, answerOutcome === 'partial' ? 'partial' : 'success', sourceId, { ...base, outcome: answerOutcome, ...(templateId === undefined ? {} : { templateId }), paramsHash, rowCount });
   if (!heavy) await writeRow(options.runs(), logger, { actorId: request.principalId, intent: name, outcome: answerOutcome, rowCount, elapsedMs });
   const summary = heavy ? undefined : result.templateId === 'file-query' ? summaryOfFileQuery(result.result, sourceId, logger) : summaryOfRun(result, { sourceId, params }, logger);
-  const continueToken = heavy ? issueContinueToken(capabilities.signText, { principalId: request.principalId, sourceId, intent: name, definition: prepared.definition, entities, mask: run.mask, ...(run.investigationId === undefined ? {} : { investigationId: run.investigationId }) }, (options.now ?? Date.now)()) : undefined;
+  const continueToken = heavy ? issueContinueToken(capabilities.signText, { principalId: request.principalId, sourceId, intent: name, definition: prepared.definition, entities, mask: run.mask, access, ...(run.investigationId === undefined ? {} : { investigationId: run.investigationId }) }, (options.now ?? Date.now)()) : undefined;
   return { answered: { intent: name, entities, outcome: answerOutcome, result, ...(summary === undefined ? {} : { summary }), ...(continueToken === undefined ? {} : { continueToken }), ...(prepared.patternName === undefined ? {} : { patternName: prepared.patternName }), ...(prepared.label === undefined ? {} : { label: prepared.label }) } };
 }
 
@@ -514,6 +519,10 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
       const capabilities = capabilitiesOf(request);
       const body = askContinueRequestSchema.parse(request.body);
       const mask = body.mask === true;
+      // a person with no grant on the source is refused as for any read of it, whatever the token says; a source since removed that they still hold has expired tokens only
+      if ((await request.sourceGranted?.(body.sourceId)) === false) await capabilities.askSourceReadable(body.sourceId);
+      // read before anything else, so that a change while this request runs is met by the check of the source as one
+      const access = await itemAccessOf(request, body.sourceId);
       // what the token was issued for: the intent of the folder, or the saved pattern the application finds by its id (a pattern that is not one of the caller's, or an id that is not one, is as absent as an intent that is gone)
       let offer: AskPatternOffer | undefined;
       let definition: string | undefined;
@@ -526,14 +535,13 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
         const found = options.folder()?.intent(body.sourceId, body.intent);
         definition = found === undefined ? undefined : definitionOf(found);
       }
-      const binding = { principalId: request.principalId, sourceId: body.sourceId, intent: body.intent, definition: definition ?? '', entities: body.entities, mask };
-      if (definition === undefined || !verifyContinueToken(capabilities.signText, body.continueToken, binding, (options.now ?? Date.now)())) {
+      if (definition === undefined || !verifyContinueToken(capabilities.signText, body.continueToken, { principalId: request.principalId, sourceId: body.sourceId, intent: body.intent, definition, entities: body.entities, mask, access }, (options.now ?? Date.now)())) {
         // the source is not named: nothing here says it is configured, and the body's text is the caller's
         await bookkeepEvent(options, request, ASK_CONTINUE_ACTION, undefined, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
         throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
       }
       await beforeRun(options, request, ASK_CONTINUE_ACTION, body.sourceId, () => capabilities.askSourceReadable(body.sourceId));
-      return execute({ request, capabilities, options, sourceId: body.sourceId, mask, intent: body.intent, entities: body.entities, continuing: true, action: ASK_CONTINUE_ACTION, ...(offer === undefined ? {} : { offer }) });
+      return execute({ request, capabilities, options, sourceId: body.sourceId, mask, intent: body.intent, entities: body.entities, continuing: true, action: ASK_CONTINUE_ACTION, access, ...(offer === undefined ? {} : { offer }) });
     },
   };
 }

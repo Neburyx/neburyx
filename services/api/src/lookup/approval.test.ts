@@ -20,6 +20,15 @@ describe('the lookup approval token', () => {
     expect(readApproval(sign, token, expiresAtMs + 1)).toBeUndefined();
   });
 
+  it('reads back the access and the source it was made under, which its signature covers', () => {
+    const made = { ...approval, policyVersion: 'investigator.g1.s0.m0', sourceMark: 'c'.repeat(64) };
+    const { token } = issueApproval(sign, made, NOW);
+    expect(readApproval(sign, token, NOW)).toEqual(made);
+    const [expiry = '', , signature = ''] = token.split('.');
+    const forged = Buffer.from(JSON.stringify({ ...made, policyVersion: 'investigator.g2.s0.m0' }), 'utf8').toString('base64url');
+    expect(readApproval(sign, `${expiry}.${forged}.${signature}`, NOW)).toBeUndefined();
+  });
+
   it('is refused under another key, when changed, truncated or given an expiry it was not issued with', () => {
     const { token } = issueApproval(sign, approval, NOW);
     expect(readApproval(createSigner(Buffer.alloc(32, 8)), token, NOW)).toBeUndefined();

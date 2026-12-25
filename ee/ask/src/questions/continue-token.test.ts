@@ -1,10 +1,12 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ASK_CONTINUE_LIFETIME_MS } from '@neburyx/contracts';
+import { canonicalText } from './canonical.js';
 import { issueContinueToken, verifyContinueToken, type ContinueBinding } from './continue-token.js';
 
 const sign = (text: string): string => createHmac('sha256', 'a-key').update(text).digest('hex');
-const BINDING: ContinueBinding = { principalId: 'p-1', sourceId: 'demo', intent: 'shared', definition: 'd-1', entities: { id: 'A-1', other: 'B' }, mask: false };
+const ACCESS = { policyVersion: 'investigator.g1.s0.m0', sourceIdentity: 'first-identity' };
+const BINDING: ContinueBinding = { principalId: 'p-1', sourceId: 'demo', intent: 'shared', definition: 'd-1', entities: { id: 'A-1', other: 'B' }, mask: false, access: ACCESS };
 const NOW = 1_800_000_000_000;
 
 describe('the Continue token', () => {
@@ -26,6 +28,10 @@ describe('the Continue token', () => {
     ['other entities', { entities: { id: 'A-2', other: 'B' } }],
     ['an entity less', { entities: { id: 'A-1' } }],
     ['the other mask', { mask: true }],
+    ['another grant of access', { access: { ...ACCESS, policyVersion: 'investigator.g2.s0.m0' } }],
+    ['another role', { access: { ...ACCESS, policyVersion: 'viewer.g1.s0.m0' } }],
+    ['a source that was removed', { access: { ...ACCESS, sourceIdentity: '' } }],
+    ['a source that was re-pointed', { access: { ...ACCESS, sourceIdentity: 'second-identity' } }],
   ])('does not verify for %s', (_name, over) => {
     expect(verifyContinueToken(sign, token, { ...BINDING, ...over }, NOW + 1)).toBe(false);
   });
@@ -38,8 +44,14 @@ describe('the Continue token', () => {
     expect(verifyContinueToken(sign, `${expiry}.${signature.replace(/.$/, signature.endsWith('0') ? '1' : '0')}`, BINDING, NOW + 1)).toBe(false);
     for (const bad of ['', 'x', signature, `${expiry}.`, `.${signature}`, `${expiry}.${signature.toUpperCase()}`, `${expiry}.${signature}0`, `-1.${signature}`]) expect(verifyContinueToken(sign, bad, BINDING, NOW + 1), bad).toBe(false);
     const far = NOW + 10 * ASK_CONTINUE_LIFETIME_MS;
-    const longLived = `${far}.${sign(JSON.stringify(['ask-continue', 1, 'p-1', 'demo', 'shared', { id: 'A-1', other: 'B' }, false, far]))}`;
+    const longLived = `${far}.${sign(canonicalText(['ask-continue', 1, 'p-1', 'demo', 'shared', 'd-1', { id: 'A-1', other: 'B' }, false, ACCESS.policyVersion, ACCESS.sourceIdentity, far]))}`;
     expect(verifyContinueToken(sign, longLived, BINDING, NOW + 1)).toBe(false);
+  });
+
+  it('does not verify when it was signed with no record of the access it was made under', () => {
+    const expiry = NOW + 1000;
+    const before = `${expiry}.${sign(canonicalText(['ask-continue', 1, 'p-1', 'demo', 'shared', 'd-1', { id: 'A-1', other: 'B' }, false, expiry]))}`;
+    expect(verifyContinueToken(sign, before, BINDING, NOW + 1)).toBe(false);
   });
 
   it('is made with another key only by that key', () => {

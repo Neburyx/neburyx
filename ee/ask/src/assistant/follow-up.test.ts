@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ASK_CONTINUE_LIFETIME_MS, ASSISTANT_CHOICE_INVALID_SENTENCE, ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, assistantTurnAnswerSchema, type AssistantChoice, type AssistantThreadTurnWrite, type RecordJob, type RecordQueue } from '@neburyx/contracts';
+import { ASK_CONTINUE_LIFETIME_MS, ASSISTANT_CHOICE_INVALID_SENTENCE, ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, assistantTurnAnswerSchema, type AssistantChoice, type AssistantThreadTurnWrite, type RecordJob, type RecordQueue, type ExtensionRequest } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
@@ -425,8 +425,8 @@ describe('choosing a candidate', () => {
     if (clarification.status !== 'clarification') throw new Error('not a clarification');
     return { t, choices: clarification.candidates.map((candidate) => candidate.choice) };
   };
-  const pick = (t: Follow, choice: AssistantChoice, over: Record<string, unknown> = {}, principalId = PERSON) =>
-    answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice, ...over }, { principalId })));
+  const pick = (t: Follow, choice: AssistantChoice, over: Record<string, unknown> = {}, principalId = PERSON, access: Partial<ExtensionRequest> = {}) =>
+    answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice, ...over }, { principalId, ...access })));
 
   it('runs the intent with the chosen element and the other values as the router gave them, with no model call, as an ordinary ask answer', async () => {
     const { t, choices } = await asked_();
@@ -483,7 +483,7 @@ describe('choosing a candidate', () => {
     ['a changed value', (choice: AssistantChoice) => ({ ...choice, entities: { id: 'A-7' } })],
     ['a changed role', (choice: AssistantChoice) => ({ ...choice, roles: ['other'] })],
     ['an altered token', (choice: AssistantChoice) => ({ ...choice, choiceToken: `${choice.choiceToken.slice(0, -1)}${choice.choiceToken.endsWith('0') ? '1' : '0'}` })],
-    ['a token of a heavy stop’s continue for the same intent and values', (choice: AssistantChoice) => ({ ...choice, choiceToken: issueContinueToken(sign, { principalId: PERSON, sourceId: 'demo', intent: choice.intent, definition: '', entities: choice.entities, mask: false, investigationId: INVESTIGATION }, 1_800_000_000_000) })],
+    ['a token of a heavy stop’s continue for the same intent and values', (choice: AssistantChoice) => ({ ...choice, choiceToken: issueContinueToken(sign, { principalId: PERSON, sourceId: 'demo', intent: choice.intent, definition: '', entities: choice.entities, mask: false, access: { policyVersion: 'none', sourceIdentity: 'source-identity' }, investigationId: INVESTIGATION }, 1_800_000_000_000) })],
   ])('refuses a choice with %s as no longer valid and reads nothing', async (_name, tamper) => {
     const { t, choices } = await asked_();
     const reads = t.rig.elementReads.length;
@@ -504,6 +504,18 @@ describe('choosing a candidate', () => {
     const { t, choices } = await asked_();
     const reads = t.rig.elementReads.length;
     expect(await pick(t, choices[0] as AssistantChoice, over, who)).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
+    expect(ranFor(t.rig)).toHaveLength(0);
+    expect(t.rig.elementReads).toHaveLength(reads);
+  });
+
+  it.each([
+    ['other access', { policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+    ['a removed source', { sourceIdentity: () => '' }],
+    ['a re-pointed source', { sourceIdentity: () => 'another-identity' }],
+  ])('refuses a choice offered before %s as no longer valid and reads nothing', async (_name, access) => {
+    const { t, choices } = await asked_();
+    const reads = t.rig.elementReads.length;
+    expect(await pick(t, choices[0] as AssistantChoice, {}, PERSON, access)).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
     expect(ranFor(t.rig)).toHaveLength(0);
     expect(t.rig.elementReads).toHaveLength(reads);
   });

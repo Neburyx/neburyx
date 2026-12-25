@@ -38,6 +38,7 @@ const bindingOf = (name: string, version: string, given: Readonly<Record<string,
   definition: `${name}@${version}`,
   entities: Object.fromEntries(Object.entries(given).map(([key, value]) => [key, JSON.stringify(value)])),
   mask: who.mask,
+  access: { policyVersion: 'none', sourceIdentity: 'source-identity' },
   ...(who.investigationId === undefined ? {} : { investigationId: who.investigationId }),
 });
 

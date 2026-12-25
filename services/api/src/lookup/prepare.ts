@@ -9,7 +9,7 @@ import { sourceStateOf } from '../investigations/investigation-service.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from '../investigations/read-only.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
-import { issueApproval, MAX_OUTSTANDING_APPROVALS } from './approval.js';
+import { issueApproval, sourceMarkOf, MAX_OUTSTANDING_APPROVALS } from './approval.js';
 import { buildPayload } from './payload.js';
 import type { LookupRegistry } from './registry.js';
 import type { LookupRunning } from './running.js';
@@ -59,7 +59,7 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
       const { entityType, stableId } = request.ref;
       // a type the person may not see is not there, whether or not a destination takes it: asked before the destination says what it takes
       const asked = { traceId: call.traceId, principal, sourceId, auditAction: LOOKUP_PREPARE_AUDIT_ACTION };
-      const { view } = await deps.access.requireView(asked);
+      const { view, policyVersion } = await deps.access.requireView(asked);
       if (view.restriction !== undefined && !view.source.entities.some((entity) => entity.type === entityType)) await deps.access.refuseHidden(asked);
       if (!destination.fields.some((field) => field.entityType === entityType)) throw new AppError('INVALID_REQUEST', { reason: 'lookup-entity-not-taken' });
       const mask = request.mask === true;
@@ -69,7 +69,7 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
       if (built.entries.length === 0) throw new AppError('INVALID_REQUEST', { reason: 'lookup-nothing-to-send' });
       const at = now();
       const approvalId = uuidv7(at);
-      const { token, expiresAtMs } = issueApproval(deps.sign, { approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, entityType, stableId, destinationId: destination.id, mask, payloadHash: built.hash, destinationDigest: destination.digest }, at);
+      const { token, expiresAtMs } = issueApproval(deps.sign, { approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, entityType, stableId, destinationId: destination.id, mask, payloadHash: built.hash, destinationDigest: destination.digest, policyVersion, sourceMark: sourceMarkOf(deps.sign, stored.investigation.sourceIdentityHash) }, at);
       const { usedUp } = await deps.store.addLookupApproval({ id: approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, expiresAtMs }, at, MAX_OUTSTANDING_APPROVALS);
       for (const id of usedUp) {
         // an approval used up to make room expired unused: nothing left, so the event is queued and a loss of it never changes the answer

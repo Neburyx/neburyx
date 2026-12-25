@@ -23,9 +23,15 @@ export interface Approval {
   readonly mask: boolean;
   readonly payloadHash: string;
   readonly destinationDigest: string;
+  /** The person's access on the source and which source its id named (`sourceMarkOf`) when the approval was made. One issued before these were recorded has neither, and lapses for a signed-in person. */
+  readonly policyVersion?: string;
+  readonly sourceMark?: string;
 }
 
 const signedText = (expiresAtMs: number, payload: string): string => canonicalJson([LABEL, 1, expiresAtMs, payload]);
+
+/** Which source an approval was made for, keyed: the token is readable by whoever holds it, and the identity is made from the source's address. */
+export const sourceMarkOf = (sign: (text: string) => string, sourceIdentity: string): string => sign(JSON.stringify(['lookup-source', sourceIdentity]));
 
 /** The token the person holds: when it expires, the approval as plain text of its own alphabet, and the signature of both. */
 export function issueApproval(sign: (text: string) => string, approval: Approval, now: number): { readonly token: string; readonly expiresAtMs: number } {
@@ -48,10 +54,11 @@ export function openApproval(sign: (text: string) => string, token: string, now:
     const parsed: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (typeof parsed !== 'object' || parsed === null) return undefined;
     const record = parsed as Record<string, unknown>;
-    const { approvalId, actorId, investigationId, sourceId, entityType, stableId, destinationId, mask, payloadHash, destinationDigest } = record;
+    const { approvalId, actorId, investigationId, sourceId, entityType, stableId, destinationId, mask, payloadHash, destinationDigest, policyVersion, sourceMark } = record;
     if (![approvalId, actorId, investigationId, sourceId, entityType, stableId, destinationId].every(isText) || typeof mask !== 'boolean') return undefined;
     if (typeof payloadHash !== 'string' || !HEX.test(payloadHash) || typeof destinationDigest !== 'string' || !HEX.test(destinationDigest)) return undefined;
-    return { approval: { approvalId: approvalId as string, actorId: actorId as string, investigationId: investigationId as string, sourceId: sourceId as string, entityType: entityType as string, stableId: stableId as string, destinationId: destinationId as string, mask, payloadHash, destinationDigest }, expiresAtMs };
+    const access = { ...(isText(policyVersion) ? { policyVersion } : {}), ...(isText(sourceMark) ? { sourceMark } : {}) };
+    return { approval: { approvalId: approvalId as string, actorId: actorId as string, investigationId: investigationId as string, sourceId: sourceId as string, entityType: entityType as string, stableId: stableId as string, destinationId: destinationId as string, mask, payloadHash, destinationDigest, ...access }, expiresAtMs };
   } catch {
     return undefined;
   }

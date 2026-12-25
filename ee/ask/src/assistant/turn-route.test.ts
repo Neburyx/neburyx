@@ -33,6 +33,14 @@ describe('an assistant turn: the checks before the model', () => {
     expect(reads).toEqual(['source', 'investigation']);
   });
 
+  it('runs nothing for a choice when the access on the source cannot be decided', async () => {
+    const { route, request, fixture, runs, elementReads } = await rig();
+    const choice = { intent: 'shared', roles: ['id'], entities: { id: 'A-1' }, choiceToken: `${'9'.repeat(13)}.${'a'.repeat(64)}` };
+    const body = { sourceId: BODY.sourceId, investigationId: BODY.investigationId, viewElementKeys: [], choice };
+    await expect(route.handler(request(body, { policyVersion: () => Promise.reject(new Error('no decision')) }))).rejects.toThrow('no decision');
+    expect([fixture.calls.length, runs.length, elementReads.length]).toEqual([0, 0, 0]);
+  });
+
   it('answers that the feature is not in this edition when the gate client has no checks', async () => {
     const { route, request } = await rig();
     const bare: ExtensionRequest = { ...request(), investigationReadable: undefined };

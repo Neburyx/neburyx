@@ -130,6 +130,12 @@ describe('a follow-up answered with an attached summary', () => {
     expect(t.fixture.calls).toHaveLength(0);
   });
 
+  it('refuses a summary drafted under other access before any read and any model call', async () => {
+    const t = await withSummary({ view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]) });
+    expect(await answerOf(turn(t, tokenOf({ policyVersion: 'an-earlier-version' })))).toEqual({ status: 'summary-invalid', sentence: ASSISTANT_SUMMARY_INVALID_SENTENCE });
+    expect([t.elementReads.length, t.fixture.calls.length]).toEqual([0, 0]);
+  });
+
   it('does not use the summary for a message the router places on ask', async () => {
     const t = await withSummary({ reply: routeAsk('shared', { id: 'A-1' }) });
     const answer = await answerOf(turn(t, tokenOf()));

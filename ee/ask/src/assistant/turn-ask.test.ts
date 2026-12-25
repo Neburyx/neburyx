@@ -249,8 +249,29 @@ describe('the continue of a heavy stop', () => {
     expect(other.status).toBe('continue-invalid');
     const body = r.continueBody();
     expect((await answerOf(r.route.handler(r.request({ ...body, investigationId: 'inv-2' })))).status).toBe('continue-invalid');
-    const noInvestigation = issueContinueToken(sign, { principalId: 'p-1', sourceId: 'demo', intent: 'shared', definition: 'x', entities, mask: false }, r.clock.now);
+    const noInvestigation = issueContinueToken(sign, { principalId: 'p-1', sourceId: 'demo', intent: 'shared', definition: 'x', entities, mask: false, access: { policyVersion: 'none', sourceIdentity: 'source-identity' } }, r.clock.now);
     expect((await answerOf(r.route.handler(r.request(r.continueBody({ token: noInvestigation }))))).status).toBe('continue-invalid');
+  });
+
+  it.each([
+    ['other access', { policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+    ['a removed source', { sourceIdentity: () => '' }],
+    ['a re-pointed source', { sourceIdentity: () => 'another-identity' }],
+  ])('refuses a token issued before %s, and reads nothing', async (_name, access) => {
+    const r = await stopped();
+    const runsBefore = r.runs.length;
+    expect((await answerOf(r.route.handler(r.request(r.continueBody(), access)))).status).toBe('continue-invalid');
+    expect(r.runs).toHaveLength(runsBefore);
+  });
+
+  it('answers a message as it would when the access cannot be recorded, with a continue that is expired when it is sent', async () => {
+    const r = await rig({ reply: SHARED, run: () => ({ status: 'ok', result: heavyResult() }) });
+    const failing = { policyVersion: () => Promise.reject(new Error('no decision')) };
+    const first = askOf(await answerOf(r.route.handler(r.request(BODY, failing))));
+    if (!('answered' in first) || first.answered.continueToken === undefined) throw new Error('no token');
+    const body = { sourceId: 'demo', investigationId: 'inv-1', viewElementKeys: [], continue: { intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken } };
+    expect((await answerOf(r.route.handler(r.request(body)))).status).toBe('continue-invalid');
+    expect(r.runs).toHaveLength(1);
   });
 
   it('answers the failure of the read of a valid continue as unavailable, with no partial page', async () => {
