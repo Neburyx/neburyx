@@ -68,9 +68,8 @@ in the same change, its row, its line in [docs/audit-events.md](../../docs/audit
 - a route of an extension that takes an idempotency key and whose row leaves out `request.replay`:
   `src/audit/route-rules.test.ts`.
 
-The sweep compares only what its scenarios drive. A branch of a route that no scenario takes, such as a start entity with
-no neighbors or a person something is hidden from, is held to its row once a scenario takes it. The events of refusals
-are not in the table.
+The sweep compares only what its scenarios drive: a branch of a route that no scenario takes is held to its row once a
+scenario takes it. The events of refusals are not in the table.
 
 **Probes.** `GET /healthz` answers `{ "status": "ok" }` while the process runs. `GET /readyz` answers
 200 `{ "status": "ready", "checks": { "database": "ok", "migrations": "ok", "auditAppend": "ok" }, "sources": { "reachable": 1, "unreachable": 0, "unknown": 0 }, "audit": { "written": 0, "failed": 0, "dropped": 0, "queued": 0 }, "auditPartitions": { "usable": 3, "status": "ok" }, "auditRetention": { "status": "off", "blockedMonths": null } }` when the API can reach

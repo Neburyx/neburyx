@@ -11,7 +11,7 @@ interface RuleEvent {
  * stored-answer list that decides it. The events of refusals are not listed. `note` says when a listed event is not written. `refusesHidden` is set where
  * the route itself sees to the record of a refusal of a source or a type hidden from the person: it writes it, or tells the gate that the request names one. A read by references also writes the gate’s own
  * events (`entity.load`, `edge.load`, the other edge actions and `entity.degree_preview` for its counts), for which its `graph.read_refs` stands. Any first read of a source also writes `source.schema_indexes`,
- * which only the rows of the source test name, and a signed-in person who asks a route for values without the mask has `sensitive.access` written first. `runsAskedReads` is set where a question or a plan names the reads that run: each writes the event of the route that runs it by itself, and those are not listed again.
+ * which only the rows of the source test name, and a signed-in person who may see values and asks a route for them without the mask has `sensitive.access` written first, once for each turn of the mask switch. `runsAskedReads` is set where a question or a plan names the reads that run: each writes the event of the route that runs it by itself, and those are not listed again.
  */
 export type AuditRule = { readonly releases: 'source' | 'application' | 'nothing'; readonly note?: string; readonly refusesHidden?: 'source' | 'type'; readonly runsAskedReads?: true } & ({ readonly events: readonly RuleEvent[] } | { readonly none: string } | { readonly storedAnswer: PersistedPayload['id'] });
 
