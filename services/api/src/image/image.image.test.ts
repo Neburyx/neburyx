@@ -15,6 +15,7 @@ import { getUnderHost } from '../testing/under-host.js';
 import { docker, dockerOk, dockerStream } from './docker.js';
 import { directKitDependencies, expectedKitPackages, inventoryProblems, WALK_INSTALLED } from './kit-inventory.js';
 import { configurationFilesIn, containsText, extractLayers } from './scan.js';
+import { baseSource } from '../testing/mapping.js';
 import { authBlockOf, SSO_SECRET_ENV } from '../testing/sign-in-mapping.js';
 
 const repository = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -336,6 +337,38 @@ describe('the enterprise code in the one image', () => {
     expect((await getUnderHost(`${url}/v1/me`, 'localhost:8080')).status).toBe(401);
     expect((await getUnderHost(`${url}/v1/me`, 'other.example')).status).toBe(403);
     expect(JSON.parse((await getUnderHost(`${url}/v1/auth/sign-in`, 'localhost:8080')).body)).toEqual({ identityMode: 'sso', organization: 'Example Organization', syntheticData: false });
+  });
+
+  it('starts a file without hidden_types as before, and refuses the same file with a rule that hides something, naming the setting', async () => {
+    const mappingWith = (hidden: Record<string, unknown>): string => {
+      const folder = mkdtempSync(join(tmpdir(), 'image-rules-'));
+      scratch.push(folder);
+      const file = join(folder, 'neburyx.yaml');
+      writeFileSync(file, stringify({ auth: authBlockOf('sso', { organization: 'Example Organization' }), server: { public_url: 'http://localhost:8080' }, sources: [baseSource(hidden)] }, { aliasDuplicateObjects: false }));
+      return file;
+    };
+    const extra = (file: string): string[] => [
+      ...withMapping(file, undefined), '-e', 'NEBURYX_AGENT_ENABLED=off', '-e', `OIDC_CLIENT_SECRET=${SSO_SECRET_ENV.OIDC_CLIENT_SECRET}`,
+      '-e', 'DEMO_USER=synthetic-user', '-e', 'DEMO_PASSWORD=synthetic-password',
+    ];
+    const without = extra(mappingWith({}));
+    const database = await postgres.newDatabase();
+    await postgresReachableFromContainer();
+    const migrated = await migrateWith(database, without);
+    expect(migrated.code, migrated.stderr).toBe(0);
+
+    const refusedName = `neburyx-image-${randomBytes(4).toString('hex')}`;
+    containers.push(refusedName);
+    const refused = await docker(['run', '--name', refusedName, '--add-host', `${HOST_ALIAS}:host-gateway`, '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...extra(mappingWith({ hidden_types: { viewer: { entities: ['node_a'] } } })), TAG]);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('invalid configuration: the loaded policy cannot enforce hidden_types');
+
+    const name = `neburyx-image-${randomBytes(4).toString('hex')}`;
+    containers.push(name);
+    await dockerOk(['run', '-d', '--name', name, '--add-host', `${HOST_ALIAS}:host-gateway`, '-p', '127.0.0.1::8080', '-e', `DATABASE_URL=${viaHost(database.appUrl)}`, ...without, TAG]);
+    const mapping = await dockerOk(['port', name, '8080/tcp']);
+    const url = `http://127.0.0.1:${mapping.split('\n')[0]?.split(':').pop()}`;
+    await vi.waitFor(async () => expect((await fetch(`${url}/healthz`)).status).toBe(200), { timeout: 60_000, interval: 250 });
   });
 
   it('migrates and starts as the preview with both parts set: the AI status route answers and the edition is enterprise', async () => {
