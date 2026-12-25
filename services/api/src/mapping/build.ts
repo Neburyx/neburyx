@@ -5,7 +5,7 @@ import { hashSource } from './hash.js';
 import { checkLink } from './links.js';
 import { entityProjection, relationshipProjection } from './projection.js';
 import { buildStyleRules } from './style-rules.js';
-import { buildTypeRules, hidesTypes } from './type-rules.js';
+import { buildTypeRules } from './type-rules.js';
 import {
   MAX_EVIDENCE_PROPERTIES,
   MAX_FACET_PROBES,
@@ -521,8 +521,7 @@ function buildSource(raw: RawSource, index: number, report: Report): SourceModel
     if (rawDefinitions.some((each) => each.index === index)) return built.has(entry.id) ? [{ form: 'definition', id: entry.id }] : [];
     return rawPresets.some((each) => each.index === index) ? [{ form: 'preset', id: entry.id }] : [];
   });
-  const hiddenTypes = buildTypeRules(raw.hidden_types, { entities, relationshipTypes: new Set(rawRelationships.map((relationship) => relationship.type)) }, [...base, 'hidden_types'], report);
-  return { ...withDefinitions, configHash: hashSource(withDefinitions), ...(hiddenTypes === undefined ? {} : { hiddenTypes }), ...(builtIn.length === 0 || model.presets.length === 0 ? {} : { patternOrder }) };
+  return { ...withDefinitions, configHash: hashSource(withDefinitions), ...(builtIn.length === 0 || model.presets.length === 0 ? {} : { patternOrder }) };
 }
 
 function authOf({ sso, ...auth }: NonNullable<RawMappingFile['auth']>): NonNullable<MappingModel['auth']> {
@@ -534,10 +533,12 @@ export function buildMapping(raw: RawMappingFile): { readonly model: MappingMode
   const report: Report = (segments, reason) => issues.push({ segments, reason });
   reportDuplicates(raw.sources, (source) => [source.id], (i) => ['sources', i, 'id'], 'source', report);
   const sources = raw.sources.map((source, index) => buildSource(source, index, report));
-  if (raw.auth?.mode === undefined) {
-    sources.forEach((source, index) => {
-      if (hidesTypes(source)) report(['sources', index, 'hidden_types'], 'needs a sign-in mode: set auth.mode, or remove the rule');
-    });
-  }
-  return issues.length > 0 ? { issues } : { model: { sources, retention: resolveRetention(raw.retention), ...(raw.ai === undefined ? {} : { ai: raw.ai }), ...(raw.auth === undefined ? {} : { auth: authOf(raw.auth) }), ...(raw.server === undefined ? {} : { server: raw.server }), ...(raw.links === undefined ? {} : { links: { secretEnv: raw.links.secret_env, ...(raw.links.require_signature === undefined ? {} : { requireSignature: raw.links.require_signature }) } }) } };
+  const rules = sources.flatMap((source, index) => {
+    const path = ['sources', index, 'hidden_types'];
+    const found = buildTypeRules(raw.sources[index]?.hidden_types, { entities: source.entities, relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) }, path, report);
+    if (found === undefined) return [];
+    if (raw.auth?.mode === undefined) report(path, 'needs a sign-in mode: set auth.mode, or remove the rule');
+    return [[source.id, found] as const];
+  });
+  return issues.length > 0 ? { issues } : { model: { sources, ...(rules.length === 0 ? {} : { typeRules: Object.fromEntries(rules) }), retention: resolveRetention(raw.retention), ...(raw.ai === undefined ? {} : { ai: raw.ai }), ...(raw.auth === undefined ? {} : { auth: authOf(raw.auth) }), ...(raw.server === undefined ? {} : { server: raw.server }), ...(raw.links === undefined ? {} : { links: { secretEnv: raw.links.secret_env, ...(raw.links.require_signature === undefined ? {} : { requireSignature: raw.links.require_signature }) } }) } };
 }

@@ -417,7 +417,7 @@ describe('hidden_types', () => {
   const SIGN_IN = 'needs a sign-in mode: set auth.mode, or remove the rule';
 
   const written = (hidden: unknown, overrides: Json = {}, auth: Json = { auth: USER_BASED }): string => stringify({ ...auth, sources: [baseSource({ hidden_types: hidden, ...overrides })] }, { aliasDuplicateObjects: false });
-  const rulesOf = (text: string) => parseMapping(text, 'neburyx.yaml').sources[0]?.hiddenTypes;
+  const rulesOf = (text: string) => Object.values(parseMapping(text, 'neburyx.yaml').typeRules ?? {})[0];
 
   it('holds the types named for each role, in an order the file does not change', () => {
     const rules = rulesOf(written({ viewer: { entities: ['node_b'], relationships: ['LINKS'] }, investigator: { relationships: ['LINKS'] } }));
@@ -435,9 +435,11 @@ describe('hidden_types', () => {
     expect(rulesOf(written(hidden, {}, {}))).toBeUndefined();
   });
 
-  it('leaves the mapping hash as it was', () => {
-    const hashOf = (hidden: unknown) => parseMapping(written(hidden), 'neburyx.yaml').sources[0]?.configHash;
-    expect(hashOf({ viewer: { entities: ['node_a'] } })).toBe(hashOf(undefined));
+  it('is kept by source ID beside the sources, which and whose hash are as without it', () => {
+    const loaded = (hidden: unknown) => parseMapping(written(hidden), 'neburyx.yaml');
+    const ruled = loaded({ viewer: { entities: ['node_a'] } });
+    expect(ruled.typeRules).toEqual({ demo: { viewer: { entities: ['node_a'], relationships: [] } } });
+    expect(ruled.sources).toEqual(loaded(undefined).sources);
   });
 
   it.each([

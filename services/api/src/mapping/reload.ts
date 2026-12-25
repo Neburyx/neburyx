@@ -2,7 +2,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { MappingError } from './diagnostics.js';
 import { loadMappingFile } from './load.js';
 import type { MappingModel, SourceModel } from './model.js';
-import { typeRulesOf } from './type-rules.js';
 
 export type ReloadStep =
   | { readonly kind: 'applied'; readonly mapping: MappingModel; readonly added: readonly string[]; readonly changed: readonly string[]; readonly removed: readonly string[] }
@@ -42,7 +41,7 @@ export function reloadStep(input: ReloadInput): ReloadStep {
   if (!isDeepStrictEqual(held.ai, next.ai)) return { kind: 'refused', message: `the ai section changed: ${RESTART}` };
   if (!isDeepStrictEqual(held.auth, next.auth)) return { kind: 'refused', message: `the auth section changed: ${RESTART}` };
   if (!isDeepStrictEqual(held.server, next.server)) return { kind: 'refused', message: `the server section changed: ${RESTART}` };
-  if (!isDeepStrictEqual(typeRulesOf(held.sources), typeRulesOf(next.sources))) return { kind: 'refused', message: `the type rules changed: ${RESTART}` };
+  if (!isDeepStrictEqual(held.typeRules, next.typeRules)) return { kind: 'refused', message: `the type rules changed: ${RESTART}` };
 
   const before = new Map(held.sources.map((source) => [source.id, source]));
   const after = new Map(next.sources.map((source) => [source.id, source]));

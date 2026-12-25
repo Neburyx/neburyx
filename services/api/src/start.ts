@@ -22,7 +22,6 @@ import { identityServerOf, LOOPBACK_PUBLISH_MESSAGE } from './identity/start-set
 import type { ServerSettings } from './identity/server-settings.js';
 import { MappingError } from './mapping/diagnostics.js';
 import { loadMappingFile } from './mapping/load.js';
-import { hidesTypes } from './mapping/type-rules.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
 import { createLiveMapping } from './mapping/live.js';
 import { retentionOf } from './mapping/retention.js';
@@ -402,7 +401,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     }
   }
   // a rule nothing enforces must not be taken as one that is in force
-  if (mapping.sources.some(hidesTypes) && policy?.enforcesTypeRules !== true) {
+  if (mapping.typeRules !== undefined && policy?.enforcesTypeRules !== true) {
     io.stderr.write(`${TYPE_RULES_NOT_ENFORCED_MESSAGE}\n`);
     return { exitCode: 1 };
   }

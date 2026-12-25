@@ -225,8 +225,6 @@ export interface SourceModel {
   /** The order the pack lists its patterns in across presets and definitions. Present only when it has both, since one form alone keeps the pack's order in its own list; not part of the hash, so a mapping's hash is what it was. */
   readonly patternOrder?: readonly PatternOrderEntry[];
   readonly styleRules: readonly StyleRuleModel[];
-  /** Absent when no role has a type hidden; not part of the hash, so a rule for one role leaves what the others made as it was. */
-  readonly hiddenTypes?: TypeRulesModel;
   readonly configHash: string;
 }
 
@@ -260,6 +258,10 @@ export interface MappingModel {
   readonly server?: unknown;
   /** Signed deep links: allowed only with a sign-in mode. */
   readonly links?: LinkSettings;
+  /**
+   * The types hidden from a role, by source ID; absent when no rule hides anything. Kept beside the sources: a rule is no part of what a source is, so it stays out of the source's hash and out of every view of the source.
+   */
+  readonly typeRules?: Readonly<Record<string, TypeRulesModel>>;
   /** Absent only in a model that was not loaded from a file; read it with `retentionOf`. */
   readonly retention?: RetentionModel;
 }

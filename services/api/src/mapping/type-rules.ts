@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { EntityModel, SourceModel, TypeRuleModel, TypeRulesModel } from './model.js';
+import type { EntityModel, TypeRuleModel, TypeRulesModel } from './model.js';
 
 const RULE_ROLES = ['administrator', 'investigator', 'viewer'] as const;
 const RULE_KEYS = ['entities', 'relationships'] as const;
@@ -76,9 +76,3 @@ export function buildTypeRules(raw: RawTypeRules | undefined, declared: { readon
   }
   return Object.keys(rules).length === 0 ? undefined : rules;
 }
-
-export const hidesTypes = (source: Pick<SourceModel, 'hiddenTypes'>): boolean => source.hiddenTypes !== undefined;
-
-/** The rules of a mapping by source, for comparing one mapping's with another's. */
-export const typeRulesOf = (sources: readonly SourceModel[]): Readonly<Record<string, TypeRulesModel>> =>
-  Object.fromEntries(sources.flatMap((source) => (source.hiddenTypes === undefined ? [] : [[source.id, source.hiddenTypes] as const])));

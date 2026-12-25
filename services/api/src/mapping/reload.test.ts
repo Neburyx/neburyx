@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { stringify } from 'yaml';
 import { baseSource, fileOf, type Json } from '../testing/mapping.js';
+import { createLiveMapping } from './live.js';
 import { parseMapping } from './load.js';
 import { reloadStep } from './reload.js';
 import { authBlockOf, SSO_PROVIDER } from '../testing/sign-in-mapping.js';
@@ -93,6 +94,10 @@ describe('the reload step', () => {
     expect(step(text(rule), text({ investigator: { entities: ['node_a'] } }))).toEqual(refusal);
     expect(step(text(rule), text(rule))).toEqual({ kind: 'unchanged' });
     expect(step(text(rule), text(rule, { budgets: { max_page: 20 } })).kind).toBe('applied');
+    // what a reload swaps in is what the process then reads
+    const live = createLiveMapping(of(text(undefined)));
+    live.replace(of(text(rule)));
+    expect(live.typeRules).toEqual({ demo: { viewer: { entities: ['node_a'], relationships: [] } } });
   });
 
   it('refuses a change of the ai section with the restart message', () => {
