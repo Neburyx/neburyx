@@ -250,7 +250,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         case 'heavy':
           done.pop();
           // nobody is asked to confirm a read whose subject they cannot be shown: it ends as one that did not run
-          if (!subjectSeen(readScope.request, intentOfTool(tool, readScope), values)) {
+          if (!subjectSeen(readScope.request, readScope.sourceId, intentOfTool(tool, readScope), values)) {
             steps += 1;
             put(readNotRead(tool.kind, tool.name));
             return 'Not read.';

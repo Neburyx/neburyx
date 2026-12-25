@@ -379,7 +379,7 @@ export async function execute(run: Execution): Promise<AskAnswer> {
   }
   const heavy = isHeavyResult(result);
   // a heavy stop has given nothing yet, so of what its parameters name the turn keeps only what the person already has
-  noteElements(heavy ? heldBindings(request, options.folder()?.intent(sourceId, name), prepared.bindings ?? []) : (prepared.bindings ?? []));
+  noteElements(heavy ? heldBindings(request, sourceId, options.folder()?.intent(sourceId, name), prepared.bindings ?? []) : (prepared.bindings ?? []));
   const { rowCount, partial } = summarizeRun(result);
   const answerOutcome = heavy || partial ? 'partial' : 'complete';
   await writeEvent(options, request, run.action, answerOutcome === 'partial' ? 'partial' : 'success', sourceId, { ...base, outcome: answerOutcome, ...(templateId === undefined ? {} : { templateId }), paramsHash, rowCount });

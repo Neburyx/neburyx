@@ -495,6 +495,7 @@ that are there.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | leaves out a made-up value, the title of an element, and the id of an element of another type |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | leaves out an element whose type has been hidden from the person |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | holds an input a question type declares under that name to the rule of every other input |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | tells no name of a type or of a rule for %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no line a value the person does not hold (%s) |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | asks nobody to confirm a read whose subject they cannot be shown: the step ends as not read |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/verdict-overview.test.ts` | tells no name of a type hidden from the person that the model writes into the overview |

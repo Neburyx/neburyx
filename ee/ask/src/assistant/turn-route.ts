@@ -155,7 +155,7 @@ const summaryInvalid = (): AssistantTurnAnswer => ({ status: 'summary-invalid', 
 function ownReads(run: Execution, answer: AskAnswer): readonly AssistantRead[] {
   if ('refused' in answer || answer.answered.continueToken !== undefined) return [];
   const { patternName, intent, entities } = answer.answered;
-  return [readOfAnswer(patternName === undefined ? 'intent' : 'pattern', patternName ?? intent, answer.answered, toldValues(run.request, run.options.folder()?.intent(run.sourceId, run.intent), entities))];
+  return [readOfAnswer(patternName === undefined ? 'intent' : 'pattern', patternName ?? intent, answer.answered, toldValues(run.request, run.sourceId, run.options.folder()?.intent(run.sourceId, run.intent), entities))];
 }
 
 const answeredAsk = (answer: AskAnswer, reads: readonly AssistantRead[] = [], stoppedAt?: AssistantLimit): AssistantTurnAnswer => {
@@ -270,7 +270,7 @@ async function runAndAnswer(run: Execution, followUps?: (answer: AskAnswer) => r
   const intent = run.options.folder()?.intent(run.sourceId, run.intent);
   const kind = run.intent === ASK_SAVED_PATTERN_INTENT ? 'pattern' : 'intent';
   // the router names the intent: one the source does not have is not told before it is refused
-  if (intent !== undefined || kind === 'pattern') stepsOf(run.request).reading(run.intent, intent?.label, toldValues(run.request, intent, tellableValues(intent, run.entities, run.request.hiddenTypes?.(run.sourceId)) ?? {}), kind);
+  if (intent !== undefined || kind === 'pattern') stepsOf(run.request).reading(run.intent, intent?.label, toldValues(run.request, run.sourceId, intent, tellableValues(intent, run.entities, run.request.hiddenTypes?.(run.sourceId)) ?? {}), kind);
   await stepsOf(run.request).settled();
   try {
     const answer = await execute(run);

@@ -5756,7 +5756,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-heavy-read-is-offered-for-a-subject-the-person-cannot-be-told',
     edits: [{
       file: 'ee/ask/src/assistant/agent-turn.ts',
-      find: 'if (!subjectSeen(readScope.request, intentOfTool(tool, readScope), values)) {',
+      find: 'if (!subjectSeen(readScope.request, readScope.sourceId, intentOfTool(tool, readScope), values)) {',
       replace: 'if (false) {',
     }],
     cases: [{
@@ -5786,7 +5786,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-choice-carries-a-value-the-person-does-not-hold',
     edits: [{
       file: 'ee/ask/src/assistant/told.ts',
-      find: 'return Object.keys(own).every((name) => types.has(name) || name in told) ? own : undefined;',
+      find: 'return Object.keys(own).every((name) => name in told) ? own : undefined;',
       replace: 'return own;',
     }],
     cases: [{
@@ -5808,6 +5808,23 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-line-tells-a-name-of-a-type-the-view-does-not-declare',
+    edits: [{
+      file: 'ee/ask/src/assistant/told.ts',
+      find: 'if (kind !== undefined) return declared(request, sourceId, kind, value);',
+      replace: 'if (kind !== undefined) return true;',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/told.test.ts',
+      suite: 'the values a line about a read may tell',
+      title: 'tells no name of a type or of a rule for one nothing declares',
+      declared: 'tells no name of a type or of a rule for %s',
+      row: "'one nothing declares'",
+      failure: "kind: 'gizmo'",
+    }],
+  },
+  {
     id: 'a-choice-carries-a-type-hidden-from-the-person',
     edits: [{
       file: 'ee/ask/src/assistant/told.ts',
@@ -5820,14 +5837,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the values a clarification sends back with each choice',
       title: 'offers no choice that names a type hidden from the person',
       failure: "entities: { kind: 'gizmo'",
-    }, {
-      path: 'assistant-and-summary',
-      file: 'ee/ask/src/assistant/model-text.test.ts',
-      suite: 'a name of a hidden type that the model writes into a field of its reply',
-      title: 'does not reach the person: the type value of a choice it asks for',
-      declared: 'does not reach the person: %s',
-      row: "'the type value of a choice it asks for'",
-      failure: '"entities":{"kind":"zzmarked"',
     }],
   },
   {
@@ -5872,7 +5881,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-heavy-stop-keeps-what-the-person-does-not-hold',
     edits: [{
       file: 'ee/ask/src/questions/question-routes.ts',
-      find: 'noteElements(heavy ? heldBindings(request, options.folder()?.intent(sourceId, name), prepared.bindings ?? []) : (prepared.bindings ?? []));',
+      find: 'noteElements(heavy ? heldBindings(request, sourceId, options.folder()?.intent(sourceId, name), prepared.bindings ?? []) : (prepared.bindings ?? []));',
       replace: 'noteElements(prepared.bindings ?? []);',
     }],
     cases: [{

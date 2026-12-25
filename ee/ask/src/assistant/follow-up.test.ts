@@ -1121,7 +1121,8 @@ describe('the values a clarification sends back with each choice', () => {
   };
   const gizmoHidden = { hiddenTypes: () => hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] }) };
   const held = async (reply: FixtureReply) => {
-    const t = await follow(() => reply, { readNodes: everyone, intents: INTENTS });
+    // the types of the person's view: the gizmo, which is hidden in these cases, is not among them
+    const t = await follow(() => reply, { readNodes: everyone, intents: INTENTS, types: ['widget', 'shape'] });
     await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2'), widget('W-7')] }));
     return t;
   };
@@ -1169,7 +1170,8 @@ describe('the values a clarification sends back with each choice', () => {
 
   it('offers no choice that names a type hidden from the person', async () => {
     const t = await held(clarify('ofKind', 'id', { kind: 'gizmo' }));
-    const answer = await t.send(FOLLOW_UP, gizmoHidden);
+    // named in the message, so only that it is hidden keeps it from the choice
+    const answer = await t.send('and which of them share its gizmo?', gizmoHidden);
     expect(answer).toMatchObject({ status: 'answered', route: 'refuse', cause: 'unplaced' });
     expect(JSON.stringify(answer)).not.toContain('gizmo');
   });

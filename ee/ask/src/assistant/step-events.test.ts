@@ -197,8 +197,8 @@ describe('the steps a streamed turn reports', () => {
         told.push(events.map((event) => event.members));
       }
       expect(told[0]).toEqual(told[1]);
-      const { events } = await streamed(loopOptions({ step: sequence(entity('widget'), DONE), run: gate }), { message: 'What is Z-9?' }, hidden);
-      expect(events.find((event) => event.members['tool'] === 'entity')?.members).toMatchObject({ subject: 'Z-9' });
+      const { events } = await streamed(loopOptions({ step: sequence(entity('widget'), DONE), run: gate, types: ['widget'] }), { message: 'What is Z-9?' }, hidden);
+      expect(events.find((event) => event.members['tool'] === 'entity')?.members).toMatchObject({ subject: 'widget, Z-9' });
     });
 
     it('tells no read of an intent the router names that the source does not offer the person', async () => {

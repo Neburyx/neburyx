@@ -1,10 +1,10 @@
-import type { AskIntent, ExtensionRequest } from '@neburyx/contracts';
+import type { AskIntent, ExtensionRequest, HiddenTypes } from '@neburyx/contracts';
 import { roleEntityType } from './clarification.js';
 import { tellableValues, typeParametersOf } from './permitted-folder.js';
 
 /*
  * The model writes the values of a read, so a line about the read tells one only when the person holds it already: it stands in their message, or it is an element of the view, of the thread or of
- * a read the gate gave in this turn.
+ * a read the gate gave in this turn. The name of a type or of a derived rule is told when their view of the source declares it.
  */
 
 interface Held {
@@ -47,12 +47,21 @@ export function holdElements(request: ExtensionRequest, given: unknown): void {
 /** A saved pattern is named by the product under this key; a question type may declare an input of the same name, which is a value like any other. */
 const isPatternKey = (intent: AskIntent | undefined, name: string): boolean => name === 'pattern' && intent?.parameters.includes(name) !== true;
 
+function declared(request: ExtensionRequest, sourceId: string, kind: keyof HiddenTypes['shown'], name: string): boolean {
+  const view = request.typeDescriptions?.(sourceId);
+  if (view === undefined) return false;
+  return kind === 'derivedRules' ? view.derivedRules?.includes(name) === true : view[kind].some(({ type }) => type === name);
+}
+
 /** The values a line may tell: the others are left out. A saved pattern's key is no part of a subject and stays. */
-export function toldValues(request: ExtensionRequest, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): Record<string, string> {
+export function toldValues(request: ExtensionRequest, sourceId: string, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): Record<string, string> {
   const { message, elements } = heldBy(request);
+  const types = intent === undefined ? undefined : typeParametersOf(intent);
   return Object.fromEntries(
     Object.entries(values).filter(([name, value]) => {
       if (isPatternKey(intent, name) || message.includes(value)) return true;
+      const kind = types?.get(name);
+      if (kind !== undefined) return declared(request, sourceId, kind, value);
       const placed = intent === undefined ? undefined : roleEntityType(intent, name);
       const entityType = placed?.startsWith('$') === true ? values[placed.slice(1)] : placed;
       return (elements.get(value) ?? []).some((held) => (entityType === undefined || held.entityType === entityType) && request.hiddenTypes?.(held.sourceId)?.shown.entityTypes.includes(held.entityType) !== false);
@@ -61,26 +70,23 @@ export function toldValues(request: ExtensionRequest, intent: AskIntent | undefi
 }
 
 /** Of the elements the parameters of a read name, those the person has already; the others are made of values the model wrote. */
-export function heldBindings<T extends { readonly role: string; readonly ref: { readonly stableId: string } }>(request: ExtensionRequest, intent: AskIntent | undefined, bindings: readonly T[]): T[] {
-  return bindings.filter(({ role, ref }) => role in toldValues(request, intent, { [role]: ref.stableId }));
+export function heldBindings<T extends { readonly role: string; readonly ref: { readonly stableId: string } }>(request: ExtensionRequest, sourceId: string, intent: AskIntent | undefined, bindings: readonly T[]): T[] {
+  return bindings.filter(({ role, ref }) => role in toldValues(request, sourceId, intent, { [role]: ref.stableId }));
 }
 
 /**
  * The values of a clarification that each choice sends back to the person, beside the role that is asked for: the intent's own inputs. Undefined when one of them names a type the person does not see, or
- * is an id or a text they do not hold already, so there is nothing to offer. A type they see stays, written in their message or not.
+ * is an id or a text they do not hold already, so there is nothing to offer. A type their view declares stays, written in their message or not.
  */
 export function choiceValues(request: ExtensionRequest, sourceId: string, intent: AskIntent, role: string, values: Readonly<Record<string, string>>): Record<string, string> | undefined {
   const own = Object.fromEntries(Object.entries(values).filter(([name]) => name !== role && intent.parameters.includes(name)));
   if (tellableValues(intent, own, request.hiddenTypes?.(sourceId)) === undefined) return undefined;
-  const told = toldValues(request, intent, own);
-  const types = typeParametersOf(intent);
-  return Object.keys(own).every((name) => types.has(name) || name in told) ? own : undefined;
+  const told = toldValues(request, sourceId, intent, own);
+  return Object.keys(own).every((name) => name in told) ? own : undefined;
 }
 
-/** Whether the person can see what a read is about, so may be asked to confirm it: no element or text of its subject is left out. The name of a type alone is no subject. */
-export function subjectSeen(request: ExtensionRequest, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): boolean {
-  const told = toldValues(request, intent, values);
-  const types = intent === undefined ? new Set<string>() : typeParametersOf(intent);
-  const subject = Object.keys(values).filter((name) => !isPatternKey(intent, name));
-  return subject.every((name) => name in told || types.has(name)) && (subject.length === 0 || subject.some((name) => name in told));
+/** Whether the person can see what a read is about, so may be asked to confirm it: nothing of its subject is left out. */
+export function subjectSeen(request: ExtensionRequest, sourceId: string, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): boolean {
+  const told = toldValues(request, sourceId, intent, values);
+  return Object.keys(values).every((name) => name in told || isPatternKey(intent, name));
 }

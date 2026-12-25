@@ -27,7 +27,7 @@ function filterKindsOf(filterable: readonly string[], kinds: Readonly<Record<str
 export function typeDescriptionsOf(source: SourceModel | undefined): TypeDescriptions {
   const entityTypes = (source?.entities ?? []).map((entity) => ({ type: entity.type, label: entity.label, displayName: entity.display.name ?? entity.label, ...(isKeyed(entity) ? { keyed: true } : {}), ...(entity.description === undefined ? {} : { description: entity.description }), ...(entity.propertyDisplay === undefined ? {} : { propertyDisplay: entity.propertyDisplay }) }));
   const relationshipTypes = (source?.relationships ?? []).map((relationship) => ({ type: relationship.type, ...(relationship.description === undefined ? {} : { description: relationship.description }), ...(relationship.propertyDisplay === undefined ? {} : { propertyDisplay: relationship.propertyDisplay }) }));
-  return { entityTypes, relationshipTypes };
+  return { entityTypes, relationshipTypes, derivedRules: (source?.derived ?? []).map((rule) => rule.id) };
 }
 
 function effectOf(rule: SourceModel['styleRules'][number]): StyleEffect {

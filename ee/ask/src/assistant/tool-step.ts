@@ -188,7 +188,7 @@ export function toldValuesOf({ tool, values }: ToolRequest, scope: StepScope): T
 
 /** The values a line about the read may tell the person. */
 export function subjectValuesOf(request: ToolRequest, scope: StepScope): Record<string, string> {
-  return toldValues(scope.request, intentOfTool(request.tool, scope), toldValuesOf(request, scope) ?? {});
+  return toldValues(scope.request, scope.sourceId, intentOfTool(request.tool, scope), toldValuesOf(request, scope) ?? {});
 }
 
 /**
