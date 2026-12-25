@@ -4,7 +4,7 @@ import { RULE_ROLES, type EffectiveRule, type EffectiveRules } from '../mapping/
 export type SourceRules = EffectiveRules[string];
 
 /** What a role's rule hides that it did not before, and what it no longer hides. */
-export interface RoleChange {
+interface RoleChange {
   readonly role: (typeof RULE_ROLES)[number];
   readonly hidden: EffectiveRule;
   readonly shown: EffectiveRule;

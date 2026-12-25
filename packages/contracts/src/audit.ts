@@ -426,7 +426,7 @@ const typesOfRuleSchema = z.strictObject({ entities: typeNamesSchema, relationsh
 const typeRulesAuditDetailSchema = z
   .partialRecord(roleSchema, z.strictObject({ hidden: typesOfRuleSchema, shown: typesOfRuleSchema }))
   .refine((roles) => Object.keys(roles).length > 0, { message: 'a change names a role' });
-export type TypeRulesAuditDetail = z.infer<typeof typeRulesAuditDetailSchema>;
+type TypeRulesAuditDetail = z.infer<typeof typeRulesAuditDetailSchema>;
 
 /** The per-action fields of an audit event, one shape at a time: every shape holds counts, codes and names from the mapping only. */
 export const auditDetailSchema = z.union([
