@@ -245,7 +245,7 @@ The folder named by `NEBURYX_ASK_MAPPING_FOLDER` holds what Ask knows about each
     typologies.md   (optional)
 ```
 
-- `classification.md` is text for the model, at most 64 KiB. It is sent to the model for every person, as is a file that replaces a shipped prompt, so these should not name [restricted types](technical-architecture.md#restricted-types).
+- `classification.md` is text for the model, at most 64 KiB. It is sent to the model for every person, as is a file that replaces a shipped prompt, so these should not name [restricted types](technical-architecture.md#restricted-types). One thing the model writes is shown as it is: the inputs an answered question ran with (**Understood as**), free text and a query's values among them, because the person needs to see what ran.
 - `typologies.md` is optional, at most 64 KiB: the shapes of this source's domain that the AI case summary and the assistant's answer from the view may describe, as structures and never as findings, one list item (`- `) for each. The instructions of a source hold it as their typology section, and the assistant may read its items as the `typology` tool. A source with no file has no typology section and no tool. The folder of a shipped pack that has one (`domain-packs/banking-fraud/ask/`) carries it; `NEBURYX_SUMMARY_TYPOLOGY_FILE` and `NEBURYX_ASSISTANT_TYPOLOGY_FILE` name a file of the operator's own that replaces it for every source. For a person an access policy hides a type of the source from, a heading, list item or paragraph that names it is left out ([restricted types](technical-architecture.md#restricted-types)).
 - `intents.json` is at most 1 MiB and holds at most 200 intents. Each intent is a name and either a parameterised read-only query or a built-in template:
 

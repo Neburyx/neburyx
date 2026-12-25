@@ -1176,3 +1176,21 @@ describe('a person with a hidden type', () => {
     expect(runs).toHaveLength(1);
   });
 });
+
+/** A stand-in for the classifier writes the name of a hidden type into each field it fills, beside the values a run is made with: those are shown as "Understood as". */
+describe('a name of a hidden type that the classifier writes into a field of its reply', () => {
+  const MARK = 'zzmarked';
+  const hiddenTypes = () => hiddenBeside({ entityTypes: [MARK], relationshipTypes: [], names: [MARK] });
+
+  it.each([
+    ['the name of the question type', MARK, {}],
+    ['the name of an input', 'shared', { [MARK]: MARK }],
+    ['an input beside those of the question', 'shared', { id: 'A-1', [MARK]: MARK }],
+    ['the input of a query the person is not offered', 'byId', { id: MARK }],
+  ])('does not reach the person from %s: not in the answer, an event or a row, and nothing runs', async (_field, intent, entities) => {
+    const { route, request, events, rows, runs } = await rig({ classify: async () => ({ ok: true, intent, entities }) });
+    const answer = await route.handler(request(ASK, { hiddenTypes }));
+    expect(JSON.stringify([answer, events, rows])).not.toContain(MARK);
+    expect(runs).toHaveLength(0);
+  });
+});
