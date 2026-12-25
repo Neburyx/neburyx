@@ -83,6 +83,8 @@ export function sameGadgetChain(from: string, to: string, via = 'GT-1') {
 }
 
 export interface ExportRigOptions {
+  /** The key that signs and seals what the application hands a browser; random without it. */
+  readonly signingKey?: Buffer;
   /** Keys merged into the widget type of the mapping, such as `display` or `property_display`. */
   readonly widgetMapping?: Readonly<Record<string, unknown>>;
   /** Keys merged into the gadget type of the mapping, such as `analysis_role`. */
@@ -254,6 +256,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     declaredTypesOf: options.declaredTypesOf,
     ...(options.degreeVerdicts === undefined ? {} : { degreeVerdicts: options.degreeVerdicts }),
     ...options.signIn,
+    ...(options.signingKey === undefined ? {} : { signingKey: options.signingKey }),
     ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }),
     ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }),
   });

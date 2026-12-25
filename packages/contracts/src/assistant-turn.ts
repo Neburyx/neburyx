@@ -47,7 +47,7 @@ const planStepSchema = z.strictObject({ tool: z.string().min(1).max(200), values
 
 /**
  * What a decision needs to carry the turn on: the hash of the message and of the view's keys it was made for, the earlier steps (read again on a decision, never stored), the step it waits on and the counters of the
- * turn. Tools and values the gate accepted, and counters: no result, no element, no text of the model. The plan is signed by the server and sent back unchanged.
+ * turn. Tools and values the gate accepted, and counters: no result, no element, and of the model's words only those values. The plan is sealed by the server (encrypted and signed) and sent back unchanged.
  */
 export const assistantPlanSchema = z.strictObject({
   messageHash: z.string().regex(/^[0-9a-f]{64}$/),
@@ -66,7 +66,7 @@ export const assistantPlanSchema = z.strictObject({
 export type AssistantPlan = z.infer<typeof assistantPlanSchema>;
 export type AssistantPlanStep = z.infer<typeof planStepSchema>;
 
-/** What the panel sends to decide a waiting confirmation: its id, the signed plan it was given and the decision, with the message as typed and the keys of the view of the waiting turn (the server compares both with the hashes the plan holds). */
+/** What the panel sends to decide a waiting confirmation: its id, the sealed plan it was given and the decision, with the message as typed and the keys of the view of the waiting turn (the server compares both with the hashes the plan holds). */
 export const assistantConfirmationSchema = z.strictObject({
   pendingId: z.string().uuid(),
   plan: z.string().max(ASSISTANT_PLAN_MAX_CHARACTERS).regex(ASSISTANT_PLAN_PATTERN),
@@ -363,7 +363,7 @@ export const assistantTurnAnswerSchema = z.union([
   /** The decision to cancel a waiting confirmation: the pending state is dropped and nothing was read. */
   z.strictObject({ ...answerTagFields, status: z.literal('cancelled') }),
   /**
-   * A heavy step of the loop waits for the analyst: the pending id and the signed plan the decision sends back, what the step would read (its tool and kind, the subject, the count with its quality, the size of the page) and the reads made so far. Nothing of the step was read.
+   * A heavy step of the loop waits for the analyst: the pending id and the sealed plan the decision sends back, what the step would read (its tool and kind, the subject, the count with its quality, the size of the page) and the reads made so far. Nothing of the step was read.
    */
   z.strictObject({
     ...answerTagFields,

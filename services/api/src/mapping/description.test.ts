@@ -59,9 +59,16 @@ describe('the description of a type', () => {
     expect(typeDescriptionsOf(model.sources[0])).toEqual({
       entityTypes: [{ type: 'node_a', label: 'NodeA', displayName: 'NodeA', description: 'A thing that holds items.' }, { type: 'node_b', label: 'NodeB', displayName: 'NodeB' }],
       relationshipTypes: [{ type: 'LINKS', description: 'Joins a thing to another.' }],
+      derivedRules: [],
     });
-    expect(typeDescriptionsOf(undefined)).toEqual({ entityTypes: [], relationshipTypes: [] });
-    expect(typeDescriptionsOf(load().sources[0])).toEqual({ entityTypes: [{ type: 'node_a', label: 'NodeA', displayName: 'NodeA' }, { type: 'node_b', label: 'NodeB', displayName: 'NodeB' }], relationshipTypes: [{ type: 'LINKS' }] });
+    expect(typeDescriptionsOf(undefined)).toEqual({ entityTypes: [], relationshipTypes: [], derivedRules: [] });
+    expect(typeDescriptionsOf(load().sources[0])).toEqual({ entityTypes: [{ type: 'node_a', label: 'NodeA', displayName: 'NodeA' }, { type: 'node_b', label: 'NodeB', displayName: 'NodeB' }], relationshipTypes: [{ type: 'LINKS' }], derivedRules: [] });
+  });
+
+  it('lists with the types the ids of the derived rules the view declares', () => {
+    const derived = [{ id: 'shared', from: 'node_a', to: 'node_a', via: ['LINKS', 'node_b', 'LINKS'], rule_version: 1 }];
+    const model = parseMapping(fileOf(baseSource({ entities: entities(), relationships: relationships(), derived })), 'neburyx.yaml');
+    expect(typeDescriptionsOf(model.sources[0]).derivedRules).toEqual(['shared']);
   });
 });
 

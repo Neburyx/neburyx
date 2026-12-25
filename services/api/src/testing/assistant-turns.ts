@@ -159,6 +159,9 @@ export function typologyFile(): string {
   return typologyPath;
 }
 
+/** The key the assistant's test application signs and seals with. */
+export const ASSISTANT_SIGNING_KEY = Buffer.alloc(32, 5);
+
 export async function startAssistantApp(options: AssistantAppOptions) {
   const runStore = createMemoryAssistantRunStore({ epochOf: (investigationId, userId) => threadStore.epochOf(investigationId, userId) });
   const threadStore = createMemoryAssistantThreadStore({ blankRunText: (investigationId, userId) => runStore.blankText(investigationId, userId) });
@@ -185,7 +188,7 @@ export async function startAssistantApp(options: AssistantAppOptions) {
   extension.attachDurableAudit?.(kept);
   const logs: string[] = [];
   const armed = { open: false };
-  const rig = await startExportRig({ extension, ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() ?? '' }) }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), links: ['L-1'], ...(options.unexportable === undefined ? {} : { unexportableNode: options.unexportable }), previewOn: options.previewOn ?? true, directAudit: true, logLines: logs, ...(options.name === undefined ? {} : { name: options.name }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), answer: (call) => (armed.open ? lookupAnswer(call, rig.mapping, options.respond, options.held, (entityType, id) => (entityType === 'widget' && (id === 'W-1' || id === 'W-2') ? widgetNode(id, options.name?.(id) ?? 'Ana Silva') : entityType === 'gadget' && id === 'GT-1' ? gadgetNode() : undefined), new Set(['gadget'])) : undefined) });
+  const rig = await startExportRig({ extension, signingKey: ASSISTANT_SIGNING_KEY, ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() ?? '' }) }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), links: ['L-1'], ...(options.unexportable === undefined ? {} : { unexportableNode: options.unexportable }), previewOn: options.previewOn ?? true, directAudit: true, logLines: logs, ...(options.name === undefined ? {} : { name: options.name }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), answer: (call) => (armed.open ? lookupAnswer(call, rig.mapping, options.respond, options.held, (entityType, id) => (entityType === 'widget' && (id === 'W-1' || id === 'W-2') ? widgetNode(id, options.name?.(id) ?? 'Ana Silva') : entityType === 'gadget' && id === 'GT-1' ? gadgetNode() : undefined), new Set(['gadget'])) : undefined) });
   const investigation = await rig.open();
   armed.open = true;
   const body = (message: string, over: Record<string, unknown> = {}) => ({ sourceId: 'demo', investigationId: investigation.id, message, viewElementKeys: [], ...over });

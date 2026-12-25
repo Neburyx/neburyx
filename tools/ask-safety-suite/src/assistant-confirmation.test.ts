@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { openedPayload } from '../../../ee/ask/src/assistant/plan-token.js';
+import { createSigner } from '../../../services/api/src/ask/signing-key.js';
 import { removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
+import { ASSISTANT_SIGNING_KEY } from '../../../services/api/src/testing/assistant-turns.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import { startAssistantRig, type AssistantRig } from './assistant-rig.js';
@@ -91,7 +94,8 @@ describe('a heavy step of the loop runs only after the analyst confirms', () => 
     const changed = await rig.turn('another message', [], { confirmation: { pendingId: waiting.pendingId, plan: waiting.plan, decision: 'confirm' } });
     expect(changed.body).toMatchObject({ status: 'confirmation-invalid' });
     const [expiry = '', payload = '', signature = ''] = waiting.plan.split('.');
-    const altered = `${expiry}.${Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')), wait: { tool: 'byId', values: { id: 'W-1' } } })).toString('base64url')}.${signature}`;
+    const middle = Math.floor(payload.length / 2);
+    const altered = `${expiry}.${payload.slice(0, middle)}${payload[middle] === 'A' ? 'B' : 'A'}${payload.slice(middle + 1)}.${signature}`;
     expect((await decide(rig, { ...waiting, plan: altered }, 'confirm', [])).body).toMatchObject({ status: 'confirmation-invalid' });
     expect(pagesOf(rig)).toBe(0);
     await rig.close();
@@ -111,7 +115,9 @@ describe('what a confirmation holds', () => {
     if (answer.body['status'] !== 'confirmation') throw new Error('not waiting');
     const held = answer.body as { pendingId: string; plan: string };
     const [, payload = ''] = held.plan.split('.');
-    const plan = Buffer.from(payload, 'base64url').toString('utf8');
+    // the browser that holds the plan reads nothing of it
+    expect(Buffer.from(payload, 'base64url').toString('utf8')).not.toMatch(/sharedGadget|counters/);
+    const plan = openedPayload(createSigner(ASSISTANT_SIGNING_KEY), payload);
     expect(Object.keys(JSON.parse(plan) as object).filter((key) => key !== 'runId').sort()).toEqual(['counters', 'fromView', 'messageHash', 'steps', 'viewHash', 'wait']);
     expect(plan).not.toContain(OWNER);
     expect(JSON.stringify(answer.body)).not.toContain(OWNER);
@@ -121,16 +127,17 @@ describe('what a confirmation holds', () => {
     await rig.close();
   });
 
-  it('shows a value the model gave a step as Ask shows it, because the gate accepted it as a parameter, and it reaches the source as a parameter only, never inside a statement', async () => {
+  it('shows a value the model gave a step only to a person who already has it, and it reaches the source as a parameter only, never inside a statement', async () => {
     const hostile = 'x; MATCH (n) DETACH DELETE n';
-    const rig = await startAssistantRig({ stub, respond: withRows, stores: true });
-    const answer = await rig.turn(MESSAGE, [ROUTE, JSON.stringify({ tool: 'sharedGadget', values: { id: hostile } })]);
-    expect(answer.body['status']).toBe('confirmation');
-    const step = (answer.body as { step: { subject?: string } }).step;
-    expect(step.subject).toBe(hostile);
-    expect(rig.reads().every((call) => !call.cypher.includes('DETACH'))).toBe(true);
-    expect(rig.reads().some((call) => Object.values(call.parameters).includes(hostile))).toBe(true);
-    await rig.close();
+    for (const [message, status] of [[MESSAGE, 'not-answered'], [`${MESSAGE} ${hostile}`, 'confirmation']] as const) {
+      const rig = await startAssistantRig({ stub, respond: withRows, stores: true });
+      const answer = await rig.turn(message, [ROUTE, JSON.stringify({ tool: 'sharedGadget', values: { id: hostile } })]);
+      expect(answer.body['status'], message).toBe(status);
+      expect((answer.body as { step?: { subject?: string } }).step?.subject).toBe(status === 'confirmation' ? hostile : undefined);
+      expect(rig.reads().every((call) => !call.cypher.includes('DETACH'))).toBe(true);
+      expect(rig.reads().some((call) => Object.values(call.parameters).includes(hostile))).toBe(true);
+      await rig.close();
+    }
   });
 });
 
