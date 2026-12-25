@@ -313,7 +313,7 @@ export function checkAuditRouting(files: readonly SourceFile[], inventoryText: s
         const bad = calls.find((call) => !call.exempt && !call.passesTransaction);
         if (bad !== undefined) report(path, lineOf(file.text, bad.index), row.action, 'a call that records an event of a privileged writer passes `{ transaction }` as its options (a queued refusal goes through `refusalAudit`, a failed attempt carries `result: \'failed\'`)');
         else if (calls.length === 0 && !writesInTransaction(product, path)) report(path, 1, row.action, 'a privileged event is written through the transaction of its change');
-      } else if (row.result === 'refused' && !/\brefusalAudit\.record\(/.test(file?.text ?? '')) report(path, 1, row.action, 'a refusal is recorded through the queued member `refusalAudit`');
+      } else if (row.path === 'queued' && row.result === 'refused' && !/\brefusalAudit\.record\(/.test(file?.text ?? '')) report(path, 1, row.action, 'a refusal is recorded through the queued member `refusalAudit`');
     }
   }
   checkDurableReads(inventory, byPath, report);

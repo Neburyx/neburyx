@@ -132,7 +132,9 @@ The table is checked against the code (`pnpm test` runs the check in `tools/work
 | `investigation.list.oversight` | denied | queued | `services/api/src/investigations/oversight-list.ts` | A person who is not an Administrator asked for that list: refused before anything is read. |
 | `investigation.open` | denied | queued | `services/api/src/investigations/source-access.ts` | A saved investigation, or a view of one, asked for by a person who no longer holds the grant on its source: answered as one that does not exist, before anything stored is read out. No source is read, so the event carries no data. |
 | `investigation.open.oversight` | success | durable | `services/api/src/investigations/oversight-open.ts` | An Administrator's read-only open of another person's investigation: it is answered only once its event is stored, once for each open. The event holds the investigation, its source and, as the resource, the person who owns it, and nothing of its content. |
-| `investigation.open.oversight` | denied | queued | `services/api/src/investigations/oversight-open.ts` | Such an open refused: by a person who is not an Administrator, before anything is read, or for a source they hold no grant on, which is named in the event and answered as an investigation that does not exist even when the event cannot be queued. |
+| `investigation.open.oversight` | denied | queued | `services/api/src/investigations/oversight-open.ts` | Such an open by a person who is not an Administrator, refused before anything is read. |
+| `investigation.open.oversight` | denied | durable | `services/api/src/investigations/oversight-open.ts` | Such an open of an investigation on a source the Administrator holds no grant on. The event names the source. It is answered as an investigation that does not exist, and only once the event is stored. |
+| `investigation.open.oversight` | refused | durable | `services/api/src/investigations/oversight-open.ts` | Such an open of an ID with nothing to show: unknown, not an ID, deleted or the Administrator's own. Answered `NOT_FOUND` only once the event is stored. The event names no investigation. |
 | `investigation.purge` | any | privileged | `services/api/src/jobs/maintenance.ts` | The retention job deletes investigations: a privileged deletion, written with it, and the export files are removed after the commit. |
 | `investigation.reopen` | any | privileged | `services/api/src/investigations/status-change.ts` | Investigation status, delete and restore are privileged: the event commits with the change and fails with it. |
 | `investigation.restore` | any | privileged | `services/api/src/investigations/investigation-service.ts` | Investigation status, delete and restore are privileged: the event commits with the change and fails with it. |
@@ -240,7 +242,7 @@ A heavy step of the loop that waits for the analyst writes `assistant.confirmati
 
 The stored model-run records (`ask_runs`, `summary_runs`, `summary_run_calls`, `summary_run_removals`, `assistant_runs`, `assistant_run_calls`) and the history of a saved pattern (`pattern_events`) are records of what was done, not audit events. They are written through queues of their own, which `GET /readyz` counts with the audit events.
 
-An ID that names no record of the person's own (an investigation, export, run or checked list that does not exist, is another person's or is not an ID at all) writes no event of its own: there is no access to refuse, only an address that leads nowhere.
+An ID that names no record of the person's own (an investigation, export, run or checked list that does not exist, is another person's or is not an ID at all) writes no event of its own: there is no access to refuse, only an address that leads nowhere. An Administrator's open of another person's investigation is the exception: every `NOT_FOUND` of it is stored before it is given.
 
 ## Settings
 

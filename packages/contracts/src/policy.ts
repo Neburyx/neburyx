@@ -98,6 +98,6 @@ export interface PolicyProvider {
   authorizeSource(request: SourceAuthorizationRequest): Promise<SourceDecision>;
   /** What the person may do, with no source in question: their capabilities, the sensitive-properties grant, the restricted types and the policy version. A provider without it is read as the Community policy, except that the person's `pii` values are masked. */
   decidePerson?(request: PersonAuthorizationRequest): Promise<PolicyDecision>;
-  /** What the person may do on one source: the decision of `decidePerson` with that source's grant, the sensitive-properties grant of the grant and the version of the person on the source. */
+  /** What the person may do on one source: the decision of `decidePerson` with that source's grant, the sensitive-properties grant of the grant and the version of the person on the source. It is also asked about IDs no configured source has, the empty one among them, and does not throw for them. */
   decideSource?(request: SourceAuthorizationRequest): Promise<PolicyDecision>;
 }

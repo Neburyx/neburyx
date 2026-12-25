@@ -167,6 +167,12 @@ describe('the call that records a privileged event', () => {
     expect(checkAuditRouting(files, refusal)).toMatchObject([{ specifier: 'export.create', reason: expect.stringContaining('refusalAudit') }]);
     expect(checkAuditRouting([files[0] ?? { path: '', text: '' }, { path: 'services/api/src/exports/export-service.ts', text: `${EXPORT_WRITER}\nawait deps.refusalAudit.record(refused);` }], refusal)).toEqual([]);
   });
+
+  it('does not need the queued member for a refusal that is stored before it is answered', () => {
+    const refusal = `${INVENTORY}\n| \`export.create\` | refused | durable | \`services/api/src/exports/export-service.ts\` | a refusal |`;
+    const files = [base[0] ?? { path: '', text: '' }, { path: 'services/api/src/exports/export-service.ts', text: EXPORT_WRITER }];
+    expect(checkAuditRouting(files, refusal)).toEqual([]);
+  });
 });
 
 describe('a row of a durable read', () => {

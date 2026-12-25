@@ -399,7 +399,8 @@ that are there.
 | evidence-packs | access changed since | `ee/evidence/src/pack-routes.test.ts` | refuses the %s under another version of the policy than the pack was captured under |
 | evidence-packs | access changed since | `ee/evidence/src/pack-routes.test.ts` | refuses the %s once the source of the investigation is another than the pack was captured from |
 | evidence-packs | access changed since | `services/api/src/evidence/pack-read-route.test.ts` | refuses the %s of a pack captured unmasked to a person the policy masks now |
-| oversight | source grant | `services/api/src/investigations/oversight-open.test.ts` | answers an unknown, a malformed, an own, a deleted and an ungranted one alike, and only the last with an event |
+| oversight | source grant | `services/api/src/investigations/oversight-open.test.ts` | answers an unknown, a malformed, an own, a deleted and an ungranted one alike, each with one stored event, and names the source only for the last |
+| oversight | source grant | `services/api/src/investigations/oversight-open.test.ts` | answers none of them NOT_FOUND when the event cannot be stored, and all of them alike |
 | oversight | source grant | `services/api/src/investigations/oversight-list.test.ts` | counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number |
 | oversight | role | `services/api/src/investigations/oversight-open.test.ts` | refuses a person of the role %s, with a denied event and nothing of it |
 | oversight | role | `services/api/src/investigations/oversight-list.test.ts` | refuses a person of the role %s, with a denied event and nothing read |

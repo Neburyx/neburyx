@@ -236,6 +236,10 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     findReusableInvestigation: (query) => Promise.resolve(reusableOf(investigations, query)),
     readInvestigationSourceId: (id, ownerId) => Promise.resolve(investigations.find((candidate) => candidate.id === id && candidate.ownerId === ownerId)?.sourceId),
     readInvestigation: (id, ownerId) => storedOf(id, liveOf(id, ownerId)),
+    readOversightTarget: (id) => {
+      const row = investigations.find((candidate) => candidate.id === id && !deletedAt.has(id));
+      return Promise.resolve(row === undefined ? undefined : { ownerId: row.ownerId, sourceId: row.sourceId });
+    },
     readForOversight: (id) => {
       const investigation = investigations.find((row) => row.id === id && !deletedAt.has(id));
       const draft = drafts.find((candidate) => candidate.investigationId === id);

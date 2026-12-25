@@ -295,6 +295,8 @@ export interface InvestigationStore {
   createInvestigation(input: NewInvestigation): Promise<CreatedInvestigation>;
   findReusableInvestigation(query: ReusableQuery): Promise<InvestigationRow | undefined>;
   readInvestigation(id: string, ownerId: string): Promise<StoredInvestigation | undefined>;
+  /** Whose an undeleted investigation is and on which source, whoever owns it: what the oversight open decides on before it reads the documents. */
+  readOversightTarget(id: string): Promise<Pick<InvestigationRow, 'ownerId' | 'sourceId'> | undefined>;
   /** Whoever owns it: only for the oversight open, which decides who may have it. */
   readForOversight(id: string): Promise<ReviewedInvestigation | undefined>;
   /** The owner's deleted investigation that can still be restored, read as `readInvestigation` reads a live one: what a restore would answer with. */
@@ -457,6 +459,12 @@ async function readStoredRow(db: pg.Pool, state: 'i.deleted_at IS NULL' | 'i.del
   const [record] = result.rows;
   if (record === undefined) return undefined;
   return { investigation: rowOf(record), draft: { id: record.draft_id, version: record.draft_version, layout: record.layout, queryContext: record.query_context, notes: record.notes, basedOnViewId: record.based_on_view_id, mappingHash: record.mapping_hash, access: record.saved_access }, savedAt: record.saved_at === null ? null : record.saved_at.toISOString() };
+}
+
+export async function readOversightTarget(db: pg.Pool, id: string): Promise<Pick<InvestigationRow, 'ownerId' | 'sourceId'> | undefined> {
+  const result = await db.query<{ readonly owner_id: string; readonly source_id: string }>('SELECT owner_id, source_id FROM investigations WHERE id = $1 AND deleted_at IS NULL', [id]);
+  const [record] = result.rows;
+  return record === undefined ? undefined : { ownerId: record.owner_id, sourceId: record.source_id };
 }
 
 export async function readForOversight(db: pg.Pool, id: string): Promise<ReviewedInvestigation | undefined> {

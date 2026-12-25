@@ -119,49 +119,72 @@ describe('who may open another person\'s investigation', () => {
     expect(events).toEqual([]);
   });
 
+  it('refuses a person who is not an Administrator though the queue does not take the event', async () => {
+    const { save, get } = await started({ person: { ...administrator, role: 'investigator' }, failRefusalAudit: true });
+    await save();
+    expect((await get()).body.error?.code).toBe('ACCESS_DENIED');
+  });
+
   it('is not a request where no one signs in', async () => {
     const { save, get } = await started({ signedIn: false });
     await save();
     expect((await get()).body.error?.code).toBe('INVALID_REQUEST');
   });
 
-  it('answers an unknown, a malformed, an own, a deleted and an ungranted one alike, and only the last with an event', async () => {
+  type Rig = Awaited<ReturnType<typeof started>>;
+  /** Each way an ID names nothing the Administrator may open; the last is on a source without their grant. */
+  const NOTHING_TO_OPEN: readonly (readonly [(rig: Rig) => Promise<unknown>, string])[] = [
+    [() => Promise.resolve(), '0192f000-0000-7000-8000-00000000ffff'],
+    [() => Promise.resolve(), 'not-an-id'],
+    [(rig) => rig.save({ ownerId: ADMIN }), ID],
+    [async (rig) => { await rig.save(); await rig.store.deleteInvestigation({ investigationId: ID, ownerId: OTHER, expectedVersion: 1, retentionDays: 30, beforeCommit: () => Promise.resolve() }); }, ID],
+    [(rig) => rig.save({ sourceId: 'secret' }), ID],
+  ];
+
+  async function answersTo(options: Parameters<typeof started>[0] = {}) {
     const answers: unknown[] = [];
-    const eventsOf: number[] = [];
-    for (const [arrange, asked] of [
-      [() => Promise.resolve(), '0192f000-0000-7000-8000-00000000ffff'],
-      [() => Promise.resolve(), 'not-an-id'],
-      [(rig: Awaited<ReturnType<typeof started>>) => rig.save({ ownerId: ADMIN }), ID],
-      [async (rig: Awaited<ReturnType<typeof started>>) => { await rig.save(); await rig.store.deleteInvestigation({ investigationId: ID, ownerId: OTHER, expectedVersion: 1, retentionDays: 30, beforeCommit: () => Promise.resolve() }); }, ID],
-      [(rig: Awaited<ReturnType<typeof started>>) => rig.save({ sourceId: 'secret' }), ID],
-    ] as const) {
-      const rig = await started();
+    const rigs: Rig[] = [];
+    for (const [arrange, asked] of NOTHING_TO_OPEN) {
+      const rig = await started(options);
       await arrange(rig);
       const answer = await rig.get(asked);
       answers.push([answer.status, answer.body.error?.code, answer.body.error?.message]);
-      eventsOf.push(rig.refusals.length + rig.events.length);
+      rigs.push(rig);
     }
     expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
-    expect(answers[0]).toEqual([404, 'NOT_FOUND', expect.any(String)]);
-    expect(eventsOf).toEqual([0, 0, 0, 0, 1]);
+    return { first: answers[0], rigs };
+  }
+
+  it('answers an unknown, a malformed, an own, a deleted and an ungranted one alike, each with one stored event, and names the source only for the last', async () => {
+    const { first, rigs } = await answersTo();
+    expect(first).toEqual([404, 'NOT_FOUND', expect.any(String)]);
+    const refused = { actorId: ADMIN, actorRole: 'administrator', action: 'investigation.open.oversight', result: 'refused', traceId: expect.any(String) };
+    expect(rigs.map((rig) => rig.events)).toEqual([[refused], [refused], [refused], [refused], [{ ...refused, result: 'denied', sourceId: 'secret' }]]);
+    expect(rigs.flatMap((rig) => rig.refusals)).toEqual([]);
   });
 
-  it('names the source in the denied event of an ungranted one, and answers NOT_FOUND though the event is lost', async () => {
-    const recorded = await started();
-    await recorded.save({ sourceId: 'secret' });
-    await recorded.get();
-    expect(recorded.refusals).toEqual([expect.objectContaining({ action: 'investigation.open.oversight', result: 'denied', sourceId: 'secret' })]);
-    const lost = await started({ failRefusalAudit: true });
-    await lost.save({ sourceId: 'secret' });
-    expect((await lost.get()).body.error?.code).toBe('NOT_FOUND');
+  it('answers none of them NOT_FOUND when the event cannot be stored, and all of them alike', async () => {
+    const { first } = await answersTo({ failAudit: true });
+    expect(first).toEqual([503, 'AUDIT_UNAVAILABLE', expect.any(String)]);
   });
 
-  it.each(['decidePerson', 'decideSource'] as const)('answers nothing of it when %s of the policy fails', async (question) => {
-    const { save, get, events } = await started({ policy: { ...createRolePolicy(), [question]: () => Promise.reject(new Error('the policy could not answer')) } });
+  it('answers nothing of it when decidePerson of the policy fails', async () => {
+    const { save, get, events } = await started({ policy: { ...createRolePolicy(), decidePerson: () => Promise.reject(new Error('the policy could not answer')) } });
     await save();
     const answer = await get();
     expect([answer.status, answer.body.error?.code, Object.keys(answer.body)]).toEqual([500, 'INTERNAL_ERROR', ['error']]);
     expect(events).toEqual([]);
+  });
+
+  it('answers every one of them as a fault when decideSource of the policy fails, as it answers one that is there', async () => {
+    const policy: PolicyProvider = { ...createRolePolicy(), decideSource: () => Promise.reject(new Error('the policy could not answer')) };
+    const { first, rigs } = await answersTo({ policy });
+    expect(first).toEqual([500, 'INTERNAL_ERROR', expect.any(String)]);
+    const there = await started({ policy });
+    await there.save();
+    const answer = await there.get();
+    expect([answer.status, answer.body.error?.code, answer.body.error?.message]).toEqual(first);
+    expect([...rigs, there].flatMap((rig) => rig.events)).toEqual([]);
   });
 });
 
@@ -290,12 +313,20 @@ describe('an open under oversight', () => {
 });
 
 describe('what an oversight open reaches', () => {
-  it('asks the store for the one stored investigation and for nothing made from it', async () => {
+  it('asks the store whose the one stored investigation is, then for it, and for nothing made from it', async () => {
     const { save, open, asked } = await started();
     await save();
     asked.length = 0;
     await open();
-    expect(asked).toEqual(['readForOversight']);
+    expect(asked).toEqual(['readOversightTarget', 'readForOversight']);
+  });
+
+  it('does not read the documents of an investigation on a source without a grant', async () => {
+    const { save, get, asked } = await started();
+    await save({ sourceId: 'secret' });
+    asked.length = 0;
+    await get();
+    expect(asked).toEqual(['readOversightTarget']);
   });
 
   it("leaves the reads of its elements to be the reader's own reads, masked and audited as theirs", async () => {

@@ -142,7 +142,7 @@ describe('the oversight open against Postgres', () => {
     await app.close();
   });
 
-  it('answers a deleted investigation and one on a source without a grant as it answers an unknown ID, and writes nothing', async () => {
+  it('answers a deleted investigation and one on a source without a grant as it answers an unknown ID, records each and changes nothing', async () => {
     const { database, app, events, add, get, stored } = await running();
     const deleted = await add('demo');
     await rows(database.ownerUrl, `UPDATE investigations SET deleted_at = now(), purge_after = now() + interval '30 days' WHERE id = $1`, [deleted]);
@@ -157,7 +157,11 @@ describe('the oversight open against Postgres', () => {
     expect(unknown.status).toBe(404);
     expect([await errorOf(deleted), await errorOf(ungranted)]).toEqual([unknown, unknown]);
     expect(await stored()).toEqual(before);
-    expect(events).toEqual([]);
+    expect(events.map(({ action, result, sourceId }) => [action, result, sourceId])).toEqual([
+      ['investigation.open.oversight', 'refused', undefined],
+      ['investigation.open.oversight', 'refused', undefined],
+      ['investigation.open.oversight', 'denied', 'secret'],
+    ]);
     await app.close();
   });
 });
