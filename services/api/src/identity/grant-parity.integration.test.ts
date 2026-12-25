@@ -161,7 +161,7 @@ const NAMES_NO_SOURCE: Readonly<Record<string, string>> = {
 
 function plain(answer: { readonly statusCode: number; readonly body: string; readonly headers: Readonly<Record<string, unknown>> }) {
   const body = answer.body.replace(/"traceId":"[^"]*"/g, '"traceId":"-"');
-  return { status: answer.statusCode, body, cache: answer.headers['cache-control'], type: answer.headers['content-type'] };
+  return { status: answer.statusCode, body, cache: answer.headers['cache-control'], type: answer.headers['content-type'], replay: answer.headers['idempotent-replay'] };
 }
 
 async function setUp(options: Parameters<typeof install>[1] = {}): Promise<{ installation: Installation; person: Session; grant: () => Promise<unknown>; revoke: () => Promise<unknown> }> {
@@ -235,6 +235,17 @@ describe('a source with no grant', () => {
     expect(installation.executor.calls.length).toBe(reads);
     expect(replayed).toEqual(unknown);
     expect([403, 404]).toContain(replayed.status);
+  });
+
+  it.each(PATHS.filter((path) => path.keyed === true))('answers the same key again for $label as it does for a source that is not configured, to a person without the grant from the start', async ({ send }) => {
+    const { installation, person, revoke } = await setUp();
+    await revoke();
+    const keyHeld = newKey();
+    const keyUnknown = newKey();
+    await installation.call(person, send(KNOWN, keyHeld));
+    await installation.call(person, send(UNKNOWN, keyUnknown));
+    const known = plain(await installation.call(person, send(KNOWN, keyHeld)));
+    expect(known).toEqual(plain(await installation.call(person, send(UNKNOWN, keyUnknown))));
   });
 
   it.each(PATHS.filter((path) => path.reads))('answers $label as a source that is not configured when the grant is on a source that is not in the mapping, and reads nothing', async ({ send }) => {
