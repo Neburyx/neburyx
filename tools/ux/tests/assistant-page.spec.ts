@@ -300,6 +300,17 @@ test.describe('The Assistant page', () => {
     await test.info().attach('access-changed-page', { body: await page.screenshot(), contentType: 'image/png' });
   });
 
+  test('shows the question of an earlier answer that could not be checked, and Try again on the newest one alone', async ({ page }) => {
+    await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: STATUS }));
+    await page.route((url) => /^\/v1\/assistant\/investigations\/[^/]+\/thread$/.test(url.pathname), (route) => route.fulfill({ json: { turns: [{ id: '0192f000-0000-7000-8000-000000000001', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'view', outcome: 'answered', question: 'Which accounts share a device?', unchecked: true }, { id: '0192f000-0000-7000-8000-000000000002', seq: 2, at: '2026-11-18T10:01:00.000Z', route: 'view', outcome: 'answered', question: 'What is connected to this account?', unchecked: true, retry: true }], earlierTurns: 0, previousThreadClearedAt: null } }));
+    await page.route((url) => url.pathname === '/v1/assistant/threads', (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+    await openPage(page);
+    await expect(page.getByText('This answer could not be checked, so it is not shown.')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeInViewport();
+    await test.info().attach('unchecked-page', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+
   test('opens a stored chat at its latest turn, just above the composer', async ({ page }) => {
     await openStoredPage(page);
     await expect(page.getByText('Question number 16', { exact: false })).toBeVisible();

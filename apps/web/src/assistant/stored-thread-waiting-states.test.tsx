@@ -63,3 +63,45 @@ describe('the stored Assistant thread while it is read', () => {
     expect(reads.calls).toHaveLength(2);
   });
 });
+
+describe('a stored answer that could not be checked', () => {
+  const stored = (seq: number, over: Partial<AssistantThreadResponse['turns'][number]>) => ({ id: `0192f000-0000-7000-8000-0000000000b${String(seq)}`, seq, at: '2026-11-18T10:00:00.000Z', route: 'view' as const, outcome: 'answered' as const, question: `Question ${String(seq)}?`, ...over });
+  const of = (...turns: AssistantThreadResponse['turns']): AssistantThreadResponse => ({ turns, earlierTurns: 0, previousThreadClearedAt: null, epoch: 0 });
+  const sentence = { blocks: [{ kind: 'sentences' as const, items: [{ item: { state: 'text' as const, text: 'Jordan is listed.' }, cites: [] }] }] };
+  const buttons = () => screen.queryAllByRole('button', { name: ASSISTANT_COPY.tryAgain });
+
+  it('draws the question and the one line, with Try again only where the server offers it, and one press checks every one again', async () => {
+    const reads = await open();
+    await end('answer', reads.calls[0], of(stored(1, { unchecked: true }), stored(2, { unchecked: true, retry: true }), stored(3, { unchecked: true })), READ_WAIT_MS, () => undefined);
+    expect(timesSaid(ASSISTANT_COPY.storedUnchecked)).toBe(3);
+    expect(screen.getByText('Question 1?')).toBeTruthy();
+    expect(buttons()).toHaveLength(1);
+    expect(buttons()[0]?.closest('[data-stored-turn]')?.getAttribute('data-stored-turn')).toBe('2');
+
+    await press(buttons()[0] as HTMLElement);
+    expect(reads.calls).toHaveLength(2);
+    expect(buttons()[0]).toHaveProperty('disabled', true);
+    expect(document.activeElement?.getAttribute('data-stored-turn')).toBe('2');
+    await end('answer', reads.calls[1], of(stored(1, { answer: sentence }), stored(2, { accessChanged: true }), stored(3, { unchecked: true })), READ_WAIT_MS, () => undefined);
+    expect(screen.getByText('Jordan is listed.')).toBeTruthy();
+    expect(screen.getByText(ASSISTANT_COPY.storedAccessChanged)).toBeTruthy();
+    expect(timesSaid(ASSISTANT_COPY.storedUnchecked)).toBe(1);
+    expect(buttons()).toHaveLength(0);
+  });
+
+  it('keeps the button where the check again fails', async () => {
+    const reads = await open();
+    await end('answer', reads.calls[0], of(stored(1, { unchecked: true, retry: true })), READ_WAIT_MS, () => undefined);
+    await press(buttons()[0] as HTMLElement);
+    await end('failure', reads.calls[1], of(), READ_WAIT_MS, () => undefined);
+    expect(buttons()[0]).toHaveProperty('disabled', false);
+  });
+
+  it('says that part of an answer is left out, with what is left of it or alone', async () => {
+    const reads = await open();
+    await end('answer', reads.calls[0], of(stored(1, { answer: sentence, leftOut: true }), stored(2, { leftOut: true }), stored(3, { answer: sentence })), READ_WAIT_MS, () => undefined);
+    expect(timesSaid(ASSISTANT_COPY.storedLeftOut)).toBe(2);
+    expect(timesSaid('Jordan is listed.')).toBe(2);
+    expect(document.querySelectorAll('.assistant-stored-row')).toHaveLength(0);
+  });
+});

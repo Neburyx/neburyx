@@ -1,0 +1,110 @@
+import type { ElementRef, StoredElements } from '@neburyx/contracts';
+import { describe, expect, it } from 'vitest';
+import { AppError, RequestCancelled } from '../errors.js';
+import type { ReadRefsCall, ReadRefsService } from '../graph/read-refs-service.js';
+import type { Restriction } from '../mapping/narrow.js';
+import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import type { InvestigationService } from './investigation-service.js';
+import type { SourceAccess } from './source-access.js';
+import { createStoredCheck } from './stored-check.js';
+
+const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
+const UNDER = 'investigator.g2.s0.m0';
+const element: ElementRef = { sourceId: 'demo', entityType: 'person', stableId: 'P-1' };
+const COPIES: readonly StoredElements[] = [{ entities: [element], relationships: [] }];
+const HIDING: Restriction = { entityTypes: ['vault'], relationshipTypes: [] };
+
+function rig(options: { readonly state?: 'available' | 'removed' | 'repointed'; readonly of?: string; readonly restriction?: Restriction; readonly now?: string; readonly then?: string; readonly read?: () => Promise<never>; readonly signal?: AbortSignal } = {}) {
+  const views: unknown[] = [];
+  const reads: ReadRefsCall[] = [];
+  const investigations = { stored: () => Promise.resolve({ investigation: { sourceId: options.of ?? 'demo', sourceState: options.state ?? 'available' } }) } as unknown as Pick<InvestigationService, 'stored'>;
+  const access = {
+    requireView: (asked: unknown) => {
+      views.push(asked);
+      return Promise.resolve({ policyVersion: (views.length > 1 ? options.then : undefined) ?? options.now ?? UNDER, view: { restriction: options.restriction }, masksValues: () => false });
+    },
+  } as unknown as SourceAccess;
+  const readRefs: ReadRefsService = {
+    read: async (call) => {
+      reads.push(call);
+      if (options.read !== undefined) await options.read();
+      return { nodes: [], edges: [], missing: { entities: [], edges: [] } };
+    },
+  };
+  const check = createStoredCheck({ investigations, access, readRefs })({ traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, ...(options.signal === undefined ? {} : { signal: options.signal }) });
+  const of = (madeUnder: string | undefined = UNDER, copies = COPIES) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder }, copies);
+  return { of, views, reads };
+}
+
+describe('whether copies kept of an investigation may still be served', () => {
+  it('asks nothing with no sign-in', async () => {
+    const { of, views, reads } = rig({ state: 'removed', restriction: HIDING });
+    expect(await of('none')).toEqual({ restricted: false, sourceChanged: false, copies: ['checked'] });
+    expect([views, reads]).toEqual([[], []]);
+  });
+
+  it.each(['removed', 'repointed'] as const)('serves none of a source since %s, and reads nothing of what stands there now', async (state) => {
+    const { of, views, reads } = rig({ state, restriction: HIDING });
+    expect(await of()).toEqual({ restricted: false, sourceChanged: true, copies: ['unchecked'] });
+    expect([views, reads]).toEqual([[], []]);
+  });
+
+  it('reads nothing of the source where the person’s access hides no type', async () => {
+    const { of, views, reads } = rig();
+    expect(await of()).toEqual({ restricted: false, sourceChanged: false, copies: ['checked'] });
+    expect(views).toEqual([expect.not.objectContaining({ rate: 'count' })]);
+    expect(reads).toEqual([]);
+  });
+
+  it('reads every element again where it hides one', async () => {
+    const { of, reads } = rig({ restriction: HIDING });
+    expect(await of()).toEqual({ restricted: true, sourceChanged: false, copies: ['checked'] });
+    expect(reads).toHaveLength(1);
+  });
+
+  it('stops asking a busy source once the client has given up', async () => {
+    const client = new AbortController();
+    const { of, reads } = rig({
+      restriction: HIDING,
+      signal: client.signal,
+      read: () => {
+        client.abort();
+        return Promise.reject(new AppError('SOURCE_BUSY'));
+      },
+    });
+    await expect(of()).rejects.toBeInstanceOf(RequestCancelled);
+    expect(reads).toHaveLength(1);
+  });
+
+  it('is CONFLICT where the decision allows other things than the copies were judged under', async () => {
+    const { of, reads } = rig({ restriction: HIDING, now: 'investigator.g2.s0.m1' });
+    await expect(of()).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(reads).toEqual([]);
+  });
+
+  it.each(['investigator.g2.s0.m1', 'investigator.g2.s1.m0'])('is CONFLICT where the decision changes to %s between its two decisions', async (then) => {
+    const { of, reads } = rig({ restriction: HIDING, then });
+    await expect(of()).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(reads).toEqual([]);
+  });
+
+  it.each(['unreadable-node', 'unreadable-edge', 'read-failed', 'read-cut'] as const)('does not check, with nothing to try again, a copy whose read is refused as %s', async (reason) => {
+    const { of } = rig({ restriction: HIDING, read: () => Promise.reject(new AppError('INTERNAL_ERROR', undefined, reason)) });
+    expect(await of()).toMatchObject({ copies: ['unchecked'] });
+  });
+
+  it('leaves any other internal error an error', async () => {
+    const { of } = rig({ restriction: HIDING, read: () => Promise.reject(new AppError('INTERNAL_ERROR')) });
+    await expect(of()).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
+  it('is not checked for another source than the investigation’s', async () => {
+    const { of } = rig({ of: 'other' });
+    await expect(of()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('leaves a read that cannot be audited as AUDIT_UNAVAILABLE', async () => {
+    const { of } = rig({ restriction: HIDING, read: () => Promise.reject(new AppError('AUDIT_UNAVAILABLE')) });
+    await expect(of()).rejects.toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
+  });
+});

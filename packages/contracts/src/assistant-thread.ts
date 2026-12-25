@@ -57,7 +57,8 @@ const bindsItsCites = (item: { readonly form: string; readonly segments?: readon
 /** An item of a stored answer: its text in one form, or its segments. A table cell may be empty (a property with no value); a sentence and a label may not. */
 const storedCell = (max: number) => z.union([textItem(max, 0), boundItem]);
 /** A sentence of a stored answer: its text or its segments, and the references of the elements it cites; a binding is to an element it cites. */
-const storedSentence = z.union([textItem(THREAD_SENTENCE_MAX).extend({ cites: storedCites }), boundItem.extend({ cites: storedCites })]).refine(bindsItsCites, { message: 'a binding is to an element the sentence cites' });
+/** `by` marks a sentence the server wrote itself, not the model: a fixed sentence, or the operator's description of a type. */
+const storedSentence = z.union([textItem(THREAD_SENTENCE_MAX).extend({ cites: storedCites, by: z.literal('server').optional() }), boundItem.extend({ cites: storedCites })]).refine(bindsItsCites, { message: 'a binding is to an element the sentence cites' });
 
 /**
  * The stored form of an answer: its ordered blocks. A block is sentences, a table (its title is the server's own fixed text and is not kept; the columns are labels, each cell is an item) or a refusal (its fixed sentence and the overview a verdict
@@ -166,7 +167,7 @@ export const readAnswerSchema = z.strictObject({
         z.strictObject({ kind: z.literal('refusal'), sentence: z.union([readText, readWithheld]), overview: z.array(z.object({ item: readItem, cites: readCited }).strict()).min(1).max(ASSISTANT_OVERVIEW_SENTENCES_MAX).optional() }),
       ]),
     )
-    .min(1)
+    /** None where every block was left out as unchecked and only the screening lines stand. */
     .max(THREAD_ANSWER_BLOCKS_MAX),
 });
 export type ReadAnswer = z.infer<typeof readAnswerSchema>;
@@ -189,6 +190,12 @@ export const assistantThreadTurnSchema = z.strictObject({
   answer: readAnswerSchema.optional(),
   /** The turn was made under other access to its source than the person has now: nothing of its answer is sent, nor its counts, intent or cause. */
   accessChanged: z.literal(true).optional(),
+  /** Something the turn holds can no longer be read, or could not be checked: nothing of its answer is sent, nor its counts, intent or cause. */
+  unchecked: z.literal(true).optional(),
+  /** On the newest turn that is unchecked because its source could not be reached: reading the thread again checks every one of them again. */
+  retry: z.literal(true).optional(),
+  /** A sentence or line of the answer was left out because it cannot be checked. */
+  leftOut: z.literal(true).optional(),
 });
 
 /** How many of the most recent turns of a thread one read gives, and the most a setting may raise it to. Working limits, not taken from a source, to be measured with the other provisional settings; they bound the answer and what the panel draws and trim nothing that is stored. */

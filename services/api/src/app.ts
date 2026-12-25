@@ -72,6 +72,7 @@ import { SOURCE_READ_AUDIT_ACTION, createElementsReader, createInvestigationChec
 import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
 import { createDraftBasis } from './investigations/draft-basis.js';
+import { createStoredCheck } from './investigations/stored-check.js';
 import { createVisibleItems } from './investigations/visible-items.js';
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
@@ -604,6 +605,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const captureReaders: { current?: NonNullable<ExtensionMount['readCaptureFor']> } = {};
   const elementReaders: { current?: NonNullable<ExtensionMount['readElementsFor']>; source?: NonNullable<ExtensionMount['readSourceElementsFor']> } = {};
   const investigationChecks: { current?: NonNullable<ExtensionMount['investigationReadableFor']> } = {};
+  const storedChecks: { current?: NonNullable<ExtensionMount['checkStoredFor']> } = {};
   const investigationIdentities: { current?: NonNullable<ExtensionMount['investigationIdentityFor']> } = {};
   const investigationAnchors: { current?: NonNullable<ExtensionMount['investigationAnchorFor']> } = {};
   const chatInvestigationLists: { current?: NonNullable<ExtensionMount['chatInvestigationsFor']> } = {};
@@ -647,6 +649,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       readElementsFor: (context) => elementReaders.current?.(context),
       readSourceElementsFor: (context) => elementReaders.source?.(context),
       investigationReadableFor: (context) => investigationChecks.current?.(context),
+      checkStoredFor: (context) => storedChecks.current?.(context),
       investigationIdentityFor: (context) => investigationIdentities.current?.(context),
       investigationAnchorFor: (context) => investigationAnchors.current?.(context),
       chatInvestigationsFor: (context) => chatInvestigationLists.current?.(context),
@@ -1070,6 +1073,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     elementReaders.current = (context) => createElementsReader({ shownReader: summaryShownReader, investigations, access, mapping, ...context });
     elementReaders.source = (context) => createSourceElementsReader({ shownReader: summaryShownReader, access, ...context });
     investigationChecks.current = (context) => createInvestigationCheck({ investigations, ...context });
+    storedChecks.current = createStoredCheck({ investigations, access, readRefs });
     investigationIdentities.current = (context) => createInvestigationIdentity({ investigations, sourceIdentityHash: sourceIdentityOf(mapping.sources), ...context });
     investigationAnchors.current = ({ principal }) => async (investigationId, sourceId) => {
       const { investigation } = await investigations.stored({ id: investigationId, principal });

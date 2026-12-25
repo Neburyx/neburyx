@@ -49,7 +49,6 @@ const commonShape = {
   /** For a notice whose payload was cut, how many entries the source gave: the card says it kept some of them. */
   noticeTotals: z.array(z.strictObject({ code: z.enum(TEMPLATE_RUN_NOTICE_CODES), total: z.number().int().positive() })).max(TEMPLATE_RUN_NOTICE_CODES.length),
   stop: z.strictObject({ estimate: countSchema, threshold: z.number().int().positive() }).optional(),
-  omitted,
 };
 
 /**
@@ -57,12 +56,12 @@ const commonShape = {
  * reads again under the mask it has. The values are what the person typed, kept under the rule of the typed question.
  */
 export const storedAskResultSchema = z
-  .strictObject({ ...commonShape, lines: z.array(storedParts.line).max(ASK_RESULT_LINES_MAX), rows: z.array(storedParts.rowItem).max(ASK_RESULT_ROWS_MAX), paths: z.array(storedParts.path).max(PATHS_RESULTS_MAX) })
+  .strictObject({ ...commonShape, omitted, lines: z.array(storedParts.line).max(ASK_RESULT_LINES_MAX), rows: z.array(storedParts.rowItem).max(ASK_RESULT_ROWS_MAX), paths: z.array(storedParts.path).max(PATHS_RESULTS_MAX) })
   .refine((block) => distinctRefs(block) <= ASK_RESULT_REFS_MAX, { message: 'at most 100 references in one stored result', path: ['rows'] });
 export type StoredAskResult = z.infer<typeof storedAskResultSchema>;
 
 /** The block as the thread read sends it: a frozen text that a read may not send is `withheld`. */
-export const readAskResultSchema = z.strictObject({ ...commonShape, lines: z.array(readParts.line).max(ASK_RESULT_LINES_MAX), rows: z.array(readParts.rowItem).max(ASK_RESULT_ROWS_MAX), paths: z.array(readParts.path).max(PATHS_RESULTS_MAX) });
+export const readAskResultSchema = z.strictObject({ ...commonShape, /** Absent where the reader may not be told how many there were. */ omitted: omitted.optional(), lines: z.array(readParts.line).max(ASK_RESULT_LINES_MAX), rows: z.array(readParts.rowItem).max(ASK_RESULT_ROWS_MAX), paths: z.array(readParts.path).max(PATHS_RESULTS_MAX) });
 export type ReadAskResult = z.infer<typeof readAskResultSchema>;
 
 type StoredRow = z.infer<typeof storedParts.rowItem>;

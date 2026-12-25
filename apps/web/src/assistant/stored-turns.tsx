@@ -1,4 +1,5 @@
 import type { AssistantThreadResponse } from '@neburyx/contracts';
+import { useState } from 'react';
 import { ScreeningNotes } from './screening-notes.js';
 import { ASSISTANT_COPY, causeText, earlierText, sourcesText } from './copy.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
@@ -52,7 +53,35 @@ function StoredAnswer({ answer, valueFor, intent, reads }: { readonly answer: No
   );
 }
 
-export function StoredTurns({ turns, earlier, reads, drawsValues }: { readonly turns: AssistantThreadResponse['turns']; readonly earlier: number; readonly reads: RefReads; /** Whether some answer shown holds a bound value, so that the reading of values has something to say. */ readonly drawsValues: boolean }) {
+/** The line for an answer that could not be checked, with one press to check again where the server offers it. */
+function Unchecked({ retry }: { readonly retry: (() => Promise<unknown>) | undefined }) {
+  const [checking, setChecking] = useState(false);
+  return (
+    <div className="assistant-stored-hidden">
+      <p>{ASSISTANT_COPY.storedUnchecked}</p>
+      {retry === undefined ? null : (
+        <button
+          type="button"
+          className="ask-continue"
+          disabled={checking}
+          onClick={(event) => {
+            // the button is disabled and may go: the turn holds the focus through the check
+            event.currentTarget.closest<HTMLElement>('[data-stored-turn]')?.focus();
+            setChecking(true);
+            void retry().finally(() => setChecking(false));
+          }}
+        >
+          {ASSISTANT_COPY.tryAgain}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A turn with a question, an answer or a line saying why none is shown is drawn as a turn; any other as a row. */
+const drawnAsTurn = (turn: Turn): boolean => turn.question !== undefined || turn.answer !== undefined || turn.accessChanged === true || turn.unchecked === true || turn.leftOut === true;
+
+export function StoredTurns({ turns, earlier, reads, drawsValues, checkAgain }: { readonly turns: AssistantThreadResponse['turns']; readonly earlier: number; readonly reads: RefReads; /** Whether some answer shown holds a bound value, so that the reading of values has something to say. */ readonly drawsValues: boolean; readonly checkAgain: () => Promise<unknown> }) {
   const valueFor = valueFromReads(reads);
   return (
     <section className="assistant-stored" aria-labelledby="assistant-stored-heading">
@@ -72,12 +101,12 @@ export function StoredTurns({ turns, earlier, reads, drawsValues }: { readonly t
       {earlier > 0 ? <p className="ask-note">{earlierText(earlier)}</p> : null}
       <ol className="assistant-stored-list">
         {turns.map((turn) =>
-          turn.question === undefined && turn.answer === undefined && turn.accessChanged !== true ? (
+          !drawnAsTurn(turn) ? (
             <li key={turn.seq} className="assistant-stored-row" aria-label={rowLabelOf(turn)}>
               <RowParts turn={turn} />
             </li>
           ) : (
-            <li key={turn.seq} className="assistant-turn assistant-stored-turn" data-stored-turn={turn.seq}>
+            <li key={turn.seq} className="assistant-turn assistant-stored-turn" data-stored-turn={turn.seq} tabIndex={-1}>
               {turn.question === undefined ? null : (
                 <p className="assistant-message">
                   <span className="visually-hidden">{ASSISTANT_COPY.you}: </span>
@@ -86,14 +115,17 @@ export function StoredTurns({ turns, earlier, reads, drawsValues }: { readonly t
               )}
               {turn.accessChanged === true ? (
                 <p className="assistant-stored-hidden">{ASSISTANT_COPY.storedAccessChanged}</p>
-              ) : turn.answer === undefined ? (
+              ) : turn.unchecked === true ? (
+                <Unchecked retry={turn.retry === true ? checkAgain : undefined} />
+              ) : turn.answer === undefined && turn.leftOut !== true ? (
                 <p className="assistant-stored-row" aria-label={rowLabelOf(turn)}>
                   <RowParts turn={turn} />
                 </p>
               ) : (
                 <>
-                  {notAnsweredAlone(turn.answer) ? null : <StoredAnswer answer={turn.answer} valueFor={valueFor} intent={turn.intent} reads={reads} />}
-                  <ScreeningNotes notes={turn.answer.screenings} />
+                  {turn.answer === undefined || notAnsweredAlone(turn.answer) ? null : <StoredAnswer answer={turn.answer} valueFor={valueFor} intent={turn.intent} reads={reads} />}
+                  <ScreeningNotes notes={turn.answer?.screenings} />
+                  {turn.leftOut === true ? <p className="ask-note">{ASSISTANT_COPY.storedLeftOut}</p> : null}
                 </>
               )}
             </li>

@@ -196,7 +196,7 @@ describe('the text of a turn, stored through the strict schema', () => {
 });
 
 describe('the read of the Postgres store', () => {
-  const row = (seq: number) => ({ id: `0192f000-0000-7000-8000-0000000000${String(seq).padStart(2, '0')}`, seq, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', cause: null, intent: 'widgetById', steps: 1, cited: 2 });
+  const row = (seq: number) => ({ id: `0192f000-0000-7000-8000-0000000000${String(seq).padStart(2, '0')}`, seq, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', cause: null, intent: 'widgetById', steps: 1, cited: 2, entities: [], citation_refs: [] });
 
   it('reads in one repeatable-read, read-only transaction, the newest turns first so the oldest are the ones left out, and answers them oldest first with how many are not shown', async () => {
     const { held, statements, released } = pool({ turns: [row(7), row(6)], total: 7 });
@@ -207,6 +207,12 @@ describe('the read of the Postgres store', () => {
     expect(statements[1]).toContain('ORDER BY t.seq DESC LIMIT $3');
     expect(answer).toEqual({ turns: [expect.objectContaining({ seq: 6 }), expect.objectContaining({ seq: 7, intent: 'widgetById', citedElements: 2 })], earlierTurns: 5, previousThreadClearedAt: null, epoch: 0 });
     expect(released.count).toBe(1);
+  });
+
+  it('reads a thread one row of which holds references that are not of the stored shape, and says which turn', async () => {
+    const { held } = pool({ turns: [row(7), { ...row(6), citation_refs: [{ widget: 'A-1' }] }], total: 2 });
+    const answer = await createPgAssistantThreadStore(CONTEXT, { createPool: () => held }).read(INVESTIGATION, OWNER, 100);
+    expect(answer.turns.map((turn) => [turn.seq, turn.heldUnreadable, turn.held])).toEqual([[6, true, undefined], [7, undefined, { entities: [], citationRefs: [] }]]);
   });
 
   it('says when the person’s thread was cleared only when they have no thread since, and rolls back and answers the fixed error when a read fails', async () => {
@@ -239,7 +245,7 @@ describe('the read of the context of the Postgres store', () => {
 });
 
 describe('the text of the turns a Postgres read hands on', () => {
-  const rowOf = (seq: number, over: Record<string, unknown>) => ({ id: `0192f000-0000-7000-8000-0000000000${String(seq).padStart(2, '0')}`, seq, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', cause: null, intent: null, steps: 1, cited: 0, question_text: null, mask_on: null, answer: null, sensitivity_version: null, ...over });
+  const rowOf = (seq: number, over: Record<string, unknown>) => ({ id: `0192f000-0000-7000-8000-0000000000${String(seq).padStart(2, '0')}`, seq, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', cause: null, intent: null, steps: 1, cited: 0, entities: [], citation_refs: [], question_text: null, mask_on: null, answer: null, sensitivity_version: null, ...over });
 
   it('hands each turn its own text in the order of the turns, drops an answer that is not the stored form or not JSON and keeps its question, and none for a row with the four columns null', async () => {
     const good = { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Fixed text.', cites: [] }] }] };

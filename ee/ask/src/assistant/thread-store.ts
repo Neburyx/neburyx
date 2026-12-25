@@ -38,7 +38,8 @@ export interface AssistantContextTurn {
 
 /** A read of the thread as the store gives it: each turn as the panel is told of it, and beside it the text it kept, before the mask and the sensitivity version decide what is sent. */
 export interface AssistantThreadRead {
-  readonly turns: readonly (AssistantThreadResponse['turns'][number] & { readonly stored?: StoredTurnText })[];
+  /** Each turn with the text it kept and the references of what it ran and cited, both for the route alone. */
+  readonly turns: readonly (AssistantThreadResponse['turns'][number] & { readonly stored?: StoredTurnText; readonly held?: Pick<AssistantThreadTurnWrite, 'entities' | 'citationRefs'>; readonly heldUnreadable?: true })[];
   readonly earlierTurns: number;
   readonly previousThreadClearedAt: string | null;
   readonly epoch: number;
@@ -109,7 +110,7 @@ const INSERT_TURN =
   'INSERT INTO assistant_turns (id, thread_id, seq, at, route, outcome, cause, question_hash, intent, template_id, entities, citation_refs, steps, model_ref, prompt_version, tokens_in, tokens_out, run_id, question_text, mask_on, answer, sensitivity_version, policy_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) ON CONFLICT (id) DO NOTHING';
 const TURN_OWNER = 'SELECT h.investigation_id, h.user_id FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE t.id = $1';
 const READ_TURNS =
-  'SELECT t.id, t.seq, t.at, t.route, t.outcome, t.cause, t.intent, t.steps, jsonb_array_length(t.citation_refs) AS cited, t.question_text, t.mask_on, t.answer, t.sensitivity_version, t.policy_version, h.id AS thread_id FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
+  'SELECT t.id, t.seq, t.at, t.route, t.outcome, t.cause, t.intent, t.steps, jsonb_array_length(t.citation_refs) AS cited, t.question_text, t.mask_on, t.answer, t.sensitivity_version, t.policy_version, t.entities, t.citation_refs, h.id AS thread_id FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
 const READ_CONTEXT =
   'SELECT t.route, t.outcome, t.cause, t.intent, t.entities, t.citation_refs, t.mask_on FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2 ORDER BY t.seq DESC LIMIT $3';
 const COUNT_TURNS = 'SELECT count(*)::int AS n FROM assistant_turns t JOIN assistant_threads h ON h.id = t.thread_id WHERE h.investigation_id = $1 AND h.user_id = $2';
@@ -150,6 +151,13 @@ function storedOf(row: Record<string, unknown> | undefined): { readonly stored?:
   };
   return Object.keys(stored).length === 0 ? {} : { stored };
 }
+
+/** The references a stored row holds, what the turn ran over and what it cited, or that they are not of the stored shape: a read tolerates one such row as it does stored text. */
+const heldOfRead = (row: Record<string, unknown> | undefined): { readonly held: Pick<AssistantThreadTurnWrite, 'entities' | 'citationRefs'> } | { readonly heldUnreadable: true } => {
+  const entities = assistantThreadTurnWriteSchema.shape.entities.safeParse(row?.['entities']);
+  const citationRefs = assistantThreadTurnWriteSchema.shape.citationRefs.safeParse(row?.['citation_refs']);
+  return entities.success && citationRefs.success ? { held: { entities: entities.data, citationRefs: citationRefs.data } } : { heldUnreadable: true };
+};
 
 const isoOf = (value: unknown): string => (value instanceof Date ? value.toISOString() : new Date(String(value)).toISOString());
 const numberOf = (value: unknown): number => Number(value);
@@ -252,7 +260,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
             epoch: epochRow === undefined ? 0 : numberOf(epochRow['epoch']),
           });
           // the text each turn kept rides beside the turn, outside the public shape, for the route to decide what is sent
-          return { ...parsed, epoch: epochRow === undefined ? 0 : numberOf(epochRow['epoch']), turns: parsed.turns.map((turn, index) => ({ ...turn, ...storedOf([...recent].reverse()[index]) })) };
+          return { ...parsed, epoch: epochRow === undefined ? 0 : numberOf(epochRow['epoch']), turns: parsed.turns.map((turn, index) => ({ ...turn, ...storedOf([...recent].reverse()[index]), ...heldOfRead([...recent].reverse()[index]) })) };
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);
           throw error;
@@ -415,6 +423,7 @@ export function createMemoryAssistantThreadStore(options: { readonly failOn?: 'e
           ...(turn.intent === undefined ? {} : { intent: turn.intent }),
           citedElements: turn.citationRefs.length,
           steps: turn.steps,
+          held: { entities: turn.entities, citationRefs: turn.citationRefs },
           ...(turn.question === undefined && turn.answer === undefined && turn.policyVersion === undefined ? {} : { stored: { ...(turn.question === undefined ? {} : { question: turn.question }), ...(turn.maskOn === undefined ? {} : { maskOn: turn.maskOn }), ...(turn.answer === undefined ? {} : { answer: turn.answer }), ...(turn.sensitivityVersion === undefined ? {} : { sensitivityVersion: turn.sensitivityVersion }), ...(turn.policyVersion === undefined ? {} : { policyVersion: turn.policyVersion }) } }),
         })),
         earlierTurns: first,

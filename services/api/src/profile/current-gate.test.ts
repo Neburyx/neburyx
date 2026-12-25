@@ -128,6 +128,7 @@ describe('the gate of work that outlives its request', () => {
     return {
       askRunner: () => runner,
       readElements: answering('readElements'),
+      checkStored: answering('checkStored'),
       readSourceElements: answering('readSourceElements'),
       askSourceReadable: answering('askSourceReadable'),
       investigationReadable: answering('investigationReadable'),
@@ -151,6 +152,7 @@ describe('the gate of work that outlives its request', () => {
       runner?.searchableProperties?.(),
       runner?.searchNarrowed?.(scope),
       gate.readElements?.(scope, scope),
+      gate.checkStored?.(scope, []),
       gate.readSourceElements?.(scope, scope),
       gate.askSourceReadable?.('s'),
       gate.investigationReadable?.('i', 's'),
@@ -176,7 +178,7 @@ describe('the gate of work that outlives its request', () => {
     await everyMember(gate);
 
     expect(Object.keys(gate).sort()).toEqual(Object.keys(built).sort());
-    expect(calls).toHaveLength(16);
+    expect(calls).toHaveLength(18);
     expect(calls.filter((call) => !call.endsWith(' administrator administrator'))).toEqual([]);
   });
 
@@ -186,7 +188,7 @@ describe('the gate of work that outlives its request', () => {
 
     const answers = await everyMember(gate);
 
-    expect(answers.map((answer) => answer.status)).toEqual(new Array(16).fill('rejected'));
+    expect(answers.map((answer) => answer.status)).toEqual(new Array(18).fill('rejected'));
     expect(calls).toEqual([]);
   });
 

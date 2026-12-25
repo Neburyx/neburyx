@@ -28,7 +28,7 @@ describe('the stored form of an answer', () => {
     for (const [maskOn, form] of [[false, 'unbound'], [true, 'frozen']] as const) {
       const stored = written(answer, maskOn).answer;
       expect(stored?.blocks[0]).toEqual({ kind: 'table', caption: {}, columns: [{ form, text: 'Name' }, { form, text: 'Note' }], rows: [{ cells: [{ form, text: 'Ana' }, { form, text: '' }], cites: [REF] }] });
-      expect(stored?.blocks[1]).toEqual({ kind: 'sentences', items: [{ form: 'frozen', text: 'A fixed description sentence.', cites: [] }, { form: 'frozen', text: 'A fixed pointer sentence.', cites: [] }, { form: 'frozen', text: 'A fixed note.', cites: [] }] });
+      expect(stored?.blocks[1]).toEqual({ kind: 'sentences', items: [{ form: 'frozen', text: 'A fixed description sentence.', cites: [], by: 'server' }, { form: 'frozen', text: 'A fixed pointer sentence.', cites: [], by: 'server' }, { form: 'frozen', text: 'A fixed note.', cites: [], by: 'server' }] });
     }
   });
 
@@ -96,9 +96,9 @@ describe('the stored form of an answer', () => {
 
   it('stores an answer of the server from the operator\'s text, a refusal of Ask and the cited summary of an Ask answer, each as the block that holds what the person saw', () => {
     const meaning = storedAnswerOf({ status: 'meaning', described: [{ typeKind: 'entity', type: 'widget', description: 'A thing that is sold.' }], noDescription: { sentence: 'The mapping gives gadget no description.', names: ['gadget'] } } as AssistantTurnAnswer, false)?.answer;
-    expect(meaning?.blocks).toEqual([{ kind: 'sentences', items: [{ form: 'frozen', text: 'Entity type widget: A thing that is sold.', cites: [] }, { form: 'frozen', text: 'The mapping gives gadget no description.', cites: [] }] }]);
+    expect(meaning?.blocks).toEqual([{ kind: 'sentences', items: [{ form: 'frozen', text: 'Entity type widget: A thing that is sold.', cites: [], by: 'server' }, { form: 'frozen', text: 'The mapping gives gadget no description.', cites: [], by: 'server' }] }]);
     const none = storedAnswerOf({ status: 'no-description', route: 'view', sentence: 'The mapping gives gadget no description.', names: ['gadget'] } as AssistantTurnAnswer, false)?.answer;
-    expect(none?.blocks).toEqual([{ kind: 'sentences', items: [{ form: 'frozen', text: 'The mapping gives gadget no description.', cites: [] }] }]);
+    expect(none?.blocks).toEqual([{ kind: 'sentences', items: [{ form: 'frozen', text: 'The mapping gives gadget no description.', cites: [], by: 'server' }] }]);
     const refused = storedAnswerOf({ status: 'answered', route: 'ask', answer: { refused: { cause: 'no-intent', sentence: 'That question is not one of this source.' } } } as unknown as AssistantTurnAnswer, false)?.answer;
     expect(refused?.blocks).toEqual([{ kind: 'refusal', sentence: { form: 'frozen', text: 'That question is not one of this source.' } }]);
     const lee = { ref: REF, display: { title: 'Jordan Lee', type: 'widget' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };

@@ -3,6 +3,7 @@ import { z, type ZodType } from 'zod';
 import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
 import type { ReadRefsRequest } from './read-refs.js';
+import type { EdgeRef, ElementRef } from './graph.js';
 import type { AiNotesCapability } from './ai-notes.js';
 import type { WatchlistsCapability } from './watchlists.js';
 import type { ChatInvestigation } from './investigations.js';
@@ -233,6 +234,12 @@ export interface ExtensionRequest {
   readonly investigationLabels?: (ids: readonly string[]) => Promise<readonly InvestigationLabel[]>;
   /** Names, for the investigation ids asked about (at most `CHAT_INVESTIGATION_IDS_MAX`), the ones the caller's investigations list would show: open, not deleted, the caller's own, on a source the caller may read, each as that list shows it. Any other id is left out and nothing says why. More ids than the maximum is a programming error and rejects. Reads no source. */
   readonly chatInvestigations?: (ids: readonly string[]) => Promise<readonly ChatInvestigation[]>;
+  /**
+   * Whether copies kept of the caller's investigation may still be served, one answer for each, in order. `sourceChanged`: the source was removed or re-pointed, so nothing made from it is served. `restricted`: the caller's access to the source
+   * hides a type; then each copy's elements were read again through the gate, as one request. `madeUnder` is the caller's version the copies were judged to be of; a decision that allows other things by the time of the reads rejects with `CONFLICT`
+   * `read-access-changed`. With no sign-in nothing is read.
+   */
+  readonly checkStored?: (scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined }, copies: readonly StoredElements[]) => Promise<StoredCheck>;
   /** Resolves when the investigation is the caller's and is for the source, and the source is as the investigation left it; rejects with `NOT_FOUND`, or the source-changed refusal, otherwise. */
   readonly investigationReadable?: (investigationId: string, sourceId: string) => Promise<void>;
   /** Resolves the identity of the source of the caller's investigation as the application holds it now, after the checks of `investigationReadable` (and rejecting as it does); what an evidence pack recorded is compared with. Absent, a route that compares it refuses. */
@@ -294,8 +301,23 @@ export interface SchemaReadCount {
   release(): void;
 }
 
+/** The elements one kept copy holds, as the API returned them when it was made. */
+export interface StoredElements {
+  readonly entities: readonly ElementRef[];
+  readonly relationships: readonly EdgeRef[];
+}
+
+/** `unchecked`: an element no longer comes back, or the copy is over the limits, of another source or could not be read in time; `unreachable`: the source could not be asked, so a later read may answer. */
+export type StoredCheckResult = 'checked' | 'unchecked' | 'unreachable';
+
+export interface StoredCheck {
+  readonly restricted: boolean;
+  readonly sourceChanged: boolean;
+  readonly copies: readonly StoredCheckResult[];
+}
+
 /** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */
-export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'mayReveal' | 'sourceGranted' | 'policyMasks'>;
+export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'mayReveal' | 'sourceGranted' | 'checkStored' | 'policyMasks'>;
 
 
 /** How a unit is given: a fixed text, or the property that holds it. */

@@ -1,10 +1,10 @@
-import { MAX_READ_REFS, type ReadRefsResponse } from '@neburyx/contracts';
+import { MAX_READ_REFS, type EdgeRef, type ElementRef, type ReadRefsResponse, type StoredElements } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AppError, RequestCancelled } from '../errors.js';
 import type { ReadRefsCall, ReadRefsService } from '../graph/read-refs-service.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
-import { checkCostOf, createVisibleItems, ranOutOfTime, type SeenCall, type StoredItems, type VisibleItemsDeps } from './visible-items.js';
+import { checkCostOf, createReferenceCheck, createVisibleItems, ranOutOfTime, type SeenCall, type StoredItems, type VisibleItemsDeps } from './visible-items.js';
 
 const restriction: Restriction = { entityTypes: ['vault'], relationshipTypes: [] };
 const NOTHING_MISSING: ReadRefsResponse['missing'] = { entities: [], edges: [] };
@@ -184,5 +184,74 @@ describe('the stored items read again for a person something is hidden from', ()
     const { asked, reads } = reader(undefined, { now: { entityTypes: ['item', 'vault'], relationshipTypes: [] } });
     await expect(asked(items(2))).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
     expect(reads).toEqual([]);
+  });
+});
+
+describe('copies that hold references, read again for a person something is hidden from', () => {
+  const entity = (stableId: string): ElementRef => ({ sourceId: 'demo', entityType: 'person', stableId });
+  const stored = (stableId: string): EdgeRef => ({ sourceId: 'demo', type: 'KNOWS', from: 'person', to: 'person', stableId });
+  const derived = (from: string, to: string): EdgeRef => ({ sourceId: 'demo', derived: { ruleId: 'rule-1', from: entity(from), to: entity(to) } });
+  const copy = (entities: readonly ElementRef[], relationships: readonly EdgeRef[] = []): StoredElements => ({ entities, relationships });
+
+  function checker(read: (call: ReadRefsCall) => Promise<ReadRefsResponse['missing']> = () => Promise.resolve(NOTHING_MISSING), timeoutMs?: number) {
+    const views: unknown[] = [];
+    const reads: ReadRefsCall[] = [];
+    const access = {
+      requireView: (asked: unknown) => {
+        views.push(asked);
+        return Promise.resolve({ policyVersion: 'v1', view: { restriction }, masksValues: () => false });
+      },
+    } as unknown as VisibleItemsDeps['access'];
+    const readRefs: ReadRefsService = { read: async (call) => (reads.push(call), { nodes: [], edges: [], missing: await read(call) }) };
+    const check = createReferenceCheck({ access, readRefs, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+    return { of: (copies: readonly StoredElements[]) => check({ traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, sourceId: 'demo', restriction, copies }), views, reads };
+  }
+
+  it('are read in one request, and each is checked only when everything it holds comes back', async () => {
+    const { of, views, reads } = checker(() => Promise.resolve({ entities: [entity('P-2')], edges: [stored('k-2')] }));
+    expect(await of([copy([entity('P-1')], [stored('k-1')]), copy([entity('P-1'), entity('P-2')]), copy([entity('P-1')], [stored('k-2')]), copy([])])).toEqual(['checked', 'unchecked', 'unchecked', 'checked']);
+    expect(views).toEqual([expect.objectContaining({ rate: 'count' })]);
+    expect(reads.map(({ request }) => [request.entities.length, request.edges.length])).toEqual([[2, 2]]);
+  });
+
+  it('need both ends of a derived edge, which its reference names', async () => {
+    const { of, reads } = checker(() => Promise.resolve({ entities: [entity('P-9')], edges: [] }));
+    expect(await of([copy([], [derived('P-1', 'P-9')])])).toEqual(['unchecked']);
+    expect(reads.map(({ request }) => [request.entities.map((ref) => ref.stableId), request.derived.length])).toEqual([[['P-1', 'P-9'], 1]]);
+  });
+
+  it('are unchecked and never read where they hold something of another source, or more than the limits', async () => {
+    const { of, reads, views } = checker();
+    const tooMany = copy(Array.from({ length: 301 }, (_, index) => entity(`P-${String(index)}`)));
+    expect(await of([copy([{ ...entity('P-1'), sourceId: 'other' }]), tooMany])).toEqual(['unchecked', 'unchecked']);
+    expect([reads, views]).toEqual([[], []]);
+  });
+
+  it.each([
+    ['SOURCE_UNAVAILABLE', 'unreachable'],
+    ['SOURCE_BUSY', 'unreachable'],
+    ['QUERY_TIMEOUT', 'unchecked'],
+    ['QUERY_BUDGET_EXCEEDED', 'unchecked'],
+  ] as const)('that hold anything are not checked after %s: %s', async (code, result) => {
+    // a busy source is asked again until the deadline, so the deadline is short
+    const { of } = checker(() => Promise.reject(new AppError(code)), 50);
+    expect(await of([copy([entity('P-1')]), copy([])])).toEqual([result, 'checked']);
+  });
+
+  it('are asked again when the source was busy, and checked when it then answers', async () => {
+    let asked = 0;
+    const { of, reads } = checker(() => (asked += 1) === 1 ? Promise.reject(new AppError('SOURCE_BUSY')) : Promise.resolve(NOTHING_MISSING));
+    expect(await of([copy([entity('P-1')])])).toEqual(['checked']);
+    expect(reads).toHaveLength(2);
+  });
+
+  it('are unchecked when the deadline passes', async () => {
+    const { of } = checker((call) => new Promise((_resolve, reject) => call.signal?.addEventListener('abort', () => reject(new RequestCancelled()))), 5);
+    expect(await of([copy([entity('P-1')])])).toEqual(['unchecked']);
+  });
+
+  it.each(['AUDIT_UNAVAILABLE', 'CONFLICT', 'NOT_FOUND', 'RATE_LIMITED'] as const)('leave a refusal of %s as itself', async (code) => {
+    const { of } = checker(() => Promise.reject(new AppError(code)));
+    await expect(of([copy([entity('P-1')])])).rejects.toMatchObject({ code });
   });
 });

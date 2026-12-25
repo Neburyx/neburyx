@@ -1,4 +1,4 @@
-import { ExtensionRefusal, assistantThreadResponseSchema, type AssistantThreadTurnWrite, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { ExtensionRefusal, assistantThreadResponseSchema, type AssistantThreadTurnWrite, type AuditEvent, type AuditSink, type ExtensionRequest, type StoredCheck, type StoredElements } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createAssistantThreadRoute } from './thread-route.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
@@ -8,7 +8,7 @@ const OTHER = '0192f000-0000-7000-8000-000000000002';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
 const STORED: AuditSink = { record: () => Promise.resolve() };
 const turn = (over: Partial<AssistantThreadTurnWrite> = {}): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), intent: 'widgetById', entities: [{ role: 'id', ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' } }], citationRefs: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], steps: 1, modelRef: 'm', tokensIn: 5, runId: crypto.randomUUID(), ...over });
-const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', policyMasks: async () => false, sourceGranted: async () => true, investigation: { id: INVESTIGATION, sourceId: 'demo' }, policyVersion: () => Promise.resolve('none'), signal: new AbortController().signal, audit: { record: () => Promise.resolve() }, askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('unused')) }, caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), renderForExport: () => ({ status: 'refused' }), summarize: () => Promise.reject(new Error('unused')), recordEarlyEnd: () => Promise.resolve() }, ...over });
+const requestOf = (over: Partial<ExtensionRequest> = {}): ExtensionRequest => ({ principalId: PERSON, principalRole: 'investigator', previewOn: true, traceId: 'tr-1', policyMasks: async () => false, sourceGranted: async () => true, checkStored: async (_scope, copies) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked') }), investigation: { id: INVESTIGATION, sourceId: 'demo' }, policyVersion: () => Promise.resolve('none'), signal: new AbortController().signal, audit: { record: () => Promise.resolve() }, askClassifier: { availability: () => ({ available: true }), classify: () => Promise.reject(new Error('unused')) }, caseSummarizer: { maxElements: 1, availability: () => ({ available: false, reason: 'off' }), renderForExport: () => ({ status: 'refused' }), summarize: () => Promise.reject(new Error('unused')), recordEarlyEnd: () => Promise.resolve() }, ...over });
 
 describe('the route that reads the thread of an investigation', () => {
   it.each([['says it masks', async () => true], ['cannot say', undefined]] as const)('withholds the counts of a turn written without the mask when the host %s', async (_case, policyMasks) => {
@@ -185,5 +185,73 @@ describe('the thread of a source the person may no longer read', () => {
     const { answer, reads } = await routed({ sourceGranted: undefined }, async () => undefined);
     expect(answer).toMatchObject({ error: { code: 'ASK_UNSUPPORTED' } });
     expect(reads()).toBe(0);
+  });
+});
+
+describe('a stored answer that cannot be checked', () => {
+  const UNDER = 'investigator.g2.s0.m0';
+  const answer = { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Fixed text.', cites: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }] }] }] };
+  const held = (over: Partial<AssistantThreadTurnWrite> = {}) => turn({ question: 'Who?', maskOn: false, answer: answer as never, sensitivityVersion: 'sv1:a', policyVersion: UNDER, ...over });
+
+  /** A thread of the turns given, read while the application answers as `check` says for the copies it is asked about. */
+  async function readWith(turns: readonly AssistantThreadTurnWrite[], check: (copies: readonly StoredElements[]) => StoredCheck | Promise<StoredCheck>, over: Partial<ExtensionRequest> = {}) {
+    const store = createMemoryAssistantThreadStore();
+    for (const each of turns) await store.append(each, 0);
+    const asked: { scope: unknown; copies: readonly StoredElements[] }[] = [];
+    const delivered: AuditEvent[] = [];
+    const route = createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => ({ record: async (event) => void delivered.push(event) }) });
+    const request = requestOf({ policyVersion: () => Promise.resolve(UNDER), sensitivityVersion: () => 'sv1:a', checkStored: async (scope, copies) => (asked.push({ scope, copies }), check(copies)), ...over });
+    const result = await route.handler(request).then(
+      (value) => ({ thread: assistantThreadResponseSchema.parse(value), error: undefined }),
+      (error: unknown) => ({ thread: undefined, error }),
+    );
+    return { ...result, asked, delivered };
+  }
+  const all = (result: StoredCheck['copies'][number], restricted = true) => (copies: readonly StoredElements[]): StoredCheck => ({ restricted, sourceChanged: false, copies: copies.map(() => result) });
+
+  it('asks about the turns of the same access only, with every element each one holds', async () => {
+    const other = held({ policyVersion: 'investigator.g2.s1.m0' });
+    const { asked } = await readWith([held({ citationRefs: [{ sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: 'r-1' }] }), other], all('checked'));
+    expect(asked).toEqual([{ scope: { investigationId: INVESTIGATION, sourceId: 'demo', madeUnder: UNDER }, copies: [expect.anything()] }]);
+    expect(asked[0]?.copies[0]?.entities.map((ref) => ref.stableId)).toEqual(['W-1', 'W-1']);
+    expect(asked[0]?.copies[0]?.relationships).toEqual([{ sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'gadget', stableId: 'r-1' }]);
+  });
+
+  it('sends none of the answer, the counts or the intent of a turn that does not check, and keeps the turn stored', async () => {
+    const { thread } = await readWith([held()], all('unchecked'));
+    expect(thread?.turns).toEqual([{ id: expect.any(String), seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'ask', outcome: 'answered', question: 'Who?', unchecked: true }]);
+    expect(JSON.stringify(thread)).not.toContain('Fixed text.');
+  });
+
+  it('offers to check again on the newest turn the source could not be asked about, and on no other', async () => {
+    const results: StoredCheck['copies'] = ['unreachable', 'unreachable', 'unchecked'];
+    const { thread } = await readWith([held(), held(), held()], () => ({ restricted: true, sourceChanged: false, copies: results }));
+    expect(thread?.turns.map((each) => [each.unchecked, each.retry])).toEqual([[true, undefined], [true, true], [true, undefined]]);
+  });
+
+  it('sends no turn of a source since removed or re-pointed, one of other access among them, with no offer to check again', async () => {
+    const { thread } = await readWith([held(), held({ policyVersion: 'investigator.g2.s1.m0' })], () => ({ restricted: false, sourceChanged: true, copies: ['unchecked'] }));
+    expect(thread?.turns.map((each) => [each.unchecked, each.accessChanged, each.retry, each.answer])).toEqual([[true, undefined, undefined, undefined], [true, undefined, undefined, undefined]]);
+  });
+
+  it('asks nothing with no sign-in', async () => {
+    const { asked, thread } = await readWith([held()], all('unchecked'), { policyVersion: () => Promise.resolve('none') });
+    expect(asked).toEqual([]);
+    expect(thread?.turns[0]?.answer).toBeDefined();
+  });
+
+  it.each([
+    ['access that changed between the reads', { code: 'CONFLICT', reason: 'read-access-changed' }],
+    ['a read that cannot be audited', { code: 'AUDIT_UNAVAILABLE' }],
+  ] as const)('sends nothing for %s, and the refusal is the route’s own', async (_name, refusal) => {
+    const { thread, error, delivered } = await readWith([held()], () => Promise.reject(new ExtensionRefusal(refusal)));
+    expect(thread).toBeUndefined();
+    expect(error).toMatchObject({ code: refusal.code });
+    expect(delivered).toEqual([]);
+  });
+
+  it('is refused where the application offers no check to a signed-in person', async () => {
+    const { error } = await readWith([held()], all('checked'), { checkStored: undefined });
+    expect(error).toMatchObject({ code: 'ASK_UNSUPPORTED' });
   });
 });

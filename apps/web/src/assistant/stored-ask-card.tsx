@@ -44,7 +44,8 @@ const lineText = (line: ReadAskResult['lines'][number], reads: RefReads): string
  */
 export function StoredAskCard({ result, intent, reads }: { readonly result: ReadAskResult; readonly intent: string | undefined; readonly reads: RefReads }) {
   const label = result.label ?? (intent === undefined ? undefined : humanize(intent));
-  const omitted = result.omitted;
+  // where the figures are not told, the card says nothing of what the thread left out
+  const omitted = result.omitted ?? { rows: 0, paths: 0, lines: 0, noticeEntries: 0 };
   return (
     <section className="ask-card" aria-label={ASK_COPY.ready}>
       {label === undefined ? null : (

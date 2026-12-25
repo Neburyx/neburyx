@@ -160,6 +160,8 @@ export const ASSISTANT_COPY = {
   storedWithheld: 'Masking is on, so this text is not shown.',
   /** Stands for the answer of a turn made under other access to the source (frames N7e and N7f). */
   storedAccessChanged: 'Your access changed since this answer was made, so it is not shown.',
+  storedUnchecked: 'This answer could not be checked, so it is not shown.',
+  storedLeftOut: 'Part of this answer is left out because it cannot be checked.',
   /** Stands for the element a reopened table was listed from when the read withheld its title. */
   storedAnchorWithheld: ASSISTANT_TABLE_ANCHOR_WITHHELD,
   valuesLoading: 'Reading the values of the earlier answers…',

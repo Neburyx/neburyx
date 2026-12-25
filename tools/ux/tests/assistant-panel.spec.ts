@@ -129,6 +129,16 @@ test.describe('the Assistant panel', () => {
     await test.info().attach('access-changed-panel', { body: await page.screenshot(), contentType: 'image/png' });
   });
 
+  test('shows the question of an earlier answer that could not be checked, and Try again on the newest one alone', async ({ page }) => {
+    await openWorkspace(page, { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, { turns: [{ id: '0192f000-0000-7000-8000-000000000001', seq: 1, at: '2026-11-18T10:00:00.000Z', route: 'view', outcome: 'answered', question: 'Which accounts share a device?', unchecked: true }, { id: '0192f000-0000-7000-8000-000000000002', seq: 2, at: '2026-11-18T10:01:00.000Z', route: 'view', outcome: 'answered', question: 'What is connected to this account?', unchecked: true, retry: true }], earlierTurns: 0, previousThreadClearedAt: null });
+    await open(page);
+    await expect(panel(page).getByText('This answer could not be checked, so it is not shown.')).toHaveCount(2);
+    await expect(panel(page).getByRole('button', { name: 'Try again' })).toHaveCount(1);
+    await expect(panel(page).getByRole('button', { name: 'Try again' })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await test.info().attach('unchecked-panel', { body: await page.screenshot(), contentType: 'image/png' });
+  });
+
   test('shows the new-thread card of an investigation that was closed and reopened', async ({ page }) => {
     await openWorkspace(page, { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, { turns: [], earlierTurns: 0, previousThreadClearedAt: '2026-11-18T12:00:00.000Z' });
     await open(page);

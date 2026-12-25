@@ -1,4 +1,4 @@
-import { SCREENING_LINE, assistantThreadResponseSchema, type StoredAnswer, type StoredTurnText } from '@neburyx/contracts';
+import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, SCREENING_LINE, assistantThreadResponseSchema, type StoredAnswer, type StoredTurnText } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { presentThread } from './thread-present.js';
 import type { AssistantThreadRead } from './thread-store.js';
@@ -244,5 +244,126 @@ describe('the screenings of a stored turn when the thread is read', () => {
       expect(assistantThreadResponseSchema.safeParse(shown).success).toBe(true);
     }
     expect(presentThread(read(turn(writtenOff({ answer: { ...answer, screenings: [{ screeningId }] } }))), false, 'sv1:a', false, 'none').turns[0]?.answer?.screeningOnly).toBeUndefined();
+  });
+});
+
+describe('a stored answer drawn for a person something is hidden from', () => {
+  const restricted = { sourceChanged: false, restricted: true, of: new Map([['0192f000-0000-7000-8000-0000000000f1', 'checked' as const]]) };
+  const shownFor = (stored: StoredAnswer, checks = restricted) => presentThread(read(turn(writtenOff({ answer: stored }))), false, 'sv1:a', false, 'none', checks).turns[0];
+  const sentence = (text: string, cites: readonly (typeof REF)[] = [REF]) => ({ form: 'frozen' as const, text, cites: [...cites] });
+  const texts = (turnShown: ReturnType<typeof shownFor>) => (turnShown?.answer?.blocks[0]?.kind === 'sentences' ? turnShown.answer.blocks[0].items.map((entry) => entry.item) : []);
+
+  it.each([
+    ['a figure', 'They share 3 devices.'],
+    ['a number word', 'They share three devices.'],
+    ['a counted word', 'Dozens of devices are shared.'],
+  ])('leaves out a sentence with %s, and says that something was left out', (_name, text) => {
+    const shown = shownFor({ blocks: [{ kind: 'sentences', items: [sentence(text), sentence('Jordan is listed.')] }] });
+    expect(texts(shown)).toEqual([{ state: 'text', text: 'Jordan is listed.' }]);
+    expect(shown?.leftOut).toBe(true);
+  });
+
+  it('leaves out a sentence that cites no element, and no answer is left where that was all of it', () => {
+    const shown = shownFor({ blocks: [{ kind: 'sentences', items: [sentence('Jordan is listed.', [])] }] });
+    expect(shown?.answer).toBeUndefined();
+    expect(shown?.leftOut).toBe(true);
+  });
+
+  it('keeps a number that is the value bound to a cited element, and says nothing where nothing was left out', () => {
+    const shown = shownFor({ blocks: [{ kind: 'sentences', items: [{ form: 'bound', segments: [{ element: REF, property: 'holder' }, { literal: ' is listed.' }], cites: [REF] }] }] });
+    expect(texts(shown)).toHaveLength(1);
+    expect(shown).not.toHaveProperty('leftOut');
+  });
+
+  it('sends no coverage line, no dropped or further rows and no figure of a result card', () => {
+    const card = { kind: 'ask-result' as const, templateId: 'entity' as const, outcome: 'partial' as const, values: [], count: { count: { value: 9, quality: 'exact' as const }, noun: 'match' as const }, listed: 1, notices: [], noticeTotals: [], omitted: { rows: 4, paths: 0, lines: 2, noticeEntries: 0 }, lines: [{ label: 'Relationships', count: { value: 8, quality: 'exact' as const }, shown: 1, more: true }], rows: [{ form: 'ref' as const, ref: REF }], paths: [] };
+    const table = { kind: 'table' as const, columns: [{ form: 'frozen' as const, text: 'Holder' }], droppedRows: 2, moreNotShown: 5, rows: [{ cells: [{ form: 'frozen' as const, text: 'Jordan Lee' }], cites: [REF] }, { cells: [{ form: 'frozen' as const, text: 'Nobody' }], cites: [] }] };
+    const shown = shownFor({ coverage: { retrieval: '27 shown', summary: '3 of 9' }, blocks: [card, table] } as never);
+    expect(shown?.answer).not.toHaveProperty('coverage');
+    const [first, second] = shown?.answer?.blocks ?? [];
+    expect(first).toMatchObject({ kind: 'ask-result', lines: [], rows: [{ form: 'ref', ref: REF }] });
+    for (const absent of ['count', 'listed', 'omitted']) expect(first).not.toHaveProperty(absent);
+    expect(second).not.toHaveProperty('droppedRows');
+    expect(second).not.toHaveProperty('moreNotShown');
+    expect(second?.kind === 'table' ? second.rows.length : 0).toBe(1);
+    expect(shown?.leftOut).toBe(true);
+  });
+
+  const cardOf = (over: object) => ({ kind: 'ask-result' as const, templateId: 'entity' as const, outcome: 'complete' as const, values: [], notices: [], noticeTotals: [], omitted: { rows: 0, paths: 0, lines: 0, noticeEntries: 0 }, lines: [], rows: [], paths: [], ...over });
+  const frozen = { form: 'frozen' as const, text: 'Jordan Lee' };
+  const byRef = { form: 'ref' as const, ref: REF };
+
+  it('drops what a result card froze as text, which no reference names, and says so', () => {
+    const paths = [{ hops: 1, steps: [{ relationshipType: 'OWNS', from: byRef, to: frozen }] }, { hops: 1, steps: [{ relationshipType: 'OWNS', from: byRef, to: byRef }] }];
+    const shown = shownFor({ blocks: [cardOf({ rows: [frozen, byRef], lines: [{ label: 'Entity', item: frozen }], paths })] } as never);
+    expect(shown?.answer?.blocks[0]).toMatchObject({ rows: [byRef], lines: [], paths: [paths[1]] });
+    expect(JSON.stringify(shown)).not.toContain('Jordan Lee');
+    expect(shown?.leftOut).toBe(true);
+  });
+
+  const tableOf = (cells: readonly object[], caption?: object) => ({ kind: 'table' as const, ...(caption === undefined ? {} : { caption }), columns: cells.map(() => ({ form: 'frozen' as const, text: 'Column' })), rows: [{ cells, cites: [REF] }] });
+
+  it('sends no title of the element a table was listed from', () => {
+    const shown = shownFor({ blocks: [tableOf([{ form: 'frozen', text: 'Listed' }], { subject: 'widget', anchor: frozen })] } as never);
+    expect(shown?.answer?.blocks[0]).toMatchObject({ kind: 'table', caption: { subject: 'widget' } });
+    expect(JSON.stringify(shown)).not.toContain('Jordan Lee');
+    expect(shown).not.toHaveProperty('leftOut');
+  });
+
+  it.each([
+    ['frozen', { form: 'frozen', text: '12 accounts' }],
+    ['unbound', { form: 'unbound', text: '0.82' }],
+    ['written around a bound value', { form: 'bound', segments: [{ element: REF, property: 'holder' }, { literal: ' and 4 more' }] }],
+  ])('drops a table row whose cell is %s with a number', (_name, cell) => {
+    const shown = shownFor({ blocks: [tableOf([cell])] } as never);
+    expect(shown?.answer).toBeUndefined();
+    expect(shown?.leftOut).toBe(true);
+  });
+
+  it('counts no digit of the identifier of a cited element as a number, and every other', () => {
+    const shown = shownFor({ blocks: [{ kind: 'sentences', items: [sentence('A-1 is listed.'), sentence('A-12 is listed.'), sentence('A-1 has 1 device.')] }, tableOf([{ form: 'frozen', text: 'A-1' }])] } as never);
+    expect(texts(shown)).toEqual([{ state: 'text', text: 'A-1 is listed.' }]);
+    expect(shown?.answer?.blocks[1]).toMatchObject({ kind: 'table' });
+  });
+
+  it('excuses no identifier that is itself a number word', () => {
+    const named = { sourceId: 'demo', entityType: 'widget', stableId: 'three' };
+    const shown = shownFor({ blocks: [{ kind: 'sentences', items: [sentence('They share three devices.', [named])] }] });
+    expect(shown?.answer).toBeUndefined();
+  });
+
+  it('leaves out an ordinal', () => {
+    const shown = shownFor({ blocks: [{ kind: 'sentences', items: [sentence('It is the third widget.')] }] });
+    expect(shown?.answer).toBeUndefined();
+  });
+
+  it('keeps the server’s own sentences, marked or the fixed ones of a turn stored before the mark', () => {
+    const own = { form: 'frozen' as const, text: 'Entity type widget: a thing kept for 90 days.', cites: [], by: 'server' as const };
+    const old = sentence(ASSISTANT_LAST_CALL_SENTENCE, []);
+    const pointer = sentence(Object.values(ASSISTANT_POINTER_SENTENCES)[0] as string, []);
+    const shown = shownFor({ blocks: [{ kind: 'sentences', items: [own, old, pointer] }] });
+    expect(texts(shown)).toHaveLength(3);
+    expect(shown).not.toHaveProperty('leftOut');
+    expect(JSON.stringify(shown)).not.toContain('"by"');
+  });
+
+  it('does not check a turn whose stored references are not of the stored shape', () => {
+    const stored = { ...turn(writtenOff()), heldUnreadable: true as const };
+    const shown = presentThread(read(stored), false, 'sv1:a', false, 'none', restricted).turns[0];
+    expect(shown).toMatchObject({ unchecked: true });
+    expect(shown).not.toHaveProperty('answer');
+    expect(shown).not.toHaveProperty('heldUnreadable');
+  });
+
+  it('keeps the screening lines where every sentence went', () => {
+    const shown = shownFor({ screenings: [{ screeningId: 'S-1' }], blocks: [{ kind: 'sentences', items: [sentence('There are 2.')] }] } as never);
+    expect(shown?.answer?.blocks).toEqual([]);
+    expect(shown?.answer?.screenings).toHaveLength(1);
+  });
+
+  it('draws everything, figures included, for a person nothing is hidden from', () => {
+    const shown = shownFor({ coverage: { retrieval: '27 shown', summary: '3 of 9' }, blocks: [{ kind: 'sentences', items: [sentence('They share 3 devices.')] }] }, { ...restricted, restricted: false });
+    expect(shown?.answer?.coverage).toBeDefined();
+    expect(texts(shown)).toHaveLength(1);
   });
 });

@@ -6,10 +6,13 @@ export type StorableCheck = { readonly storable: true; readonly wordListVersion:
 
 /** Words of a number or a date, which get their own reason; the list holds none of them, so the rule would refuse them anyway. */
 const NUMBER_OR_DATE_WORDS: ReadonlySet<string> = new Set(
-  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion first second third fourth fifth sixth seventh eighth ninth tenth january february march april june july august september october november december monday tuesday wednesday thursday friday saturday sunday'.split(
+  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion dozen hundreds thousands millions billions dozens first second third fourth fifth sixth seventh eighth ninth tenth january february march april june july august september october november december monday tuesday wednesday thursday friday saturday sunday'.split(
     ' ',
   ),
 );
+
+/** Whether a text states a number or a date: a figure, or a word of one. */
+export const holdsNumber = (text: string): boolean => /\p{N}/u.test(text) || (text.match(/\p{L}+/gu) ?? []).some((word) => NUMBER_OR_DATE_WORDS.has(word.toLowerCase()));
 
 const PLACEHOLDER = /‹[a-z][a-z0-9-]*#[1-9][0-9]*›/gu;
 const TOKEN = /[\p{L}\p{M}\p{N}'’_-]+/gu;

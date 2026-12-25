@@ -6,7 +6,7 @@ import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { isAccessLost, isAssistantOff } from './failure-kinds.js';
-import { loseAccess, rereadThread, takeRead } from './thread-reconcile.js';
+import { loseAccess, reloadThread, rereadThread, takeRead } from './thread-reconcile.js';
 import { useAssistantSession } from './assistant-session.js';
 import type { StoredThreadState } from './stored-thread-state.js';
 
@@ -100,4 +100,16 @@ export function useRereadWhenShown(available: boolean): void {
       window.removeEventListener('focus', show);
     };
   }, [available, client, investigationId, session]);
+}
+
+/** Reads the thread again for a press on an answer that could not be checked: the server checks every such answer of the chat once more, and what it now holds replaces the stored turns shown. */
+export function useCheckAgain(): () => Promise<unknown> {
+  const client = useApiClient();
+  const state = useClientState();
+  const session = useAssistantSession();
+  const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
+  return async () => {
+    if (investigationId === null) return;
+    await reloadThread(session, (signal) => client.assistantThread(investigationId, session.store.getState().mask, signal));
+  };
 }

@@ -20,7 +20,7 @@ import { boundElementsOf } from './stored-answer.js';
 import { useOpenAtEnd } from './open-at-end.js';
 import { useKeepPlaceWhileCollapsed } from './use-keep-place.js';
 import { useRefReads } from './stored-reads.js';
-import { useRereadWhenShown, useStoredThread } from './stored-thread.js';
+import { useCheckAgain, useRereadWhenShown, useStoredThread } from './stored-thread.js';
 import { SummaryContext } from './summary-context.js';
 import { TurnView, stepSentenceOf } from './turn-cards.js';
 import { useSuggestions } from './suggestions.js';
@@ -146,6 +146,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const availability = useAiAvailabilityWhenProvided('assistant');
   const stored = useStoredThread(availability === 'available');
   useRereadWhenShown(availability === 'available');
+  const checkAgain = useCheckAgain();
   const session = useAssistantSession();
   const client = useApiClient();
   const clientState = useClientState();
@@ -344,7 +345,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             </button>
           </p>
         ) : null}
-        {!unavailable && storedTurns.length > 0 ? <StoredTurns turns={storedTurns} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} /> : null}
+        {!unavailable && storedTurns.length > 0 ? <StoredTurns turns={storedTurns} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
         {!unavailable && summary !== undefined ? <SummaryContext summary={summary} /> : null}
         {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing ? null : <Intro limit={limit} />}
         {!unavailable && turns.length > 0 ? (

@@ -249,6 +249,8 @@ export function storedAnswerOf(answer: AssistantTurnAnswer, maskOn: boolean, cla
 
 function storedFormOf(answer: AssistantTurnAnswer, maskOn: boolean, classify?: ClassifyItem): StoredAnswerResult | undefined {
   const fixed = (text: string): TextItem => ({ form: 'frozen', text });
+  // a sentence of the server's own, marked so that a read can tell it from the model's
+  const own = (text: string) => ({ ...fixed(text), cites: [] as Cite[], by: 'server' as const });
   const citedRefs = (keys: readonly string[], refs: ReadonlyMap<string, Cite>): Cite[] => keys.flatMap((key) => (refs.has(key) ? [refs.get(key) as Cite] : []));
   const sentences = (list: readonly Sentence[], refs: ReadonlyMap<string, Cite>) =>
     list.map((sentence) => {
@@ -265,11 +267,11 @@ function storedFormOf(answer: AssistantTurnAnswer, maskOn: boolean, classify?: C
   if (answer.status === 'not-answered') return result([{ kind: 'refusal', sentence: fixed(answer.sentence) }]);
   // what the server answers from the operator's own text, with no model and no element: each type and its description, and the fixed sentence for the types that have none
   if (answer.status === 'meaning') {
-    const described = answer.described.map((entry) => ({ ...fixed(`${entry.typeKind === 'entity' ? 'Entity' : 'Relationship'} type ${entry.type}: ${entry.description}`), cites: [] as Cite[] }));
-    const missing = answer.noDescription === undefined ? [] : [{ ...fixed(answer.noDescription.sentence), cites: [] as Cite[] }];
+    const described = answer.described.map((entry) => own(`${entry.typeKind === 'entity' ? 'Entity' : 'Relationship'} type ${entry.type}: ${entry.description}`));
+    const missing = answer.noDescription === undefined ? [] : [own(answer.noDescription.sentence)];
     return result([{ kind: 'sentences', items: [...described, ...missing] }] as Block[]);
   }
-  if (answer.status === 'no-description') return result([{ kind: 'sentences', items: [{ ...fixed(answer.sentence), cites: [] as Cite[] }] }] as Block[]);
+  if (answer.status === 'no-description') return result([{ kind: 'sentences', items: [own(answer.sentence)] }] as Block[]);
   if (answer.status !== 'answered') return undefined;
   if ('answer' in answer) return askAnswerStored(answer.answer, maskOn, result);
   if (answer.route === 'refuse') {
@@ -279,7 +281,7 @@ function storedFormOf(answer: AssistantTurnAnswer, maskOn: boolean, classify?: C
   if (!('citations' in answer)) return undefined;
   const refs = refsOf(answer.citations);
   // the fixed sentences of the server (a type with no description, a pointer, the note of the last call) are a block of their own, kept as written
-  const server = [answer.noDescription, answer.pointer, answer.lastCallNote].flatMap((text) => (text === undefined || text === '' ? [] : [{ ...fixed(text), cites: [] as Cite[] }]));
+  const server = [answer.noDescription, answer.pointer, answer.lastCallNote].flatMap((text) => (text === undefined || text === '' ? [] : [own(text)]));
   const fixedBlock: Block[] = server.length === 0 ? [] : [{ kind: 'sentences', items: server }];
   if (!('blocks' in answer)) return undefined;
   const stored: Block[] = answer.blocks.map((block): Block => {

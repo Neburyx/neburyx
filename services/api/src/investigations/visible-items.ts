@@ -1,5 +1,6 @@
-import { MAX_READ_REFS, type EdgeRef, type ElementRef, type LayoutDocument, type QueryContextDocument } from '@neburyx/contracts';
+import { MAX_READ_REFS, sameAllowance, type EdgeRef, type ElementRef, type LayoutDocument, type QueryContextDocument, type StoredCheckResult, type StoredElements } from '@neburyx/contracts';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from '../exports/limits.js';
 import { AppError, RequestCancelled } from '../errors.js';
 import { READ_REFS_AUDIT_ACTION, type ReadRefsService } from '../graph/read-refs-service.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
@@ -52,6 +53,15 @@ export interface VisibleItemsDeps {
 
 /** Why the source gave no answer, as opposed to a refusal that must reach the person. */
 const UNCHECKABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY', 'QUERY_TIMEOUT', 'QUERY_BUDGET_EXCEEDED']);
+
+/** The reasons of an `INTERNAL_ERROR` that one record of the source can cause each time it is read. */
+const UNREADABLE_RECORD: ReadonlySet<string> = new Set(['unreadable-node', 'unreadable-edge', 'read-failed', 'read-cut']);
+
+/** What a reference check asks of the reads besides: the version its caller judged under, which the reads are to be of too, and that a record that cannot be read counts as the source giving no answer. */
+interface ReferenceReads {
+  readonly judgedUnder?: string;
+  readonly unreadableIsNoAnswer?: boolean;
+}
 
 /** The deadline of a whole check, long enough for the largest draft of entities and stored relationships and shorter than the usual limit of a proxy. */
 const CHECK_DEADLINE_MS = 30_000;
@@ -180,62 +190,64 @@ function together(sets: readonly References[]): References {
   };
 }
 
-/**
- * Reads stored items again through the gate, for a person something is hidden from: a node may have gained a hidden label since it was stored. The reads are one request against the rate, under one deadline,
- * of the decision the caller began with (another one is `CONFLICT`), and masked as the person's own reads are. A chunk that finds the source busy is asked again, and one that one request had no time for is
- * asked in halves. Only whether each item comes back is kept. Answers one entry for each set, in order; a check that did not finish withholds every set.
- */
-export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => Promise<readonly StillSeen[]> {
+/** What did not come back of the references asked about, or why the source could not be asked. */
+type ReadAgain = { readonly failure: AppError } | { readonly gone: ReadonlySet<string>; readonly goneEdges: ReadonlySet<string> };
+
+/** Reads references again in one request against the rate, under one deadline: a chunk that finds the source busy is asked again, and one that one request had no time for is asked in halves. */
+async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | 'onUnchecked'> & ReferenceReads, asked: References): Promise<ReadAgain> {
+  const { traceId, principal, sourceId } = call;
   const timeoutMs = deps.timeoutMs ?? CHECK_DEADLINE_MS;
   const busyPauseMs = deps.busyPauseMs ?? BUSY_PAUSE_MS;
-  return async (call) => {
-    const { traceId, principal, sourceId } = call;
-    const sets = call.sets.map((items) => referencesOf(sourceId, items));
-    const nothing = (): readonly StillSeen[] => sets.map(() => 'withheld');
-    const unchecked = (failure: AppError): readonly StillSeen[] => {
-      call.onUnchecked?.(failure);
-      return nothing();
-    };
-
-    const gone = new Set<string>();
-    const goneEdges = new Set<string>();
-    const queue = chunksOf(together(sets));
-    if (queue.length > 0) {
-      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: READ_REFS_AUDIT_ACTION, rate: 'count' });
-      if (restrictionKeyOf(view.restriction) !== restrictionKeyOf(call.restriction)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
-      const plannedFrom = { restriction: view.restriction, mask: masksValues(false), policyVersion };
-      const deadline = AbortSignal.timeout(timeoutMs);
-      const signal = call.signal === undefined ? deadline : AbortSignal.any([deadline, call.signal]);
-      let busy: AppError | undefined;
-      for (let chunk = queue[0]; chunk !== undefined; chunk = queue[0]) {
-        if (call.signal?.aborted === true) throw new RequestCancelled();
-        if (deadline.aborted) {
-          if (busy !== undefined) return unchecked(busy);
-          return unchecked(new CheckOutOfTime('QUERY_TIMEOUT', { timeoutMs }));
-        }
-        try {
-          const request = { sourceId, entities: chunk.entities, edges: chunk.stored, aggregates: chunk.aggregates, derived: chunk.derived };
-          const { missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom, presenceOnly: true });
-          for (const ref of missing.entities) gone.add(entityKey(ref.entityType, ref.stableId));
-          for (const ref of missing.edges) goneEdges.add(refKey(ref));
-          queue.shift();
-          busy = undefined;
-        } catch (error) {
-          // the deadline or the client cut the read: the top of the loop tells which
-          if (error instanceof RequestCancelled && signal.aborted) continue;
-          if (!(error instanceof AppError) || !UNCHECKABLE.has(error.code)) throw error;
-          if (error.code === 'SOURCE_BUSY') {
-            busy = error;
-            await sleep(busyPauseMs, undefined, { signal }).catch(() => undefined);
-          } else if (error.reason === 'request-deadline' && sizeOf(chunk) > 1) queue.splice(0, 1, ...halvesOf(chunk));
-          else return unchecked(error);
-        }
-      }
+  const gone = new Set<string>();
+  const goneEdges = new Set<string>();
+  const queue = chunksOf(asked);
+  if (queue.length === 0) return { gone, goneEdges };
+  const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId, principal, sourceId, auditAction: READ_REFS_AUDIT_ACTION, rate: 'count' });
+  if (restrictionKeyOf(view.restriction) !== restrictionKeyOf(call.restriction) || (call.judgedUnder !== undefined && !sameAllowance(call.judgedUnder, policyVersion))) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
+  const plannedFrom = { restriction: view.restriction, mask: masksValues(false), policyVersion };
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const signal = call.signal === undefined ? deadline : AbortSignal.any([deadline, call.signal]);
+  let busy: AppError | undefined;
+  for (let chunk = queue[0]; chunk !== undefined; chunk = queue[0]) {
+    if (call.signal?.aborted === true) throw new RequestCancelled();
+    if (deadline.aborted) return { failure: busy ?? new CheckOutOfTime('QUERY_TIMEOUT', { timeoutMs }) };
+    try {
+      const request = { sourceId, entities: chunk.entities, edges: chunk.stored, aggregates: chunk.aggregates, derived: chunk.derived };
+      const { missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom, presenceOnly: true });
+      for (const ref of missing.entities) gone.add(entityKey(ref.entityType, ref.stableId));
+      for (const ref of missing.edges) goneEdges.add(refKey(ref));
+      queue.shift();
+      busy = undefined;
+    } catch (error) {
+      // the deadline or the client cut the read: the top of the loop tells which
+      if (error instanceof RequestCancelled && signal.aborted) continue;
+      if (!(error instanceof AppError) || !(UNCHECKABLE.has(error.code) || (call.unreadableIsNoAnswer === true && UNREADABLE_RECORD.has(error.reason ?? '')))) throw error;
+      if (error.code === 'SOURCE_BUSY') {
+        busy = error;
+        await sleep(busyPauseMs, undefined, { signal }).catch(() => undefined);
+      } else if (error.reason === 'request-deadline' && sizeOf(chunk) > 1) queue.splice(0, 1, ...halvesOf(chunk));
+      else return { failure: error };
     }
-    const entity = (entityType: string, stableId: string): boolean => !gone.has(entityKey(entityType, stableId));
+  }
+  return { gone, goneEdges };
+}
+
+/**
+ * Reads stored items again through the gate, for a person something is hidden from: a node may have gained a hidden label since it was stored. The reads are of the decision the caller began with (another one is
+ * `CONFLICT`), and masked as the person's own reads are. Only whether each item comes back is kept. Answers one entry for each set, in order; a check that did not finish withholds every set.
+ */
+export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => Promise<readonly StillSeen[]> {
+  return async (call) => {
+    const sets = call.sets.map((items) => referencesOf(call.sourceId, items));
+    const read = await readAgain(deps, call, together(sets));
+    if ('failure' in read) {
+      call.onUnchecked?.(read.failure);
+      return sets.map(() => 'withheld');
+    }
+    const entity = (entityType: string, stableId: string): boolean => !read.gone.has(entityKey(entityType, stableId));
     const seen: StillSeen = {
       entity,
-      edge: (edge) => entity(edge.from.t, edge.from.id) && entity(edge.to.t, edge.to.id) && !goneEdges.has(storedEdgeKey(edge)),
+      edge: (edge) => entity(edge.from.t, edge.from.id) && entity(edge.to.t, edge.to.id) && !read.goneEdges.has(storedEdgeKey(edge)),
     };
     return sets.map(() => seen);
   };
@@ -270,5 +282,48 @@ export function onlySeen(documents: Documents, seen: StillSeen): Documents {
       loaded: { nodes: queryContext.loaded.nodes.filter(kept), edges: queryContext.loaded.edges.filter((edge) => seen.edge(edge)) },
       expansions: queryContext.expansions.filter((expansion) => kept(expansion.from)),
     },
+  };
+}
+
+const withinLimits = ({ entities, stored, aggregates, derived }: References): boolean => entities.length <= MAX_EXPORT_ENTITIES && stored.length <= MAX_EXPORT_RELATIONSHIPS && aggregates.length + derived.length <= MAX_EXPORT_AGGREGATES;
+
+/** The references of a set given as the API returned them, each once; an aggregated or derived edge needs both its ends too. */
+function referencesIn({ entities, relationships }: StoredElements): References {
+  const ends = relationships.flatMap((ref) => {
+    if ('stableId' in ref) return [];
+    const { from, to } = 'derived' in ref ? ref.derived : ref.aggregate;
+    return [from, to];
+  });
+  const listed = (ref: EdgeRef): References => ({
+    entities: [],
+    stored: 'stableId' in ref ? [ref] : [],
+    aggregates: 'aggregate' in ref ? [ref] : [],
+    derived: 'derived' in ref ? [ref] : [],
+  });
+  return together([{ entities: [...entities, ...ends], stored: [], aggregates: [], derived: [] }, ...relationships.map(listed)]);
+}
+
+/** A source that could not be asked at that moment, where a later read may be answered. */
+const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
+
+/**
+ * As `createVisibleItems`, for copies that hold references and no documents: for each, whether everything it holds still comes back. A copy that holds something of another source, or more than the limits, is `unchecked` and is not read; one that
+ * holds nothing is `checked`.
+ */
+export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets' | 'onUnchecked'> & { readonly judgedUnder?: string; readonly copies: readonly StoredElements[] }) => Promise<readonly StoredCheckResult[]> {
+  return async (call) => {
+    const sets = call.copies.map((copy) => {
+      if ([...copy.entities, ...copy.relationships].some((ref) => ref.sourceId !== call.sourceId)) return undefined;
+      const set = referencesIn(copy);
+      return withinLimits(set) ? set : undefined;
+    });
+    const read = await readAgain(deps, { ...call, unreadableIsNoAnswer: true }, together(sets.filter((set) => set !== undefined)));
+    return sets.map((set): StoredCheckResult => {
+      if (set === undefined) return 'unchecked';
+      if (set.entities.length + set.stored.length + set.aggregates.length + set.derived.length === 0) return 'checked';
+      if ('failure' in read) return UNREACHABLE.has(read.failure.code) ? 'unreachable' : 'unchecked';
+      const gone = set.entities.some((ref) => read.gone.has(entityKey(ref.entityType, ref.stableId))) || [...set.stored, ...set.aggregates, ...set.derived].some((ref) => read.goneEdges.has(refKey(ref)));
+      return gone ? 'unchecked' : 'checked';
+    });
   };
 }

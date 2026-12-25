@@ -1,15 +1,31 @@
-import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sameAllowance, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
 import { z } from 'zod';
 import { recordLostAccess } from '../agent-run/lost-access.js';
-import { holdsUnmaskedTurns, presentThread } from './thread-present.js';
+import { elementsOfTurn, holdsUnmaskedTurns, presentThread, type TurnChecks } from './thread-present.js';
 import { THREAD_READ_ACTION, requireThreadSource, storeThreadDelivery } from './thread-delivery.js';
-import type { AssistantThreadStore } from './thread-store.js';
+import type { AssistantThreadRead, AssistantThreadStore } from './thread-store.js';
 
 /** Whether the caller's mask is on for this read: `mask=true`; absent or `false` is off. */
 const threadQuerySchema = z.strictObject({ mask: z.enum(['true', 'false']).optional() });
 
 const THREAD_URL = '/v1/assistant/investigations/:id/thread';
 const THREAD_READ_FAILED = 'assistant-thread.read-failed';
+
+/**
+ * Asks the application which of the turns made under the access the person has now may still be drawn. Turns of other access are not drawn at all, so nothing is read for them; the source is asked about for every thread of a signed-in person, a removed
+ * or re-pointed one serving no turn.
+ */
+async function checkTurns(request: ExtensionRequest, scope: { readonly id: string; readonly sourceId: string }, read: AssistantThreadRead, sourceVersion: string | undefined, floored: boolean): Promise<TurnChecks | undefined> {
+  // a version that cannot be told is asked about too: a removed source draws as unchecked, not as other access
+  if (sourceVersion === COMMUNITY_POLICY_VERSION || read.turns.length === 0) return undefined;
+  if (request.checkStored === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+  const candidates = read.turns
+    .filter((turn) => sameAllowance(turn.stored?.policyVersion, sourceVersion) && !(floored && turn.stored?.maskOn !== true))
+    .map((turn) => ({ id: turn.id, holds: elementsOfTurn(turn), told: turn.stored?.answer !== undefined || turn.heldUnreadable === true }))
+    .filter(({ holds, told }) => told || holds.entities.length + holds.relationships.length > 0);
+  const { restricted, sourceChanged, copies } = await request.checkStored({ investigationId: scope.id, sourceId: scope.sourceId, madeUnder: sourceVersion }, candidates.map((candidate) => candidate.holds));
+  return { restricted, sourceChanged, of: new Map(candidates.flatMap(({ id }, at) => (copies[at] === undefined ? [] : [[id, copies[at]] as const]))) };
+}
 
 export interface ThreadRouteOptions {
   readonly threads: () => AssistantThreadStore | undefined;
@@ -39,21 +55,8 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
       const store = options.threads();
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
       await requireThreadSource(request, THREAD_READ_ACTION, investigation);
-      let presented: AssistantThreadResponse;
-      let heldBack = false;
-      try {
-        const maskNow = (request.query as z.infer<typeof threadQuerySchema> | undefined)?.mask === 'true';
-        const read = await store.read(investigation.id, request.principalId, options.limit());
-        let version: string | undefined;
-        try {
-          version = request.sensitivityVersion?.(investigation.sourceId);
-        } catch {
-          version = undefined;
-        }
-        const floored = await withheldByPolicy(request, false);
-        heldBack = floored && holdsUnmaskedTurns(read);
-        presented = presentThread(read, maskNow, version, floored, await sourceVersionNow(request, investigation.sourceId));
-      } catch {
+      const maskNow = (request.query as z.infer<typeof threadQuerySchema> | undefined)?.mask === 'true';
+      const failed = (): never => {
         try {
           options.logger()?.warn({ event: THREAD_READ_FAILED, investigationId: investigation.id }, 'the thread of an investigation could not be read');
         } catch {
@@ -61,6 +64,25 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         }
         // an error that is not a refusal of the product is answered by the application as the fixed `INTERNAL_ERROR`, with no text of it
         throw new Error('the thread of an investigation could not be read');
+      };
+      const read = await store.read(investigation.id, request.principalId, options.limit()).catch(failed);
+      const floored = await withheldByPolicy(request, false).catch(failed);
+      const sourceVersion = await sourceVersionNow(request, investigation.sourceId);
+      // outside the catch above: a refusal of the grant, of changed access, of the rate or of the audit answers as itself
+      const checks = await checkTurns(request, investigation, read, sourceVersion, floored);
+      let presented: AssistantThreadResponse;
+      let heldBack = false;
+      try {
+        let version: string | undefined;
+        try {
+          version = request.sensitivityVersion?.(investigation.sourceId);
+        } catch {
+          version = undefined;
+        }
+        heldBack = floored && holdsUnmaskedTurns(read);
+        presented = presentThread(read, maskNow, version, floored, sourceVersion, checks);
+      } catch {
+        return failed();
       }
       if (heldBack) await recordLostAccess(request, investigation.sourceId, { action: THREAD_READ_ACTION, investigationId: investigation.id }, { madeMasked: false, stillShown: true });
       await storeThreadDelivery(options.durable, request, THREAD_READ_ACTION, investigation);
