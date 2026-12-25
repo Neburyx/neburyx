@@ -88,7 +88,7 @@ describe('the reload step', () => {
     const of = (value: string) => parseMapping(value, 'held.yaml');
     const step = (held: string, next: string) => reloadStep({ path: fileWith(next), held: of(held), extensionLoaded: false });
     const rule = { viewer: { entities: ['node_a'] } };
-    const refusal = { kind: 'refused', message: 'the type rules changed: it applies after a restart' };
+    const refusal = { kind: 'refused', message: 'hidden_types changed: it applies after a restart' };
     expect(step(text(undefined), text(rule))).toEqual(refusal);
     expect(step(text(rule), text(undefined))).toEqual(refusal);
     expect(step(text(rule), text({ investigator: { entities: ['node_a'] } }))).toEqual(refusal);

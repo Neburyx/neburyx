@@ -41,7 +41,7 @@ export function reloadStep(input: ReloadInput): ReloadStep {
   if (!isDeepStrictEqual(held.ai, next.ai)) return { kind: 'refused', message: `the ai section changed: ${RESTART}` };
   if (!isDeepStrictEqual(held.auth, next.auth)) return { kind: 'refused', message: `the auth section changed: ${RESTART}` };
   if (!isDeepStrictEqual(held.server, next.server)) return { kind: 'refused', message: `the server section changed: ${RESTART}` };
-  if (!isDeepStrictEqual(held.typeRules, next.typeRules)) return { kind: 'refused', message: `the type rules changed: ${RESTART}` };
+  if (!isDeepStrictEqual(held.typeRules, next.typeRules)) return { kind: 'refused', message: `hidden_types changed: ${RESTART}` };
 
   const before = new Map(held.sources.map((source) => [source.id, source]));
   const after = new Map(next.sources.map((source) => [source.id, source]));

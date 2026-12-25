@@ -479,6 +479,16 @@ describe('hidden_types', () => {
     expect(issuesOf(written({ viewer: { entities: ['node_a'] } }, {}, {}))).toMatchObject([{ path: 'sources[0].hidden_types', context: 'source demo', reason: SIGN_IN }]);
   });
 
+  it.each([
+    ['a shape fault', { viewer: { entities: 'node_a' } }, /^\s+entities: node_a$/],
+    ['a name the source does not declare', { viewer: { entities: ['node_a', 'node_z'] } }, /^\s+- node_z$/],
+  ])('gives the line of the key or name at fault for %s', (_name, hidden, at) => {
+    const text = written(hidden);
+    const line = text.split('\n').findIndex((each) => at.test(each)) + 1;
+    expect(line).toBeGreaterThan(1);
+    expect(issuesOf(text)[0]?.line).toBe(line);
+  });
+
   it('reports the faults of one stage together, within the limit', () => {
     expect(issuesOf(written({ viewer: { entities: ['node_z'] }, investigator: { relationships: ['NONE'] } }))).toHaveLength(2);
     const many = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`role_${index}`, {}]));

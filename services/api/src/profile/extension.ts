@@ -25,7 +25,7 @@ export const IDENTITY_LOAD_FAILED_MESSAGE = 'the sign-in code could not be loade
 export const IDENTITY_CONFIGURE_FAILED_MESSAGE = 'the sign-in code could not be configured';
 export const IDENTITY_NO_PERSON_MESSAGE = 'the sign-in code gave no way to know the person of a request';
 export const IDENTITY_NO_POLICY_MESSAGE = 'the sign-in code gave no policy to decide what a person may do';
-export const TYPE_RULES_NOT_ENFORCED_MESSAGE = 'invalid configuration: the loaded policy cannot enforce type rules';
+export const TYPE_RULES_NOT_ENFORCED_MESSAGE = 'invalid configuration: the loaded policy cannot enforce hidden_types';
 export const IDENTITY_NO_CHECK_MESSAGE = 'the sign-in code gave no way to check a request';
 
 const CAUSE_CODES: ReadonlySet<string> = new Set([...Object.keys(constants.errno), 'MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ERR_REQUIRE_ESM', 'ERR_PACKAGE_PATH_NOT_EXPORTED', 'ERR_UNSUPPORTED_DIR_IMPORT', 'ERR_DLOPEN_FAILED', 'ERR_UNKNOWN_FILE_EXTENSION']);

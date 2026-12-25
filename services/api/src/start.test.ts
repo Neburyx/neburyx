@@ -1,5 +1,4 @@
-import type { AuditEvent, AuditSinkContext } from '@neburyx/contracts';
-import type { PolicyProvider } from '@neburyx/contracts';
+import type { AuditEvent, AuditSinkContext, PolicyProvider } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { createIdentityExtension } from './testing/identity-build.js';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
@@ -242,12 +241,12 @@ describe('a mode in a build with sign-in code', () => {
     };
     const refused = await attempt(createRolePolicy());
     expect(refused.result).toEqual({ exitCode: 1 });
-    expect(refused.errors.join('')).toBe('invalid configuration: the loaded policy cannot enforce type rules\n');
+    expect(refused.errors.join('')).toBe('invalid configuration: the loaded policy cannot enforce hidden_types\n');
     expect(refused.openStore).not.toHaveBeenCalled();
     // a policy that says it enforces rules is let on, so the refusal is for what the policy cannot do
     // no database is behind this start, so it goes no further than opening the store
     const able = await attempt({ ...createRolePolicy(), enforcesTypeRules: true });
-    expect(able.errors.join('')).not.toContain('type rules');
+    expect(able.errors.join('')).not.toContain('hidden_types');
     expect(able.openStore).toHaveBeenCalled();
   });
 
