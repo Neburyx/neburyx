@@ -1,6 +1,7 @@
 import { ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
 import { z } from 'zod';
-import { presentThread } from './thread-present.js';
+import { recordLostAccess } from '../agent-run/lost-access.js';
+import { holdsUnmaskedTurns, presentThread } from './thread-present.js';
 import { THREAD_READ_ACTION, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadStore } from './thread-store.js';
 
@@ -38,6 +39,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
       const store = options.threads();
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
       let presented: AssistantThreadResponse;
+      let heldBack = false;
       try {
         const maskNow = (request.query as z.infer<typeof threadQuerySchema> | undefined)?.mask === 'true';
         const read = await store.read(investigation.id, request.principalId, options.limit());
@@ -47,7 +49,9 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         } catch {
           version = undefined;
         }
-        presented = presentThread(read, maskNow, version, await withheldByPolicy(request, false), await sourceVersionNow(request, investigation.sourceId));
+        const floored = await withheldByPolicy(request, false);
+        heldBack = floored && holdsUnmaskedTurns(read);
+        presented = presentThread(read, maskNow, version, floored, await sourceVersionNow(request, investigation.sourceId));
       } catch {
         try {
           options.logger()?.warn({ event: THREAD_READ_FAILED, investigationId: investigation.id }, 'the thread of an investigation could not be read');
@@ -57,6 +61,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         // an error that is not a refusal of the product is answered by the application as the fixed `INTERNAL_ERROR`, with no text of it
         throw new Error('the thread of an investigation could not be read');
       }
+      if (heldBack) await recordLostAccess(request, investigation.sourceId, { action: THREAD_READ_ACTION, investigationId: investigation.id }, { madeMasked: false, stillShown: true });
       await storeThreadDelivery(options.durable, request, THREAD_READ_ACTION, investigation);
       return presented;
     },

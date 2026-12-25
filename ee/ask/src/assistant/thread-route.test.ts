@@ -1,4 +1,4 @@
-import { ExtensionRefusal, assistantThreadResponseSchema, type AssistantThreadTurnWrite, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
+import { ExtensionRefusal, assistantThreadResponseSchema, type AssistantThreadTurnWrite, type AuditEvent, type AuditSink, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createAssistantThreadRoute } from './thread-route.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
@@ -19,6 +19,21 @@ describe('the route that reads the thread of an investigation', () => {
     expect(answer.turns).toHaveLength(1);
     expect(answer.turns[0]).not.toHaveProperty('citedElements');
     expect(answer.turns[0]).not.toHaveProperty('steps');
+  });
+
+  it.each([
+    ['lost the right to values', false, false, 1],
+    ['may still turn masking off', false, true, 0],
+    ['was masked when the turns were written', true, false, 0],
+  ] as const)('records one refused read for a request whose thread is cut down, when the person %s', async (_case, maskOn, reveals, events) => {
+    const store = createMemoryAssistantThreadStore();
+    await store.append(turn({ question: 'Who?', maskOn }), 0);
+    await store.append(turn({ question: 'And where?', maskOn }), 0);
+    const recorded: AuditEvent[] = [];
+    const route = createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => STORED });
+    await route.handler(requestOf({ policyMasks: async () => true, mayReveal: async () => reveals, sourceReadable: async () => true, audit: { record: async (event) => void recorded.push(event) } }));
+    const refused = { actorId: PERSON, actorRole: 'investigator', action: 'assistant.thread.read', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' };
+    expect(recorded).toEqual(Array.from({ length: events }, () => refused));
   });
 
   it('declares the investigation of the caller, so a miss is NOT_FOUND before the handler runs, and a GET with no body', () => {

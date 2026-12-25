@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ExtensionRefusal, askRunResultSchema, assistantTurnAnswerSchema, auditDetailSchema, tablesOfBlocks, type AssistantThreadTurnWrite, type ExtensionRequest, type RecordJob, type RecordQueue } from '@neburyx/contracts';
+import { ExtensionRefusal, askRunResultSchema, assistantTurnAnswerSchema, auditDetailSchema, tablesOfBlocks, type AssistantThreadTurnWrite, type AuditEvent, type ExtensionRequest, type RecordJob, type RecordQueue } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { BODY, VIEW_BODY, answerOf, fileQueryResult, heavyResult, ok, okResult, rig, routeAsk, sign, type Rig, type RigOptions } from '../testing/assistant-rig.js';
@@ -7,6 +7,7 @@ import { ROUTER_PROMPT_VERSION } from './router.js';
 import { queuedAssistantRunStore } from './queued-run-store.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { createMemoryAssistantThreadStore, type AssistantThreadStore, type MemoryAssistantThreadStore } from './thread-store.js';
+import { openTurnThread } from './turn-thread.js';
 import { TURN_CLOSED_ACTION, noteTurn, noteTurnStarted, startModelCall, withTurnAudit } from './turn-audit.js';
 
 afterAll(removeAskFolders);
@@ -601,5 +602,26 @@ describe('a turn whose run record guard cannot be read', () => {
     await drain();
     expect(threads.threads.size).toBe(1);
     expect(records.failed).toEqual([]);
+  });
+});
+
+describe('the thread as a turn of a person who lost the right to values reads it', () => {
+  const written = (question: string, maskOn: boolean): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: 'answered', questionHash: 'a'.repeat(64), question, maskOn, entities: [], citationRefs: [], steps: 0 });
+
+  it.each([
+    ['one turn was written without the mask', false, 1, 1],
+    ['every turn was written under it', true, 2, 0],
+  ] as const)('records one refused read for the request, however often it reads, when %s', async (_case, firstMasked, kept, events) => {
+    const threads = createMemoryAssistantThreadStore();
+    await threads.append(written('Who?', firstMasked), 0);
+    await threads.append(written('And where?', true), 0);
+    const recorded: AuditEvent[] = [];
+    const request = { principalId: PERSON, principalRole: 'investigator', traceId: 'tr-1', policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event: AuditEvent) => void recorded.push(event) } };
+    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as never, { sourceId: 'demo', investigationId: INVESTIGATION });
+    expect(await thread?.context(10)).toHaveLength(kept);
+    await thread?.context(10);
+    await thread?.text(10, true, () => undefined);
+    const refused = { actorId: PERSON, actorRole: 'investigator', action: 'assistant.thread.context', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' };
+    expect(recorded).toEqual(Array.from({ length: events }, () => refused));
   });
 });

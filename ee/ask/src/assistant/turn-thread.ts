@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ASSISTANT_EPOCH_HEADER, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
-import { presentThread } from './thread-present.js';
+import { recordLostAccess } from '../agent-run/lost-access.js';
+import { THREAD_CONTEXT_ACTION } from './thread-delivery.js';
+import { holdsUnmaskedTurns, presentThread } from './thread-present.js';
 import { AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadStore } from './thread-store.js';
 
 export interface TurnThreadDeps {
@@ -74,6 +76,13 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
   // the decision the turn starts under: a turn whose access changes while it runs is kept under the earlier one, so it is not current afterwards
   const policyVersion = await sourceVersionNow(request, started.sourceId);
   let suppressed = false;
+  let recordedHeldBack = false;
+  // one event for the request, however many times its turn reads the thread
+  const recordHeldBack = async (): Promise<void> => {
+    if (recordedHeldBack) return;
+    recordedHeldBack = true;
+    await recordLostAccess(request, started.sourceId, { action: THREAD_CONTEXT_ACTION, investigationId: started.investigationId }, { madeMasked: false, stillShown: true });
+  };
   return {
     turnId,
     epoch,
@@ -85,7 +94,10 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
       try {
         const turns = await store.readContext(started.investigationId, request.principalId, limit);
         // what an earlier turn matched or cited without the mask stays out of what a masked person's question is read against
-        return (await withheldByPolicy(request, false)) ? turns.filter((turn) => turn.masked) : turns;
+        if (!(await withheldByPolicy(request, false))) return turns;
+        const kept = turns.filter((turn) => turn.masked);
+        if (kept.length < turns.length) await recordHeldBack();
+        return kept;
       } catch {
         failed('context');
         return [];
@@ -96,6 +108,7 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
         // the version is looked up after the read, as the thread route does, so that a text is never presented under a version older than the one it was read under
         const read = await store.read(started.investigationId, request.principalId, limit);
         const floored = await withheldByPolicy(request, false);
+        if (floored && holdsUnmaskedTurns(read)) await recordHeldBack();
         return presentThread(read, maskNow, sensitivityVersion(), floored, await sourceVersionNow(request, started.sourceId));
       } catch {
         failed('context-text');
