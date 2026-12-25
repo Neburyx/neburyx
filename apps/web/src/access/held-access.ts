@@ -17,7 +17,10 @@ export interface Made {
 }
 
 /** The tags an answer, or a source of `/v1/me`, carries. */
-export const heldUnderOf = (carrier: object | undefined): HeldUnder | undefined => (carrier as { readonly heldUnder?: HeldUnder } | undefined)?.heldUnder;
+export function heldUnderOf(carrier: object | undefined): HeldUnder | undefined {
+  const { allowanceTag, sourceTag } = (carrier ?? {}) as { readonly allowanceTag?: string; readonly sourceTag?: string };
+  return allowanceTag === undefined || sourceTag === undefined ? undefined : { allowance: allowanceTag, identity: sourceTag };
+}
 
 /** A source's tags as one key; none while the record gives none. */
 export const tagsKeyOf = (under: HeldUnder | undefined): string | undefined => (under === undefined ? undefined : `${under.identity} ${under.allowance}`);

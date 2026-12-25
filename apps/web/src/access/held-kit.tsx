@@ -13,7 +13,7 @@ export const OTHER_ALLOWANCE: HeldUnder = { ...TAGS, allowance: 'b'.repeat(43) }
 export const OTHER_IDENTITY: HeldUnder = { ...TAGS, identity: 'j'.repeat(43) };
 
 /** An answer as the server sends it under `tags`. */
-export const under = <T extends object>(answer: T, tags: HeldUnder | undefined): T => (tags === undefined ? answer : { ...answer, heldUnder: tags });
+export const under = <T extends object>(answer: T, tags: HeldUnder | undefined): T => (tags === undefined ? answer : { ...answer, allowanceTag: tags.allowance, sourceTag: tags.identity });
 
 /** A signed-in person's record that a test changes: the tags of one source, whether it can be read, and how often it was. */
 export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 'user_based' as MeResponse['identityMode'], client = {} as Partial<ApiClient> } = {}) {
