@@ -29,6 +29,8 @@ type ThreadRead = (signal: AbortSignal) => Promise<{ readonly ok: true; readonly
 
 export interface TakenRead {
   readonly show: boolean;
+  /** Nothing of the read may be kept: it was made under other access than the record says. */
+  readonly refused?: true;
   /** The read replaces what the session shows of the stored turns. */
   readonly replaces: boolean;
   readonly thread: AssistantThreadResponse;
@@ -40,9 +42,10 @@ export interface TakenRead {
  */
 export function takeRead(session: AssistantSession, read: AssistantThreadResponse): TakenRead {
   const count = read.epoch;
-  if (count === undefined) return { show: true, replaces: false, thread: read };
   const { known } = session;
-  if (known.seen !== undefined && count < known.seen) return { show: false, replaces: false, thread: read };
+  if (count !== undefined && known.seen !== undefined && count < known.seen) return { show: false, replaces: false, thread: read };
+  if (!session.admit(read)) return { show: false, refused: true, replaces: false, thread: read };
+  if (count === undefined) return { show: true, replaces: false, thread: read };
   const previous = known.epoch;
   known.epoch = count;
   known.seen = count;

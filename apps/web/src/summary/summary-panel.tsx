@@ -1,3 +1,6 @@
+import { useStanding } from '../access/held-access.js';
+import { heldLine, HeldNotice } from '../access/held-notice.js';
+import { useClientState } from '../state/context.js';
 import { useEffect, useRef } from 'react';
 import { MENU_BUTTON_LABEL } from '../lifecycle/copy.js';
 import { SUMMARY_COPY, sentencesText } from './copy.js';
@@ -38,6 +41,10 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
   const { draft, attempt } = model.state;
   const generating = attempt.kind === 'generating';
   const outcome = attempt.kind === 'outcome' ? attempt.outcome : undefined;
+  const holds = draft !== undefined;
+  const held = useStanding(useClientState(), model.state.made, holds);
+  // a held draft is not drawn before the record is read again, nor while it cannot be checked
+  const withheld = holds && held.standing !== 'current' ? held.standing : undefined;
   const begin = useRef(model.begin);
   useEffect(() => {
     begin.current = model.begin;
@@ -51,7 +58,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
     const target = model.focus.target;
     if (target !== undefined) body.current?.querySelector<HTMLElement>(`[data-summary-focus="${target}"]`)?.focus();
   }, [model.focus]);
-  const announced = generating ? SUMMARY_COPY.generating : outcome !== undefined ? '' : draft !== undefined ? `${SUMMARY_COPY.drafted}, ${sentencesText(draft.response.sentences.length)}` : '';
+  const announced = generating ? SUMMARY_COPY.generating : outcome !== undefined ? '' : withheld === 'unchecked' ? heldLine(withheld) : draft !== undefined && withheld === undefined ? `${SUMMARY_COPY.drafted}, ${sentencesText(draft.response.sentences.length)}` : '';
 
   return (
     <div
@@ -107,7 +114,8 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
           </section>
         ) : null}
         {outcome !== undefined ? <OutcomeCard outcome={outcome} sourceId={model.sourceId ?? ''} onTryAgain={model.generate} onReturn={returnToGraph} /> : null}
-        {draft !== undefined ? <DraftCard draft={draft} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={model.copy} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={model.askAbout} /> : null}
+        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={held.again} focus={{ 'data-summary-focus': 'title' }} /> : null}
+        {draft !== undefined && withheld === undefined ? <DraftCard draft={draft} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={model.copy} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={model.askAbout} /> : null}
       </div>
       <div className="summary-body">
         <NotesSection copies={model.state.copies} sourceId={model.sourceId ?? ''} request={model.notesRequests} />

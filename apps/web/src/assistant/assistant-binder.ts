@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { heldAccessOf, heldUnderOf, isOutOfDate } from '../access/held-access.js';
 import { registerAiAction } from '../ai/ai-actions.js';
 import { AiPanelGate } from '../ai/ai-panel-gate.js';
 import { INSPECTOR_PANEL_TOP } from '../inspector/inspector-layout.js';
@@ -83,12 +84,37 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
       return;
     }
     if (held.mask !== mask) {
-      session.clear({ mask, notice: held.summary !== undefined ? { kind: 'masking-cleared', summary: true } : held.turns.length === 0 ? undefined : { kind: 'masking-cleared' } });
+      // what was typed and not sent stays through a change of masking
+      session.clear({ mask, input: held.input, notice: held.summary !== undefined ? { kind: 'masking-cleared', summary: true } : held.turns.length === 0 ? undefined : { kind: 'masking-cleared' } });
       return;
     }
     if (isSourceChanged(investigation.record?.sourceState) && (held.turns.length > 0 || held.summary !== undefined || session.stored.getState().kind !== 'idle')) session.clear(held.turns.length > 0 || held.summary !== undefined ? { notice: { kind: 'source-changed' } } : {});
   };
-  const stops = [state.presentation.view.subscribe(syncPanel), state.investigation.subscribe(syncThread), state.mask.subscribe(syncThread), followClearNotice(state, session)];
+  const access = heldAccessOf(state);
+  // a read that was refused is made once more after the record is read; a second refusal stays a failure
+  let refusals = 0;
+  session.admit = (answer) => {
+    const held = session.store.getState();
+    const made = { sourceId: held.investigationId === null ? null : (state.sourceOfInvestigation(held.investigationId) ?? null), under: heldUnderOf(answer) };
+    if (isOutOfDate(access.standing(made))) {
+      refusals += 1;
+      access.reread();
+      return false;
+    }
+    refusals = 0;
+    session.store.setState({ ...held, made });
+    return true;
+  };
+  // open or closed: what the session holds is judged each time the person's record is read
+  const syncAccess = (): void => {
+    const held = session.store.getState();
+    const standing = access.standing(held.made);
+    if (isOutOfDate(standing)) {
+      const told = held.summary !== undefined || held.notice?.kind === 'access-changed';
+      session.clear({ input: held.input, ...(told ? { notice: { kind: 'access-changed', why: standing } } : {}) });
+    } else if (refusals === 1 && session.stored.getState().kind === 'failed') session.stored.setState(NO_STORED_THREAD);
+  };
+  const stops = [access.record.subscribe(syncAccess), state.presentation.view.subscribe(syncPanel), state.investigation.subscribe(syncThread), state.mask.subscribe(syncThread), followClearNotice(state, session)];
   const unregisterSession = registerAssistantSession(state, session);
   const unregister = registerAiAction('assistant', () => state.presentation.setAssistantOpen(!state.presentation.view.getState().assistantOpen));
   syncThread();

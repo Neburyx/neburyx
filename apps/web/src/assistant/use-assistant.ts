@@ -1,3 +1,4 @@
+import { heldAccessOf, heldUnderOf, isOutOfDate } from '../access/held-access.js';
 import type { TurnStep } from '../api/turn-stream.js';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ASSISTANT_VIEW_KEYS_MAX, type AssistantTurnAnswer, type AssistantTurnRequest, type ScreeningNote } from '@neburyx/contracts';
@@ -121,7 +122,8 @@ function outcomeOf(answer: AssistantTurnAnswer, retry: Retry, request: Assistant
 export function useAssistant(): AssistantModel {
   const client = useApiClient();
   const state = useClientState();
-  const { store, open, clear, requests, known } = useAssistantSession();
+  const session = useAssistantSession();
+  const { store, open, clear, requests, known } = session;
   const view = useStoreSelector(store, (held) => held);
   const mask = useSessionMask();
   const graph = useVisibleGraph();
@@ -226,6 +228,13 @@ export function useAssistant(): AssistantModel {
           setFocus(turnId);
           return;
         }
+        // an answer made under other access than the record says now stores nothing
+        if (!session.admit(result.value)) {
+          const standing = heldAccessOf(state).standing({ sourceId, under: heldUnderOf(result.value) });
+          store.setState({ ...store.getState(), turns: store.getState().turns.filter((turn) => turn.id !== turnId), ...(isOutOfDate(standing) ? { notice: { kind: 'access-changed', why: standing } } : {}) });
+          setFocus('input');
+          return;
+        }
         const outcome = outcomeOf(result.value, retry, request, Date.now(), (answer) => citationEntries({ sentences: answer.blocks.flatMap((block) => (block.kind === 'sentences' ? block.sentences.map(({ cites }) => ({ cites })) : block.kind === 'list' ? block.items.map(({ cites }) => ({ cites })) : block.table.rows.map(({ cites }) => ({ cites })))), citations: answer.citations.flatMap((citation) => (citation.kind === 'description' || citation.kind === 'read' ? [] : [citation])) }, state.visibleGraph(), (type) => profile?.entityTypes.find((entry) => entry.type === type)?.displayName ?? type));
         if ('tooLong' in outcome) {
           store.setState({ ...store.getState(), turns: store.getState().turns.filter((turn) => turn.id !== turnId), notice: { kind: 'too-long', ...outcome.tooLong } });
@@ -242,7 +251,7 @@ export function useAssistant(): AssistantModel {
         setFocus(turnId);
       });
     },
-    [clear, client, known, open, patch, profile, requests, restoreInput, setFocus, setOutcome, setScreenings, sourceId, state, store],
+    [clear, client, known, open, patch, profile, requests, restoreInput, session, setFocus, setOutcome, setScreenings, sourceId, state, store],
   );
 
   const base = useCallback((): Pick<AssistantTurnRequest, 'sourceId' | 'investigationId' | 'viewElementKeys' | 'mask'> | undefined => {

@@ -57,7 +57,7 @@ export function useStoredThread(available: boolean): StoredThreadState {
       const taken = takeRead(session, result.value);
       // a read from before a clearing this session has heard of is not shown: the next one is
       if (!taken.show) {
-        stored.setState({ kind: 'idle' });
+        stored.setState({ kind: taken.refused ? 'failed' : 'idle' });
         return;
       }
       const earlier = withoutLiveTurns(taken.thread.turns, new Set(store.getState().turns.flatMap((turn) => turn.turnIds ?? [])));

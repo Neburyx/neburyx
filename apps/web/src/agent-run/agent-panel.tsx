@@ -1,3 +1,4 @@
+import { useAccessKey } from '../access/held-access.js';
 import { useEffect, useRef } from 'react';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -55,19 +56,22 @@ function Body() {
   const entries = useStoreSelector(context?.entries.view ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
   const feet = useStoreSelector(context?.entries.feet ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
   const showingSaved = useShowingSaved();
+  const state = useClientState();
+  // what is drawn of a run or a list is mounted under the access it was read under
+  const access = useAccessKey(state, useStoreSelector(state.investigation, (investigation) => investigation.sourceId));
   const { stage } = held;
   const ended = stage.kind === 'following' && stage.status !== undefined && ENDED_STATES.has(stage.status.state);
   useEffect(() => {
     if (ended && !showingSaved) session?.markSeen();
   }, [ended, session, showingSaved]);
-  if (showingSaved && context?.saved !== undefined) return <SavedListPanel binding={context.saved} />;
+  if (showingSaved && context?.saved !== undefined) return <SavedListPanel key={access} binding={context.saved} />;
   if (session === undefined) return null;
   switch (stage.kind) {
     case 'ready':
       return <ReadyView session={session} plan={held.plan} starting={stage.starting} refusal={stage.refusal} />;
     case 'following':
       return stage.status !== undefined && ENDED_STATES.has(stage.status.state) ? (
-        <EndView key={stage.runId} session={session} status={stage.status} entries={entries} feet={feet} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
+        <EndView key={`${stage.runId} ${access}`} session={session} status={stage.status} entries={entries} feet={feet} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
       ) : (
         <RunView session={session} status={stage.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} continuation={stage.continuation} />
       );

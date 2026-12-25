@@ -1,3 +1,4 @@
+import { heldLine } from '../access/held-notice.js';
 import { useEffect, useState } from 'react';
 import { failureWords, retryAfterMsOf } from '../failure-words.js';
 import { FAILURE_KIND_TEXT, SUMMARY_COPY, TOO_LARGE_ELEMENTS_TEXT, TOO_LARGE_TEXT, tooLargeFigure } from './copy.js';
@@ -43,7 +44,7 @@ function wordsOf(outcome: SummaryOutcome, sourceId: string): Words {
     case 'source-changed':
       return { title: SUMMARY_COPY.titleSourceChanged, text: SUMMARY_COPY.sourceChanged, action: 'none' };
     case 'cleared':
-      return { title: SUMMARY_COPY.titleCleared, text: outcome.reason === 'masking' ? SUMMARY_COPY.clearedMasking : SUMMARY_COPY.clearedInvestigation, action: 'none' };
+      return { title: SUMMARY_COPY.titleCleared, text: outcome.reason === 'masking' ? SUMMARY_COPY.clearedMasking : outcome.reason === 'investigation' ? SUMMARY_COPY.clearedInvestigation : heldLine(outcome.reason), action: 'none' };
     default:
       return outcome satisfies never;
   }

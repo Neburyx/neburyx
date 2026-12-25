@@ -1,3 +1,4 @@
+import { useAccessKey } from '../access/held-access.js';
 import { useEffect, useRef, useState } from 'react';
 import type { ScreeningElement, ScreeningResponse } from '@neburyx/contracts';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
@@ -238,6 +239,8 @@ export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
   const screeningId = useStoreSelector(state.presentation.view, (presentation) => presentation.screeningId);
   const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
   const mask = useSessionMask();
+  const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+  const access = useAccessKey(state, sourceId);
   const openedIn = useRef(investigationId);
   const elsewhere = investigationId !== openedIn.current;
   // a source that was re-pointed or removed: no read of it is sent, so the panel closes instead of waiting for an answer that never comes
@@ -247,7 +250,7 @@ export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
     if (leave) state.presentation.closeScreening();
   }, [leave, state]);
   if (leave) return null;
-  return <ScreeningPanelFor key={`${investigationId ?? ''}\u0000${screeningId ?? ''}\u0000${String(mask)}`} investigationId={investigationId} screeningId={screeningId} mask={mask} onClose={onClose} />;
+  return <ScreeningPanelFor key={`${investigationId ?? ''}\u0000${screeningId ?? ''}\u0000${String(mask)}\u0000${access}`} investigationId={investigationId} screeningId={screeningId} mask={mask} onClose={onClose} />;
 }
 
 function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { readonly investigationId: string | null; readonly screeningId: string | undefined; readonly mask: boolean; readonly onClose: () => void }) {

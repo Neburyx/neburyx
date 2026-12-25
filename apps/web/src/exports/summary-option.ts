@@ -1,6 +1,7 @@
 import { SUMMARY_TOKEN_LIFETIME_MS } from '@neburyx/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { ROLE_REASON, UNAVAILABLE_REASON } from '../ai/copy.js';
+import { heldAccessOf } from '../access/held-access.js';
 import { useAiAvailabilityWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { createStore, useStoreSelector } from '../state/store.js';
@@ -23,6 +24,8 @@ export function useSummaryOption(format: PictureFormat, now: () => number = Date
   const available = availability === 'available';
   const session = useStoreSelector(summarySessionOf(state) ?? NO_SESSION, (held) => held);
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
+  const access = heldAccessOf(state);
+  useStoreSelector(access.record, (record) => record);
   const arrivedAt = session.draft?.arrivedAt;
   const [, tick] = useState(0);
   const clock = useRef(now);
@@ -36,7 +39,8 @@ export function useSummaryOption(format: PictureFormat, now: () => number = Date
   }, [arrivedAt]);
   if (!available) return { kind: 'disabled', reason: availability === 'locked' ? ROLE_REASON : UNAVAILABLE_REASON };
   const { draft } = session;
-  if (draft === undefined || session.investigationId !== investigationId || investigationId === null) return { kind: 'disabled', reason: SUMMARY_NO_DRAFT };
+  // a draft that may not be drawn is not offered either
+  if (draft === undefined || session.investigationId !== investigationId || investigationId === null || access.standing(session.made) !== 'current') return { kind: 'disabled', reason: SUMMARY_NO_DRAFT };
   if (format === 'png') return { kind: 'disabled', reason: SUMMARY_NOT_FOR_PICTURE };
   if (editedOf(draft)) return { kind: 'disabled', reason: SUMMARY_EDITED };
   if (now() - draft.arrivedAt >= SUMMARY_TOKEN_LIFETIME_MS) return { kind: 'disabled', reason: SUMMARY_EXPIRED };

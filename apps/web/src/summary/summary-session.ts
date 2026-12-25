@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { ApiFailure } from '../api/client.js';
 import { createStore, type Store } from '../state/store.js';
+import { isOutOfDate, type Made, type Standing } from '../access/held-access.js';
 import type { CitationEntry, DraftResponse, SummaryOutcome } from './summary-model.js';
 
 /** A draft the panel holds: the answer, the citation numbers and labels fixed when it arrived, and the edits of the person, which live nowhere else. */
@@ -36,6 +37,8 @@ export interface SummarySessionState {
   readonly copy: CopyStage;
   /** How many copies stored something, so a part of the panel that shows the notes knows to read them again. */
   readonly copies: number;
+  /** What the draft on screen was made from and under. */
+  readonly made?: Made | undefined;
 }
 
 export const EMPTY_SUMMARY_SESSION: SummarySessionState = { investigationId: null, mask: false, draft: undefined, attempt: { kind: 'idle' }, copy: { kind: 'idle' }, copies: 0 };
@@ -47,6 +50,12 @@ export function summarySessionAfterMaskChange(held: SummarySessionState, mask: b
   if (held.mask === mask) return held;
   const hadSomething = held.draft !== undefined || held.attempt.kind !== 'idle';
   return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask, attempt: hadSomething && held.investigationId !== null ? { kind: 'outcome', outcome: { kind: 'cleared', reason: 'masking' } } : { kind: 'idle' } };
+}
+
+/** The session once the record has been read: a draft made under other access or against another source is gone with its edits, and the person is told why. */
+export function summarySessionAfterAccess(held: SummarySessionState, standing: Standing): SummarySessionState {
+  if (held.draft === undefined || !isOutOfDate(standing)) return held;
+  return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask: held.mask, copies: held.copies, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: standing } } };
 }
 
 export const createSummarySession = (): SummarySession => createStore<SummarySessionState>(EMPTY_SUMMARY_SESSION);

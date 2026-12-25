@@ -5,7 +5,10 @@ import { AnswerCard, countSpoken, HeavyCard } from './answer-card.js';
 import { ASK_COPY, CANCELLED_TEXT, FAILURE_TITLES, limitSpoken, limitText, READ_STOPPED_TITLE } from './copy.js';
 import { RefusalCard } from './refusal-card.js';
 import { resultView } from './result-model.js';
-import type { Answered } from './ask-session.js';
+import { holdsAnswer, type Answered } from './ask-session.js';
+import { useStanding } from '../access/held-access.js';
+import { heldLine, HeldNotice } from '../access/held-notice.js';
+import { useClientState } from '../state/context.js';
 import { codePointsOf, useAsk } from './use-ask.js';
 import { ASK_QUESTION_MAX_CODE_POINTS } from '@neburyx/contracts';
 import { IconLabel } from '../shell/ui-icon.js';
@@ -79,8 +82,14 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
           ? CANCELLED_TEXT
           : stage.kind === 'masking-cleared'
             ? ASK_COPY.maskingCleared
-            : '';
+            : stage.kind === 'access-cleared'
+              ? heldLine(stage.why)
+              : '';
   const words = stage.kind === 'failed' ? askFailureWords(stage.failure, model.sourceId ?? '') : undefined;
+  const holds = holdsAnswer(stage);
+  const held = useStanding(useClientState(), model.state.made, holds);
+  // nothing held is drawn before the record is read again, nor while it cannot be checked
+  const withheld = holds && held.standing !== 'current' ? held.standing : undefined;
 
   return (
     <div
@@ -147,7 +156,7 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
         {model.sourceChanged ? <p className="ask-note">{ASK_COPY.sourceChanged}</p> : null}
       </form>
       <p className="visually-hidden" role="status" aria-live="polite">
-        {announced}
+        {withheld === undefined ? announced : withheld === 'unchecked' ? heldLine(withheld) : ''}
       </p>
       <div className="ask-body" ref={body}>
         {stage.kind === 'idle' ? <p className="ask-intro">{ASK_COPY.intro}</p> : null}
@@ -161,10 +170,11 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
             <p className="ask-note">{ASK_COPY.askingNote}</p>
           </section>
         ) : null}
-        {stage.kind === 'answered' ? <AnswerCard answer={stage.answer} added={stage.added} canAdd={model.canAdd} onAdd={model.addToGraph} /> : null}
-        {stage.kind === 'heavy' ? <HeavyCard answer={stage.answer} onContinue={model.continueRun} /> : null}
+        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={held.again} focus={{ 'data-ask-focus': 'note' }} /> : null}
+        {withheld === undefined && stage.kind === 'answered' ? <AnswerCard answer={stage.answer} added={stage.added} canAdd={model.canAdd} onAdd={model.addToGraph} /> : null}
+        {withheld === undefined && stage.kind === 'heavy' ? <HeavyCard answer={stage.answer} onContinue={model.continueRun} /> : null}
         {stage.kind === 'refused' ? <RefusalCard refused={stage.refused} question={model.state.asked} /> : null}
-        {stage.kind === 'failed' && words !== undefined ? (
+        {withheld === undefined && stage.kind === 'failed' && words !== undefined ? (
           <section className={isContinueInvalid(stage.failure) ? 'ask-failure ask-failure-caution' : 'ask-failure'} aria-labelledby="ask-failure-title" role="alert">
             <h3 id="ask-failure-title" tabIndex={-1} data-ask-focus="failure">
               {failureTitle(stage.failure)}
@@ -187,6 +197,7 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
             <p>{CANCELLED_TEXT}</p>
           </section>
         ) : null}
+        {stage.kind === 'access-cleared' ? <HeldNotice why={stage.why} focus={{ 'data-ask-focus': 'note' }} /> : null}
         {stage.kind === 'masking-cleared' ? (
           <p className="ask-note" tabIndex={-1} data-ask-focus="note">
             {ASK_COPY.maskingCleared}

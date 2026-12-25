@@ -7,7 +7,8 @@ import type { PanelRegistry } from '../workspace/panel-registry.js';
 import { SUMMARY_COPY } from './copy.js';
 import { SUMMARY_PANEL_ID, SUMMARY_PANEL_WIDTH } from './panel-layout.js';
 import { SummaryPanel } from './summary-panel.js';
-import { SummarySessionProvider, createSummarySession, registerSummarySession, summarySessionAfterMaskChange } from './summary-session.js';
+import { SummarySessionProvider, createSummarySession, registerSummarySession, summarySessionAfterAccess, summarySessionAfterMaskChange } from './summary-session.js';
+import { heldAccessOf } from '../access/held-access.js';
 import { maskOfHeld } from '../api/purge-on-mask-change.js';
 
 /** Lives outside React: the panel is registered while the summary is open, and the draft outlives the panel. */
@@ -36,6 +37,13 @@ export function bindSummaryPanel(state: ClientState, panels: PanelRegistry): () 
     const held = session.getState();
     session.setState(summarySessionAfterMaskChange(held, maskOfHeld(state, held.investigationId)));
   });
+  // open or closed: what the panel holds is judged each time the person's record is read
+  const access = heldAccessOf(state);
+  const unsubscribeAccess = access.record.subscribe(() => {
+    const held = session.getState();
+    const next = summarySessionAfterAccess(held, access.standing(held.made));
+    if (next !== held) session.setState(next);
+  });
   const unregister = registerAiAction('summarize', () => {
     state.presentation.setAskOpen(false);
     state.presentation.setSummaryOpen(!state.presentation.view.getState().summaryOpen);
@@ -48,6 +56,7 @@ export function bindSummaryPanel(state: ClientState, panels: PanelRegistry): () 
   return () => {
     unsubscribe();
     unsubscribeMask();
+    unsubscribeAccess();
     unregister();
     unregisterNotes();
     unregisterSession();

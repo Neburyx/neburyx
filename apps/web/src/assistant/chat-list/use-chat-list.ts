@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AssistantThreadListResponse } from '@neburyx/contracts';
 import type { ApiFailure } from '../../api/client.js';
 import { useApiClient } from '../../api/client-context.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf } from '../../access/held-access.js';
+import { useClientState } from '../../state/context.js';
+import { useStoreSelector } from '../../state/store.js';
 import { boundedRead } from '../../api/read-wait.js';
 import { SETTLE_RETRY_MS } from '../settle-retry.js';
 
@@ -31,6 +34,10 @@ const START: ChatListState = { rows: [], nextCursor: null, first: 'loading', fir
  */
 export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void } {
   const client = useApiClient();
+  const access = heldAccessOf(useClientState());
+  const record = useStoreSelector(access.record, (value) => value);
+  // the access to every source, as one key
+  const accessKey = JSON.stringify(record?.sources.map((source) => [source.sourceId, tagsKeyOf(heldUnderOf(source))]) ?? []);
   const [state, setState] = useState<ChatListState>(START);
   const [reloads, setReloads] = useState(0);
   const generation = useRef(0);
@@ -104,7 +111,7 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
       controller.abort();
       window.clearTimeout(retry.current);
     };
-  }, [client, query, trigger, reloads]);
+  }, [client, query, trigger, reloads, accessKey]);
 
   const reload = useCallback(() => setReloads((count) => count + 1), []);
 
@@ -157,5 +164,8 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
     if (held.current.nextCursor !== null) fetchMore(true);
   }, [state.first, fetchMore]);
 
-  return { state, reload, turnAnswered, refreshIfOld, loadMore };
+  // a row of a source whose access changed since the list was read is not shown; the list is read again
+  const shown = useMemo(() => ({ ...state, rows: state.rows.filter((row) => !isOutOfDate(access.standing({ sourceId: row.sourceId, under: heldUnderOf(row) }))) }), [access, record, state]);
+
+  return { state: shown, reload, turnAnswered, refreshIfOld, loadMore };
 }

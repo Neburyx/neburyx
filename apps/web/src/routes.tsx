@@ -25,6 +25,7 @@ import { ExcerptsProvider } from './sources/excerpts-context.js';
 import { createTestRuns } from './sources/test-runs.js';
 import { TestRunsProvider } from './sources/test-runs-context.js';
 import { bindMaskFloor } from './mask/mask-floor.js';
+import { bindHeldAccess } from './access/held-access.js';
 import { bindLostSources } from './investigations/lost-sources.js';
 import { answeredData, createShellData, ShellDataProvider, type ShellDataStore } from './shell/shell-data.js';
 import { createCoverageStore } from './api/coverage-store.js';
@@ -134,6 +135,7 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
   bindMaskFloor(state, client, shellData);
   const expansions = createExpandStore(reads, state, person, report, banner === undefined ? undefined : createHeavyGuard(previews, banner, state), tracker);
   const recent = createRecentInvestigations(client);
+  bindHeldAccess(state, shellData);
   bindLostSources(state, client, shellData, () => {
     for (const store of [previews, derived, entityReads, edgeReads, coverage]) store.clear();
     recent.clear();

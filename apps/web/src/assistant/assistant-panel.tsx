@@ -1,3 +1,5 @@
+import { useStanding } from '../access/held-access.js';
+import { HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { useClientState } from '../state/context.js';
@@ -171,9 +173,13 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const field = useRef<HTMLTextAreaElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const { turns, notice, input, summary } = model.state;
+  const { turns, notice, input, summary, made } = model.state;
   const sync = useThreadSync(collapsed, turns);
   const storedTurns = stored.kind === 'ready' ? stored.thread.turns : [];
+  const holds = made !== undefined && (turns.length > 0 || storedTurns.length > 0 || summary !== undefined);
+  const held = useStanding(useClientState(), made, holds);
+  // nothing held is drawn before the record is read again, nor while it cannot be checked
+  const withheld = holds && held.standing !== 'current' ? held.standing : undefined;
   const bound = useMemo(() => boundElementsOf(storedTurns.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [storedTurns]);
   const reads = useRefReads(bound, stored.kind === 'ready' && !off);
   useOpenAtEnd(body, stored.kind === 'ready' && !off && storedTurns.length > 0 && investigationId !== null ? `${investigationId}:${storedTurns[0]?.id ?? ''}` : undefined, turns.length);
@@ -345,16 +351,18 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             </button>
           </p>
         ) : null}
-        {!unavailable && storedTurns.length > 0 ? <StoredTurns turns={storedTurns} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
-        {!unavailable && summary !== undefined ? <SummaryContext summary={summary} /> : null}
+        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={held.again} /> : null}
+        {!unavailable && withheld === undefined && storedTurns.length > 0 ? <StoredTurns turns={storedTurns} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
+        {!unavailable && withheld === undefined && summary !== undefined ? <SummaryContext summary={summary} /> : null}
         {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing ? null : <Intro limit={limit} />}
-        {!unavailable && turns.length > 0 ? (
+        {!unavailable && withheld === undefined && turns.length > 0 ? (
           <ol className="assistant-thread" aria-label={ASSISTANT_COPY.thread}>
             {turns.map((turn) => (
               <TurnView key={turn.id} turn={turn} actions={actions} />
             ))}
           </ol>
         ) : null}
+        {notice?.kind === 'access-changed' ? <HeldNotice why={notice.why} /> : null}
         {notice?.kind === 'access-lost' ? <p className="ask-note" role="alert">{ASSISTANT_COPY.accessLost}</p> : null}
         {notice?.kind === 'masking-cleared' ? <MaskingCard summary={notice.summary === true} /> : null}
         {model.viewTooLarge || notice?.kind === 'view-too-large' ? <p className="ask-note" role="alert">{ASSISTANT_COPY.viewTooLarge}</p> : null}

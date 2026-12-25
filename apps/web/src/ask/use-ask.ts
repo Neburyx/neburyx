@@ -9,6 +9,7 @@ import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
 import { isNotInThisEdition } from './ask-failure.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate } from '../access/held-access.js';
 import { EMPTY_SESSION, askSessionAfterMaskChange, useAskSession, type Answered, type AskCall, type AskSessionState, type AskStage } from './ask-session.js';
 import { addableOf } from './result-model.js';
 
@@ -104,6 +105,17 @@ export function useAsk(onClose: () => void): AskModel {
           return;
         }
         const { answered } = result.value;
+        // an answer made under other access than the record says now stores nothing, and the record is read again
+        const made = { sourceId, under: heldUnderOf(result.value) };
+        const access = heldAccessOf(state);
+        const standing = access.standing(made);
+        if (isOutOfDate(standing)) {
+          patch({ made: undefined, stage: { kind: 'access-cleared', why: standing } });
+          setFocus('note');
+          access.reread();
+          return;
+        }
+        patch({ made });
         setStage(answered.continueToken === undefined ? { kind: 'answered', answer: answered, seconds: seconds(began), added: undefined } : { kind: 'heavy', answer: answered, token: answered.continueToken, seconds: seconds(began) });
         setFocus('title');
         return;
@@ -120,7 +132,7 @@ export function useAsk(onClose: () => void): AskModel {
       setStage({ kind: 'failed', call, failure: result.failure, heavy });
       setFocus('failure');
     },
-    [setFocus, setStage],
+    [patch, setFocus, setStage, sourceId, state],
   );
 
   const sendText = useCallback(

@@ -1,3 +1,4 @@
+import { useAccessKey } from '../access/held-access.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiNotesResponse } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
@@ -39,7 +40,8 @@ export function useNotes(copies: number, request: number): NotesModel {
   const sourceState = useStoreSelector(state.investigation, (investigation) => investigation.record?.sourceState ?? 'available');
   const basedOn = investigationId === null ? null : (draftSyncOf(state, client).stateOf(investigationId)?.basedOnViewId ?? null);
   const adoptions = investigationId === null ? 0 : draftSyncOf(state, client).adoptionsOf(investigationId);
-  const context = JSON.stringify([investigationId, mask, principal, sourceState, basedOn, adoptions]);
+  const access = useAccessKey(state, useStoreSelector(state.investigation, (investigation) => investigation.sourceId));
+  const context = JSON.stringify([investigationId, mask, principal, sourceState, basedOn, adoptions, access]);
   const [open, setOpen] = useState(request > 0);
   const [held, setHeld] = useState<{ readonly stage: NotesStage; readonly context: string }>({ stage: { kind: 'closed' }, context });
   const controller = useRef<AbortController | undefined>(undefined);

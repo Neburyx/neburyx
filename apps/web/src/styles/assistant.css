@@ -353,7 +353,8 @@
   font-size: var(--font-size-small);
 }
 
-.assistant-stored-hidden {
+.assistant-stored-hidden,
+.held-notice {
   display: grid;
   justify-items: start;
   gap: var(--space-8);
@@ -364,7 +365,8 @@
   color: var(--color-text-muted);
 }
 
-.assistant-stored-hidden p {
+.assistant-stored-hidden p,
+.held-notice p {
   margin: 0;
 }
 

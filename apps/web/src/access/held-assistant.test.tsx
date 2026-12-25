@@ -1,0 +1,187 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ASSISTANT_NOT_ANSWERED_SENTENCE, type AssistantThreadResponse, type AssistantTurnAnswer } from '@neburyx/contracts';
+import { ApiClientProvider } from '../api/client-context.js';
+import { fakeClient } from '../api/fake-client.js';
+import { bindAssistantPanel } from '../assistant/assistant-binder.js';
+import { AssistantPanel } from '../assistant/assistant-panel.js';
+import { AssistantSessionProvider, createAssistantSession } from '../assistant/assistant-session.js';
+import { ASSISTANT_COPY } from '../assistant/copy.js';
+import { createClientState } from '../state/client-state.js';
+import { ClientStateProvider } from '../state/context.js';
+import { aiStatus } from '../test-utils.js';
+import { createPanelRegistry } from '../workspace/panel-registry.js';
+import { createToolRegistry, ToolsProvider } from '../workspace/tool-registry.js';
+import { ACCESS_CHANGED_LINE, UNCHECKED_LINE } from './copy.js';
+import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
+
+const unbind: (() => void)[] = [];
+afterEach(() => {
+  cleanup();
+  for (const stop of unbind.splice(0)) stop();
+});
+
+const ANSWER: AssistantTurnAnswer = { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
+const STORED_QUESTION = 'an earlier question';
+const THREAD: AssistantThreadResponse = { turns: [{ id: 't-1', seq: 1, route: 'view', outcome: 'refused', question: STORED_QUESTION, accessChanged: true } as AssistantThreadResponse['turns'][number]], earlierTurns: 0, previousThreadClearedAt: null };
+const SUMMARY = { token: 'tok', sentences: ['A held sentence of the summary.'], model: 'stub-model', arrivedAt: Date.now(), status: 'attached' as const };
+
+function harness() {
+  const state = createClientState();
+  state.bindSource('a');
+  state.show({ id: 'inv-1', sourceId: 'a', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
+  const session = createAssistantSession(null);
+  unbind.push(bindAssistantPanel(state, createPanelRegistry(), session));
+  const record = heldRecord(state, { client: { getAiStatus: async () => ({ ok: true, value: aiStatus({ summary: true, assistant: 1000 }) }) } });
+  let tags = TAGS;
+  let reads = 0;
+  let turns = 0;
+  const client = fakeClient({
+    assistantThread: async () => {
+      reads += 1;
+      return { ok: true, value: under(THREAD, tags) };
+    },
+    assistantTurn: async () => {
+      turns += 1;
+      return { ok: true, value: under(ANSWER, tags) };
+    },
+  });
+  const tree = () => (
+    <ApiClientProvider client={client}>
+      <ClientStateProvider state={state}>
+        {record.within(
+          <ToolsProvider registry={createToolRegistry()}>
+            <AssistantSessionProvider value={session}>
+              <AssistantPanel onClose={() => undefined} />
+            </AssistantSessionProvider>
+          </ToolsProvider>,
+        )}
+      </ClientStateProvider>
+    </ApiClientProvider>
+  );
+  let view: ReturnType<typeof render> | undefined;
+  return {
+    record,
+    session,
+    state,
+    reads: () => reads,
+    turns: () => turns,
+    answerUnder: (next: typeof TAGS) => (tags = next),
+    async open(): Promise<void> {
+      await act(async () => {
+        view = render(tree());
+      });
+      await screen.findByText(STORED_QUESTION);
+    },
+    async reopen(): Promise<void> {
+      await act(async () => {
+        view = render(tree());
+      });
+    },
+    async close(): Promise<void> {
+      await act(async () => view?.unmount());
+    },
+    async attach(): Promise<void> {
+      await act(async () => session.store.setState({ ...session.store.getState(), summary: SUMMARY }));
+    },
+    async type(text: string): Promise<void> {
+      await userEvent.type(screen.getByLabelText(ASSISTANT_COPY.fieldLabel), text);
+    },
+  };
+}
+
+const field = () => screen.getByLabelText(ASSISTANT_COPY.fieldLabel) as HTMLTextAreaElement;
+const note = (words: string) => screen.queryByText(words, { selector: '.held-notice p' });
+
+describe('the Assistant chat held on the page when access changes', () => {
+  it('drops the attached summary with its line, reads the thread again, keeps what was not sent and sends nothing', async () => {
+    const h = harness();
+    await h.open();
+    await h.attach();
+    await h.type('not sent yet');
+    expect(screen.queryByText('A held sentence of the summary.')).not.toBeNull();
+    h.answerUnder(OTHER_ALLOWANCE);
+    await h.record.change(OTHER_ALLOWANCE);
+    expect(screen.queryByText('A held sentence of the summary.')).toBeNull();
+    expect(note(ACCESS_CHANGED_LINE)).not.toBeNull();
+    expect(await screen.findByText(STORED_QUESTION)).toBeTruthy();
+    expect(h.reads()).toBe(2);
+    expect(h.turns()).toBe(0);
+    expect(field().value).toBe('not sent yet');
+  });
+
+  it('says not checked of the attached summary when the source was pointed elsewhere', async () => {
+    const h = harness();
+    await h.open();
+    await h.attach();
+    h.answerUnder(OTHER_IDENTITY);
+    await h.record.change(OTHER_IDENTITY);
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
+  });
+
+  it('reads nothing again when the record allows the same', async () => {
+    const h = harness();
+    await h.open();
+    await h.record.readAgain();
+    expect(h.reads()).toBe(1);
+  });
+
+  it('reads the record before drawing what is held, and offers Try again while that fails', async () => {
+    const h = harness();
+    await h.open();
+    await h.close();
+    const before = h.record.reads();
+    h.record.fail();
+    await h.reopen();
+    expect(h.record.reads()).toBeGreaterThan(before);
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
+    h.record.restore();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+  });
+
+  it('keeps but does not draw what is held while the source has no tag, then shows it under the same tag', async () => {
+    const h = harness();
+    await h.open();
+    await h.record.change(undefined);
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
+    await h.record.change(TAGS);
+    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    expect(h.reads()).toBe(1);
+  });
+
+  it('stores nothing of an answer made under another allowance than the record says, and asks nothing again', async () => {
+    const h = harness();
+    await h.open();
+    h.answerUnder(OTHER_ALLOWANCE);
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await h.type('a new question{Enter}');
+    expect(screen.queryByText(ASSISTANT_NOT_ANSWERED_SENTENCE)).toBeNull();
+    expect(note(ACCESS_CHANGED_LINE)).not.toBeNull();
+    expect(await screen.findByText(STORED_QUESTION)).toBeTruthy();
+    expect(h.turns()).toBe(1);
+  });
+
+  it('stops after one more try when the thread keeps coming under other access than the record says', async () => {
+    const h = harness();
+    h.answerUnder(OTHER_ALLOWANCE);
+    await act(async () => {
+      await h.reopen();
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    expect(screen.queryByText(ASSISTANT_COPY.storedFailed, { exact: false })).not.toBeNull();
+    expect(h.reads()).toBe(2);
+  });
+
+  it('keeps what was not sent through a change of masking', async () => {
+    const h = harness();
+    await h.open();
+    await h.type('not sent yet');
+    await act(async () => h.state.setMask(true));
+    expect(h.session.store.getState().input).toBe('not sent yet');
+  });
+});

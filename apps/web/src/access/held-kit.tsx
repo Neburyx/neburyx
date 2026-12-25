@@ -1,0 +1,66 @@
+import { act } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import type { MeResponse } from '@neburyx/contracts';
+import type { ApiClient } from '../api/client.js';
+import { fakeClient } from '../api/fake-client.js';
+import { me } from '../test-utils.js';
+import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
+import type { ClientState } from '../state/client-state.js';
+import { bindHeldAccess, type HeldUnder } from './held-access.js';
+
+export const TAGS: HeldUnder = { allowance: 'a'.repeat(43), identity: 'i'.repeat(43) };
+export const OTHER_ALLOWANCE: HeldUnder = { ...TAGS, allowance: 'b'.repeat(43) };
+export const OTHER_IDENTITY: HeldUnder = { ...TAGS, identity: 'j'.repeat(43) };
+
+/** An answer as the server sends it under `tags`. */
+export const under = <T extends object>(answer: T, tags: HeldUnder | undefined): T => (tags === undefined ? answer : { ...answer, heldUnder: tags });
+
+/** A signed-in person's record that a test changes: the tags of one source, whether it can be read, and how often it was. */
+export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 'user_based' as MeResponse['identityMode'], client = {} as Partial<ApiClient> } = {}) {
+  let tags: HeldUnder | undefined = TAGS;
+  let readable = true;
+  let reads = 0;
+  const record = (): MeResponse => ({
+    ...me({ identityMode }),
+    sources: [under({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true }, tags)],
+  });
+  const shell = createShellData(
+    fakeClient({
+      getMe: async () => {
+        reads += 1;
+        return readable ? { ok: true, value: record() } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } };
+      },
+      getAiStatus: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
+      getSources: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
+      getSignInFacts: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
+      ...client,
+    }),
+  );
+  bindHeldAccess(state, shell);
+  /** Reads the record again, as the application does when something says access may have changed. */
+  const readAgain = async (): Promise<void> => {
+    await act(async () => {
+      shell.getState().reloadMe();
+    });
+  };
+  return {
+    shell,
+    within: (children: ReactNode) => <ShellDataProvider store={shell}>{children}</ShellDataProvider>,
+    reads: () => reads,
+    readAgain,
+    async change(next: HeldUnder | undefined): Promise<void> {
+      tags = next;
+      await readAgain();
+    },
+    /** Changes what the server would answer without the page reading it. */
+    changeQuietly(next: HeldUnder | undefined): void {
+      tags = next;
+    },
+    fail(): void {
+      readable = false;
+    },
+    restore(): void {
+      readable = true;
+    },
+  };
+}

@@ -48,6 +48,8 @@ export interface RunSessions {
   sessionFor(principalId: string, investigationId: string): RunSession;
   /** The session of this person and investigation if it is the one held; makes nothing and drops nothing. */
   heldFor(principalId: string, investigationId: string): RunSession | undefined;
+  /** Reads the run again, its ID kept, where the access it was read under is no longer the access there is. */
+  recheck(): void;
   /** Called each time the session held changes. */
   subscribe(listener: () => void): () => void;
   dispose(): void;
@@ -58,6 +60,8 @@ export interface RunSessionsOptions {
   readonly storage: KeyValueStorage;
   readonly timers: Timers;
   readonly newKey: () => string;
+  /** The access there is now to what an investigation reads, as a key; none while it is not known. */
+  readonly accessOf?: (investigationId: string) => string | undefined;
 }
 
 /** The one run session of the page: one person, one investigation at a time. */
@@ -66,7 +70,14 @@ export function createRunSessions(options: RunSessionsOptions): RunSessions {
   const changed = (): void => {
     for (const listener of [...listeners]) listener();
   };
-  let held: { readonly principalId: string; readonly investigationId: string; readonly session: RunSession; readonly memory: RunMemory } | undefined;
+  let held: { readonly principalId: string; readonly investigationId: string; readonly session: RunSession; readonly memory: RunMemory; readonly access: string | undefined } | undefined;
+  const start = (principalId: string, investigationId: string, memory: RunMemory): RunSession => {
+    const session = createRunSession({ client: options.client, investigationId, memory, timers: options.timers, newKey: options.newKey });
+    held = { principalId, investigationId, session, memory, access: options.accessOf?.(investigationId) };
+    session.open();
+    changed();
+    return session;
+  };
   return {
     sessionFor(principalId, investigationId) {
       if (held !== undefined && held.principalId === principalId && held.investigationId === investigationId) return held.session;
@@ -74,12 +85,18 @@ export function createRunSessions(options: RunSessionsOptions): RunSessions {
         held.session.dispose();
         held.memory.clear();
       }
-      const memory = storedRunMemory(options.storage, principalId, investigationId);
-      const session = createRunSession({ client: options.client, investigationId, memory, timers: options.timers, newKey: options.newKey });
-      held = { principalId, investigationId, session, memory };
-      session.open();
-      changed();
-      return session;
+      return start(principalId, investigationId, storedRunMemory(options.storage, principalId, investigationId));
+    },
+    recheck() {
+      if (held === undefined) return;
+      const now = options.accessOf?.(held.investigationId);
+      if (now === undefined || now === held.access) return;
+      if (held.access === undefined) {
+        held = { ...held, access: now };
+        return;
+      }
+      held.session.dispose();
+      start(held.principalId, held.investigationId, held.memory);
     },
     heldFor: (principalId, investigationId) => (held !== undefined && held.principalId === principalId && held.investigationId === investigationId ? held.session : undefined),
     subscribe(listener) {

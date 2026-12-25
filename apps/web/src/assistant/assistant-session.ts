@@ -8,6 +8,7 @@ import type { AddedOutcome } from '../patterns/add-to-graph.js';
 import type { Answered, Refused } from '../ask/ask-session.js';
 import { createStore, type Store } from '../state/store.js';
 import { NO_STORED_THREAD, type StoredThreadState } from './stored-thread-state.js';
+import type { Made } from '../access/held-access.js';
 
 export interface FollowUp {
   readonly titles: readonly string[];
@@ -91,7 +92,7 @@ export interface Turn {
   readonly chip?: true;
 }
 
-type Notice = { readonly kind: 'too-long'; readonly words: number; readonly limit: number } | { readonly kind: 'view-too-large' } | { readonly kind: 'access-lost' } | { readonly kind: 'masking-cleared'; readonly summary?: true } | { readonly kind: 'source-changed' };
+type Notice = { readonly kind: 'too-long'; readonly words: number; readonly limit: number } | { readonly kind: 'view-too-large' } | { readonly kind: 'access-lost' } | { readonly kind: 'masking-cleared'; readonly summary?: true } | { readonly kind: 'access-changed'; readonly why: 'changed' | 'repointed' } | { readonly kind: 'source-changed' };
 
 /** An AI case summary the person handed to the thread: what the thread shows of it, and the token that goes with each message while it is attached. It leaves with the thread. */
 export interface AttachedSummary {
@@ -115,6 +116,8 @@ export interface AssistantSessionState {
   readonly turns: readonly Turn[];
   readonly notice: Notice | undefined;
   readonly summary: AttachedSummary | undefined;
+  /** What the turns and the attached summary held here were made from and under. */
+  readonly made?: Made | undefined;
 }
 
 const EMPTY_ASSISTANT_SESSION: AssistantSessionState = { investigationId: null, principalId: null, mask: false, epoch: 0, input: '', nextId: 1, turns: [], notice: undefined, summary: undefined };
@@ -136,6 +139,8 @@ export interface AssistantSession {
   readonly known: { epoch: number | undefined; seen: number | undefined };
   /** Clears the thread and every request that is out, and starts the next epoch. */
   clear(next: Partial<AssistantSessionState>): void;
+  /** Judges an answer or a read of the thread before any of it is stored; `false` stores nothing. The binder sets how. */
+  admit: (answer: object) => boolean;
   /** Tells the other sessions of this person in the browser that a chat was cleared, and hears them; absent where the browser has no channel. */
   readonly notice?: ClearNotice | undefined;
 }
@@ -160,6 +165,7 @@ export function createAssistantSession(notice: ClearNotice | null | undefined = 
     refresh,
     refreshing,
     notice: notice ?? undefined,
+    admit: () => true,
     clear(next) {
       for (const controller of open) controller.abort();
       open.clear();

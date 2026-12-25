@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../api/client-context.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate } from '../access/held-access.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -105,7 +106,17 @@ export function useSummary(onClose: () => void): SummaryModel {
       controller.current = undefined;
       const settled = settledOf(result);
       if ('draft' in settled) {
-        session.setState({ ...session.getState(), draft: { response: settled.draft, entries: citationEntries(settled.draft, state.loadedGraph()), edits: new Map(), viewLine: loadedLine(state.visibleGraph()), arrivedAt: Date.now() }, attempt: { kind: 'idle' }, copy: { kind: 'idle' } });
+        // a draft made under other access than the record says now stores nothing, and the record is read again
+        const made = { sourceId, under: heldUnderOf(settled.draft) };
+        const access = heldAccessOf(state);
+        const standing = access.standing(made);
+        if (isOutOfDate(standing)) {
+          patch({ draft: undefined, made: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: standing } } });
+          setFocus('title');
+          access.reread();
+          return;
+        }
+        session.setState({ ...session.getState(), made, draft: { response: settled.draft, entries: citationEntries(settled.draft, state.loadedGraph()), edits: new Map(), viewLine: loadedLine(state.visibleGraph()), arrivedAt: Date.now() }, attempt: { kind: 'idle' }, copy: { kind: 'idle' } });
         setFocus('draft');
         return;
       }
@@ -204,7 +215,7 @@ export function useSummary(onClose: () => void): SummaryModel {
       const draft = session.getState().draft;
       const assistant = assistantSessionOf(state);
       if (draft === undefined || assistant === undefined) return;
-      assistant.store.setState({ ...assistant.store.getState(), summary: { token: draft.response.summaryToken, sentences: draft.response.sentences.map((sentence) => sentence.text), model: draft.response.model, arrivedAt: draft.arrivedAt, status: 'attached' } });
+      assistant.store.setState({ ...assistant.store.getState(), made: session.getState().made, summary: { token: draft.response.summaryToken, sentences: draft.response.sentences.map((sentence) => sentence.text), model: draft.response.model, arrivedAt: draft.arrivedAt, status: 'attached' } });
       state.presentation.setAssistantOpen(true);
     },
   };

@@ -1,3 +1,4 @@
+import { heldAccessOf, tagsKeyOf } from '../access/held-access.js';
 import { AiPanelGate } from '../ai/ai-panel-gate.js';
 import type { ApiClient } from '../api/client.js';
 import { INSPECTOR_PANEL_TOP } from '../inspector/inspector-layout.js';
@@ -43,7 +44,10 @@ export function bindAgentRun(
   options: AgentRunBindingOptions,
 ): { readonly entries: RunViewEntryRegistry; readonly unbind: () => void } {
   const entries = createRunViewEntryRegistry();
-  const sessions = createRunSessions({ client, storage: options.storage, timers: options.timers, newKey: options.newKey });
+  const access = heldAccessOf(state);
+  const accessOf = (investigationId: string): string | undefined => tagsKeyOf(access.tagsOf(state.sourceOfInvestigation(investigationId) ?? null));
+  const sessions = createRunSessions({ client, storage: options.storage, timers: options.timers, newKey: options.newKey, accessOf });
+  const unsubscribeAccess = access.record.subscribe(() => sessions.recheck());
   const saved: SavedListBinding = { view: createStore(false), client, now: () => new Date() };
   const context: AgentRunContextValue = { sessions, entries, saved };
   const close = (): void => state.presentation.setAgentOpen(false);
@@ -77,6 +81,7 @@ export function bindAgentRun(
     entries,
     unbind: () => {
       unsubscribe();
+      unsubscribeAccess();
       removeControl();
       remove?.();
       remove = undefined;
