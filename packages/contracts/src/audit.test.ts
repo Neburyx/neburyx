@@ -1,7 +1,35 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { ASSISTANT_STEP_CODES, ASSISTANT_STEP_OUTCOMES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isTokenCount, auditTransaction, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
+import type { z } from 'zod';
+import { ASSISTANT_STEP_CODES, ASSISTANT_STEP_OUTCOMES, aiAuditDetailSchema, assistantTurnAuditDetailSchema, auditDetailSchema, isAuditDetailOf, isTokenCount, auditTransaction, parseAiAuditDetail, parseAuditDetail, tokenCount, type AiAuditDetail, type AuditDetail, type AuditEvent, type TokenCount } from './audit.js';
 
 const SHA = 'a'.repeat(64);
+
+/** Every field of a detail as a dotted path with what it holds, so that a field or a value only one of two types has shows by name. */
+type Paths<T, P extends string = ''> = T extends unknown ? { [K in keyof T & string]-?: [NonNullable<T[K]>] extends [never] ? never : Held<NonNullable<T[K]>, `${P}${K}`> }[keyof T & string] : never;
+type Held<V, P extends string> = V extends readonly (infer E)[] ? Held<E, `${P}[]`> : V extends string ? (string extends V ? `${P}:text` : `${P}:${V}`) : V extends number ? `${P}:number` : V extends boolean ? `${P}:boolean` : V extends null ? `${P}:null` : Paths<V, `${P}.`>;
+type Parsed = z.infer<typeof auditDetailSchema>;
+/** The fields of each shape on its own, so that a field on the wrong shape shows even when another shape has it. */
+type Shapes<T> = T extends unknown ? [{ [K in keyof T & string]-?: [NonNullable<T[K]>] extends [never] ? never : K }[keyof T & string]] : never;
+
+describe('the type of a detail and the schema every event store checks it with', () => {
+  it('name the same shapes, fields and closed lists; patterns, lengths and limits are the schema\'s alone and no type shows them', () => {
+    expectTypeOf<Shapes<AuditDetail>>().toEqualTypeOf<Shapes<Parsed>>();
+    expectTypeOf<Exclude<Paths<AuditDetail>, Paths<Parsed>>>().toEqualTypeOf<never>();
+    expectTypeOf<Exclude<Paths<Parsed>, Paths<AuditDetail>>>().toEqualTypeOf<never>();
+    // and neither requires what the other leaves out
+    expectTypeOf<AuditDetail>().toExtend<Parsed>();
+    expectTypeOf<Parsed>().toExtend<AuditDetail>();
+  });
+
+  it.each(['json', 'csv', 'png'])('take an export in the format %s', (format) => {
+    expect(auditDetailSchema.safeParse({ export: { format, entities: 1, relationships: 0, maskedFields: 0 } }).success).toBe(true);
+    expect(isAuditDetailOf('export.create', { export: { format } })).toBe(true);
+  });
+
+  it('take no other format of an export', () => {
+    expect(auditDetailSchema.safeParse({ export: { format: 'pdf' } }).success).toBe(false);
+  });
+});
 
 const AI = { modelRef: 'model-a', promptId: 'ask-plan', promptVersion: '1', promptSha256: SHA, tokensIn: 12, tokensOut: 'unknown' };
 
@@ -25,6 +53,7 @@ describe('the AI fields of an audit event', () => {
       readonly promptVersion: string;
       readonly promptSha256: string;
       readonly runId?: string;
+      readonly patternCatalog?: { readonly count: number; readonly sha256: string };
       readonly tokensIn: TokenCount | 'unknown';
       readonly tokensOut: TokenCount | 'unknown';
       readonly cacheReadTokens?: TokenCount | 'unknown';

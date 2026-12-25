@@ -6,8 +6,8 @@ import { TABLE_TABS } from './table-csv.js';
 import { countSchema, edgeSchema, elementRefSchema, nodeSchema, storedEdgeRefSchema, type GraphEdge, type GraphNode } from './graph.js';
 
 export const EXPORT_FORMATS = ['json', 'csv'] as const;
-/** What a request may ask for: the two files the server stores, and the picture the browser draws. */
-const EXPORT_REQUEST_FORMATS = [...EXPORT_FORMATS, 'png'] as const;
+/** What a request may ask for, and what the audit event of an export may name: the two files the server stores, and the picture the browser draws. */
+export const EXPORT_REQUEST_FORMATS = [...EXPORT_FORMATS, 'png'] as const;
 export const EXPORT_STATUSES = ['pending', 'ready', 'failed', 'expired'] as const;
 
 /** The key a client sends in `Idempotency-Key`: 16 to 64 letters, digits, `_` and `-` (`docs/api-conventions.md`). */

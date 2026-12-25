@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { ASK_INTENT_NAME } from './ask-folder.js';
 import { ASK_TEMPLATE_IDS, ASK_REFUSAL_CAUSES, ASK_VALUE_NOT_FIT_KINDS, SAVED_PATTERN_TEMPLATE_ID } from './ask.js';
 import { FILE_QUERY_REASONS, ERROR_CODES } from './error-codes.js';
+import { EXPORT_REQUEST_FORMATS } from './exports.js';
 import { LOOKUP_DISPATCH_STATES, LOOKUP_OUTCOMES, LOOKUP_UNAVAILABLE_CODES } from './lookup-destinations.js';
 import { roleSchema } from './me.js';
 import { TABLE_TABS, type TableTab } from './table-csv.js';
@@ -43,6 +44,8 @@ export interface AiAuditDetail {
   readonly promptSha256: string;
   /** The record of the case summary this call belongs to; absent for Ask. */
   readonly runId?: string;
+  /** The saved patterns the call offered: how many, and the SHA-256 of the text that was sent; absent when none was offered. */
+  readonly patternCatalog?: { readonly count: number; readonly sha256: string };
   /** The input tokens after the last cache breakpoint, as the provider states them; with caching, the total input is this plus the two cache counts. */
   readonly tokensIn: TokenCount | 'unknown';
   readonly tokensOut: TokenCount | 'unknown';
@@ -429,7 +432,7 @@ export const auditDetailSchema = z.union([
   z.strictObject({ delivered: z.strictObject({ items: wholeCount }) }),
   z.strictObject({
     export: z.strictObject({
-      format: z.enum(['json', 'csv']),
+      format: z.enum(EXPORT_REQUEST_FORMATS),
       /** Present only for an export of the table: which tab, and how many rows and columns the file holds. */
       kind: z.literal('table-csv').optional(),
       tab: z.enum(TABLE_TABS).optional(),
