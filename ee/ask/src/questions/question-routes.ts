@@ -367,6 +367,8 @@ export async function execute(run: Execution): Promise<AskAnswer> {
     throw error;
   }
   const elapsedMs = Math.max(0, (options.now ?? Date.now)() - started);
+  /** The elements the parameters name that the person already has: what the turn keeps of a run that has given them nothing. */
+  const alreadyHeld = () => heldBindings(request, sourceId, options.folder()?.intent(sourceId, name), prepared.bindings ?? []);
   if (outcome.status === 'refused') return refusedRun(run, outcome.refusal, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash }, elapsedMs, logger);
   const result: AskRunResult = outcome.result;
   // a file query that returned nothing answers as a template run that finds nothing does, and is not recorded as a run
@@ -375,11 +377,12 @@ export async function execute(run: Execution): Promise<AskAnswer> {
   }
   // a path search that found no path between two entities that exist has nothing to cite: it answers as a query that returns nothing does
   if (result.templateId === 'shortest-paths' && result.result.status === 'ok' && result.result.paths.length === 0) {
+    noteElements(alreadyHeld());
     return releaseRefusal(options, request, run.action, sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash, outcome: 'refused', cause: 'nothing-found', rowCount: 0 }, refusal('nothing-found', { intent: name }));
   }
   const heavy = isHeavyResult(result);
-  // a heavy stop has given nothing yet, so of what its parameters name the turn keeps only what the person already has
-  noteElements(heavy ? heldBindings(request, sourceId, options.folder()?.intent(sourceId, name), prepared.bindings ?? []) : (prepared.bindings ?? []));
+  // a heavy stop has given nothing yet either
+  noteElements(heavy ? alreadyHeld() : (prepared.bindings ?? []));
   const { rowCount, partial } = summarizeRun(result);
   const answerOutcome = heavy || partial ? 'partial' : 'complete';
   await writeEvent(options, request, run.action, answerOutcome === 'partial' ? 'partial' : 'success', sourceId, { ...base, outcome: answerOutcome, ...(templateId === undefined ? {} : { templateId }), paramsHash, rowCount });

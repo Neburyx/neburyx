@@ -5881,7 +5881,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-heavy-stop-keeps-what-the-person-does-not-hold',
     edits: [{
       file: 'ee/ask/src/questions/question-routes.ts',
-      find: 'noteElements(heavy ? heldBindings(request, sourceId, options.folder()?.intent(sourceId, name), prepared.bindings ?? []) : (prepared.bindings ?? []));',
+      find: 'noteElements(heavy ? alreadyHeld() : (prepared.bindings ?? []));',
       replace: 'noteElements(prepared.bindings ?? []);',
     }],
     cases: [{

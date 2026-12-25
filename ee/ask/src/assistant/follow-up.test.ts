@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ASK_CONTINUE_LIFETIME_MS, ASSISTANT_CHOICE_INVALID_SENTENCE, ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, assistantTurnAnswerSchema, type AssistantChoice, type AssistantThreadTurnWrite, type RecordJob, type RecordQueue, type ExtensionRequest } from '@neburyx/contracts';
+import { ASK_CONTINUE_LIFETIME_MS, ASSISTANT_CHOICE_INVALID_SENTENCE, ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, askRunResultSchema, assistantTurnAnswerSchema, type AssistantChoice, type AssistantThreadTurnWrite, type RecordJob, type RecordQueue, type ExtensionRequest } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
@@ -325,6 +325,20 @@ describe('the context of a follow-up: how much of the thread, whose, and what a 
 const clarifying = (candidates: readonly string[], over: Record<string, unknown> = {}): FixtureReply => ok(JSON.stringify({ route: 'clarify', intent: 'shared', role: 'id', entities: {}, candidates, ...over }));
 const widgetKey = (id: string): string => JSON.stringify(['node', 'demo', 'widget', id]);
 const closingOf = (rig: Rig) => rig.events.filter((event) => event.action === 'assistant.turn.closed').at(-1);
+
+describe('a follow-up to a question that found nothing', () => {
+  it('keeps the elements a path search that found no path ran for', async () => {
+    const end = (role: string) => ({ entityType: 'widget', stableId: `$${role}` });
+    const intents = { between: { parameters: ['from', 'to'], template: 'shortest-paths', settings: { ends: [end('from'), end('to')], relTypes: ['LINK_A'], maxHops: 3, limit: 5 } } };
+    const found = askRunResultSchema.parse({ templateId: 'shortest-paths', result: { status: 'ok', paths: [], nodes: [], edges: [], capReached: false, partial: false, elapsedMs: 1, warnings: [] } });
+    const t = await follow(() => routeAsk('between', { from: 'A-1', to: 'A-2' }), { readNodes: everyone, intents, run: () => ({ status: 'ok', result: found }) });
+    await t.send('Is there a path from A-1 to A-2?');
+    await drain();
+    expect(storedTurns(t.threads)[0]).toMatchObject({ outcome: 'refused', cause: 'nothing-found', entities: [{ role: 'from', ref: widget('A-1') }, { role: 'to', ref: widget('A-2') }] });
+    await t.send('and now?');
+    expect(routerValues(t.rig, 1)).toMatch(/^c\d+ \| /m);
+  });
+});
 
 describe('a follow-up that cannot be placed becomes a clarification', () => {
   const seeded = async (reply: (values: string, call: number) => FixtureReply, options: RigOptions = {}) => {
