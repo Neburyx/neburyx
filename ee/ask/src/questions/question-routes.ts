@@ -218,9 +218,9 @@ const PATTERN_ID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 /** A fingerprint of the pattern a token was issued for: its id and its version, so an edited pattern is not continued by an old token. */
 export const patternDefinitionOf = (offer: AskPatternOffer): string => createHash('sha256').update(canonicalText([ASK_SAVED_PATTERN_INTENT, offer.id, offer.version])).digest('hex');
 
-/** The answer for entities that are not the intent's parameters (or do not fit the template): nothing runs, and the event holds the cause. */
-async function refusedBinding(run: Execution, base: AskRunAuditDetail, bound: { readonly cause: AskRefusalCause; readonly parameters: readonly string[]; readonly found: readonly string[]; readonly missing: readonly string[]; readonly extra: readonly string[] }): Promise<AskAnswer> {
-  return releaseRefusal(run.options, run.request, run.action, run.sourceId, { ...base, cause: bound.cause }, refusal(bound.cause, { intent: run.intent, parameters: [...bound.parameters], found: [...bound.found], missing: [...bound.missing], extra: [...bound.extra] }));
+/** The answer for entities that are not the intent's parameters (or do not fit the template): nothing runs, and the event holds the cause. It names only inputs the intent declares: any other name is text of the model's. */
+async function refusedBinding(run: Execution, base: AskRunAuditDetail, bound: { readonly cause: AskRefusalCause; readonly parameters: readonly string[]; readonly found: readonly string[]; readonly missing: readonly string[] }): Promise<AskAnswer> {
+  return releaseRefusal(run.options, run.request, run.action, run.sourceId, { ...base, cause: bound.cause }, refusal(bound.cause, { intent: run.intent, parameters: [...bound.parameters], found: bound.found.filter((name) => bound.parameters.includes(name)), missing: [...bound.missing] }));
 }
 
 const isPrepared = (value: Prepared | AskAnswer): value is Prepared => 'input' in value;
@@ -261,7 +261,7 @@ async function prepareSavedPattern(run: Execution): Promise<Prepared | AskAnswer
     const key = entities['pattern'];
     if (key === undefined) {
       const found = Object.keys(entities);
-      return refusedBinding(run, unresolved, { cause: 'missing-inputs', parameters: ['pattern'], found, missing: ['pattern'], extra: found });
+      return refusedBinding(run, unresolved, { cause: 'missing-inputs', parameters: ['pattern'], found, missing: ['pattern'] });
     }
     const target = patterns.built.targets.get(key);
     offer = target === undefined ? undefined : patterns.listing.offers.find((candidate) => candidate.id === target.id && candidate.version === target.version);
@@ -275,7 +275,7 @@ async function prepareSavedPattern(run: Execution): Promise<Prepared | AskAnswer
   const missing = parameters.filter((name) => !found.includes(name));
   const extra = found.filter((name) => !parameters.includes(name));
   const base: AskRunAuditDetail = { ...unresolved, patternId: offer.id, patternVersion: offer.version };
-  if (missing.length > 0 || extra.length > 0) return refusedBinding(run, base, { cause: missing.length > 0 ? 'missing-inputs' : 'extra-inputs', parameters, found, missing, extra });
+  if (missing.length > 0 || extra.length > 0) return refusedBinding(run, base, { cause: missing.length > 0 ? 'missing-inputs' : 'extra-inputs', parameters, found, missing });
   const anchor = entities['anchor'];
   const params = { patternId: offer.id, patternVersion: offer.version, ...(asked && anchor !== undefined ? { ref: { entityType: offer.projection.anchorType, stableId: anchor } } : {}) };
   return {

@@ -203,8 +203,8 @@ describe('a question of a template intent', () => {
 
 describe('a question whose entities are not the intent\'s parameters', () => {
   it.each([
-    ['missing', {}, 'missing-inputs', { parameters: ['id'], found: [], missing: ['id'], extra: [] }],
-    ['extra', { id: 'A-1', more: 'x' }, 'extra-inputs', { parameters: ['id'], found: ['id', 'more'], missing: [], extra: ['more'] }],
+    ['missing', {}, 'missing-inputs', { parameters: ['id'], found: [], missing: ['id'] }],
+    ['extra', { id: 'A-1', more: 'x' }, 'extra-inputs', { parameters: ['id'], found: ['id'], missing: [] }],
   ])('runs nothing and says which (%s)', async (_name, entities, cause, names) => {
     const { route, request, events, rows, runs } = await rig({ classify: async () => ({ ok: true, intent: 'shared', entities }) });
     const answer = await route.handler(request(ASK));
@@ -214,7 +214,7 @@ describe('a question whose entities are not the intent\'s parameters', () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ result: 'refused' });
     expect(detailOf(events[0])).toMatchObject({ intent: 'shared', outcome: 'refused', cause });
-    expect(JSON.stringify(events)).not.toContain('more');
+    expect(JSON.stringify([answer, events])).not.toContain('more');
   });
 });
 
@@ -401,7 +401,9 @@ describe('a file-query intent', () => {
 
   it('refuses missing or extra entities before the runner, as for a template', async () => {
     const { route, request, runs } = await rig({ classify: async () => ({ ok: true, intent: 'byId', entities: { id: 'A-1', more: 'x' } }) });
-    expect(await route.handler(request(ASK))).toEqual({ refused: expect.objectContaining({ cause: 'extra-inputs', intent: 'byId', extra: ['more'] }) });
+    const answer = await route.handler(request(ASK));
+    expect(answer).toEqual({ refused: expect.objectContaining({ cause: 'extra-inputs', intent: 'byId', found: ['id'] }) });
+    expect(JSON.stringify(answer)).not.toContain('more');
     expect(runs).toEqual([]);
   });
 

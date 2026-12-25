@@ -712,7 +712,7 @@ When a result would read more than the source allows without being asked, Ask st
 
 A question Ask cannot answer gets a card titled **Ask did not answer**, with the number and name of its cause and the fixed sentence of that cause (the sentences are listed under [Asking a question](api-conventions.md#asking-a-question)); never text from the model. Below it are your question as typed, shown as text, and, where they help:
 
-- for missing, extra and invalid inputs: **Needs** (the inputs of the question type), **Found**, and **Missing** or **Extra**, as names; what is wrong is marked;
+- for missing, extra and invalid inputs: **Needs** (the inputs of the question type), **Found** (those of them the question gave) and **Missing**, as names; what is wrong is marked;
 - for nothing found: **Used**, the question type that ran;
 - a line of what to try, for the causes where rewording can help.
 
