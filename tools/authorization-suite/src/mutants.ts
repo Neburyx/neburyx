@@ -50,7 +50,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/investigations/oversight-open.test.ts',
       suite: 'an open under oversight',
       title: 'holds nothing of a type restricted for the reader, and no sign that anything was left out',
-      failure: "expected { id: '0192f000-0000-7000-8000-000000000a01', sourceId: 'open'",
+      failure: "expected { id: '0192f000-0000-7000-8000-000000000a01', sourceId: 'open', title: 'Widget W-1'",
     }, {
       path: 'oversight',
       file: 'services/api/src/investigations/oversight-hidden-types.test.ts',
@@ -149,13 +149,19 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/investigations/oversight-open.test.ts',
       suite: "who may open another person's investigation",
       title: 'answers an unknown, a malformed, an own, a deleted and an ungranted one alike, each with one stored event, and names the source only for the last',
-      failure: 'expected 2 to be 1',
+      failure: "expected [ 200, undefined, undefined ] to deeply equal [ 404, 'NOT_FOUND'",
     }, {
       path: 'oversight',
       file: 'services/api/src/investigations/oversight-list.test.ts',
       suite: 'the rows of the oversight list',
       title: "counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number",
       failure: 'expected [ 1, 3, 3, 1 ] to deeply equal [ 1, 2, 2, 1 ]',
+    }, {
+      path: 'oversight',
+      file: 'services/api/src/investigations/oversight-open.test.ts',
+      suite: 'an open under oversight',
+      title: 'judges each open by the access of that moment: none without the grant, and nothing of a type hidden since',
+      failure: "expected [ 200, undefined, undefined ] to deeply equal [ 404, 'NOT_FOUND'",
     }],
   },
   {
@@ -3996,7 +4002,7 @@ export const mutants: readonly Mutant[] = [
       title: 'refuses a person of the role investigator, with a denied event and nothing read',
       declared: 'refuses a person of the role %s, with a denied event and nothing read',
       row: "'investigator'",
-      failure: "to deeply equal [ 403, 'ACCESS_DENIED', [ 'error' ] ]",
+      failure: "expected [ 200, undefined, [ 'items'",
     }],
   },
   {
@@ -4026,7 +4032,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/investigations/oversight-list.test.ts',
       suite: 'the rows of the oversight list',
       title: 'withholds a row of a source on which a type is restricted for the reader',
-      failure: "expected [ { id: '0192f000-0000-7000-8000-000000000001', sourceId: 'open', title: 'Widget W-1'",
+      failure: "sourceId: 'open', title: 'Widget W-1'",
     }],
   },
   {
@@ -4057,7 +4063,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/investigations/oversight-list.test.ts',
       suite: 'the rows of the oversight list',
       title: 'refuses a cursor of the own list and one made before a grant changed',
-      failure: "to deeply equal [ 409, 'CURSOR_INVALIDATED', [ 'error' ] ]",
+      failure: "expected [ 200, undefined, [ 'items'",
     }],
   },
   {

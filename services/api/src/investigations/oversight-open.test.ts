@@ -151,7 +151,8 @@ describe("who may open another person's investigation", () => {
       answers.push([answer.status, answer.body.error?.code, answer.body.error?.message]);
       rigs.push(rig);
     }
-    expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
+    // the answers are compared as they are, so a failure shows the one that differs
+    for (const answer of answers) expect(answer).toEqual(answers[0]);
     return { first: answers[0], rigs };
   }
 
