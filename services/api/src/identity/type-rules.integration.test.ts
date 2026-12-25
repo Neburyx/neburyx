@@ -85,6 +85,17 @@ describe('type-rules record on a migrated database that no API has started on', 
     expect(await rows(database.ownerUrl, 'SELECT * FROM sources')).toEqual([]);
   });
 
+  it('makes the audit partition of the month where it is missing, and records', async () => {
+    const database = await migrated();
+    const month = new Date().toISOString().slice(0, 7).split('-');
+    await rows(database.ownerUrl, `DROP TABLE public.audit_events_y${month[0]}m${month[1]}`);
+
+    expect(await record(database, fileText(RULE))).toMatchObject({ code: 0, err: '' });
+
+    expect(await events(database)).toHaveLength(1);
+    expect(await recordedRows(database)).toEqual(rulesOf(fileText(RULE)));
+  });
+
   it('records a source new in the file, and leaves the record of a source the file does not name', async () => {
     const database = await migrated();
     await record(database, fileText(RULE));

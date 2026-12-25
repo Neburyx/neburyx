@@ -111,7 +111,7 @@ function report(mapping: MappingModel, recorded: EffectiveRules | undefined): st
       else lines.push(`  ${role}${status}:`, ...hiddenLines(hidden, mapping.typeRules?.[source.id]?.[role]?.entities ?? []));
     }
   }
-  if (recorded !== undefined) lines.push(allRecorded ? 'the file is what is recorded' : 'the file is not what is recorded: neburyx type-rules record puts it in force');
+  if (recorded !== undefined) lines.push(allRecorded ? 'the file is what is recorded' : 'the file is not what is recorded: record it with neburyx type-rules record, then restart every process with this file');
   return `${lines.join('\n')}\n`;
 }
 

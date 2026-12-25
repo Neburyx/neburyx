@@ -122,7 +122,7 @@ describe('a file with no rule and no auth.mode', () => {
     const result = await run(environment(fileText(undefined, {}, {})), recordedOf(RULE));
     expect(result.code).toBe(0);
     expect(result.out).toContain('viewer (not as recorded): nothing hidden\n');
-    expect(result.out).toContain('the file is not what is recorded: neburyx type-rules record puts it in force\n');
+    expect(result.out).toContain('the file is not what is recorded: record it with neburyx type-rules record, then restart every process with this file\n');
   });
 });
 
@@ -195,7 +195,7 @@ describe('the comparison', () => {
     const differ = [...sectionOf(result.out, 'demo').matchAll(/^ {2}(\w+) \(not as recorded\)/gm)].map((match) => match[1]);
     expect(differ).toEqual(differing);
     expect(sectionOf(result.out, 'plain')).not.toContain('not as recorded');
-    expect(result.out).toContain('the file is not what is recorded: neburyx type-rules record puts it in force\n');
+    expect(result.out).toContain('the file is not what is recorded: record it with neburyx type-rules record, then restart every process with this file\n');
   });
 
   it('leaves the record of a source the file does not name out of the comparison', async () => {
@@ -319,6 +319,9 @@ describe('record refuses or fails, and records nothing', () => {
 
   it.each([
     ['a database that is not migrated', Object.assign(new Error('MARKER relation does not exist'), { code: '42P01' }), 'nothing was recorded: the database schema is behind this version; run neburyx migrate\n'],
+    ['a database whose schema is behind, met at the partition function', Object.assign(new Error('MARKER function does not exist'), { code: '42883' }), 'nothing was recorded: the database schema is behind this version; run neburyx migrate\n'],
+    ['a statement the database cancelled', Object.assign(new Error('MARKER canceling statement'), { code: '57014' }), 'nothing was recorded: the database took too long to answer; another run may be recording\n'],
+    ['a lock that was not given', Object.assign(new Error('MARKER lock not available'), { code: '55P03' }), 'nothing was recorded: the database took too long to answer; another run may be recording\n'],
     ['any other failure', new Error('MARKER at db.example.test'), 'nothing was recorded: the rules could not be recorded\n'],
     ['a commit that was never answered', new RecordOutcomeUnknownError(), 'whether the rules were recorded is not known: run neburyx type-rules to compare\n'],
   ])('says so of %s', async (_name, failure, sentence) => {
