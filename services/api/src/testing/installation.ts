@@ -14,6 +14,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { DEGREE_PREVIEW_BOUNDED_ID } from '../gate/templates/degree-preview.js';
 import { DERIVED_RULE_RUN_ID } from '../gate/templates/derived-rule-run.js';
 import type { SourceGate, SourceGateOptions } from '../gate/source-gate.js';
+import type { Task } from '../jobs/tasks.js';
 import { composeProfileExtensions } from '../profile/compose.js';
 import { parseMapping } from '../mapping/load.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
@@ -111,7 +112,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     chmodSync(keyFile, 0o600);
   });
 
-  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], declares = {}, links, env = {} }: { readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[]; readonly declares?: Declared } = {}) {
+  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], declares = {}, links, env = {}, modelUrl, registered, answers }: { /** What the source answers to the reads named here, in place of its usual answer. */ readonly answers?: (call: ExecuteCall) => ExecuteOutcome | undefined; readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly modelUrl?: string; readonly registered?: (tasks: readonly Task[]) => void; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[]; readonly declares?: Declared } = {}) {
     if (work === undefined) throw new Error('the installation is used inside a test');
     const provider = mode === 'sso' ? await startTestIdp({ redirectUris: [SECURE_ORIGIN, ORIGIN].map((origin) => `${origin}/v1/auth/oidc/callback`) }) : undefined;
     let stopping: Promise<void> | undefined;
@@ -137,10 +138,14 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     const mapping = parseMapping(fileOf(declared, ...moreSources), 'neburyx.yaml');
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has a source');
-    const executor = new TestExecutor(withOnlineIndexes(source, scripted));
+    const data = withOnlineIndexes(source, scripted);
+    const executor = new TestExecutor((call) => {
+      const own = answers?.(call);
+      return own === undefined ? data(call) : Promise.resolve(own);
+    });
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
     const running = await rig.running(file, {
-      load: async () => composeProfileExtensions([createEnterpriseExtension(), createEvidenceExtension()]),
+      load: async () => composeProfileExtensions([createEnterpriseExtension(modelUrl === undefined ? {} : { modelBaseUrl: modelUrl }), createEvidenceExtension()]),
       env: {
         NEBURYX_ASK_API_KEY: 'not-a-real-key',
         [AGENT_ENABLED_VARIABLE]: 'on',
@@ -153,7 +158,12 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         OIDC_CLIENT_SECRET: CLIENT_SECRET,
         ...env,
       },
-      io: { openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 },
+      io: {
+        openSourceGate,
+        ...(registered === undefined ? { tasks: [] } : { startJobRunner: (_url, tasks) => (registered(tasks), Promise.resolve(undefined)) }),
+        startupProblem: () => undefined,
+        pingIntervalMs: 3_600_000,
+      },
     });
     const live = () => running.app();
 

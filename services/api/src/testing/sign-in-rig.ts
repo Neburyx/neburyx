@@ -122,14 +122,17 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
 
     const sql = (text: string, values: readonly unknown[] = []) => rows(database.ownerUrl, text, values);
 
-    const commandWith = async (overrides: Readonly<Record<string, string | undefined>>, ...args: readonly string[]) => {
+    const run = async (words: readonly string[], overrides: Readonly<Record<string, string | undefined>>) => {
       let stdout = '';
       let stderr = '';
       const io = { stdout: { write: (text: string) => (stdout += text) }, stderr: { write: (text: string) => (stderr += text) } };
-      const code = await runExtensionCommand(['admin', ...args], { ...env, ...overrides }, io, BUILD.extensionLoader);
+      const code = await runExtensionCommand(words, { ...env, ...overrides }, io, BUILD.extensionLoader);
       return { code, stdout, stderr };
     };
+    const commandWith = (overrides: Readonly<Record<string, string | undefined>>, ...args: readonly string[]) => run(['admin', ...args], overrides);
     const command = (...args: readonly string[]) => commandWith({}, ...args);
+    /** A host command that is not one of the account commands, such as `grant`. */
+    const hostCommand = (...words: readonly string[]) => run(words, {});
     const commandAsking = async (terminalFor: (printed: () => string) => ExtensionCommandTerminal, ...args: readonly string[]) => {
       let stdout = '';
       let stderr = '';
@@ -196,7 +199,7 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     const counted = () => (throttle?.contents() ?? []).map((store) => store.size);
     const later = (ms: number) => void (movedMs += ms);
 
-    return { database, account, command, commandWith, commandAsking, inLine, browser, sql, sessions, events, restart, startWith, counted, later, logged: () => logged, app: () => server.app };
+    return { database, account, command, commandWith, hostCommand, commandAsking, inLine, browser, sql, sessions, events, restart, startWith, counted, later, logged: () => logged, app: () => server.app };
   }
 
   return { mappingFile, running, opened };

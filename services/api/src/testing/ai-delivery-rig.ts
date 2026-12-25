@@ -85,7 +85,8 @@ interface ModelStub {
   close(): Promise<void>;
 }
 
-async function startModelStub(): Promise<ModelStub> {
+/** A stand-in for the model service on the loopback address, which answers with the replies a test scripts. */
+export async function startModelStub(): Promise<ModelStub> {
   const bodies: string[] = [];
   const agent = createAgentScript();
   let replies: string[] = ['{"done":true}'];

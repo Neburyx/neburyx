@@ -10,6 +10,19 @@ It needs Docker (the tests start Postgres). CI runs the Postgres part, `pnpm tes
 and those tests run in no other job. They are the tests of this package that need Postgres and, in `services/api/src`,
 the tests under `audit/`, the `migrate/audit-*`, `patterns/pattern-events*` and `profile/ee-audit*` tests.
 
+## Actions whose event is refused
+
+An action must not take effect when its event cannot be stored. `src/privileged.ts` says which rows of the rule table
+and which scheduled jobs that holds for, and what proves each: a case here, in which the database refuses the event and
+the database and the files are compared before and after, or a test of its own that does the same. A test fails when a
+marked row or job has neither, when a row with an event of its own, a `GET` aside, is classed neither as a change nor as
+a read, and when the application registers a job that is not listed.
+
+A call to the model service is not counted as a change. The event of a question or a summary says what came of the call,
+so it is written after the call: refusing it holds the answer back and cannot undo the call.
+
+## The register
+
 The register below says what proves each claim. A test of this package fails when a named test is gone, renamed or
 skipped, when its file holds a group that may not run or a test marked to run alone, when the command does not run its
 file, when a test of the trail is run by no CI job or by two, or when a claim has no row.
@@ -37,6 +50,7 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | A read whose event the database refuses releases nothing | `tools/audit-suite/src/refused-read.integration.test.ts` | releases nothing while a seal ends after the database clock |
 | A read whose event the database refuses releases nothing | `tools/audit-suite/src/refused-read.integration.test.ts` | releases nothing while the month has no partition |
 | A read whose event the database refuses releases nothing | `services/api/src/audit/audit-store.integration.test.ts` | is answered once its event is stored, and refused with no data |
+| A read whose event the database refuses releases nothing | `tools/audit-suite/src/privileged-routes.integration.test.ts` | releases nothing the model gave for %s, and answers once the event is stored |
 | The application login cannot update, delete or truncate the trail | `services/api/src/migrate/audit-direct-insert.integration.test.ts` | refuses the application role every write on the table |
 | The application login cannot update, delete or truncate the trail | `services/api/src/migrate/audit-partitions.integration.test.ts` | refuses the application role every statement that changes or removes an event |
 | The application login cannot update, delete or truncate the trail | `services/api/src/audit/audit-append.integration.test.ts` | lets the application role read and add a seal and refuses it any change or removal |
@@ -45,11 +59,14 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | A month past its retention is removed only as recorded | `services/api/src/audit/retention-drop.integration.test.ts` | when the event that records its drop cannot be written |
 | Pattern history past its retention is removed only as recorded | `services/api/src/patterns/pattern-events-table.integration.test.ts` | removes the expired rows, leaves every other row as it was |
 | Pattern history past its retention is removed only as recorded | `services/api/src/patterns/pattern-events-table.integration.test.ts` | removes nothing when its event cannot be written |
+| A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-routes.integration.test.ts` | changes nothing for %s, and does it once the event is stored |
+| A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s ends in failure and changes nothing, and does it once the event is stored |
+| A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s removes nothing while its event is refused, and removes it once the event is stored |
+| A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-commands.integration.test.ts` | keeps test-source from the write probe while every append is refused |
 
 ## Pending
 
 | Claim | Missing |
 |---|---|
-| A privileged action whose event is refused changes nothing | a refusal by the database for every such action, in one place |
 | Every route and command writes the events its rule says | one call of each, with the events it has to leave |
 | No stored event holds a value, query text or an address | a search of every stored event and log line for marked values |
