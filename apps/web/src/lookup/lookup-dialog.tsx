@@ -6,6 +6,7 @@ import { UiIcon } from '../shell/ui-icon.js';
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { expiredNotice, LOOKUP_COPY, NOTICES, sendLabel, type NoticeText } from './copy.js';
 import type { LookupAccess } from './lookup-access.js';
+import { HeldUnavailable, clearedLine } from '../access/held-notice.js';
 import { elapsedText, namesFor, rowsOf, type PanelState, type Step } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
 import { useLookupFlow } from './use-lookup-flow.js';
@@ -32,13 +33,15 @@ function noticeOf(step: Step): NoticeText | undefined {
       return NOTICES.used;
     case 'changed':
       return NOTICES.changed;
+    case 'cleared':
+      return { tone: NOTICES.changed.tone, title: '', text: clearedLine(step.why) };
     default:
       return undefined;
   }
 }
 
 /** The states that show only the notice: there is no payload to show or the request is over. */
-const BARE: ReadonlySet<Step['kind']> = new Set(['prepare-failed', 'running', 'not-recorded', 'expired', 'used', 'changed', 'not-allowed']);
+const BARE: ReadonlySet<Step['kind']> = new Set(['prepare-failed', 'running', 'not-recorded', 'expired', 'used', 'changed', 'cleared', 'not-allowed']);
 
 function DestinationLine({ destination }: { readonly destination: LookupDestination | { readonly label: string; readonly host: string } }) {
   return (
@@ -118,18 +121,18 @@ export function LookupDialog({ client, request, destinations, access, finish, no
   const sending = step.kind === 'sending';
   // a role that stopped allowing lookups while a request is out leaves nothing of the lookup on screen but the way to close it
   const withdrawn = flow.lost && sending;
-  const ended = flow.lost || step.kind === 'not-allowed';
+  const ended = flow.lost || step.kind === 'not-allowed' || step.kind === 'cleared' || flow.unchecked;
   const notice = withdrawn ? NOTICES.notAllowedWhileSending : noticeOf(step);
-  const bare = BARE.has(step.kind) || withdrawn;
+  const bare = BARE.has(step.kind) || withdrawn || flow.unchecked;
   const names = namesFor(chosen, request.ref.entityType);
   const rows = bare ? [] : rowsOf(names, prepared);
   const showsTable = !bare && (prepared !== undefined || names.length > 0);
   const someNotSent = step.kind === 'ready' && rows.some((row) => row.value === undefined);
   const lead = step.kind === 'preparing' ? LOOKUP_COPY.reading : sending ? LOOKUP_COPY.sendingLine : bare ? '' : LOOKUP_COPY.introRest;
-  const closeLabel = withdrawn || step.kind === 'running' || step.kind === 'not-recorded' || step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' || step.kind === 'not-allowed' ? LOOKUP_COPY.close : LOOKUP_COPY.cancel;
+  const closeLabel = withdrawn || step.kind === 'running' || step.kind === 'not-recorded' || step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' || step.kind === 'cleared' || step.kind === 'not-allowed' ? LOOKUP_COPY.close : LOOKUP_COPY.cancel;
   const elapsed = sending ? Math.max(0, Math.floor((now() - step.startedAt) / 1000)) : 0;
   void tick;
-  const retries = step.kind === 'prepare-failed' ? LOOKUP_COPY.tryAgain : step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' ? LOOKUP_COPY.prepareAgain : undefined;
+  const retries = step.kind === 'prepare-failed' ? LOOKUP_COPY.tryAgain : step.kind === 'expired' || step.kind === 'used' || step.kind === 'changed' || step.kind === 'cleared' ? LOOKUP_COPY.prepareAgain : undefined;
 
   return createPortal(
     <div className="sheet-scrim lookup-scrim" onMouseDown={(event) => event.target === event.currentTarget && !sending && flow.cancel()}>
@@ -211,11 +214,12 @@ export function LookupDialog({ client, request, destinations, access, finish, no
         ) : null}
         {notice === undefined ? null : (
           <div className={`lookup-notice lookup-notice-${notice.tone}`} role="alert">
-            <p className="lookup-notice-title">{notice.title}</p>
+            {notice.title === '' ? null : <p className="lookup-notice-title">{notice.title}</p>}
             <p>{notice.text}</p>
           </div>
         )}
-        {someNotSent ? <p className="lookup-note">{LOOKUP_COPY.someNotSent}</p> : null}
+        {flow.unchecked ? <HeldUnavailable onRetry={flow.reread} /> : null}
+        {someNotSent && !flow.unchecked ? <p className="lookup-note">{LOOKUP_COPY.someNotSent}</p> : null}
         {sending && !withdrawn ? <p className="lookup-note">{LOOKUP_COPY.cancelNote}</p> : bare ? null : LOOKUP_COPY.notes.map((note) => <p key={note} className="lookup-note">{note}</p>)}
         <div className="lookup-actions">
           <button type="button" className="secondary" onClick={flow.cancel}>

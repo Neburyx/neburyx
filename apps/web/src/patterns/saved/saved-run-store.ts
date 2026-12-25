@@ -3,6 +3,7 @@ import type { ApiClient, ApiFailure } from '../../api/client.js';
 import { UNEXPECTED } from '../../api/use-request.js';
 import { createStore, type ReadableStore } from '../../state/store.js';
 import type { DefinitionAsk, RunRequestMaker } from '../run/definition-run-store.js';
+import type { Made } from '../../access/held-access.js';
 
 /** What one press of Run on a saved pattern sends: the pattern, the entity it starts from when it holds none, and whether it continues a run that stopped as heavy. */
 /** Whether the saved pattern is a built-in run, whose answer is a template answer: the kind the person pressed Run on says which to expect. */
@@ -29,6 +30,8 @@ export interface SavedRunView {
   readonly cancelled: boolean;
   /** The ask the heavy stop, the failure and the cancelled line belong to. */
   readonly ask: SavedAsk | undefined;
+  /** The access the run that is held or on its way was asked for under. */
+  readonly made: Made | undefined;
 }
 
 export interface SavedRunStore extends ReadableStore<SavedRunView> {
@@ -40,12 +43,12 @@ export interface SavedRunStore extends ReadableStore<SavedRunView> {
 }
 
 const newKey = (): string => globalThis.crypto.randomUUID();
-const IDLE: SavedRunView = { running: false, result: undefined, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined };
+const IDLE: SavedRunView = { running: false, result: undefined, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined };
 
 /**
  * One saved run at a time: a newer run, a cancel and leaving abort the older one, and an answer to an aborted run is never shown. The source and the mask are the investigation's. It lives outside React, as the other run stores do.
  */
-export function createSavedRunStore(client: ApiClient, sourceId: string | null, mask: boolean): SavedRunStore {
+export function createSavedRunStore(client: ApiClient, sourceId: string | null, mask: boolean, asked?: () => Made): SavedRunStore {
   const store = createStore<SavedRunView>(IDLE);
   let newest: AbortController | undefined;
   const patch = (change: Partial<SavedRunView>): void => store.setState({ ...store.getState(), ...change });
@@ -54,7 +57,7 @@ export function createSavedRunStore(client: ApiClient, sourceId: string | null, 
     newest?.abort();
     const controller = new AbortController();
     newest = controller;
-    patch({ running: true, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask });
+    patch({ running: true, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask, made: asked?.() });
     const send = async (): Promise<void> => {
       const started = performance.now();
       let result: Awaited<ReturnType<ApiClient['runSavedPattern']>>;

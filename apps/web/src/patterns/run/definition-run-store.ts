@@ -3,6 +3,7 @@ import type { ApiClient, ApiFailure, ApiResult } from '../../api/client.js';
 import { UNEXPECTED } from '../../api/use-request.js';
 import { reasonOf } from '../../failure-words.js';
 import { createStore, type ReadableStore } from '../../state/store.js';
+import type { Made } from '../../access/held-access.js';
 
 /**
  * What one press of Run sends: the definition, the entity it starts from, whether it continues a run that stopped as heavy (with the page the server offered), and the cursor of the page before when it asks for the next page.
@@ -36,6 +37,8 @@ interface DefinitionRunView {
   readonly cancelled: boolean;
   /** The ask the heavy stop, the failure and the cancelled line belong to, for Continue, Retry and Run again. */
   readonly ask: DefinitionAsk | undefined;
+  /** The access the first page of the run was asked for under. */
+  readonly made: Made | undefined;
 }
 
 export interface DefinitionRunStore extends ReadableStore<DefinitionRunView> {
@@ -79,13 +82,13 @@ export const definitionRunRequest =
 
 const newKey = (): string => globalThis.crypto.randomUUID();
 
-const IDLE: DefinitionRunView = { running: false, result: undefined, pages: [], page: 0, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined };
+const IDLE: DefinitionRunView = { running: false, result: undefined, pages: [], page: 0, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined };
 
 /**
  * One pattern run at a time: a newer run, a cancel and leaving abort the older one, and an answer to an aborted run is never shown. It lives outside React, as the preset run's store does, so the cancellation suite drives the
  * same store the panel uses. Nothing here touches the graph; the result is shown beside it. The pages of one run are kept so that Previous reads nothing: the first page has no cursor and a re-run would read the estimate again.
  */
-export function createDefinitionRunStore(request: RunRequestMaker): DefinitionRunStore {
+export function createDefinitionRunStore(request: RunRequestMaker, asked?: () => Made): DefinitionRunStore {
   const store = createStore<DefinitionRunView>(IDLE);
   let newest: AbortController | undefined;
   let origin: DefinitionAsk | undefined;
@@ -102,7 +105,7 @@ export function createDefinitionRunStore(request: RunRequestMaker): DefinitionRu
     newest = controller;
     const fresh = ask.cursor === undefined;
     if (fresh) origin = ask;
-    patch({ running: true, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask, ...(fresh ? { result: undefined, pages: [], page: 0 } : {}) });
+    patch({ running: true, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask, ...(fresh ? { result: undefined, pages: [], page: 0, made: asked?.() } : {}) });
     const send = async (): Promise<void> => {
       let result: Awaited<ReturnType<RunRequestMaker>>;
       try {

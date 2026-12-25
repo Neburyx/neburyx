@@ -16,7 +16,7 @@ import { remainderLine } from '../workspace/scope-text.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { COULD_NOT_DOWNLOAD_PACK, EVIDENCE_ABSENT_INTRO, EVIDENCE_CANNOT_DOWNLOAD, EVIDENCE_CANNOT_DOWNLOAD_WHY, EVIDENCE_NOTHING_ABSENT, EVIDENCE_REASON_SENTENCES } from '../investigations-page/copy.js';
 import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
-import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, policyMaskedLine, tooLargeText, type PictureFormat } from './copy.js';
+import { CANCEL, CLOSE, SOURCE_REFUSED_HEADLINE, SOURCE_REFUSED_TEXT, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, policyMaskedLine, tooLargeText, type PictureFormat } from './copy.js';
 import { exportRequestOf, keyAfter, newExportKey, packRequestOf, viewCountsOf } from './export-attempt.js';
 import { packFailureNotice } from './pack-failure.js';
 import { CREATING_NOTICE, PackNotice, type PackNoticeContent } from './pack-notice.js';
@@ -25,6 +25,8 @@ import { useSummaryOption } from './summary-option.js';
 import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
 import { saveFile } from './save-file.js';
+import { askedNow, heldAccessOf, isOutOfDate, useHeld, type Made } from '../access/held-access.js';
+import { ClearedLine, HeldUnavailable, clearedLine } from '../access/held-notice.js';
 import { pictureForPack } from './pack-picture.js';
 import { UiIcon } from '../shell/ui-icon.js';
 
@@ -45,7 +47,7 @@ type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readon
 const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
 const lockSentence = (reason: keyof typeof EVIDENCE_REASON_SENTENCES): string => (reason === 'key-not-configured' ? PACK_UNAVAILABLE_KEY : EVIDENCE_REASON_SENTENCES[reason]);
 
-type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' };
+type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' } | { readonly kind: 'withheld'; readonly file: Parameters<typeof saveFile>[0] };
 
 function failureText(failure: ApiFailure): string {
   if (!('message' in failure)) return failure.code === 'SCHEMA_MISMATCH' ? SCHEMA_FAILURE : NETWORK_FAILURE;
@@ -98,6 +100,10 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const [chosen, setChosen] = useState(false);
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'none' });
+  const access = heldAccessOf(state);
+  // the access the file or pack now held or on its way was asked for under
+  const asked = useRef<Made | undefined>(undefined);
+  const held = useHeld(state, stored !== undefined || outcome.kind === 'withheld' ? asked.current : undefined);
   const key = useRef(newExportKey());
   const picture = useRef<{ readonly key: string; readonly mask: boolean; readonly image: string | undefined } | undefined>(undefined);
   const dialog = useRef<HTMLDivElement>(null);
@@ -141,6 +147,15 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     if (isPack && dialog.current !== null && !dialog.current.contains(document.activeElement)) dialog.current.focus();
   }, [isPack, sending, outcome.kind, download.kind]);
 
+  useEffect(() => {
+    if (!isOutOfDate(held)) return;
+    downloadAbort.current?.abort();
+    downloadAbort.current = undefined;
+    setStored(undefined);
+    setDownload({ kind: 'idle' });
+    clear(held);
+  }, [held]);
+
   const pickChoice = (next: Choice): void => {
     key.current = newExportKey();
     setOutcome({ kind: 'none' });
@@ -156,6 +171,23 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     sendingNow.current = false;
     setSending(false);
     setOutcome(next);
+  };
+
+  const clear = (why: 'changed' | 'repointed'): void => {
+    key.current = newExportKey();
+    stopSending({ kind: 'cleared', why });
+  };
+
+  /** Saves a file that arrived, if it may still be offered: one made under other access is dropped, one that cannot be judged now is kept. */
+  const release = (file: Parameters<typeof save>[0]): boolean => {
+    const standing = access.standing(asked.current);
+    if (isOutOfDate(standing)) clear(standing);
+    else if (standing === 'unchecked') stopSending({ kind: 'withheld', file });
+    else {
+      save(file);
+      return true;
+    }
+    return false;
   };
 
   /** The picture of the canvas as it is, when it shows the values the file is to show; with the mask added by the button it is drawn from masked data instead, after the server has agreed to the export. */
@@ -192,7 +224,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       const picture = await composePicture(drawing, created.value.header.lines);
       // the floor arrived meanwhile: a drawing of the canvas made without the mask is not saved
       if (apart === undefined && !canvasMasked && !late && state.maskLocked.getState()) throw new Error('the drawing shows what the file must not');
-      save({ blob: picture, filename: created.value.filename });
+      if (!release({ blob: picture, filename: created.value.filename })) return;
     } catch {
       key.current = newExportKey();
       stopSending({ kind: 'picture-failed' });
@@ -256,6 +288,11 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       stopSending({ kind: 'pack-failed', failure: created.failure });
       return;
     }
+    const standing = access.standing(asked.current);
+    if (isOutOfDate(standing)) {
+      clear(standing);
+      return;
+    }
     key.current = newExportKey();
     const packSource = investigationId === null ? undefined : state.sourceOfInvestigation(investigationId);
     setStored({ packId: created.value.packId, sourceId: packSource, figures: undefined });
@@ -277,6 +314,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     downloadAbort.current = undefined;
     if (result.ok) {
       setDownload({ kind: 'idle' });
+      // a pack that may not be offered now is left to the watch of what is held: the button goes, or the pack is dropped
+      if (access.standing(asked.current) !== 'current') return;
       save(result.value);
       onDone?.();
       return;
@@ -295,6 +334,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     sendingNow.current = true;
     setSending(true);
     setOutcome({ kind: 'none' });
+    asked.current = askedNow(state, state.sourceOfInvestigation(investigationId) ?? sourceId);
     if (isPack) {
       await sendPack(investigationId);
       return;
@@ -317,11 +357,16 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       stopSending({ kind: 'picture-failed' });
       return;
     }
+    const before = access.standing(asked.current);
+    if (isOutOfDate(before)) {
+      clear(before);
+      return;
+    }
     const downloaded = await client.downloadExport(created.value.id, undefined, state.sourceOfInvestigation(investigationId));
     sendingNow.current = false;
     setSending(false);
     if (downloaded.ok) {
-      save(downloaded.value);
+      if (!release(downloaded.value)) return;
       onDone?.();
       onClose();
       return;
@@ -362,7 +407,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   };
 
   const failure = outcome.kind === 'failed' ? outcome.failure : undefined;
-  const problem = outcome.kind === 'picture-failed' ? PICTURE_FAILURE : outcome.kind === 'summary-refused' ? SUMMARY_REFUSED : failure === undefined ? '' : failureText(failure);
+  const problem = outcome.kind === 'cleared' || outcome.kind === 'withheld' ? '' : outcome.kind === 'picture-failed' ? PICTURE_FAILURE : outcome.kind === 'summary-refused' ? SUMMARY_REFUSED : failure === undefined ? '' : failureText(failure);
   const failed = outcome.kind !== 'none';
   const notice: PackNoticeContent | undefined = !isPack ? undefined : sending ? CREATING_NOTICE : outcome.kind === 'pack-created' ? { tone: 'done', title: PACK_CREATED, ...(stored?.figures === undefined ? {} : { body: stored.figures }) } : outcome.kind === 'pack-failed' ? packFailureNotice(outcome.failure, viewCountsOf(view)) : undefined;
   const created = outcome.kind === 'pack-created';
@@ -431,6 +476,21 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           <p role="status" className="export-problem">
             {problem}
           </p>
+          {outcome.kind === 'cleared' ? <ClearedLine text={outcome.why === 'changed' ? clearedLine('changed') : `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}`} /> : null}
+          {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
+          {outcome.kind === 'withheld' && held === 'current' ? (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                if (!release(outcome.file)) return;
+                onDone?.();
+                onClose();
+              }}
+            >
+              {downloadLabel(format, maskOn)}
+            </button>
+          ) : null}
           </>
         ) : (
           <>
@@ -442,7 +502,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
                   <Link to={`${INVESTIGATIONS_PATH}?tab=evidence`} onClick={onClose}>
                     {PACK_OPEN}
                   </Link>
-                  {download.kind === 'busy' ? null : (
+                  {download.kind === 'busy' || held !== 'current' ? null : (
                     <button type="button" disabled={download.kind === 'failed' && !download.retry} onClick={() => void downloadPack()}>
                       {PACK_DOWNLOAD}
                     </button>
@@ -450,6 +510,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
                 </div>
               </>
             ) : null}
+            {created && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
           </>
         )}
         <div className="export-actions">

@@ -1,5 +1,6 @@
 import type { LookupDestination, LookupPrepareResponse, LookupSendResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
+import type { Made } from '../access/held-access.js';
 
 export type Step =
   | { readonly kind: 'preparing' }
@@ -12,6 +13,8 @@ export type Step =
   | { readonly kind: 'expired'; readonly minutes: number }
   | { readonly kind: 'used' }
   | { readonly kind: 'changed' }
+  /** What was prepared was dropped because the person's access changed, or its source did. */
+  | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' }
   | { readonly kind: 'not-allowed' };
 
 export type PanelOutcome =
@@ -20,7 +23,9 @@ export type PanelOutcome =
   | { readonly kind: 'unconfirmed' }
   /** `byRole` marks the answer this dialog held back itself; without it the server withheld it because access changed. */
   | { readonly kind: 'withheld'; readonly dispatched: LookupSendResponse['dispatched']; readonly byRole?: true }
-  | { readonly kind: 'no-answer' };
+  | { readonly kind: 'no-answer' }
+  /** The result was dropped because the person's access changed, or its source did. */
+  | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' };
 
 export interface PanelState {
   /** The title of what was looked up; left out of a result the person may no longer see. */
@@ -30,6 +35,8 @@ export interface PanelState {
   readonly parameterNames: readonly string[];
   /** Where the focus goes back to when the panel is closed: the control that opened the lookup, if it is still on the page. */
   readonly returnTo?: HTMLElement | null;
+  /** The access the lookup was asked for under. */
+  readonly made?: Made;
   readonly outcome: PanelOutcome;
 }
 

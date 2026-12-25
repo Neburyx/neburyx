@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import type { EvidencePackListItem, EvidencePackStatus } from '@neburyx/contracts';
+import { onTagsChanged } from '../access/held-access.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
+import { useClientStateWhenProvided } from '../state/context.js';
 import { boundedRead } from '../api/read-wait.js';
 
 interface EvidencePacksState {
@@ -22,6 +24,7 @@ type Action =
   | { readonly type: 'status-answered'; readonly status: EvidencePackStatus }
   | { readonly type: 'status-failed'; readonly failure: ApiFailure }
   | { readonly type: 'first-started' }
+  | { readonly type: 'dropped' }
   | { readonly type: 'first-answered'; readonly items: readonly EvidencePackListItem[]; readonly count: EvidencePacksState['count']; readonly nextCursor: string | null }
   | { readonly type: 'more-started' }
   | { readonly type: 'more-answered'; readonly items: readonly EvidencePackListItem[]; readonly nextCursor: string | null }
@@ -37,6 +40,8 @@ function reduce(state: EvidencePacksState, action: Action): EvidencePacksState {
       return { ...state, status: action.status, statusFailure: undefined };
     case 'status-failed':
       return { ...state, statusFailure: action.failure };
+    case 'dropped':
+      return { ...INITIAL, status: state.status, statusFailure: state.statusFailure };
     case 'first-started':
       return { ...state, loading: true, loadingMore: false, failure: undefined };
     case 'first-answered':
@@ -99,6 +104,17 @@ export function useEvidencePacks(client: ApiClient, shown: boolean): EvidencePac
       else dispatch({ type: 'failed', where: 'first', failure: result.failure });
     });
   }, [client]);
+
+  // a change of what a source allows drops the list, its count and the row an open pack is read from, and the list is asked for again
+  const clientState = useClientStateWhenProvided();
+  useEffect(() => {
+    if (clientState === undefined) return undefined;
+    return onTagsChanged(clientState, () => {
+      if (!requested.current) return;
+      dispatch({ type: 'dropped' });
+      loadFirst();
+    });
+  }, [clientState, loadFirst]);
 
   const available = state.status?.available === true;
   useEffect(() => {

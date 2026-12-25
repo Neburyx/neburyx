@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MeResponse } from '@neburyx/contracts';
-import { answeredData, useReadMeWhenProvided, type ShellData } from '../shell/shell-data.js';
+import { answeredData, retainedFailure, useReadMeWhenProvided, type ShellData } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
+import { useClientStateWhenProvided } from '../state/context.js';
 import { createStore, readable, useStoreSelector, type ReadableStore } from '../state/store.js';
 
 /** What a source allowed the person when something was made, and which source it was: opaque tags, compared and never read. */
@@ -31,10 +32,17 @@ export type Standing = 'current' | 'changed' | 'repointed' | 'unchecked';
 /** Whether a standing says that what was made may no longer be shown at all. */
 export const isOutOfDate = (standing: Standing | 'checking'): standing is 'changed' | 'repointed' => standing === 'changed' || standing === 'repointed';
 
+/** The person's record as read last: `me` is `undefined` before the first answer and where none is bound, `failed` says that the newest read of it did not answer. */
+interface HeldRecord {
+  readonly me: MeResponse | undefined;
+  readonly failed: boolean;
+}
+
 export interface HeldAccess {
-  /** The person's record as read last; `undefined` before the first answer, and where none is bound. */
-  readonly record: ReadableStore<MeResponse | undefined>;
+  readonly record: ReadableStore<HeldRecord>;
   standing(made: Made | undefined): Standing;
+  /** Whether something listed from a source may be offered: not while the record cannot be read, nor while it lists the source with no tag. */
+  offerable(sourceId: string): boolean;
   /** The tags the record gives a source now. */
   tagsOf(sourceId: string | null): HeldUnder | undefined;
   /** Reads the record again, for an answer that shows it is behind. */
@@ -43,31 +51,42 @@ export interface HeldAccess {
 
 interface Bound extends HeldAccess {
   follow(me: MeResponse, reread: () => void): void;
+  lose(): void;
 }
 
 const holders = new WeakMap<ClientState, Bound>();
 
+const UNREAD: ReadableStore<HeldRecord> = readable(createStore<HeldRecord>({ me: undefined, failed: false }));
+
 function create(): Bound {
-  const record = createStore<MeResponse | undefined>(undefined);
+  const record = createStore<HeldRecord>({ me: undefined, failed: false });
   let again: (() => void) | undefined;
-  const tagsOf = (sourceId: string | null): HeldUnder | undefined => heldUnderOf(record.getState()?.sources.find((source) => source.sourceId === sourceId));
+  const listed = (sourceId: string | null): MeResponse['sources'][number] | undefined => record.getState().me?.sources.find((source) => source.sourceId === sourceId);
+  const tagsOf = (sourceId: string | null): HeldUnder | undefined => heldUnderOf(listed(sourceId));
+  // nothing is bound where nobody's record is read, and with no sign-in access never changes
+  const unwatched = (): boolean => again === undefined || record.getState().me?.identityMode === 'none';
   return {
     record: readable(record),
     tagsOf,
+    offerable(sourceId) {
+      return unwatched() || (!record.getState().failed && (listed(sourceId) === undefined || tagsOf(sourceId) !== undefined));
+    },
     standing(made) {
-      const me = record.getState();
-      // nothing is bound where nobody's record is read, and with no sign-in access never changes
-      if (again === undefined || me?.identityMode === 'none') return 'current';
+      if (unwatched()) return 'current';
+      const { me, failed } = record.getState();
       const under = made?.under;
       const now = tagsOf(made?.sourceId ?? null);
-      if (me === undefined || now === undefined || under === undefined) return 'unchecked';
+      if (me === undefined || failed || now === undefined || under === undefined) return 'unchecked';
       if (under.identity !== now.identity) return 'repointed';
       return under.allowance === now.allowance ? 'current' : 'changed';
     },
     reread: () => again?.(),
     follow(me, reread) {
       again = reread;
-      record.setState(me);
+      record.setState({ me, failed: false });
+    },
+    lose() {
+      if (!record.getState().failed) record.setState({ ...record.getState(), failed: true });
     },
   };
 }
@@ -86,10 +105,14 @@ export function bindHeldAccess(state: ClientState, shell: ReadableStore<ShellDat
   const held = heldAccessOf(state) as Bound;
   let followed: MeResponse | undefined;
   const check = (): void => {
-    const me = answeredData(shell.getState().me);
-    if (me === undefined || me === followed) return;
-    followed = me;
-    held.follow(me, () => shell.getState().reloadMe());
+    const request = shell.getState().me;
+    const me = answeredData(request);
+    if (me === undefined) return;
+    if (retainedFailure(request) !== undefined) held.lose();
+    else if (me !== followed) {
+      followed = me;
+      held.follow(me, () => shell.getState().reloadMe());
+    }
   };
   shell.subscribe(check);
   check();
@@ -101,7 +124,7 @@ export function bindHeldAccess(state: ClientState, shell: ReadableStore<ShellDat
  */
 export function useStanding(state: ClientState, made: Made | undefined, holds: boolean): { readonly standing: Standing | 'checking'; readonly again: () => void } {
   const access = heldAccessOf(state);
-  const me = useStoreSelector(access.record, (record) => record);
+  const { me } = useStoreSelector(access.record, (record) => record);
   const readMe = useReadMeWhenProvided();
   const signedIn = me !== undefined && me.identityMode !== 'none';
   const [read, setRead] = useState<'checking' | 'read' | 'failed'>(() => (holds && signedIn && readMe !== undefined ? 'checking' : 'read'));
@@ -128,4 +151,59 @@ export function useAccessKey(state: ClientState, sourceId: string | null): strin
   const last = useRef(key);
   if (key !== undefined) last.current = key;
   return last.current ?? '';
+}
+
+/** What something asked for now is made under: the tags the record gives its source at this moment. */
+export const askedNow = (state: ClientState, sourceId: string | null): Made => ({ sourceId, under: heldAccessOf(state).tagsOf(sourceId) });
+
+/** How something held stands, followed as the record is read; current while nothing is held, and in a part of the app drawn without its state, where nobody's record is read. */
+export function useHeld(state: ClientState | undefined, made: Made | undefined): Standing {
+  const access = state === undefined ? undefined : heldAccessOf(state);
+  return useStoreSelector(access?.record ?? UNREAD, () => (access === undefined || made === undefined ? 'current' : access.standing(made)));
+}
+
+/** Calls `heed` when a source that had tags has others. A source that has none for a while is not a change. */
+export function onTagsChanged(state: ClientState, heed: () => void): () => void {
+  const access = heldAccessOf(state);
+  const known = new Map<string, string>();
+  const note = (): boolean => {
+    let changed = false;
+    for (const source of access.record.getState().me?.sources ?? []) {
+      const key = tagsKeyOf(heldUnderOf(source));
+      if (key === undefined) continue;
+      const before = known.get(source.sourceId);
+      if (before !== undefined && before !== key) changed = true;
+      known.set(source.sourceId, key);
+    }
+    return changed;
+  };
+  note();
+  return access.record.subscribe(() => {
+    if (note()) heed();
+  });
+}
+
+/**
+ * For a result a panel holds: once the access it was made under differs it is dropped, and `cleared` says why until another is asked for. `hidden` says that it may not be drawn now.
+ */
+export function useHeldItem(state: ClientState | undefined, made: Made | undefined, drop: () => void): { readonly cleared: 'changed' | 'repointed' | undefined; readonly hidden: boolean; readonly unchecked: boolean } {
+  const standing = useHeld(state, made);
+  const [cleared, setCleared] = useState<'changed' | 'repointed' | undefined>(undefined);
+  useEffect(() => {
+    if (made !== undefined) setCleared(undefined);
+  }, [made]);
+  useEffect(() => {
+    if (!isOutOfDate(standing)) return;
+    setCleared(standing);
+    drop();
+  }, [standing]);
+  return { cleared, hidden: standing !== 'current', unchecked: standing === 'unchecked' };
+}
+
+/** Whether a view may offer what is listed from a source, drawn again as the record is read. A view drawn without the app's state offers everything. */
+export function useOffers(): { readonly offerable: (sourceId: string) => boolean; readonly reread: () => void } {
+  const state = useClientStateWhenProvided();
+  const access = state === undefined ? undefined : heldAccessOf(state);
+  useStoreSelector(access?.record ?? UNREAD, (record) => record);
+  return { offerable: (sourceId) => access?.offerable(sourceId) ?? true, reread: () => access?.reread() };
 }

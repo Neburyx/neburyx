@@ -50,6 +50,8 @@ import { SavedPresetRun } from './saved/saved-run-area.js';
 import { createSavedRunStore } from './saved/saved-run-store.js';
 import { isReadable, kindLineOf, type ReadablePattern } from './saved/saved-model.js';
 import { boundedRead } from '../api/read-wait.js';
+import { askedNow, heldAccessOf, useHeldItem } from '../access/held-access.js';
+import { ClearedLine, HeldUnavailable, clearedLine } from '../access/held-notice.js';
 
 type Reason = Extract<ListedPattern['availability'], { status: 'unavailable' }>['reasons'][number];
 
@@ -149,7 +151,8 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const oversight = useOversightShown();
   const role = usePatternRoleWhenProvided();
   const reloadMe = useReloadMeWhenProvided();
-  const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask), [client, sourceId, mask]);
+  const clientState = useClientState();
+  const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask, () => askedNow(clientState, sourceId)), [client, sourceId, mask, clientState]);
   useEffect(() => () => presetStore.dispose(), [presetStore]);
   const presetView = useStoreSelector(presetStore, (current) => current);
   const timeoutMs = sourceId === null ? undefined : answeredData(shell.sources)?.items.find((item) => item.id === sourceId)?.timeoutMs;
@@ -760,11 +763,12 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
   }, [run.failure]);
 
 
-  const heavy = run.heavy === undefined ? undefined : heavyDecisionOfRun(run.heavy);
+  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, run.drop);
+  const heavy = run.heavy === undefined || kept.hidden ? undefined : heavyDecisionOfRun(run.heavy);
   const timeout = source?.timeoutMs;
   const failure = run.failure === undefined ? undefined : refusalInFormWords(failureView(run.failure, sourceName), run.failure, preset);
   // a result is shown only under the pattern that produced it
-  const result = run.result !== undefined && run.result.presetId === preset.id ? run.result : undefined;
+  const result = !kept.hidden && run.result !== undefined && run.result.presetId === preset.id ? run.result : undefined;
   const firstMatch = result?.matchIds[0];
   const principalId = answeredData(shell.me)?.principal.id;
   const sourceChanged = useStoreSelector(state.investigation, (investigation) => isSourceChanged(investigation.record?.sourceState));
@@ -897,6 +901,8 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
           {PATTERNS_COPY.earlierResult}
         </p>
       ) : null}
+      {kept.cleared === undefined ? null : <ClearedLine text={clearedLine(kept.cleared)} />}
+      {kept.unchecked ? <HeldUnavailable onRetry={() => heldAccessOf(state).reread()} /> : null}
       {result === undefined ? null : (
         <PatternResult
           result={result}

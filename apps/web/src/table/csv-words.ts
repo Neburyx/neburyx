@@ -1,3 +1,5 @@
+import { CLEARED_LINE } from '../access/copy.js';
+import { SOURCE_REFUSED_HEADLINE, SOURCE_REFUSED_TEXT } from '../exports/copy.js';
 import { COPY_REFUSED_SENTENCE } from '../workspace/clipboard.js';
 
 const count = (value: number): string => value.toLocaleString('en-US');
@@ -58,3 +60,6 @@ export function tooLargeText(cause: TooLarge): string {
   const what = cause.aggregated ? 'aggregated or derived relationships' : 'relationships';
   return `Too large to export: ${joined(cause.columns)} ${one ? 'needs' : 'need'} ${count(cause.needed)} ${what}, and the limit is ${count(cause.limit)}. Turn off ${one ? 'that column' : 'those columns'} or hide items, then export again.`;
 }
+
+/** A file dropped for a change of access, and one dropped because its source is another. */
+export const clearedText = (why: 'changed' | 'repointed'): string => (why === 'changed' ? CLEARED_LINE : `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}`);

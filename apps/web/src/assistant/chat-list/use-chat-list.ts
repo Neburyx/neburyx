@@ -35,7 +35,7 @@ const START: ChatListState = { rows: [], nextCursor: null, first: 'loading', fir
 export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void } {
   const client = useApiClient();
   const access = heldAccessOf(useClientState());
-  const record = useStoreSelector(access.record, (value) => value);
+  const { me: record } = useStoreSelector(access.record, (value) => value);
   // the access to every source, as one key
   const accessKey = JSON.stringify(record?.sources.map((source) => [source.sourceId, tagsKeyOf(heldUnderOf(source))]) ?? []);
   const [state, setState] = useState<ChatListState>(START);

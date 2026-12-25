@@ -15,7 +15,9 @@ afterEach(() => {
 });
 
 const LINE = 'Viewers can run patterns but cannot edit or save them.';
-const viewer = me({ capabilities: ['explore'], identityMode: 'user_based', principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Synthetic Person', role: 'viewer' } });
+// the source the kit shows, with the two tags a signed-in person's record gives a granted source
+const GRANTED = [{ sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, allowanceTag: 'allowance-of-a', sourceTag: 'identity-of-a' }];
+const viewer = me({ capabilities: ['explore'], identityMode: 'user_based', sources: GRANTED, principal: { id: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', displayName: 'Synthetic Person', role: 'viewer' } });
 const ID = '0192f000-0000-7000-8000-000000000001';
 const page = (items: readonly ListedPattern[]): ApiResult<PatternListResponse> => ({ ok: true, value: { items: [...items], nextCursor: null } });
 const shared = listed({ id: ID, name: 'Alpha', visibility: 'shared', ownedByYou: false, owner: { name: 'Pat' } });
@@ -310,7 +312,7 @@ describe('a save refused because the person’s role changed', () => {
   /** An Investigator at the first read of who they are, a Viewer at every one after. */
   const demoted = () => {
     let reads = 0;
-    return async () => ({ ok: true as const, value: ++reads === 1 ? me({ capabilities: ['explore', 'save', 'export', 'ai'] }) : viewer });
+    return async () => ({ ok: true as const, value: ++reads === 1 ? me({ capabilities: ['explore', 'save', 'export', 'ai'], identityMode: 'user_based', sources: GRANTED }) : viewer });
   };
 
   it('reads who the person is again, so that nothing offers the change that was refused', async () => {
@@ -348,7 +350,7 @@ describe('a save refused because the person’s role changed', () => {
     ['cannot be read', async () => ({ ok: false as const, failure: failure('NETWORK_UNAVAILABLE') })],
   ] as const)('offers no change after a refusal while who the person is, read again, %s', async (_name, again) => {
     let reads = 0;
-    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'] });
+    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'], identityMode: 'user_based', sources: GRANTED });
     await runWorkspace({ getMe: async () => (++reads === 1 ? { ok: true, value: investigator } : again()), patterns: { savePattern: refused }, runDefinition: async () => ({ ok: true, value: definitionOk([]) }) });
     await ran();
     await press('Save…');
@@ -359,7 +361,13 @@ describe('a save refused because the person’s role changed', () => {
     await settle();
     expect(reads).toBe(2);
     expect(screen.queryByRole('button', { name: 'Save…' })).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit pattern' }).disabled).toBe(true);
+    // a read still out leaves the result with its changes off; one that failed leaves it kept and not offered
+    const edit = screen.queryByRole<HTMLButtonElement>('button', { name: 'Edit pattern' });
+    if (_name === 'is still being read') expect(edit?.disabled).toBe(true);
+    else {
+      expect(edit).toBeNull();
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    }
   });
 
   const copied = savedPatternSchema.parse({ id: ID, sourceId: 'a', name: 'Old (copy)', askForStartingEntity: true, anchor: null, visibility: 'private', lastRunAt: null, createdAt: '2026-11-12T10:00:00.000Z', updatedAt: '2026-11-12T10:00:00.000Z', version: 1, kind: 'definition', definition: {} });
@@ -367,7 +375,7 @@ describe('a save refused because the person’s role changed', () => {
   /** Who the person is at the first read, and no answer yet, or none at all, at every one after. */
   const unreread = (again: () => Promise<ApiResult<never>>): KitOptions['getMe'] => {
     let reads = 0;
-    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'] });
+    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'], identityMode: 'user_based', sources: GRANTED });
     return async () => (++reads === 1 ? { ok: true, value: investigator } : again());
   };
   const UNREAD = [
@@ -411,7 +419,7 @@ describe('a save refused because the person’s role changed', () => {
   const emptied = async () => {
     let reads = 0;
     let decide: (answer: ApiResult<MeResponse>) => void = () => undefined;
-    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'] });
+    const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'], identityMode: 'user_based', sources: GRANTED });
     const { copy, refuseCopy } = await copying(async () => (++reads === 1 ? { ok: true, value: investigator } : new Promise((resolve) => (decide = resolve))));
     await copy();
     await press('More: Old');

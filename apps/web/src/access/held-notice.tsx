@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react';
+import { SOURCE_UNAVAILABLE_ENTRIES } from '@neburyx/contracts';
 import type { Standing } from './held-access.js';
-import { ACCESS_CHANGED_LINE, HELD_TRY_AGAIN, UNCHECKED_LINE } from './copy.js';
+import { ACCESS_CHANGED_LINE, CLEARED_LINE, HELD_RETRY, HELD_TRY_AGAIN, UNCHECKED_LINE } from './copy.js';
 
 export type HeldWhy = Exclude<Standing, 'current'>;
 
@@ -16,6 +18,34 @@ export function HeldNotice({ why, onRetry, focus }: { readonly why: HeldWhy; rea
           {HELD_TRY_AGAIN}
         </button>
       )}
+    </div>
+  );
+}
+
+/** The line of a prepared file, lookup result or pattern result that was dropped. */
+export const clearedLine = (why: 'changed' | 'repointed'): string => (why === 'changed' ? CLEARED_LINE : UNCHECKED_LINE);
+
+/** Takes the focus when what was dropped held it. */
+export function ClearedLine({ text, announced = true }: { readonly text: string; readonly announced?: boolean }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body) line.current?.focus();
+  }, []);
+  return (
+    <p ref={line} className="held-cleared" role={announced ? 'status' : undefined} tabIndex={-1}>
+      {text}
+    </p>
+  );
+}
+
+/** Stands where something is kept and cannot be offered now. */
+export function HeldUnavailable({ onRetry }: { readonly onRetry: () => void }) {
+  return (
+    <div className="held-notice">
+      <p>{SOURCE_UNAVAILABLE_ENTRIES.unreachable.message}</p>
+      <button type="button" className="ask-continue" onClick={onRetry}>
+        {HELD_RETRY}
+      </button>
     </div>
   );
 }

@@ -37,6 +37,8 @@ import {
   evidenceOpenLabel,
   evidenceRetentionUntil,
 } from './copy.js';
+import { useOffers } from '../access/held-access.js';
+import { HeldUnavailable } from '../access/held-notice.js';
 import { packSize, utcDate } from './evidence-format.js';
 import type { EvidencePacks } from './use-evidence-packs.js';
 
@@ -94,6 +96,7 @@ function UnavailablePanel({ reason }: { readonly reason: string }) {
 export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { readonly downloading?: string | undefined; readonly packs: EvidencePacks; readonly onOpen?: ((packId: string, opener: HTMLElement) => void) | undefined; readonly onDownload?: ((packId: string) => void) | undefined }) {
   const { state, showMore, retry, retryStatus, focusTaken } = packs;
   const table = useRef<HTMLTableElement>(null);
+  const access = useOffers();
 
   useEffect(() => {
     if (state.focusId === undefined) return;
@@ -177,6 +180,16 @@ export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { r
                 ) : (
                   items.map((pack) => {
                     const changed = pack.signature === 'stored-copy-changed';
+                    // the row's words are the source's: while it may not be offered the row says only that
+                    if (!access.offerable(pack.sourceId)) {
+                      return (
+                        <tr key={pack.packId}>
+                          <td colSpan={7}>
+                            <HeldUnavailable onRetry={access.reread} />
+                          </td>
+                        </tr>
+                      );
+                    }
                     return (
                       <tr key={pack.packId}>
                         <td>

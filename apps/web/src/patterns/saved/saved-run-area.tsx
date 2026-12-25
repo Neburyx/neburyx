@@ -21,6 +21,9 @@ import { OversightSaveOff, ViewerSaveOff } from './viewer-save-off.js';
 import { labelOf } from '../form-model.js';
 import { definitionStartType, type ReadablePattern } from './saved-model.js';
 import type { SavedAsk, SavedHeavy, SavedRunStore, SavedRunView } from './saved-run-store.js';
+import { heldAccessOf, useHeldItem } from '../../access/held-access.js';
+import { ClearedLine, HeldUnavailable, clearedLine } from '../../access/held-notice.js';
+import { useClientStateWhenProvided } from '../../state/context.js';
 
 /** The type of entity a saved pattern starts from: its definition's start type, or the type its built-in pattern is bound to. */
 function startTypeOf(item: ReadablePattern, presets: TemplateListResponse['presets'] | undefined): string | undefined {
@@ -67,11 +70,13 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
   const asks = target.askForStartingEntity;
   const anchor = start.anchor === undefined ? undefined : { entityType: start.anchor.ref.entityType, stableId: start.anchor.ref.stableId };
 
-  const shown = view.result !== undefined && view.result.ask.id === target.id ? view.result.answer : undefined;
+  const state = useClientStateWhenProvided();
+  const kept = useHeldItem(state, view.result !== undefined || view.heavy !== undefined || view.running ? view.made : undefined, store.clear);
+  const shown = !kept.hidden && view.result !== undefined && view.result.ask.id === target.id ? view.result.answer : undefined;
   const addable = useMemo(() => (shown === undefined ? undefined : { nodes: shown.answer.nodes, edges: shown.answer.edges }), [shown]);
   const { add, added } = useAddResult(sourceId, addable, view.running, 'saved', mask);
   const failure = view.failure === undefined ? undefined : runFailureView(view.failure, sourceName);
-  const heavy = view.heavy === undefined ? undefined : heavyParts(view.heavy);
+  const heavy = view.heavy === undefined || kept.hidden ? undefined : heavyParts(view.heavy);
   const unavailable = view.unavailable !== undefined && view.unavailable.id === target.id ? view.unavailable.answer : undefined;
   const reasons = unavailable?.reasons ?? (target.availability.status === 'unavailable' ? target.availability.reasons : undefined);
   const press = (ask: SavedAsk): void => store.run(ask);
@@ -96,6 +101,8 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
           {PATTERNS_COPY.backToList}
         </button>
       </div>
+      {kept.cleared === undefined ? null : <ClearedLine text={clearedLine(kept.cleared)} />}
+      {kept.unchecked && state !== undefined ? <HeldUnavailable onRetry={() => heldAccessOf(state).reread()} /> : null}
       {reasons !== undefined ? <OutOfDate reasons={reasons} offer={undefined} onChange={onBack} onCopyAndChange={onBack} /> : null}
       {asks && startType !== undefined && reasons === undefined ? (
         <>

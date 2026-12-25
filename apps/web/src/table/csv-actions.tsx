@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type Ref } from 'react';
-import { CSV_WORDS, copiedText, exportingText, readyText, traceText, tryAgainIn } from './csv-words.js';
+import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
+import { CSV_WORDS, clearedText, copiedText, exportingText, readyText, traceText, tryAgainIn } from './csv-words.js';
 
 /** Where the copy stands: nothing yet, copied (shown for a few seconds), or refused by the browser. */
 export type CopyState = { readonly kind: 'idle' } | { readonly kind: 'copied'; readonly rows: number; readonly of: number; readonly columns: number } | { readonly kind: 'refused' };
@@ -14,6 +15,10 @@ export type ExportState =
   /** `downloadFailed`: the last download failed while the file is still kept, so the box says so under its first line and Download CSV tries again. */
   | { readonly kind: 'ready'; readonly rows: number; readonly loaded: number; readonly downloadFailed?: boolean }
   | { readonly kind: 'expired' }
+  /** The file was dropped because the person's access changed, or its source did. */
+  | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' }
+  /** The file is kept and cannot be offered now. */
+  | { readonly kind: 'held'; readonly reread: () => void }
   | { readonly kind: 'refused'; readonly sentence: string }
   | { readonly kind: 'failed'; readonly sentence: string; readonly traceId?: string; readonly retry: Retry };
 
@@ -99,6 +104,14 @@ function ExportMessage({ exporting, onDownload, onRetry }: Pick<CsvActionsProps,
           <p>{CSV_WORDS.expired}</p>
         </div>
       );
+    case 'cleared':
+      return (
+        <div className="table-csv-message" data-tone="caution">
+          <ClearedLine text={clearedText(exporting.why)} announced={false} />
+        </div>
+      );
+    case 'held':
+      return <HeldUnavailable onRetry={exporting.reread} />;
     case 'refused':
       return (
         <div className="table-csv-message" data-tone="caution">

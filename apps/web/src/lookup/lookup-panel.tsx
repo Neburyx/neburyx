@@ -3,6 +3,7 @@ import { LOOKUP_MAX_STRING_CHARACTERS, type LookupSendResponse } from '@neburyx/
 import { UiIcon } from '../shell/ui-icon.js';
 import { cutAt, itemHeading, itemsLabel, OUTCOME_NOTICES, PANEL_COPY, type NoticeText } from './copy.js';
 import { bytesText, durationText } from './format-limit.js';
+import { ClearedLine, HeldUnavailable, clearedLine } from '../access/held-notice.js';
 import type { PanelState } from './lookup-flow.js';
 
 type Item = NonNullable<LookupSendResponse['items']>[number];
@@ -76,6 +77,8 @@ function Notice({ notice }: { readonly notice: NoticeText }) {
 /** What an outcome that holds no text says; the figures are the response's. */
 function noticeOf(state: PanelState): NoticeText {
   const { outcome } = state;
+  // a dropped result has its own line in place of the body
+  if (outcome.kind === 'cleared') return OUTCOME_NOTICES.unavailable;
   if (outcome.kind === 'unconfirmed') return OUTCOME_NOTICES.unconfirmed;
   if (outcome.kind === 'withheld') return OUTCOME_NOTICES.withheld[outcome.dispatched];
   if (outcome.kind === 'cancelled-unknown') return OUTCOME_NOTICES.cancelledUnknown;
@@ -91,9 +94,11 @@ function noticeOf(state: PanelState): NoticeText {
 interface Props {
   readonly state: PanelState;
   readonly onClose: () => void;
+  /** Set while the result is kept and may not be offered: asks for the person's record again. */
+  readonly onRetry?: (() => void) | undefined;
 }
 
-export function LookupPanel({ state, onClose }: Props) {
+export function LookupPanel({ state, onClose, onRetry }: Props) {
   const close = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const closing = useRef(onClose);
@@ -136,13 +141,19 @@ export function LookupPanel({ state, onClose }: Props) {
       <header className="lookup-panel-head">
         <div>
           <h2 className="lookup-panel-title">{PANEL_COPY.title}</h2>
-          {state.subject === undefined ? null : <p className="lookup-panel-subject">{state.subject}</p>}
+          {state.subject === undefined || onRetry !== undefined ? null : <p className="lookup-panel-subject">{state.subject}</p>}
         </div>
         <button type="button" className="sheet-close" aria-label={PANEL_COPY.close} onClick={onClose}>
           <UiIcon name="close-large" />
         </button>
       </header>
       <div className="lookup-panel-body">
+        {outcome.kind === 'cleared' ? (
+          <ClearedLine text={clearedLine(outcome.why)} />
+        ) : onRetry !== undefined ? (
+          <HeldUnavailable onRetry={onRetry} />
+        ) : (
+          <>
         {items === undefined ? null : (
           <div className="lookup-banner">
             <p className="lookup-banner-chips">
@@ -175,6 +186,8 @@ export function LookupPanel({ state, onClose }: Props) {
               <ItemBlock key={item.number} item={item} />
             ))}
             <p className="lookup-label">{PANEL_COPY.notFollowed}</p>
+          </>
+        )}
           </>
         )}
       </div>

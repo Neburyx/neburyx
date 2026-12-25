@@ -5,12 +5,13 @@ import type { BannerController } from '../banner/banner-controller.js';
 import { keyAfter, newExportKey } from '../exports/export-attempt.js';
 import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
 import { saveFile } from '../exports/save-file.js';
+import { askedNow, heldAccessOf, isOutOfDate, useHeld, type Made } from '../access/held-access.js';
 import type { ClientState } from '../state/client-state.js';
 import { workspaceOf, exportBlockedOf } from '../state/investigation-state.js';
 import { createStore, useStoreSelector, type Store } from '../state/store.js';
 import type { CopyState, ExportState } from './csv-actions.js';
 import { exportFailureOf } from './csv-failure.js';
-import { CSV_WORDS, copiedText, readyText } from './csv-words.js';
+import { CSV_WORDS, clearedText, copiedText, readyText } from './csv-words.js';
 import { tableCopyOf, tableExportRequestOf, type ListedTable } from './table-csv.js';
 
 /** How long the copy confirmation stays, as T8 draws it. */
@@ -21,6 +22,8 @@ const LONGEST_TIMER_MS = 2_147_483_647;
 interface ReadyFile {
   readonly id: string;
   readonly expiresAt: number;
+  /** The access it was asked for under. */
+  readonly made: Made;
 }
 
 /** The copy and export of the open investigation's table: kept while the menu is closed, so the ready file is offered again when it opens. */
@@ -65,11 +68,15 @@ function update(store: Store<TableCsvState>, change: (state: TableCsvState) => P
 
 const say = (state: TableCsvState, text: string): Pick<TableCsvState, 'said'> => ({ said: { text, count: state.said.count + 1 } });
 
+function dropFile(store: Store<TableCsvState>, why: 'changed' | 'repointed'): void {
+  update(store, (held) => ({ exporting: { kind: 'cleared', why }, ready: undefined, attempt: held.attempt + 1, key: newExportKey(), ...say(held, clearedText(why)) }));
+}
+
 /** Closing the menu ends every message but the ready file (without the line of a failed download), its expiry and the copy confirmation, which ends by itself (T8). */
 export function closeMessages(store: Store<TableCsvState>): void {
   update(store, (state) => ({
     copy: state.copy.kind === 'refused' ? IDLE : state.copy,
-    exporting: state.exporting.kind === 'refused' || state.exporting.kind === 'failed' ? IDLE : state.exporting.kind === 'ready' && state.exporting.downloadFailed === true ? { ...state.exporting, downloadFailed: false } : state.exporting,
+    exporting: state.exporting.kind === 'refused' || state.exporting.kind === 'failed' || state.exporting.kind === 'cleared' ? IDLE : state.exporting.kind === 'ready' && state.exporting.downloadFailed === true ? { ...state.exporting, downloadFailed: false } : state.exporting,
   }));
 }
 
@@ -122,8 +129,14 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     const key = store.getState().key;
     const attempt = store.getState().attempt + 1;
     update(store, () => ({ exporting: { kind: 'exporting', rows }, ready: undefined, attempt, sentMasked: request.mask === true, lastTab: listed.tab, exportOnOpen: false }));
+    const asked = askedNow(state, state.sourceOfInvestigation(investigationId) ?? null);
     const made = await client.createExport(investigationId, request, key);
     if (store.getState().investigationId !== investigationId || store.getState().attempt !== attempt) return;
+    const standing = heldAccessOf(state).standing(asked);
+    if (isOutOfDate(standing)) {
+      dropFile(store, standing);
+      return;
+    }
     if (!made.ok) {
       update(store, (held) => {
         const failed = exportFailureOf(made.failure, sent, sourceName);
@@ -135,7 +148,7 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
       update(store, (held) => ({ exporting: { kind: 'failed', sentence: CSV_WORDS.failed, retry: { kind: 'now' } }, ...say(held, CSV_WORDS.failed) }));
       return;
     }
-    const ready: ReadyFile = { id: made.value.id, expiresAt: Date.parse(made.value.expiresAt) };
+    const ready: ReadyFile = { id: made.value.id, expiresAt: Date.parse(made.value.expiresAt), made: asked };
     update(store, (held) => ({ exporting: { kind: 'ready', rows, loaded }, ready, key: newExportKey(), ...say(held, state.presentation.view.getState().tableColumnsOpen ? readyText(rows, loaded) : CSV_WORDS.readyClosed) }));
   }, [listed, state, store, client, sourceName]);
 
@@ -159,7 +172,10 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     const { investigationId } = store.getState();
     const file = await client.downloadExport(ready.id, undefined, investigationId === null ? undefined : state.sourceOfInvestigation(investigationId));
     if (file.ok) {
-      save(file.value);
+      // a file made under other access is dropped with its line; one that cannot be judged now stays, not offered
+      const standing = heldAccessOf(state).standing(ready.made);
+      if (standing === 'current') save(file.value);
+      else if (isOutOfDate(standing)) dropFile(store, standing);
       return;
     }
     const { failure } = file;
@@ -189,7 +205,10 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     else startExport();
   }, [menuOpen, csv.exportOnOpen, csv.lastTab, listed, startExport, deps.blocked, store]);
 
-  return { csv, copy, startExport, retry: send, download };
+  const unchecked = useHeld(state, csv.ready?.made) === 'unchecked';
+  const shown = unchecked && csv.exporting.kind === 'ready' ? { ...csv, exporting: { kind: 'held' as const, reread: heldAccessOf(state).reread } } : csv;
+
+  return { csv: shown, copy, startExport, retry: send, download };
 }
 
 /** Keeps the store true to the investigation: another investigation starts afresh, a changed source drops the ready file, the mask switched on drops a file (or an export in flight) that may be less masked than the table, and a file that expires says so. */
@@ -200,6 +219,10 @@ export function useTableCsvLifecycle(state: ClientState, now: () => number = Dat
   const masked = useStoreSelector(state.mask, (held) => held);
   const sourceChanged = useStoreSelector(state.investigation, (held) => exportBlockedOf(held.record));
   const ready = useStoreSelector(store, (held) => held.ready);
+  const standing = useHeld(state, ready?.made);
+  useEffect(() => {
+    if (isOutOfDate(standing)) dropFile(store, standing);
+  }, [store, standing]);
   useEffect(() => {
     if (store.getState().workspace !== workspace) store.setState(initial(investigationId, workspace));
   }, [store, investigationId, workspace]);

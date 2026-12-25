@@ -2,6 +2,7 @@ import type { TemplateRunHeavy, TemplateRunOk } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { UNEXPECTED } from '../api/use-request.js';
 import { createStore, type ReadableStore } from '../state/store.js';
+import type { Made } from '../access/held-access.js';
 
 /** What one press of Run sends: the pattern, its parameters, and whether it continues a run that stopped as heavy. */
 export interface RunAsk {
@@ -22,6 +23,8 @@ export interface PatternRunView {
   readonly cancelled: boolean;
   /** The ask the heavy stop, the failure and the cancelled line belong to, for Continue, Retry and Run again. */
   readonly ask: RunAsk | undefined;
+  /** The access the run that is held or on its way was asked for under. */
+  readonly made: Made | undefined;
 }
 
 export interface PatternRunStore extends ReadableStore<PatternRunView> {
@@ -29,19 +32,21 @@ export interface PatternRunStore extends ReadableStore<PatternRunView> {
   readonly cancel: () => void;
   /** Takes down the heavy stop, the failure and the cancelled line (the form changed). */
   readonly clear: () => void;
+  /** Aborts a run on its way and forgets the result. */
+  readonly drop: () => void;
   /** Aborts a run on its way, as leaving the panel does. */
   readonly dispose: () => void;
 }
 
 const newKey = (): string => globalThis.crypto.randomUUID();
 
-const IDLE: PatternRunView = { running: false, result: undefined, elapsedMs: undefined, heavy: undefined, failure: undefined, cancelled: false, ask: undefined };
+const IDLE: PatternRunView = { running: false, result: undefined, elapsedMs: undefined, heavy: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined };
 
 /**
  * One run at a time: a newer run, a cancel and leaving abort the older one, and an answer to an aborted run is never shown. It lives outside React, so a test of the cancellation suite drives the same store the panel uses.
  * Nothing here touches the graph; the result is a table beside it.
  */
-export function createPatternRunStore(client: ApiClient, sourceId: string, mask: boolean): PatternRunStore {
+export function createPatternRunStore(client: ApiClient, sourceId: string, mask: boolean, asked?: () => Made): PatternRunStore {
   const store = createStore<PatternRunView>(IDLE);
   let newest: AbortController | undefined;
   const patch = (change: Partial<PatternRunView>): void => store.setState({ ...store.getState(), ...change });
@@ -50,7 +55,7 @@ export function createPatternRunStore(client: ApiClient, sourceId: string, mask:
     newest?.abort();
     const controller = new AbortController();
     newest = controller;
-    patch({ running: true, heavy: undefined, failure: undefined, cancelled: false, ask });
+    patch({ running: true, heavy: undefined, failure: undefined, cancelled: false, ask, made: asked?.() });
     const send = async (): Promise<void> => {
       const started = performance.now();
       let result: Awaited<ReturnType<ApiClient['runTemplate']>>;
@@ -83,6 +88,11 @@ export function createPatternRunStore(client: ApiClient, sourceId: string, mask:
     clear: () => {
       const { heavy, failure, cancelled } = store.getState();
       if (heavy !== undefined || failure !== undefined || cancelled) patch({ heavy: undefined, failure: undefined, cancelled: false });
+    },
+    drop: () => {
+      newest?.abort();
+      newest = undefined;
+      store.setState(IDLE);
     },
     dispose: () => {
       newest?.abort();

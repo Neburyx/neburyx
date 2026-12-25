@@ -18,6 +18,8 @@ import { InvestigationsTable } from './investigations-table.js';
 import { EvidencePackDrawer } from './evidence-pack-drawer.js';
 import { EvidencePacksRolePanel, EvidencePacksTab } from './evidence-packs-tab.js';
 import { saveFile } from '../exports/save-file.js';
+import { onTagsChanged, useOffers } from '../access/held-access.js';
+import { useClientStateWhenProvided } from '../state/context.js';
 import { SavedViewsTab } from './saved-views-tab.js';
 import { useEvidencePacks } from './use-evidence-packs.js';
 import { Tabs } from './tabs.js';
@@ -78,11 +80,15 @@ export function InvestigationsPage() {
       downloadAbort.current = controller;
       setDownloadFailure(undefined);
       setDownloading(packId);
-      void client.downloadEvidencePack(packId, controller.signal, packs.state.items?.find((item) => item.packId === packId)?.sourceId).then((result) => {
+      const sourceId = packs.state.items?.find((item) => item.packId === packId)?.sourceId;
+      void client.downloadEvidencePack(packId, controller.signal, sourceId).then((result) => {
         if (controller.signal.aborted) return;
         downloadAbort.current = undefined;
         setDownloading(undefined);
-        if (result.ok) saveFile(result.value);
+        // a file that may not be offered now is not saved: the row says the source is unavailable, and Download asks again
+        if (result.ok) {
+          if (sourceId === undefined || offered.current(sourceId)) saveFile(result.value);
+        }
         else if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') markChanged(packId);
         else if (result.failure.code === 'NOT_FOUND') packGone();
         else setDownloadFailure(result.failure);
@@ -91,6 +97,20 @@ export function InvestigationsPage() {
     [client, markChanged, packGone, packs.state.items],
   );
   useEffect(() => () => downloadAbort.current?.abort(), []);
+  // a download out when a source's access changes is cut off: what would arrive is not saved
+  const clientState = useClientStateWhenProvided();
+  const offers = useOffers();
+  const offered = useRef(offers.offerable);
+  offered.current = offers.offerable;
+  useEffect(() => {
+    if (clientState === undefined) return undefined;
+    return onTagsChanged(clientState, () => {
+      downloadAbort.current?.abort();
+      downloadAbort.current = undefined;
+      setDownloading(undefined);
+      setDownloadFailure(undefined);
+    });
+  }, [clientState]);
   const closePack = useCallback(() => {
     setOpenPack(undefined);
     setDownloadFailure(undefined);

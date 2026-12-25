@@ -1,6 +1,8 @@
 import type { LookupDestination, LookupPrepareResponse } from '@neburyx/contracts';
 import { useEffect, useRef, useState } from 'react';
+import { askedNow, heldAccessOf, isOutOfDate, useHeld, type Made } from '../access/held-access.js';
 import { isServerFailure, type ApiClient } from '../api/client.js';
+import { useClientStateWhenProvided } from '../state/context.js';
 import type { LookupAccess } from './lookup-access.js';
 import { prepareFailure, sendFailure, type PanelOutcome, type PanelState, type Step } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
@@ -53,6 +55,11 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
   /** Once the role stopped allowing lookups this one is over: a role given back does not bring its material back. */
   const lost = useRef(false);
   const [isLost, setLost] = useState(false);
+  const state = useClientStateWhenProvided();
+  const record = state === undefined ? undefined : heldAccessOf(state);
+  // the access the approval now held or on its way was asked for under
+  const asked = useRef<Made | undefined>(undefined);
+  const standing = useHeld(state, step.kind === 'ready' || step.kind === 'sending' ? asked.current : undefined);
   const chosen = destinations.find((destination) => destination.id === chosenId) ?? destinations[0];
 
   const enqueue = (task: () => Promise<unknown>): void => {
@@ -74,6 +81,7 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
       return;
     }
     if (mine !== generation.current || gone.current || lost.current) return;
+    asked.current = state === undefined ? undefined : askedNow(state, request.sourceId);
     const done = await client.lookupPrepare({ investigationId: request.investigationId, destinationId: destination.id, ref: request.ref, mask: request.mask });
     if (done.ok) held.add(done.value.approvalToken);
     if (mine !== generation.current || gone.current) {
@@ -132,6 +140,14 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
     if (access.allowed.getState()) access.reread();
   }, [step.kind]);
 
+  // what was prepared under other access is dropped and declined; a send on its way is left to answer and its answer is not kept
+  useEffect(() => {
+    if (!isOutOfDate(standing)) return;
+    generation.current += 1;
+    if (sending.current === undefined) enqueue(retire);
+    setStep({ kind: 'cleared', why: standing });
+  }, [standing]);
+
   const choose = (id: string): void => {
     const next = destinations.find((destination) => destination.id === id);
     if (next === undefined || next.id === chosen?.id || step.kind === 'sending' || lost.current) return;
@@ -147,6 +163,9 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
     // the latch is read here, not only the rendered step: the role can change before the dialog is drawn again
     if (step.kind !== 'ready' || sending.current !== undefined || lost.current) return;
     const prepared: LookupPrepareResponse = step.prepared;
+    const made = asked.current;
+    if (made !== undefined && record?.standing(made) !== 'current') return;
+    const mine = generation.current;
     const controller = new AbortController();
     sending.current = controller;
     maybeUsed.current = true;
@@ -158,7 +177,12 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
       held.delete(prepared.approvalToken);
       maybeUsed.current = false;
     }
-    if (gone.current) return;
+    if (gone.current || mine !== generation.current) return;
+    const since = made === undefined ? 'current' : (record?.standing(made) ?? 'current');
+    if (isOutOfDate(since)) {
+      setStep({ kind: 'cleared', why: since });
+      return;
+    }
     const failed = done.ok ? undefined : sendFailure(done.failure, prepared.approvalMinutes);
     if (failed !== undefined) {
       // only these say the server used the approval up; any other refusal, an unknown answer and an abort leave it tracked, and the next preparation or a Close declines it
@@ -179,7 +203,7 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
     else outcome = lost.current ? { kind: 'withheld', dispatched: done.value.dispatched, byRole: true } : { kind: 'answer', answer: done.value };
     // the title was read with values the person may no longer be shown
     const subject = lost.current || outcome.kind === 'withheld' ? {} : { subject: prepared.subject.label };
-    finish({ destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo, ...subject, outcome });
+    finish({ ...(made === undefined ? {} : { made }), destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo, ...subject, outcome });
   };
 
   /** Cancel, Escape and the ×: before the confirmation a denial of the approval held; after it, a stop of the wait. */
@@ -192,5 +216,5 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
     finish(undefined);
   };
 
-  return { chosen, step, lost: isLost, choose, again, send, cancel, isSending: step.kind === 'sending' };
+  return { chosen, step, lost: isLost, choose, again, send, cancel, isSending: step.kind === 'sending', unchecked: standing === 'unchecked', reread: () => record?.reread() };
 }
