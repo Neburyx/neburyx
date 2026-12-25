@@ -8,10 +8,16 @@ import { start, type StartIo } from '../../../services/api/src/start.js';
 import { makeAskFolder, removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
 import { memoryAppStore } from '../../../services/api/src/testing/app-store.js';
 import { makeExportDirectory } from '../../../services/api/src/testing/export-directory.js';
+import { ruledFileOf, type RuledRole } from '../../../services/api/src/testing/file-rules.js';
+import { parseMapping } from '../../../services/api/src/mapping/load.js';
+import { widget } from '../../../services/api/src/testing/search-app.js';
+import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js';
+import { startAssistantRig } from './assistant-rig.js';
 import { baseSource } from '../../../services/api/src/testing/mapping.js';
 import { makeWebRoot } from '../../../services/api/src/testing/web-root.js';
 import { expectNoValue } from './checks.js';
 import { FILE_QUERY, folderOf, handFolder, reply } from './fixtures.js';
+import { HIDES_SPROCKET, MESHES_WITH, SPROCKET } from './hidden-type-fixtures.js';
 import { recordingRunStore, startRig, type Rig } from './rig.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
@@ -133,5 +139,56 @@ describe('a result of a type the mapping does not name is refused whole', () => 
     expect(rig.rows).toEqual([expect.objectContaining({ outcome: 'failed' })]);
     expectNoValue([answer.body, rig.appEvents, rig.modelEvents, rig.rows, rig.logs], ['SENTINEL_SCALAR', 'SENTINEL_UNMAPPED', 'SENTINEL_FORGED', 'SENTINEL_LIST']);
     await rig.close();
+  });
+});
+
+/** A query of the operator's runs as it is written, so it cannot be held to what a person may see: it is offered to nobody the mapping file hides a type from on the source. */
+describe('the query files of a source are not offered to a person the mapping file hides a type from', () => {
+  const ruled = () => parseMapping(ruledFileOf(baseSource({ id: 'demo', entities: [{ type: 'widget', label: 'Widget', stable_id: 'widgetId', search: ['widgetId'] }, SPROCKET], relationships: [MESHES_WITH], hidden_types: HIDES_SPROCKET })), 'neburyx.yaml');
+
+  async function asked(role: RuledRole, intent: string) {
+    const store = recordingRunStore();
+    const extension = createEnterpriseExtension({ modelBaseUrl: stub.baseUrl, runStore: store.factory });
+    const rig = await startRig({ extension, stub, rows: store.rows, folder: folderOf(), mapping: ruled(), role, respond: () => Promise.resolve(entityRows(widget(1))) });
+    const answer = await rig.ask('Find it', reply(intent, { id: 'W-001' }));
+    const reads = rig.reads();
+    await rig.close();
+    return { status: answer.status, body: JSON.stringify(answer.body, (key, value: unknown) => (key === 'traceId' ? '<trace>' : value)), reads };
+  }
+
+  it('answers a question that names one as one the folder does not have, and runs no statement of it', async () => {
+    const named = await asked('investigator', 'byId');
+    const undeclared = await asked('investigator', 'noSuchQuery');
+    expect(named.status).toBe(undeclared.status);
+    expect(named.body.replaceAll('byId', '<name>')).toBe(undeclared.body.replaceAll('noSuchQuery', '<name>'));
+    expect(named.reads.map((read) => read.cypher)).toEqual(undeclared.reads.map((read) => read.cypher));
+    expect(named.reads.map((read) => read.cypher)).not.toContain(FILE_QUERY);
+  });
+
+  it('canary: the same question runs the query for a person nothing is hidden from', async () => {
+    const named = await asked('administrator', 'byId');
+    expect(named.status).toBe(200);
+    expect(named.reads.map((read) => read.cypher)).toContain(FILE_QUERY);
+  });
+
+  async function turned(role: RuledRole) {
+    const rig = await startAssistantRig({ stub, role, hiddenTypes: HIDES_SPROCKET, moreEntities: [SPROCKET], moreRelationships: [MESHES_WITH], respond: (call) => (call.templateId === 'file-query' ? entityRows(widget(1)) : undefined) });
+    const call = JSON.stringify({ tool: 'byId', values: { id: 'W-1' } });
+    await rig.turn('Show W-1.', [JSON.stringify({ route: 'ask', intent: 'widgetById', entities: { id: 'W-1' } }), call, '{"done":true}', JSON.stringify({ sentences: [] })]);
+    const bound = stub.requests.flatMap((body) => ((JSON.parse(body) as { tools?: { name: string }[] }).tools ?? []).map((tool) => tool.name));
+    const statements = rig.reads().map((read) => read.cypher);
+    await rig.close();
+    return { bound, statements };
+  }
+
+  it('binds no tool of it to the assistant, and a step that calls one runs nothing', async () => {
+    const open = await turned('administrator');
+    expect(open.bound).toContain('byId');
+    expect(open.statements.some((statement) => statement.includes('n.widgetId = $id RETURN n'))).toBe(true);
+
+    const restricted = await turned('investigator');
+    expect(restricted.bound).toContain('widgetById');
+    expect(restricted.bound).not.toContain('byId');
+    expect(restricted.statements.some((statement) => statement.includes('n.widgetId = $id RETURN n'))).toBe(false);
   });
 });

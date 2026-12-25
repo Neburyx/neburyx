@@ -20,8 +20,9 @@ import type { AppStore } from '../app-store.js';
 import type { ServerSettings } from '../identity/server-settings.js';
 import { memoryAppStore } from './app-store.js';
 import { hidingRedact } from './derived-fixtures.js';
+import { fileRules, ruledFileOf } from './file-rules.js';
 import { TEST_REFERENCE_KEYS, TestExecutor } from './gate.js';
-import { baseSource, fileOf } from './mapping.js';
+import { baseSource, fileOf, type Json } from './mapping.js';
 import type { FileQueryDeps } from '../gate/file-query.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from './search-fixtures.js';
@@ -38,13 +39,14 @@ const ENTITIES = [
 ];
 const RELATIONSHIPS = [{ type: 'MADE_FROM', from: 'widget', to: 'gadget', stable_id: 'linkId' }];
 
-export const exportMapping = (extra: { readonly database?: string; readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly gadgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[]; readonly patterns?: readonly Readonly<Record<string, unknown>>[]; readonly vault?: boolean; readonly secondSource?: boolean; readonly entities?: ExportRigOptions['entities'] } = {}) => {
+export const exportMapping = (extra: { readonly database?: string; readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly gadgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[]; readonly patterns?: readonly Readonly<Record<string, unknown>>[]; readonly vault?: boolean; readonly secondSource?: boolean; readonly entities?: ExportRigOptions['entities']; readonly moreEntities?: readonly Json[]; readonly moreRelationships?: readonly Json[]; readonly hiddenTypes?: Json } = {}) => {
   const described = <T extends { readonly type: string }>(rows: readonly T[]) => rows.map((row) => (extra.descriptions?.[row.type] === undefined ? row : { ...row, description: extra.descriptions[row.type] }));
   const entities = ENTITIES.map((entity) => (entity.type === 'widget' && extra.widgetMapping !== undefined ? { ...entity, ...extra.widgetMapping } : entity.type === 'gadget' && extra.gadgetMapping !== undefined ? { ...entity, ...extra.gadgetMapping } : entity));
   const vault = extra.vault === true ? { entities: [{ type: 'vault', label: 'Vault', stable_id: 'vaultId' }], relationships: [{ type: 'STORED_IN', from: 'widget', to: 'vault', stable_id: 'storeId' }] } : { entities: [], relationships: [] };
-  const source = baseSource({ id: 'demo', ...(extra.database === undefined ? {} : { database: extra.database }), ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: [...described(entities), ...vault.entities, ...(extra.entities ?? [])], relationships: [...described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...vault.relationships], ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }), ...(extra.derived === undefined ? {} : { derived: extra.derived }), ...(extra.patterns === undefined ? {} : { patterns: extra.patterns }) });
+  const source = baseSource({ id: 'demo', ...(extra.database === undefined ? {} : { database: extra.database }), ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: [...described(entities), ...vault.entities, ...(extra.entities ?? []), ...(extra.moreEntities ?? [])], relationships: [...described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...vault.relationships, ...(extra.moreRelationships ?? [])], ...(extra.hiddenTypes === undefined ? {} : { hidden_types: extra.hiddenTypes }), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }), ...(extra.derived === undefined ? {} : { derived: extra.derived }), ...(extra.patterns === undefined ? {} : { patterns: extra.patterns }) });
   const sources = extra.secondSource === true ? [source, { ...source, id: 'second' }] : [source];
-  const text = extra.retention === undefined ? fileOf(...sources) : stringify({ sources, retention: extra.retention }, { aliasDuplicateObjects: false, blockQuote: false });
+  const unruled = extra.retention === undefined ? fileOf(...sources) : stringify({ sources, retention: extra.retention }, { aliasDuplicateObjects: false, blockQuote: false });
+  const text = extra.hiddenTypes === undefined ? unruled : ruledFileOf(...sources);
   return parseMapping(text, 'neburyx.yaml');
 };
 
@@ -117,6 +119,13 @@ export interface ExportRigOptions {
   readonly entities?: readonly Readonly<Record<string, unknown>>[];
   /** A second source, `second`, mapped as `demo` is. */
   readonly secondSource?: boolean;
+  /** Types of the mapping besides the widget, the gadget and the relationship between them. */
+  readonly moreEntities?: readonly Json[];
+  readonly moreRelationships?: readonly Json[];
+  /** `hidden_types` of the source: the application and its gate then answer under the shipped role policy and this file, in place of `policy` and `declaredTypesOf`. */
+  readonly hiddenTypes?: Json;
+  /** The same policy over a file with no rule. */
+  readonly shippedPolicy?: boolean;
   readonly deny?: () => boolean;
   /** The policy of the application and its gate, in place of the one that only allows or denies. */
   readonly policy?: PolicyProvider;
@@ -179,7 +188,9 @@ const json = { 'content-type': 'application/json' };
 let sequence = 0;
 
 export async function startExportRig(options: ExportRigOptions = {}) {
-  const mapping = exportMapping({ ...(options.database === undefined ? {} : { database: options.database }), ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }), ...(options.entities === undefined ? {} : { entities: options.entities }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.secondSource === true ? { secondSource: true } : {}), ...(options.vault === true ? { vault: true } : {}) });
+  const mapping = exportMapping({ ...(options.database === undefined ? {} : { database: options.database }), ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }), ...(options.entities === undefined ? {} : { entities: options.entities }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.secondSource === true ? { secondSource: true } : {}), ...(options.vault === true ? { vault: true } : {}), ...(options.moreEntities === undefined ? {} : { moreEntities: options.moreEntities }), ...(options.moreRelationships === undefined ? {} : { moreRelationships: options.moreRelationships }), ...(options.hiddenTypes === undefined ? {} : { hiddenTypes: options.hiddenTypes }) });
+  const ruled = options.hiddenTypes === undefined && options.shippedPolicy !== true ? undefined : fileRules(mapping);
+  const declaredTypesOf = ruled?.declaredTypesOf ?? options.declaredTypesOf;
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has a source');
   const known = (id: string): boolean => (typeof options.widgets === 'function' ? options.widgets(id) : (options.widgets ?? ['W-1', 'W-2']).includes(id));
@@ -214,7 +225,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   const defaults = communitySeams();
   const versioned = options.grantsVersion === undefined ? undefined : versionedPolicy(options.grantsVersion, () => options.deny?.() !== true);
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'privilegedAudit' | 'readAudit'> = {
-    policy: options.policy ?? versioned ?? {
+    policy: ruled?.policy ?? options.policy ?? versioned ?? {
       ...defaults.policy,
       authorizeSource: () => Promise.resolve(options.deny?.() === true ? { allowed: false, reason: 'no' } : { allowed: true }),
       ...(options.capabilities === undefined ? {} : { decidePerson: () => {
@@ -240,7 +251,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
       context,
     );
   const redact = options.hideNode !== undefined ? hidingRedact(options.hideNode, redactItems) : options.unexportableNode !== undefined ? forbidExport : undefined;
-  const parts = testSourceGate(mapping, { executor, seams: { ...seams, policy: options.gatePolicy ?? seams.policy }, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), ...(options.gateLogLines === undefined ? {} : { logger: gateLoggerInto(options.gateLogLines) }) });
+  const parts = testSourceGate(mapping, { executor, seams: { ...seams, policy: options.gatePolicy ?? seams.policy }, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }), ...(declaredTypesOf === undefined ? {} : { declaredTypesOf }), ...(options.gateLogLines === undefined ? {} : { logger: gateLoggerInto(options.gateLogLines) }) });
   const directory = join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const files = createExportFileStore(directory);
@@ -263,7 +274,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     seams: { ...defaults, ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }), ...(options.principals === undefined ? {} : { principals: options.principals }) },
     referenceKeys: TEST_REFERENCE_KEYS,
     exportFiles: files,
-    declaredTypesOf: options.declaredTypesOf,
+    declaredTypesOf,
     ...(options.degreeVerdicts === undefined ? {} : { degreeVerdicts: options.degreeVerdicts }),
     ...options.signIn,
     ...(options.signingKey === undefined ? {} : { signingKey: options.signingKey }),

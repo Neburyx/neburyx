@@ -6,12 +6,14 @@ import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { AuditEvent, RecordJob } from '@neburyx/contracts';
-import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
+import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore } from '@neburyx/ee-ask';
 import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createEventQueue } from '../audit/queue.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { makeAskFolder } from './ask-folder.js';
+import { signedIn, type RuledRole } from './file-rules.js';
+import type { Json } from './mapping.js';
 import { gadget as gadgetNode, startExportRig, widget as widgetNode } from './export-rig.js';
 import { lookupAnswer } from './held-elements.js';
 
@@ -129,6 +131,13 @@ export interface AssistantAppOptions {
   readonly held?: readonly string[];
   /** The widget whose element the person may not export: the read of it leaves it out and says so. */
   readonly unexportable?: string;
+  /** More types of the source's mapping, its `hidden_types`, and the role the person signs in with: with a role, the application answers under the shipped role policy and this file. */
+  readonly moreEntities?: readonly Json[];
+  readonly moreRelationships?: readonly Json[];
+  readonly hiddenTypes?: Json;
+  readonly role?: RuledRole;
+  /** More questions of the Ask folder. */
+  readonly moreIntents?: Json;
 }
 
 const INTENTS = {
@@ -166,12 +175,12 @@ export const ASSISTANT_SIGNING_KEY = Buffer.alloc(32, 5);
 export async function startAssistantApp(options: AssistantAppOptions) {
   const runStore = createMemoryAssistantRunStore({ epochOf: (investigationId, userId) => threadStore.epochOf(investigationId, userId) });
   const threadStore = createMemoryAssistantThreadStore({ blankRunText: (investigationId, userId) => runStore.blankText(investigationId, userId) });
-  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: options.model.baseUrl, assistantRunStore: () => runStore, assistantThreadStore: () => threadStore, assistantPendingStore: () => createMemoryAssistantPendingStore(), ...(options.now === undefined ? {} : { now: options.now }) });
+  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: options.model.baseUrl, assistantRunStore: () => runStore, assistantThreadStore: () => threadStore, assistantPendingStore: () => createMemoryAssistantPendingStore(), summaryRunStore: () => createMemorySummaryRunStore(), ...(options.now === undefined ? {} : { now: options.now }) });
   const records = options.threads === true ? createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } }) : undefined;
   if (records !== undefined) extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
   const env = {
     NEBURYX_ASK_API_KEY: 'not-a-real-key',
-    NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS),
+    NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], { ...INTENTS, ...options.moreIntents }),
     NEBURYX_ASK_MAX_RETRIES: '0',
     NEBURYX_ASK_TIMEOUT_MS: '5000',
     NEBURYX_ASSISTANT_MAX_STEPS: String(options.maxSteps ?? 4),
@@ -189,7 +198,7 @@ export async function startAssistantApp(options: AssistantAppOptions) {
   extension.attachDurableAudit?.(kept);
   const logs: string[] = [];
   const armed = { open: false };
-  const rig = await startExportRig({ extension, signingKey: ASSISTANT_SIGNING_KEY, ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() ?? '' }) }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), links: ['L-1'], ...(options.unexportable === undefined ? {} : { unexportableNode: options.unexportable }), previewOn: options.previewOn ?? true, directAudit: true, logLines: logs, ...(options.name === undefined ? {} : { name: options.name }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), answer: (call) => (armed.open ? lookupAnswer(call, rig.mapping, options.respond, options.held, (entityType, id) => (entityType === 'widget' && (id === 'W-1' || id === 'W-2') ? widgetNode(id, options.name?.(id) ?? 'Ana Silva') : entityType === 'gadget' && id === 'GT-1' ? gadgetNode() : undefined), new Set(['gadget'])) : undefined) });
+  const rig = await startExportRig({ extension, signingKey: ASSISTANT_SIGNING_KEY, ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.principalId === undefined && options.role === undefined ? {} : { principal: () => ({ ...(options.role === undefined ? {} : signedIn(options.role)), ...(options.principalId === undefined ? {} : { id: options.principalId() }) }) }), ...(options.moreEntities === undefined ? {} : { moreEntities: options.moreEntities }), ...(options.moreRelationships === undefined ? {} : { moreRelationships: options.moreRelationships }), ...(options.hiddenTypes === undefined ? {} : { hiddenTypes: options.hiddenTypes }), ...(options.role === undefined ? {} : { shippedPolicy: true }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), links: ['L-1'], ...(options.unexportable === undefined ? {} : { unexportableNode: options.unexportable }), previewOn: options.previewOn ?? true, directAudit: true, logLines: logs, ...(options.name === undefined ? {} : { name: options.name }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), answer: (call) => (armed.open ? lookupAnswer(call, rig.mapping, options.respond, options.held, (entityType, id) => (entityType === 'widget' && (id === 'W-1' || id === 'W-2') ? widgetNode(id, options.name?.(id) ?? 'Ana Silva') : entityType === 'gadget' && id === 'GT-1' ? gadgetNode() : undefined), new Set(['gadget'])) : undefined) });
   const investigation = await rig.open();
   armed.open = true;
   const body = (message: string, over: Record<string, unknown> = {}) => ({ sourceId: 'demo', investigationId: investigation.id, message, viewElementKeys: [], ...over });

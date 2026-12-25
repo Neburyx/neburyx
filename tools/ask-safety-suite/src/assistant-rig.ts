@@ -1,6 +1,6 @@
 import type { AuditEvent } from '@neburyx/contracts';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
-import { startAssistantApp, type AssistantApp } from '../../../services/api/src/testing/assistant-turns.js';
+import { startAssistantApp, type AssistantApp, type AssistantAppOptions } from '../../../services/api/src/testing/assistant-turns.js';
 import type { ModelStub } from './stub.js';
 
 export interface AssistantRigOptions {
@@ -34,6 +34,12 @@ export interface AssistantRigOptions {
   readonly held?: readonly string[];
   /** The widget whose element the person may not export. */
   readonly unexportable?: string;
+  /** A mapping file's further types and its `hidden_types`, the role the person signs in with, and further questions of the folder. */
+  readonly moreEntities?: AssistantAppOptions['moreEntities'];
+  readonly moreRelationships?: AssistantAppOptions['moreRelationships'];
+  readonly hiddenTypes?: AssistantAppOptions['hiddenTypes'];
+  readonly role?: AssistantAppOptions['role'];
+  readonly moreIntents?: AssistantAppOptions['moreIntents'];
 }
 
 
@@ -49,6 +55,8 @@ export interface AssistantRig {
   readonly investigationId: string;
   /** One streamed turn (`Accept: application/x-ndjson`): the replies as for `turn`, and every line the stream wrote. */
   stream(message: string, replies: readonly string[], over?: Record<string, unknown>): Promise<{ readonly status: number; readonly contentType: string | null; readonly headers: Record<string, string>; readonly lines: Record<string, unknown>[]; readonly text: string }>;
+  /** The application itself, for a request to another route than the turn's. */
+  readonly app: AssistantApp['app'];
   /** The scripted source's executor: a call made on it directly is a read around the gate. */
   readonly executor: AssistantApp['executor'];
   /** Opens another investigation of the same person on the same source. */
@@ -75,9 +83,10 @@ export interface AssistantRig {
 export async function startAssistantRig(options: AssistantRigOptions): Promise<AssistantRig> {
   const { stub } = options;
   stub.reset();
-  const app: AssistantApp = await startAssistantApp({ model: stub, ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.held === undefined ? {} : { held: options.held }), ...(options.unexportable === undefined ? {} : { unexportable: options.unexportable }), respond: options.respond, ...(options.name === undefined ? {} : { name: options.name }), ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.maxCalls === undefined ? {} : { maxCalls: options.maxCalls }), ...(options.settings === undefined ? {} : { settings: options.settings }), ...(options.stores === true ? { stores: true } : {}), ...(options.summary === true ? { summary: true } : {}), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.previewOn === undefined ? {} : { previewOn: options.previewOn }), ...(options.principalId === undefined ? {} : { principalId: options.principalId }), ...(options.now === undefined ? {} : { now: options.now }), ...(options.threads === true ? { threads: true } : {}) });
+  const app: AssistantApp = await startAssistantApp({ model: stub, ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.held === undefined ? {} : { held: options.held }), ...(options.unexportable === undefined ? {} : { unexportable: options.unexportable }), respond: options.respond, ...(options.name === undefined ? {} : { name: options.name }), ...(options.maxSteps === undefined ? {} : { maxSteps: options.maxSteps }), ...(options.maxCalls === undefined ? {} : { maxCalls: options.maxCalls }), ...(options.settings === undefined ? {} : { settings: options.settings }), ...(options.stores === true ? { stores: true } : {}), ...(options.summary === true ? { summary: true } : {}), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.previewOn === undefined ? {} : { previewOn: options.previewOn }), ...(options.principalId === undefined ? {} : { principalId: options.principalId }), ...(options.now === undefined ? {} : { now: options.now }), ...(options.threads === true ? { threads: true } : {}), ...(options.moreEntities === undefined ? {} : { moreEntities: options.moreEntities }), ...(options.moreRelationships === undefined ? {} : { moreRelationships: options.moreRelationships }), ...(options.hiddenTypes === undefined ? {} : { hiddenTypes: options.hiddenTypes }), ...(options.role === undefined ? {} : { role: options.role }), ...(options.moreIntents === undefined ? {} : { moreIntents: options.moreIntents }) });
   return {
     stub,
+    app: app.app,
     store: app.store,
     events: app.events,
     logs: app.logs,

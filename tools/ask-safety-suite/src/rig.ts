@@ -4,6 +4,8 @@ import { fileQueryDepsOf } from '../../../services/api/src/gate/file-query.js';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import type { MappingModel } from '../../../services/api/src/mapping/model.js';
 import type { TemplateProbe } from '../../../services/api/src/graph/template-probes.js';
+import { LOCAL_IDENTITY } from '../../../services/api/src/testing/app-store.js';
+import { fileRules, signedIn, storeOf, type RuledRole } from '../../../services/api/src/testing/file-rules.js';
 import { DEFINITION, OTHER_IDENTITY, patternApp, type PatternApp } from '../../../services/api/src/testing/saved-pattern-rig.js';
 import { startSearchApp, type SearchApp } from '../../../services/api/src/testing/search-app.js';
 import { attachModelAudit, modelEvents } from './mock-audit.js';
@@ -39,6 +41,8 @@ export interface RigOptions {
   readonly gateFolder?: () => AskFolder | undefined;
   /** The text check of the gate; the real one unless a case forces a write past it to meet the next layer. */
   readonly textCheck?: Parameters<typeof fileQueryDepsOf>[1];
+  /** The role a person signs in with: the application and its gate then answer under the shipped role policy and the type rules of `mapping`. */
+  readonly role?: RuledRole;
 }
 
 export interface Rig {
@@ -69,13 +73,15 @@ export async function startRig(options: RigOptions): Promise<Rig> {
   extension.openStores?.({ databaseUrl: 'postgres://app@127.0.0.1:1/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => crypto.randomUUID(), onConnectionError: () => undefined });
   const appEvents: AuditEvent[] = [];
   attachModelAudit(extension, () => appEvents);
+  const ruled = options.role === undefined || options.mapping === undefined ? {} : fileRules(options.mapping);
   const rig = await startSearchApp({
+    ...ruled,
     ...(options.mapping === undefined ? {} : { mapping: options.mapping }),
     ...(options.respond === undefined ? {} : { respond: options.respond }),
     ...(options.held === undefined ? {} : { held: options.held }),
     audit: checkedAuditSink({ record: (event) => (appEvents.push(event), Promise.resolve()) }),
     fileQueries: fileQueryDepsOf(options.gateFolder ?? (() => extension.askFolder?.()), options.textCheck),
-    appOptions: { extension, previewOn: true },
+    appOptions: { extension, previewOn: true, ...(options.role === undefined ? {} : { store: storeOf(options.role) }) },
   });
   const send = async (url: string, payload: unknown) => {
     const response = await rig.app.inject({ method: 'POST', url, payload: JSON.stringify(payload), headers: JSON_HEADERS });
@@ -118,7 +124,7 @@ export interface PatternRig {
 }
 
 /** The same rig on the mapping of the saved patterns: a person who has patterns of their own, and another person who has a private and a shared one. */
-export async function startPatternRig(options: { readonly extension: AskExtension; readonly stub: ModelStub; readonly rows: readonly RunRow[]; readonly folder: string; readonly env?: Readonly<Record<string, string>>; readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome>; readonly probes?: ReadonlyMap<string, TemplateProbe> }): Promise<PatternRig> {
+export async function startPatternRig(options: { readonly extension: AskExtension; readonly stub: ModelStub; readonly rows: readonly RunRow[]; readonly folder: string; readonly env?: Readonly<Record<string, string>>; readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome>; readonly probes?: ReadonlyMap<string, TemplateProbe>; readonly mapping?: MappingModel; readonly role?: () => RuledRole }): Promise<PatternRig> {
   const { extension, stub } = options;
   stub.reset();
   modelEvents.length = 0;
@@ -131,7 +137,9 @@ export async function startPatternRig(options: { readonly extension: AskExtensio
   attachModelAudit(extension, () => kept);
   const logs: string[] = [];
   const answerOf = options.answer ?? (() => Promise.resolve({ status: 'rows' as const, rows: [] }));
-  const context = await patternApp({ answer: answerOf, extension, logLines: logs, ...(options.probes === undefined ? {} : { probes: options.probes }) });
+  const { role, mapping } = options;
+  const ruled = role === undefined || mapping === undefined ? {} : { ...fileRules(mapping), person: () => ({ ...LOCAL_IDENTITY.principal, ...signedIn(role()) }) };
+  const context = await patternApp({ answer: answerOf, extension, logLines: logs, ...(options.probes === undefined ? {} : { probes: options.probes }), ...(mapping === undefined ? {} : { mapping }), ...ruled });
   kept = context.audit.events;
   const other = await patternApp({ sharing: context.store, identity: OTHER_IDENTITY });
   const save = async (who: PatternApp, name: string, extra: Record<string, unknown>): Promise<string> => {

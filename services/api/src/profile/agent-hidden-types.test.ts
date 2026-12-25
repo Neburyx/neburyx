@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseMapping } from '../mapping/load.js';
 import { packRig } from '../testing/agent-pack-rig.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { withHiddenTypes, type RuledRole } from '../testing/file-rules.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { PACKS, packMappingText, type Pack } from '../testing/pack-fixtures.js';
 import type { Seams } from '../seams/seams.js';
@@ -231,5 +232,36 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a
     expect(whole.some((figure) => figure.kind === 'work')).toBe(true);
     expect(narrowed.filter((figure) => figure.kind !== 'read' && figure.kind !== 'fixed')).toEqual([]);
     expect(counted(narrowed)).toBeLessThan(counted(whole));
+  });
+});
+
+describe.each(PACKS.map((pack) => [pack] as const))('an agent run under a type rule of the mapping file, on the %s pack', (pack) => {
+  const { hidden } = hiddenTypeOf(pack);
+  const named = new RegExp(`\\b(${hidden.type}|${hidden.label})\\b`, 'u');
+  const excluded = new RegExp(`NOT \\w+:\`${hidden.label}\``);
+
+  /** One finished run of a person of the role: what the model service received, what the run states and the statements it sent. */
+  async function ruled(role: RuledRole) {
+    const rig = await packRig(pack, {}, undefined, undefined, { file: { text: withHiddenTypes(packMappingText(pack), { investigator: { entities: [hidden.type] } }), role } });
+    const runId = await rig.begin();
+    const status = await rig.ended(runId);
+    const result = (await rig.result(runId)).body;
+    const statements = rig.app.executor.calls.filter((call) => call.templateId !== 'schema-indexes').map((call) => call.cypher);
+    const calls = rig.model.calls();
+    await rig.stop();
+    return { calls, state: status.state, answered: `${JSON.stringify(status)}${result}`, statements };
+  }
+
+  it('sends a model service nothing, states no hidden type and reads every step under the rule, which another role is not held to', async () => {
+    const restricted = await ruled('investigator');
+    expect(restricted.state).toBe('finished');
+    expect(restricted.calls).toBe(0);
+    expect(restricted.answered).not.toMatch(named);
+    expect(restricted.statements.length).toBeGreaterThan(0);
+    expect(restricted.statements.filter((statement) => !excluded.test(statement))).toEqual([]);
+
+    const free = await ruled('administrator');
+    expect(free.state).toBe('finished');
+    expect(free.statements.filter((statement) => excluded.test(statement))).toEqual([]);
   });
 });
