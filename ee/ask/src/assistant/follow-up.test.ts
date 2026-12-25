@@ -1171,3 +1171,12 @@ describe('the values a clarification sends back with each choice', () => {
     expect(JSON.stringify(answer)).not.toContain('MARKED-NAME');
   });
 });
+
+describe('a read the gate refuses', () => {
+  it('leaves in the stored turn no element made of what the model wrote for it', async () => {
+    const t = await follow(() => routeAsk('shared', { id: 'Z-9' }), { run: () => ({ status: 'refused', refusal: { code: 'NOT_FOUND' } }) });
+    await t.send('what shares a shape with Z-9?');
+    expect(storedTurns(t.threads)).toHaveLength(1);
+    expect(storedTurns(t.threads)[0]?.entities).toEqual([]);
+  });
+});

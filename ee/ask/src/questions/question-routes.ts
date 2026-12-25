@@ -39,7 +39,8 @@ import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
 import { buildPatternCatalog, type BuiltPatternCatalog } from '../patterns/index.js';
 import { summarizeRun } from './run-summary.js';
-import { currentRunId, isReplaying, noteEventLost, noteRun } from '../assistant/turn-audit.js';
+import { heldBindings } from '../assistant/told.js';
+import { currentRunId, isReplaying, noteElements, noteEventLost, noteRun } from '../assistant/turn-audit.js';
 import { summaryOfFileQuery, summaryOfRun } from '../summary/attach.js';
 import { canonicalText } from './canonical.js';
 import { refusalOfValues } from './written-values.js';
@@ -354,7 +355,7 @@ export async function execute(run: Execution): Promise<AskAnswer> {
     await writeEvent(options, request, run.action, 'refused', sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), outcome: 'refused', cause: 'value-not-fit', ...('refused' in unfit && unfit.refused.valueNotFit !== undefined ? { valueKind: unfit.refused.valueNotFit.kind } : {}) });
     return unfit;
   }
-  noteRun({ intent: name, ...(templateId === undefined ? {} : { templateId }), paramsHash, entities: prepared.bindings ?? [] });
+  noteRun({ intent: name, ...(templateId === undefined ? {} : { templateId }), paramsHash });
   // read before the source is, so that a token never says a later access than its result was read under
   const access = run.access ?? (await issuedAccessOf(request, sourceId));
   let outcome: AskRun;
@@ -377,6 +378,8 @@ export async function execute(run: Execution): Promise<AskAnswer> {
     return releaseRefusal(options, request, run.action, sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash, outcome: 'refused', cause: 'nothing-found', rowCount: 0 }, refusal('nothing-found', { intent: name }));
   }
   const heavy = isHeavyResult(result);
+  // a heavy stop has given nothing yet, so of what its parameters name the turn keeps only what the person already has
+  noteElements(heavy ? heldBindings(request, options.folder()?.intent(sourceId, name), prepared.bindings ?? []) : (prepared.bindings ?? []));
   const { rowCount, partial } = summarizeRun(result);
   const answerOutcome = heavy || partial ? 'partial' : 'complete';
   await writeEvent(options, request, run.action, answerOutcome === 'partial' ? 'partial' : 'success', sourceId, { ...base, outcome: answerOutcome, ...(templateId === undefined ? {} : { templateId }), paramsHash, rowCount });

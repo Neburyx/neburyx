@@ -282,17 +282,22 @@ export const noteModelAnswer = (answer: { readonly model?: string; readonly usag
     notes.usage = answer.usage ?? { kind: 'unknown' };
   });
 
-/** An intent is about to run: the first one of a turn gives the turn its intent, template and keyed hash of parameters; every one adds the elements its parameters resolved to and counts as a step. */
-export const noteRun = (run: { readonly intent: string; readonly templateId?: TurnNotes['templateId']; readonly paramsHash: string; readonly entities?: AssistantThreadTurnWrite['entities'] }): void =>
+/** An intent is about to run: the first one of a turn gives the turn its intent, template and keyed hash of parameters; every one counts as a step. */
+export const noteRun = (run: { readonly intent: string; readonly templateId?: TurnNotes['templateId']; readonly paramsHash: string }): void =>
   note((notes) => {
     if (notes.intent === undefined) {
       notes.intent = run.intent;
       if (run.templateId !== undefined) notes.templateId = run.templateId;
       notes.paramsHash = run.paramsHash;
     }
-    if (run.entities !== undefined) notes.entities = [...(notes.entities ?? []), ...run.entities];
     notes.steps = (notes.steps ?? 0) + 1;
     notes.route ??= 'ask';
+  });
+
+/** The elements the parameters of a read resolved to, noted once the gate has run it: a read it refused used none of them, so the turn keeps none. */
+export const noteElements = (entities: AssistantThreadTurnWrite['entities']): void =>
+  note((notes) => {
+    notes.entities = [...(notes.entities ?? []), ...entities];
   });
 
 /** A step that is not an intent (the view read again) ran: it counts as a step of the turn. */

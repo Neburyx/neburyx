@@ -60,6 +60,11 @@ export function toldValues(request: ExtensionRequest, intent: AskIntent | undefi
   );
 }
 
+/** Of the elements the parameters of a read name, those the person has already; the others are made of values the model wrote. */
+export function heldBindings<T extends { readonly role: string; readonly ref: { readonly stableId: string } }>(request: ExtensionRequest, intent: AskIntent | undefined, bindings: readonly T[]): T[] {
+  return bindings.filter(({ role, ref }) => role in toldValues(request, intent, { [role]: ref.stableId }));
+}
+
 /**
  * The values of a clarification that each choice sends back to the person, beside the role that is asked for: the intent's own inputs. Undefined when one of them names a type the person does not see, or
  * is an id or a text they do not hold already, so there is nothing to offer. A type they see stays, written in their message or not.
