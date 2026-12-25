@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { stringify } from 'yaml';
-import type { ProfileExtension } from '@neburyx/contracts';
+import type { ExtensionRequest, ProfileExtension } from '@neburyx/contracts';
+import { z } from 'zod';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createPolicyExtension } from '@neburyx/ee-policy';
 import { SourceGateError } from './gate/allowlist.js';
@@ -296,6 +297,43 @@ describe('the dev reload', () => {
     expect(r.logs.find((line) => line.event === 'mapping.reload_refused')?.reason).toBe('hidden_types changed: it applies after a restart');
     expect(r.opened).toHaveLength(1);
     expect(await typesSeen()).toEqual(['node_a']);
+    await result.app.close();
+  });
+
+  it('applies a reload that changes the personal marks, and gives the next request the new version', async () => {
+    const signedIn = (source: Json): string => stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [source] }, { aliasDuplicateObjects: false });
+    const marked = (pii: unknown[]): string => signedIn(baseSource({ entities: [{ ...entities()[0], pii }, entities()[1]] }));
+    const r = rig(marked([]));
+    const viewer = { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'viewer' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+    const identity: ProfileExtension = {
+      ...createIdentityExtension(),
+      configure: async () => ({ ok: true }),
+      openStores: () => ({ close: async () => {} }),
+      principalResolver: () => ({ resolve: () => Promise.resolve(viewer) }),
+      requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),
+      policyProvider: createPolicyExtension().policyProvider,
+    };
+    const stating = {
+      routeGroups: [{ routes: [{ method: 'GET' as const, url: '/v1/test/version', permission: 'principal' as const, responseSchema: z.strictObject({ version: z.string() }), handler: async (request: ExtensionRequest) => ({ version: (await request.policyVersion?.('demo')) ?? 'not stated' }) }] }],
+    };
+    const extensionLoader = { load: async () => ({ name: 'none', ...stating }), loadIdentity: async () => identity };
+    const result = await start({ ...r.env, ...TOTP_ENVIRONMENT, DEMO_USER: 'u', DEMO_PASSWORD: 'p' }, { ...r.io, extensionLoader });
+    if (result.exitCode !== 0) throw new Error(`did not start: ${r.errors.join('')}`);
+    const version = async (): Promise<string> => ((await result.app.inject({ url: '/v1/test/version', headers: { host: 'localhost:8080' } })).json() as { version: string }).version;
+    const gatePart = () => r.opened.at(-1)?.declaredTypesOf?.('demo').personalMarks?.digestOf?.();
+    expect(await version()).toBe('viewer.g1.s0.m1');
+    r.save(marked(['name']));
+    await settled(r.logs, 'mapping.reloaded');
+    const newly = await version();
+    expect(newly).toMatch(/^viewer\.g1\.s0\.m1\.p[0-9a-f]{16}$/);
+    expect(newly.endsWith(`.p${String(gatePart())}`)).toBe(true);
+    r.save(marked([{ property: 'name', class: 'name' }]));
+    await settled(r.logs, 'mapping.reloaded', 2);
+    expect(await version()).not.toBe(newly);
+    expect(await version()).toMatch(/\.p[0-9a-f]{16}$/);
+    r.save(marked([]));
+    await settled(r.logs, 'mapping.reloaded', 3);
+    expect(await version()).toBe('viewer.g1.s0.m1');
     await result.app.close();
   });
 

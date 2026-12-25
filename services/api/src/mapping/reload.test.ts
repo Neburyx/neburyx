@@ -146,6 +146,15 @@ describe('the reload step', () => {
       expect(step(text(ruled()), text(ruled(change)))).toMatchObject({ kind: 'applied', changed: ['demo'] });
     });
 
+    it.each([
+      ['a property is newly marked', [], ['name']],
+      ['a mark is removed', ['name'], []],
+      ["a mark's class changes", [{ property: 'name', class: 'name' }], [{ property: 'name', class: 'text' }]],
+    ])('applies a file in which %s, under a rule that hides the same', (_what, before, after) => {
+      const marked = (pii: readonly unknown[]) => text(ruled({ entities: [{ ...nodeA, pii }, nodeB, NODE_C] }));
+      expect(step(marked(before), marked(after))).toMatchObject({ kind: 'applied', changed: ['demo'] });
+    });
+
     it('finds unchanged a rule written another way that hides the same', () => {
       const shared = { entities: [nodeA, nodeB, { type: 'node_c', label: 'NodeA', stable_id: 'ref' }] };
       const named = (entities: string[]) => text(ruled({ ...shared, hidden_types: { viewer: { entities } } }));

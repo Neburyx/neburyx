@@ -1178,6 +1178,15 @@ describe('a person with a hidden type', () => {
     expect([rigged.runs.length - runs, rigged.classified.length - classified]).toEqual([ran, 0]);
   });
 
+  it('judges a continue token again when the source was newly marked since: the token holds no version, so the question is read afresh, with no model call', async () => {
+    const rigged = await rig({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
+    const first = (await rigged.route.handler(rigged.request(ASK, { policyVersion: () => Promise.resolve('investigator.g1.s0.m1') }))) as { answered: { continueToken: string } };
+    const [runs, classified] = [rigged.runs.length, rigged.classified.length];
+    const body = { sourceId: SOURCE, intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken };
+    await rigged.continueRoute.handler(rigged.request(body, { policyVersion: () => Promise.resolve('investigator.g1.s0.m1.p0123456789abcdef') }));
+    expect([rigged.runs.length - runs, rigged.classified.length - classified]).toEqual([1, 0]);
+  });
+
   it('has the folder of today when nothing is hidden', async () => {
     const { route, request, runs } = await rig({ classify: async () => ({ ok: true, intent: 'byId', entities: { id: 'A-1' } }) });
     await route.handler(request(ASK, { hiddenTypes: () => undefined }));

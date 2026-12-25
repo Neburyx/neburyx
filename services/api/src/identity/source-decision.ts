@@ -5,27 +5,32 @@ import { z } from 'zod';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
 import { AppError } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
+import { MARK_REVISION, markDigestOf, personalMarksOf } from '../mapping/sensitivity.js';
 import { effectiveRuleOf, RULE_REVISION, ruleDigestOf } from '../mapping/type-rules.js';
 import { personDecisionOf, type PolicyProvider } from '../seams/seams.js';
 
-/** The types a source's mapping declares. A decision may restrict some of them; without them a decision that restricts any type is refused. */
+/** What a decision on a source is held to from its mapping: the declared types, which it may restrict some of (without them a decision that restricts any type is refused), and the personal marks. */
 interface DeclaredTypes {
   readonly entityTypes: ReadonlySet<string>;
   readonly relationshipTypes: ReadonlySet<string>;
   /** What names, in a version, the rule that hides these types; without it a signed-in person's decision that restricts any type is refused. */
   readonly ruleDigestOf?: (restriction: TypeRestriction) => string;
+  /** Present where the mapping marks a property of the source `pii`. `digestOf` names the marks in a version; without it a signed-in person's decision on the source is refused. */
+  readonly personalMarks?: { readonly digestOf?: () => string };
 }
 
 export type DeclaredTypesOf = (sourceId: string) => DeclaredTypes;
 
-/** The declared types of the sources of a mapping, read at each call; a source the mapping does not hold declares none. `ruleKey` keys the name a version gives a rule. */
-export function declaredTypesIn(mapping: MappingModel, ruleKey: Buffer): DeclaredTypesOf {
+/** The declared types of the sources of a mapping, read at each call; a source the mapping does not hold declares none. `versionKey` keys the names a version gives a rule and the marks. */
+export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer): DeclaredTypesOf {
   return (sourceId) => {
     const source = mapping.sources.find((each) => each.id === sourceId);
+    const marks = personalMarksOf(source?.entities ?? []);
     return {
       entityTypes: new Set(source?.entities.map((entity) => entity.type)),
       relationshipTypes: new Set(source?.relationships.map((relationship) => relationship.type)),
-      ruleDigestOf: ({ entityTypes, relationshipTypes }) => ruleDigestOf(ruleKey, RULE_REVISION, effectiveRuleOf(source?.entities ?? [], { entities: entityTypes, relationships: [...new Set(relationshipTypes)] })),
+      ruleDigestOf: ({ entityTypes, relationshipTypes }) => ruleDigestOf(versionKey, RULE_REVISION, effectiveRuleOf(source?.entities ?? [], { entities: entityTypes, relationships: [...new Set(relationshipTypes)] })),
+      ...(marks.length === 0 ? {} : { personalMarks: { digestOf: () => markDigestOf(versionKey, MARK_REVISION, marks) } }),
     };
   };
 }
@@ -88,10 +93,29 @@ function restrictsOnly(decision: Extract<PolicyDecision, { allowed: true }>, dec
 }
 
 /**
+ * What a signed-in person's version of a source ends with, after what the policy wrote: `.r` where something is hidden from them, then `.p` where the source has personal marks. Undefined where a part is due and
+ * cannot be named, so that no version leaves one out.
+ */
+function versionPartsOf({ restrictedEntityTypes: entityTypes, restrictedRelationshipTypes: relationshipTypes }: Extract<PolicyDecision, { allowed: true }>, declared: DeclaredTypes | undefined): string | undefined {
+  let parts = '';
+  if (entityTypes.length > 0 || relationshipTypes.length > 0) {
+    const digest = declared?.ruleDigestOf?.({ entityTypes, relationshipTypes });
+    if (digest === undefined) return undefined;
+    parts += `.r${digest}`;
+  }
+  if (declared?.personalMarks !== undefined) {
+    const digest = declared.personalMarks.digestOf?.();
+    if (digest === undefined) return undefined;
+    parts += `.p${digest}`;
+  }
+  return parts;
+}
+
+/**
  * What the policy decides for a person on one source, and the one place the application asks it. The read is masked when the decision of the person or of the source says so. A refusal of either is a
  * refusal, and so is an answer the application cannot honor: one of the wrong shape, one whose version does not name the person's role and grants, the sensitive-properties grant and the masking it answers with,
- * the version `none` for a person a sign-in resolved, or a restricted type the mapping does not declare. Where a signed-in person's decision restricts something, the version returned ends with `.r` and the name of
- * what is restricted, which the policy does not write: a changed rule is so a changed version, whatever else is the same.
+ * the version `none` for a person a sign-in resolved, or a restricted type the mapping does not declare. The version returned for a signed-in person ends with what the policy does not write: `.r` and the name of what
+ * is restricted, then `.p` and the name of the source's personal marks. A changed rule or mark is so a changed version, whatever else is the same.
  */
 export async function sourceDecisionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf?: DeclaredTypesOf): Promise<PolicyDecision> {
   return keep(request, await decidedOn(policy, request, declaredTypesOf));
@@ -117,9 +141,9 @@ async function decidedOn(policy: PolicyProvider, request: SourceAuthorizationReq
   // a reveal the grant does not carry is an answer the application cannot honor
   if (source.policyVersion !== expected || (source.mayReveal === true && !source.sensitiveGrant) || !restrictsOnly(person, declared) || !restrictsOnly(source, declared)) return UNREADABLE;
   const decision = { ...source, maskSensitive: masked };
-  if (community || (source.restrictedEntityTypes.length === 0 && source.restrictedRelationshipTypes.length === 0)) return decision;
-  const digest = declared?.ruleDigestOf?.({ entityTypes: source.restrictedEntityTypes, relationshipTypes: source.restrictedRelationshipTypes });
-  return digest === undefined ? UNREADABLE : { ...decision, policyVersion: `${source.policyVersion}.r${digest}` };
+  if (community) return decision;
+  const parts = versionPartsOf(source, declared);
+  return parts === undefined ? UNREADABLE : { ...decision, policyVersion: `${source.policyVersion}${parts}` };
 }
 
 /** The policy version of the decision for a person on a source. A person with no such decision has none, so what would bind to it is refused. */

@@ -37,6 +37,16 @@ export function hiddenSource(overrides: Json = {}): Json {
   });
 }
 
+/** The entity types of `hiddenSource` with the `pii` marks and the labels a test gives them, as an override of it. */
+export function markedEntities(marks: Readonly<Record<string, readonly unknown[]>>, labels: Readonly<Record<string, string>> = {}): Json {
+  return {
+    entities: (hiddenSource()['entities'] as Json[]).map((entity) => {
+      const type = String(entity['type']);
+      return { ...entity, ...(marks[type] === undefined ? {} : { pii: marks[type] }), ...(labels[type] === undefined ? {} : { label: labels[type] }) };
+    }),
+  };
+}
+
 export const hiddenMapping = (overrides: Json = {}): MappingModel => mappingOf(hiddenSource(overrides));
 
 export const DECLARED: DeclaredTypesOf = () => ({ entityTypes: new Set(['person', 'member', 'item', 'vault']), relationshipTypes: new Set(['KNOWS', 'OWNS', 'KEPT_IN', 'OPENS']) });

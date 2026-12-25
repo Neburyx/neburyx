@@ -95,6 +95,8 @@ describe('the route that reads the thread of an investigation', () => {
     ['the decision it was made under', 'investigator.g2.s0.m0', 'investigator.g2.s0.m0', true],
     ['a decision after a grant on another source', 'investigator.g2.s0.m0', 'investigator.g3.s0.m0', true],
     ['another decision on the source', 'investigator.g2.s0.m0', 'investigator.g2.s1.m0', false],
+    ['a property newly marked since', 'investigator.g2.s0.m0', 'investigator.g2.s0.m0.p0123456789abcdef', false],
+    ['the same personal marks', 'investigator.g2.s0.m0.p0123456789abcdef', 'investigator.g2.s0.m0.p0123456789abcdef', true],
     ['no recorded version, under a sign-in', undefined, 'investigator.g2.s0.m0', false],
     ['a decision that cannot be asked', 'investigator.g2.s0.m0', undefined, false],
     ['a turn of a person no sign-in resolved, once there is one', 'none', 'investigator.g2.s0.m0', false],

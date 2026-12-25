@@ -85,6 +85,21 @@ describe('a heavy step of the loop waits for the analyst', () => {
     expect(events(r).map((event) => event.cause)).toEqual(['shown', 'invalid-plan']);
   });
 
+  it.each(['confirm', 'skip'] as const)('refuses to %s once a property of the source is newly marked, with no read, no model call and no value of the reads before it', async (decision) => {
+    const pending = createMemoryAssistantPendingStore();
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending, run: runOf() });
+    const under = (version: string) => ({ policyVersion: () => Promise.resolve(version) });
+    const first = await answerOf(r.route.handler(r.request(BODY, under('investigator.g1.s0.m1'))));
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
+    const [reads, calls, recorded] = [r.runs.length, r.fixture.calls.length, r.events.length];
+
+    const answer = await answerOf(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision } }, under('investigator.g1.s0.m1.p0123456789abcdef'))));
+
+    expect(answer).toEqual({ status: 'confirmation-invalid', sentence: ASSISTANT_CONFIRMATION_INVALID_SENTENCE });
+    expect([r.runs.length, r.fixture.calls.length]).toEqual([reads, calls]);
+    expect(JSON.stringify([answer, r.events.slice(recorded)])).not.toMatch(/A-2|A-9/);
+  });
+
   it.each([
     ['cannot be resolved', () => Promise.reject(new Error('down'))],
     ['is not stated by the host', undefined],

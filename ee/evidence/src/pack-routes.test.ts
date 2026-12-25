@@ -96,6 +96,28 @@ describe('a pack captured under a rule', () => {
   });
 });
 
+describe('a pack captured before the personal marks of its source changed', () => {
+  it.each([
+    ['a property was newly marked', 'investigator.g4.s0.m1', 'investigator.g4.s0.m1.p0123456789abcdef'],
+    ['the marks changed', 'investigator.g4.s0.m1.p0123456789abcdef', 'investigator.g4.s0.m1.pfedcba9876543210'],
+    ['every mark was removed', 'investigator.g4.s0.m1.p0123456789abcdef', 'investigator.g4.s0.m1'],
+  ])('is neither read nor downloaded once %s, and no value of it is in the refusal, the events or the log', async (_name, made, now) => {
+    const warned: Record<string, unknown>[] = [];
+    const held = await rig({ statedVersion: made, warned });
+    // the pack holds the title of its synthetic element, so the check below could fail
+    expect(Buffer.from(held.bytes).toString('utf8')).toContain('Gadget ');
+    const under = { policyVersion: () => Promise.resolve(now) };
+    const refusals: unknown[] = [];
+    for (const route of [held.read, held.download]) {
+      const error = await route.handler(held.request(under)).then(() => undefined, (thrown: unknown) => thrown);
+      expect(error).toMatchObject({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });
+      refusals.push(error, String(error), Reflect.get(error as object, 'details'));
+    }
+    expect(held.calls).not.toContain('read');
+    expect(JSON.stringify([refusals, held.written, held.queued, warned])).not.toContain('Gadget ');
+  });
+});
+
 describe.each(['investigationReadable', 'investigationIdentity', 'sourceReadable', 'policyVersion', 'policyMasks', 'checkStored'] as const)('a host that cannot check %s', (missing) => {
   it('answers the same ACCESS_DENIED for a real id and an invented one, before any lookup, and queues one refusal', async () => {
     for (const route of ['read', 'download'] as const) {

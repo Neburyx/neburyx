@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Principal } from '../seams/seams.js';
 import { changingRule } from '../testing/changing-rule.js';
-import { FUZZ_MAPPING, FUZZ_SOURCE, startFuzzRig } from '../testing/fuzz-rig.js';
+import { FUZZ_ENTITIES, FUZZ_MAPPING, FUZZ_SOURCE, fuzzMappingOf, startFuzzRig } from '../testing/fuzz-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 
 const signedIn = (role: 'investigator' | 'viewer', grantsVersion: number, grants = [{ sourceId: FUZZ_SOURCE, viewSensitive: false }]): Principal => ({ ...LOCAL_PRINCIPAL, role, grantsVersion, grants });
@@ -65,6 +65,26 @@ describe('the cursor of an expansion and the rule that applied to it', () => {
     expect((await expand(cursor)).json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
     expect(rig.executor.calls).toEqual([]);
     rule.change(before === undefined ? undefined : hiding(before));
+    expect((await expand(cursor)).statusCode).toBe(200);
+  });
+});
+
+describe('the cursor of an expansion and the personal marks it was made under', () => {
+  const remarked = (type: string, over: Readonly<Record<string, unknown>>) => fuzzMappingOf(FUZZ_ENTITIES.map((entity) => (entity.type === type ? { ...entity, ...over } : entity)));
+
+  afterEach(() => rule.remark(FUZZ_MAPPING));
+
+  it.each([
+    ['a property is newly marked', remarked('gadget', { pii: [{ property: 'region', class: 'text' }] })],
+    ['a mark is removed', remarked('widget', { pii: [] })],
+    ["a mark's class changes", remarked('widget', { pii: [{ property: 'ownerName', class: 'text' }] })],
+    ["a marked type's label changes", remarked('holder', { label: 'Keeper' })],
+  ])('is CURSOR_INVALIDATED and runs no statement once %s, and pages on when the marks are as they were', async (_name, after) => {
+    const cursor = await firstCursor();
+    rule.remark(after);
+    expect((await expand(cursor)).json()).toMatchObject({ error: { code: 'CURSOR_INVALIDATED' } });
+    expect(rig.executor.calls).toEqual([]);
+    rule.remark(FUZZ_MAPPING);
     expect((await expand(cursor)).statusCode).toBe(200);
   });
 });

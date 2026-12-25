@@ -372,11 +372,41 @@ describe('GET /v1/exports/{id}/download', () => {
     const rule = changingRule(exportMapping(), made);
     const rig = await startExportRig({ policy: rule.policy, declaredTypesOf: rule.declaredTypesOf, principals: { resolve: () => Promise.resolve(signedIn()) } });
     const { record } = await ready(rig);
-    expect(firstRow(rig).policyVersion).toMatch(made === undefined ? /\.m1$/ : /\.r[0-9a-f]{16}$/);
+    expect(firstRow(rig).policyVersion).toMatch(made === undefined ? /\.m1\.p[0-9a-f]{16}$/ : /\.r[0-9a-f]{16}\.p[0-9a-f]{16}$/);
     expect((await rig.download(record.id)).statusCode).toBe(200);
     rule.change(asked);
     expect((await rig.download(record.id)).json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
     expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+
+  const ownerName = { property: 'ownerName', class: 'name' };
+
+  it.each([
+    ['a property was newly marked', [], [ownerName]],
+    ['a mark was taken off', [ownerName], []],
+    ["a mark's class changed", [ownerName], [{ property: 'ownerName', class: 'text' }]],
+  ])('refuses a file made before %s, its repeated request too, and no value of it is in an answer, a log line or an event', async (_name, made, asked) => {
+    const rule = changingRule(exportMapping({ widgetMapping: { pii: made } }));
+    const logLines: string[] = [];
+    const rig = await startExportRig({ widgetMapping: { pii: made }, policy: rule.policy, declaredTypesOf: rule.declaredTypesOf, principals: { resolve: () => Promise.resolve(signedIn()) }, logLines });
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    const { id } = exportSchema.parse((await rig.create(investigation.id, body(), key)).json());
+    expect(firstRow(rig).policyVersion).toMatch(made.length === 0 ? /\.m1$/ : /\.m1\.p[0-9a-f]{16}$/);
+    const before = await rig.download(id);
+    expect(before.statusCode).toBe(200);
+    // the older copy holds the value only where it was made before the mark
+    expect(before.body.includes('Ana Silva')).toBe(made.length === 0);
+    const [lines, events] = [logLines.length, rig.events.length];
+    rule.remark(exportMapping({ widgetMapping: { pii: asked } }));
+    const replayed = await rig.create(investigation.id, body(), key);
+    expect([replayed.statusCode, replayed.json()]).toMatchObject([409, { error: { code: 'CONFLICT' } }]);
+    const refused = await rig.download(id);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(await rig.files.list()).toEqual([]);
+    expect(logLines.length).toBeGreaterThan(lines);
+    expect([replayed.body, refused.body, logLines.join(''), JSON.stringify(rig.events.slice(events))].join('\n')).not.toContain('Ana');
     await rig.stop();
   });
 

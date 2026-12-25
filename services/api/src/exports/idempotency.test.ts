@@ -8,7 +8,7 @@ import { notingRefusals } from '../seams/refusal-note.js';
 import { memoryExports } from '../testing/memory-exports.js';
 import { sourceVersionOf } from '../identity/source-decision.js';
 import { changingRule } from '../testing/changing-rule.js';
-import { hiddenMapping } from '../testing/hidden-types-fixtures.js';
+import { hiddenMapping, markedEntities } from '../testing/hidden-types-fixtures.js';
 import { fingerprintOf, replayedSourceOf, runOnce, type ReplayedUnder } from './idempotency.js';
 
 type Refused = { readonly event: { readonly action: string } | undefined; readonly sourceConfigured: boolean };
@@ -62,6 +62,25 @@ describe('a stored answer made under another rule', () => {
     await expect(runOnce(held, { ...call(), principal: person }, never, () => undefined)).resolves.toMatchObject({ replayed: true });
     rule.change(asked);
     await expect(runOnce(held, { ...call(), principal: person }, never, () => undefined)).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
+describe('a stored answer made under other personal marks', () => {
+  const person: Principal = { ...principal, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+
+  it('is not replayed once a property is newly marked, and neither the refusal nor what is told of it holds a value of the stored answer', async () => {
+    const rule = changingRule(hiddenMapping());
+    const made = await sourceVersionOf(rule.policy, { principal: person, sourceId: 'demo' }, rule.declaredTypesOf);
+    const held = { ...deps({ outcome: 'replay', statusCode: 200, response: { alias: 'CANARY-VALUE' }, policyVersion: made }), policy: rule.policy, declaredTypesOf: rule.declaredTypesOf };
+    const delivered = vi.fn(async () => undefined);
+    const refused = vi.fn();
+    await expect(runOnce(held, { ...call(delivered, refused), principal: person }, never, () => undefined)).resolves.toMatchObject({ replayed: true, body: { alias: 'CANARY-VALUE' } });
+    delivered.mockClear();
+    rule.remark(hiddenMapping(markedEntities({ person: ['alias'] })));
+    const error = await runOnce(held, { ...call(delivered, refused), principal: person }, never, () => undefined).catch((thrown: unknown) => thrown);
+    expect(error).toMatchObject({ code: 'CONFLICT' });
+    expect(JSON.stringify([error, String(error), refused.mock.calls])).not.toContain('CANARY-VALUE');
+    expect(delivered).not.toHaveBeenCalled();
   });
 });
 

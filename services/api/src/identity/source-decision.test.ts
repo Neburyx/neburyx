@@ -8,12 +8,13 @@ import { z } from 'zod';
 import { runOnce } from '../exports/idempotency.js';
 import { createSourceAccess } from '../investigations/source-access.js';
 import { parseMapping } from '../mapping/load.js';
+import { MARK_REVISION, markDigestOf, personalMarksOf } from '../mapping/sensitivity.js';
 import { RULE_REVISION, ruleDigestOf, typeRestrictionsIn } from '../mapping/type-rules.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
-import { hiddenSource } from '../testing/hidden-types-fixtures.js';
+import { hiddenSource, markedEntities } from '../testing/hidden-types-fixtures.js';
 import { mappingOf } from '../testing/gate-fixtures.js';
 import { baseSource, type Json } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -382,5 +383,107 @@ describe('the part of a version that names a rule', () => {
     const restricted = { ...communityDecision(), restrictedEntityTypes: ['node_a'] };
     const community: PolicyProvider = { authorizeSource: () => Promise.resolve({ allowed: true }), decidePerson: () => Promise.resolve(communityDecision()), decideSource: () => Promise.resolve(restricted) };
     expect(await decide(community, LOCAL_PRINCIPAL, declaredTypesIn(mappingOf(baseSource()), KEY))).toEqual(restricted);
+  });
+});
+
+describe("the part of a version that names a source's personal marks", () => {
+  const KEY = TEST_REFERENCE_KEYS.ruleVersion;
+  const viewer: Principal = { ...LOCAL_PRINCIPAL, role: 'viewer', grantsVersion: 0, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+  const MARKED = /^viewer\.g0\.s0\.m1\.p[0-9a-f]{16}$/;
+  const name = { property: 'alias', class: 'name' };
+  const marks = { person: [name, 'born'], item: [{ property: 'serial', class: 'text' }] };
+
+  interface Asked {
+    readonly principal?: Principal;
+    readonly source?: Json;
+    readonly rules?: Json;
+    readonly key?: Buffer;
+  }
+
+  /** The version of the person on `demo`, under the role policy and a file, both read afresh as a process reads them at its start. */
+  async function versionOf({ principal = viewer, source = markedEntities(marks), rules, key = KEY }: Asked = {}): Promise<string> {
+    const file = { auth: { mode: 'user_based' }, sources: [hiddenSource({ ...source, ...(rules === undefined ? {} : { hidden_types: rules }) })] };
+    const mapping = parseMapping(stringify(file, { aliasDuplicateObjects: false }), 'neburyx.yaml');
+    const policy = createRolePolicy({ typeRestrictionsOf: typeRestrictionsIn(mapping) });
+    const decision = await sourceDecisionOf(policy, { principal, sourceId: 'demo' }, declaredTypesIn(mapping, key));
+    if (!decision.allowed) throw new Error(`refused: ${decision.reason}`);
+    return decision.policyVersion;
+  }
+  const partOf = async (asked: Asked = {}): Promise<string | undefined> => /\.p[0-9a-f]{16}$/.exec(await versionOf(asked))?.[0];
+
+  it('refuses a signed-in person when a source with marks cannot be named, so that no version leaves the marks out', async () => {
+    const unnamed: DeclaredTypesOf = () => ({ entityTypes: new Set(), relationshipTypes: new Set(), personalMarks: {} });
+    expect(await decide(roles(), signedIn, unnamed)).toEqual(UNREADABLE);
+    expect(await decide(communitySeams().policy, LOCAL_PRINCIPAL, unnamed)).toEqual(communityDecision());
+  });
+
+  it('is absent where no property of the source is marked, and the version is as before', async () => {
+    expect(await versionOf({ source: {} })).toBe('viewer.g0.s0.m1');
+    expect(await versionOf({ source: markedEntities({ person: [] }) })).toBe('viewer.g0.s0.m1');
+  });
+
+  it('is absent with no sign-in, whatever is marked', async () => {
+    const mapping = mappingOf(hiddenSource(markedEntities(marks)));
+    expect(await decide(communitySeams().policy, LOCAL_PRINCIPAL, declaredTypesIn(mapping, KEY))).toEqual(communityDecision());
+  });
+
+  it('is 16 hex digits after the four parts, a form the contracts take, and after the part of a rule where there is one', async () => {
+    const version = await versionOf();
+    expect(version).toMatch(MARKED);
+    expect(sourcePolicyVersionSchema.safeParse(version).success).toBe(true);
+    const ruled = await versionOf({ rules: { viewer: { entities: ['vault'] } } });
+    expect(ruled).toMatch(/^viewer\.g0\.s0\.m1\.r[0-9a-f]{16}\.p[0-9a-f]{16}$/);
+    expect(sourcePolicyVersionSchema.safeParse(ruled).success).toBe(true);
+    expect(ruled.endsWith(version.slice(version.indexOf('.p')))).toBe(true);
+  });
+
+  it('is a keyed hash of the revision and of each marked type, its label, the property and the class of its mask', async () => {
+    const version = await versionOf();
+    const facts = JSON.stringify([MARK_REVISION, [['item', 'Item', 'serial', 'text'], ['person', 'Person', 'alias', 'name'], ['person', 'Person', 'born', null]]]);
+    expect(version.endsWith(`.p${createHmac('sha256', KEY).update(facts).digest('hex').slice(0, 16)}`)).toBe(true);
+    expect(await partOf({ key: Buffer.alloc(32, 9) })).not.toBe(await partOf());
+    const held = personalMarksOf(mappingOf(hiddenSource(markedEntities(marks))).sources[0]?.entities ?? []);
+    expect(markDigestOf(KEY, MARK_REVISION + 1, held)).not.toBe(markDigestOf(KEY, MARK_REVISION, held));
+  });
+
+  it.each([
+    ['a property is newly marked', markedEntities({ ...marks, vault: ['code'] })],
+    ['a mark is removed', markedEntities({ person: [name], item: marks.item })],
+    ['every mark is removed', {}],
+    ["a mark's class changes", markedEntities({ ...marks, person: [{ property: 'alias', class: 'text' }, 'born'] })],
+    ['a mark is given a class', markedEntities({ ...marks, person: [name, { property: 'born', class: 'date' }] })],
+    ["a marked type's label changes", markedEntities(marks, { item: 'Thing' })],
+  ])('differs when %s, and reads as before when the marks are as before', async (_name, source) => {
+    const before = await versionOf();
+    expect(await versionOf({ source })).not.toBe(before);
+    expect(await versionOf()).toBe(before);
+  });
+
+  it('does not change with the label of a type that has no mark', async () => {
+    expect(await versionOf({ source: markedEntities(marks, { vault: 'Safe' }) })).toBe(await versionOf());
+  });
+
+  it('does not change with the order of the types or of the marks in the file', async () => {
+    const reordered = markedEntities({ person: ['born', name], item: marks.item });
+    expect(await versionOf({ source: { entities: [...(reordered['entities'] as Json[])].reverse() } })).toBe(await versionOf());
+  });
+
+  it('is added for every role, whether or not a rule hides the marked types from it', async () => {
+    const part = await partOf();
+    for (const role of ['investigator', 'administrator'] as const) expect(await partOf({ principal: { ...viewer, role } })).toBe(part);
+    expect(await partOf({ rules: { viewer: { entities: ['person', 'item'] } } })).toBe(part);
+  });
+
+  it('stays while the grants counter moves, as it does for a grant on another source', async () => {
+    const granted: Principal = { ...viewer, grantsVersion: 1, grants: [...(viewer.grants ?? []), { sourceId: 'second', viewSensitive: false }] };
+    expect(await versionOf({ principal: granted })).toBe((await versionOf()).replace('.g0.', '.g1.'));
+  });
+
+  it('is added where nothing is masked for the person, and changes the version a list over sources is bound to', async () => {
+    const unmasked = roles(() => onSource({ maskSensitive: false, policyVersion: 'investigator.g3.s0.m0' }), () => person({ maskSensitive: false }));
+    const declaredOf = (source: Json) => declaredTypesIn(mappingOf(hiddenSource(source)), KEY);
+    expect(await decide(unmasked, signedIn, declaredOf(markedEntities(marks)))).toMatchObject({ policyVersion: expect.stringMatching(/^investigator\.g3\.s0\.m0\.p[0-9a-f]{16}$/) });
+    const listOf = async (source: Json) => (await listDecisionOf(unmasked, { principal: signedIn, configured: ['demo'], listed: [] }, declaredOf(source))).version;
+    expect(await listOf(markedEntities(marks))).not.toBe(await listOf({}));
   });
 });

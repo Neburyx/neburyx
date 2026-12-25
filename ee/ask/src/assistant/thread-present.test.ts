@@ -175,6 +175,8 @@ describe('a turn of a signed-in person made under other access to its source', (
     ['masking changed', 'investigator.g4.s0.m0', now],
     ['a part a type rule adds changed', 'investigator.g4.s0.m1.r1', 'investigator.g4.s0.m1.r2'],
     ['a type rule was added', 'investigator.g4.s0.m1', 'investigator.g4.s0.m1.r1'],
+    ['a property was newly marked', 'investigator.g4.s0.m1', 'investigator.g4.s0.m1.p0123456789abcdef'],
+    ['the personal marks changed', 'investigator.g4.s0.m1.p0123456789abcdef', 'investigator.g4.s0.m1.pfedcba9876543210'],
     ['no version was recorded', undefined, now],
     ['the version cannot be told now', now, undefined],
     ['the turn was made with no sign-in', 'none', now],
