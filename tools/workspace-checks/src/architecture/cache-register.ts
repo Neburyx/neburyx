@@ -81,6 +81,7 @@ const CACHE_REGISTER: Readonly<Record<string, string>> = {
   'ee/ask/src/summary/core.ts keys': `${PER_CALL}: the citations of one summary`,
   'ee/ask/src/assistant/steps.ts deliveries': `${PER_CALL}: keyed by the request`,
   'ee/ask/src/assistant/steps.ts emitters': `${PER_CALL}: keyed by the request`,
+  'ee/ask/src/assistant/told.ts requests': `${PER_CALL}: keyed by the request`,
   'ee/ask/src/assistant/thread-answer.ts ORIGINAL': `${INFRASTRUCTURE}: fixed names`,
   'ee/ask/src/assistant/thread-answer.ts ASK_EXPECTED': `${INFRASTRUCTURE}: fixed names`,
   'ee/ask/src/assistant/turn-audit.ts PROVENANCE': `${INFRASTRUCTURE}: fixed names`,
