@@ -1,0 +1,400 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { entityViewKey, EXTENSION_STREAM_MEDIA_TYPE, type AuditEvent, type EvidencePackStore } from '@neburyx/contracts';
+import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute } from '@neburyx/ee-evidence';
+import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
+import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
+import { createRolePolicy } from '@neburyx/ee-policy';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { fileQueryDepsOf } from '../gate/file-query.js';
+import type { ExecuteCall } from '../gate/executor.js';
+import { packMappingText, PACKS } from '../testing/pack-fixtures.js';
+import { packRig, type PackRig } from '../testing/agent-pack-rig.js';
+import { createAgentScript } from '../testing/agent-script.js';
+import { memoryAppStore } from '../testing/app-store.js';
+import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
+import { typologyFile } from '../testing/assistant-turns.js';
+import { changingRecord } from '../testing/changing-record.js';
+import { el, exportMapping, exportWebRoot, startExportRig } from '../testing/export-rig.js';
+import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { parseMapping } from '../mapping/load.js';
+import type { ReadRecordedRules } from '../type-rules/against-record.js';
+import { declaredTypesIn } from './source-decision.js';
+
+afterAll(() => {
+  rmSync(exportWebRoot, { recursive: true, force: true });
+  removeAskFolders();
+});
+
+const deniedIn = (events: readonly AuditEvent[]) => events.filter((event) => event.result === 'denied');
+
+describe.each(PACKS.map((pack) => [pack] as const))('an agent run on the %s pack while the record of the rules changes', (pack) => {
+  async function held() {
+    const sourceId = parseMapping(packMappingText(pack), 'neburyx.yaml').sources[0]?.id ?? '';
+    const record = changingRecord(sourceId);
+    let release: () => void = () => undefined;
+    const rig = await packRig(pack, {}, new Promise<void>((resolve) => (release = resolve)), undefined, { file: { text: packMappingText(pack), role: 'investigator', record: record.read } });
+    return { rig, record, release };
+  }
+  /** The row of an ended run, read from the store: the run's status is refused while the record differs. */
+  const endedRow = async (rig: PackRig, runId: string) => {
+    await vi.waitFor(() => expect(['running', 'waiting']).not.toContain(rig.store.rows.get(runId)?.state), { timeout: 10_000, interval: 10 });
+    await vi.waitFor(() => expect(rig.events(runId).map((event) => event.action)).toContain('agent.run.closed'));
+    return rig.store.rows.get(runId);
+  };
+
+  it('refuses the read in progress and every later one, ends as a failed run and not as lost access, and keeps no result', async () => {
+    const { rig, record, release } = await held();
+    const runId = await rig.begin();
+    await vi.waitFor(() => expect(rig.gateCalls.length).toBeGreaterThan(0));
+    record.differ();
+    const calls = rig.gateCalls.length;
+    release();
+
+    const row = await endedRow(rig, runId);
+    expect(row).toMatchObject({ state: 'failed', cause: 'dispatch-error', entries: [], leads: [] });
+    expect(rig.gateCalls).toHaveLength(calls);
+    expect(deniedIn(rig.durable)).toEqual([]);
+    expect(deniedIn(rig.app.events)).toEqual([]);
+    const refused = await rig.result(runId);
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json()).toMatchObject({ error: { code: 'SOURCE_UNAVAILABLE', details: { reason: 'unreachable' } } });
+
+    record.restore();
+    expect(await rig.status(runId)).toMatchObject({ state: 'failed', cause: 'dispatch-error' });
+    expect((await rig.result(runId)).statusCode).toBe(404);
+    await rig.stop();
+  });
+
+  it('gives no result when the record changes while the run is being closed', async () => {
+    const sourceId = parseMapping(packMappingText(pack), 'neburyx.yaml').sources[0]?.id ?? '';
+    const record = changingRecord(sourceId);
+    const rig = await packRig(pack, {}, undefined, (deps) => {
+      const durable = deps.durable;
+      Object.assign(deps, {
+        durable: () => {
+          const sink = durable();
+          return sink && { record: (...given: Parameters<typeof sink.record>) => {
+            if (given[0].action === 'agent.run.closed') record.differ();
+            return sink.record(...given);
+          } };
+        },
+      });
+    }, { file: { text: packMappingText(pack), role: 'investigator', record: record.read } });
+    const runId = await rig.begin();
+
+    await vi.waitFor(() => expect(rig.events(runId).map((event) => event.action)).toContain('agent.run.expired'), { timeout: 10_000, interval: 10 });
+    await vi.waitFor(() => expect(rig.store.rows.get(runId)?.state).toBe('failed'));
+    expect(rig.store.rows.get(runId)).toMatchObject({ cause: 'dispatch-error', recordCleared: true, entries: [], leads: [] });
+    record.restore();
+    expect((await rig.result(runId)).statusCode).toBe(404);
+    await rig.stop();
+  });
+});
+
+describe('the start of a run while the record of the rules cannot be read for a moment', () => {
+  const pack = PACKS[0];
+
+  it('is never answered as a selection that names nothing, at whichever read of the record it fails, and the same key starts the run afterwards', async () => {
+    const source = parseMapping(packMappingText(pack), 'neburyx.yaml').sources[0];
+    const sourceId = source?.id ?? '';
+    const record = changingRecord(sourceId);
+    let reads = 0;
+    let failing = 0;
+    const read: ReadRecordedRules = (asked) => (++reads === failing ? Promise.reject(new Error('the database is down')) : record.read(asked));
+    const rig = await packRig(pack, {}, undefined, undefined, { file: { text: packMappingText(pack), role: 'investigator', record: read } });
+    const selection = [entityViewKey({ sourceId, entityType: rig.shape.anchor.type, stableId: 'S-1' })];
+    const start = (key: string) => rig.app.app.inject({ method: 'POST', url: rig.url, headers: { 'content-type': 'application/json', 'idempotency-key': key }, payload: { sourceId, selection } });
+
+    const answers: number[] = [];
+    for (let at = 1, reached = true; reached; at += 1) {
+      const key = `agent-run-${randomUUID()}`;
+      failing = reads + at;
+      const first = await start(key);
+      reached = reads >= failing;
+      failing = 0;
+      answers.push(first.statusCode);
+      const again = first.statusCode === 200 ? first : await start(key);
+      expect(again.statusCode, `read ${at}: ${again.body}`).toBe(200);
+      await rig.ended(again.json<{ runId: string }>().runId);
+    }
+    expect(answers).not.toContain(400);
+    await rig.stop();
+  });
+});
+
+const UNREACHABLE = { error: { code: 'SOURCE_UNAVAILABLE', details: { reason: 'unreachable' } } };
+const entity = el('widget', 'W-1');
+const VIEW_EXPORT = { kind: 'view', format: 'json', entities: [entity], edges: [], aggregates: [], derived: [] };
+const TABLE_EXPORT = { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', 'type'], rows: [entity] };
+/** The last read of the source an export makes is followed by the event of this action and by no other read. */
+const LAST_READ_ACTION = 'entity.degree_preview';
+
+/** The application with the evidence routes over a pack store in memory, its record changing when a test says so. */
+async function filesRig() {
+  const record = changingRecord();
+  const at: { action?: string; signing?: boolean; storing?: boolean } = {};
+  const inner = createStubEvidencePackStore();
+  const store: EvidencePackStore = {
+    ...inner,
+    append: (input, chunks, inTransaction) => {
+      if (at.storing === true) record.differ();
+      return inner.append(input, chunks, inTransaction);
+    },
+  };
+  const signer = { ...testSigner, sign: (...given: Parameters<typeof testSigner.sign>) => (at.signing === true && record.differ(), testSigner.sign(...given)) };
+  const durable: AuditEvent[] = [];
+  const sink = { record: async (event: AuditEvent) => void durable.push(event) };
+  const current = () => ({ ready: true as const, store, signer });
+  const deps = { current, durable: () => sink, logger: () => undefined };
+  const rig = await startExportRig({
+    extension: { name: 'evidence', routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => sink }), createPackReadRoute(deps), createPackDownloadRoute(deps)] }] },
+    previewOn: true,
+    policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
+    declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, record.read),
+    principal: () => ({ role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }),
+    failAudit: (action) => (action === at.action && record.differ(), false),
+  });
+  const investigation = await rig.open();
+  const exportOf = (body: object, key = rig.newKey()) => rig.create(investigation.id, body, key);
+  const capture = (key = rig.newKey()) => rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': key }, payload: { entities: [entity], edges: [] } });
+  const write = rig.files.write.bind(rig.files);
+  const writes = vi.fn(write);
+  rig.files.write = writes;
+  /** Every event of the application: of the queue, of the store's own transaction and of the durable writer of the packs. */
+  const events = () => [...rig.events, ...durable];
+  const kept = async () => ({ ready: rig.store.exports.rows.filter((row) => row.status === 'ready').length, files: (await rig.files.list()).length, packs: (await inner.list({ investigationId: investigation.id, limit: 10 })).packs.length });
+  return { rig, record, at, investigation, exportOf, capture, writes, write, events, kept };
+}
+
+describe('a file being made while the record of the rules changes', () => {
+  const nothing = { ready: 0, files: 0, packs: 0 };
+
+  it.each([
+    ['a view export', VIEW_EXPORT],
+    ['a table export', TABLE_EXPORT],
+    ['a picture export', { ...VIEW_EXPORT, format: 'png' }],
+  ])('refuses %s whose record changes after its last read, keeps and writes nothing, and makes it once the record is put back', async (_name, body) => {
+    const made = await filesRig();
+    const key = made.rig.newKey();
+    made.at.action = LAST_READ_ACTION;
+
+    const refused = await made.exportOf(body, key);
+    expect(refused.statusCode, refused.body).toBe(503);
+    expect(refused.json()).toMatchObject(UNREACHABLE);
+    expect(made.writes).not.toHaveBeenCalled();
+    expect(made.rig.store.exports.rows).toEqual([]);
+    expect(made.events().map((event) => event.action)).not.toContain('export.create');
+    expect(deniedIn(made.events())).toEqual([]);
+
+    made.at.action = undefined;
+    made.record.restore();
+    expect((await made.exportOf(body, key)).statusCode).toBe(201);
+    await made.rig.stop();
+  });
+
+  it.each([
+    ['a view export', VIEW_EXPORT],
+    ['a table export', TABLE_EXPORT],
+  ])('refuses %s whose record changes while its file is written, and keeps neither the file nor a ready export', async (_name, body) => {
+    const made = await filesRig();
+    const key = made.rig.newKey();
+    made.writes.mockImplementationOnce((id, bytes) => {
+      made.record.differ();
+      return made.write(id, bytes);
+    });
+
+    const refused = await made.exportOf(body, key);
+    expect(refused.statusCode, refused.body).toBe(503);
+    expect(refused.json()).toMatchObject(UNREACHABLE);
+    expect(made.writes).toHaveBeenCalledOnce();
+    expect(await made.kept()).toEqual(nothing);
+    expect(made.events().map((event) => event.action)).not.toContain('export.create');
+    expect(deniedIn(made.events())).toEqual([]);
+
+    made.record.restore();
+    expect((await made.exportOf(body, key)).statusCode).toBe(201);
+    await made.rig.stop();
+  });
+
+  it.each([
+    ['after its reads, while it is signed', 'signing'],
+    ['while it is handed to the store', 'storing'],
+  ] as const)('refuses an evidence pack whose record changes %s, stores no pack, and captures it once the record is put back', async (_name, when) => {
+    const made = await filesRig();
+    const key = made.rig.newKey();
+    made.at[when] = true;
+
+    const refused = await made.capture(key);
+    expect(refused.statusCode, refused.body).toBe(503);
+    expect(refused.json()).toMatchObject(UNREACHABLE);
+    expect(await made.kept()).toEqual(nothing);
+    expect(made.events().map((event) => event.action)).not.toContain('evidence.pack.create');
+    expect(deniedIn(made.events())).toEqual([]);
+
+    made.at[when] = false;
+    made.record.restore();
+    expect((await made.capture(key)).statusCode).toBe(201);
+    expect(await made.kept()).toMatchObject({ packs: 1 });
+    await made.rig.stop();
+  });
+});
+
+describe('a file handed over before a rule was added', () => {
+  it('is refused at its next download by the process started with the rule, an evidence pack too', async () => {
+    const appStore = memoryAppStore();
+    const packs = createStubEvidencePackStore();
+    const sink = { record: async () => undefined };
+    const current = () => ({ ready: true as const, store: packs, signer: testSigner });
+    const deps = { current, durable: () => sink, logger: () => undefined };
+    /** One start of the application over the one database, with the rule its file holds. */
+    const startedWith = (hiddenTypes?: { investigator: { entities: string[] } }) =>
+      startExportRig({
+        store: appStore,
+        ...(hiddenTypes === undefined ? { shippedPolicy: true } : { hiddenTypes }),
+        previewOn: true,
+        principal: () => ({ role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }),
+        extension: { name: 'evidence', routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => sink }), createPackReadRoute(deps), createPackDownloadRoute(deps)] }] },
+      });
+
+    const before = await startedWith();
+    const investigation = await before.open();
+    const made = await before.create(investigation.id, VIEW_EXPORT);
+    const captured = await before.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': before.newKey() }, payload: { entities: [entity], edges: [] } });
+    const exportId = made.json<{ id: string }>().id;
+    const packUrl = `/v1/evidence-packs/${captured.json<{ packId: string }>().packId}`;
+    expect((await before.download(exportId)).statusCode).toBe(200);
+    expect((await before.app.inject({ url: `${packUrl}/download` })).statusCode).toBe(200);
+    await before.stop();
+
+    const unchanged = await startedWith();
+    expect((await unchanged.app.inject({ url: `${packUrl}/download` })).statusCode).toBe(200);
+    await unchanged.stop();
+
+    const after = await startedWith({ investigator: { entities: ['gadget'] } });
+    const download = await after.download(exportId);
+    expect(download.statusCode, download.body).toBe(403);
+    expect(download.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    for (const url of [packUrl, `${packUrl}/download`]) {
+      const pack = await after.app.inject({ url });
+      expect(pack.statusCode, pack.body).toBe(403);
+      expect(pack.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'pack-access-changed' } } });
+    }
+    await after.stop();
+  });
+});
+
+const ROUTED = '{"route":"ask","intent":"widgetById","entities":{"id":"W-1"}}';
+const DONE = '{"done":true}';
+/** A sentence only the answer of a turn holds. */
+const SENTENCE = 'Widget W-1 is listed.';
+const ANSWER = JSON.stringify({ sentences: [{ text: SENTENCE, cites: ['r1'] }] });
+const INTENTS = { widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } } };
+
+/** The real application with the assistant on, over a model stand-in that runs `onCall` with the number of each call before it replies. */
+async function turnRig(onCall: (call: number) => void) {
+  const record = changingRecord();
+  const script = createAgentScript();
+  const replies = [ROUTED, DONE, ANSWER];
+  let next = 0;
+  const bodies: string[] = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+    request.on('end', () => {
+      bodies.push(body);
+      onCall(bodies.length);
+      const content = script.content(body, () => replies[Math.min(next++, replies.length - 1)] ?? DONE);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ id: `msg_${bodies.length}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content, stop_reason: content.some((block) => block['type'] === 'tool_use') ? 'tool_use' : 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, assistantRunStore: () => createMemoryAssistantRunStore(), assistantThreadStore: () => createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
+  expect(await extension.configure?.({}, { NEBURYX_ASK_API_KEY: 'a-test-key', NEBURYX_ASSISTANT_TYPOLOGY_FILE: typologyFile(), NEBURYX_ASSISTANT_MAX_STEPS: '1', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS) }, { sourceIds: ['demo'], features: { ask: false, summary: false, assistant: true } })).toEqual({ ok: true });
+  const events: AuditEvent[] = [];
+  const sink = { record: async (event: AuditEvent) => void events.push(event) };
+  extension.attachAudit?.(sink);
+  extension.attachDurableAudit?.(sink);
+  const reads: ExecuteCall[] = [];
+  let investigationId = '';
+  const rig = await startExportRig({
+    extension,
+    previewOn: true,
+    directAudit: true,
+    policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
+    declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, record.read),
+    principal: () => ({ role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }),
+    fileQueries: fileQueryDepsOf(() => extension.askFolder()),
+    answer: (call) => void (investigationId !== '' && reads.push(call)),
+  });
+  investigationId = (await rig.open()).id;
+  const post = (headers: Record<string, string> = {}) => rig.app.inject({ method: 'POST', url: '/v1/assistant/turns', headers, payload: { sourceId: 'demo', investigationId, message: 'Show W-1', viewElementKeys: [] } });
+  const stop = async (): Promise<void> => {
+    await rig.stop();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
+  return { record, rig, post, bodies, reads, events, stop };
+}
+
+const linesOf = (body: string) => body.split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as { event: string; phase?: string; code?: string; details?: unknown });
+const STREAMED = { accept: EXTENSION_STREAM_MEDIA_TYPE };
+
+describe('a turn of the assistant while the record of the rules changes', () => {
+  const changingAt = async (at: number) => {
+    let change: () => void = () => undefined;
+    const turn = await turnRig((call) => void (call === at && change()));
+    change = turn.record.differ;
+    return turn;
+  };
+
+  it('answers the turn while the record is unchanged', async () => {
+    const turn = await changingAt(0);
+    const answer = await turn.post(STREAMED);
+    expect(linesOf(answer.body).at(-1)).toMatchObject({ event: 'answer' });
+    expect(answer.body).toContain(SENTENCE);
+    await turn.stop();
+  });
+
+  it.each([
+    ['while its message is routed', 1],
+    ['while the model chooses its read', 2],
+    ['while the model writes the answer', 3],
+  ] as const)('ends a streamed turn as a source that cannot be reached when the record changes %s, and releases nothing more', async (_name, at) => {
+    const turn = await changingAt(at);
+    const answer = await turn.post(STREAMED);
+
+    const lines = answer.headers['content-type'] === EXTENSION_STREAM_MEDIA_TYPE ? linesOf(answer.body) : [];
+    if (lines.length === 0) {
+      expect(answer.statusCode, answer.body).toBe(503);
+      expect(answer.json()).toMatchObject({ error: { code: 'SOURCE_UNAVAILABLE', details: { reason: 'unreachable' } } });
+    } else expect(lines.at(-1)).toMatchObject({ event: 'error', code: 'SOURCE_UNAVAILABLE', details: { reason: 'unreachable' } });
+    expect(lines.map((line) => line.event)).not.toContain('answer');
+    expect(answer.body).not.toContain(SENTENCE);
+    if (at < 3) expect(lines.map((line) => line.phase)).not.toContain('reading');
+    expect(deniedIn([...turn.events, ...turn.rig.events])).toEqual([]);
+    await turn.stop();
+  });
+
+  it.each([
+    ['while its message is routed', 1],
+    ['while the model writes the answer', 3],
+  ] as const)('answers a turn that is not streamed the same way when the record changes %s', async (_name, at) => {
+    const turn = await changingAt(at);
+    const answer = await turn.post();
+    expect(answer.statusCode, answer.body).toBe(503);
+    expect(answer.json()).toMatchObject({ error: { code: 'SOURCE_UNAVAILABLE', details: { reason: 'unreachable' } } });
+    expect(answer.body).not.toContain(SENTENCE);
+    await turn.stop();
+  });
+
+  it('makes no read of the source after the record has changed', async () => {
+    const turn = await changingAt(1);
+    await turn.post(STREAMED);
+    expect(turn.reads).toEqual([]);
+    await turn.stop();
+  });
+});

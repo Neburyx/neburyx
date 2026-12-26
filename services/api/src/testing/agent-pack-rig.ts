@@ -8,6 +8,7 @@ import { expect, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { parseMapping } from '../mapping/load.js';
 import type { EntityModel, PresetModel, SourceModel } from '../mapping/model.js';
+import type { ReadRecordedRules } from '../type-rules/against-record.js';
 import { fileRules, storeOf, type RuledRole } from './file-rules.js';
 import { lookupAnswer } from './held-elements.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
@@ -83,8 +84,8 @@ function shapeOf(source: SourceModel) {
  * exists, and the pack's first shared-attribute pattern matches the selected start and one other start through one shared element. Everything else the source is asked for answers nothing.
  */
 /** `compose` sees the lifecycle's members and runs as they are composed, after the rig takes them: a test hook of the extension's own. */
-/** `gate` sets the gate's own options: the schema read reuse and the count of schema reads, which a canary switches off, and a policy that restricts the person. With `file`, the pack's mapping is that text, and a person signed in with the role is answered under the shipped role policy and the text's type rules. */
-export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally' | 'policy' | 'declaredTypesOf'> & { readonly file?: { readonly text: string; readonly role: RuledRole }; readonly linksReadBack?: boolean; readonly fewPatterns?: 'seeded' | 'seeded-and-next' } = {}) {
+/** `gate` sets the gate's own options: the schema read reuse and the count of schema reads, which a canary switches off, and a policy that restricts the person. With `file`, the pack's mapping is that text, and a person signed in with the role is answered under the shipped role policy and the text's type rules; with its `record`, each decision also asks that record of the rules. */
+export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally' | 'policy' | 'declaredTypesOf'> & { readonly file?: { readonly text: string; readonly role: RuledRole; readonly record?: ReadRecordedRules }; readonly linksReadBack?: boolean; readonly fewPatterns?: 'seeded' | 'seeded-and-next' } = {}) {
   const { linksReadBack = false, fewPatterns, file, ...options } = gate;
   const model = await countingModel();
   const durable: AuditEvent[] = [];
@@ -205,7 +206,7 @@ export async function packRig(pack: Pack, env: Readonly<Record<string, string>> 
     if (hold !== undefined && armed) await hold;
     return (await lookupAnswer(call, mapping, scripted)) ?? scripted(call);
   };
-  const app = await startSearchApp({ mapping, respond, ...options, ...(file === undefined ? {} : fileRules(mapping)), appOptions: { extension, previewOn: true, ...(file === undefined ? {} : { store: storeOf(file.role, source.id) }) } });
+  const app = await startSearchApp({ mapping, respond, ...options, ...(file === undefined ? {} : fileRules(mapping, file.record)), appOptions: { extension, previewOn: true, ...(file === undefined ? {} : { store: storeOf(file.role, source.id) }) } });
   const opened = await app.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: source.id, entity: { sourceId: source.id, entityType: shape.anchor.type, stableId: 'S-1' } } });
   const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation;
   const url = `/v1/agent/investigations/${investigation.id}/runs`;

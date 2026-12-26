@@ -3,6 +3,7 @@ import { parse, stringify } from 'yaml';
 import { declaredTypesIn } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
 import { typeRestrictionsIn } from '../mapping/type-rules.js';
+import type { ReadRecordedRules } from '../type-rules/against-record.js';
 import { memoryAppStore, type MemoryAppStore } from './app-store.js';
 import { TEST_REFERENCE_KEYS } from './gate.js';
 import type { Json } from './mapping.js';
@@ -18,10 +19,10 @@ export const ruledFileOf = (...sources: readonly Json[]): string => asText({ ...
 
 export type RuledRole = 'administrator' | 'investigator';
 
-/** What the application puts together from a mapping file that has type rules: the shipped role policy under them, and the declared types its decisions are held to. */
-export const fileRules = (mapping: MappingModel) => ({
+/** What the application puts together from a mapping file that has type rules: the shipped role policy under them, and the declared types its decisions are held to. With `record`, a decision also asks it whether the rules are the recorded ones. */
+export const fileRules = (mapping: MappingModel, record?: ReadRecordedRules) => ({
   policy: createRolePolicy({ typeRestrictionsOf: typeRestrictionsIn(mapping) }),
-  declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion),
+  declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, record),
 });
 
 /** What a session holds of a signed-in person of a role who is granted the source. */
