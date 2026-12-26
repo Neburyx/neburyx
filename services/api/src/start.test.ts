@@ -433,7 +433,7 @@ describe('a mode in a build with sign-in code', () => {
     const differ = (): void => void (record.rules = { demo: { viewer: { entities: ['node_a'], labels: ['NodeA'], relationships: [] } } });
     const said = () => started.lines.filter((line) => logLineSchema.parse(JSON.parse(line)).event === 'source.type_rules_differ');
     const severalTicks = () => new Promise((resolve) => setTimeout(resolve, 60));
-    return { result, executor, applyPingState, differ, said, severalTicks };
+    return { result, executor, applyPingState, checks: store.checks, differ, said, severalTicks };
   }
 
   it('while it runs, pings no source whose recorded rules are other ones, writes nothing of it and says so once', async () => {
@@ -465,6 +465,29 @@ describe('a mode in a build with sign-in code', () => {
     await app.severalTicks();
 
     expect(app.executor.calls.slice(before).map((call) => call.templateId)).toEqual(['connectivity']);
+    await app.result.app.close();
+  });
+
+  it('while it runs, stores nothing of a first check during which other rules were recorded for the source', async () => {
+    let up = false;
+    let reads = 0;
+    let reached = (): void => undefined;
+    const app = await pinging('running-check', () => {
+      if (!up) return { status: 'unavailable', reason: 'unreachable' };
+      // the ping's own read comes first, and the second is the first check's
+      if ((reads += 1) === 2) reached();
+      return { status: 'rows', rows: [SERVER_ROW] };
+    });
+    reached = app.differ;
+    await app.severalTicks();
+    // the start stores its own check of the source while it is down
+    const before = app.checks.length;
+    up = true;
+    await vi.waitFor(() => expect(app.said()).toHaveLength(1));
+    await app.severalTicks();
+
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(app.checks).toHaveLength(before);
     await app.result.app.close();
   });
 
