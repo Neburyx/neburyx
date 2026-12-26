@@ -76,7 +76,9 @@ function readOnlyText(test: LastTest): string {
 
 export function healthFacts(summary: SourceSummary, view: LastTestView): readonly Fact[] {
   const { labels } = COPY;
-  const mapping: Fact[] = summary.mappingSummary === null ? [] : [{ label: labels.mappingValid, value: mappingText(summary.mappingSummary) }];
+  // the server may not serve a source that has no mapping summary, and withholds what its tests found, so nothing is said of them
+  if (summary.mappingSummary === null) return [{ label: labels.lastTest, value: view.kind === 'never' ? COPY.neverTested : formatUtc(view.kind === 'tested' ? view.test.checkedAt : view.checkedAt) }];
+  const mapping: Fact[] = [{ label: labels.mappingValid, value: mappingText(summary.mappingSummary) }];
   switch (view.kind) {
     case 'never':
       return [{ label: labels.lastTest, value: COPY.neverTested }, { label: labels.connection, value: COPY.notTestedYet }, { label: labels.readOnlyVerified, value: COPY.notTestedYet }, ...mapping];

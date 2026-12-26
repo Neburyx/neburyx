@@ -202,4 +202,19 @@ describe('a source whose recorded type rules are not those of this process', () 
     expect(cache.get('alpha')).toBe('unknown');
     expect(ping.metrics.snapshot()['alpha']).toEqual({ attempts: 1, reachable: 0, unreachable: 0, skipped: 1 });
   });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['answered', () => Promise.resolve(undefined)],
+    ['failed', () => Promise.reject(new AppError('SOURCE_UNAVAILABLE', undefined, 'unreachable'))],
+  ])('keeps nothing of a read that %s where other rules were recorded while it ran', async (_name, read) => {
+    const system = { run: vi.fn(read) } as unknown as SystemRunner;
+    const cache = createReachabilityCache(ids);
+    let asked = 0;
+    const ping = createScheduledPing({ system, mapping, cache, confirmRules: (sourceId) => (sourceId === 'alpha' && (asked += 1) > 1 ? Promise.reject(new UnrecordedRules()) : Promise.resolve()) });
+    const results = await ping.run();
+
+    expect(results.find((result) => result.sourceId === 'alpha')).toMatchObject({ skipped: true, failure: null, reason: null, cause: 'SOURCE_UNAVAILABLE:unreachable' });
+    expect(cache.get('alpha')).toBe('unknown');
+    expect(system.run).toHaveBeenCalledTimes(2);
+  });
 });

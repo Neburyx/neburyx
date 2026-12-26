@@ -72,7 +72,12 @@ export function createScheduledPing(deps: ScheduledPingDeps): ScheduledPing {
     let failure: FailureReason | null = null;
     try {
       await deps.confirmRules?.(sourceId);
-      await deps.system.run({ traceId: `tr-ping-${sourceId}`, sourceId, templateId: CONNECTIVITY_ID, params: {}, limit: 1 });
+      try {
+        await deps.system.run({ traceId: `tr-ping-${sourceId}`, sourceId, templateId: CONNECTIVITY_ID, params: {}, limit: 1 });
+      } finally {
+        // asked again once the read is over, answered or not: nothing is kept of a source that other rules were recorded for meanwhile
+        await deps.confirmRules?.(sourceId);
+      }
       current = 'reachable';
     } catch (error) {
       const found = failureReasonOf(error);
