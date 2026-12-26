@@ -476,6 +476,8 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
       const built = listing === undefined ? undefined : buildPatternCatalog(listing);
       // the application's classifier: the one it was given, or the extension's own, or the Community default that says it is not available
       const { askClassifier: classifier } = request;
+      // the question is sent to the model only for the access the request began with
+      await beforeRun(options, request, ASK_QUESTION_ACTION, body.sourceId, async () => request.confirmPerson?.());
       let classified;
       try {
         classified = await classifier.classify({ sourceId: body.sourceId, question: body.question, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, request.signal);

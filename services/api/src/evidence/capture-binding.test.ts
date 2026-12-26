@@ -2,8 +2,11 @@ import { rmSync } from 'node:fs';
 import { errorResponseSchema, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
+import type { Principal } from '../seams/seams.js';
 import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
+import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -58,5 +61,41 @@ describe('a capture whose policy version changes while the view is read, also wh
     }
     // the first decision of a capture is the one the idempotency key is kept under, which a flip there does not refuse
     expect(refused).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('a capture by a person whose access changed while the view was read', () => {
+  const started: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+
+  it.each([
+    ['their role', { ...started, role: 'viewer' } as const],
+    ['their being disabled', undefined],
+  ])('answers pack-binding-changed and keeps no pack or capture event, for %s', async (_change, changed) => {
+    const store = createStubEvidencePackStore();
+    const successes: string[] = [];
+    const person: { now: Principal | undefined } = { now: started };
+    const extension: ProfileExtension = {
+      name: 'evidence',
+      routeGroups: [{ routes: [createCaptureRoute({ current: () => ({ ready: true as const, store, signer: testSigner }), audit: () => ({ record: async (event) => void successes.push(event.action) }) })] }],
+    };
+    let armed = false;
+    const rig = await startExportRig({
+      extension,
+      policy: createRolePolicy(),
+      principals: { resolve: () => Promise.resolve(started), current: () => Promise.resolve(person.now) },
+      // the person changes as the source answers, so after the request began and before anything is kept
+      answer: () => {
+        if (armed) person.now = changed;
+        return undefined;
+      },
+    });
+    const investigation = await rig.open();
+    armed = true;
+    const response = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': 'capture-person-000001-abc' }, payload: JSON.stringify(view) });
+    expect(response.statusCode, response.body).toBe(409);
+    expect(response.json()).toMatchObject({ error: { code: 'CONFLICT', details: { reason: 'pack-binding-changed' } } });
+    expect((await store.list({ investigationId: investigation.id, limit: 10 })).packs).toEqual([]);
+    expect(successes).toEqual([]);
+    await rig.stop();
   });
 });

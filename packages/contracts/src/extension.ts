@@ -190,6 +190,13 @@ export interface ExtensionRequest {
    * A yes is given once the event of the reveal is stored, and the call rejects when it cannot be. Absent, no.
    */
   readonly revealValues?: (sourceId: string) => Promise<boolean>;
+  /**
+   * Reads the person of the request once more before anything is sent for them, a model call among it: rejects when their role or grants are no longer those the request began with, or they cannot be read. Absent where no
+   * person can be read again.
+   */
+  readonly confirmPerson?: () => Promise<void>;
+  /** `confirmPerson`, as the look before something is kept and answered: the answer is not checked again. `changedAs` is the reason a changed access answers with. */
+  readonly confirmBeforeKeeping?: (changedAs?: 'pack-binding-changed') => Promise<void>;
   /** Aborted when the client gives up the request. */
   readonly signal: AbortSignal;
   /** Sends an event to the client of a streamed request: the name of one of the route's `stream.events` and its members, checked against that event's schema. Absent unless the route declares a stream and the client asked for one. Nothing sent here is logged. */

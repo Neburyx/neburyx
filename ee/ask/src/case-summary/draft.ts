@@ -101,6 +101,8 @@ export interface DraftOptions {
     beforeCall(call: { readonly number: number; readonly instructions: string; readonly values: string; readonly startedAt: Date }): Promise<void>;
     afterCall(end: Omit<SummaryCallEnd, 'runId'>): Promise<void>;
   };
+  /** Asked before each call, ahead of its record: one that rejects ends the draft with its rejection and nothing more sent. */
+  readonly confirmPerson?: (() => Promise<void>) | undefined;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -161,6 +163,7 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
     try {
       const sentAt = now();
       if (estimateTokens(options.instructions, values) > (options.maxInputTokens ?? NO_GUARD)) return { status: 'tooLarge', calls };
+      await options.confirmPerson?.();
       await options.stillAllowed?.();
       await options.record?.beforeCall({ number, instructions: options.instructions, values, startedAt: new Date(sentAt) });
       if (options.signal.aborted) {

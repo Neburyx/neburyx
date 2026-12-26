@@ -2,13 +2,12 @@ import { COMMUNITY_POLICY_VERSION, LOOKUP_APPROVAL_MINUTES, sameAllowance, type 
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
-import { noteWithheld } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import { sourceStateOf } from '../investigations/investigation-service.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
-import { hasRevealPermit } from '../masking/reveal-permit.js';
+import type { RequestRelease } from '../identity/release-check.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
 import { openApproval, sourceMarkOf, type Approval } from './approval.js';
@@ -31,7 +30,7 @@ interface Call {
 }
 
 export interface LookupSender {
-  send(call: Call & { readonly request: LookupSendRequest }): Promise<LookupSendResponse>;
+  send(call: Call & { readonly request: LookupSendRequest; readonly release?: RequestRelease }): Promise<LookupSendResponse>;
   /** Uses an approval up so it can never be sent; nothing leaves. */
   deny(call: { readonly traceId: string; readonly principal: Principal; readonly approvalToken: string }): Promise<void>;
 }
@@ -46,8 +45,6 @@ interface Deps {
   readonly answerTagsFor?: (principal: Principal, sourceId: string) => AnswerTags;
   readonly running: LookupRunning;
   readonly transport: LookupTransport;
-  /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
-  readonly stillAllowed?: ((principal: Principal) => Promise<unknown>) | undefined;
   readonly sign: (text: string) => string;
   /** What the event keeps of the payload's hash: keyed, so the trail confirms no guess of what was sent. */
   readonly recordedHash: (payloadHash: string) => string;
@@ -173,11 +170,14 @@ export function createLookupSender(deps: Deps): LookupSender {
         if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: deps.recordedHash(built.hash) } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
 
         // a payload leaves only while the person is who the request started as, asked last, after its record is stored
+        const withheld = { resourceType: base.resourceType, resourceRef: base.resourceRef, sourceId: base.sourceId, investigationId: base.investigationId };
+        call.release?.actsAs(SEND_AUDIT_ACTION);
         try {
-          await deps.stillAllowed?.(principal);
+          await call.release?.confirm(withheld);
         } catch (error) {
-          if (error instanceof AppError && error.code === 'ACCESS_DENIED') await noteWithheld(deps.refusalAudit, base, deps.logger);
           if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+          // a lost source answers as one, every other change as a changed lookup
+          if (error instanceof AppError && error.code === 'NOT_FOUND') throw error;
           throw changed();
         }
 
@@ -213,14 +213,12 @@ export function createLookupSender(deps: Deps): LookupSender {
 
         // the second record is stored before the answer is shown or used; when it cannot be, the answer is withheld and the send is unconfirmed
         if (!(await recordOutcome(outcome, code, read.bytes, read.dispatched))) throw new AppError('AUDIT_UNAVAILABLE', { sent: true, dispatched: read.dispatched });
-        // the destination may say the values back, so its answer is given only to a person who may still reveal them
-        if (hasRevealPermit(principal)) {
-          await deps.stillAllowed?.(principal).catch(async (error: unknown) => {
-            if (!(error instanceof AppError) || error.code !== 'ACCESS_DENIED') throw error;
-            await noteWithheld(deps.refusalAudit, base, deps.logger);
-            throw new AppError('ACCESS_DENIED', { reason: 'lookup-result-withheld', dispatched: read.dispatched });
-          });
-        }
+        // the destination may say the values back, so its answer is given only to a person whose access is still what it was; the refusal says whether the payload left
+        call.release?.answersDenied('lookup-result-withheld');
+        await call.release?.confirmForRelease(withheld).catch((error: unknown) => {
+          if (!(error instanceof AppError) || error.code !== 'ACCESS_DENIED') throw error;
+          throw new AppError('ACCESS_DENIED', { reason: 'lookup-result-withheld', dispatched: read.dispatched });
+        });
         return {
           outcome,
           ...(code === undefined ? {} : { code }),

@@ -20,6 +20,9 @@ export function principalOf(request: FastifyRequest): Principal {
   return principal;
 }
 
+/** The person of the request where one was resolved: none on a public route, or a request refused before it. */
+export const resolvedPrincipalOf = (request: FastifyRequest): Principal | undefined => resolved.get(request);
+
 /** Puts the person of this request, with what the request has since been permitted, in the place of the one resolved for it. */
 export function replacePrincipal(request: FastifyRequest, principal: Principal): void {
   resolved.set(request, principal);

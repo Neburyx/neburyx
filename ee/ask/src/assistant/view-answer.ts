@@ -1,4 +1,4 @@
-import { ASSISTANT_VIEW_KEYS_MAX, readViewKeys, type AssistantFailureKind, type ElementRefs, type AssistantTurnAnswer, type ExtensionRequest, type SummaryReading, type TypeDescriptions } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, readViewKeys, type AssistantFailureKind, type ElementRefs, type AssistantTurnAnswer, type ExtensionRequest, type SummaryReading, type TypeDescriptions } from '@neburyx/contracts';
 import { type CheckedText, type CheckRunner, type Judged } from '@neburyx-kit/grounded-answers';
 import { type AuditedModelCall, type FailureCode, type GateClient } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
@@ -98,6 +98,8 @@ export interface ViewInput {
   readonly onAnswering?: () => void;
   /** Told when the elements are about to be read, which is after every check that needs no read. */
   readonly onReading?: () => void;
+  /** The request's `confirmPerson`: asked before each model call of the answer. */
+  readonly confirmPerson?: (() => Promise<void>) | undefined;
 }
 
 type StoppedBecause = 'deadline' | 'input' | 'calls';
@@ -281,6 +283,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     try {
       drafted = await draftSummary({
         call: options.model,
+        confirmPerson: input.confirmPerson,
         context: { action: auditAction, actorId: input.actorId, actorRole: input.actorRole, traceId: input.traceId, ...auditInvestigationOf(input.investigationId), sourceId: input.sourceId },
         instructions: sent.text,
         values,
@@ -365,7 +368,8 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
         },
       });
     } catch (error) {
-      if (isAuditUnavailableError(error)) throw error;
+      // a refusal of the person's access is the turn's own answer, not a failure of the service
+      if (isAuditUnavailableError(error) || error instanceof ExtensionRefusal) throw error;
       // the provider may throw when the deadline aborts it; that is the deadline, not a failure of the service
       const stopped = ended();
       // any other throw, a check that could not run included, leaves no unchecked answer and no word of its cause

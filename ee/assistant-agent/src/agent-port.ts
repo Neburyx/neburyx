@@ -30,6 +30,8 @@ export interface AgentRunOptions {
   readonly onTrim?: LibraryRunOptions['onTrim'];
   /** Called and awaited for each call the loop refuses before it asks a tool to run; one that throws ends the turn and is thrown to the caller. */
   readonly onRefused?: LibraryRunOptions['onRefused'];
+  /** Awaited before the first model call and before each one that follows a tool or a refused call; one that rejects ends the turn and is thrown to the caller, with nothing more sent. */
+  readonly beforeModelCall?: (() => Promise<void>) | undefined;
 }
 
 /**
@@ -48,6 +50,12 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
   clearTracingVariables();
   mirrorTracingOptIn();
   const byName = new Map(options.tools.map((entry) => [entry.name, entry]));
+  const { beforeModelCall, onRefused } = options;
+  /** What a tool or a refused call gives back goes to the model next, unless the loop has stopped. */
+  const beforeNext = async (): Promise<void> => {
+    if (!options.control.stop) await beforeModelCall?.();
+  };
+  await beforeModelCall?.();
   return runLibraryAgent({
     model: options.beforeModelCall === undefined ? options.model : askedBeforeEachCall(options.model, options.beforeModelCall),
     system: options.system,
@@ -58,7 +66,9 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
       if (entry === undefined) throw new Error(`no tool named ${request.name} was offered`);
       // a cancel that came while an earlier tool of the same response ran ends the turn before this one starts
       options.signal.throwIfAborted();
-      return entry.run(request.args, request, options.control);
+      const result = await entry.run(request.args, request, options.control);
+      await beforeNext();
+      return result;
     },
     control: options.control,
     maxCalls: options.maxCalls,
@@ -66,6 +76,13 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     signal: options.signal,
     ...(options.beforeCall === undefined ? {} : { beforeCall: options.beforeCall }),
     ...(options.onTrim === undefined ? {} : { onTrim: options.onTrim }),
-    ...(options.onRefused === undefined ? {} : { onRefused: options.onRefused }),
+    ...(onRefused === undefined && beforeModelCall === undefined
+      ? {}
+      : {
+          onRefused: async (refusal) => {
+            await onRefused?.(refusal);
+            await beforeNext();
+          },
+        }),
   });
 }

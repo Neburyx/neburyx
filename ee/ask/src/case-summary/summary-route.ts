@@ -108,7 +108,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
         throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
       }
       try {
-        return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion, request: body, reading, hiddenNames: under.hiddenTypes?.names, typeDescriptions: under.typeDescriptions }, request.signal);
+        return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion, request: body, reading, hiddenNames: under.hiddenTypes?.names, typeDescriptions: under.typeDescriptions, confirmPerson: request.confirmPerson }, request.signal);
       } catch (error) {
         if (isAuditUnavailableError(error)) {
           await options.refusals?.record({ facts: refusalFactsOf(error), closing: refusalRowOf(request, SUMMARY_CLOSING_ACTION, { sourceId: body.sourceId, ...auditInvestigationOf(body.investigationId) }) });

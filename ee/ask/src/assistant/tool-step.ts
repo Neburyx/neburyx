@@ -138,7 +138,7 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
   noteStep();
   let outcome;
   try {
-    outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion, request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, hiddenNames: scope.request.hiddenTypes?.(scope.sourceId)?.names, typeDescriptions: scope.request.typeDescriptions?.(scope.sourceId), maxCalls: budget, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
+    outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion, request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, hiddenNames: scope.request.hiddenTypes?.(scope.sourceId)?.names, typeDescriptions: scope.request.typeDescriptions?.(scope.sourceId), maxCalls: budget, confirmPerson: scope.request.confirmPerson, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
   } catch (error) {
     if (isAuditUnavailableError(error)) throw error;
     if (error instanceof SummaryHandled) {

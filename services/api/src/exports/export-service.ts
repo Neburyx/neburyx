@@ -15,7 +15,7 @@ import type { MappingModel } from '../mapping/model.js';
 import { retentionOf } from '../mapping/retention.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { buildSourceProfile } from '../registry/profile.js';
-import { hasRevealPermit, isRevealPermitted } from '../masking/reveal-permit.js';
+import { isRevealPermitted } from '../masking/reveal-permit.js';
 import { type AuditEvent, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
@@ -50,8 +50,6 @@ interface Deps {
   readonly readRefs: ReadRefsService;
   readonly policy: PolicyProvider;
   readonly declaredTypesOf?: DeclaredTypesOf | undefined;
-  /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
-  readonly stillAllowed?: ((principal: Principal) => Promise<unknown>) | undefined;
   /** Where the events of the export and the download go: written directly, in the change's transaction where there is one, and a failure fails the call. */
   readonly audit: AuditSink;
   /** Where the events of a refusal go: queued, and never failing the refusal. */
@@ -81,7 +79,7 @@ interface ExportDownload {
 export interface ExportService {
   create(call: CreateExportCall): Promise<CreateExportResponse>;
   get(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal }): Promise<ExportRecord>;
-  download(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal }): Promise<ExportDownload>;
+  download(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal; readonly stillAllowed?: () => Promise<boolean> }): Promise<ExportDownload>;
   /** Whether the record of a file of theirs may be told again to a person a type is hidden from: everything the file names still comes back to them. */
   showsFile(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal }, under: { readonly restriction: Restriction; readonly policyVersion: string }): Promise<boolean>;
 }
@@ -511,13 +509,8 @@ export function createExportService(deps: Deps): ExportService {
         throw new AppError('INTERNAL_ERROR');
       }
       await record({ traceId: call.traceId, principal: call.principal, sourceId: investigation.sourceId, action: EXPORT_DOWNLOAD_AUDIT_ACTION, detail: { format: row.format } });
-      // what a reveal shows leaves only while the person may still reveal: read again after the file is read and its event stored
-      if (!row.masked && hasRevealPermit(call.principal)) {
-        await deps.stillAllowed?.(call.principal).catch((error: unknown) => {
-          if (error instanceof AppError && error.code === 'ACCESS_DENIED') return refuseDownload(call, refusable, investigation.sourceId, { reason: 'access-changed', keepsFile: false, result: 'denied' });
-          throw error;
-        });
-      }
+      // the file leaves only while the person's access is still what it was: read again after the file is read and its event stored
+      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation.sourceId, { reason: 'access-changed', keepsFile: false, result: 'denied' });
       return { bytes, filename: row.filename, contentType: contentTypeOf(row.kind === 'table-csv' ? 'table-csv' : 'view', row.format) };
     },
   };

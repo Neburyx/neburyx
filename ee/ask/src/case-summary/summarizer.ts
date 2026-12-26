@@ -1,6 +1,6 @@
 import { renderForExport } from './export-render.js';
 import { createHmac, randomUUID } from 'node:crypto';
-import type { AuditResult, AuditSink, CaseSummarizer, CaseSummaryAuditDetail, CaseSummaryInput, CaseSummaryOutcome, SummarySentence } from '@neburyx/contracts';
+import { ExtensionRefusal, type AuditResult, type AuditSink, type CaseSummarizer, type CaseSummaryAuditDetail, type CaseSummaryInput, type CaseSummaryOutcome, type SummarySentence } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { AuditUnavailableError, type AuditedModelCall } from '@neburyx/ee-ai-runtime';
 import { checkTurnAccess } from '../assistant/turn-audit.js';
@@ -214,6 +214,7 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
           maxCalls: Math.min(settings.maxCalls, input.maxCalls ?? settings.maxCalls),
           totalTimeoutMs: settings.totalTimeoutMs,
           signal: input.deadline === undefined ? signal : AbortSignal.any([signal, input.deadline]),
+          confirmPerson: input.confirmPerson,
           onCall: (calls) => void (callsMade = calls),
           // a summary drafted inside an assistant turn is one of its model calls; asked for on its own, this does nothing
           stillAllowed: checkTurnAccess,
@@ -257,7 +258,8 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
         }
         // a draft that ended with the caller's own time limit, while the client has not given up, ends as the time limit: the record and the event say so
         if (!signal.aborted && input.deadline?.aborted === true) return record({ status: 'timeLimit', calls: callsMade }, lastChecked);
-        const ended = signal.aborted ? 'cancelled' : 'error';
+        // a refusal is of the person's access, so the elements read for this click are not ones to draft from
+        const ended = signal.aborted ? 'cancelled' : error instanceof ExtensionRefusal ? 'read-failed' : 'error';
         // the record of the run must end, whatever the audit does; a failure of the event alone leaves the failure the click had
         await finalize(callsMade, ended);
         await publish(callsMade, ended, 'failed', lastChecked).catch(() => undefined);

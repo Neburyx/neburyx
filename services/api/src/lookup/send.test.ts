@@ -263,6 +263,48 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect(response.body).not.toContain('was sent');
   });
 
+  /** A person shown no value, whose access changes while their lookup is under way. */
+  const CHANGES = [
+    ['the role changes', (person: Principal): Principal => ({ ...person, role: 'viewer' })],
+    ['a grant on another source is given', (person: Principal): Principal => ({ ...person, grantsVersion: 2, grants: [...(person.grants ?? []), { sourceId: 'other', viewSensitive: false }] })],
+  ] as const;
+
+  it.each(CHANGES)('sends nothing of a masked approval when %s while the record of the send is stored', async (_case, changed) => {
+    reset();
+    let person = holding(false);
+    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = changed(person))) });
+    const prepared = await prepare(rig, { mask: true });
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
+    expect(standin.requests).toEqual([]);
+    expect(withheldIn(rig.queued)).toMatchObject([{ result: 'denied', sourceId: 'demo', resourceType: 'lookup-approval' }]);
+  });
+
+  it.each(CHANGES)('withholds the result of a masked lookup when %s while the destination answers', async (_case, changed) => {
+    let person = holding(false);
+    reset((...call) => {
+      person = changed(person);
+      json(200, FOUND)(...call);
+    });
+    const rig = await started({ policy: revealingPolicy(), person: () => person });
+    const prepared = await prepare(rig, { mask: true });
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-result-withheld', dispatched: 'yes' }]);
+    expect(response.body).not.toContain(RESULT_TEXT);
+    expect(standin.requests).toHaveLength(1);
+  });
+
+  it('answers a source lost before the request leaves as one that is not there, with one denied event of the send', async () => {
+    reset();
+    let person = holding(false);
+    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = { ...person, grantsVersion: 2, grants: [] })) });
+    const prepared = await prepare(rig, { mask: true });
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+    expect(standin.requests).toEqual([]);
+    expect(rig.durable.filter((event) => event.result === 'denied').map((event) => [event.action, event.sourceId])).toEqual([['lookup.send', 'demo']]);
+  });
+
   it('queues the send as unconfirmed when nothing left after a withdrawn grant and that cannot be recorded', async () => {
     reset();
     let person = holding(true);

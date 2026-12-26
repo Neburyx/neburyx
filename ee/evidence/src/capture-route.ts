@@ -159,6 +159,8 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
       );
       const writer = deps.audit();
       if (writer === undefined) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      // looked at before the pack is kept, so that the answer which says no pack was kept is true
+      await request.confirmBeforeKeeping?.('pack-binding-changed');
       try {
         const record = await held.store.append(
           { packId, investigationId: investigation.id, sourceId: investigation.sourceId, createdBy: request.principalId, createdAtUtc: createdAt.toISOString(), sha256: built.sha256, sourceIdentityHash: view.sourceIdentityHash, policyVersion: view.policyVersion },

@@ -35,6 +35,17 @@ export async function verdictRefusal(input: VerdictOverviewInput): Promise<Assis
   if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') return plain();
   if (!readViewKeys(body.viewElementKeys, body.sourceId).ok || body.viewElementKeys.length === 0) return plain();
   const progress: ViewProgress = { calls: 0, read: 0, readStarted: false };
+  // a refusal of the person's access ends the turn: it is not an overview that could not be drawn
+  let lost: { readonly error: unknown } | undefined;
+  const check = request.confirmPerson;
+  const confirmPerson =
+    check === undefined
+      ? undefined
+      : (): Promise<void> =>
+          check().catch((error: unknown) => {
+            lost = { error };
+            throw error;
+          });
   let outcome: ViewOutcome;
   try {
     outcome = await overview({
@@ -55,10 +66,12 @@ export async function verdictRefusal(input: VerdictOverviewInput): Promise<Assis
       callsUsed: input.callsUsed,
       startedAt: input.startedAt,
       progress,
+      confirmPerson,
     });
   } catch (error) {
     if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
     if (request.signal.aborted) throw new Error('the request was cancelled');
+    if (lost !== undefined) throw lost.error;
     // the gate's own refusal of the read, or the time of the turn spent, leaves the plain refusal; anything else is a failure to be seen, as on the view path
     if (error instanceof ExtensionRefusal || input.deadline.aborted) return plain();
     throw error;

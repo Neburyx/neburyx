@@ -40,6 +40,8 @@ export interface RouterInput {
   readonly context?: string;
   /** Whether a reply that was read fits this turn; one that does not is treated as a reply that is not a route. */
   readonly accepts?: (reply: AssistantRouterReply) => boolean;
+  /** The request's `confirmPerson`: asked before each call, which rejects without the call being made. */
+  readonly confirmPerson?: (() => Promise<void>) | undefined;
 }
 
 export type RouterOutcome =
@@ -89,6 +91,7 @@ function recordable(answer: ModelAnswer): ModelAnswer {
 
 /** One call of the router: a route, a failure, or `not-a-route` for a reply that is not one. */
 async function routeOnce(options: RouterOptions, instructions: AssistantInstructions, input: RouterInput, values: string, signal: AbortSignal, call: number): Promise<RouterOutcome | 'not-a-route'> {
+  await input.confirmPerson?.();
   let answer;
   await checkTurnAccess();
   const record = startModelCall({ modelRef: options.model.modelRef, promptId: ROUTER_PROMPT_ID, promptVersion: ROUTER_PROMPT_VERSION, instructionsSha256: instructions.sha256, instructions: instructions.text, values });

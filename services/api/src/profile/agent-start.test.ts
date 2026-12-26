@@ -341,6 +341,9 @@ describe('a run of a person who changes while it works', () => {
       active = false;
       held.release();
 
+      // the run's own row, since a person who cannot act is answered no status either
+      await vi.waitFor(() => expect(rig.runs.rows.get(runId)).toMatchObject({ state: 'cancelled', cause: 'access-lost' }));
+      active = true;
       await expect(rig.ended(runId)).resolves.toMatchObject({ state: 'cancelled', cause: 'access-lost' });
       expect(rig.runs.rows.get(runId)?.entries).toEqual([]);
       expect(rig.runReads().length).toBeLessThanOrEqual(1);

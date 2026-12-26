@@ -3,6 +3,7 @@ import { makeToken } from '../reference/token.js';
 import { mapPositionReferences } from './cursor/references.js';
 import { AdapterError } from '../sources/errors.js';
 import { COMMUNITY_POLICY_VERSION, type AuditDetail, type PolicyDecision } from '@neburyx/contracts';
+import { noteSourceOf } from '../identity/request-sources.js';
 import { sourceDecisionOf } from '../identity/source-decision.js';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
 import { holdDecision } from './one-decision.js';
@@ -82,6 +83,7 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
   const principal = system ? request.principal : await personOfRead(request.principal);
   // decided before the validate stage, which refuses a request that could use a masked property as an oracle
   const decision = system ? undefined : await decisionFor(deps, { ...request, principal });
+  if (decision?.allowed === true) noteSourceOf(principal, request.sourceId, deps.catalog.find(request.templateId)?.auditAction ?? FALLBACK_AUDIT_ACTION);
   // a refused decision refuses the read at authorize; until then it is masked
   const policyMasks = decision !== undefined && (!decision.allowed || decision.maskSensitive);
   const restriction = restrictionFor(deps, request, system, decision);

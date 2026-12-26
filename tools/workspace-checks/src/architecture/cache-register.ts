@@ -37,6 +37,8 @@ const CACHE_REGISTER: Readonly<Record<string, string>> = {
   'services/api/src/db/lookup.ts running': `${INFRASTRUCTURE}: lookups of the database host in progress`,
   'services/api/src/identity/request-checks.ts transports': `${PER_CALL}: keyed by the request`,
   'services/api/src/identity/request-principal.ts resolved': `${PER_CALL}: keyed by the request`,
+  'services/api/src/identity/request-sources.ts asked': `${PER_CALL}: keyed by the person object made for one request`,
+  'services/api/src/identity/release-check.ts states': `${PER_CALL}: keyed by the request`,
   'services/api/src/masking/floor.ts sent': `${PER_CALL}: keyed by the request`,
   'services/api/src/masking/reveal-permit.ts permits': `${PER_CALL}: keyed by the person object made for one request`,
   'services/api/src/lookup/running.ts running': `${INFRASTRUCTURE}: the cancel of each lookup in progress`,

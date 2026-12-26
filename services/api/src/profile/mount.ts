@@ -1,14 +1,15 @@
 import { markAskRunner, markReadElements } from './ai-reads.js';
 import { currentGate } from './current-gate.js';
 import { unchangedPerson } from '../seams/work-person.js';
-import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AnswerTags, type ExtensionRoute, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate, type StoredElements } from '@neburyx/contracts';
+import { EXTENSION_STREAM_RESERVED_EVENTS, ExtensionRefusal, parseExtensionRefusal, type AnswerTags, type ExtensionRoute, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate, type StoredElements } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
 import { AppError, RequestCancelled, errorResponse, errorStatus } from '../errors.js';
 import { holdDecision, underOneDecision } from '../gate/one-decision.js';
 import { restrictionOf } from '../mapping/narrow.js';
-import { noteWithheld, replayDelivery, replayRefusal } from '../audit/delivery.js';
+import { replayDelivery, replayRefusal } from '../audit/delivery.js';
+import type { ReleaseCheck, RequestRelease } from '../identity/release-check.js';
 import { principalOf } from '../identity/request-principal.js';
 import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce, type ReplayedUnder } from '../exports/idempotency.js';
 import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
@@ -98,6 +99,8 @@ export interface ExtensionMount {
   readonly answerTagsFor?: (principal: Principal, sourceId: string) => AnswerTags;
   /** The approved lists for one request, with the request's signal; absent, the extension has none. */
   readonly watchlistsFor?: (context: { readonly signal: AbortSignal }) => ExtensionRequest['watchlists'];
+  /** Reads the person of a request again before anything of its answer leaves; absent, nothing is read again. */
+  readonly release?: ReleaseCheck;
   /** The signal that is aborted when the client gives up the request. */
   readonly signalOf?: (request: FastifyRequest) => AbortSignal;
   /** Aborts the signal of a request, as a client that gives up does; used when a stream outlives its limit. */
@@ -226,30 +229,20 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             if (workPerson === undefined) return built;
             return currentGate(built, { person: workPerson, gateOf: (person) => gateOf(person, traceId, signal) });
           };
-          // what a reveal shows leaves only while the person may still reveal: their access is read again before every delivery, a stored answer's too
-          let shownSource = revealedSourceOf(principal);
-          let withheld = false;
-          const stillRevealing = async (): Promise<void> => {
-            const sourceId = shownSource;
-            if (sourceId === undefined) return;
-            await workPerson?.().catch(async (error: unknown) => {
-              if (!(error instanceof AppError) || error.code !== 'ACCESS_DENIED') throw error;
-              // a stream is checked before each of its parts: one request refused is one event
-              if (!withheld) {
-                withheld = true;
-                await noteWithheld(mount.audit, { actorId: principal.id, actorRole: principal.role, sourceId, resourceType: route.url, traceId: request.id }, request.log);
-              }
-              if (route.lostAccessReason !== undefined) throw new AppError('ACCESS_DENIED', { reason: route.lostAccessReason });
-              throw error;
-            });
-          };
+          // nothing of the answer, a part of a stream or a stored one included, leaves for access the person no longer has
+          const release = mount.release?.of(request);
+          if (route.refusalAction !== undefined) release?.actsAs(route.refusalAction);
+          // a route that names the reason of lost access answers every change with it, and what a reveal shows is refused as access denied
+          const answersDenied = (sourceId: string | undefined): void => release?.answersDenied(route.lostAccessReason, sourceId);
+          const revealedSource = revealedSourceOf(principal);
+          if (route.lostAccessReason !== undefined || revealedSource !== undefined) answersDenied(revealedSource);
           const askForValues = mount.revealValuesFor?.(request);
           const revealValues =
             askForValues === undefined
               ? undefined
               : async (sourceId: string): Promise<boolean> => {
                   const given = await askForValues(sourceId);
-                  if (given) shownSource ??= sourceId;
+                  if (given) answersDenied(sourceId);
                   return given;
                 };
           const build = (): ExtensionRequest => {
@@ -270,6 +263,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               traceId: request.id,
               ...(maskWasRaised(request) ? { maskRaised: true } : {}),
               ...(revealValues === undefined ? {} : { revealValues }),
+              ...(release?.applies() === true ? personChecksOf(release) : {}),
               audit: mount.audit,
               askClassifier: mount.askClassifier !== communityAskClassifier ? mount.askClassifier : (extension.askClassifier?.() ?? mount.askClassifier),
               caseSummarizer: mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer),
@@ -343,10 +337,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             // a client that went while the answer was made gets nothing
             if (mount.signalOf?.(request).aborted === true) throw new RequestCancelled();
             const file = checked.data;
-            await stillRevealing();
             return replyOut.header('Content-Type', file.mediaType).header('Content-Disposition', `attachment; filename="${file.filename}"`).send(Buffer.from(file.bytes));
           }
-          await stillRevealing();
           return parsed.data;
           };
           if (route.stream !== undefined && live && wantsStream(request.headers.accept)) {
@@ -359,7 +351,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               writer.fail('QUERY_TIMEOUT');
               mount.abortOf?.(request);
             }, route.stream.maxMs);
-            const confirmed = shownSource !== undefined ? confirmedStream(writer, stillRevealing, () => mount.abortOf?.(request)) : undefined;
+            // a stream is past the check of an answer, so each of its parts is checked as it is delivered
+            const confirmed = release?.applies() === true ? confirmedStream(writer, () => release.confirm(), () => mount.abortOf?.(request)) : undefined;
             try {
               const answer = await produce(confirmed?.emit ?? writer.emit);
               await confirmed?.settled();
@@ -419,7 +412,6 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             }
             throw error;
           });
-          await stillRevealing();
           if (answer.replayed) replyOut.header(IDEMPOTENT_REPLAY_HEADER, 'true');
           return replyOut.code(answer.statusCode).send(answer.body);
         }),
@@ -464,6 +456,26 @@ function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principa
     // a route held to one decision is refused here too when only what is hidden changed, which the version alone does not say
     holdDecision(sourceId, { restriction: restrictionOf(decision), policyVersion: decision.policyVersion });
     return decision.policyVersion;
+  };
+}
+
+/** The members with which a route has the person of its request read again; a refusal is one of the route's own, so what it records of it says which. */
+function personChecksOf(release: RequestRelease): Pick<ExtensionRequest, 'confirmPerson' | 'confirmBeforeKeeping'> {
+  const asRefusal = async (check: () => Promise<void>, changedAs?: 'pack-binding-changed'): Promise<void> => {
+    try {
+      await check();
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      if (error.code === 'CONFLICT' && changedAs !== undefined) throw new AppError('CONFLICT', { reason: changedAs });
+      if (error.code === 'CONFLICT') throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+      if (error.code === 'NOT_FOUND') throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      if (error.code === 'ACCESS_DENIED') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+      throw error;
+    }
+  };
+  return {
+    confirmPerson: () => asRefusal(() => release.confirm()),
+    confirmBeforeKeeping: (changedAs) => asRefusal(() => release.confirmForRelease(), changedAs),
   };
 }
 

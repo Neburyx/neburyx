@@ -138,6 +138,8 @@ export interface CaseSummaryInput {
   readonly maxCalls?: number;
   /** The time limit of the caller's own (a turn of the assistant): a draft that ends with it ends as `timeLimit`, not as a cancel by the client. */
   readonly deadline?: AbortSignal;
+  /** The request's `confirmPerson`: asked before each model call of the draft, which rejects without the call being made. */
+  readonly confirmPerson?: (() => Promise<void>) | undefined;
 }
 
 export type CaseSummaryOutcome = SummaryResponse;

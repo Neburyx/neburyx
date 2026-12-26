@@ -41,6 +41,7 @@ import { fingerprintOf, IDEMPOTENT_REPLAY_HEADER, idempotencyKeyOf, replayedSour
 import { elementsOfStoredRun } from './exports/replayed-run.js';
 import { raiseMaskFloor, replayedBodyOf, revealValuesOf } from './masking/floor.js';
 import { createRevealRecorder } from './masking/reveal.js';
+import { createReleaseCheck } from './identity/release-check.js';
 import { DEFAULT_SHOWN_LIMITS, createShownReader } from './exports/shown-reader.js';
 import type { ExportFileStore } from './exports/store.js';
 import { createDegreePreviewService } from './graph/degree-preview-service.js';
@@ -104,7 +105,6 @@ import type { CursorBinding } from './gate/cursor/codec.js';
 import { mountExtensionRoutes, withExtensionAnswer, type ExtensionMount } from './profile/mount.js';
 import { mountSignInRoutes, serialized } from './profile/sign-in-routes.js';
 import { IDENTITY_NO_CHECK_MESSAGE } from './profile/extension.js';
-import { unchangedPerson } from './seams/work-person.js';
 import { personDecisionOf, privilegedAuditOf, readAuditOf, type AuditSink, type Principal, type Seams } from './seams/seams.js';
 import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute, RouteCapability } from './permissions.js';
@@ -436,8 +436,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   }
   const principals = options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store);
   resolvePrincipals(app, principals, (options.seams ?? communitySeams()).audit, identity);
-  const readAgain = principals.current;
-  const stillAllowed = readAgain === undefined ? undefined : (principal: Principal) => unchangedPerson(principal, readAgain)();
+  // one look at the person before anything is released, on every route that resolved one
+  const release = createReleaseCheck(app, { current: principals.current, policy: (options.seams ?? communitySeams()).policy, declaredTypesOf: options.declaredTypesOf, audit: (options.seams ?? communitySeams()).audit, durableAudit: readAuditOf(options.seams ?? communitySeams()) });
   enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
   // what an investigation says of an AI feature is told only to a person who may use it
   const extensionFor = async (principal: Principal) => {
@@ -647,6 +647,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       },
       signText: createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial)),
       ...(principals.current === undefined ? {} : { currentPrincipal: principals.current }),
+      release,
       askRunnerFor: (context) => askRunners.current?.(context),
       askSourceReadableFor: (context) => askSourceChecks.current?.(context),
       askPatternsFor: (context) => askPatternLists.current?.(context),
@@ -783,7 +784,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       access,
       running: lookupRunning,
       transport: options.lookupTransport ?? createLookupTransport(),
-      stillAllowed,
       sign: signApproval,
       recordedHash: createSigner(options.auditPayloadKey ?? deriveAuditPayloadKey(fallbackKeyMaterial)),
       durable: readAuditOf(options.seams ?? communitySeams()),
@@ -796,7 +796,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       void reply.header('Cache-Control', 'no-store');
-      const sent = await keepingDecisions(() => lookupSender.send({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) }));
+      const sent = await keepingDecisions(() => lookupSender.send({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request), release: release.of(request) }));
       return lookupSendResponseSchema.parse(sent);
     });
     app.post('/v1/lookup/deny', { config: { permission: 'principal' } }, async (request, reply) => {
@@ -1020,7 +1020,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         readRefs,
         policy: seams.policy,
         declaredTypesOf: options.declaredTypesOf,
-        stillAllowed,
         audit: privilegedAuditOf(seams),
         refusalAudit: seams.audit,
         logger: options.logger,
@@ -1085,7 +1084,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const params = profileParamsSchema.safeParse(request.params);
         if (!entityQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
         const principal = principalOf(request);
-        const file = await exportService.download({ traceId: request.id, principal: principal, id: params.data.id, signal: signalOf(request) });
+        const file = await exportService.download({ traceId: request.id, principal: principal, id: params.data.id, signal: signalOf(request), stillAllowed: () => release.of(request).unchangedForRelease() });
         return reply
           .header('content-type', file.contentType)
           .header('content-disposition', `attachment; filename="${file.filename}"`)
