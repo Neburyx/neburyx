@@ -78,6 +78,27 @@ function Unchecked({ retry }: { readonly retry: (() => Promise<unknown>) | undef
   );
 }
 
+/** The line a turn says in place of its answer. */
+const lineOf = (turn: Turn): string | undefined => (turn.accessChanged === true ? ASSISTANT_COPY.storedAccessChanged : turn.unchecked === true ? ASSISTANT_COPY.storedUnchecked : undefined);
+
+/** The line the thread ends on, which a notice under it does not say again. */
+export const lastLineOf = (turns: AssistantThreadResponse['turns']): string | undefined => {
+  const last = turns.at(-1);
+  return last === undefined ? undefined : lineOf(last);
+};
+
+/** A withheld item right under one with the same line and with no question of its own adds nothing, so its line is not said again; a press to check again moves up to the line that stays. */
+function saidOnce(turns: AssistantThreadResponse['turns']): AssistantThreadResponse['turns'] {
+  const said: AssistantThreadResponse['turns'] = [];
+  for (const turn of turns) {
+    const above = said.at(-1);
+    if (above !== undefined && turn.question === undefined && lineOf(turn) !== undefined && lineOf(turn) === lineOf(above)) {
+      if (turn.retry === true) said[said.length - 1] = { ...above, retry: true };
+    } else said.push(turn);
+  }
+  return said;
+}
+
 /** A turn with a question, an answer or a line saying why none is shown is drawn as a turn; any other as a row. */
 const drawnAsTurn = (turn: Turn): boolean => turn.question !== undefined || turn.answer !== undefined || turn.accessChanged === true || turn.unchecked === true || turn.leftOut === true;
 
@@ -100,7 +121,7 @@ export function StoredTurns({ turns, earlier, reads, drawsValues, checkAgain }: 
       ) : null}
       {earlier > 0 ? <p className="ask-note">{earlierText(earlier)}</p> : null}
       <ol className="assistant-stored-list">
-        {turns.map((turn) =>
+        {saidOnce(turns).map((turn) =>
           !drawnAsTurn(turn) ? (
             <li key={turn.seq} className="assistant-stored-row" aria-label={rowLabelOf(turn)}>
               <RowParts turn={turn} />

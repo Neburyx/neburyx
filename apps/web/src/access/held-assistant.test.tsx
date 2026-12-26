@@ -27,7 +27,10 @@ const STORED_QUESTION = 'an earlier question';
 const THREAD: AssistantThreadResponse = { turns: [{ id: 't-1', seq: 1, route: 'view', outcome: 'refused', question: STORED_QUESTION, accessChanged: true } as AssistantThreadResponse['turns'][number]], earlierTurns: 0, previousThreadClearedAt: null };
 const SUMMARY = { token: 'tok', sentences: ['A held sentence of the summary.'], model: 'stub-model', arrivedAt: Date.now(), status: 'attached' as const };
 
-function harness() {
+type StoredTurn = AssistantThreadResponse['turns'][number];
+const stored = (...turns: readonly Partial<StoredTurn>[]): AssistantThreadResponse => ({ ...THREAD, turns: turns.map((turn, at) => ({ id: `t-${at + 1}`, seq: at + 1, route: 'view', outcome: 'refused', ...turn }) as StoredTurn) });
+
+function harness(thread: AssistantThreadResponse = THREAD) {
   const state = createClientState();
   state.bindSource('a');
   state.show({ id: 'inv-1', sourceId: 'a', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
@@ -40,7 +43,7 @@ function harness() {
   const client = fakeClient({
     assistantThread: async () => {
       reads += 1;
-      return { ok: true, value: under(THREAD, tags) };
+      return { ok: true, value: under(thread, tags) };
     },
     assistantTurn: async () => {
       turns += 1;
@@ -104,11 +107,28 @@ describe('the Assistant chat held on the page when access changes', () => {
     h.answerUnder(OTHER_ALLOWANCE);
     await h.record.change(OTHER_ALLOWANCE);
     expect(screen.queryByText('A held sentence of the summary.')).toBeNull();
-    expect(note(ACCESS_CHANGED_LINE)).not.toBeNull();
     expect(await screen.findByText(STORED_QUESTION)).toBeTruthy();
+    expect(screen.getAllByText(ACCESS_CHANGED_LINE)).toHaveLength(1);
     expect(h.reads()).toBe(2);
     expect(h.turns()).toBe(0);
     expect(field().value).toBe('not sent yet');
+  });
+
+  it('says the line of the dropped summary under a thread that ends on a turn still shown', async () => {
+    const h = harness(stored({ question: STORED_QUESTION }));
+    await h.open();
+    await h.attach();
+    h.answerUnder(OTHER_ALLOWANCE);
+    await h.record.change(OTHER_ALLOWANCE);
+    expect(await screen.findByText(STORED_QUESTION)).toBeTruthy();
+    expect(note(ACCESS_CHANGED_LINE)).not.toBeNull();
+  });
+
+  it('keeps the press to check again of an item whose line is not said again', async () => {
+    const h = harness(stored({ question: STORED_QUESTION, unchecked: true }, { unchecked: true, retry: true }));
+    await h.open();
+    expect(screen.getAllByText(UNCHECKED_LINE)).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
   });
 
   it('says not checked of the attached summary when the source was pointed elsewhere', async () => {

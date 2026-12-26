@@ -1,5 +1,5 @@
 import { useStanding } from '../access/held-access.js';
-import { HeldNotice } from '../access/held-notice.js';
+import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { useClientState } from '../state/context.js';
@@ -12,7 +12,7 @@ import { ASSISTANT_COPY, hintText, tooLongText, TOO_LONG_NOTE, wordsSpoken, word
 import { isStoppedRead } from './failure-kinds.js';
 import { READ_STOPPED_TITLE } from '../ask/copy.js';
 import { MaskingCard, NewThreadCard, StandingNote } from './thread-notices.js';
-import { StoredTurns } from './stored-turns.js';
+import { lastLineOf, StoredTurns } from './stored-turns.js';
 import { useAssistantSession } from './assistant-session.js';
 import { loseAccess } from './thread-reconcile.js';
 import { useThreadSync } from './use-thread-sync.js';
@@ -273,6 +273,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
     onClose?.();
     focusAssistantControl();
   };
+  // what is drawn right above the notice of a dropped summary
+  const lineAbove = withheld === 'unchecked' ? heldLine(withheld) : withheld === undefined && !unavailable && turns.length === 0 ? lastLineOf(storedTurns) : undefined;
   const tooLongNotice = notice?.kind === 'too-long' ? notice : model.tooLong && limit !== undefined ? { kind: 'too-long' as const, words: model.words, limit } : undefined;
   const actions = {
     sourceId: model.sourceId ?? '',
@@ -362,7 +364,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             ))}
           </ol>
         ) : null}
-        {notice?.kind === 'access-changed' ? <HeldNotice why={notice.why} /> : null}
+        {notice?.kind === 'access-changed' && heldLine(notice.why) !== lineAbove ? <HeldNotice why={notice.why} /> : null}
         {notice?.kind === 'access-lost' ? <p className="ask-note" role="alert">{ASSISTANT_COPY.accessLost}</p> : null}
         {notice?.kind === 'masking-cleared' ? <MaskingCard summary={notice.summary === true} /> : null}
         {model.viewTooLarge || notice?.kind === 'view-too-large' ? <p className="ask-note" role="alert">{ASSISTANT_COPY.viewTooLarge}</p> : null}

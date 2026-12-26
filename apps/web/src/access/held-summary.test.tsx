@@ -9,7 +9,7 @@ import { ClientStateProvider } from '../state/context.js';
 import { edge, key, node, ref } from '../state/test-data.js';
 import { bindSummaryPanel } from '../summary/summary-binder.js';
 import { createPanelRegistry, type PanelEntry } from '../workspace/panel-registry.js';
-import { ACCESS_CHANGED_LINE, UNCHECKED_LINE } from './copy.js';
+import { CLEARED_LINE, UNCHECKED_LINE } from './copy.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 
 const unbind: (() => void)[] = [];
@@ -96,7 +96,7 @@ describe('a drafted summary held on the page when access changes', () => {
     await h.record.change(OTHER_ALLOWANCE);
     expect(sentence()).toBeNull();
     expect(screen.queryByDisplayValue('My own wording.')).toBeNull();
-    expect(note(ACCESS_CHANGED_LINE)).toBeTruthy();
+    expect(note(CLEARED_LINE)).toBeTruthy();
     await h.record.change(TAGS);
     expect(sentence()).toBeNull();
     expect(h.sent()).toBe(1);
@@ -135,7 +135,7 @@ describe('a drafted summary held on the page when access changes', () => {
     h.answerUnder(OTHER_ALLOWANCE);
     const before = h.record.reads();
     await h.open();
-    await screen.findByText(ACCESS_CHANGED_LINE);
+    await screen.findByText(CLEARED_LINE);
     expect(sentence()).toBeNull();
     expect(h.record.reads()).toBeGreaterThan(before);
     expect(h.sent()).toBe(1);
