@@ -71,7 +71,7 @@ function continuationOf(row: RunRow & { readonly wait: NonNullable<RunRow['wait'
 
 /**
  * `GET /v1/agent/investigations/{id}/runs/{runId}/continuation`: the waiting step of a run, for the person who started it, answered from the run's row so every copy answers the same. It makes no gate call and no source read; it writes nothing
- * but the `denied` event of a source the person has lost. Every way the run is not the caller's, a source whose grant they no longer hold among them, is the one identical NOT_FOUND; a source that cannot be read for them is SOURCE_UNAVAILABLE; anything else that keeps the step from being decided now is CONTINUATION_UNAVAILABLE.
+ * but the `denied` event of a source the person has lost. Every way the run is not the caller's, a source whose grant they no longer hold among them, is the one identical NOT_FOUND; a source that cannot be read for them, or one that cannot be served now, is SOURCE_UNAVAILABLE; anything else that keeps the step from being decided now is CONTINUATION_UNAVAILABLE.
  */
 export function createAgentRunContinuationRoute(options: AgentRunContinuationOptions): ExtensionRoute {
   return {
@@ -116,7 +116,7 @@ export interface AgentRunDecisionOptions extends AgentRunContinuationOptions {
 
 /**
  * `POST /v1/agent/investigations/{id}/runs/{runId}/continuation`: the owner's decision on a waiting step, `{ waitId, decision }`. The checks run in order and nothing changes before the last: the run is the caller's (else the one identical
- * NOT_FOUND, nothing recorded), the grant of its source is held (else the same NOT_FOUND), the source is readable and the bindings hold (either refusal is recorded and the run ends access-lost), the run waits on that wait with nothing decided (else recorded, CONTINUATION_UNAVAILABLE), and the
+ * NOT_FOUND, nothing recorded), the grant of its source is held (else the same NOT_FOUND), the source is readable and the bindings hold (a source that cannot be served now is answered as unreachable, with nothing recorded and the run left to its own check; else either refusal is recorded and the run ends access-lost), the run waits on that wait with nothing decided (else recorded, CONTINUATION_UNAVAILABLE), and the
  * compare-and-set writes the decision with its event in one transaction. A win answers 202 `{ accepted: true }`; an event that cannot be written is AUDIT_UNAVAILABLE with nothing decided.
  */
 export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): ExtensionRoute {
