@@ -80,12 +80,12 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     return path;
   }
 
-  async function running(file: string, { hashing, load, env: more = {}, io = {} }: { readonly hashing?: HashingQueue; readonly load?: () => Promise<ProfileExtension>; readonly env?: Readonly<Record<string, string>>; readonly io?: Partial<StartIo> } = {}) {
+  async function running(file: string, { hashing, load, env: more = {}, io = {}, identity = (built) => built }: { readonly identity?: (built: ProfileExtension) => ProfileExtension; readonly hashing?: HashingQueue; readonly load?: () => Promise<ProfileExtension>; readonly env?: Readonly<Record<string, string>>; readonly io?: Partial<StartIo> } = {}) {
     // what the application counts attempts in, and how far the test has moved the clock of those counts
     let throttle: MemorySignInThrottle | undefined;
     let movedMs = 0;
     const createThrottle: typeof createMemorySignInThrottle = (limits, report) => (throttle = createMemorySignInThrottle(limits, report, () => performance.now() + movedMs));
-    const BUILD = { extensionLoader: { load: load ?? (async () => ({ name: 'none', routeGroups: [] })), loadIdentity: async () => createIdentityExtension({ createThrottle, ...(hashing === undefined ? {} : { hashing }) }) } };
+    const BUILD = { extensionLoader: { load: load ?? (async () => ({ name: 'none', routeGroups: [] })), loadIdentity: async () => identity(createIdentityExtension({ createThrottle, ...(hashing === undefined ? {} : { hashing }) })) } };
     if (postgres === undefined) throw new Error('the rig is used inside a test');
     const database = await postgres.newDatabase();
     const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file, ...more }, SHIPPED, BUILD);

@@ -65,6 +65,7 @@ import { LookupConfigError } from './lookup/error.js';
 import { loadLookupConfig } from './lookup/load.js';
 import { lookupLogFields, privateAddressIds } from './lookup/log-fields.js';
 import { EMPTY_LOOKUP, type LookupRegistry } from './lookup/registry.js';
+import type { LookupTransport } from './lookup/transport.js';
 import { createExportFileStore } from './exports/store.js';
 import { maintenanceTasks } from './jobs/maintenance.js';
 import { TaskConfigError, validateTasks, type Task } from './jobs/tasks.js';
@@ -82,6 +83,8 @@ export interface StartIo {
   readonly pingIntervalMs?: number;
   readonly startupProblem?: (results: readonly StartupResult[]) => string | undefined;
   readonly openSourceGate?: (options: SourceGateOptions) => SourceGate;
+  /** What sends an approved outside lookup; the shipped transport unless a test names its own. */
+  readonly lookupTransport?: LookupTransport;
   /** Makes the built-in audit store, the writer of the events of reads and of privileged actions; the shipped one unless a test names its own. */
   readonly openAuditStore?: (context: AuditSinkContext) => AuditStore;
   readonly openStore?: (url: string, onConnectionError: () => void, migrationsDirectory: string, previewMigrationsDirectory?: string) => AppStore;
@@ -562,6 +565,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       referenceKeys,
       watchlists,
       lookup,
+      ...(io.lookupTransport === undefined ? {} : { lookupTransport: io.lookupTransport }),
       cursors,
       signingKey: deriveSigningKey(cursorKeyMaterial),
       auditPayloadKey: deriveAuditPayloadKey(cursorKeyMaterial),

@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { AGENT_ENABLED_VARIABLE, meResponseSchema, ssoLoginResponseSchema, SYSTEM_ACTOR_ID } from '@neburyx/contracts';
+import { AGENT_ENABLED_VARIABLE, meResponseSchema, ssoLoginResponseSchema, SYSTEM_ACTOR_ID, type ProfileExtension } from '@neburyx/contracts';
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
 import { createEvidenceExtension } from '@neburyx/ee-evidence';
 import { CLIENT_ID, CLIENT_SECRET, TEST_GROUPS, startTestIdp, testBrowser, type TestIdp } from '@neburyx/test-idp';
@@ -15,6 +15,7 @@ import { DEGREE_PREVIEW_BOUNDED_ID } from '../gate/templates/degree-preview.js';
 import { DERIVED_RULE_RUN_ID } from '../gate/templates/derived-rule-run.js';
 import type { SourceGate, SourceGateOptions } from '../gate/source-gate.js';
 import type { Task } from '../jobs/tasks.js';
+import type { StartIo } from '../start.js';
 import { composeProfileExtensions } from '../profile/compose.js';
 import { parseMapping } from '../mapping/load.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
@@ -112,7 +113,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     chmodSync(keyFile, 0o600);
   });
 
-  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], declares = {}, links, env = {}, modelUrl, registered, answers }: { /** What the source answers to the reads named here, in place of its usual answer. */ readonly answers?: (call: ExecuteCall) => ExecuteOutcome | undefined; readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly modelUrl?: string; readonly registered?: (tasks: readonly Task[]) => void; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[]; readonly declares?: Declared } = {}) {
+  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], declares = {}, links, env = {}, modelUrl, registered, answers, enterprise, io: moreIo = {}, identity }: { /** What the source answers to the reads named here, in place of its usual answer. */ readonly answers?: (call: ExecuteCall) => ExecuteOutcome | undefined; readonly enterprise?: Parameters<typeof createEnterpriseExtension>[0]; readonly io?: Partial<StartIo>; readonly identity?: (built: ProfileExtension) => ProfileExtension; readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly modelUrl?: string; readonly registered?: (tasks: readonly Task[]) => void; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[]; readonly declares?: Declared } = {}) {
     if (work === undefined) throw new Error('the installation is used inside a test');
     const provider = mode === 'sso' ? await startTestIdp({ redirectUris: [SECURE_ORIGIN, ORIGIN].map((origin) => `${origin}/v1/auth/oidc/callback`) }) : undefined;
     let stopping: Promise<void> | undefined;
@@ -145,7 +146,8 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     });
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
     const running = await rig.running(file, {
-      load: async () => composeProfileExtensions([createEnterpriseExtension(modelUrl === undefined ? {} : { modelBaseUrl: modelUrl }), createEvidenceExtension()]),
+      load: async () => composeProfileExtensions([createEnterpriseExtension({ ...(modelUrl === undefined ? {} : { modelBaseUrl: modelUrl }), ...enterprise }), createEvidenceExtension()]),
+      ...(identity === undefined ? {} : { identity }),
       env: {
         NEBURYX_ASK_API_KEY: 'not-a-real-key',
         [AGENT_ENABLED_VARIABLE]: 'on',
@@ -163,6 +165,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         ...(registered === undefined ? { tasks: [] } : { startJobRunner: (_url, tasks) => (registered(tasks), Promise.resolve(undefined)) }),
         startupProblem: () => undefined,
         pingIntervalMs: 3_600_000,
+        ...moreIo,
       },
     });
     const live = () => running.app();
