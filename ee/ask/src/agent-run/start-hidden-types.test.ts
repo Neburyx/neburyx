@@ -34,7 +34,7 @@ describe('the start of a run by a person a type is hidden from', () => {
     expect((await start(selection, undefined)).planned).toEqual([selection]);
   });
 
-  it('refuses a selection of hidden elements alone as it refuses an empty one, and starts nothing', async () => {
+  it('refuses a selection of hidden elements alone, and starts nothing', async () => {
     expect(await start([node('sprocket', 'S-1')], HIDDEN)).toEqual({ planned: [], started: 0, refused: 'INVALID_REQUEST' });
   });
 });
