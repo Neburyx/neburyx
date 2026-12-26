@@ -44,7 +44,7 @@ import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
 import { readOfAnswer } from './reads.js';
-import { choiceValues, holdElements, holdMessage, holdSentBack, toldValues } from './told.js';
+import { choiceValues, holdElements, holdMessage, holdSentBack, shownKeys, toldValues } from './told.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
@@ -591,10 +591,11 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const startedAt = (options.now ?? Date.now)();
     const total = options.totalTimeoutMs?.();
     const deadline = total === undefined ? new AbortController().signal : (options.turnDeadline ?? AbortSignal.timeout)(total);
-    const body = assistantTurnRequestSchema.parse(request.body);
-    bindStepDelivery(request, { durable: options.durable, scope: { id: body.investigationId, sourceId: body.sourceId } });
-    await noteTurnDecision(body.sourceId);
-    await sourceReadable(body.sourceId);
+    const asked = assistantTurnRequestSchema.parse(request.body);
+    bindStepDelivery(request, { durable: options.durable, scope: { id: asked.investigationId, sourceId: asked.sourceId } });
+    await noteTurnDecision(asked.sourceId);
+    await sourceReadable(asked.sourceId);
+    const body = { ...asked, viewElementKeys: shownKeys(request, asked.sourceId, asked.viewElementKeys) };
     await investigationReadable(body.investigationId, body.sourceId);
     // read before anything of the source is: what this turn is asked to use, or seals for later, is compared with it
     const usesWaiting = 'choice' in body || 'confirmation' in body || 'continue' in body;

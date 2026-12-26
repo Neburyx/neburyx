@@ -22,6 +22,7 @@ import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import type { DegreeVerdicts } from '../source-test/usability.js';
 import { searchModelOf, withOnlineIndexes, type StoredNode } from './search-fixtures.js';
 import { makeWebRoot } from './web-root.js';
+import { gateLoggerInto } from './source-gate.js';
 import { versionedPolicy } from './versioned-policy.js';
 
 const STORED_EVENTS: AuditSink = { record: async () => undefined };
@@ -286,6 +287,8 @@ export interface FuzzRigOptions {
   readonly declaredTypesOf?: DeclaredTypesOf;
   readonly store?: AppStore;
   readonly logLines?: string[];
+  /** Receives every line the gate logs; without it they are dropped. */
+  readonly gateLogLines?: string[];
 }
 
 /**
@@ -302,7 +305,7 @@ export async function startFuzzRig(options: FuzzRigOptions = {}) {
   const defaults: Seams = { ...communitySeams(), ...options.seams };
   const seams = { policy: options.gatePolicy ?? options.seams?.policy ?? versionedPolicy(() => policy.version), coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
   const cursors = createCursorCodec({ key: TEST_CURSOR_KEY, clock: clock.now });
-  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }) });
+  const parts = assembleGate({ mapping, seams, executor, logger: options.gateLogLines === undefined ? { warn: () => undefined } : gateLoggerInto(options.gateLogLines), clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }) });
   const webRoot = makeWebRoot();
   const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] })] };
   const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...defaults, policy: options.gatePolicy === undefined ? seams.policy : defaults.policy, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });

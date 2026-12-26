@@ -10,7 +10,11 @@ import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { el } from '../testing/export-rig.js';
 
 const HIDDEN = /gadget|made_from/i;
-const VIEW = [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })];
+const node = (entityType: string, stableId: string) => entityViewKey({ sourceId: 'demo', entityType, stableId });
+const VIEW = [node('widget', 'W-1')];
+/** What a view made before a type was hidden still holds: a record of it, a relationship to it and a derived link through it. */
+const STALE = [node('gadget', 'GT-1'), JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'W-1', 'GT-1', 'M-1']), JSON.stringify(['edge', 'demo', 'derived', 'gadget-sharers', node('widget', 'W-1'), node('widget', 'W-2')])];
+const OF_STALE = /gadget|made_from|GT-1|M-1/i;
 const SEEN = { text: 'W-1 is a widget.', cites: ['n1'] };
 const SAID = { text: 'W-1 is a gadget.', cites: ['n1'] };
 
@@ -22,20 +26,36 @@ const startHiding = (options: DeliveryRigOptions = {}) =>
     declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) }),
   });
 
-function turnOnTheView(rig: DeliveryRig, blocks: readonly unknown[]) {
+function turnOnTheView(rig: DeliveryRig, blocks: readonly unknown[], keys: readonly string[] = VIEW) {
   rig.stub.script('{"route":"view"}', '{"tool":"view","values":{}}', '{"done":true}', JSON.stringify({ blocks }));
-  return rig.turn('What is in view?', { viewElementKeys: VIEW });
+  return rig.turn('What is in view?', { viewElementKeys: keys });
 }
 
 const sentences = (...all: readonly unknown[]) => ({ kind: 'sentences', sentences: all });
 
 const foundIn = (text: string, names: RegExp = HIDDEN): string | undefined => names.exec(text)?.[0];
 
+/** What the threads hold once the turn just made is stored: a check before that would pass on an empty thread. */
+async function keptWith(rig: DeliveryRig, before: number): Promise<string> {
+  for (let wait = 0; wait < 500 && rig.turnsKept() === before; wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  await rig.threadWritten(0);
+  expect(rig.turnsKept()).toBe(before + 1);
+  return rig.threadsKept();
+}
+
 describe('the model requests of a turn of a person nothing is hidden from', () => {
   it('name the type the cases below hide, so that its absence there says something', async () => {
     const rig = await start();
     await turnOnTheView(rig, [sentences(SEEN)]);
     expect(rig.stub.bodies.join('')).toMatch(HIDDEN);
+    await rig.stop();
+  });
+
+  it('name each element of a view that holds it, so that the case of a stale view says something', async () => {
+    const rig = await start();
+    await turnOnTheView(rig, [sentences(SEEN)], [...VIEW, ...STALE]);
+    const [router = ''] = rig.stub.bodies;
+    for (const name of ['GT-1', 'MADE_FROM', 'M-1', 'gadget-sharers']) expect(router).toContain(name);
     await rig.stop();
   });
 });
@@ -60,13 +80,25 @@ describe('a person a type is hidden from, over instructions that name no type', 
   });
 
   it('is answered by the assistant with no name of it in the answer, the stored turn or any request to the model', async () => {
+    const before = rig.turnsKept();
     const response = await turnOnTheView(rig, [sentences(SEEN)]);
     expect(response.json<{ status: string }>().status).toBe('answered');
-    await rig.threadWritten(1);
-    expect(rig.threadsKept()).toContain(SEEN.text);
+    const kept = await keptWith(rig, before);
+    expect(kept).toContain(SEEN.text);
     expect(foundIn(rig.stub.bodies.join(''))).toBeUndefined();
     expect(foundIn(response.body)).toBeUndefined();
-    expect(foundIn(rig.threadsKept())).toBeUndefined();
+    expect(foundIn(kept)).toBeUndefined();
+  });
+
+  it('has what is of it left out of the view it sends, before any request to the model', async () => {
+    const before = rig.stub.bodies.length;
+    const response = await turnOnTheView(rig, [sentences(SEEN)], [...VIEW, ...STALE]);
+    expect(response.json<{ status: string }>().status).toBe('answered');
+    const [router = '', ...others] = rig.stub.bodies.slice(before);
+    expect(router).toContain('W-1');
+    expect(others.length).toBeGreaterThan(0);
+    expect(foundIn([router, ...others].join(''), OF_STALE)).toBeUndefined();
+    expect(foundIn(response.body, OF_STALE)).toBeUndefined();
   });
 
   it('gets a case summary with no name of it in the answer or any request to the model', async () => {
@@ -103,18 +135,23 @@ describe('a name of a hidden type the model repeats from instructions that name 
   });
 
   it.each([
-    ['a sentence', [sentences(SAID, SEEN)]],
-    ['a list label', [{ kind: 'list', label: 'gadget', items: [SEEN] }]],
-    ['a list item', [{ kind: 'list', label: 'Details', items: [{ text: 'gadget', cites: ['n1'] }, SEEN] }]],
-    ['a table cell', [{ kind: 'table', columns: ['widget'], rows: [{ cells: ['gadget'], cites: ['n1'] }, { cells: ['W-1'], cites: ['n1'] }] }]],
-    ['a table column', [{ kind: 'table', columns: ['gadget'], rows: [{ cells: ['W-1'], cites: ['n1'] }] }]],
-  ])('keeps %s that uses it out of an answer from the view and of the stored turn', async (_field, blocks) => {
+    ['a sentence', [sentences(SAID, SEEN)], 'answered'],
+    ['a list label', [{ kind: 'list', label: 'gadget', items: [SEEN] }], 'answered'],
+    ['a list item', [{ kind: 'list', label: 'Details', items: [{ text: 'gadget', cites: ['n1'] }, SEEN] }], 'answered'],
+    ['a table cell', [{ kind: 'table', columns: ['widget'], rows: [{ cells: ['gadget'], cites: ['n1'] }, { cells: ['W-1'], cites: ['n1'] }] }], 'not-answered'],
+    ['a table column', [{ kind: 'table', columns: ['gadget'], rows: [{ cells: ['W-1'], cites: ['n1'] }] }], 'not-answered'],
+  ])('keeps %s that uses it out of an answer from the view and of the stored turn', async (_field, blocks, status) => {
     const before = rig.stub.bodies.length;
+    const turns = rig.turnsKept();
     const response = await turnOnTheView(rig, blocks);
     expect(rig.stub.bodies.slice(before).join('')).toContain('A gadget is what widgets are made from');
     expect(response.statusCode).toBe(200);
     expect(foundIn(response.body)).toBeUndefined();
-    expect(foundIn(rig.threadsKept())).toBeUndefined();
+    expect(response.json<{ status: string }>().status).toBe(status);
+    const kept = await keptWith(rig, turns);
+    // a table that used it is dropped whole, so nothing of the answer is left to find
+    if (status === 'answered') expect([response.body, kept].filter((text) => text.includes(SEEN.text))).toHaveLength(2);
+    expect(foundIn(kept)).toBeUndefined();
   });
 
   it('keeps a sentence that uses it out of a case summary', async () => {
@@ -147,12 +184,14 @@ describe('a person the policy masks', () => {
 
   it('gets no marked value from the assistant, and none is sent to the model or stored', async () => {
     const before = rig.stub.bodies.length;
+    const turns = rig.turnsKept();
     const response = await turnOnTheView(rig, [sentences(SEEN)]);
     expect(response.json<{ status: string }>().status).toBe('answered');
-    await rig.threadWritten(1);
+    const kept = await keptWith(rig, turns);
+    expect(kept).toContain(SEEN.text);
     expect(foundIn(rig.stub.bodies.slice(before).join(''), NAME)).toBeUndefined();
     expect(foundIn(response.body, NAME)).toBeUndefined();
-    expect(foundIn(rig.threadsKept(), NAME)).toBeUndefined();
+    expect(foundIn(kept, NAME)).toBeUndefined();
   });
 
   it('gets a case summary with no marked value in it or in what was sent for it', async () => {

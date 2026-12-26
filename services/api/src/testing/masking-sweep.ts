@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { edgeRefSegmentOf, sourceLinkSegmentOf, type PiiClass } from '@neburyx/contracts';
+import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import { z } from 'zod';
+import { registeredRoutesOf } from '../app.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
+import { MASKED_ROUTES } from '../masking/floor.js';
 import { FUZZ_SOURCE, FUZZ_TEXT } from './fuzz-rig.js';
 
 /** The values that stand for personal data in the sweep, one for each property the mapping of the sweep marks `pii`, by its class. */
@@ -55,6 +58,32 @@ const readingsOf = (text: string): readonly string[] => [text, ...(text.match(/[
 export function sentinelsIn(where: string, text: string, values: readonly string[] = Object.values(SENTINEL_VALUES)): string[] {
   const readings = readingsOf(text);
   return values.filter((value) => readings.some((reading) => reading.includes(value))).map((value) => `${where} holds ${value}`);
+}
+
+/** The route of the application that answers a request, as `METHOD /v1/path/:parameter`. */
+export function routeOfRequest(routes: ReturnType<typeof registeredRoutesOf>, options: InjectOptions): string {
+  const method = String(options.method ?? 'GET');
+  const path = String(options.url).split('?')[0] ?? '';
+  const found = routes.find((route) => route.method === method && new RegExp(`^${route.url.replace(/:[A-Za-z]+/g, '[^/]+')}$`).test(path));
+  return `${method} ${found?.url ?? path}`;
+}
+
+/** The request with `mask` as given, or with none, in the body or in the query as its route takes it. */
+function askedWith(routes: ReturnType<typeof registeredRoutesOf>, options: InjectOptions, mask: boolean | undefined): InjectOptions {
+  const where = MASKED_ROUTES[routeOfRequest(routes, options)];
+  if (where === 'body') return { ...options, payload: JSON.stringify({ ...(JSON.parse(String(options.payload)) as object), mask }) };
+  if (where !== 'query') return options;
+  const url = new URL(String(options.url), 'http://sweep.invalid');
+  if (mask === undefined) url.searchParams.delete('mask');
+  else url.searchParams.set('mask', String(mask));
+  return { ...options, url: `${url.pathname}${url.search}` };
+}
+
+/** Sends every request of the application that takes `mask` with the given one. */
+export function askingWith(app: FastifyInstance, mask: boolean | undefined): void {
+  const inject = app.inject.bind(app) as (options: InjectOptions) => Promise<LightMyRequestResponse>;
+  const routes = registeredRoutesOf(app);
+  Reflect.set(app, 'inject', (options: InjectOptions) => inject(askedWith(routes, options, mask)));
 }
 
 const API_DOCUMENT = z.object({ paths: z.record(z.string(), z.record(z.string(), z.unknown())) });

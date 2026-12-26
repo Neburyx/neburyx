@@ -24,9 +24,10 @@ import { baseSource, fileOf } from './mapping.js';
 import type { FileQueryDeps } from '../gate/file-query.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from './search-fixtures.js';
-import { testSourceGate } from './source-gate.js';
+import { gateLoggerInto, testSourceGate } from './source-gate.js';
 import { makeWebRoot } from './web-root.js';
 import { versionedPolicy } from './versioned-policy.js';
+import type { WatchlistRegistry } from '../watchlists/registry.js';
 
 export const exportWebRoot = makeWebRoot();
 
@@ -124,6 +125,8 @@ export interface ExportRigOptions {
   readonly degreeVerdicts?: DegreeVerdicts;
   /** Receives every log line of the application under test. */
   readonly logLines?: string[];
+  /** Receives every line the gate logs; without it they are dropped. */
+  readonly gateLogLines?: string[];
   /** The person's grants counter, which the test moves: the application and its gate answer under the version it gives. */
   readonly grantsVersion?: () => number;
   /** The database the source of the mapping names, which is part of its identity: two rigs of different databases are one source that was re-pointed. */
@@ -145,6 +148,8 @@ export interface ExportRigOptions {
   readonly tamper?: (outcome: ExecuteOutcome, call: ExecuteCall) => ExecuteOutcome;
   /** With it the mapping declares a third type, `vault`, and a relationship type to it, `STORED_IN`, which no other case reads, for a policy to hide. */
   readonly vault?: boolean;
+  /** The approved lists a screening compares against; none without it. */
+  readonly watchlists?: WatchlistRegistry;
   /** The stored file queries of an Ask folder, so the gate runs them. */
   readonly fileQueries?: FileQueryDeps;
   /** The extension and the switch of the application under test, and the summarizer its seams hold. */
@@ -232,7 +237,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
       context,
     );
   const redact = options.hideNode !== undefined ? hidingRedact(options.hideNode, redactItems) : options.unexportableNode !== undefined ? forbidExport : undefined;
-  const parts = testSourceGate(mapping, { executor, seams: { ...seams, policy: options.gatePolicy ?? seams.policy }, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }) });
+  const parts = testSourceGate(mapping, { executor, seams: { ...seams, policy: options.gatePolicy ?? seams.policy }, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), ...(options.gateLogLines === undefined ? {} : { logger: gateLoggerInto(options.gateLogLines) }) });
   const directory = join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const files = createExportFileStore(directory);
@@ -261,6 +266,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     ...(options.signingKey === undefined ? {} : { signingKey: options.signingKey }),
     ...(options.extension === undefined ? {} : { extension: options.extension, previewOn: options.previewOn ?? true }),
     ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }),
+    ...(options.watchlists === undefined ? {} : { watchlists: options.watchlists }),
   });
   await store.syncSources(mapping.sources);
 

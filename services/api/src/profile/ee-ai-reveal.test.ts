@@ -199,10 +199,17 @@ describe('the checked list of a run, saved by a person with no grant on its sour
     const start = await held.rig.post(runs, { sourceId: 'demo', selection: [entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' })] }, { 'idempotency-key': `agent-grant-${randomUUID()}` });
     const { runId } = agentRunStartResponseSchema.parse(start.json());
     await vi.waitFor(async () => expect((await held.rig.get(`${runs}/${runId}`)).json()).not.toMatchObject({ state: 'running' }), { timeout: 5_000, interval: 10 });
+    const save = () => held.rig.post(`/v1/investigations/${held.rig.investigationId}/checked-lists`, { runId });
+    // the same version of the person's grants, with the grant on the source left out
     held.person.now = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [] };
-    const refused = await held.rig.post(`/v1/investigations/${held.rig.investigationId}/checked-lists`, { runId });
+    const refused = await save();
     expect([refused.statusCode, refused.json()]).toMatchObject([409, { error: { code: 'CONFLICT', details: { reason: 'record-no-longer-valid' } } }]);
     expect(held.rig.savedListCalls).not.toContain('write');
+    // with the grant back, the same run is saved: nothing but the grant refused it
+    held.person.now = WITHOUT;
+    const saved = await save();
+    expect(saved.statusCode, saved.body).toBe(201);
+    expect(held.rig.savedListCalls).toContain('write');
     await held.rig.stop();
   });
 });

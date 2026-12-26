@@ -3,7 +3,7 @@ import type { AssistantThreadTurnWrite } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { hiddenBeside, removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, VIEW_BODY, answerOf, heavyResult, nodeOf, ok, okResult, rig, routeAsk, sign, type RigOptions } from '../testing/assistant-rig.js';
+import { BODY, V, VIEW_BODY, answerOf, heavyResult, nodeOf, ok, okResult, rig, routeAsk, sign, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { openedPayload } from './plan-token.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
@@ -28,7 +28,7 @@ const INTENTS = {
 const json = (value: unknown): FixtureReply => ok(JSON.stringify(value));
 const SHARED = routeAsk('shared', { id: 'A-1' });
 const DONE = json({ done: true });
-const SAID = json({ sentences: [{ text: 'Account A-1 is listed.', cites: ['r1'] }] });
+const SAID = json({ sentences: [{ text: `${V.titleOf('A-1')} is listed.`, cites: ['r1'] }] });
 const sequence = (...replies: FixtureReply[]) => {
   let next = 0;
   return () => replies[Math.min(next++, replies.length - 1)] ?? DONE;
@@ -46,44 +46,55 @@ async function turn(options: RigOptions) {
   const threads = createMemoryAssistantThreadStore();
   const seeded: AssistantThreadTurnWrite = { id: randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date(1_800_000_000_000), questionHash: 'a'.repeat(64), route: 'ask', outcome: 'answered', intent: 'shared', templateId: 'shared-attribute', steps: 1, entities: [], citationRefs: [{ sourceId: 'demo', ...ref('A-1') }, { sourceId: 'demo', ...ref('A-2') }] };
   await threads.append(seeded, await threads.epoch(INVESTIGATION, PERSON));
-  const made = await rig({ intents: INTENTS, run: gate, readNodes: (refs) => refs.entities.map((entity) => nodeOf(entity.stableId)), threadStore: threads, records: { enqueue: (job) => void job.write() }, ...options });
+  const writes: Promise<unknown>[] = [];
+  const made = await rig({ intents: INTENTS, run: gate, readNodes: (refs) => refs.entities.map((entity) => nodeOf(entity.stableId)), threadStore: threads, records: { enqueue: (job) => void writes.push(job.write()) }, ...options });
   const events: unknown[] = [];
   const over = { principalId: PERSON, emit: (_name: string, members: unknown) => events.push(members), hiddenTypes: () => hiddenBeside({ entityTypes: [MARK], relationshipTypes: [], names: [MARK] }) };
   const answer = await answerOf(made.route.handler(made.request({ ...VIEW_BODY, investigationId: INVESTIGATION, message: 'Show A-1 and A-2' }, over)));
-  for (let step = 0; step < 20; step += 1) await Promise.resolve();
+  // a write may queue the next one, so they are awaited until none is new; one that fails fails the case
+  for (let awaited = -1; awaited !== writes.length; ) {
+    awaited = writes.length;
+    await Promise.all(writes);
+  }
   const stored = threads.threads.get(`${INVESTIGATION}:${PERSON}`)?.turns.slice(1) ?? [];
   return { answer, events, stored };
 }
 
 const loop = (step: unknown, over: Partial<RigOptions> = {}): RigOptions => ({ reply: SHARED, step: sequence(json(step), DONE), answer: SAID, ...over });
 
+/** What shows that a field's case got as far as its branch: the turn's status and route, the row it stored, the steps it took and the sentence that survived. */
+type Ran = readonly [status: string, route: string | undefined, stored: readonly string[], steps?: number | undefined, seen?: string];
+
 /** Every field of a reply that the model fills, beside the values a read runs with. */
-const FIELDS: readonly (readonly [string, RigOptions])[] = [
-  ['the names it asks the meaning of', { reply: json({ route: 'meaning', types: [MARK] }) }],
-  ['the names beside a view route', { reply: json({ route: 'view', types: [MARK] }), view: json({ sentences: [{ text: 'Account A-1 is in view.', cites: ['n1'] }] }) }],
-  ['a sentence of an answer from the view', { reply: json({ route: 'view' }), view: json({ sentences: [{ text: `Account A-1 is a ${MARK}.`, cites: ['n1'] }, { text: 'Account A-1 is in view.', cites: ['n1'] }] }) }],
-  ['the cause of a refusal', { reply: json({ route: 'refuse', cause: MARK }) }],
-  ['the name of the question type it routes to', { reply: routeAsk(MARK, { id: 'A-1' }) }],
-  ['the name of an input of the question it routes to', { reply: routeAsk('shared', { id: 'A-1', [MARK]: MARK }) }],
-  ['the role of an element it names by key', { reply: json({ route: 'ask', intent: 'shared', entities: {}, elements: { [MARK]: 'c99' } }) }],
-  ['the question type it asks a choice for', { reply: clarify({ intent: MARK }) }],
-  ['the role it asks a choice for', { reply: clarify({ role: MARK }) }],
-  ['another value of a choice it asks for', { reply: clarify({ entities: { to: MARK } }) }],
-  ['the type value of a choice it asks for', { reply: clarify({ intent: 'ofKind', role: 'id', entities: { kind: MARK } }) }],
-  ['another value beside a key that is not held', { reply: json({ route: 'ask', intent: 'paths', entities: { to: MARK }, elements: { from: 'c99' } }) }],
-  ['an undeclared value beside a key that is not held', { reply: json({ route: 'ask', intent: 'paths', entities: { to: 'A-2', [MARK]: MARK }, elements: { from: 'c99' } }) }],
-  ['the tool of a step', loop({ tool: MARK, values: {} })],
-  ['the name of a value of a step', loop({ tool: 'shared', values: { [MARK]: MARK } })],
-  ['the name of a value beside those of a step', loop({ tool: 'shared', values: { id: 'A-2', [MARK]: MARK } })],
-  ['the type value of a step', loop({ tool: 'entity', values: { entityType: MARK, stableId: MARK } })],
-  ['the type value of a question of a step', loop({ tool: 'ofKind', values: { id: 'A-1', kind: MARK } })],
-  ['a value of a step that is heavy', loop({ tool: 'shared', values: { id: MARK } }, { pending: createMemoryAssistantPendingStore(), run: (_continuing, asked) => (JSON.stringify(asked).includes(MARK) ? { status: 'ok', result: heavyResult() } : { status: 'ok', result: okResult() }) })],
-  ['the text of the answer after steps', loop({ done: true }, { answer: json({ sentences: [{ text: `A ${MARK} is listed.`, cites: ['r1'] }, { text: 'Account A-1 is listed.', cites: ['r1'] }] }) })],
+const FIELDS: readonly (readonly [string, RigOptions, Ran])[] = [
+  ['the names it asks the meaning of', { reply: json({ route: 'meaning', types: [MARK] }) }, ['not-answered', 'view', ['view refused']]],
+  ['the names beside a view route', { reply: json({ route: 'view', types: [MARK] }), view: json({ sentences: [{ text: `${V.titleOf('A-1')} is in view.`, cites: ['n1'] }] }) }, ['answered', 'view', ['view answered'], undefined, `${V.titleOf('A-1')} is in view.`]],
+  ['a sentence of an answer from the view', { reply: json({ route: 'view' }), view: json({ sentences: [{ text: `${V.titleOf('A-1')} is a ${MARK}.`, cites: ['n1'] }, { text: `${V.titleOf('A-1')} is in view.`, cites: ['n1'] }] }) }, ['answered', 'view', ['view answered'], undefined, `${V.titleOf('A-1')} is in view.`]],
+  ['the cause of a refusal', { reply: json({ route: 'refuse', cause: MARK }) }, ['answered', 'refuse', ['refuse refused']]],
+  ['the name of the question type it routes to', { reply: routeAsk(MARK, { id: 'A-1' }) }, ['answered', 'ask', ['ask refused']]],
+  ['the name of an input of the question it routes to', { reply: routeAsk('shared', { id: 'A-1', [MARK]: MARK }) }, ['answered', 'ask', ['ask refused']]],
+  ['the role of an element it names by key', { reply: json({ route: 'ask', intent: 'shared', entities: {}, elements: { [MARK]: 'c99' } }) }, ['answered', 'refuse', ['refuse refused']]],
+  ['the question type it asks a choice for', { reply: clarify({ intent: MARK }) }, ['answered', 'refuse', ['refuse refused']]],
+  ['the role it asks a choice for', { reply: clarify({ role: MARK }) }, ['answered', 'refuse', ['refuse refused']]],
+  ['another value of a choice it asks for', { reply: clarify({ entities: { to: MARK } }) }, ['answered', 'refuse', ['refuse refused']]],
+  ['the type value of a choice it asks for', { reply: clarify({ intent: 'ofKind', role: 'id', entities: { kind: MARK } }) }, ['answered', 'refuse', ['refuse refused']]],
+  ['another value beside a key that is not held', { reply: json({ route: 'ask', intent: 'paths', entities: { to: MARK }, elements: { from: 'c99' } }) }, ['answered', 'refuse', ['refuse refused']]],
+  ['an undeclared value beside a key that is not held', { reply: json({ route: 'ask', intent: 'paths', entities: { to: 'A-2', [MARK]: MARK }, elements: { from: 'c99' } }) }, ['clarification', undefined, []]],
+  ['the tool of a step', loop({ tool: MARK, values: {} }), ['answered', 'ask', ['ask answered'], 1, `${V.titleOf('A-1')} is listed.`]],
+  ['the name of a value of a step', loop({ tool: 'shared', values: { [MARK]: MARK } }), ['answered', 'ask', ['ask answered'], 1, `${V.titleOf('A-1')} is listed.`]],
+  ['the name of a value beside those of a step', loop({ tool: 'shared', values: { id: 'A-2', [MARK]: MARK } }), ['answered', 'ask', ['ask answered'], 1, `${V.titleOf('A-1')} is listed.`]],
+  ['the type value of a step', loop({ tool: 'entity', values: { entityType: MARK, stableId: MARK } }), ['answered', 'ask', ['ask answered'], 2, `${V.titleOf('A-1')} is listed.`]],
+  ['the type value of a question of a step', loop({ tool: 'ofKind', values: { id: 'A-1', kind: MARK } }), ['answered', 'ask', ['ask answered'], 2, `${V.titleOf('A-1')} is listed.`]],
+  ['a value of a step that is heavy', loop({ tool: 'shared', values: { id: MARK } }, { pending: createMemoryAssistantPendingStore(), run: (_continuing, asked) => (JSON.stringify(asked).includes(MARK) ? { status: 'ok', result: heavyResult() } : { status: 'ok', result: okResult() }) }), ['answered', 'ask', ['ask answered'], 2, `${V.titleOf('A-1')} is listed.`]],
+  ['the text of the answer after steps', loop({ done: true }, { answer: json({ sentences: [{ text: `A ${MARK} is listed.`, cites: ['r1'] }, { text: `${V.titleOf('A-1')} is listed.`, cites: ['r1'] }] }) }), ['answered', 'ask', ['ask answered'], 1, `${V.titleOf('A-1')} is listed.`]],
 ];
 
 describe('a name of a hidden type that the model writes into a field of its reply', () => {
-  it.each(FIELDS)('does not reach the person: %s', async (_field, options) => {
+  it.each(FIELDS)('does not reach the person: %s', async (_field, options, [status, route, rows, steps, seen]) => {
     const { answer, events, stored } = await turn(options);
+    expect(answer).toMatchObject({ status, ...(route === undefined ? {} : { route }), ...(steps === undefined ? {} : { steps }) });
+    expect(stored.map((row) => `${row.route} ${row.outcome}`)).toEqual(rows);
+    if (seen !== undefined) expect(readable(answer)).toContain(seen);
     expect(readable([answer, events, stored])).not.toContain(MARK);
   });
 });

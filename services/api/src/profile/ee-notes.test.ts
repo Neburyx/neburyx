@@ -203,7 +203,7 @@ describe('AI notes read by a person something is hidden from', () => {
     expect((await copy(h, tokenOf(h.investigationId, LOCAL_IDENTITY.principal.id, { policyVersion: UNDER }))).statusCode).toBe(200);
     const read = aiNotesResponseSchema.parse((await notes(h)).json());
     expect(read.entries.map((entry) => entry.sentences.length)).toEqual([2]);
-    expect(read.entries[0]).not.toHaveProperty('coverage');
+    expect(read.entries[0]?.coverage).toBeUndefined();
     await rig.stop();
   });
 });

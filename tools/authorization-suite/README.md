@@ -457,6 +457,7 @@ that are there.
 | ask | source grant | `ee/ask/src/questions/question-routes.test.ts` | refuses before anything when the application gives no signing capability, and a source the person may not read after the token |
 | ask | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a question before the provider or the source is reached, and records it as denied |
 | ask | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer at %s before the body is judged |
+| ask | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a continued answer the same way, one whose token was made before the role changed included |
 | ask | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets an intent over it as one the folder does not have, with no read of the source |
 | ask | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | is refused, with no read, where it counts what a type hidden from the person adds to |
 | ask | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | are those of the types they may see, and no hidden type is named |
@@ -496,9 +497,11 @@ that are there.
 | assistant-and-summary | role | `ee/ask/src/assistant/agent-turn.test.ts` | is refused a question the router sends to the view, before an element is read |
 | assistant-and-summary | role | `ee/ask/src/assistant/verdict-overview.test.ts` | is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED |
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is answered by the assistant with no name of it in the answer, the stored turn or any request to the model |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | has what is of it left out of the view it sends, before any request to the model |
 | assistant-and-summary | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | is refused, with no read, where it counts what a type hidden from the person adds to |
 | assistant-and-summary | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | are those of the types they may see, and no hidden type is named |
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary that takes a reference of it as one that could not be read |
+| assistant-and-summary | hidden types | `tools/summary-suite/src/hidden-names.test.ts` | keeps no sentence that names it, and sends its name in no request to the model |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/restricted-registry.test.ts` | name no intent, label, parameter or type that is hidden, in any request to a model |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out every query and each intent that names the hidden entity type %s |
 | assistant-and-summary | hidden types | `services/api/src/gate/file-query-restricted.test.ts` | is refused before it is sent when %s is hidden, masked or not |
@@ -556,11 +559,14 @@ that are there.
 | assistant-and-summary | conditions on a masked property | `services/api/src/gate/file-query-mask.test.ts` | refuses %s under the mask before the source is called, and runs it without |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | starts no run |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/record-masking.test.ts` | is not available where %s |
+| agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ai-notes-capability.test.ts` | refuses %s as not found, and writes nothing |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-reveal.test.ts` | is refused, with nothing saved, for a person whose grant on the source is gone |
 | agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer %s, and changes no run |
+| agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer the decision on a run that waits, which the owner can then make |
 | agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds |
+| agent-runs-lists-and-notes | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | leaves the notes as they were when it refuses the copy of a draft made before the role changed |
 | agent-runs-lists-and-notes | role | `ee/ask/src/case-summary/copy-route.test.ts` | appends nothing for a viewer, by the role itself |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/profile/agent-start.test.ts` | completes on the visible types with no model, and its status, checked list, result and record name nothing hidden |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not |

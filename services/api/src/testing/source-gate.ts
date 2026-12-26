@@ -3,6 +3,9 @@ import { assembleGate, type AssembleOptions } from '../gate/assemble.js';
 import type { MappingModel } from '../mapping/model.js';
 import { TestExecutor } from './gate.js';
 
+/** A gate logger that keeps each line as the text a log would hold. */
+export const gateLoggerInto = (lines: string[]): AssembleOptions['logger'] => ({ warn: (fields, message) => void lines.push(JSON.stringify({ ...fields, msg: message })) });
+
 export function testSourceGate(mapping: MappingModel, overrides: Partial<Omit<AssembleOptions, 'mapping' | 'executor'>> & { readonly executor?: TestExecutor } = {}) {
   const executor = overrides.executor ?? new TestExecutor();
   const logs: { fields: object; message: string }[] = [];

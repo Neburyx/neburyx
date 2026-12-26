@@ -666,7 +666,7 @@ export const mutants: readonly Mutant[] = [
       title: 'shows nothing of a hidden node in an export, an evidence pack or a reopened investigation',
       declared: 'shows nothing of $of in an export, an evidence pack or a reopened investigation',
       row: "'a hidden node'",
-      failure: "expected [ 'the answer of download the json file',",
+      failure: "expected [ 'the answer of download the view as json',",
     }, {
       path: 'ask',
       file: 'services/api/src/gate/hostile-source.test.ts',
@@ -683,6 +683,62 @@ export const mutants: readonly Mutant[] = [
       declared: 'shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept',
       row: "'a hidden node'",
       failure: "expected [ 'the answer of a case summary',",
+    }, {
+      path: 'expand',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in an answer, a log or an event of a graph read',
+      declared: 'shows nothing of $of in an answer, a log or an event of a graph read',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of entity by path',",
+    }, {
+      path: 'derived-links',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in an answer, a log or an event of a graph read',
+      declared: 'shows nothing of $of in an answer, a log or an event of a graph read',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of entity by path',",
+    }, {
+      path: 'paths',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in an answer, a log or an event of a graph read',
+      declared: 'shows nothing of $of in an answer, a log or an event of a graph read',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of entity by path',",
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in an answer, a log or an event of a graph read',
+      declared: 'shows nothing of $of in an answer, a log or an event of a graph read',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of entity by path',",
+    }, {
+      path: 'evidence-packs',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in an export, an evidence pack or a reopened investigation',
+      declared: 'shows nothing of $of in an export, an evidence pack or a reopened investigation',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of download the view as json',",
+    }, {
+      path: 'assistant-and-summary',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in the AI answer of a case summary, or in what was sent to the model or kept',
+      declared: 'shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of a case summary',",
+    }, {
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in the AI answer of an agent run, or in what was sent to the model or kept',
+      declared: 'shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of a run to its end',",
     }],
   },
   {
@@ -1614,7 +1670,31 @@ export const mutants: readonly Mutant[] = [
       title: 'shows nothing of a hidden relationship in an answer, a log or an event of a graph read',
       declared: 'shows nothing of $of in an answer, a log or an event of a graph read',
       row: "'a hidden relationship'",
-      failure: "expected [ 'the answer of run a pattern',"
+      failure: "expected [ 'the answer of search', 'the answer of run a pattern',"
+    }, {
+      path: 'search',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden relationship in an answer, a log or an event of a graph read',
+      declared: 'shows nothing of $of in an answer, a log or an event of a graph read',
+      row: "'a hidden relationship'",
+      failure: "expected [ 'the answer of search',",
+    }, {
+      path: 'ask',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden relationship in the AI answer of 8 ask continue, or in what was sent to the model or kept',
+      declared: 'shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept',
+      row: "'a hidden relationship'",
+      failure: "expected [ 'the answer of 8 ask continue',",
+    }, {
+      path: 'assistant-and-summary',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden relationship in the AI answer of 6 confirmation resume, or in what was sent to the model or kept',
+      declared: 'shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept',
+      row: "'a hidden relationship'",
+      failure: "expected [ 'the answer of 6 confirmation resume',",
     }],
   },
   {
@@ -4444,7 +4524,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-turn-does-not-ask-about-the-source',
     edits: [{
       file: 'ee/ask/src/assistant/turn-route.ts',
-      find: 'await sourceReadable(body.sourceId);',
+      find: 'await sourceReadable(asked.sourceId);',
       replace: 'void sourceReadable;',
     }],
     cases: [{
@@ -4630,6 +4710,12 @@ export const mutants: readonly Mutant[] = [
       declared: 'refuses a Viewer at %s before the body is judged',
       row: "'/v1/ask/continue'",
       failure: 'expected 400 to be 403',
+    }, {
+      path: 'ask',
+      file: 'services/api/src/profile/ee-ai-role-lock.test.ts',
+      suite: 'Ask and a role that may not use AI features',
+      title: 'refuses a Viewer a continued answer the same way, one whose token was made before the role changed included',
+      failure: 'expected 400 to be 403',
     }],
   },
   {
@@ -4762,6 +4848,12 @@ export const mutants: readonly Mutant[] = [
       suite: 'the AI case summary and a role that may not use AI features',
       title: 'refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds',
       failure: "expected undefined to be 'role-not-allowed'",
+    }, {
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/profile/ee-ai-role-lock.test.ts',
+      suite: 'the AI case summary and a role that may not use AI features',
+      title: 'leaves the notes as they were when it refuses the copy of a draft made before the role changed',
+      failure: "expected undefined to be 'role-not-allowed'",
     }],
   },
   {
@@ -4875,10 +4967,8 @@ export const mutants: readonly Mutant[] = [
       path: 'agent-runs-lists-and-notes',
       file: 'services/api/src/profile/ee-ai-role-lock.test.ts',
       suite: 'the agent and a role that may not use AI features',
-      title: 'refuses a Viewer a decision on a waiting step, and changes no run',
-      declared: 'refuses a Viewer %s, and changes no run',
-      row: "['a decision on a waiting step',",
-      failure: 'expected 400 to be 403',
+      title: 'refuses a Viewer the decision on a run that waits, which the owner can then make',
+      failure: 'expected 409 to be 403',
     }],
   },
   {
@@ -5412,6 +5502,12 @@ export const mutants: readonly Mutant[] = [
       suite: 'a name of a hidden type the model repeats from instructions that name it',
       title: 'keeps a sentence that uses it out of a case summary',
       failure: "expected 'gadget' to be undefined",
+    }, {
+      path: 'assistant-and-summary',
+      file: 'tools/summary-suite/src/hidden-names.test.ts',
+      suite: 'the case summary of a person with a hidden type',
+      title: 'keeps no sentence that names it, and sends its name in no request to the model',
+      failure: 'Widget W-1 is also a gizmo.',
     }],
   },
   {
@@ -5764,8 +5860,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-line-tells-a-value-the-person-does-not-hold',
     edits: [{
       file: 'ee/ask/src/assistant/told.ts',
-      find: 'if (isPatternKey(intent, name) || message.includes(value)) return true;',
-      replace: 'return true;',
+      find: 'return (elements.get(value) ?? []).some(',
+      replace: 'return !elements.has(value) || (elements.get(value) ?? []).some(',
     }],
     cases: [{
       path: 'assistant-and-summary',
@@ -6122,13 +6218,13 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/profile/ee-notes.test.ts',
       suite: 'AI notes read by a person something is hidden from',
       title: 'are rebuilt through the mounted route with their sentences and no coverage line',
-      failure: "label: 'AI-drafted', model:",
+      failure: "elements this summary was made from are shown to you' to be undefined",
     }, {
       path: 'agent-runs-lists-and-notes',
       file: 'ee/ask/src/case-summary/notes-rebuild.test.ts',
       suite: 'rebuilding a stored sentence for a viewer something is hidden from',
       title: 'leaves out, silently, a sentence that states a member count, and sends no coverage line',
-      failure: "expected { tokenId: 'tok-1', modelRef: 'model',",
+      failure: "expected '3 of 4 elements this summary was made from are shown to you' to be undefined",
     }],
   },
   {
@@ -6263,7 +6359,7 @@ export const mutants: readonly Mutant[] = [
       file: 'ee/ask/src/agent-run/agent-result-route.test.ts',
       suite: 'the result route (failure cases first)',
       title: 'drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld',
-      failure: "expected [ [ 1, 'repeated-structure',",
+      failure: "expected [ 'repeated-structure', 'shared-connection' ] to deeply equal [ 'shared-connection' ]",
     }],
   },
   {
@@ -6311,6 +6407,51 @@ export const mutants: readonly Mutant[] = [
       declared: 'withholds a result that says the value back when the grant is withdrawn while %s',
       row: "'the destination answers'",
       failure: 'expected 200 to be 403',
+    }],
+  },
+  {
+    id: 'the-lookup-of-chats-answers-for-investigations-the-person-is-not-shown',
+    edits: [{
+      file: 'ee/ask/src/assistant/thread-lookup-route.ts',
+      find: 'const shown = investigationIds.filter((id) => named.has(id.toLowerCase()));',
+      replace: 'const shown = [...investigationIds];',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'services/api/src/profile/ee-ai-role-lock.test.ts',
+      suite: 'Ask, the assistant and the case summary for a person with no grant for the source',
+      title: 'names the investigation in neither the list of chats nor the lookup',
+      failure: "expected [ [], [ '",
+    }],
+  },
+  {
+    id: 'a-view-element-of-a-hidden-type-reaches-the-model',
+    edits: [{
+      file: 'ee/ask/src/assistant/told.ts',
+      find: 'if (shown === undefined) return [...keys];',
+      replace: 'return [...keys];',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'services/api/src/profile/ee-ai-withheld.test.ts',
+      suite: 'a person a type is hidden from, over instructions that name no type',
+      title: 'has what is of it left out of the view it sends, before any request to the model',
+      failure: "expected 'gadget' to be undefined",
+    }],
+  },
+  {
+    id: 'a-waiting-run-is-decided-with-no-grant-for-its-source',
+    edits: [{
+      file: 'ee/ask/src/agent-run/continuation.ts',
+      find: "if (!(await request.sourceGranted(row.sourceId))) return refuse('access', new ExtensionRefusal({ code: 'NOT_FOUND' }));",
+      replace: '',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/continuation-refuse.test.ts',
+      suite: 'a decision on a waiting step refused (failure cases first)',
+      title: 'answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing',
+      failure: 'the route did not refuse',
     }],
   },
 ];

@@ -1,4 +1,4 @@
-import type { AskIntent, ExtensionRequest, HiddenTypes } from '@neburyx/contracts';
+import { readViewKeys, type AskIntent, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
 import { roleEntityType } from './clarification.js';
 import { tellableValues, typeParametersOf } from './permitted-folder.js';
 
@@ -25,7 +25,6 @@ function heldBy(request: ExtensionRequest): Held {
   return found;
 }
 
-/** A copy of a request holds what the request holds. */
 export function shareHeld(from: ExtensionRequest, to: ExtensionRequest): void {
   requests.set(to, heldBy(from));
 }
@@ -59,6 +58,28 @@ function declared(request: ExtensionRequest, sourceId: string, kind: keyof Hidde
   const view = request.typeDescriptions?.(sourceId);
   if (view === undefined) return false;
   return kind === 'derivedRules' ? view.derivedRules?.includes(name) === true : view[kind].some(({ type }) => type === name);
+}
+
+/**
+ * The keys of the view whose elements the person's view of the source declares. The client's view may be older than what the person may see, so a key of a hidden type is left out before anything is made
+ * of it. A key that cannot be read stays, and is refused as before.
+ */
+export function shownKeys(request: ExtensionRequest, sourceId: string, keys: readonly string[]): string[] {
+  const shown = request.hiddenTypes?.(sourceId)?.shown;
+  if (shown === undefined) return [...keys];
+  const entity = ({ entityType }: { readonly entityType: string }) => shown.entityTypes.includes(entityType);
+  const ends = ({ from, to }: { readonly from: { readonly entityType: string }; readonly to: { readonly entityType: string } }) => entity(from) && entity(to);
+  return keys.filter((key) => {
+    const read = readViewKeys([key], sourceId);
+    if (!read.ok) return true;
+    const { entities, edges, aggregates, derived } = read.refs;
+    return (
+      entities.every(entity) &&
+      edges.every(({ type }) => shown.relationshipTypes.includes(type)) &&
+      aggregates.every(({ aggregate }) => shown.relationshipTypes.includes(aggregate.type) && ends(aggregate)) &&
+      derived.every((edge) => shown.derivedRules.includes(edge.derived.ruleId) && ends(edge.derived))
+    );
+  });
 }
 
 /** The values a line may tell: the others are left out. A saved pattern's key is no part of a subject and stays. */

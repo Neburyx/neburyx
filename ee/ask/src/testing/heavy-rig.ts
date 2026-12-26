@@ -1,4 +1,5 @@
 import { entityViewKey, ExtensionRefusal, type AuditEvent, type AuditSink, type ExtensionRequest, type PackPattern } from '@neburyx/contracts';
+import { assert } from 'vitest';
 import { PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
 import { createAgentRuns, type RunDispatchContext, type RunPlan, type ScopeResolution, type StartRequest } from '../agent-run/lifecycle.js';
 import { DEFAULT_RUN_LIMITS, type RunLimits, type RunRow } from '../agent-run/model.js';
@@ -149,5 +150,6 @@ export async function refusalOf(promise: Promise<unknown>): Promise<{ readonly c
     if (error instanceof ExtensionRefusal) return { code: error.code, reason: error.reason, message: error.message };
     throw error;
   }
-  throw new Error('the route did not refuse');
+  // an assertion, so that a route which no longer refuses is told from a test that broke
+  return assert.fail('the route did not refuse');
 }

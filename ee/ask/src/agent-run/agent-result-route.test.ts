@@ -310,6 +310,7 @@ describe('the result route (failure cases first)', () => {
 
   it('drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld', async () => {
     const answer = await rig(storeWith(row()), { hidden: new Set([...PATTERN_HITS, GROUPED[0] ?? '']) }).call();
+    expect(answer.leads.map((lead) => lead.reason)).toEqual(['shared-connection']);
     expect(answer.leads.map((lead) => [lead.rank, lead.reason, lead.subject])).toEqual([[1, 'shared-connection', GROUPED[1]]]);
     expect(answer.leads[0]?.references).toEqual(GROUPED.slice(1, 20));
   });

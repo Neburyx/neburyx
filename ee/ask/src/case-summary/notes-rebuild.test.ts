@@ -191,7 +191,7 @@ describe('rebuilding a stored sentence for a viewer something is hidden from', (
   it('leaves out, silently, a sentence that states a member count, and sends no coverage line', () => {
     const rebuilt = rebuildEntry(entry(), under(true));
     expect(texts(rebuilt)).toEqual(['Ana Silva is linked to Bo Chen.', 'The link was recorded 2026-03-04T10:00:00Z.']);
-    expect(rebuilt).not.toHaveProperty('coverage');
+    expect(rebuilt.coverage).toBeUndefined();
   });
 
   it('is as before where the decision hides no type', () => {

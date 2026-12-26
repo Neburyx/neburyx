@@ -20,6 +20,8 @@ export const DATA = [ANSWER_TEXT, SUMMARY_TEXT, NOTES_TEXT, 'Ana Silva', CANARY]
 export interface Harness {
   readonly rig: DeliveryRig;
   readonly writer: SelectiveWriter;
+  /** The sentence the model answers with, when the harness rewrites the scripted one. */
+  readonly answerText?: string;
 }
 
 export async function started(maxSteps?: number): Promise<Harness> {
@@ -145,8 +147,9 @@ export const PATHS: readonly Path[] = [
       return async () => {
         const answer = await harness.rig.turn('And the second widget?');
         const seen = harness.rig.stub.bodies.slice(before).join('\n');
-        if (answer.statusCode === 200) expect(seen).toContain(ANSWER_TEXT);
-        else expect(seen).not.toContain(ANSWER_TEXT);
+        const text = harness.answerText ?? ANSWER_TEXT;
+        if (answer.statusCode === 200) expect(seen).toContain(text);
+        else expect(seen).not.toContain(text);
         return answer;
       };
     },

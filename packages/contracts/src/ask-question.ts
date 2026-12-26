@@ -62,8 +62,8 @@ const answeredSchema = z
   .refine((answer) => !(isHeavyResult(answer.result) && answer.summary !== undefined), { message: 'a result that stopped as heavy lists nothing to cite and has no summary', path: ['summary'] });
 
 /**
- * A refusal of the question: the cause and its fixed sentence, and, when the intent is known, the names of the intent's inputs and of the ones found, missing and extra. The names and the entities of an answer are data
- * the person typed or the model named, shown as data; no field holds free text of the model.
+ * A refusal of the question: the cause and its fixed sentence, and, when the intent is known, the names of the intent's inputs and of the ones found and missing. The names and the entities of an answer are data
+ * the person typed or the model named, shown as data; no field holds free text of the model. `extra` is not sent: a name the question type does not declare is the model's own.
  */
 const typeName = z.string().min(1).max(64);
 

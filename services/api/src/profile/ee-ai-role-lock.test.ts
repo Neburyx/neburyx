@@ -4,6 +4,8 @@ import {
   agentRunStartResponseSchema,
   agentRunStatusResponseSchema,
   askAnswerSchema,
+  assistantChatLookupResponseSchema,
+  assistantThreadListResponseSchema,
   assistantThreadResponseSchema,
   deleteInvestigationResponseSchema,
   entityViewKey,
@@ -194,10 +196,16 @@ describe('Ask, the assistant and the case summary for a person with no grant for
   it('names the investigation in neither the list of chats nor the lookup', async () => {
     rig.stub.script('{"route":"refuse"}');
     expect((await rig.turn('What is in view?')).statusCode).toBe(200);
-    const named = async () => [(await rig.get('/v1/assistant/threads')).body, (await rig.post('/v1/assistant/threads/lookup', { investigationIds: [rig.investigationId] })).body].map((body) => body.includes(rig.investigationId));
-    await expect.poll(named).toEqual([true, true]);
+    /** Both answers, read as what they are: an error would name nothing and prove nothing. */
+    const named = async (): Promise<readonly string[][]> => {
+      const list = await rig.get('/v1/assistant/threads');
+      const lookup = await rig.post('/v1/assistant/threads/lookup', { investigationIds: [rig.investigationId] });
+      expect([list.statusCode, lookup.statusCode]).toEqual([200, 200]);
+      return [assistantThreadListResponseSchema.parse(list.json()).items.map((item) => item.investigationId), assistantChatLookupResponseSchema.parse(lookup.json()).withChat];
+    };
+    await expect.poll(named).toEqual([[rig.investigationId], [rig.investigationId]]);
     person.granted = false;
-    expect(await named()).toEqual([false, false]);
+    expect(await named()).toEqual([[], []]);
   });
 });
 
@@ -410,6 +418,36 @@ describe('the agent and a role that may not use AI features', () => {
       'the save of a checked list': 201,
       'the saved checked list': 200,
     });
+  });
+
+  /** A run that waits for its owner's decision: a finished run's bindings, inserted again as a run and put into a wait. */
+  async function waitingRun(): Promise<{ readonly runId: string; readonly waitId: string }> {
+    const made = await rig.agentRuns.get(finished);
+    if (made === undefined) throw new Error('the finished run is not there');
+    const runId = randomUUID();
+    const waitId = randomUUID();
+    expect(await rig.agentRuns.insert({ ...made, id: runId })).toEqual({ status: 'inserted' });
+    await rig.agentRuns.release(runId, made.ownerId);
+    expect(await rig.agentRuns.enterWait(runId, made.ownerId, 60_000, { id: waitId, stepKey: 'run-patterns', tool: undefined, position: 0, maxReads: 1, readsLeft: 10 })).toBe(true);
+    return { runId, waitId };
+  }
+
+  it('refuses a Viewer the decision on a run that waits, which the owner can then make', async () => {
+    const { runId, waitId } = await waitingRun();
+    const decide = () => rig.post(`${runsUrl(rig)}/${runId}/continuation`, { waitId, decision: 'confirm' });
+    try {
+      const before = held();
+      person.role = 'viewer';
+      await expectRefused(decide);
+      expect(held()).toEqual(before);
+      person.role = 'investigator';
+      const made = await decide();
+      expect(made.statusCode, made.body).toBe(202);
+      expect(await rig.agentRuns.get(runId)).toMatchObject({ state: 'waiting', waitDecision: 'confirm' });
+    } finally {
+      // a run left waiting would be the person's one run in progress for every case after this
+      rig.agentRuns.drop(runId);
+    }
   });
 
   it('leaves a run that is going to go on when it refuses its cancel', async () => {

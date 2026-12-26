@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { MASK_FLOOR_HEADER } from '@neburyx/contracts';
+import { degreePreviewSchema, MASK_FLOOR_HEADER, type DegreePreview } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
 import { createCursorCodec } from '../gate/cursor/codec.js';
-import { createDegreeCache } from '../graph/degree-cache.js';
+import { createDegreeCache, type DegreeCacheKey } from '../graph/degree-cache.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, AuditSink, PolicyProvider, Principal, Seams } from '../seams/seams.js';
 import { PATHS, UNNAMED_REPLIES } from '../testing/ai-delivery-paths.js';
@@ -17,7 +17,7 @@ import { FUZZ_ENTITIES, FUZZ_SOURCE, FUZZ_TIGHT_SOURCE, FUZZ_TWIN_SOURCE, fuzzMa
 import { LOCAL_PRINCIPAL, TEST_CURSOR_KEY } from '../testing/gate.js';
 import { NO_DEGREE_VERDICTS } from '../source-test/usability.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
-import { documentedOperations, NO_VALUE, READ_CASES, SENTINEL_PII, SENTINEL_VALUES, sentinelsIn, withSentinels } from '../testing/masking-sweep.js';
+import { askingWith, documentedOperations, NO_VALUE, READ_CASES, SENTINEL_PII, routeOfRequest, SENTINEL_VALUES, sentinelsIn, withSentinels } from '../testing/masking-sweep.js';
 import { MASKED_ROUTES } from './floor.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -90,32 +90,6 @@ function leaksOf(recorded: Recorded): string[] {
 }
 
 type App = Awaited<ReturnType<typeof startFuzzRig>>['app'];
-
-/** The route of the application that answers a request, as `METHOD /v1/path/:parameter`. */
-function routeOfRequest(routes: ReturnType<typeof registeredRoutesOf>, options: InjectOptions): string {
-  const method = String(options.method ?? 'GET');
-  const path = String(options.url).split('?')[0] ?? '';
-  const found = routes.find((route) => route.method === method && new RegExp(`^${route.url.replace(/:[A-Za-z]+/g, '[^/]+')}$`).test(path));
-  return `${method} ${found?.url ?? path}`;
-}
-
-/** The request with `mask` as given, or with none, in the body or in the query as its route takes it. */
-function askedWith(routes: ReturnType<typeof registeredRoutesOf>, options: InjectOptions, mask: boolean | undefined): InjectOptions {
-  const where = MASKED_ROUTES[routeOfRequest(routes, options)];
-  if (where === 'body') return { ...options, payload: JSON.stringify({ ...(JSON.parse(String(options.payload)) as object), mask }) };
-  if (where !== 'query') return options;
-  const url = new URL(String(options.url), 'http://sweep.invalid');
-  if (mask === undefined) url.searchParams.delete('mask');
-  else url.searchParams.set('mask', String(mask));
-  return { ...options, url: `${url.pathname}${url.search}` };
-}
-
-/** Sends every request of the application that takes `mask` with the given one. */
-function askingWith(app: App, mask: boolean | undefined): void {
-  const inject = app.inject.bind(app) as (options: InjectOptions) => Promise<LightMyRequestResponse>;
-  const routes = registeredRoutesOf(app);
-  Reflect.set(app, 'inject', (options: InjectOptions) => inject(askedWith(routes, options, mask)));
-}
 
 /** Records every answer of the application under the route that gave it. */
 function watchAnswers(app: App, into: Answer[]): void {
@@ -275,7 +249,7 @@ describe('the sweep can fail', () => {
     for (const value of Object.values(SENTINEL_VALUES)) expect(found.some((line) => line.endsWith(value)), value).toBe(true);
   });
 
-  it('reports a marked value that only a cursor holds, and one that only the degree cache holds', async () => {
+  it('reports a marked value that only a cursor holds, and one that only the degree cache holds', () => {
     const value = SENTINEL_VALUES['ownerName'] ?? '';
     const binding = { source: 'demo', principal: 'p', policyVersion: '1', filterHash: 'f', sort: 'observed', target: 'entity-search', targetVersion: '1' };
     const inCursor = recording();
@@ -283,10 +257,18 @@ describe('the sweep can fail', () => {
     expect(inCursor.answers[0]?.body).not.toContain(value);
     expect(leaksOf(inCursor)).toEqual([`answer 0 of planted holds ${value}`]);
 
-    const before = degreeCacheSeen.length;
-    createDegreeCache().set({ sourceId: 'demo', configHash: 'c', principalId: 'p', role: 'investigator', policyVersion: '1', entityType: 'widget', stableId: value, mask: true, verdictRevision: 0 }, { total: { value: 0, quality: 'exact', scope: 'source' }, groups: [], warnings: [] } as never);
-    expect(leaksOf(recording())).toEqual([`the degree cache holds ${value}`]);
-    degreeCacheSeen.splice(before);
+    const key: DegreeCacheKey = { sourceId: 'demo', configHash: 'c', principalId: 'p', role: 'investigator', policyVersion: '1', entityType: 'widget', stableId: 'W-1', mask: true, verdictRevision: 0 };
+    const answering = (reason: string): DegreePreview => degreePreviewSchema.parse({ ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, total: { value: 0, quality: 'exact', scope: 'source' }, byType: [], byNeighborType: [], warnings: [{ code: 'counts-capped', reason }], pageSize: 25, heavyOpThreshold: 1000 });
+    const planted: readonly (readonly [string, DegreeCacheKey, DegreePreview])[] = [
+      ['in a key', { ...key, stableId: value }, answering('capped')],
+      ['in a cached answer', key, answering(value)],
+    ];
+    for (const [where, under, answer] of planted) {
+      const before = degreeCacheSeen.length;
+      createDegreeCache().set(under, answer);
+      expect(leaksOf(recording()), where).toEqual([`the degree cache holds ${value}`]);
+      degreeCacheSeen.splice(before);
+    }
   });
 
   it('sees the request hook missing even though the gate still masks', async () => {

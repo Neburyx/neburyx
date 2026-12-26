@@ -16,6 +16,7 @@ import { makeAskFolder } from './ask-folder.js';
 import { el, startExportRig, widget as widgetRow } from './export-rig.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { typologyFile } from './assistant-turns.js';
+import type { WatchlistRegistry } from '../watchlists/registry.js';
 
 /** The events the AI routes write as the delivery of an answer: the ones a selective failure rejects. */
 export const DELIVERY_ACTIONS: readonly string[] = [
@@ -163,6 +164,10 @@ export interface DeliveryRigOptions {
   readonly secondSource?: boolean;
   /** The types a policy may name for the mapping. */
   readonly declaredTypesOf?: DeclaredTypesOf;
+  /** More of the first entity type's mapping. */
+  readonly widgetMapping?: Readonly<Record<string, unknown>>;
+  /** The approved lists a screening compares against; none without it. */
+  readonly watchlists?: WatchlistRegistry;
   /** More of the second entity type's mapping. */
   readonly gadgetMapping?: Readonly<Record<string, unknown>>;
   /** What the source makes of an answer before it sends it, once the investigation is open. */
@@ -180,6 +185,8 @@ export interface DeliveryRigOptions {
   /** The identity of the connection the investigation was opened on, as a checked list is bound to it. */
   readonly sourceIdentity?: string;
   readonly logLines?: string[];
+  /** Receives every line the gate logs; without it they are dropped. */
+  readonly gateLogLines?: string[];
   readonly store?: AppStore;
   /** What the operator wrote for the model about each source, in place of the line the rig's folder has. */
   readonly instructions?: string;
@@ -192,7 +199,10 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const stub = await startModelStub();
   const threads = createMemoryAssistantThreadStore();
   const askRuns: unknown[] = [];
-  const agentRuns: AgentRunStore & { readonly rows: ReadonlyMap<string, unknown> } = createMemoryAgentRunStore();
+  const assistantRuns = createMemoryAssistantRunStore();
+  const pending = createMemoryAssistantPendingStore();
+  const summaryRuns = createMemorySummaryRunStore();
+  const agentRuns: AgentRunStore & { readonly rows: ReadonlyMap<string, unknown>; readonly drop: (id: string) => void } = createMemoryAgentRunStore();
   const savedListCalls: string[] = [];
   let savedList: Awaited<ReturnType<SavedListStore['readShown']>>;
   const held = { status: 'open', sourceIdentity: options.sourceIdentity ?? 'the-source' } as const;
@@ -230,10 +240,10 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const sourceIds = options.secondSource === true ? ['demo', 'second'] : ['demo'];
   const memory = {
     savedListStore: () => savedLists,
-    assistantRunStore: () => createMemoryAssistantRunStore(),
+    assistantRunStore: () => assistantRuns,
     assistantThreadStore: () => threads,
-    assistantPendingStore: () => createMemoryAssistantPendingStore(),
-    summaryRunStore: () => createMemorySummaryRunStore(),
+    assistantPendingStore: () => pending,
+    summaryRunStore: () => summaryRuns,
     runStore: () => ({ record: async (run: unknown) => void askRuns.push(run), close: async () => undefined }),
     agentStores: {
       runStore: () => ({ ...agentRuns, close: async () => undefined }),
@@ -279,12 +289,15 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     ...(options.policy === undefined ? {} : { policy: options.policy }),
     ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }),
     ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }),
+    ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }),
+    ...(options.watchlists === undefined ? {} : { watchlists: options.watchlists }),
     ...(options.auditMember === undefined ? {} : { auditMember: options.auditMember }),
     links: ['L-1'],
     widgets: ['W-1', 'W-2'],
     fileQueries: fileQueryDepsOf(() => extension.askFolder()),
     ...(options.name === undefined ? {} : { name: options.name }),
     ...(options.logLines === undefined ? {} : { logLines: options.logLines }),
+    ...(options.gateLogLines === undefined ? {} : { gateLogLines: options.gateLogLines }),
     ...(options.store === undefined ? {} : { store: options.store }),
     answer: (call) => (armed.open ? (options.answer?.(call) ?? heavySource(call)) : undefined),
     ...(options.vault === true ? { vault: true } : {}),
@@ -306,8 +319,12 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     agentRuns,
     savedListCalls,
     investigationId: investigation.id,
+    /** What the features keep beside the threads, when the memory stores serve them. */
+    kept: (): Readonly<Record<string, unknown>> => ({ assistantRuns: assistantRuns.runs, pendingSteps: [...pending.rows.values()], summaryRuns: summaryRuns.runs, savedList: savedList?.document }),
     /** The assistant's threads as stored. */
     threadsKept: (): string => JSON.stringify([...threads.threads.values()]),
+    /** How many turns the threads hold. */
+    turnsKept: (): number => [...threads.threads.values()].reduce((sum, thread) => sum + thread.turns.length, 0),
     post,
     get,
     /** One Assistant turn in the investigation, JSON by default or the NDJSON stream. */

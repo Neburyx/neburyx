@@ -1,12 +1,16 @@
+import { AppError } from '../errors.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { isPlainRelationship } from '../gate/normalize/edge.js';
 import { isPlainNode } from '../gate/normalize/node.js';
 
 /** What every value of a hidden record carries, so it is known wherever it turns up. */
-export const HIDDEN_MARK = 'Zqxhidden';
+const HIDDEN_MARK = 'Zqxhidden';
 
 /** A node that carries the label of a restricted type, or a relationship of a restricted type. */
 export type HiddenRecord = { readonly label: string } | { readonly relationshipType: string };
+
+/** What a hidden record is known by: the mark its values carry, and its label or its type, since a record may be shown by that alone. */
+export const knownBy = (record: HiddenRecord): readonly string[] => [HIDDEN_MARK, 'label' in record ? record.label : record.relationshipType];
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -39,9 +43,18 @@ function hiddenCopy(value: unknown, record: HiddenRecord, asked: ReadonlySet<str
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, hiddenCopy(entry, record, asked)]));
 }
 
-export interface HostileSource {
-  /** How many rows that held a hidden record the source has answered. */
+/**
+ * How a source answers the reads a hidden record could be among: as asked, with a plain failure of the read, or with a hidden record. A drive that fails the same reads holds no hidden record, so
+ * whatever it gives out is what the drive with the hidden records may give out.
+ */
+export type Answering = 'honestly' | 'failing' | 'hidden';
+
+export const ANSWERINGS: readonly Answering[] = ['honestly', 'failing', 'hidden'];
+
+interface HostileSource {
+  /** How many rows a hidden record has taken the place of, or would have where the read is failed. */
   returned(): number;
+  /** Throws for a failed read, as an executor does. */
   answer(outcome: ExecuteOutcome, call: ExecuteCall): ExecuteOutcome;
 }
 
@@ -49,16 +62,22 @@ export interface HostileSource {
  * A source that answers as though no statement had left anything out: of the rows that hold a record, every other one, the first included, is answered with a record hidden from the person in
  * its place. The number of rows stays what the statement asked for, so no bound of the gate is what stops them, and a read of one record is answered with the hidden one.
  */
-export function hostileSource(record: HiddenRecord): HostileSource {
+export function hostileSource(record: HiddenRecord, answering: Answering): HostileSource {
   let returned = 0;
   return {
     returned: () => returned,
     answer(outcome, call) {
-      if (outcome.status !== 'rows') return outcome;
+      if (answering === 'honestly' || outcome.status !== 'rows') return outcome;
       const asked = new Set(textsOf(call.parameters));
       let held = 0;
-      const rows = outcome.rows.map((row) => (holdsRecord(row, record) && held++ % 2 === 0 ? (hiddenCopy(row, record, asked) as typeof row) : row));
-      returned += rows.filter((row) => JSON.stringify(row).includes(HIDDEN_MARK)).length;
+      let taken = 0;
+      const rows = outcome.rows.map((row) => {
+        if (!holdsRecord(row, record) || held++ % 2 !== 0) return row;
+        taken += 1;
+        return hiddenCopy(row, record, asked) as typeof row;
+      });
+      returned += taken;
+      if (taken > 0 && answering === 'failing') throw new AppError('INTERNAL_ERROR');
       return { ...outcome, rows };
     },
   };
