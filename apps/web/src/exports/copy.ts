@@ -1,4 +1,6 @@
 import type { ExportFormat } from '@neburyx/contracts';
+import { CLEARED_LINE } from '../access/copy.js';
+import type { OutOfDate } from '../access/held-made.js';
 
 export const EXPORT_BUTTON = 'Export';
 export const EXPORT_TITLE = 'Export current view';
@@ -81,6 +83,10 @@ export const REFUSED_HEADLINE = 'Your access changed since this export was made.
 export const REFUSED_TEXT = 'Export again to get a file that matches your current access.';
 export const SOURCE_REFUSED_HEADLINE = 'The source of this export changed since it was made.';
 export const SOURCE_REFUSED_TEXT = 'The file is no longer available.';
+const FILE_UNCHECKED_LINE = 'This file could not be checked, so it is not saved.';
+
+/** A file dropped for a change of access, one dropped because its source is another, and one whose access cannot be checked. */
+export const clearedFileLine = (why: OutOfDate): string => (why === 'repointed' ? `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}` : why === 'changed' ? CLEARED_LINE : FILE_UNCHECKED_LINE);
 export const EXPORT_AGAIN = 'Export again';
 
 export const PACK_OPEN = 'Open in Evidence packs';

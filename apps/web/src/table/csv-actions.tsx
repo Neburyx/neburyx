@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type Ref } from 'react';
 import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
-import { CSV_WORDS, clearedText, copiedText, exportingText, readyText, traceText, tryAgainIn } from './csv-words.js';
+import { CSV_WORDS, copiedText, exportingText, readyText, traceText, tryAgainIn } from './csv-words.js';
 import type { OutOfDate } from '../access/held-made.js';
+import { clearedFileLine } from '../exports/copy.js';
 
 /** Where the copy stands: nothing yet, copied (shown for a few seconds), or refused by the browser. */
 export type CopyState = { readonly kind: 'idle' } | { readonly kind: 'copied'; readonly rows: number; readonly of: number; readonly columns: number } | { readonly kind: 'refused' };
@@ -108,7 +109,7 @@ function ExportMessage({ exporting, onDownload, onRetry }: Pick<CsvActionsProps,
     case 'cleared':
       return (
         <div className="table-csv-message" data-tone="caution">
-          <ClearedLine text={clearedText(exporting.why)} announced={false} />
+          <ClearedLine text={clearedFileLine(exporting.why)} announced={false} />
         </div>
       );
     case 'held':

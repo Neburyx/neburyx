@@ -16,7 +16,7 @@ import { remainderLine } from '../workspace/scope-text.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { COULD_NOT_DOWNLOAD_PACK, EVIDENCE_ABSENT_INTRO, EVIDENCE_CANNOT_DOWNLOAD, EVIDENCE_CANNOT_DOWNLOAD_WHY, EVIDENCE_NOTHING_ABSENT, EVIDENCE_REASON_SENTENCES } from '../investigations-page/copy.js';
 import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
-import { CANCEL, CLOSE, SOURCE_REFUSED_HEADLINE, SOURCE_REFUSED_TEXT, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, policyMaskedLine, tooLargeText, type PictureFormat } from './copy.js';
+import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, policyMaskedLine, tooLargeText, type PictureFormat, clearedFileLine } from './copy.js';
 import { exportRequestOf, keyAfter, newExportKey, packRequestOf, viewCountsOf } from './export-attempt.js';
 import { packFailureNotice } from './pack-failure.js';
 import { CREATING_NOTICE, PackNotice, type PackNoticeContent } from './pack-notice.js';
@@ -27,7 +27,7 @@ import { readMaskedView } from './masked-read.js';
 import { saveFile } from './save-file.js';
 import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
 import type { Made, OutOfDate } from '../access/held-made.js';
-import { ClearedLine, HeldUnavailable, clearedLine } from '../access/held-notice.js';
+import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
 import { pictureForPack } from './pack-picture.js';
 import { UiIcon } from '../shell/ui-icon.js';
 
@@ -477,7 +477,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           <p role="status" className="export-problem">
             {problem}
           </p>
-          {outcome.kind === 'cleared' ? <ClearedLine text={outcome.why === 'repointed' ? `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}` : clearedLine(outcome.why)} /> : null}
+          {outcome.kind === 'cleared' ? <ClearedLine text={clearedFileLine(outcome.why)} /> : null}
           {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
           {outcome.kind === 'withheld' && held === 'current' ? (
             <button

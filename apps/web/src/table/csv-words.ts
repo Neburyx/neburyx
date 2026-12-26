@@ -1,7 +1,4 @@
-import { CLEARED_LINE, UNCHECKED_LINE } from '../access/copy.js';
-import { SOURCE_REFUSED_HEADLINE, SOURCE_REFUSED_TEXT } from '../exports/copy.js';
 import { COPY_REFUSED_SENTENCE } from '../workspace/clipboard.js';
-import type { OutOfDate } from '../access/held-made.js';
 
 const count = (value: number): string => value.toLocaleString('en-US');
 const rowsWord = (value: number): string => `${count(value)} ${value === 1 ? 'row' : 'rows'}`;
@@ -61,6 +58,3 @@ export function tooLargeText(cause: TooLarge): string {
   const what = cause.aggregated ? 'aggregated or derived relationships' : 'relationships';
   return `Too large to export: ${joined(cause.columns)} ${one ? 'needs' : 'need'} ${count(cause.needed)} ${what}, and the limit is ${count(cause.limit)}. Turn off ${one ? 'that column' : 'those columns'} or hide items, then export again.`;
 }
-
-/** A file dropped for a change of access, one dropped because its source is another, and one whose access cannot be checked. */
-export const clearedText = (why: OutOfDate): string => (why === 'repointed' ? `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}` : why === 'changed' ? CLEARED_LINE : UNCHECKED_LINE);

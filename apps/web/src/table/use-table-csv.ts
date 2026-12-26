@@ -12,8 +12,9 @@ import { workspaceOf, exportBlockedOf } from '../state/investigation-state.js';
 import { createStore, useStoreSelector, type Store } from '../state/store.js';
 import type { CopyState, ExportState } from './csv-actions.js';
 import { exportFailureOf } from './csv-failure.js';
-import { CSV_WORDS, clearedText, copiedText, readyText } from './csv-words.js';
+import { CSV_WORDS, copiedText, readyText } from './csv-words.js';
 import { tableCopyOf, tableExportRequestOf, type ListedTable } from './table-csv.js';
+import { clearedFileLine } from '../exports/copy.js';
 
 /** How long the copy confirmation stays, as T8 draws it. */
 const COPIED_FOR_MS = 4000;
@@ -70,7 +71,7 @@ function update(store: Store<TableCsvState>, change: (state: TableCsvState) => P
 const say = (state: TableCsvState, text: string): Pick<TableCsvState, 'said'> => ({ said: { text, count: state.said.count + 1 } });
 
 function dropFile(store: Store<TableCsvState>, why: OutOfDate): void {
-  update(store, (held) => ({ exporting: { kind: 'cleared', why }, ready: undefined, attempt: held.attempt + 1, key: newExportKey(), ...say(held, clearedText(why)) }));
+  update(store, (held) => ({ exporting: { kind: 'cleared', why }, ready: undefined, attempt: held.attempt + 1, key: newExportKey(), ...say(held, clearedFileLine(why)) }));
 }
 
 /** Closing the menu ends every message but the ready file (without the line of a failed download), its expiry and the copy confirmation, which ends by itself (T8). */

@@ -24,6 +24,7 @@ import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS } from './held-kit.js
 
 const UNREACHABLE = 'The source did not answer. Try again shortly.';
 const SOURCE_LINE = 'The source of this export changed since it was made. The file is no longer available.';
+const NOT_SAVED_LINE = 'This file could not be checked, so it is not saved.';
 const settle = async (): Promise<void> => act(async () => undefined);
 const ok = <T,>(value: T): Promise<ApiResult<T>> => Promise.resolve({ ok: true, value });
 const file: DownloadedFile = { blob: new Blob(['{}']), filename: 'view.json' };
@@ -105,7 +106,7 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     await h.arrive();
     await h.record.change(TAGS);
     expect(clicks).not.toHaveBeenCalled();
-    expect(within(screen.getByRole('dialog')).getByText(UNCHECKED_LINE)).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByText(NOT_SAVED_LINE)).toBeTruthy();
     expect(within(screen.getByRole('dialog')).queryByText(SOURCE_LINE)).toBeNull();
   });
 
@@ -166,7 +167,7 @@ describe('a ready table file, when access changes', () => {
     const h = await ready({ untagged: true });
     await h.record.change(TAGS);
     expect(h.link()).toBeNull();
-    expect(screen.getAllByText(UNCHECKED_LINE).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(NOT_SAVED_LINE).length).toBeGreaterThan(0);
     expect(screen.queryByText(SOURCE_LINE)).toBeNull();
     expect(h.downloads).not.toHaveBeenCalled();
   });
