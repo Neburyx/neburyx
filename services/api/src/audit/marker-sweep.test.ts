@@ -87,6 +87,9 @@ const RULES = { ...ROUTE_RULES, ...COMMAND_RULES };
 const POSTGRES_PROOF = 'services/api/src/identity/account-event-markers.integration.test.ts';
 
 const TURN_PROOF = 'ee/ask/src/assistant/turn-ask.test.ts';
+/** The tests that prove, over Postgres, what the two database functions of the retention record. */
+const RETENTION_PROOFS = { 'audit.partition.drop': 'services/api/src/audit/retention-drop.integration.test.ts', 'audit.pattern_events.purge': 'services/api/src/patterns/pattern-events-table.integration.test.ts' } as const;
+const writtenByTheDatabase = (event: keyof typeof RETENTION_PROOFS): string => `the database function that removes it writes its event, and this sweep has no database; ${RETENTION_PROOFS[event]} proves it`;
 const NEEDS_SIGN_IN_TABLES = `its event is written in the transaction of the account and session tables, which need Postgres; ${POSTGRES_PROOF} proves it`;
 const NEEDS_ACCOUNT_TABLES = `the host command writes its event in the transaction of the account tables, which need Postgres; ${POSTGRES_PROOF} proves it`;
 const NEEDS_DATABASE = 'writes no event, and needs a database or a source before it does anything';
@@ -106,6 +109,8 @@ const because = (reason: string, rule: string, ...events: readonly string[]) => 
 
 /** The named events the sweep does not see written as a success or a partial one, each with why. */
 const NOT_WRITTEN: Readonly<Record<string, string>> = {
+  ...because(writtenByTheDatabase('audit.partition.drop'), 'api', 'audit.partition.drop'),
+  ...because(writtenByTheDatabase('audit.pattern_events.purge'), 'api', 'audit.pattern_events.purge'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/auth/local/mfa', 'auth.signin', 'auth.break_glass.signin'),
   ...because(NEEDS_SIGN_IN_TABLES, 'POST /v1/auth/local/links/redeem', 'user.invite.redeem', 'user.password_reset.redeem', 'user.authenticator_reset.redeem'),
   ...because(NEEDS_SIGN_IN_TABLES, 'GET /v1/auth/oidc/callback', 'auth.signin', 'user.role.changed', 'team.membership.changed'),
@@ -971,6 +976,10 @@ describe('what every route and command records', () => {
     const turns = readFileSync(join(repoRoot, TURN_PROOF), 'utf8');
     expect(provedBy(TURN_PROOF).length).toBeGreaterThan(0);
     expect(provedBy(TURN_PROOF).filter(([, event]) => !turns.includes(`eventOfAction(r.events, '${event}')).toBeDefined()`))).toEqual([]);
+    for (const [event, proof] of Object.entries(RETENTION_PROOFS)) {
+      expect(provedBy(proof)).toEqual([['api', event]]);
+      expect(readFileSync(join(repoRoot, proof), 'utf8')).toContain(`action = '${event}'`);
+    }
   });
 
   it('keeps no marker in any stored event, whichever writer took it', () => {
