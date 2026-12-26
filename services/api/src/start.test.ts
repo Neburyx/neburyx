@@ -416,30 +416,56 @@ describe('a mode in a build with sign-in code', () => {
     await result.app.close();
   });
 
-  it('while it runs, pings no source whose recorded rules are other ones, writes nothing of it and says so once', async () => {
-    const file = join(folder, 'running-ping.yaml');
+  /** A started application over a file with a rule, pinging every few milliseconds, with the record and the answers of the source in the test's hands. */
+  async function pinging(name: string, answer: (call: ExecuteCall) => ExecuteOutcome) {
+    const file = join(folder, `${name}.yaml`);
     writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [baseSource({ hidden_types: { viewer: { entities: ['node_b'] } } })] }, { aliasDuplicateObjects: false }));
     const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')) }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
     const started = run('user_based', identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
-    let recorded = effectiveRulesOf(loadMappingFile(file));
+    const record = { rules: effectiveRulesOf(loadMappingFile(file)) };
     const store = memoryAppStore();
     const applyPingState = vi.spyOn(store, 'applyPingState');
-    const openStore = () => ({ ...store, recordedTypeRules: () => Promise.resolve(recorded) });
-    const executor = new TestExecutor();
+    const openStore = () => ({ ...store, recordedTypeRules: () => Promise.resolve(record.rules) });
+    const executor = new TestExecutor((call) => Promise.resolve(answer(call)));
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
     const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore, openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 10 });
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
-    const events = () => started.lines.map((line) => logLineSchema.parse(JSON.parse(line)).event);
+    const differ = (): void => void (record.rules = { demo: { viewer: { entities: ['node_a'], labels: ['NodeA'], relationships: [] } } });
+    const said = () => started.lines.filter((line) => logLineSchema.parse(JSON.parse(line)).event === 'source.type_rules_differ');
+    const severalTicks = () => new Promise((resolve) => setTimeout(resolve, 60));
+    return { result, executor, applyPingState, differ, said, severalTicks };
+  }
+
+  it('while it runs, pings no source whose recorded rules are other ones, writes nothing of it and says so once', async () => {
+    const { result, executor, applyPingState, differ, said, severalTicks } = await pinging('running-ping', () => ({ status: 'rows', rows: [] }));
     await vi.waitFor(() => expect(applyPingState).toHaveBeenCalled());
 
-    recorded = { demo: { viewer: { entities: ['node_a'], labels: ['NodeA'], relationships: [] } } };
-    await vi.waitFor(() => expect(events()).toContain('source.type_rules_differ'));
+    differ();
+    await vi.waitFor(() => expect(said()).toHaveLength(1));
     const after = { reads: executor.calls.length, writes: applyPingState.mock.calls.length };
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await severalTicks();
 
     expect({ reads: executor.calls.length, writes: applyPingState.mock.calls.length }).toEqual(after);
-    expect(events().filter((event) => event === 'source.type_rules_differ')).toHaveLength(1);
+    expect(said()).toHaveLength(1);
     await result.app.close();
+  });
+
+  it('while it runs, makes no first check of a source whose rules were recorded anew as the ping reached it', async () => {
+    let up = false;
+    let reached = (): void => undefined;
+    const app = await pinging('running-contact', (call) => {
+      if (!up) return { status: 'unavailable', reason: 'unreachable' };
+      if (call.templateId === 'connectivity') reached();
+      return { status: 'rows', rows: [SERVER_ROW] };
+    });
+    reached = app.differ;
+    const before = app.executor.calls.length;
+    up = true;
+    await vi.waitFor(() => expect(app.said()).toHaveLength(1));
+    await app.severalTicks();
+
+    expect(app.executor.calls.slice(before).map((call) => call.templateId)).toEqual(['connectivity']);
+    await app.result.app.close();
   });
 
   describe('type rules compared with the recorded ones', () => {
