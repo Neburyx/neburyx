@@ -39,7 +39,8 @@ export const sourceSummaryFieldsSchema = z.strictObject({
   synthetic: z.boolean(),
   lastTestAt: z.iso.datetime().nullable(),
   lastTest: lastTestSchema.nullable(),
-  mappingSummary: mappingSummarySchema,
+  /** Null where this server may not serve the source, and so says nothing of its mapping. */
+  mappingSummary: mappingSummarySchema.nullable(),
   demoCase: demoCaseSchema.nullable(),
   /** The source's server-side transaction timeout in milliseconds (its `timeout_ms`), which a running request is shown against. Absent in an answer from before the field existed. */
   timeoutMs: z.number().int().positive().optional(),

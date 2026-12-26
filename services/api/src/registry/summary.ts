@@ -38,11 +38,22 @@ function stateReasonInView(row: SourceRow, checkId: string | undefined, report: 
   return report !== undefined && checkId !== undefined && checkId === row.lastTestId && report.state === row.state && report.stateReason === row.stateReason ? (viewed?.stateReason ?? null) : MAPPING_UNCONFIRMED_REASON;
 }
 
+/** A source this process may not serve: what the person knows without its mapping and its checks, and why as far as that is theirs. */
+function unservedSummaryOf(row: SourceRow, stateReason: string): SourceSummary {
+  return { id: row.id, alias: row.alias, state: 'unavailable', stateReason, readOnly: true, synthetic: row.synthetic, lastTestAt: row.lastTestAt, lastTest: null, mappingSummary: null, demoCase: null };
+}
+
+interface UnservedSources {
+  readonly sourceIds: ReadonlySet<string>;
+  readonly reason: string;
+}
+
 /** `views` holds what the person may be told of each source; without one a source is summarized whole. `checkIds` names the check each report of `latest` is of. */
-export function summariesOf(rows: readonly SourceRow[], mapping: MappingModel, latest: ReadonlyMap<string, SourceTestReport> = new Map(), references?: ReferenceKeys, views: ReadonlyMap<string, SourceView> = new Map(), checkIds: ReadonlyMap<string, string> = new Map()): SourceSummary[] {
+export function summariesOf(rows: readonly SourceRow[], mapping: MappingModel, latest: ReadonlyMap<string, SourceTestReport> = new Map(), references?: ReferenceKeys, views: ReadonlyMap<string, SourceView> = new Map(), checkIds: ReadonlyMap<string, string> = new Map(), unserved?: UnservedSources): SourceSummary[] {
   return [...rows].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)).flatMap((row) => {
     const source = mapping.sources.find((candidate) => candidate.id === row.id);
     if (source === undefined) return [];
+    if (unserved?.sourceIds.has(row.id) === true) return [unservedSummaryOf(row, unserved.reason)];
     const view = views.get(row.id);
     const seen = view?.source ?? source;
     const report = latest.get(row.id);

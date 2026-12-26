@@ -18,10 +18,10 @@ export async function policyAnswer<T>(ask: () => Promise<T>): Promise<T> {
 
 type ReadableDecision = Extract<PolicyDecision, { allowed: true }>;
 
-/** A source this process may not serve by its rules is left out of a list of sources, so that nothing of it is told. */
-function leftOut(error: unknown): undefined {
+/** For a source the policy allows the person and this process may not serve by its rules, there is no decision to make anything of. */
+function unrecorded(error: unknown): 'unrecorded' {
   if (!(error instanceof UnrecordedRules)) throw error;
-  return undefined;
+  return 'unrecorded';
 }
 
 const UNDECIDED: PolicyDecision = { allowed: false, reason: 'policy-unavailable' };
@@ -31,20 +31,23 @@ const askEach = (policy: PolicyProvider, mapping: MappingModel, principal: Princ
   Promise.all(
     mapping.sources.map(async (source) => ({
       source,
-      decision: await sourceDecisionOf(policy, { principal, sourceId: source.id }, declaredTypesOf).catch((error: unknown) => (error instanceof RulesRefusal ? leftOut(error) : UNDECIDED)),
+      decision: await sourceDecisionOf(policy, { principal, sourceId: source.id }, declaredTypesOf).catch((error: unknown) => (error instanceof RulesRefusal ? unrecorded(error) : UNDECIDED)),
     })),
   );
 
-const undecided = (decision: PolicyDecision | undefined): boolean => decision !== undefined && !decision.allowed && decision.reason === 'policy-unavailable';
+const undecided = (decision: PolicyDecision | 'unrecorded'): boolean => decision !== 'unrecorded' && !decision.allowed && decision.reason === 'policy-unavailable';
 
 /**
- * The sources a list may name, each with the decision on it: those the mapping holds and the policy allows. A policy that cannot answer is an error and never an empty list, so that an empty list always says that nothing is
+ * The sources a list may name, each with the decision on it: those the mapping holds and the policy allows, and beside them those of them this process may not serve. A policy that cannot answer is an error and never an empty list, so that an empty list always says that nothing is
  * readable.
  */
 async function decidedSources(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined) {
   const decided = await askEach(policy, mapping, principal, declaredTypesOf);
   if (decided.some(({ decision }) => undecided(decision))) throw new AppError('INTERNAL_ERROR');
-  return decided.flatMap(({ source, decision }) => (decision?.allowed === true ? [{ source, decision }] : []));
+  return {
+    allowed: decided.flatMap(({ source, decision }) => (decision !== 'unrecorded' && decision.allowed ? [{ source, decision }] : [])),
+    unserved: decided.flatMap(({ source, decision }) => (decision === 'unrecorded' ? [source.id] : [])),
+  };
 }
 
 /**
@@ -57,15 +60,16 @@ export async function sourcesOfPerson(policy: PolicyProvider, mapping: MappingMo
   if (decided.some(({ source, decision }) => undecided(decision) && !granted.has(source.id))) throw new AppError('INTERNAL_ERROR');
   return new Map(
     decided.flatMap(({ source, decision }): [string, ReadableDecision | undefined][] => {
-      if (decision?.allowed === true) return [[source.id, decision]];
+      if (decision !== 'unrecorded' && decision.allowed) return [[source.id, decision]];
       return undecided(decision) ? [[source.id, undefined]] : [];
     }),
   );
 }
 
-/** Each source of `decidedSources` as the person may be told of it, by its id. */
-export async function listableViews(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<ReadonlyMap<string, SourceView>> {
-  return new Map((await decidedSources(policy, mapping, principal, declaredTypesOf)).map(({ source, decision }) => [source.id, sourceViewOf(source, restrictionOf(decision))]));
+/** Each source of `decidedSources` as the person may be told of it, by its id; of one this process may not serve there is no view, only its id in `unserved`. */
+export async function listableViews(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<{ readonly views: ReadonlyMap<string, SourceView>; readonly unserved: ReadonlySet<string> }> {
+  const { allowed, unserved } = await decidedSources(policy, mapping, principal, declaredTypesOf);
+  return { views: new Map(allowed.map(({ source, decision }) => [source.id, sourceViewOf(source, restrictionOf(decision))])), unserved: new Set(unserved) };
 }
 
 /**

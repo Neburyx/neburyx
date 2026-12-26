@@ -117,6 +117,21 @@ describe('Home: the Source health card', () => {
     expect(sourcesFacts().filter(([label]) => label !== 'Connection')).toEqual(onHome);
   });
 
+  it('shows the reason of a source the server may not serve on each screen that names a state, with no mapping fact', async () => {
+    const user = userEvent.setup();
+    const reason = "This server's type rules differ from the recorded ones; compare them with neburyx type-rules, then restart it with the recorded file.";
+    const unserved = source('a', { alias: 'alpha', state: 'unavailable', stateReason: reason, mappingSummary: null, lastTestAt: STORED.checkedAt });
+    renderApp('/', homeClient([[unserved]]).client);
+    await screen.findByRole('region', { name: 'Source health' });
+    expect(within(blockOf('alpha')).getByText(reason)).toBeTruthy();
+    expect(factsIn(blockOf('alpha')).map(([label]) => label)).toEqual(['Last test', 'Read-only verified']);
+    expect(await screen.findByText(`Source unavailable · ${reason}`)).toBeTruthy();
+
+    await user.click(screen.getByRole('link', { name: 'Sources' }));
+    expect(within(await screen.findByRole('list', { name: 'Configured sources' })).getByText(reason)).toBeTruthy();
+    expect(sourcesFacts().map(([label]) => label)).toEqual(['Last test', 'Connection', 'Read-only verified']);
+  });
+
   it('links to the Sources page, by mouse and by keyboard', async () => {
     const user = userEvent.setup();
     renderApp('/', homeClient([[alpha]]).client);

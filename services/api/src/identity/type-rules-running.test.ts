@@ -1,14 +1,18 @@
-import { draftWriteResponseSchema, errorResponseSchema, exportSchema, investigationResponseSchema, meResponseSchema, saveViewResponseSchema, savedPatternSchema, sourcesResponseSchema, type Investigation, type ProfileExtension } from '@neburyx/contracts';
+import { draftWriteResponseSchema, errorResponseSchema, exportSchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, ownedViewListResponseSchema, saveViewResponseSchema, savedPatternSchema, sourcesResponseSchema, type Investigation, type ProfileExtension } from '@neburyx/contracts';
 import { createReadAiNotesRoute } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { AppError, UnrecordedRules, UnreadTypeRules } from '../errors.js';
+import { createLogger } from '../logger.js';
+import { identityHashOf } from '../registry/identity-hash.js';
 import { checkSource } from '../source-test/check.js';
+import { reportFromServer } from '../source-test/report.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { changingRecord } from '../testing/changing-record.js';
 import { exportMapping, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { createUnrecordedNote } from '../type-rules/against-record.js';
 import { declaredTypesIn } from './source-decision.js';
 
 const mapping = exportMapping({ secondSource: true });
@@ -16,28 +20,35 @@ const CANARY = 'CANARY-KEPT-TEXT';
 const NAME = 'Ana Silva';
 const BOTH = ['demo', 'second'];
 const jsonType = { 'content-type': 'application/json' };
+const RULES_DIFFER = "This server's type rules differ from the recorded ones; compare them with neburyx type-rules, then restart it with the recorded file.";
+const UNREACHABLE = 'The source could not be reached.';
 const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 const table = { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', 'type'], rows: [ref] };
 const definition = { anchorType: 'widget', steps: [{ relationshipTypes: ['MADE_FROM'], direction: 'out', arrivesAt: 'gadget' }] };
 const pattern = { sourceId: 'demo', kind: 'definition', name: 'A pattern', definition };
 
-/** A route of an extension that gives back something stored of the investigation's source and reads nothing of it, beside one the product ships. */
-const probe: ProfileExtension = {
+/** A route of an extension that gives back something stored of the investigation's source and reads nothing of it, beside one the product ships and one that names investigations as a list of chats does. */
+const probeOf = (chats: { ids: readonly string[] }): ProfileExtension => ({
   name: 'probe',
-  routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe/:id', permission: 'principal', params: z.object({ id: z.string() }), investigation: { param: 'id', missing: 'NOT_FOUND' }, responseSchema: z.unknown(), handler: async () => ({ kept: CANARY }) }, createReadAiNotesRoute({ maxRefs: () => 100, durable: () => ({ record: async () => undefined }) })] }],
-};
+  routeGroups: [{ routes: [
+    { method: 'GET', url: '/v1/probe/:id', permission: 'principal', params: z.object({ id: z.string() }), investigation: { param: 'id', missing: 'NOT_FOUND' }, responseSchema: z.unknown(), handler: async () => ({ kept: CANARY }) },
+    { method: 'GET', url: '/v1/probe-chats', permission: 'principal', responseSchema: z.unknown(), handler: async (request) => request.chatInvestigations?.(chats.ids) },
+    createReadAiNotesRoute({ maxRefs: () => 100, durable: () => ({ record: async () => undefined }) }),
+  ] }],
+});
 
 async function running({ asked = true }: { readonly asked?: boolean } = {}) {
   const record = changingRecord();
-  const person = { sources: BOTH };
+  const person: { sources: readonly string[]; role: 'administrator' | 'investigator' | 'viewer' } = { sources: BOTH, role: 'investigator' };
+  const chats: { ids: readonly string[] } = { ids: [] };
   const rig = await startExportRig({
     secondSource: true,
     policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
     declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, asked ? record.read : undefined),
-    principal: () => ({ role: 'investigator', grantsVersion: 1, grants: person.sources.map((sourceId) => ({ sourceId, viewSensitive: false })) }),
-    extension: probe,
+    principal: () => ({ role: person.role, grantsVersion: 1, grants: person.sources.map((sourceId) => ({ sourceId, viewSensitive: false })) }),
+    extension: probeOf(chats),
   });
-  return { rig, record, person };
+  return { rig, record, person, chats };
 }
 
 /** Work of the person on both sources, made while the record holds the rules of the process. */
@@ -226,18 +237,141 @@ describe('what names several sources while the record holds other rules for one'
     await rig.stop();
   });
 
-  it('keeps the source on /v1/me without asking the record, and leaves it out of the list of sources', async () => {
+  it('keeps the source on /v1/me without asking the record, and in the list of sources', async () => {
     const { rig, record } = await running();
     const me = async () => meResponseSchema.parse((await get('/v1/me')(rig)).json()).sources.map((source) => source.sourceId).sort();
     const sources = async () => sourcesResponseSchema.parse((await get('/v1/sources')(rig)).json()).items.map((source) => source.id);
     expect([await me(), await sources()]).toEqual([BOTH, BOTH]);
 
     record.differ();
-    expect([await me(), await sources()]).toEqual([BOTH, ['second']]);
+    expect([await me(), await sources()]).toEqual([BOTH, BOTH]);
     record.fail();
     expect(await me()).toEqual(BOTH);
     expect(errorOf(await get('/v1/sources')(rig)).code).toBe('INTERNAL_ERROR');
     await rig.stop();
+  });
+
+  it('keeps the rows of named views, under the name the person gave and no generated title of that source', async () => {
+    const { rig, record } = await running();
+    const work = await prepared(rig);
+    const listed = async () => ownedViewListResponseSchema.parse((await get('/v1/views')(rig)).json());
+    const before = await listed();
+    record.differ();
+    const after = await listed();
+
+    expect(before.items.map((view) => view.investigation.title)).toEqual([work.investigation.title]);
+    expect(after.items.map((view) => [view.name, view.investigation.title])).toEqual([['A view', 'Investigation']]);
+    expect(after.count).toEqual(before.count);
+    await rig.stop();
+  });
+
+  it('names no generated title of that source to a list of chats, and leaves the other source as it was', async () => {
+    const { rig, record, chats } = await running();
+    const work = await prepared(rig);
+    const listed = async () => {
+      chats.ids = [work.investigation.id, work.other.id];
+      return z.array(z.object({ id: z.string(), title: z.string(), caseRef: z.string().nullable() })).parse((await get('/v1/probe-chats')(rig)).json());
+    };
+    const before = await listed();
+    record.differ();
+    const after = await listed();
+
+    expect(after.map((chat) => chat.id).sort()).toEqual([work.investigation.id, work.other.id].sort());
+    expect(after.find((chat) => chat.id === work.investigation.id)?.title).toBe('Investigation');
+    expect(after.find((chat) => chat.id === work.other.id)).toEqual(before.find((chat) => chat.id === work.other.id));
+    await rig.stop();
+  });
+
+  it('matches the text filter against what each row shows, and counts and pages the rows that match', async () => {
+    const { rig, record } = await running();
+    const work = await prepared(rig);
+    const found = async (query: string) => investigationListResponseSchema.parse((await get(`/v1/investigations?${query}`)(rig)).json());
+    const shownOf = encodeURIComponent(work.investigation.title);
+    expect((await found(`q=${shownOf}`)).items.map((item) => item.sourceId).sort()).toEqual(BOTH);
+    record.differ();
+
+    const hidden = await found(`q=${shownOf}`);
+    expect([hidden.items.map((item) => item.sourceId), hidden.matching.value]).toEqual([['second'], 1]);
+    const replaced = await found('q=Investigation&limit=1');
+    expect([replaced.items.map((item) => item.id), replaced.matching.value, replaced.nextCursor]).toEqual([[work.investigation.id], 1, null]);
+    const first = await found('limit=1');
+    const second = await found(`limit=1&cursor=${encodeURIComponent(first.nextCursor ?? '')}`);
+    expect([...first.items, ...second.items].map((item) => item.id).sort()).toEqual([work.investigation.id, work.other.id].sort());
+    expect([first.matching.value, second.nextCursor]).toEqual([2, null]);
+    await rig.stop();
+  });
+});
+
+describe('the list of sources while the record holds other rules for one', () => {
+  const [demo] = mapping.sources;
+  if (demo === undefined) throw new Error('the fixture has a source');
+  const server = { name: 'Neo4j Kernel', version: '5.26.32', edition: 'community' as const, product: 'Neo4j', versionSupported: true, operations: [] };
+  const CHECK = reportFromServer(demo, server, false, '2026-11-02T10:00:00.000Z', {
+    mapping: { status: 'warn', findings: [{ severity: 'warn', check: 'sort-index', entityType: 'widget', message: 'entity type "widget": no sort index' }] },
+    degrees: { status: 'warn', foundOn: 'Neo4j 5.26.32', types: [{ entityType: 'widget', result: 'not-cheap', basis: 'expand', relationshipTypes: ['MADE_FROM'] }], warnings: ['Degree counts are estimated for widget: no cheap per-type degree index'] },
+  });
+
+  async function listedTo(role: 'administrator' | 'investigator' | 'viewer') {
+    const { rig, record, person } = await running();
+    person.role = role;
+    await rig.store.recordSourceCheck({ id: '0192f000-0000-7000-8000-00000000c001', report: CHECK, triggeredBy: null, identityHash: identityHashOf(demo), configHash: demo.configHash });
+    const items = async () => sourcesResponseSchema.parse((await get('/v1/sources')(rig)).json()).items;
+    return { rig, record, items };
+  }
+
+  it.each([
+    ['an Administrator', 'administrator', RULES_DIFFER],
+    ['an Investigator', 'investigator', UNREACHABLE],
+    ['a Viewer', 'viewer', UNREACHABLE],
+  ] as const)('shows %s the source unavailable with their sentence and nothing of its mapping or checks, and writes nothing', async (_who, role, sentence) => {
+    const { rig, record, items } = await listedTo(role);
+    const before = await items();
+    const rows = structuredClone(await rig.store.listSources());
+    const checks = structuredClone(rig.store.checks);
+    expect(before[0]).toMatchObject({ id: 'demo', mappingSummary: { entityTypes: 2 }, lastTest: { degreeStatus: 'warn' } });
+    record.differ();
+    const after = await items();
+
+    expect(after[0]).toEqual({ id: 'demo', alias: before[0]?.alias, state: 'unavailable', stateReason: sentence, readOnly: true, synthetic: before[0]?.synthetic, lastTestAt: before[0]?.lastTestAt, lastTest: null, mappingSummary: null, demoCase: null });
+    expect(JSON.stringify(after[0])).not.toMatch(/widget|MADE_FROM|Neo4j/i);
+    expect(after[1]).toEqual(before[1]);
+    expect([await rig.store.listSources(), rig.store.checks]).toEqual([rows, checks]);
+
+    record.restore();
+    expect(await items()).toEqual(before);
+    await rig.stop();
+  });
+
+  it('reads no stored check of that source', async () => {
+    const { rig, record, items } = await listedTo('administrator');
+    const asked = vi.spyOn(rig.store, 'latestChecksFor');
+    record.differ();
+    await items();
+    expect(asked.mock.calls.map(([sources]) => sources.map((source) => source.id))).toEqual([['second']]);
+    await rig.stop();
+  });
+});
+
+describe('the log of a source whose recorded rules differ', () => {
+  it('says so once for each source, naming the command and no person or value', async () => {
+    const lines: string[] = [];
+    const logger = createLogger({ write: (line: string) => void lines.push(line) });
+    const record = changingRecord();
+    const declared = declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, record.read, createUnrecordedNote(logger));
+    const rig = await startExportRig({ secondSource: true, policy: createRolePolicy({ typeRestrictionsOf: () => undefined }), declaredTypesOf: declared, principal: () => ({ role: 'investigator', grantsVersion: 1, grants: BOTH.map((sourceId) => ({ sourceId, viewSensitive: false })) }) });
+    record.differ();
+    for (const url of ['/v1/entities/demo/widget/W-1', '/v1/sources/demo/profile', '/v1/sources', '/v1/investigations']) await get(url)(rig);
+
+    expect(lines.map((line) => JSON.parse(line) as object)).toEqual([expect.objectContaining({ event: 'source.type_rules_differ', sourceId: 'demo', msg: expect.stringContaining('neburyx type-rules') })]);
+    expect(lines.join('')).not.toMatch(/W-1|Ana Silva|0192f000|widget|investigator/);
+    await rig.stop();
+  });
+
+  it('writes one line for each of two sources that differ', () => {
+    const lines: object[] = [];
+    const note = createUnrecordedNote({ warn: (fields: object) => void lines.push(fields) });
+    for (const sourceId of ['demo', 'second', 'demo', 'second']) note(sourceId);
+    expect(lines).toEqual([{ event: 'source.type_rules_differ', sourceId: 'demo' }, { event: 'source.type_rules_differ', sourceId: 'second' }]);
   });
 });
 

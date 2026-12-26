@@ -111,6 +111,7 @@ import { identityModeOf, signInFactsOf } from './identity/mode.js';
 import type { RegisteredRoute, RouteCapability } from './permissions.js';
 import { allUnknown, type ReachabilityView } from './source-ping/cache.js';
 import type { SourceTester } from './source-test/tester.js';
+import { FAILURE_SENTENCES, RULES_DIFFER_REASON } from './source-test/reasons.js';
 
 export interface AppOptions {
   readonly webRoot: string;
@@ -696,16 +697,16 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/v1/sources', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {
     if (!noQuerySchema.safeParse(request.query).success) throw new AppError('INVALID_REQUEST');
     const principal = principalOf(request);
-    const views = await listableViews((options.seams ?? communitySeams()).policy, mapping, principal, options.declaredTypesOf);
-    const rows = await options.store.listSources([...views.keys()]);
+    const { views, unserved } = await listableViews((options.seams ?? communitySeams()).policy, mapping, principal, options.declaredTypesOf);
+    const rows = await options.store.listSources([...views.keys(), ...unserved]);
     const listed = new Set(rows.map((row) => row.id));
-    const checked = mapping.sources.filter((source) => listed.has(source.id)).map((source) => ({ id: source.id, identityHash: identityHashOf(source), configHash: source.configHash }));
+    const checked = mapping.sources.filter((source) => listed.has(source.id) && views.has(source.id)).map((source) => ({ id: source.id, identityHash: identityHashOf(source), configHash: source.configHash }));
     const latest = await options.store.latestChecksFor(checked, (sourceId) => options.logger.warn({ event: 'source.check_unreadable', sourceId }, 'a stored check could not be read'));
     // the figures of a stored check were read, and audited, when the check ran; the list says whether handing them out again needs an event of its own
     if (latest.length > 0 && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, 'sources.stored-check') === 'delivery-event') {
       await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: principal.id, actorRole: principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
     }
-    return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, views, new Map(latest.map((check) => [check.sourceId, check.id]))), nextCursor: null });
+    return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, views, new Map(latest.map((check) => [check.sourceId, check.id])), { sourceIds: unserved, reason: principal.role === 'administrator' ? RULES_DIFFER_REASON : FAILURE_SENTENCES.unreachable }), nextCursor: null });
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

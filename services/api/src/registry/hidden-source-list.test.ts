@@ -4,10 +4,11 @@ import pino from 'pino';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { SourceRow } from '../db/sources-repository.js';
+import { UnrecordedRules } from '../errors.js';
 import { SCHEMA_TOKENS_ID } from '../gate/templates/schema-tokens.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { reportFromFailure, reportFromServer } from '../source-test/report.js';
-import { MAPPING_UNCONFIRMED_REASON, FAILURE_SENTENCES } from '../source-test/reasons.js';
+import { MAPPING_UNCONFIRMED_REASON, FAILURE_SENTENCES, RULES_DIFFER_REASON } from '../source-test/reasons.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { fakeSourceTester, fittingSchemaAnswer, serverExecutor } from '../testing/source-tester.js';
@@ -52,16 +53,19 @@ interface Listed {
   readonly reports?: readonly SourceTestReport[];
   /** What the row holds; absent, what the last report says. */
   readonly row?: Partial<SourceRow>;
+  /** The record holds other rules for the source than the process does. */
+  readonly unrecorded?: boolean;
 }
 
-async function listed({ hidden, reports = [], row }: Listed) {
+async function listed({ hidden, reports = [], row, unrecorded = false }: Listed) {
   const store = memoryStoreWith({ sources: [{ id: 'demo', alias: 'demo', state: 'unknown', stateReason: null, synthetic: true, lastTestAt: null }] });
   for (const [index, report] of reports.entries()) await store.recordSourceCheck({ id: `check-${String(index)}`, report, identityHash: identityHashOf(source), configHash: source.configHash } as never);
   if (row !== undefined) {
     const [held] = await store.listSources();
     if (held !== undefined) Object.assign(held, row);
   }
-  const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store, mapping, declaredTypesOf: DECLARED, seams: { ...communitySeams(), policy: restrictingPolicy(hidden === undefined ? {} : { [ME]: hidden }) } });
+  const declaredTypesOf: typeof DECLARED = unrecorded ? (sourceId) => ({ ...DECLARED(sourceId), confirmRules: () => Promise.reject(new UnrecordedRules()) }) : DECLARED;
+  const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store, mapping, declaredTypesOf, seams: { ...communitySeams(), policy: restrictingPolicy(hidden === undefined ? {} : { [ME]: hidden }) } });
   const response = await app.inject({ url: '/v1/sources' });
   expect(response.statusCode).toBe(200);
   const [item] = sourcesResponseSchema.parse(response.json()).items;
@@ -119,9 +123,18 @@ describe('the source list of a person with a hidden type', () => {
     expect((await listed({ hidden: VAULT, reports: [first], row: { lastTestId: 'check-0' } })).item.stateReason).not.toBe(MAPPING_UNCONFIRMED_REASON);
   });
 
-  it('serves a sentence the product fixed as it is', async () => {
-    const { item } = await listed({ hidden: VAULT, row: { state: 'unavailable', stateReason: FAILURE_SENTENCES.unreachable } });
-    expect(item.stateReason).toBe(FAILURE_SENTENCES.unreachable);
+  it.each([FAILURE_SENTENCES.unreachable, RULES_DIFFER_REASON])('serves a sentence the product fixed as it is: %s', async (sentence) => {
+    const { item } = await listed({ hidden: VAULT, row: { state: 'unavailable', stateReason: sentence } });
+    expect(item.stateReason).toBe(sentence);
+  });
+
+  it('holds nothing of the mapping, the demo case or a check of a source whose recorded rules are not those of the process', async () => {
+    const reports = [reportWith([VAULT_FAILS, PERSON_FAILS])];
+    const whole = (await listed({ reports })).item;
+    const { item, body } = await listed({ reports, unrecorded: true });
+    expect(whole.demoCase).not.toBeNull();
+    expect(item).toEqual({ id: 'demo', alias: 'demo', state: 'unavailable', stateReason: RULES_DIFFER_REASON, readOnly: true, synthetic: true, lastTestAt: CHECKED_AT, lastTest: null, mappingSummary: null, demoCase: null });
+    expect(body).not.toMatch(/vault|person|KEPT_IN|OPENS|CASE-1|Neo4j/i);
   });
 });
 

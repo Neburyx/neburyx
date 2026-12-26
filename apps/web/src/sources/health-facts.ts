@@ -59,7 +59,7 @@ export function degreeNotice(view: LastTestView): DegreeNotice | undefined {
   return view.test.degreeWarnings.length === 0 ? undefined : { kind: 'warnings', warnings: view.test.degreeWarnings };
 }
 
-export function mappingText(summary: SourceSummary['mappingSummary']): string {
+export function mappingText(summary: NonNullable<SourceSummary['mappingSummary']>): string {
   return [COPY.entityTypes(summary.entityTypes), COPY.relationshipTypes(summary.relationshipTypes), COPY.derivedRules(summary.derivedRules)].join(' · ');
 }
 
@@ -76,23 +76,23 @@ function readOnlyText(test: LastTest): string {
 
 export function healthFacts(summary: SourceSummary, view: LastTestView): readonly Fact[] {
   const { labels } = COPY;
-  const mapping: Fact = { label: labels.mappingValid, value: mappingText(summary.mappingSummary) };
+  const mapping: Fact[] = summary.mappingSummary === null ? [] : [{ label: labels.mappingValid, value: mappingText(summary.mappingSummary) }];
   switch (view.kind) {
     case 'never':
-      return [{ label: labels.lastTest, value: COPY.neverTested }, { label: labels.connection, value: COPY.notTestedYet }, { label: labels.readOnlyVerified, value: COPY.notTestedYet }, mapping];
+      return [{ label: labels.lastTest, value: COPY.neverTested }, { label: labels.connection, value: COPY.notTestedYet }, { label: labels.readOnlyVerified, value: COPY.notTestedYet }, ...mapping];
     case 'other-configuration':
       return [
         { label: labels.lastTest, value: formatUtc(view.checkedAt) },
         { label: labels.connection, value: COPY.notTestedForConfiguration },
         { label: labels.readOnlyVerified, value: COPY.notTestedForConfiguration },
-        mapping,
+        ...mapping,
       ];
     case 'tested':
       return [
         { label: labels.lastTest, value: formatUtc(view.test.checkedAt) },
         { label: labels.connection, value: connectionText(view.test) },
         { label: labels.readOnlyVerified, value: readOnlyText(view.test) },
-        mapping,
+        ...mapping,
       ];
     default: {
       const unreachable: never = view;
