@@ -343,7 +343,7 @@ Then set `NEBURYX_TAG` in `.env` to that tag and run the same command as above.
 
 The database migrations run before the API starts. If you start the containers yourself, run `neburyx migrate` with the new image before you start the new API:
 
-- On the database of release 0.2.2 or earlier, the API does not start until `migrate` has run. It exits, says that the audit store cannot take a write and tells you to run `neburyx migrate`.
+- On the database of release 0.2.2 or earlier, the API does not start until `migrate` has run. It exits and tells you to run `neburyx migrate`; where the mapping file has no type rule, the reason it gives is that the audit store cannot take a write.
 - Where the database lacks only the table of recorded type rules and the mapping file has no type rule, the API starts, reports not ready and is ready once `migrate` has run, without a restart. With a type rule in the file it does not start, and says to run `neburyx migrate` first.
 
 Where the AI code is loaded (a provider key is set and Ask or the summary is on, or the older preview switch is on), they include the enterprise migrations, which are applied last and recorded in their own history; the `migrate` service reads the same provider key, on/off settings, mapping and `NEBURYX_PROFILE` as the `api` service, so with only one of the two older switch settings `migrate` stops first and says which is missing (see [the compose README](../deploy/compose/README.md)). If an enterprise migration fails, the others of that run stay applied. [Switch the AI features on](ai-preview.md) says how to set them up.
