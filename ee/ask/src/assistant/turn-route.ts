@@ -585,6 +585,10 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     }
   }
 
+  async function confirmSource(request: ExtensionRequest, sourceId: string): Promise<void> {
+    await gateClientOf(request).sourceReadable?.(sourceId);
+  }
+
   return {
     method: 'POST',
     url: TURNS_URL,
@@ -599,10 +603,11 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     handler: withTurnAudit({ logger: options.logger, durable: options.durable, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.runs === undefined ? {} : { runs: options.runs }), ...(options.runSettings === undefined ? {} : { settings: options.runSettings }), ...(options.threads === undefined ? {} : { threads: options.threads }), ...(options.records === undefined ? {} : { records: options.records }), ...(options.now === undefined ? {} : { now: options.now }) }, async (request: ExtensionRequest): Promise<AssistantTurnAnswer> => {
       const answer = await turnAnswer(request);
       await lookAtMade(answer, async () => {
-        // a part withheld because its event could not be stored ends the turn, whatever answer it reached
+        // a withheld part ends the turn, whatever answer it reached
         await stepsOf(request).settled();
-        // asked after the last read and model call, before the answer is released or stored: nothing made under another access leaves
+        // asked after the last read and model call, before the answer is released or stored: nothing made under another access leaves, and nothing of a source whose rules changed while the model answered
         await checkTurnAccess();
+        await confirmSource(request, assistantTurnRequestSchema.parse(request.body).sourceId);
       });
       return answer;
     }),
@@ -616,7 +621,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const total = options.totalTimeoutMs?.();
     const deadline = total === undefined ? new AbortController().signal : (options.turnDeadline ?? AbortSignal.timeout)(total);
     const sent = assistantTurnRequestSchema.parse(request.body);
-    bindStepDelivery(request, { durable: options.durable, scope: { id: sent.investigationId, sourceId: sent.sourceId } });
+    bindStepDelivery(request, { durable: options.durable, scope: { id: sent.investigationId, sourceId: sent.sourceId }, confirm: () => confirmSource(request, sent.sourceId) });
     await noteTurnDecision(sent.sourceId);
     await sourceReadable(sent.sourceId);
     await investigationReadable(sent.investigationId, sent.sourceId);

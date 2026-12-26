@@ -29,10 +29,10 @@ describe('an assistant turn: the checks before the model', () => {
     expect(await answerOf(held.route.handler(held.request(BODY, { sourceReadable: async () => true })))).toMatchObject({ status: 'answered', route: 'ask', answer: { refused: { cause: 'nothing-found' } } });
   });
 
-  it('checks the source and the investigation of the request, in that order', async () => {
+  it('checks the source and the investigation of the request, in that order, and the source once more before the answer', async () => {
     const { route, request, reads } = await rig();
     await route.handler(request());
-    expect(reads).toEqual(['source', 'investigation']);
+    expect(reads).toEqual(['source', 'investigation', 'source']);
   });
 
   it('runs nothing for a choice when the access on the source cannot be decided', async () => {
