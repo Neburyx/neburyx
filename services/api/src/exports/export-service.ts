@@ -519,7 +519,9 @@ export function createExportService(deps: Deps): ExportService {
       if (row.status !== 'ready' || row.storageKey === null || row.filename === null || (row.format !== 'json' && row.format !== 'csv')) throw new AppError('NOT_FOUND');
       // asked before anything of the row can change, so that a process with other rules than the recorded ones expires and refuses nothing
       const { asked } = await decisionFirst(call.principal, investigation.sourceId);
-      await deps.declaredTypesOf?.(investigation.sourceId).confirmAbsent?.();
+      // a person without the grant learns nothing of the rules, as everywhere; a decision that could not be made still asks
+      const decided = await asked.catch(() => undefined);
+      if (decided === undefined || decided.allowed || decided.reason !== 'no-grant') await deps.declaredTypesOf?.(investigation.sourceId).confirmAbsent?.();
       if (found.expiredNow) {
         await expire(row.id, row.storageKey);
         throw new AppError('NOT_FOUND');

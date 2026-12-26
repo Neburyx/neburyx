@@ -236,6 +236,31 @@ describe('GET /v1/exports/{id}/download', () => {
       await rig.stop();
     });
 
+    it.each([
+      ['rules are recorded for it', (held: ReturnType<typeof changingRecord>) => held.differ()],
+      ['nothing is recorded for it', () => undefined],
+    ])('answers a person who no longer holds the grant of a source it does not hold the same where %s, and asks no record', async (_name, record) => {
+      const held = changingRecord('gone');
+      const person: { grants: readonly string[] } = { grants: ['demo', 'gone'] };
+      const rig = await startExportRig({
+        policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
+        declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, held.read),
+        principal: () => ({ role: 'investigator', grantsVersion: 1, grants: person.grants.map((sourceId) => ({ sourceId, viewSensitive: false })) }),
+      });
+      const { record: made } = await ready(rig);
+      const investigation = rig.store.investigations[0];
+      if (investigation === undefined) throw new Error('the rig holds an investigation');
+      rig.store.investigations[0] = { ...investigation, sourceId: 'gone' };
+      person.grants = ['demo'];
+      record(held);
+      const asked = held.reads();
+      const refused = await rig.download(made.id);
+
+      expect(refused.json()).toMatchObject(refusedBody);
+      expect(held.reads()).toBe(asked);
+      await rig.stop();
+    });
+
     it('audits the refusal once, as denied, with the format and the reason only', async () => {
       const rig = await startExportRig();
       const { record } = await ready(rig);
