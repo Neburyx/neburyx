@@ -14,6 +14,7 @@ import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js
 import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import { fixtureList, makeWatchlistsFolder, NAMES_OF_THE_FIXTURE, removeWatchlistsFolders } from '../../../services/api/src/testing/watchlists.js';
+import { rows } from '../../../services/api/src/testing/database.js';
 import { callsOf, DENIED, durable, privileged, proveCall, queued, settled, unsigned, type Call, type Calls, type Request } from './route-calls.js';
 import { eventProblems, HIDDEN_ONLY, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
@@ -523,8 +524,19 @@ describe('the AI routes', () => {
     expect(eventProblems(ROUTE_GROUPS.ai.rows, CALLS, ROUTE_RULES, HIDDEN_ONLY)).toEqual([]);
   });
 
-  it.each(callsOf(ROUTE_GROUPS.ai.rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {
+  it.each(callsOf(ROUTE_GROUPS.ai.rows, CALLS))('$row adds the rows expected: $what', async ({ row: route, call }) => {
     const app = await install('user_based', setupOf(NEEDS.get(call)));
+    if (process.env['NBX_DISCOVER'] !== undefined) {
+      const request = await call.arrange(app);
+      await settled(app);
+      const before = (await rows(app.database.ownerUrl, 'SELECT id FROM audit_events')).map((row) => row['id']);
+      const answer = await request();
+      await settled(app);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const added = await rows(app.database.ownerUrl, 'SELECT action, result FROM audit_events WHERE NOT (id = ANY ($1::uuid[])) ORDER BY at, action', [before]);
+      writeFileSync(process.env['NBX_DISCOVER'], `${JSON.stringify({ row: route, need: NEEDS.get(call) ?? '', what: call.what, url: answer.raw.req.url, method: answer.raw.req.method, status: answer.statusCode, added: added.map((row) => `${String(row['action'])} ${String(row['result'])}`), body: answer.statusCode >= 300 ? answer.body : answer.body.slice(0, 200) })}\n`, { flag: 'a' });
+      return;
+    }
     await proveCall(app, call);
   });
 });
