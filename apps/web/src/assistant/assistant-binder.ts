@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { heldAccessOf, heldUnderOf, isOutOfDate } from '../access/held-access.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf } from '../access/held-access.js';
 import { registerAiAction } from '../ai/ai-actions.js';
 import { AiPanelGate } from '../ai/ai-panel-gate.js';
 import { INSPECTOR_PANEL_TOP } from '../inspector/inspector-layout.js';
@@ -7,7 +7,7 @@ import { isSourceChanged } from '../state/investigation-state.js';
 import type { ClientState } from '../state/client-state.js';
 import type { PanelRegistry } from '../workspace/panel-registry.js';
 import { AssistantPanel } from './assistant-panel.js';
-import { AssistantSessionProvider, createAssistantSession, registerAssistantSession, type AssistantSession } from './assistant-session.js';
+import { AssistantSessionProvider, createAssistantSession, holdsNothingOfSource, registerAssistantSession, type AssistantSession } from './assistant-session.js';
 import { ASSISTANT_COPY } from './copy.js';
 import { NO_STORED_THREAD } from './stored-thread-state.js';
 import { ASSISTANT_PANEL_ID, ASSISTANT_PANEL_WIDEST_SHARE, ASSISTANT_PANEL_WIDTH } from './panel-layout.js';
@@ -93,7 +93,7 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
   const access = heldAccessOf(state);
   // a thread read refused because the record was behind is made again once the record is here; a server that keeps disagreeing is left as a failure
   let refusals = 0;
-  const drop = (why: 'changed' | 'repointed'): void => {
+  const drop = (why: 'changed' | 'repointed' | 'unresolved'): void => {
     const held = session.store.getState();
     session.clear({ input: held.input, ...(held.summary !== undefined ? { notice: { kind: 'access-changed', why } } : {}) });
   };
@@ -101,15 +101,21 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     const held = session.store.getState();
     const made = { sourceId: held.investigationId === null ? null : (state.sourceOfInvestigation(held.investigationId) ?? null), under: heldUnderOf(answer) };
     const standing = access.standing(made);
-    if (isOutOfDate(standing)) {
+    const thread = session.stored.getState();
+    const content = held.summary !== undefined || held.turns.some((turn) => !holdsNothingOfSource(turn)) || (thread.kind === 'ready' && thread.thread.turns.length > 0);
+    const before = held.made?.under;
+    const other = held.made !== undefined && content && tagsKeyOf(before) !== tagsKeyOf(made.under);
+    // while the record gives the source no tag, an answer that names none is taken and what is held keeps its own
+    const keeps = other && made.under === undefined && access.untagged(made.sourceId);
+    // what is held is never stamped with other access than it was made under: an answer made under another ends it, whether or not the record can say so yet
+    if (isOutOfDate(standing) || (other && !keeps)) {
       refusals += 1;
-      // what is held was made before the access this answer was made under
-      if (held.made !== undefined) drop(standing);
+      if (held.made !== undefined) drop(isOutOfDate(standing) ? standing : before === undefined || made.under === undefined ? 'unresolved' : before.identity === made.under.identity ? 'changed' : 'repointed');
       access.reread();
       return false;
     }
     refusals = 0;
-    session.store.setState({ ...held, made });
+    if (!keeps) session.store.setState({ ...held, made });
     return true;
   };
   // open or closed: what the session holds is judged each time the person's record is read

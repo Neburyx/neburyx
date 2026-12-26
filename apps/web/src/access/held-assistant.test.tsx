@@ -6,11 +6,13 @@ import { ApiClientProvider } from '../api/client-context.js';
 import { fakeClient } from '../api/fake-client.js';
 import { bindAssistantPanel } from '../assistant/assistant-binder.js';
 import { AssistantPanel } from '../assistant/assistant-panel.js';
-import { AssistantSessionProvider, createAssistantSession } from '../assistant/assistant-session.js';
+import { AssistantSessionProvider, createAssistantSession, type Turn } from '../assistant/assistant-session.js';
 import { ASSISTANT_COPY } from '../assistant/copy.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
-import { aiStatus } from '../test-utils.js';
+import { aiStatus, me } from '../test-utils.js';
+import { installFakeBroadcastChannel } from '../windows/fake-broadcast.js';
+import { createWindowChannel } from '../windows/window-channel.js';
 import { createPanelRegistry } from '../workspace/panel-registry.js';
 import { createToolRegistry, ToolsProvider } from '../workspace/tool-registry.js';
 import { ACCESS_CHANGED_LINE, UNCHECKED_LINE } from './copy.js';
@@ -162,15 +164,59 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
   });
 
-  it('keeps but does not draw what is held while the source has no tag, then shows it under the same tag', async () => {
+  it('keeps what is on screen while the source has no tag, and does not draw it when shown again, until the same tag is back', async () => {
     const h = harness();
     await h.open();
     await h.record.change(undefined);
+    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    await h.close();
+    await h.reopen();
     expect(screen.queryByText(STORED_QUESTION)).toBeNull();
     expect(note(UNCHECKED_LINE)).not.toBeNull();
     await h.record.change(TAGS);
     expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
     expect(h.reads()).toBe(1);
+  });
+
+  it.each([
+    ['the source has no tag', async (record: ReturnType<typeof heldRecord>) => record.change(undefined)],
+    [
+      'the record cannot be read',
+      async (record: ReturnType<typeof heldRecord>) => {
+        record.fail();
+        await record.readAgain();
+      },
+    ],
+  ])('ends what it holds when an answer made under another allowance arrives while %s, and never stamps it with that access', async (_why, unable) => {
+    const h = harness();
+    await h.open();
+    await h.attach();
+    await unable(h.record);
+    h.answerUnder(OTHER_ALLOWANCE);
+    await h.type('a new question{Enter}');
+    expect(h.session.store.getState().summary).toBeUndefined();
+    expect(h.session.store.getState().turns).toEqual([]);
+    expect(screen.queryByText('A held sentence of the summary.')).toBeNull();
+  });
+
+  it('reads the record again for a popped-out chat that is shown here again', async () => {
+    const restore = installFakeBroadcastChannel();
+    const h = harness();
+    await h.open();
+    const other = createWindowChannel({ principalId: me().principal.id, investigationId: 'inv-1', sourceId: 'a' });
+    let closed: () => void = () => undefined;
+    await act(async () => {
+      closed = other.announce('assistant');
+    });
+    expect(screen.queryByText(ASSISTANT_COPY.poppedOutTitle)).not.toBeNull();
+    h.record.fail();
+    const before = h.record.reads();
+    await act(async () => closed());
+    expect(h.record.reads()).toBeGreaterThan(before);
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
+    other.close();
+    restore();
   });
 
   it('stores nothing of an answer made under another allowance than the record says, and asks nothing again', async () => {
@@ -231,6 +277,19 @@ describe('a summary attached to the chat of a person for whom a type is restrict
     return h;
   }
 
+  it('ends a choice that is still out, with what it holds, when the panel is opened again', async () => {
+    const h = await shown({ restricted: true });
+    const out = new AbortController();
+    await act(async () => {
+      h.session.requests.set(7, out);
+      h.session.store.setState({ ...h.session.store.getState(), turns: [{ id: 7, text: 'which one', outcome: { kind: 'pending', call: 'choice', question: 'which one', candidates: [] } } as unknown as Turn] });
+    });
+    await h.close();
+    await h.reopen();
+    expect(h.session.store.getState().turns).toEqual([]);
+    expect(out.signal.aborted).toBe(true);
+  });
+
   it('is drawn as it arrived, and dropped with the line when the panel is opened again', async () => {
     const h = await shown({ restricted: true });
     await h.close();
@@ -244,6 +303,9 @@ describe('a summary attached to the chat of a person for whom a type is restrict
   it('is not drawn again while the source has no tag, and is dropped once it has one', async () => {
     const h = await shown({ restricted: true });
     await h.record.change(undefined);
+    expect(sentence()).not.toBeNull();
+    await h.close();
+    await h.reopen();
     expect(sentence()).toBeNull();
     expect(h.session.store.getState().summary).toBeDefined();
     await h.record.change(TAGS);

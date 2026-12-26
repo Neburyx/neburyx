@@ -106,6 +106,9 @@ export interface AttachedSummary {
 }
 
 /** What the panel keeps while it is closed: the thread of one investigation under one masking. `epoch` changes whenever the thread is cleared, so an answer that was sent before cannot come back. */
+/** A message that is still out, or that failed, holds nothing read from the source; every other turn does. */
+export const holdsNothingOfSource = ({ outcome }: Turn): boolean => (outcome.kind === 'pending' && outcome.call === 'message') || (outcome.kind === 'failed' && outcome.retry.kind === 'message');
+
 export interface AssistantSessionState {
   readonly investigationId: string | null;
   readonly principalId: string | null;

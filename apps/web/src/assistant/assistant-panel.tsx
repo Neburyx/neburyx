@@ -1,7 +1,7 @@
-import { useStanding } from '../access/held-access.js';
+import { useStanding, useStaysOnScreen } from '../access/held-access.js';
 import { useRestricted } from '../access/use-recheck.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -180,14 +180,23 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const storedTurns = stored.kind === 'ready' ? stored.thread.turns : [];
   const holds = made !== undefined && (turns.length > 0 || storedTurns.length > 0 || attached !== undefined);
   const held = useStanding(clientState, made, holds);
+  const settled = useMemo(() => turns.flatMap((turn) => (turn.outcome.kind === 'pending' ? [] : [turn.outcome])), [turns]);
+  const drawnItems = [...settled, ...(stored.kind === 'ready' && stored.thread.turns.length > 0 ? [stored.thread] : []), ...(attached === undefined ? [] : [attached.sentences])];
+  const stays = useStaysOnScreen(clientState, made, held.standing, drawnItems);
   // nothing held is drawn before the record is read again, nor while it cannot be checked
-  const withheld = holds && held.standing !== 'current' ? held.standing : undefined;
+  const withheld = holds && held.standing !== 'current' && !stays ? held.standing : undefined;
+  // a chat that was popped out and is shown here again is shown again as much as a panel that was closed
+  const wasPoppedOut = useRef(collapsed);
+  useLayoutEffect(() => {
+    if (wasPoppedOut.current && !collapsed && holds) held.again();
+    wasPoppedOut.current = collapsed;
+  }, [collapsed]);
   const restricted = useRestricted(clientState, made?.sourceId);
-  useChatReadAgain(session, { restricted, hidden: off || withheld !== undefined, unchecked: withheld === 'unchecked' });
+  useChatReadAgain(session, { restricted, hidden: off || collapsed || withheld !== undefined, unchecked: collapsed || withheld === 'unchecked' });
   const summaryDropped = useSummaryShownAgain(attached, {
     restricted,
-    hidden: off || withheld !== undefined || availability === 'unavailable',
-    unchecked: withheld === 'unchecked',
+    hidden: off || collapsed || withheld !== undefined || availability === 'unavailable',
+    unchecked: collapsed || withheld === 'unchecked',
     drop: () => session.store.setState({ ...session.store.getState(), summary: undefined, notice: { kind: 'access-changed', why: 'unresolved' } }),
   });
   const summary = summaryDropped ? undefined : attached;
@@ -375,7 +384,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             ))}
           </ol>
         ) : null}
-        {notice?.kind === 'access-changed' && heldLine(notice.why) !== lineAbove ? <HeldNotice why={notice.why} /> : null}
+        {notice?.kind === 'access-changed' && heldLine(notice.why) !== lineAbove ? <HeldNotice why={notice.why} announced /> : null}
         {notice?.kind === 'access-lost' ? <p className="ask-note" role="alert">{ASSISTANT_COPY.accessLost}</p> : null}
         {notice?.kind === 'masking-cleared' ? <MaskingCard summary={notice.summary === true} /> : null}
         {model.viewTooLarge || notice?.kind === 'view-too-large' ? <p className="ask-note" role="alert">{ASSISTANT_COPY.viewTooLarge}</p> : null}
