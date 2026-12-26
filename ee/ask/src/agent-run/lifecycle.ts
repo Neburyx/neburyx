@@ -612,7 +612,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (!gone) return;
       // only a confirmed closing or deletion of the investigation is an access loss; a row the reaper removed or a store that cannot answer is not
       const current = await resolveNow();
-      if (current.status === 'ok' || isFault(current)) return;
+      if (current.status === 'ok' || current.status === 'unavailable' || isFault(current)) return;
       await record({ run: { phase: 'closed', runId: id, state: 'cancelled', cause: 'access-lost', steps: usage.steps, refusedSteps: usage.refusedSteps, ...(unconfirmedSteps > 0 ? { unconfirmedSteps } : {}), cost: { reads: usage.reads, rows: usage.rows, timeMs: Math.max(0, now() - started), modelCalls: usage.modelCalls, schemaReads: schemaReadsNow() } } }, RUN_CLOSED_ACTION, 'partial').catch(() => undefined);
     };
 

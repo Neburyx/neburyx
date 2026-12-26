@@ -899,6 +899,19 @@ describe('a run whose source cannot be served while it works', () => {
     expect(row?.leads ?? []).toEqual([]);
   });
 
+  it('writes no closing event of lost access when its row is removed while the source is not served', async () => {
+    const r = stopping();
+    const release = deferred<'finished'>();
+    const started = await createAgentRuns(r.deps).start(input(() => release.promise));
+    if (!started.ok) throw new Error('start');
+    r.held.served = false;
+    r.store.rows.delete(started.runId);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    release.resolve('finished');
+    await started.settled;
+    expect(closedEvents(r.durable)).toEqual([]);
+  });
+
   it('ends at its next heartbeat, with no step asking', async () => {
     const r = stopping();
     const release = deferred<'finished'>();
