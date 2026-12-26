@@ -130,7 +130,7 @@ describe('a question whose access changes while it runs', () => {
 
   it.each([
     ['before the lookup', 'classifying', 'ask.question', [['denied', undefined], ['failed', 'not-found']]],
-    ['between the lookup and the read that answers it', 'element', 'entity.degree_preview', [['failed', 'not-found']]],
+    ['while the value is still being looked up', 'element', 'entity.degree_preview', [['failed', 'not-found']]],
   ] as const)('is refused as a source the person may not read, never as nothing found, when the grant ends %s', async (_name, when, refusedAs, closed) => {
     const { held, policy } = person();
     const end = () => void (held.allowed = false);
