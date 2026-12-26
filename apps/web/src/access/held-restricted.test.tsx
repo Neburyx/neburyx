@@ -22,9 +22,8 @@ afterEach(() => {
 
 const cited = (key: string, stableId: string) => ({ key, element: { sourceId: 'a', entityType: 'kind-a', stableId }, type: 'kind-a', title: stableId });
 
-const answer = (result: TemplateRunResponse = okRun(['acc-2']), sentences?: { text: string; cites: string[] }[]): AskAnswer => ({
-  answered: { intent: 'shared-devices', entities: { account: 'acc-1' }, outcome: 'complete', result: { templateId: 'shared-attribute', result }, ...(sentences === undefined ? {} : { summary: { sentences, citations: [cited('c1', 'acc-2')] } }) },
-});
+const answer = (result: TemplateRunResponse = okRun(['acc-2']), sentences?: { text: string; cites: string[] }[], shape: object = { templateId: 'shared-attribute', result }): AskAnswer =>
+  ({ answered: { intent: 'shared-devices', entities: { account: 'acc-1' }, outcome: 'complete', result: shape, ...(sentences === undefined ? {} : { summary: { sentences, citations: [cited('c1', 'acc-2')] } }) } }) as AskAnswer;
 
 function harness(options: { readonly restricted?: boolean; readonly answer?: AskAnswer } = {}) {
   const state: ClientState = createClientState();
@@ -93,6 +92,15 @@ describe('an Ask answer shown again to a person for whom a type is restricted', 
     expect(h.reads.calls).toHaveLength(1);
     expect(h.reads.calls[0]?.entities.map((ref) => ref.stableId).sort()).toEqual(['acc-1', 'acc-2', 'dev-1']);
     expect(screen.queryByText(LEFT_OUT_LINE)).toBeNull();
+  });
+
+  it('draws no total of the rows of a file query, nor on its button', async () => {
+    const h = harness({ answer: answer(undefined, undefined, { templateId: 'file-query', result: okRun(['acc-2']) }) });
+    await h.answered();
+    expect(screen.getByRole('heading', { name: /^Rows · \d+ shown$/ })).toBeTruthy();
+    await h.reopen();
+    expect(screen.getByRole('heading', { name: 'Rows' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add to graph' })).toBeTruthy();
   });
 
   it('draws nothing while the reads are out', async () => {

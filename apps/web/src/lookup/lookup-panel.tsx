@@ -34,11 +34,12 @@ function entriesOf(rows: Item['rows']): Entry[] {
   return entries;
 }
 
-function ItemBlock({ item }: { readonly item: Item }) {
+function ItemBlock({ item, checked }: { readonly item: Item; readonly checked: boolean }) {
+  const heading = itemHeading(item.number, checked ? undefined : item.of);
   return (
-    <section className="lookup-item" aria-label={itemHeading(item.number, item.of)}>
+    <section className="lookup-item" aria-label={heading}>
       <header className="lookup-item-head">
-        <h3 className="lookup-item-title">{itemHeading(item.number, item.of)}</h3>
+        <h3 className="lookup-item-title">{heading}</h3>
         <span className="lookup-marker">{PANEL_COPY.outsideMaterial}</span>
       </header>
       <dl className="lookup-rows">
@@ -98,9 +99,11 @@ interface Props {
   readonly onRetry?: (() => void) | undefined;
   /** Given where the result is kept and may not be drawn yet: what stands in its place. */
   readonly instead?: ReactNode;
+  /** Shown again where a type is restricted: no figure of what was returned. */
+  readonly checked?: boolean;
 }
 
-export function LookupPanel({ state, onClose, onRetry, instead }: Props) {
+export function LookupPanel({ state, onClose, onRetry, instead, checked = false }: Props) {
   const close = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const closing = useRef(onClose);
@@ -172,7 +175,7 @@ export function LookupPanel({ state, onClose, onRetry, instead }: Props) {
             <dt>{PANEL_COPY.from}</dt>
             <dd>
               <code className="lookup-chip lookup-host">{state.destination.host}</code>{' '}
-              {outcome.kind === 'unconfirmed' ? `${moment} · ${PANEL_COPY.unconfirmed.toLowerCase()}` : answer === undefined || (answer.outcome !== 'found' && answer.outcome !== 'not-found') ? moment : `${moment} · ${bytesText(answer.sizeBytes)}`}
+              {outcome.kind === 'unconfirmed' ? `${moment} · ${PANEL_COPY.unconfirmed.toLowerCase()}` : checked || answer === undefined || (answer.outcome !== 'found' && answer.outcome !== 'not-found') ? moment : `${moment} · ${bytesText(answer.sizeBytes)}`}
             </dd>
           </div>
           <div>
@@ -185,9 +188,9 @@ export function LookupPanel({ state, onClose, onRetry, instead }: Props) {
           <Notice notice={noticeOf(state)} />
         ) : (
           <>
-            <p className="lookup-label">{itemsLabel(items.length)}</p>
+            <p className="lookup-label">{checked ? PANEL_COPY.returnedLabel : itemsLabel(items.length)}</p>
             {items.map((item) => (
-              <ItemBlock key={item.number} item={item} />
+              <ItemBlock key={item.number} item={item} checked={checked} />
             ))}
             <p className="lookup-label">{PANEL_COPY.notFollowed}</p>
           </>

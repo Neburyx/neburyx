@@ -78,7 +78,7 @@ export const PANEL_COPY = {
 } as const;
 
 export const itemsLabel = (count: number): string => `${PANEL_COPY.returnedLabel} · ${count} ${count === 1 ? 'item' : 'items'}`;
-export const itemHeading = (number: number, of: number): string => `Item ${number} of ${of}`;
+export const itemHeading = (number: number, of: number | undefined): string => (of === undefined ? `Item ${number}` : `Item ${number} of ${of}`);
 export const cutAt = (characters: number): string => `cut at ${characters.toLocaleString('en-US')} characters`;
 
 /** The notices of an answer that holds no text. The figures are the destination's own, as the answer gives them. */

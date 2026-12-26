@@ -37,5 +37,5 @@ export function LookupPanelContent({ store }: { readonly store: LookupStore }) {
   stays.drew([instead === undefined && !isOutOfDate(standing) && (standing === 'current' || resultStays) ? result : undefined]);
   // the dropped one is drawn at once, not after the effect: the result is not on screen for a frame
   const shown = isOutOfDate(standing) ? cleared(held, standing) : held;
-  return <LookupPanel state={shown} onClose={store.closePanel} onRetry={standing === 'unchecked' && !resultStays && state !== undefined ? heldAccessOf(state).reread : undefined} {...(instead === undefined || isOutOfDate(standing) ? {} : { instead })} />;
+  return <LookupPanel state={shown} onClose={store.closePanel} onRetry={standing === 'unchecked' && !resultStays && state !== undefined ? heldAccessOf(state).reread : undefined} {...(instead === undefined || isOutOfDate(standing) ? {} : { instead })} checked={recheck === 'passed'} />;
 }

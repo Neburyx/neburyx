@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type ReactNode } from 'react';
 import { ASK_SAVED_PATTERN_INTENT, holdsNumber, isPathSentence, pathSentenceStart, type AskSummary, AskSummaryCitation, Count } from '@neburyx/contracts';
 import { heldKeysOf } from '../api/merge-into-loaded.js';
 import type { AddedOutcome } from '../patterns/add-to-graph.js';
-import { addedText } from '../patterns/copy.js';
+import { addedText, PATTERNS_COPY } from '../patterns/copy.js';
 import { stillSayable } from '../access/check-refs.js';
 import { LEFT_OUT_LINE } from '../access/copy.js';
 import { useClientState, useVisibleGraph } from '../state/context.js';
@@ -265,7 +265,7 @@ export function AnswerCard({ answer, added, canAdd, onAdd, checked = false }: An
       {view.rows.length === 0 ? null : (
         <section className="ask-section" aria-label={ASK_COPY.rows}>
           <h4 className="ask-section-title">
-            {ASK_COPY.rows} · {view.rows.length} {ASK_COPY.shown}
+            {checked ? ASK_COPY.rows : `${ASK_COPY.rows} · ${view.rows.length} ${ASK_COPY.shown}`}
           </h4>
           <ul className="ask-rows">
             {view.rows.map((row, index) => (
@@ -282,7 +282,7 @@ export function AnswerCard({ answer, added, canAdd, onAdd, checked = false }: An
         <p className="ask-note">{ASK_COPY.nothingToDraw}</p>
       ) : added === undefined ? (
         <button type="button" className="ask-add" disabled={!canAdd} onClick={onAdd}>
-          {checked ? addLabel(formatNumber(view.listed ?? view.addable.nodes.length)) : buttonLabel(view)}
+          {checked ? PATTERNS_COPY.addToGraph : buttonLabel(view)}
         </button>
       ) : (
         <p className="ask-note" role="status">

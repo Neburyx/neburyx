@@ -117,7 +117,7 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
         <div className="run-actions">
           {returned === 0 ? null : (
             <button type="button" className="primary" disabled={allOnGraph || !add.canAdd || add.running} onClick={() => add.add(everything)}>
-              {allOnGraph ? RUN_COPY.onGraph : exactPage && !checked ? addAll(returned) : addThese(returned)}
+              {allOnGraph ? RUN_COPY.onGraph : checked ? RUN_COPY.addToGraph : exactPage ? addAll(returned) : addThese(returned)}
             </button>
           )}
           <button type="button" className="secondary" disabled={editOff} aria-describedby={editOff === true ? roleLine : undefined} onClick={onEdit}>
@@ -138,11 +138,11 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
         {returned === 0 ? null : (
           <>
             <h3 className="run-matches-heading" tabIndex={-1} ref={heading}>
-              {showingHeading(before + 1, before + returned, checked ? undefined : summary.of)}
+              {checked ? RUN_COPY.matches : showingHeading(before + 1, before + returned, summary.of)}
             </h3>
             <ol className="run-cards" aria-label={RUN_COPY.matches}>
               {answer.matches.map((match, index) => (
-                <MatchCard key={`${match.match.entityType}/${match.match.stableId}`} number={before + index + 1} match={match} answer={answer} mask={mask} personal={personal} keyProperties={keyProperties} keyed={keyed} add={add} evidenceOpener={evidenceOpener} />
+                <MatchCard key={`${match.match.entityType}/${match.match.stableId}`} number={(checked ? 0 : before) + index + 1} match={match} answer={answer} mask={mask} personal={personal} keyProperties={keyProperties} keyed={keyed} add={add} evidenceOpener={evidenceOpener} />
               ))}
             </ol>
             {answer.notices.filter((notice) => !checked || !holdsNumber(noticeText(notice))).map((notice, index) => (

@@ -96,7 +96,7 @@ describe('an outside lookup on the page, when access changes', () => {
       });
       await flush();
     };
-    const item = () => screen.queryByRole('region', { name: /^Item 1 of/ });
+    const item = () => screen.queryByRole('region', { name: /^Item 1\b/ });
     return { record, store, item, reads, reopen };
   }
 
@@ -128,9 +128,12 @@ describe('an outside lookup on the page, when access changes', () => {
     await flush();
     expect(h.reads.calls).toEqual([]);
     expect(h.item()).not.toBeNull();
+    expect(screen.getByRole('region', { name: /^Item 1 of \d+$/ })).toBeTruthy();
+    expect(screen.getByText(/· \d+ items?$/)).toBeTruthy();
     await h.reopen();
     expect(h.reads.calls.map((call) => call.entities.map((ref) => ref.stableId))).toEqual([['r-1']]);
-    expect(h.item()).not.toBeNull();
+    expect(screen.getByRole('region', { name: 'Item 1' })).toBeTruthy();
+    expect(screen.queryByText(/· \d+ items?$/)).toBeNull();
   });
 
   it('keeps nothing of a result whose entity no longer resolves', async () => {
@@ -229,6 +232,8 @@ describe('a pattern run shown again to a person for whom a type is restricted', 
     expect(h.reads.calls).toHaveLength(1);
     expect(h.matches()).not.toBeNull();
     expect(h.figure()).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Matches' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add to graph' })).toBeTruthy();
     expect(h.runs).toHaveBeenCalledTimes(2);
   });
 
