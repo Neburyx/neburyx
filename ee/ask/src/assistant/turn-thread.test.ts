@@ -620,7 +620,7 @@ describe('the thread as a turn of a person who lost the right to values reads it
     await threads.append(written('And where?', true), 0);
     const recorded: AuditEvent[] = [];
     const request = { principalId: PERSON, principalRole: 'investigator', traceId: 'tr-1', policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event: AuditEvent) => void recorded.push(event) }, policyVersion: async () => VERSION, checkStored: async (_scope: unknown, copies: readonly unknown[]) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) };
-    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as never, { sourceId: 'demo', investigationId: INVESTIGATION });
+    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as unknown as Parameters<typeof openTurnThread>[1], { sourceId: 'demo', investigationId: INVESTIGATION });
     expect(await thread?.context(10)).toHaveLength(kept);
     await thread?.context(10);
     await thread?.text(10, true, () => undefined);
@@ -633,7 +633,7 @@ describe('the thread as a turn of a person who lost the right to values reads it
     await threads.append({ ...written('Who?', false), policyVersion: 'investigator.g1.s1.m0' }, 0);
     const recorded: AuditEvent[] = [];
     const request = { principalId: PERSON, principalRole: 'investigator', traceId: 'tr-1', policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event: AuditEvent) => void recorded.push(event) }, policyVersion: async () => VERSION, checkStored: async (_scope: unknown, copies: readonly unknown[]) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) };
-    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as never, { sourceId: 'demo', investigationId: INVESTIGATION });
+    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as unknown as Parameters<typeof openTurnThread>[1], { sourceId: 'demo', investigationId: INVESTIGATION });
     const refused = [{ actorId: PERSON, actorRole: 'investigator', action: 'assistant.thread.context', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' }];
     expect(await thread?.context(10)).toEqual([]);
     expect(recorded).toEqual(refused);

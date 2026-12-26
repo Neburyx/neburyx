@@ -1,8 +1,9 @@
+import { ExtensionRefusal } from '@neburyx/contracts';
 import { AGENT_RUN_MAX_LEADS, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type RunPlan, type ScopeResolution, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, type PlanDescriptor, type RunLimits, type RunRow } from './model.js';
-import { createRunRecordReader } from './record.js';
+import { createRunListBindings, createRunRecordReader } from './record.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 import { rowEvidence } from './run-test-support.js';
 
@@ -321,6 +322,16 @@ describe('the accessor for the checked list', () => {
       r.scope.current = change;
       expect(await reader(r)(request(), INVESTIGATION, id)).toEqual({ ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: false });
     }
+  });
+
+  it('passes on the refusal of a changed access, for the record and for its list, and calls neither invalid', async () => {
+    const r = rig();
+    const id = await finished(r, twoSteps);
+    const changed = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+    const resolveScope = () => Promise.reject(changed);
+    await expect(createRunRecordReader({ store: r.store, planVersion: 'plan.1', resolveScope })(request(), INVESTIGATION, id)).rejects.toBe(changed);
+    const unchangedSource = { ...request(), checkStored: async () => ({ sourceChanged: false, restricted: false, visible: [], copies: [] }) };
+    await expect(createRunListBindings({ planVersion: 'plan.1', resolveScope })(unchangedSource, rowOf(r, id))).rejects.toBe(changed);
   });
 
   it('returns the stored entries and leads when the bindings hold', async () => {

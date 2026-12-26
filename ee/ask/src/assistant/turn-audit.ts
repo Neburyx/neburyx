@@ -41,7 +41,7 @@ interface TurnNotes {
   access?: { readonly sourceId: string; readonly version: string | undefined; checked: Promise<void>; differs?: true };
   /** Opens the turn's run when the turn passes its first checks. */
   readonly open: (started: { readonly sourceId: string; readonly investigationId: string; readonly threadEpoch?: number; readonly guardLost?: () => void }) => TurnRun;
-  readonly openThread: (started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string }) => Promise<TurnThread | undefined>;
+  readonly openThread: (started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string; readonly policyVersion?: string }) => Promise<TurnThread | undefined>;
   /** The operator's logger, for the lines a turn writes while it runs. */
   readonly logger: () => ExtensionLogger | undefined;
   /** Whether the line of a check that could not run was written: one line a turn, however many checks were refused. */
@@ -191,7 +191,8 @@ export const noteTurnStarted = async (started: { readonly sourceId: string; read
   if (started.questionHash !== undefined) notes.questionHash = started.questionHash;
   if (started.question !== undefined) notes.question = started.question;
   notes.maskOn = started.maskOn === true;
-  notes.thread = await notes.openThread({ ...notes.started, ...(started.turnId === undefined ? {} : { turnId: started.turnId }) });
+  const version = notes.access?.version;
+  notes.thread = await notes.openThread({ ...notes.started, ...(started.turnId === undefined ? {} : { turnId: started.turnId }), ...(version === undefined ? {} : { policyVersion: version }) });
   // the run is opened once the thread's count is known, so its record keeps the count its turn read and a late write of its text can be told from one that belongs to the thread as it is
   notes.run = notes.open({ ...notes.started, ...(notes.thread?.epoch === undefined ? {} : { threadEpoch: notes.thread.epoch }), guardLost: () => notes.thread?.suppress() });
 };

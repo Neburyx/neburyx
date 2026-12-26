@@ -121,9 +121,10 @@ describe('the notes a model is given', () => {
     const [plain] = entry['sentences'] as Record<string, unknown>[];
     return { ...entry, sentences: [plain, { text: 'SENTINEL-COUNT ‹count#1› times.', placeholders: [{ name: '‹count#1›', descriptor: { kind: 'count', relationship, scope: 'members' } }], cites: [{ key: 'n1', kind: 'entity', ref: A1 }] }] };
   };
-  const reading = (restricted: boolean) => ({ nodes: [nodeOf('A-1'), nodeOf('A-2')], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0, ...(restricted ? { readUnder: { policyVersion: 'p2', hiddenTypes: { entityTypes: ['gadget'], relationshipTypes: [] } } } : {}) });
-  /** Everything the loop's model was sent in a turn that asked for the notes. */
-  const given = async (readElements: NonNullable<ExtensionRequest['readElements']>): Promise<string> => {
+  type NotesReading = Awaited<ReturnType<NonNullable<ExtensionRequest['readElements']>>>;
+  const reading = (restricted: boolean): NotesReading => ({ nodes: [nodeOf('A-1'), nodeOf('A-2')], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0, ...(restricted ? { readUnder: { policyVersion: 'p2', hiddenTypes: { entityTypes: ['gadget'], relationshipTypes: [], names: ['gadget'], shown: { entityTypes: ['account'], relationshipTypes: [], derivedRules: [] } } } } : {}) });
+  /** A turn that asked for the notes: how it ended, how often the model was called and everything it was sent. */
+  const given = async (readElements: NonNullable<ExtensionRequest['readElements']>): Promise<{ readonly ended: string; readonly calls: number; readonly sent: string }> => {
     const call = (name: string, args: Record<string, unknown>) => new AIMessage({ content: '', tool_calls: [{ name, args, id: name, type: 'tool_call' }] });
     const model = fakeModel()
       .respond(call('shared', { id: 'A-1' }))
@@ -131,12 +132,19 @@ describe('the notes a model is given', () => {
       .respond(call('answer', { blocks: [{ kind: 'sentences', sentences: [{ text: 'Account A-1 is listed.', cites: ['r1'] }] }] }))
       .respond(new AIMessage('Done.'));
     const r = await rig({ reply: SHARED, agent: { model } });
-    await r.route.handler(r.request(undefined, { aiNotes: capability([counted()]), readElements })).catch(() => undefined);
-    return JSON.stringify(model.calls.map((sent) => sent.messages.map((message) => message.content)));
+    let asked = 0;
+    const read: typeof readElements = (...args) => ((asked += 1), readElements(...args));
+    const ended = await answerOf(r.route.handler(r.request(undefined, { aiNotes: capability([counted()]), readElements: read }))).then(
+      (answer) => answer.status,
+      (error: unknown) => (error instanceof ExtensionRefusal ? error.code : 'failed'),
+    );
+    // the notes were checked against the source in each case
+    expect(asked).toBeGreaterThan(0);
+    return { ended, calls: model.calls.length, sent: JSON.stringify(model.calls.map((call) => call.messages.map((message) => message.content))) };
   };
 
   it('holds no sentence that states a member count for a person a type is hidden from', async () => {
-    const sent = await given(async () => reading(true) as never);
+    const { sent } = await given(async () => reading(true));
     expect(sent).toContain('is linked to');
     expect(sent).not.toContain('SENTINEL-COUNT');
   });
@@ -145,8 +153,14 @@ describe('the notes a model is given', () => {
     ['the source gives no answer', new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' })],
     ['the read fails', new Error('the read failed')],
   ])('holds nothing of the notes when they cannot be checked because %s', async (_, error) => {
-    const sent = await given(() => Promise.reject(error));
+    const { sent } = await given(() => Promise.reject(error));
     expect(sent).not.toContain('is linked to');
     expect(sent).not.toContain('SENTINEL-COUNT');
+  });
+
+  it('ends the turn when the notes\' read is refused as an unreadable source, and calls the model no more', async () => {
+    const turn = await given(() => Promise.reject(new ExtensionRefusal({ code: 'NOT_FOUND' })));
+    expect([turn.ended, turn.calls]).toEqual(['NOT_FOUND', 2]);
+    expect(turn.sent).not.toContain('is linked to');
   });
 });

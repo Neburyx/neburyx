@@ -2,6 +2,7 @@ import type { AgentRunEntry, AgentRunLead } from '@neburyx/contracts';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
+import { isAccessChanged } from '../access-changed.js';
 import { sourceChangedSince } from './status.js';
 
 export type RunRecordAnswer =
@@ -36,7 +37,10 @@ export function createRunRecordReader(options: RunRecordOptions) {
     const row = await options.store.get(runId);
     const nowMs = await options.store.now();
     if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigationId || !row.released || (row.expiresAtMs !== undefined && row.expiresAtMs <= nowMs) || !hasResult(row)) return { ok: false, code: 'NOT_FOUND' };
-    const current = await options.resolveScope(request, investigationId, row.mask).catch(() => ({ status: 'not-available' as const }));
+    const current = await options.resolveScope(request, investigationId, row.mask).catch((error: unknown) => {
+      if (isAccessChanged(error)) throw error;
+      return { status: 'not-available' as const };
+    });
     if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: row.mask };
     const pages = pageTotalOf(row);
     return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, row, ...(pages === undefined ? {} : { pages }) };
@@ -63,7 +67,8 @@ export function createRunListBindings(options: RunListBindingsOptions) {
     let current: ScopeResolution;
     try {
       current = await options.resolveScope(request, row.investigationId, row.mask);
-    } catch {
+    } catch (error) {
+      if (isAccessChanged(error)) throw error;
       return { ok: false, code: 'UNRESOLVED' };
     }
     if (current.status !== 'ok' || current.scope.sourceId !== row.sourceId) return { ok: false, code: 'NOT_FOUND' };

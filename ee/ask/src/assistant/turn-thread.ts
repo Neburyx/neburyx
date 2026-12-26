@@ -57,7 +57,7 @@ export interface TurnThread {
  * The thread side of a turn. The investigation's epoch is read first, before the turn does any other work, and the write at the end is refused by the database when the epoch has moved, so a turn that began before a close cannot write after it.
  * A turn whose epoch cannot be read writes nothing; the failure is counted as a failed record write, and the turn is answered as before.
  */
-export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionRequest, started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string }): Promise<TurnThread | undefined> {
+export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionRequest, started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string; readonly policyVersion?: string }): Promise<TurnThread | undefined> {
   const store = deps.threads();
   if (store === undefined) return undefined;
   const turnId = started.turnId ?? randomUUID();
@@ -94,8 +94,8 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
   }
   // the count is told to the client with the answer (and before the first line of a stream), so a window that holds this turn can tell it from one that began after a clearing
   if (epoch !== undefined) request.setResponseHeader?.(ASSISTANT_EPOCH_HEADER, String(epoch));
-  // the decision the turn starts under: a turn whose access changes while it runs is kept under the earlier one, so it is not current afterwards
-  const policyVersion = await sourceVersionNow(request, started.sourceId);
+  // the decision the turn's reads are made under: it is kept with the turn, so a turn is not current once access differs
+  const { policyVersion } = started;
   let suppressed = false;
   let recordedHeldBack = false;
   // one event for the request, however many times its turn reads the thread

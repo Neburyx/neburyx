@@ -17,8 +17,14 @@ export async function policyAnswer<T>(ask: () => Promise<T>): Promise<T> {
 
 type ReadableDecision = Extract<PolicyDecision, { allowed: true }>;
 
+// a policy that throws has made no decision, as one that says it cannot
 const askEach = (policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined) =>
-  Promise.all(mapping.sources.map(async (source) => ({ source, decision: await policyAnswer(() => sourceDecisionOf(policy, { principal, sourceId: source.id }, declaredTypesOf)) })));
+  Promise.all(
+    mapping.sources.map(async (source) => ({
+      source,
+      decision: await sourceDecisionOf(policy, { principal, sourceId: source.id }, declaredTypesOf).catch((): PolicyDecision => ({ allowed: false, reason: 'policy-unavailable' })),
+    })),
+  );
 
 const undecided = (decision: PolicyDecision): boolean => !decision.allowed && decision.reason === 'policy-unavailable';
 

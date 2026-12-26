@@ -67,6 +67,13 @@ function create(request: ExtensionRequest): StepEmitter {
           failed = true;
           return;
         }
+        // the write takes time: what it names leaves only under an access that still holds
+        try {
+          await checkTurnAccess();
+        } catch (error) {
+          refused = { error };
+          return;
+        }
       }
       try {
         request.emit?.('step', members);

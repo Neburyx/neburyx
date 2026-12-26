@@ -1,10 +1,11 @@
-import { agentRunAuditDetailSchema, agentRunResultResponseSchema, entityViewKey } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { agentCheckedListResponseSchema, agentRunAuditDetailSchema, agentRunResultResponseSchema, communityDecision, entityViewKey } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
 import { parseMapping } from '../mapping/load.js';
 import { packRig } from '../testing/agent-pack-rig.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { PACKS, packMappingText, type Pack } from '../testing/pack-fixtures.js';
+import type { Seams } from '../seams/seams.js';
 
 /** An entity type of the pack that the seeded pattern does not use, so that the run still has its work to do, and its label. */
 function hiddenTypeOf(pack: Pack) {
@@ -61,4 +62,55 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a
     expect(restricted.statements.filter((statement) => !excluded.test(statement))).toEqual([]);
     expect(free.statements.filter((statement) => excluded.test(statement))).toEqual([]);
   });
+
+  it('cancels a run whose restriction changes between two of its reads, and keeps no result of it', async () => {
+    const { hidden, declared } = hiddenTypeOf(pack);
+    let restricted: readonly string[] = [];
+    const policy: Seams['policy'] = {
+      authorizeSource: () => Promise.resolve({ allowed: true }),
+      decidePerson: () => Promise.resolve(communityDecision()),
+      decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: [...restricted], restrictedRelationshipTypes: [] }),
+    };
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    const rig = await packRig(pack, {}, hold, undefined, { policy, declaredTypesOf: () => declared });
+    const runId = await rig.begin();
+    // the run's first read is at the source, made with nothing hidden
+    await vi.waitFor(() => expect(rig.gateCalls.length).toBeGreaterThan(0));
+    restricted = [hidden.type];
+    release();
+    const { state } = await rig.ended(runId);
+    const closing = rig.events(runId).find((event) => event.action === 'agent.run.closed');
+    const answer = await rig.result(runId);
+    await rig.stop();
+
+    expect(state).toBe('cancelled');
+    expect(agentRunAuditDetailSchema.parse((closing?.detail as { run: unknown }).run)).toMatchObject({ phase: 'closed', state: 'cancelled', cause: 'access-lost' });
+    expect(answer.statusCode).not.toBe(200);
+  });
+
+  it('gives a checked list read once a type its checks found is hidden no work figure, and no count over what may no longer be read', async () => {
+    const { declared } = hiddenTypeOf(pack);
+    let restricted: readonly string[] = [];
+    const policy: Seams['policy'] = {
+      authorizeSource: () => Promise.resolve({ allowed: true }),
+      decidePerson: () => Promise.resolve(communityDecision()),
+      decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: [...restricted], restrictedRelationshipTypes: [] }),
+    };
+    const rig = await packRig(pack, {}, undefined, undefined, { policy, declaredTypesOf: () => declared });
+    const runId = await rig.begin();
+    await rig.ended(runId);
+    const read = async () => agentCheckedListResponseSchema.parse((await rig.app.app.inject({ url: `${rig.url}/${runId}/checked-list` })).json()).items.flatMap((item) => item.figures);
+    const whole = await read();
+    // the type the checks reached through, which the source now hides
+    restricted = [rig.shape.attribute.type];
+    const narrowed = await read();
+    await rig.stop();
+
+    const counted = (figures: typeof whole) => figures.filter((figure) => figure.kind === 'read').reduce((sum, figure) => sum + (figure.count.quality === 'unknown' ? 0 : figure.count.value), 0);
+    expect(whole.some((figure) => figure.kind === 'work')).toBe(true);
+    expect(narrowed.filter((figure) => figure.kind !== 'read' && figure.kind !== 'fixed')).toEqual([]);
+    expect(counted(narrowed)).toBeLessThan(counted(whole));
+  });
 });
+

@@ -3,6 +3,7 @@ import { ASK_SAVED_PATTERN_NOTE, ASSISTANT_NOT_ANSWERED_SENTENCE, ASSISTANT_REFU
 import { describe, expect, it } from 'vitest';
 import { BODY, MESSAGE, VIEW_BODY, answerOf, offerOf, ok, okResult, refusalOf, rig, routeAsk } from '../testing/assistant-rig.js';
 import { ROUTER_AUDIT_ACTION, ROUTER_PROMPT_VERSION } from './router.js';
+import { STEP_PART_ACTION } from './steps.js';
 
 const PATTERN = offerOf('11111111-1111-4111-8111-111111111111', 'Mine');
 const codeOf = async (promise: Promise<unknown>): Promise<string | undefined> => (await refusalOf(promise))?.code;
@@ -212,7 +213,6 @@ const reasonOf = async (promise: Promise<unknown>) => {
   return { code: refusal?.code, reason: refusal?.reason };
 };
 
-/** A person whose access a case changes while a turn runs: the version of the decision on their source, as the gate gives it. */
 function access() {
   const held = { version: 'investigator.g1.s0.m0' };
   const over: Partial<ExtensionRequest> = { policyVersion: () => Promise.resolve(held.version) };
@@ -277,6 +277,14 @@ describe('an assistant turn whose access changes while it runs', () => {
     const { route, request } = await rig({ reply: routeAsk('shared', { id: 'A-1' }), run: () => (person.change(), { status: 'ok', result: okResult() }) });
     expect(await reasonOf(route.handler(request(BODY, { ...person.over, emit: (_name: string, part: unknown) => void parts.push(part as { phase: string }) })))).toEqual(CHANGED);
     expect(parts.map((part) => part.phase)).toEqual(['routing', 'reading']);
+  });
+
+  it('sends no streamed part whose access changes while its event is stored', async () => {
+    const person = access();
+    const parts: { phase: string }[] = [];
+    const { route, request } = await rig({ reply: routeAsk('shared', { id: 'A-1' }), sinkHolds: (event) => (event.action === STEP_PART_ACTION ? Promise.resolve().then(person.change) : undefined) });
+    expect(await reasonOf(route.handler(request(BODY, { ...person.over, emit: (_name: string, part: unknown) => void parts.push(part as { phase: string }) })))).toEqual(CHANGED);
+    expect(parts.map((part) => part.phase)).toEqual(['routing']);
   });
 
   it('refuses a source the person may no longer read as one that cannot be read, and asks for that refusal once', async () => {

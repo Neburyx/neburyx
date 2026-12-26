@@ -67,13 +67,20 @@ async function readNotes(scope: StepScope): Promise<StepResult> {
   const { aiNotes } = scope.request;
   const { readElements } = gateClientOf(scope.request);
   if (aiNotes === undefined || readElements === undefined || scope.investigationId === undefined) return { status: 'no-notes' };
+  // a refused read of the source ends the turn as any other does; only a draft that is not theirs reads as no notes
+  let refusedRead: unknown;
+  const read: typeof readElements = (...asked) =>
+    readElements(...asked).catch((error: unknown) => {
+      refusedRead = error;
+      throw error;
+    });
   try {
-    const rebuilt = await rebuildNotesFor({ aiNotes, readElements, investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, maxRefs: scope.options.notesMaxRefs?.() ?? SUMMARY_DEFAULTS.maxElements, signal: scope.request.signal });
+    const rebuilt = await rebuildNotesFor({ aiNotes, readElements: read, investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, maxRefs: scope.options.notesMaxRefs?.() ?? SUMMARY_DEFAULTS.maxElements, signal: scope.request.signal });
     noteStep();
     const sentences = rebuilt.entries.flatMap((entry) => entry.sentences.map((sentence) => ({ text: sentence.text, citations: sentence.citations })));
     return { status: 'ai-notes', sentences, notRead: rebuilt.skipped.length, rows: rebuilt.reading === undefined ? 0 : rebuilt.reading.nodes.length + rebuilt.reading.edges.length };
   } catch (error) {
-    if (isNotFound(error)) return { status: 'no-notes' };
+    if (isNotFound(error) && error !== refusedRead) return { status: 'no-notes' };
     throw error;
   }
 }

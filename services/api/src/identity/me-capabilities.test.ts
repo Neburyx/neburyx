@@ -67,6 +67,12 @@ describe('GET /v1/me capabilities', () => {
     expect(await sourcesOf(holding('investigator', true), undecidable())).toEqual([{ sourceId: 'alpha', viewSensitive: false, maskedByPolicy: true, canReveal: false, synthetic: true, reusable: false }]);
   });
 
+  it('lists a source whose decision throws as one that cannot be decided, and the other sources as usual', async () => {
+    const policy = createRolePolicy();
+    const throwing: PolicyProvider = { ...policy, decideSource: (request) => (request.sourceId === 'alpha' ? Promise.reject(new Error('down')) : policy.decideSource?.(request) ?? Promise.reject(new Error('no decision'))) };
+    expect(await sourcesOf(holding('investigator', true), throwing)).toEqual([{ sourceId: 'alpha', viewSensitive: false, maskedByPolicy: true, canReveal: false, synthetic: true, reusable: false }]);
+  });
+
   it('is an error where no decision can be made on a source the person holds no grant for, and names no source', async () => {
     const response = await meOf({ ...person('administrator'), grants: [] }, [ALPHA], undecidable());
     expect(response.statusCode).toBe(500);

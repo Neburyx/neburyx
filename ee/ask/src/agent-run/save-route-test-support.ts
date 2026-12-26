@@ -228,6 +228,8 @@ export interface ShowOptions extends AccessOptions {
   readonly mayReveal?: boolean;
   /** The queued audit writer rejects every event. */
   readonly queueFails?: boolean;
+  /** What the look at the source's version is refused with. */
+  readonly versionFailure?: Error;
 }
 
 export function showRig(options: ShowOptions) {
@@ -261,7 +263,10 @@ export function showRig(options: ShowOptions) {
         if (options.unreadable !== undefined) throw options.unreadable;
       },
       // with no sign-in the version is answered for every source
-      policyVersion: () => (options.readable === false && options.policyVersion !== 'none' ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1')),
+      policyVersion: () => {
+        if (options.versionFailure !== undefined) return Promise.reject(options.versionFailure);
+        return options.readable === false && options.policyVersion !== 'none' ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1');
+      },
       mappingVersion: () => options.mappingVersion ?? 'm1',
       readElements: async (scope: { mask: boolean }, refs: ElementRefs) => {
         reads.calls += 1;

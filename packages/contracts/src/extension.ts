@@ -365,11 +365,18 @@ export interface ScreeningRoles {
 /** Whether a stored record is held back from this person: the policy masks what they read and the record was not made masked. A host that cannot say holds it back. */
 export const withheldByPolicy = async (request: Pick<ExtensionRequest, 'policyMasks'>, madeMasked: boolean): Promise<boolean> => !madeMasked && ((await request.policyMasks?.()) ?? true);
 
-/** The caller's policy version for a source now, or `undefined` when it cannot be resolved, so a route that binds a record to it refuses. */
+/** Whether an error is the refusal of work made under another access than it started with: the application's own error or an extension's refusal. */
+export function isAccessChanged(error: unknown): boolean {
+  const held = typeof error === 'object' && error !== null ? (error as { readonly code?: unknown; readonly reason?: unknown; readonly details?: { readonly reason?: unknown } }) : undefined;
+  return held?.code === 'CONFLICT' && (held.details?.reason ?? held.reason) === 'read-access-changed';
+}
+
+/** The caller's policy version for a source now, or `undefined` when it cannot be resolved, so a route that binds a record to it refuses. A host's refusal of a changed access is not such a failure and is thrown. */
 export const sourceVersionNow = async (request: Pick<ExtensionRequest, 'policyVersion'>, sourceId: string): Promise<string | undefined> => {
   try {
     return await request.policyVersion?.(sourceId);
-  } catch {
+  } catch (error) {
+    if (isAccessChanged(error)) throw error;
     return undefined;
   }
 };

@@ -1,4 +1,4 @@
-import type { ExtensionRefusal } from '@neburyx/contracts';
+import { ExtensionRefusal } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { key } from './checked-list-test-support.js';
 import { saveRig, savedDocument, showRig, type SaveRigOptions } from './save-route-test-support.js';
@@ -71,6 +71,13 @@ describe('a saved list read by a person from whom a type is hidden', () => {
     expect((await changed.show()).list.items.flatMap((item) => item.figures).filter((figure) => figure.kind !== 'fixed')).toEqual([]);
     expect([changed.checks.length, changed.reads.calls]).toEqual([0, 0]);
     expect(changed.queued).toEqual([]);
+  });
+
+  it('is refused, never shown as made under other access, where access changes as its bindings are checked', async () => {
+    const changed = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+    const rig = showRig({ stored: { document: await savedDocument(), saverName: 'One' }, versionFailure: changed });
+    expect(await rig.thrown()).toBe(changed);
+    expect([rig.delivered, rig.reads.calls]).toEqual([[], 0]);
   });
 
   it.each([

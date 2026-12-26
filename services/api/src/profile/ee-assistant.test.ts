@@ -1,3 +1,5 @@
+import { versionedPolicy } from '../testing/versioned-policy.js';
+import type { Seams } from '../seams/seams.js';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
@@ -361,6 +363,40 @@ describe('what the model is given of an earlier turn in the running application'
     expect(answer.statusCode).toBe(200);
     expect(rig.stub.bodies).toHaveLength(1);
     expect(rig.stub.bodies[0]?.includes('sentinelIntent')).toBe(drawn);
+    await rig.stop();
+  });
+});
+
+describe('an earlier turn that cites a type now hidden from the person, in the running application', () => {
+  const VERSION = 'investigator.g1.s0.m0';
+  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) });
+  const versioned = versionedPolicy(() => 1, () => true);
+  const hidingGadgets: Seams['policy'] = {
+    ...versioned,
+    decideSource: async (request) => {
+      const decision = await versioned.decideSource?.(request);
+      return decision?.allowed === true ? { ...decision, restrictedEntityTypes: ['gadget'] } : { allowed: false, reason: 'no-grant' };
+    },
+  };
+
+  it.each([
+    ['gives the router nothing of what that turn ran', { sourceId: 'demo', entityType: 'gadget', stableId: 'gadget-hidden' }, false],
+    ['gives the router what it ran where all it cites may still be read', { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, true],
+  ])('%s', async (_, ref, drawn) => {
+    const threads = createMemoryAssistantThreadStore();
+    const rig = await assistantRig({
+      threadStore: threads,
+      policy: hidingGadgets,
+      declaredTypesOf,
+      answer: (call) => (call.templateId === 'entity-load' ? { status: 'rows', rows: [{ n: widgetNode('W-1') }] } : undefined),
+    });
+    const earlier = { id: randomUUID(), investigationId: rig.body.investigationId, userId: LOCAL_IDENTITY.principal.id, at: new Date(), route: 'ask' as const, outcome: 'answered' as const, intent: 'sentinelIntent', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'SENTINEL-QUESTION', maskOn: false, policyVersion: VERSION };
+    expect(await threads.append(earlier, 0)).toBe('stored');
+    const answer = await rig.post();
+    expect(answer.statusCode).toBe(200);
+    expect(rig.stub.bodies).toHaveLength(1);
+    expect(rig.stub.bodies[0]?.includes('sentinelIntent')).toBe(drawn);
+    expect(rig.stub.bodies[0]).not.toContain('gadget-hidden');
     await rig.stop();
   });
 });
@@ -1672,4 +1708,3 @@ describe('a table answer through the real application', () => {
     expect(answer).toMatchObject({ status: 'answered', blocks: [{ kind: 'table', table: { rows: [{ cells: ['W-1', 'widget'] }], droppedRows: 1 } }] });
   });
 });
-
