@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES, type AuditRule } from '../../../services/api/src/audit/route-rules.js';
 import { declaresNamed } from './privileged.js';
 import { eventProblems, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
-import { groupProblems, ROUTE_GROUPS } from './route-groups.js';
+import { groupProblems, ROUTE_GROUPS, type RouteGroup } from './route-groups.js';
 
 const RULES: Readonly<Record<string, AuditRule>> = {
   'POST /a': { releases: 'application', events: [{ name: 'a.done', path: 'privileged' }] },
@@ -90,7 +90,7 @@ describe('the groups of the route rows', () => {
   });
 
   it('name a file that holds their calls, or are pending', () => {
-    const files = Object.values(ROUTE_GROUPS).flatMap((group) => (group.calls === 'pending' ? [] : [group.calls]));
+    const files = Object.values<RouteGroup>(ROUTE_GROUPS).flatMap((group) => (group.calls === 'pending' ? [] : [group.calls]));
     expect(files.length).toBeGreaterThan(0);
     expect(files.filter((file) => !existsSync(fileURLToPath(new URL(file, import.meta.url))))).toEqual([]);
   });

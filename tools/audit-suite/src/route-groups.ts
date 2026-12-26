@@ -33,7 +33,7 @@ export const ROUTE_GROUPS = {
     ],
   },
   'source reads': {
-    calls: 'pending',
+    calls: 'source-routes.integration.test.ts',
     rows: [
       'GET /v1/sources',
       'GET /v1/sources/:id/profile',

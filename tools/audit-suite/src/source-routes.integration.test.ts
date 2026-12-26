@@ -1,0 +1,477 @@
+import { edgeRefSegmentOf, savedPatternSchema, searchResultSchema, sourceLinkSegmentOf, lookupPrepareResponseSchema, type EdgeRef, type SourceLinkRef } from '@neburyx/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
+import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
+import { CAPABILITIES_ID } from '../../../services/api/src/gate/templates/capabilities.js';
+import { DEGREE_PROBE_ID } from '../../../services/api/src/gate/templates/degree-probe.js';
+import { PRIVILEGES_ID } from '../../../services/api/src/gate/templates/privileges.js';
+import { RELATED_CONTEXT_ID } from '../../../services/api/src/gate/templates/related-context.js';
+import { SCHEMA_INDEXES_ID } from '../../../services/api/src/gate/templates/schema-indexes.js';
+import { SCHEMA_TOKENS_ID } from '../../../services/api/src/gate/templates/schema-tokens.js';
+import { SEARCH_EVIDENCE_ID } from '../../../services/api/src/gate/templates/search-evidence.js';
+import { SEARCH_EXACT_ID } from '../../../services/api/src/gate/templates/search-exact.js';
+import { SEARCH_FACETS_ID } from '../../../services/api/src/gate/templates/search-facets.js';
+import { SEARCH_RELATED_ID } from '../../../services/api/src/gate/templates/search-related.js';
+import { STABLE_ID_DUPLICATES_ID } from '../../../services/api/src/gate/templates/stable-id-duplicates.js';
+import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js';
+import { CHEAP_PLAN, fittingIndexes, fittingTokens, NO_DUPLICATES } from '../../../services/api/src/testing/fitting-schema.js';
+import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
+import { startStandin, type Standin } from '../../../services/api/src/testing/lookup-standin.js';
+import { destinationOf, LOOKUP_HOST, lookupFileText, makeLookupFile, removeLookupFolders } from '../../../services/api/src/testing/lookup.js';
+import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
+import { facetRowOf } from '../../../services/api/src/testing/search-fixtures.js';
+import { SERVER_ROW } from '../../../services/api/src/testing/source-tester.js';
+import { callsOf, DENIED, durable, proveCall, queued, unsigned, type Call, type Calls } from './route-calls.js';
+import { eventProblems, type Expected } from './route-events.js';
+import { ROUTE_GROUPS } from './route-groups.js';
+import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
+
+/** What the two mocks below are told by a test: the certificate of the stand-in of the lookup destination, and whether the policy lets a holder of the sensitive-properties grant reveal. */
+const switches = vi.hoisted(() => ({ ca: '', reveals: false }));
+
+// the stand-in is on the loopback address, which the real transport refuses to send to
+vi.mock(import('../../../services/api/src/lookup/transport.js'), async (original) => {
+  const actual = await original();
+  return { ...actual, createLookupTransport: () => actual.createLookupTransport({ resolve: () => Promise.resolve(['127.0.0.1']), ca: switches.ca, permitAddress: (address) => address === '127.0.0.1' }) };
+});
+
+// no one may reveal in the application as it starts; the calls that need a person who may switch it on, as the API's own tests do
+vi.mock(import('@neburyx/ee-policy'), async (original) => {
+  const actual = await original();
+  return { ...actual, createPolicyExtension: () => ({ ...actual.createPolicyExtension(), policyProvider: () => actual.createRolePolicy({ reveal: switches.reveals }) }) };
+});
+
+const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+
+type Setup = NonNullable<Parameters<typeof install>[1]>;
+type Need = 'reveal' | 'tested source';
+
+const OWNER = 'Synthetic Owner';
+const DECLARES = {
+  entities: [
+    { type: 'widget', label: 'Widget', stable_id: 'widgetId', search: ['widgetId', 'nickname'], reference: ['batchRef'], pii: [{ property: 'ownerName', class: 'name' }], link: 'https://records.example.test/w/{widgetId}' },
+    { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId', search: ['gizmoId'] },
+    { type: 'handle', label: 'Handle', stable_id: 'handleId' },
+    // no relationship: its preview reads the entity in place of a count
+    { type: 'island', label: 'Island', stable_id: 'islandId' },
+  ],
+  relationships: [
+    { type: 'LINKS', from: 'widget', to: 'gizmo', stable_id: 'linkId', evidence: ['recordId'], evidence_link: 'https://records.example.test/r/{recordId}', observed_at: 'seenAt' },
+    // no stable ID: its edge is an aggregate
+    { type: 'USES', from: 'widget', to: 'handle', observed_at: 'seenAt' },
+  ],
+  derived: [{ id: 'shared-gizmo', from: 'widget', to: 'widget', via: ['LINKS', 'gizmo', 'LINKS'], rule_version: 1 }],
+  patterns: [
+    { id: 'shared-gizmos', name: 'Shared gizmos', template: 'shared-attribute', bind: { anchor: 'widget', attribute: 'gizmo', via: 'LINKS' } },
+    { id: 'linked-gizmos', name: 'Linked gizmos', template: 'linked-entities', bind: { anchor: 'widget', target: 'gizmo', via: 'LINKS' } },
+  ],
+};
+
+/** A stable ID nothing is stored under, and one of a widget with no neighbor. */
+const ABSENT = 'W-absent';
+const LONE = 'W-lone';
+const NO_ID = '00000000-0000-4000-8000-000000000000';
+
+const widgetOf = (stableId: string) => plainNode(['Widget'], { widgetId: stableId, nickname: 'needle', batchRef: 'needle', ownerName: OWNER }, `e-${stableId}`);
+const W1 = widgetOf('W-1');
+const W2 = widgetOf('W-2');
+const GIZMO = plainNode(['Gizmo'], { gizmoId: 'GZ-1' }, 'e-gizmo');
+const HANDLE = plainNode(['Handle'], { handleId: 'H-1' }, 'e-handle');
+const WHEN = { $type: 'dateTime', value: '2026-03-01T10:00:00Z' };
+
+const linkOf = (from: typeof W1, id: string) => plainRelationship('LINKS', from, GIZMO, { linkId: id, recordId: 'R-1', seenAt: WHEN }, `e-${id}`);
+const LINK = linkOf(W1, 'L-1');
+const PATH_TO_W2 = { p: { $type: 'path', start: W1, segments: [{ relationship: LINK, end: GIZMO }, { relationship: linkOf(W2, 'L-2'), end: W2 }] } };
+
+const found = (...answer: readonly Readonly<Record<string, unknown>>[]): ExecuteOutcome => ({ status: 'rows', rows: answer });
+const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
+/** The reads of the graph; a search answers more than one page holds, so that each of its groups has a next one. */
+function graph(call: ExecuteCall): ExecuteOutcome | undefined {
+  const { templateId, rowLimit, parameters, cypher } = call;
+  const asked = JSON.stringify(parameters);
+  const many = <Row>(row: (index: number) => Row): Row[] => Array.from({ length: rowLimit }, (_, index) => row(index));
+  if (templateId.startsWith('degree-preview')) return found({ c0: 1, c1: 1 });
+  if (templateId.startsWith('expand')) return asked.includes(LONE) ? found() : found({ a: W1, m: GIZMO, rel: LINK, phase: 2, ts: WHEN, id: 'L-1', rtype: 'LINKS', dir: 'out', ntype: null, flag: null, members: null, first: null });
+  if (templateId === 'entity-load') {
+    if (asked.includes(ABSENT)) return found();
+    return entityRows(cypher.includes('`Island`') ? plainNode(['Island'], { islandId: 'I-1' }, 'e-island') : W1);
+  }
+  if (templateId === 'entity-load-many') return found(...listOf(parameters['refs']).map((_ref, i) => ({ i, dup: false, n: W1 })));
+  if (templateId === 'edge-load') return asked.includes('L-absent') ? found() : found({ r: LINK, a: W1, b: GIZMO });
+  if (templateId === 'edge-load-many') return found(...listOf(parameters['refs']).map((_ref, i) => ({ i, dup: false, r: LINK, a: W1, b: GIZMO })));
+  if (templateId === 'aggregate-summary') return found({ members: 1, first: WHEN, last: WHEN });
+  if (templateId === 'aggregate-sample') return found({ a: W1, b: HANDLE, sample: [{ t: WHEN }] });
+  if (templateId === 'derived-edge-support') return found(PATH_TO_W2);
+  if (templateId === 'derived-rule-run') return asked.includes(LONE) ? found() : found(PATH_TO_W2);
+  if (templateId === 'shared-attribute-count') return found({ matches: 1, anchorBounded: false, skipped: false });
+  if (templateId === 'shared-attribute') return found({ a: W1, skipped: false, bounded: false, b: W2, xs: [GIZMO], ras: [LINK], rbs: [linkOf(W2, 'L-2')], shared: 1, evidenceCut: false });
+  if (templateId === 'linked-entities-count') return found({ matches: 1, frontierBounded: false, supernodeSkipped: false });
+  if (templateId === 'linked-entities') return found({ a: W1, bounded: false, heavy: [], stopListed: false, x: GIZMO, mid: null, r1: LINK, r2: null, hops: 1 });
+  if (templateId === 'shortest-paths-count') return found({ toFound: true, fromDegree: 1, toDegree: 1 });
+  if (templateId === 'shortest-paths') return found({ a: W1, b: GIZMO, p: { $type: 'path', start: W1, segments: [{ relationship: LINK, end: GIZMO }] } });
+  if (templateId === RELATED_CONTEXT_ID) return found();
+  if (templateId === SEARCH_EXACT_ID || templateId === SEARCH_RELATED_ID) return found(...many((index) => ({ n: widgetOf(`W-${String(index).padStart(3, '0')}`), entityTypes: ['widget'] })));
+  if (templateId === SEARCH_EVIDENCE_ID) return found(...many((index) => ({ r: linkOf(W1, `L-${String(index).padStart(3, '0')}`), a: W1, b: GIZMO })));
+  if (templateId === SEARCH_FACETS_ID) return facetRowOf(call, 1);
+  return undefined;
+}
+
+/** A source the test of a source finds nothing wrong with. No constraint holds a stable ID unique, so the duplicates are looked for too; the privileges are refused, as a Community server does. */
+function testedSource(call: ExecuteCall): ExecuteOutcome | undefined {
+  const { templateId, parameters } = call;
+  if (templateId === CAPABILITIES_ID) return found(SERVER_ROW);
+  if (templateId === PRIVILEGES_ID) return { status: 'unavailable', reason: 'refused' };
+  if (templateId === SCHEMA_TOKENS_ID) return found(fittingTokens(parameters));
+  if (templateId === SCHEMA_INDEXES_ID) {
+    const { indexes, truncated } = fittingIndexes(parameters);
+    return found({ indexes: indexes.map((index) => ({ ...index, constrained: false })), truncated });
+  }
+  if (templateId === STABLE_ID_DUPLICATES_ID) return found(NO_DUPLICATES);
+  if (templateId === DEGREE_PROBE_ID) return { status: 'rows', rows: [{ outgoing: 0, incoming: 0 }], plan: CHEAP_PLAN };
+  return undefined;
+}
+
+let standin: Standin;
+let env: Readonly<Record<string, string>>;
+
+beforeAll(async () => {
+  standin = await startStandin();
+  switches.ca = standin.ca;
+  const destination = destinationOf({ id: 'outside', url: `https://${LOOKUP_HOST}:${standin.port}/v1/check`, fields: [{ entityType: 'widget', property: 'widgetId', parameter: 'subject_id' }] });
+  env = {
+    NEBURYX_LOOKUP_CONFIG: makeLookupFile(lookupFileText(destination)),
+    // long enough for a queued event to wait out a held writer without being given up
+    NEBURYX_AUDIT_WRITE_TIMEOUT_MS: '60000',
+  };
+});
+
+afterAll(async () => {
+  await standin.close();
+  removeLookupFolders();
+});
+
+function setupOf(need: Need | undefined): Setup {
+  switches.reveals = need === 'reveal';
+  return { env, declares: DECLARES, answers: need === 'tested source' ? (call) => testedSource(call) ?? graph(call) : graph };
+}
+
+const NEEDS = new WeakMap<Call, Need>();
+const needing = (need: Need, call: Call): Call => {
+  NEEDS.set(call, need);
+  return call;
+};
+
+/** The request of a call, made after what it needs; `mask` is what a request that asks for values sends, so that what is made for it asks the same way. */
+type Ask = (world: World, mask: false | undefined) => Promise<Sent>;
+
+interface Person {
+  /** Holds the sensitive-properties grant on the source. */
+  readonly granted?: boolean;
+  readonly asksForValues?: boolean;
+}
+
+const get = (url: string, headers: Readonly<Record<string, string>> = {}): Sent => ({ method: 'GET', url, headers });
+
+const unmasked = (sent: Sent): Sent =>
+  sent.method === 'GET' ? { ...sent, url: `${sent.url}${sent.url.includes('?') ? '&' : '?'}mask=false` } : { ...sent, payload: { ...(typeof sent.payload === 'object' ? sent.payload : {}), mask: false } };
+
+/** A call by the signed-in person. */
+const signed = (what: string, status: number, events: readonly Expected[], ask: Ask, answered?: Call['answered'], person: Person = {}): Call => ({
+  what,
+  arrange: async (app) => {
+    const session = await app.signIn(app.people.first);
+    if (person.granted === true) await app.sql('UPDATE source_grants SET view_sensitive = true WHERE user_id = $1', [session.userId]);
+    const mask = person.asksForValues === true ? false : undefined;
+    const sent = await ask({ app, session }, mask);
+    return () => app.call(session, mask === false ? unmasked(sent) : sent);
+  },
+  status,
+  events,
+  ...(answered === undefined ? {} : { answered }),
+});
+
+const revealing = (status: number, events: readonly Expected[], ask: Ask, answered?: Call['answered']): Call =>
+  needing('reveal', signed('for values, by a person who may reveal them', status, [durable('sensitive.access'), ...events], ask, answered, { granted: true, asksForValues: true }));
+const notRevealing = (status: number, events: readonly Expected[], ask: Ask, answered?: Call['answered']): Call =>
+  signed('for values, by a person who may not reveal them', status, [queued('sensitive.access', 'denied'), ...events], ask, answered, { asksForValues: true });
+
+/** A route that takes `mask`: its call that succeeds and its others, and the same request asking for values by a person who may reveal them and by one who may not. */
+const masked = (what: string, status: number, events: readonly Expected[], ask: Ask, others: { readonly success?: readonly Call[]; readonly refusal: readonly Call[] }) => ({
+  success: [signed(what, status, events, ask), ...(others.success ?? []), revealing(status, events, ask)],
+  refusal: [...others.refusal, notRevealing(status, events, ask)],
+});
+
+/** The same request sent a second time, under the key of the first. */
+const repeated = (ask: Ask): Call =>
+  signed('repeated under its key', 200, [durable('request.replay')], async (world, mask) => {
+    const sent = await ask(world, mask);
+    await ok(world, sent);
+    return sent;
+  });
+
+/** A source that is not there is answered as one the person may not read, and recorded under the action of the read that was asked. */
+const unknownSource = (action: string, ask: Ask): Call => signed('of a source that is not there', 404, [queued(action, 'denied')], ask);
+
+const REF = { entityType: 'widget', stableId: 'W-1' };
+const OTHER = 'other';
+const STORED: EdgeRef = { sourceId: 'demo', type: 'LINKS', from: 'widget', to: 'gizmo', stableId: 'L-1' };
+const edgeUrl = (ref: EdgeRef): string => `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(ref))}`;
+const linkUrl = (link: SourceLinkRef): string => `/v1/source-links/${encodeURIComponent(sourceLinkSegmentOf(link))}`;
+const entityLink: SourceLinkRef = { form: 'entity', ref: ANCHOR };
+const JSON_ONLY = { accept: 'application/json' };
+
+const entityUrl = '/v1/entities/demo/widget/W-1';
+const holdsOwner: Call['answered'] = (answer) => expect(answer.body).toContain(OWNER);
+const hidesOwner: Call['answered'] = (answer) => expect(answer.body).not.toContain(OWNER);
+const readsEntity: Ask = async () => get(entityUrl);
+const looksUp: Ask = async () => post('/v1/entities/lookup', { sourceId: 'demo', ref: REF });
+
+const SEARCH = { sourceId: 'demo', text: 'needle' };
+const searches: Ask = async () => post('/v1/search/entities', SEARCH);
+const SEARCH_EVENTS = [durable('entity.search'), durable('entity.search_facets'), durable('entity.search_context'), durable('entity.search_evidence'), durable('entity.search_related')];
+
+/** The next page of one group of a search made the same way. */
+const moreOf =
+  (group: 'exact' | 'related' | 'evidence'): Ask =>
+  async (world, mask) => {
+    const first = searchResultSchema.parse((await ok(world, post('/v1/search/entities', { ...SEARCH, ...(mask === undefined ? {} : { mask }) }))).json());
+    const cursor = group === 'exact' ? first.exactNextCursor : first[group].nextCursor;
+    if (cursor === undefined) throw new Error(`the search has no further ${group} page`);
+    return post('/v1/search/entities/more', { ...SEARCH, group, cursor, ...(group === 'related' ? { exactRefs: [ANCHOR] } : {}) });
+  };
+
+const expandOf = (stableId: string): Ask => async () => post('/v1/graph/expand', { sourceId: 'demo', ref: { entityType: 'widget', stableId }, neighborTypes: ['gizmo'], direction: 'out' });
+const previewOf = (ref: typeof REF): Ask => async () => post('/v1/graph/preview-expansion', { sourceId: 'demo', ref });
+const derivedOf = (stableId: string): Ask => async () => post('/v1/graph/derived-neighbors', { sourceId: 'demo', ref: { entityType: 'widget', stableId } });
+const coverageOf = (sourceId: string): Ask => async () => post('/v1/graph/coverage', { sourceId, entities: [{ ref: { ...ANCHOR, sourceId }, loadedRelationships: 0, loadedQuality: 'exact' }] });
+const pathsIn = (sourceId: string): Ask => async () => post('/v1/graph/paths', { sourceId, from: REF, to: { entityType: 'gizmo', stableId: 'GZ-1' }, relTypes: ['LINKS'], maxHops: 2, limit: 5 });
+const readRefsIn = (sourceId: string): Ask => async () => post('/v1/graph/read-refs', { sourceId, entities: [{ ...ANCHOR, sourceId }], edges: [{ ...STORED, sourceId }] });
+
+const templateRun =
+  (id: string, sourceId = 'demo'): Ask =>
+  async () =>
+    post(`/v1/templates/${id}/run`, { sourceId, params: id === 'linked-gizmos' ? { ref: REF, maxHops: 1, direction: 'both' } : { ref: REF } }, newKey());
+
+const DEFINITION = { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] };
+const definitionSent =
+  (url: string, sourceId = 'demo'): Ask =>
+  async () =>
+    post(url, { sourceId, definition: DEFINITION });
+const patternRun =
+  (sourceId = 'demo'): Ask =>
+  async () =>
+    post('/v1/patterns/run', { sourceId, definition: DEFINITION, anchor: REF }, newKey());
+const savedRun: Ask = async (world) => {
+  const saved = savedPatternSchema.parse((await ok(world, post('/v1/patterns', { sourceId: 'demo', kind: 'definition', name: 'One hop', definition: DEFINITION, anchor: REF }))).json());
+  return post(`/v1/patterns/${saved.id}/run`, { anchor: REF }, newKey());
+};
+const PATTERN_EVENTS = [durable('pattern.count'), durable('pattern.run')];
+
+const askedOf = (investigationId: string) => ({ investigationId, destinationId: 'outside', ref: REF });
+const prepares: Ask = async (world) => post('/v1/lookup/prepare', askedOf(await openInvestigation(world)));
+const approval = async (world: World, mask: false | undefined): Promise<string> => {
+  const asked = { ...askedOf(await openInvestigation(world)), ...(mask === undefined ? {} : { mask }) };
+  return lookupPrepareResponseSchema.parse((await ok(world, post('/v1/lookup/prepare', asked))).json()).approvalToken;
+};
+const sends: Ask = async (world, mask) => post('/v1/lookup/send', { approvalToken: await approval(world, mask) });
+const SEND_EVENTS = [durable('entity.load'), durable('lookup.send'), durable('lookup.outcome')];
+
+const INDEXES = durable('source.schema_indexes');
+const times = (count: number, event: Expected): readonly Expected[] => Array.from({ length: count }, () => event);
+
+const CALLS: Calls = {
+  'GET /v1/sources': {
+    success: [
+      signed('of a signed-in person', 200, [], async () => get('/v1/sources')),
+      // the figures of a stored test are handed out with no event of their own
+      needing(
+        'tested source',
+        signed(
+          'after a source was tested',
+          200,
+          [],
+          async (world) => {
+            await ok(world, { method: 'POST', url: '/v1/sources/demo/test' });
+            return get('/v1/sources');
+          },
+          (answer) => expect(answer.json()).toMatchObject({ items: [{ id: 'demo', lastTest: { outcome: expect.any(String) } }] }),
+        ),
+      ),
+    ],
+    refusal: [unsigned('GET', '/v1/sources')],
+  },
+  'GET /v1/sources/:id/profile': {
+    success: [signed('of a source', 200, [], async () => get('/v1/sources/demo/profile'))],
+    refusal: [unsigned('GET', '/v1/sources/demo/profile'), unknownSource('source.profile', async () => get(`/v1/sources/${OTHER}/profile`))],
+  },
+  'POST /v1/sources/:id/test': {
+    success: [
+      needing(
+        'tested source',
+        signed(
+          'of a source that fits its mapping',
+          200,
+          // the duplicates are looked for once for each entity type, and the degree is probed once for each end of each relationship type
+          [durable('source.capabilities'), durable('source.privileges', 'failed'), durable('source.schema_tokens'), INDEXES, ...times(4, durable('source.stable_id_duplicates')), ...times(4, durable('source.degree_probe'))],
+          async () => ({ method: 'POST', url: '/v1/sources/demo/test' }),
+        ),
+      ),
+    ],
+    refusal: [unsigned('POST', '/v1/sources/demo/test'), unknownSource('source.test', async () => ({ method: 'POST', url: `/v1/sources/${OTHER}/test` }))],
+  },
+  'GET /v1/templates': {
+    success: [signed('of a source', 200, [], async () => get('/v1/templates?sourceId=demo'))],
+    refusal: [unsigned('GET', '/v1/templates?sourceId=demo'), unknownSource('template.list', async () => get(`/v1/templates?sourceId=${OTHER}`))],
+  },
+  'POST /v1/templates/:id/run': masked('of what a widget shares', 200, [INDEXES, durable('entity.shared_attribute_count'), durable('entity.shared_attribute_run')], templateRun('shared-gizmos'), {
+    success: [signed('of what a widget is linked to', 200, [INDEXES, durable('entity.linked_entities_count'), durable('entity.linked_entities_run')], templateRun('linked-gizmos')), repeated(templateRun('shared-gizmos'))],
+    refusal: [unsigned('POST', '/v1/templates/shared-gizmos/run', { sourceId: 'demo', params: { ref: REF } }), unknownSource('entity.template_run', templateRun('shared-gizmos', OTHER))],
+  }),
+  'GET /v1/watchlists': {
+    success: [signed('of a signed-in person', 200, [], async () => get('/v1/watchlists'))],
+    refusal: [unsigned('GET', '/v1/watchlists')],
+  },
+  'GET /v1/entities/:sourceId/:entityType/:stableId': {
+    success: [signed('of a widget', 200, [INDEXES, durable('entity.load')], readsEntity, hidesOwner), revealing(200, [INDEXES, durable('entity.load')], readsEntity, holdsOwner)],
+    refusal: [
+      unsigned('GET', entityUrl),
+      unknownSource('entity.load', async () => get(`/v1/entities/${OTHER}/widget/W-1`)),
+      signed('of a widget that is not there', 404, [INDEXES, durable('entity.load')], async () => get(`/v1/entities/demo/widget/${ABSENT}`)),
+      notRevealing(200, [INDEXES, durable('entity.load')], readsEntity, hidesOwner),
+      // the application as it starts offers the reveal to no one, the holder of the grant included, and records nothing for the asking
+      signed('for values, by a holder of the grant in the application as it starts', 200, [INDEXES, durable('entity.load')], readsEntity, hidesOwner, { granted: true, asksForValues: true }),
+    ],
+  },
+  'POST /v1/entities/lookup': {
+    success: [signed('of a widget', 200, [INDEXES, durable('entity.load')], looksUp, hidesOwner), revealing(200, [INDEXES, durable('entity.load')], looksUp, holdsOwner)],
+    refusal: [
+      unsigned('POST', '/v1/entities/lookup', { sourceId: 'demo', ref: REF }),
+      unknownSource('entity.load', async () => post('/v1/entities/lookup', { sourceId: OTHER, ref: REF })),
+      notRevealing(200, [INDEXES, durable('entity.load')], looksUp, hidesOwner),
+    ],
+  },
+  'GET /v1/edges/:ref': masked('of a stored relationship', 200, [INDEXES, durable('edge.load')], async () => get(edgeUrl(STORED)), {
+    success: [
+      signed('of an aggregate', 200, [INDEXES, durable('edge.aggregate_summary'), durable('edge.aggregate_sample')], async () => get(edgeUrl({ sourceId: 'demo', aggregate: { type: 'USES', from: ANCHOR, to: { sourceId: 'demo', entityType: 'handle', stableId: 'H-1' } } }))),
+      signed('of a derived relationship', 200, [INDEXES, durable('edge.derived_support')], async () => get(edgeUrl({ sourceId: 'demo', derived: { ruleId: 'shared-gizmo', from: ANCHOR, to: { ...ANCHOR, stableId: 'W-2' } } }))),
+    ],
+    refusal: [
+      unsigned('GET', edgeUrl(STORED)),
+      unknownSource('edge.load', async () => get(edgeUrl({ ...STORED, sourceId: OTHER }))),
+      signed('of a relationship that is not there', 404, [INDEXES, durable('edge.load')], async () => get(edgeUrl({ ...STORED, stableId: 'L-absent' }))),
+    ],
+  }),
+  'GET /v1/source-links/:ref': masked('of an entity', 302, [INDEXES, durable('entity.load'), durable('source.link')], async () => get(linkUrl(entityLink)), {
+    success: [signed('of a relationship', 302, [INDEXES, durable('edge.load'), durable('source.link')], async () => get(`${linkUrl({ form: 'stored', ref: STORED })}?record=R-1`))],
+    refusal: [
+      unsigned('GET', linkUrl(entityLink)),
+      unknownSource('source.link', async () => get(linkUrl({ form: 'entity', ref: { ...ANCHOR, sourceId: OTHER } }), JSON_ONLY)),
+      signed('followed from another site', 404, [queued('source.link', 'denied')], async () => get(linkUrl(entityLink), { ...JSON_ONLY, 'sec-fetch-site': 'cross-site' })),
+    ],
+  }),
+  'POST /v1/search/entities': masked('of a text', 200, [INDEXES, ...SEARCH_EVENTS], searches, {
+    refusal: [unsigned('POST', '/v1/search/entities', SEARCH), unknownSource('entity.search', async () => post('/v1/search/entities', { ...SEARCH, sourceId: OTHER }))],
+  }),
+  'POST /v1/search/entities/more': masked('of the exact matches', 200, [INDEXES, durable('entity.search')], moreOf('exact'), {
+    success: [
+      signed('of the related records', 200, [INDEXES, durable('entity.search_related'), durable('entity.search_context')], moreOf('related')),
+      signed('of the evidence', 200, [INDEXES, durable('entity.search_evidence')], moreOf('evidence')),
+    ],
+    refusal: [
+      unsigned('POST', '/v1/search/entities/more', { ...SEARCH, group: 'exact', cursor: 'not-a-cursor' }),
+      unknownSource('entity.search', async () => post('/v1/search/entities/more', { ...SEARCH, sourceId: OTHER, group: 'exact', cursor: 'not-a-cursor' })),
+    ],
+  }),
+  'POST /v1/graph/expand': masked('that finds a neighbor', 200, [INDEXES, durable('graph.expand')], expandOf('W-1'), {
+    success: [signed('that finds nothing', 200, [INDEXES, durable('graph.expand'), durable('entity.load')], expandOf(LONE))],
+    refusal: [
+      unsigned('POST', '/v1/graph/expand', { sourceId: 'demo', ref: REF, neighborTypes: ['gizmo'], direction: 'out' }),
+      unknownSource('graph.expand', async () => post('/v1/graph/expand', { sourceId: OTHER, ref: REF, neighborTypes: ['gizmo'], direction: 'out' })),
+    ],
+  }),
+  'POST /v1/graph/preview-expansion': masked('of a widget', 200, [INDEXES, durable('entity.degree_preview')], previewOf(REF), {
+    success: [signed('of a type with no relationship', 200, [INDEXES, durable('entity.load')], previewOf({ entityType: 'island', stableId: 'I-1' }))],
+    refusal: [unsigned('POST', '/v1/graph/preview-expansion', { sourceId: 'demo', ref: REF }), unknownSource('entity.degree_preview', async () => post('/v1/graph/preview-expansion', { sourceId: OTHER, ref: REF }))],
+  }),
+  'POST /v1/graph/derived-neighbors': masked('that finds a neighbor', 200, [INDEXES, durable('entity.derived_rule_run')], derivedOf('W-1'), {
+    success: [signed('that finds nothing', 200, [INDEXES, durable('entity.derived_rule_run'), durable('entity.load')], derivedOf(LONE))],
+    refusal: [unsigned('POST', '/v1/graph/derived-neighbors', { sourceId: 'demo', ref: REF }), unknownSource('entity.derived_rule_run', async () => post('/v1/graph/derived-neighbors', { sourceId: OTHER, ref: REF }))],
+  }),
+  // coverage counts from what earlier previews left behind: it reads no source, so no index either
+  'POST /v1/graph/coverage': masked('of a widget', 200, [durable('entity.degree_preview')], coverageOf('demo'), {
+    refusal: [unsigned('POST', '/v1/graph/coverage', { sourceId: 'demo', entities: [{ ref: ANCHOR, loadedRelationships: 0, loadedQuality: 'exact' }] }), unknownSource('entity.degree_preview', coverageOf(OTHER))],
+  }),
+  'POST /v1/graph/paths': masked('between two entities', 200, [INDEXES, durable('graph.shortest_paths_count'), durable('graph.shortest_paths_run')], pathsIn('demo'), {
+    refusal: [unsigned('POST', '/v1/graph/paths', { sourceId: 'demo', from: REF, to: { entityType: 'gizmo', stableId: 'GZ-1' }, relTypes: ['LINKS'], maxHops: 2, limit: 5 }), unknownSource('graph.shortest_paths_run', pathsIn(OTHER))],
+  }),
+  'POST /v1/graph/read-refs': masked('of an entity and a relationship', 200, [INDEXES, durable('entity.load'), durable('edge.load'), durable('graph.read_refs')], readRefsIn('demo'), {
+    refusal: [unsigned('POST', '/v1/graph/read-refs', { sourceId: 'demo', entities: [ANCHOR] }), unknownSource('graph.read_refs', readRefsIn(OTHER))],
+  }),
+  'GET /v1/lookup/destinations': {
+    success: [signed('of a source', 200, [], async () => get('/v1/lookup/destinations?sourceId=demo'))],
+    refusal: [unsigned('GET', '/v1/lookup/destinations?sourceId=demo'), unknownSource('lookup.destinations', async () => get(`/v1/lookup/destinations?sourceId=${OTHER}`))],
+  },
+  'POST /v1/lookup/prepare': masked('of a widget', 200, [INDEXES, durable('entity.load')], prepares, {
+    refusal: [
+      unsigned('POST', '/v1/lookup/prepare', askedOf(NO_ID)),
+      signed('for an investigation that is not there', 404, [], async () => post('/v1/lookup/prepare', askedOf(NO_ID))),
+    ],
+  }),
+  'POST /v1/lookup/send': masked('of what was approved', 200, [INDEXES, ...SEND_EVENTS], sends, {
+    refusal: [
+      unsigned('POST', '/v1/lookup/send', { approvalToken: 'not-a-token' }),
+      // the subject is read again before the approval is found to be used
+      signed('with an approval already used', 409, [INDEXES, durable('entity.load')], async (world, mask) => {
+        const sent = await sends(world, mask);
+        await ok(world, sent);
+        return sent;
+      }),
+    ],
+  }),
+  'POST /v1/lookup/deny': {
+    success: [signed('of what was prepared', 200, [queued('lookup.approval', 'refused')], async (world) => post('/v1/lookup/deny', { approvalToken: await approval(world, undefined) }))],
+    refusal: [unsigned('POST', '/v1/lookup/deny', { approvalToken: 'not-a-token' }), signed('with a token that was not issued', 400, [], async () => post('/v1/lookup/deny', { approvalToken: 'not-a-token' }))],
+  },
+  'POST /v1/patterns/validate': {
+    success: [signed('of a definition', 200, [], definitionSent('/v1/patterns/validate'))],
+    refusal: [unsigned('POST', '/v1/patterns/validate', { sourceId: 'demo', definition: DEFINITION }), unknownSource('pattern.validate', definitionSent('/v1/patterns/validate', OTHER))],
+  },
+  'POST /v1/patterns/preview': {
+    success: [signed('of a definition', 200, [], definitionSent('/v1/patterns/preview'))],
+    refusal: [unsigned('POST', '/v1/patterns/preview', { sourceId: 'demo', definition: DEFINITION }), unknownSource('pattern.preview', definitionSent('/v1/patterns/preview', OTHER))],
+  },
+  'POST /v1/patterns/run': masked('of a definition', 200, [INDEXES, ...PATTERN_EVENTS], patternRun(), {
+    success: [repeated(patternRun())],
+    refusal: [unsigned('POST', '/v1/patterns/run', { sourceId: 'demo', definition: DEFINITION, anchor: REF }), unknownSource('pattern.run', patternRun(OTHER))],
+  }),
+  'POST /v1/patterns/:id/run': masked('of a saved definition', 200, [INDEXES, ...PATTERN_EVENTS], savedRun, {
+    success: [repeated(savedRun)],
+    refusal: [
+      unsigned('POST', `/v1/patterns/${NO_ID}/run`, { anchor: REF }),
+      signed('of a pattern that is not there', 404, [], async () => post(`/v1/patterns/${NO_ID}/run`, { anchor: REF }, newKey())),
+    ],
+  }),
+};
+
+/**
+ * The routes that read nothing from a source and still record a request for values, which the table's row does not name, so the check of the calls against the table cannot state it: proved
+ * here, outside it.
+ */
+const BESIDE_THE_TABLE: Calls = Object.fromEntries(
+  ['validate', 'preview'].map((part) => [
+    `POST /v1/patterns/${part}`,
+    { success: [revealing(200, [], definitionSent(`/v1/patterns/${part}`))], refusal: [notRevealing(200, [], definitionSent(`/v1/patterns/${part}`))] },
+  ]),
+);
+
+describe('the source read routes', () => {
+  it('have a call for each row, which expects what the table says', () => {
+    expect(eventProblems(ROUTE_GROUPS['source reads'].rows, CALLS, ROUTE_RULES)).toEqual([]);
+  });
+
+  it.each([...callsOf(ROUTE_GROUPS['source reads'].rows, CALLS), ...callsOf(Object.keys(BESIDE_THE_TABLE), BESIDE_THE_TABLE)])('$row adds the rows expected: $what', async ({ row: route, call }) => {
+    const app = await install('user_based', setupOf(NEEDS.get(call)));
+    await proveCall(app, call);
+  });
+});
