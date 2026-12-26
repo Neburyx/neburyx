@@ -213,9 +213,10 @@ function createRunDispatch(durable: () => AuditSink | undefined, analysis: Analy
   };
 }
 
-/** The plan of one start, under the configured heavy share, for the keys of the selection on the investigation's source, over the pack's patterns of that source as the application gives them now, with the version of that list. */
+/** The keys of the selection without those of elements the person's view of the source does not hold. */
 export const keysInView = (selection: readonly string[], sourceId: string, request: StartRequest): readonly string[] => shownKeys(selection, sourceId, request.hiddenTypes?.(sourceId));
 
+/** The plan of one start, under the configured heavy share, for the keys of the selection on the investigation's source, over the pack's patterns of that source as the application gives them now, with the version of that list. */
 const planOfWith = (heavyStepPercent: number) => (selection: readonly string[], sourceId: string, request: StartRequest): PlannedStart | undefined => {
   const read = selectionOf(selection, sourceId);
   if (read === undefined) return undefined;
