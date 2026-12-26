@@ -24,6 +24,10 @@ export interface HeldResult {
   drop(): void;
 }
 
+/** Whether a type is restricted for the person on the source; a source that gives no tag for now is not judged. */
+export const useRestricted = (state: ClientState | undefined, sourceId: string | null | undefined): boolean =>
+  useStoreSelector(state === undefined ? UNREAD : heldAccessOf(state).record, ({ me }) => me?.sources.some((source) => source.sourceId === sourceId && (source as { readonly reusable?: boolean }).reusable === false && heldUnderOf(source) !== undefined) ?? false);
+
 /**
  * Where a type is restricted for the person, a node can gain a hidden label without any tag changing, so what is shown again is first read by reference: a result that was there when the panel was mounted, that was left and is back, or that could not be checked for a while.
  */
@@ -40,7 +44,7 @@ export function useRecheck(state: ClientState | undefined, held: HeldResult): { 
     last.current = result;
   }
   if (result !== undefined && standing === 'unchecked') seen.add(result);
-  const restricted = useStoreSelector(access?.record ?? UNREAD, ({ me }) => me?.sources.some((source) => source.sourceId === made?.sourceId && (source as { readonly reusable?: boolean }).reusable === false && heldUnderOf(source) !== undefined) ?? false);
+  const restricted = useRestricted(state, made?.sourceId);
   const [verdict, setVerdict] = useState<{ readonly result: object; readonly passed: boolean } | undefined>(undefined);
   const latest = useRef(held);
   latest.current = held;

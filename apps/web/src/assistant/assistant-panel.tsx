@@ -1,4 +1,5 @@
 import { useStanding } from '../access/held-access.js';
+import { useRestricted } from '../access/use-recheck.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApiClient } from '../api/client-context.js';
@@ -24,6 +25,7 @@ import { useKeepPlaceWhileCollapsed } from './use-keep-place.js';
 import { useRefReads } from './stored-reads.js';
 import { useCheckAgain, useRereadWhenShown, useStoredThread } from './stored-thread.js';
 import { SummaryContext } from './summary-context.js';
+import { useSummaryShownAgain } from './use-summary-shown-again.js';
 import { TurnView, stepSentenceOf } from './turn-cards.js';
 import { useSuggestions } from './suggestions.js';
 import { EmptyThread, PageHeader } from './page-parts.js';
@@ -173,13 +175,20 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const field = useRef<HTMLTextAreaElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const { turns, notice, input, summary, made } = model.state;
+  const { turns, notice, input, summary: attached, made } = model.state;
   const sync = useThreadSync(collapsed, turns);
   const storedTurns = stored.kind === 'ready' ? stored.thread.turns : [];
-  const holds = made !== undefined && (turns.length > 0 || storedTurns.length > 0 || summary !== undefined);
-  const held = useStanding(useClientState(), made, holds);
+  const holds = made !== undefined && (turns.length > 0 || storedTurns.length > 0 || attached !== undefined);
+  const held = useStanding(clientState, made, holds);
   // nothing held is drawn before the record is read again, nor while it cannot be checked
   const withheld = holds && held.standing !== 'current' ? held.standing : undefined;
+  const summaryDropped = useSummaryShownAgain(attached, {
+    restricted: useRestricted(clientState, made?.sourceId),
+    hidden: off || withheld !== undefined || availability === 'unavailable',
+    unchecked: withheld === 'unchecked',
+    drop: () => session.store.setState({ ...session.store.getState(), summary: undefined, notice: { kind: 'access-changed', why: 'unresolved' } }),
+  });
+  const summary = summaryDropped ? undefined : attached;
   const bound = useMemo(() => boundElementsOf(storedTurns.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [storedTurns]);
   const reads = useRefReads(bound, stored.kind === 'ready' && !off);
   useOpenAtEnd(body, stored.kind === 'ready' && !off && storedTurns.length > 0 && investigationId !== null ? `${investigationId}:${storedTurns[0]?.id ?? ''}` : undefined, turns.length);

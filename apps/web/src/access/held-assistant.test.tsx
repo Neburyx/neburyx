@@ -30,13 +30,13 @@ const SUMMARY = { token: 'tok', sentences: ['A held sentence of the summary.'], 
 type StoredTurn = AssistantThreadResponse['turns'][number];
 const stored = (...turns: readonly Partial<StoredTurn>[]): AssistantThreadResponse => ({ ...THREAD, turns: turns.map((turn, at) => ({ id: `t-${at + 1}`, seq: at + 1, route: 'view', outcome: 'refused', ...turn }) as StoredTurn) });
 
-function harness(thread: AssistantThreadResponse = THREAD) {
+function harness(thread: AssistantThreadResponse = THREAD, { restricted = false } = {}) {
   const state = createClientState();
   state.bindSource('a');
   state.show({ id: 'inv-1', sourceId: 'a', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
   const session = createAssistantSession(null);
   unbind.push(bindAssistantPanel(state, createPanelRegistry(), session));
-  const record = heldRecord(state, { client: { getAiStatus: async () => ({ ok: true, value: aiStatus({ summary: true, assistant: 1000 }) }) } });
+  const record = heldRecord(state, { restricted, client: { getAiStatus: async () => ({ ok: true, value: aiStatus({ summary: true, assistant: 1000 }) }) } });
   let tags = TAGS;
   let reads = 0;
   let turns = 0;
@@ -217,5 +217,44 @@ describe('the Assistant chat held on the page when access changes', () => {
     await h.type('not sent yet');
     await act(async () => h.state.setMask(true));
     expect(h.session.store.getState().input).toBe('not sent yet');
+  });
+});
+
+describe('a summary attached to the chat of a person for whom a type is restricted', () => {
+  const sentence = () => screen.queryByText('A held sentence of the summary.');
+  async function shown(options: { readonly restricted: boolean }) {
+    const h = harness(stored({ question: STORED_QUESTION }), options);
+    await h.open();
+    await act(async () => h.session.store.setState({ ...h.session.store.getState(), made: { sourceId: 'a', under: TAGS } }));
+    await act(async () => h.session.store.setState({ ...h.session.store.getState(), summary: { ...SUMMARY, sentences: [...SUMMARY.sentences] } }));
+    expect(sentence()).not.toBeNull();
+    return h;
+  }
+
+  it('is drawn as it arrived, and dropped with the line when the panel is opened again', async () => {
+    const h = await shown({ restricted: true });
+    await h.close();
+    await h.reopen();
+    expect(sentence()).toBeNull();
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
+    expect(h.session.store.getState().summary).toBeUndefined();
+    expect(screen.queryByRole('button', { name: ASSISTANT_COPY.summaryRemove })).toBeNull();
+  });
+
+  it('is not drawn again while the source has no tag, and is dropped once it has one', async () => {
+    const h = await shown({ restricted: true });
+    await h.record.change(undefined);
+    expect(sentence()).toBeNull();
+    expect(h.session.store.getState().summary).toBeDefined();
+    await h.record.change(TAGS);
+    expect(sentence()).toBeNull();
+    expect(h.session.store.getState().summary).toBeUndefined();
+  });
+
+  it('stays through a reopening where no type is restricted', async () => {
+    const h = await shown({ restricted: false });
+    await h.close();
+    await h.reopen();
+    expect(sentence()).not.toBeNull();
   });
 });

@@ -92,7 +92,7 @@ export interface Turn {
   readonly chip?: true;
 }
 
-type Notice = { readonly kind: 'too-long'; readonly words: number; readonly limit: number } | { readonly kind: 'view-too-large' } | { readonly kind: 'access-lost' } | { readonly kind: 'masking-cleared'; readonly summary?: true } | { readonly kind: 'access-changed'; readonly why: 'changed' | 'repointed' } | { readonly kind: 'source-changed' };
+type Notice = { readonly kind: 'too-long'; readonly words: number; readonly limit: number } | { readonly kind: 'view-too-large' } | { readonly kind: 'access-lost' } | { readonly kind: 'masking-cleared'; readonly summary?: true } | { readonly kind: 'access-changed'; readonly why: 'changed' | 'repointed' | 'unresolved' } | { readonly kind: 'source-changed' };
 
 /** An AI case summary the person handed to the thread: what the thread shows of it, and the token that goes with each message while it is attached. It leaves with the thread. */
 export interface AttachedSummary {
