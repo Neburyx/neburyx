@@ -328,7 +328,7 @@ const ANSWER = JSON.stringify({ sentences: [{ text: SENTENCE, cites: ['r1'] }] }
 const INTENTS = { widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } } };
 
 /** The real application with the assistant on, over a model stand-in that runs `onCall` with the number of each call before it replies. */
-async function turnRig(onCall: (call: number) => void) {
+async function turnRig(onCall: (call: number) => void, policy: ExportRigOptions['policy'] = createRolePolicy({ typeRestrictionsOf: () => undefined })) {
   const record = changingRecord();
   const script = createAgentScript();
   const replies = [ROUTED, DONE, ANSWER];
@@ -358,7 +358,7 @@ async function turnRig(onCall: (call: number) => void) {
     extension,
     previewOn: true,
     directAudit: true,
-    policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
+    policy,
     declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, record.read),
     principal: () => ({ role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }),
     fileQueries: fileQueryDepsOf(() => extension.askFolder()),
@@ -434,6 +434,42 @@ describe('a turn of the assistant while the record of the rules changes', () => 
     const turn = await changingAt(1);
     await turn.post(STREAMED);
     expect(turn.reads).toEqual([]);
+    await turn.stop();
+  });
+});
+
+describe('a turn of the assistant while the person stops being allowed the source', () => {
+  // the check of the turn refuses such a person as Ask does, with the answer of a source that is not there
+  const endingAt = async (at: number) => {
+    const decisions = endingPolicy();
+    return turnRig((call) => void (call === at && decisions.end()), decisions.policy);
+  };
+
+  it.each([
+    ['while its message is routed', 1],
+    ['while the model chooses its read', 2],
+    ['while the model writes the answer', 3],
+  ] as const)('refuses a streamed turn when the grant ends %s, and sends no later part and no answer', async (_name, at) => {
+    const turn = await endingAt(at);
+    const answer = await turn.post(STREAMED);
+
+    const lines = answer.headers['content-type'] === EXTENSION_STREAM_MEDIA_TYPE ? linesOf(answer.body) : [];
+    if (lines.length === 0) {
+      expect(answer.statusCode, answer.body).toBe(404);
+      expect(answer.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
+    } else expect(lines.at(-1)).toMatchObject({ event: 'error', code: 'NOT_FOUND' });
+    expect(lines.map((line) => line.event)).not.toContain('answer');
+    expect(answer.body).not.toContain(SENTENCE);
+    if (at < 3) expect(lines.map((line) => line.phase)).not.toContain('reading');
+    await turn.stop();
+  });
+
+  it('gives no answer of a turn that is not streamed when the grant ends while the model writes it', async () => {
+    const turn = await endingAt(3);
+    const answer = await turn.post();
+    expect(answer.statusCode, answer.body).toBe(404);
+    expect(answer.json()).toMatchObject({ error: { code: 'NOT_FOUND' } });
+    expect(answer.body).not.toContain(SENTENCE);
     await turn.stop();
   });
 });
