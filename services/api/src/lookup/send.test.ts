@@ -1197,6 +1197,36 @@ describe('an outside lookup of a source for which the record comes to hold other
     expect(requestsToStandin()).toBe(1);
   });
 
+  it('leaves the approval unused where the rules are recorded after the read for the send and before the approval is taken', async () => {
+    reset();
+    const held = changingRecord();
+    // set by the read of the source: the next read of the record still passes, and the one after it finds other rules
+    let armed = false;
+    let passes: number | undefined;
+    const read = (): ReturnType<typeof held.read> => {
+      if (passes === 0) held.differ();
+      if (passes !== undefined) passes -= 1;
+      return held.read('demo');
+    };
+    const rig = await started({
+      declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, read),
+      node: () => {
+        if (armed) passes = 1;
+        return entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' }));
+      },
+    });
+    const prepared = await prepare(rig);
+    armed = true;
+    const refused = await sendOf(rig, prepared.approvalToken);
+    expect([refused.statusCode, errorOf(refused).code]).toEqual([503, 'SOURCE_UNAVAILABLE']);
+    expect(requestsToStandin()).toBe(0);
+    armed = false;
+    passes = undefined;
+    held.restore();
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
+    expect(requestsToStandin()).toBe(1);
+  });
+
   it('leaves the approval unused where the rules are recorded while the source is read for the send', async () => {
     let armed = false;
     const { rig, record } = await recorded(undefined, (held) => {
