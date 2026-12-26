@@ -99,6 +99,24 @@ describe('results the server keeps, when access changes', () => {
     expect(notes.current.stage.kind).toBe('loading');
   });
 
+  it('reads the record again for a row made under access it does not give, and says the list has rows hidden', async () => {
+    const { state, record } = shown();
+    await record.readAgain();
+    const before = record.reads();
+    const row = under({ investigationId: 'inv-1', title: 'Chat of a', caseRef: null, sourceId: 'a', sourceAlias: 'a', sourceState: 'available' as const, lastQuestionAt: new Date().toISOString(), turns: 1 }, OTHER_ALLOWANCE);
+    const client = fakeClient({ listAssistantThreads: async () => ({ ok: true, value: { items: [row as never], nextCursor: null } }) });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <ApiClientProvider client={client}>
+        <ClientStateProvider state={state}>{record.within(children)}</ClientStateProvider>
+      </ApiClientProvider>
+    );
+    const { result: list } = renderHook(() => useChatList(undefined, 0), { wrapper });
+    await settle();
+    expect(list.current.state.rows).toHaveLength(0);
+    expect(list.current.hidden).toBe(true);
+    expect(record.reads()).toBe(before + 1);
+  });
+
   it('takes a chat row of the source off the list and reads the list again', async () => {
     const { state, record } = shown();
     await record.readAgain();

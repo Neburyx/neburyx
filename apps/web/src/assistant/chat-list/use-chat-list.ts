@@ -32,7 +32,7 @@ const START: ChatListState = { rows: [], nextCursor: null, first: 'loading', fir
  * The caller's chats for a search text (none for no search), read again whenever `trigger` changes or `reload` is called. Only the answer of the newest read is applied: a stale one is dropped. A cursor the server no longer accepts
  * (`CURSOR_INVALIDATED`) starts again from the first page, keeping the rows on screen until it answers.
  */
-export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void } {
+export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly hidden: boolean; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void } {
   const client = useApiClient();
   const access = heldAccessOf(useClientState());
   const { me: record } = useStoreSelector(access.record, (value) => value);
@@ -166,6 +166,11 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
 
   // a row of a source whose access changed since the list was read is not shown; the list is read again
   const shown = useMemo(() => ({ ...state, rows: state.rows.filter((row) => !isOutOfDate(access.standing({ sourceId: row.sourceId, under: heldUnderOf(row) }))) }), [access, record, state]);
+  // a row can also be newer than the record, which is then read again; either way a list with rows hidden is not an empty one
+  const hidden = shown.rows.length < state.rows.length;
+  useEffect(() => {
+    if (hidden) access.reread();
+  }, [state.rows]);
 
-  return { state: shown, reload, turnAnswered, refreshIfOld, loadMore };
+  return { state: shown, hidden, reload, turnAnswered, refreshIfOld, loadMore };
 }

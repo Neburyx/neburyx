@@ -108,7 +108,7 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
   const [text, setText] = useState('');
   const [query, setQuery] = useState<string | undefined>(undefined);
   const body = useRef<HTMLDivElement | null>(null);
-  const { state: chats, reload, turnAnswered, refreshIfOld, loadMore } = useChatList(query, epoch);
+  const { state: chats, hidden, reload, turnAnswered, refreshIfOld, loadMore } = useChatList(query, epoch);
   const [tip, setTip] = useState<RowTip | undefined>(undefined);
   const added = useRef<{ readonly before: ReadonlySet<string>; readonly byKeyboard: boolean } | undefined>(undefined);
   // a turn this page sent that goes from pending to settled: the chat has a new question the list must show (a thread that is opened or loaded settles no turn of its own)
@@ -232,7 +232,7 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
     next.focus();
   };
   const searching = query !== undefined;
-  const empty = chats.first === 'ready' && chats.rows.length === 0 && !showCurrent;
+  const empty = chats.first === 'ready' && chats.rows.length === 0 && !showCurrent && !hidden;
 
   return (
     <aside className="chat-list" aria-label={CHAT_LIST_COPY.label} onPointerEnter={refreshIfOld} onFocusCapture={(event) => (event.currentTarget.contains(event.relatedTarget as Node | null) || (event.target as Element).closest('.chat-list-more') !== null ? undefined : refreshIfOld())}>
