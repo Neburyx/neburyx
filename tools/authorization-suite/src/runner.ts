@@ -43,6 +43,16 @@ export function select(mutants: readonly Mutant[], selectors: readonly string[])
   });
 }
 
+/**
+ * The mutants of one share of a run split into several, asked for as `2/3`. They are dealt in turn, so each mutant is in exactly one share whatever is added, and the shares take about
+ * as long as each other.
+ */
+export function shardOf(mutants: readonly Mutant[], shard: string): Mutant[] {
+  const [, at, of] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard) ?? [];
+  if (at === undefined || of === undefined || Number(at) > Number(of)) throw new Error(`a shard is asked for as 2/3, not ${shard}`);
+  return mutants.filter((_, index) => index % Number(of) === Number(at) - 1);
+}
+
 /** A test file's package, which the file is run from, and the file within it. */
 function placeOf(file: string): { readonly root: string; readonly within: string } {
   const at = file.indexOf('/src/');

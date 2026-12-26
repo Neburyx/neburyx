@@ -44,6 +44,13 @@ Name a path or a mutant to run only that:
 pnpm test:authorization:mutants search
 ```
 
+A run can be split: `--shard=2/3` runs the second of three shares, in which the mutants are dealt in turn, so the shares
+together run each mutant once. CI runs six shards side by side.
+
+```bash
+pnpm test:authorization:mutants --shard=2/3
+```
+
 The command exits 0 only when every mutant that ran is caught.
 
 | Answer | Meaning |

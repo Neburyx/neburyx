@@ -21,6 +21,7 @@ const jobSchema = z.object({
   needs: z.union([z.string(), z.array(z.string())]).optional(),
   outputs: z.record(z.string(), z.string()).optional(),
   'runs-on': z.string(),
+  'timeout-minutes': z.number().optional(),
   env: z.record(z.string(), z.string()).optional(),
   strategy: z.object({ 'fail-fast': z.boolean().optional(), matrix: z.record(z.string(), z.array(z.string())) }).optional(),
   steps: z.array(stepSchema),
@@ -79,7 +80,6 @@ describe('CI workflow', () => {
     ['contract', 'test:contract', []],
     ['integration', 'test:integration', [PRINT_DOCKER_VERSIONS]],
     ['audit', 'test:audit:postgres', [PRINT_DOCKER_VERSIONS]],
-    ['authorization', 'test:authorization:mutants', [PRINT_DOCKER_VERSIONS]],
   ])('job %s installs frozen and ends with the root script %s', (job, script, first) => {
     const steps = workflow.jobs[job]?.steps ?? [];
     expect(steps.map((step) => step.uses?.split('@')[0] ?? step.run)).toEqual([
@@ -94,6 +94,20 @@ describe('CI workflow', () => {
     expect(script === 'knip' || Object.keys(rootScripts).includes(script)).toBe(true);
     // a job or a step that may be left out, or whose failure is ignored, does not hold the script to anything
     expect([workflow.jobs[job], ...steps].filter((each) => each?.if !== undefined || each?.['continue-on-error'] !== undefined)).toEqual([]);
+  });
+
+  it('runs the authorization mutants in one job per shard, and the shards are all of them', () => {
+    const job = workflow.jobs['authorization'];
+    expect(job?.strategy).toEqual({ 'fail-fast': false, matrix: { shard: ['1', '2', '3', '4', '5', '6'] } });
+    expect(job?.['timeout-minutes']).toBe(15);
+    // a job that waits for one that is skipped is skipped too, and a skipped job leaves the run green
+    expect(job?.needs).toBeUndefined();
+    const steps = job?.steps ?? [];
+    // the number after the slash is the number of shards of the matrix: a smaller one would leave mutants in no job
+    expect(steps.map((step) => step.uses?.split('@')[0] ?? step.run)).toEqual([PRINT_DOCKER_VERSIONS, 'actions/checkout', 'actions/setup-node', 'corepack enable', 'pnpm install --frozen-lockfile', 'pnpm test:authorization:mutants --shard=${{ matrix.shard }}/6']);
+    expect(steps.find((step) => step.uses?.startsWith('actions/setup-node'))?.with).toEqual({ 'node-version-file': '.nvmrc' });
+    expect(Object.keys(rootScripts)).toContain('test:authorization:mutants');
+    expect([job, ...steps].filter((each) => each?.if !== undefined || each?.['continue-on-error'] !== undefined)).toEqual([]);
   });
 
   it('runs the identity tests by their one command in a job of their own, with the browser it needs', () => {

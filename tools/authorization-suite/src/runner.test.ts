@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CONFIG, runMutants, select } from './runner.ts';
+import { CONFIG, runMutants, select, shardOf } from './runner.ts';
 import { createFixture, grantMutant, guardCase, idleMutant, TEST_FILE } from './testing/fixture.ts';
 import type { Fixture } from './testing/fixture.ts';
 import type { Case, Mutant } from './types.ts';
@@ -218,6 +218,18 @@ describe('what a run is asked for', () => {
   it('refuses a name that is no mutant and no path, and two mutants of one id', () => {
     expect(() => select([grantMutant], ['serach'])).toThrow(/no mutant and no path is called serach/);
     expect(() => select([grantMutant, grantMutant], [])).toThrow(/same id/);
+  });
+
+  it.each([1, 2, 3, 5, 6])('gives every mutant to exactly one of %i shards, and shards of about one size', (of) => {
+    const many = Array.from({ length: 11 }, (_, at) => ({ ...grantMutant, id: `mutant-${at}` }));
+    const shards = Array.from({ length: of }, (_, at) => shardOf(many, `${at + 1}/${of}`));
+    expect(shards.flat().map((mutant) => mutant.id).sort()).toEqual(many.map((mutant) => mutant.id).sort());
+    const sizes = shards.map((shard) => shard.length);
+    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+  });
+
+  it.each(['0/3', '4/3', '1', '1/0', 'a/b', '1/3 '])('refuses the shard %j', (shard) => {
+    expect(() => shardOf([grantMutant], shard)).toThrow(/a shard is asked for as 2\/3/);
   });
 
   it('knows its own test file', () => expect(guardCase.file).toBe(TEST_FILE));
