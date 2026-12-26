@@ -140,6 +140,8 @@ export interface CaseSummaryInput {
   readonly deadline?: AbortSignal;
   /** The request's `confirmPerson`: asked before each model call of the draft, which rejects without the call being made. */
   readonly confirmPerson?: (() => Promise<void>) | undefined;
+  /** Asked before a drafted summary, or what was sent to draft it, is recorded as given; throws when nothing of the source may be sent any more, and the click then ends as failed. */
+  readonly confirm?: () => Promise<unknown>;
 }
 
 export type CaseSummaryOutcome = SummaryResponse;

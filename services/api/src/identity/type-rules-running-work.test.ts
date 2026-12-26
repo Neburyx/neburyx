@@ -11,14 +11,16 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import type { ExecuteCall } from '../gate/executor.js';
 import { packMappingText, PACKS } from '../testing/pack-fixtures.js';
+import { SUMMARY } from '../testing/ai-delivery-paths.js';
+import { startDeliveryRig } from '../testing/ai-delivery-rig.js';
 import { packRig, type PackRig } from '../testing/agent-pack-rig.js';
 import { createAgentScript } from '../testing/agent-script.js';
-import { memoryAppStore } from '../testing/app-store.js';
+import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { typologyFile } from '../testing/assistant-turns.js';
 import { changingRecord } from '../testing/changing-record.js';
 import { el, exportMapping, exportWebRoot, startExportRig } from '../testing/export-rig.js';
-import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { parseMapping } from '../mapping/load.js';
 import type { ReadRecordedRules } from '../type-rules/against-record.js';
 import { declaredTypesIn } from './source-decision.js';
@@ -396,5 +398,67 @@ describe('a turn of the assistant while the record of the rules changes', () => 
     await turn.post(STREAMED);
     expect(turn.reads).toEqual([]);
     await turn.stop();
+  });
+});
+
+/** The real application with the case summary on; the record of the rules changes as the durable event of `at.action` is written. */
+async function summaryRig() {
+  const record = changingRecord();
+  const at: { action?: string } = {};
+  const closings: AuditEvent[] = [];
+  const rig = await startDeliveryRig(
+    { sink: { record: async (event) => void (event.action === at.action && record.differ()) } },
+    {
+      policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
+      declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, record.read),
+      principals: { resolve: () => Promise.resolve({ ...LOCAL_PRINCIPAL, id: LOCAL_IDENTITY.principal.id, role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }) },
+      queued: { record: async (event) => void (event.detail !== undefined && 'summary' in event.detail && closings.push(event)) },
+    },
+  );
+  return { rig, record, at, closings };
+}
+
+describe('a case summary while the record of the rules changes', () => {
+  const MODEL_CALL = 'ai.case-summary';
+  const uncited = JSON.stringify({ sentences: [{ text: 'Three widgets are listed.', cites: ['n9'] }] });
+
+  it.each([
+    ['a summary', SUMMARY, 'ok'],
+    ['a draft with no sentence that holds, which still shows what was sent', uncited, 'unsupported'],
+  ])('releases nothing of %s when the record changes while the model drafts it, and closes the click as failed', async (_name, reply, drafted) => {
+    const { rig, record, at, closings } = await summaryRig();
+    rig.stub.script(reply);
+    at.action = MODEL_CALL;
+    const key = 'summary-key-0000000000000001';
+
+    const refused = await rig.summary(key);
+    expect(rig.stub.bodies.length).toBeGreaterThan(0);
+    expect(refused.statusCode, refused.body).toBe(503);
+    expect(refused.json()).toMatchObject(UNREACHABLE);
+    expect(refused.body).not.toContain('W-1');
+    expect(closings.map((event) => event.result)).toEqual(['failed']);
+    // the masking of a person without the sensitive-properties grant is recorded as denied, whatever the rules
+    expect(deniedIn([...closings, ...rig.events]).map((event) => event.action).filter((action) => action !== 'sensitive.access')).toEqual([]);
+
+    at.action = undefined;
+    record.restore();
+    rig.stub.script(reply);
+    const again = await rig.summary(key);
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json()).toMatchObject({ status: drafted });
+    await rig.stop();
+  });
+
+  it('does not repeat a drafted summary under its key once the record has changed', async () => {
+    const { rig, record } = await summaryRig();
+    rig.stub.script(SUMMARY);
+    const key = 'summary-key-0000000000000002';
+    expect((await rig.summary(key)).json()).toMatchObject({ status: 'ok' });
+
+    record.differ();
+    const repeated = await rig.summary(key);
+    expect(repeated.statusCode, repeated.body).toBe(503);
+    expect(repeated.json()).toMatchObject(UNREACHABLE);
+    await rig.stop();
   });
 });

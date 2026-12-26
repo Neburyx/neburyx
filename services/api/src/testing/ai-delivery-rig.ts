@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore, type RunEventsReader, type SavedListStore } from '@neburyx/ee-ask';
 import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createEventQueue } from '../audit/queue.js';
@@ -182,6 +183,7 @@ export interface DeliveryRigOptions {
   readonly policy?: PolicyProvider;
   /** Keeps what the features keep in this migrated Postgres database, in place of the memory stores. */
   readonly databaseUrl?: string;
+  readonly declaredTypesOf?: DeclaredTypesOf;
   /** Composes the agent beside the other features, over runs kept in memory. */
   readonly agent?: boolean;
   /** Which features are switched on, in place of all three. */

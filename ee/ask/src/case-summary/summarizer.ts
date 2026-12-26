@@ -236,6 +236,8 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
         if (drafted.status === 'tooLarge') throw new Error('the draft of a summary was stopped for size');
         const coverage = { retrieval: retrievalLine(input.reading), summary: summaryLine(drafted.sentences, input.reading) };
         const checked = { kept: drafted.sentences.length, removed: drafted.removed };
+        // asked before anything of the source is given: its rules may have changed while the model drafted
+        await input.confirm?.();
         // the checks take time: a draft is given, and its run ends as answered, only for the person as they are after them
         await confirmPerson?.();
         if (drafted.sentences.length === 0) return record({ status: 'unsupported', removedCount: drafted.removed, coverage, sent: prepared.assembled.text, model: settings.model, calls: drafted.calls }, checked);
