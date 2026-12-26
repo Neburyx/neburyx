@@ -438,6 +438,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   resolvePrincipals(app, principals, (options.seams ?? communitySeams()).audit, identity);
   // one look at the person before anything is released, on every route that resolved one
   const release = createReleaseCheck(app, { current: principals.current, policy: (options.seams ?? communitySeams()).policy, declaredTypesOf: options.declaredTypesOf, audit: (options.seams ?? communitySeams()).audit, durableAudit: readAuditOf(options.seams ?? communitySeams()) });
+  /** A change takes the look before release ahead of its write, so that a refusal changes nothing. */
+  const beforeWriteOf = (request: FastifyRequest) => (): Promise<void> => release.of(request).confirmForRelease();
   enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
   // what an investigation says of an AI feature is told only to a person who may use it
   const extensionFor = async (principal: Principal) => {
@@ -1172,7 +1174,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       const read = 'value' in body.data.entity && body.data.entity.sourceId === body.data.sourceId ? await seenBy(request.id, principal, body.data.sourceId) : mapping;
-      const answer = await investigations.open({ traceId: request.id, principal: principal, request: canonicalOpen(read, referenceKeys, body.data), signal: signalOf(request) });
+      const answer = await investigations.open({ traceId: request.id, principal: principal, request: canonicalOpen(read, referenceKeys, body.data), signal: signalOf(request), beforeWrite: beforeWriteOf(request) });
       // a stored investigation of a source that changed is answered without reading it: no read's event says who saw it
       if (answer.body.investigation.sourceState !== 'available') await recordOpened(request, answer.body.investigation);
       return reply
@@ -1201,7 +1203,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || !expected.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await investigations.saveDraft({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: expected.data, draft: body.data });
+      const answer = await investigations.saveDraft({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: expected.data, draft: body.data, beforeWrite: beforeWriteOf(request) });
       return reply.header('etag', `"${answer.version}"`).send(draftWriteResponseSchema.parse(answer));
     });
 
@@ -1210,7 +1212,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = renameRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await investigations.rename({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, title: body.data.title });
+      const answer = await investigations.rename({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, title: body.data.title, beforeWrite: beforeWriteOf(request) });
       return reply.header('etag', `"${answer.investigation.version}"`).send(renameResponseSchema.parse(answer));
     });
 
@@ -1219,7 +1221,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = statusChangeRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await investigations.changeStatus({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, status: body.data.status });
+      const answer = await investigations.changeStatus({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, status: body.data.status, beforeWrite: beforeWriteOf(request) });
       return reply.header('etag', `"${answer.investigation.version}"`).send(statusChangeResponseSchema.parse(answer));
     });
 
@@ -1228,7 +1230,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await investigations.delete({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: expected.data });
+      const answer = await investigations.delete({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: expected.data, beforeWrite: beforeWriteOf(request) });
       return reply.header('etag', `"${answer.version}"`).send(deleteInvestigationResponseSchema.parse(answer));
     });
 
@@ -1237,7 +1239,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = restoreInvestigationRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.restore({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, signal: signalOf(request) }), request.log);
+      const answer = await withExtensionAnswer(await extensionFor(principal), await investigations.restore({ traceId: request.id, id: params.data.id, principal: principal, expectedVersion: body.data.expectedVersion, signal: signalOf(request), beforeWrite: beforeWriteOf(request) }), request.log);
       return reply.header('etag', `"${answer.investigation.version}"`).send(investigationResponseSchema.parse(answer));
     });
 
@@ -1329,7 +1331,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || !expected.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await views.save({ traceId: request.id, id: params.data.id, principal: principal, expectedDraftVersion: expected.data, request: body.data });
+      const answer = await views.save({ traceId: request.id, id: params.data.id, principal: principal, expectedDraftVersion: expected.data, request: body.data, beforeWrite: beforeWriteOf(request) });
       return reply.code(201).header('etag', `"${answer.draft.version}"`).send(saveViewResponseSchema.parse(answer));
     });
 
@@ -1358,7 +1360,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || !expected.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await views.rename({ traceId: request.id, id: params.data.id, viewId: params.data.viewId, principal: principal, expectedVersion: expected.data, name: body.data.name });
+      const answer = await views.rename({ traceId: request.id, id: params.data.id, viewId: params.data.viewId, principal: principal, expectedVersion: expected.data, name: body.data.name, beforeWrite: beforeWriteOf(request) });
       return reply.header('etag', `"${answer.version}"`).send(namedViewSchema.parse(answer));
     });
 
@@ -1368,7 +1370,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || !expected.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await views.delete({ traceId: request.id, id: params.data.id, viewId: params.data.viewId, principal: principal, expectedVersion: expected.data, note: body.data.note ?? null });
+      const answer = await views.delete({ traceId: request.id, id: params.data.id, viewId: params.data.viewId, principal: principal, expectedVersion: expected.data, note: body.data.note ?? null, beforeWrite: beforeWriteOf(request) });
       return reply.header('etag', `"${answer.version}"`).send(deleteViewResponseSchema.parse(answer));
     });
 
@@ -1377,7 +1379,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await views.restore({ traceId: request.id, id: params.data.id, viewId: params.data.viewId, principal: principal, expectedDraftVersion: expected.data, signal: signalOf(request) });
+      const answer = await views.restore({ traceId: request.id, id: params.data.id, viewId: params.data.viewId, principal: principal, expectedDraftVersion: expected.data, signal: signalOf(request), beforeWrite: beforeWriteOf(request) });
       return reply.header('etag', `"${answer.draft.version}"`).send(restoreViewResponseSchema.parse(answer));
     });
 

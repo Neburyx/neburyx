@@ -353,6 +353,34 @@ describe('a run of a person who changes while it works', () => {
   });
 });
 
+describe('an action on a run by a person whose access changed while the request ran', () => {
+  it('starts no run and stops none for them', async () => {
+    const held = heldReads();
+    let changed = false;
+    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(changed ? { ...LOCAL_PRINCIPAL, role: 'viewer' } : LOCAL_PRINCIPAL) } });
+    try {
+      changed = true;
+      expectRefusal(await rig.start(), 409, 'CONFLICT', true, { reason: 'read-access-changed' });
+      expect(rig.runCount()).toBe(0);
+      expect(rig.durable).toEqual([]);
+
+      changed = false;
+      const { runId } = (await rig.start()).json() as { runId: string };
+      await vi.waitFor(() => expect(rig.runs.rows.get(runId)?.summary.some((entry) => entry.state === 'running')).toBe(true));
+      const cancel = () => rig.rig.app.inject({ method: 'POST', url: `${rig.url}/${runId}/cancel`, headers: { 'content-type': 'application/json' }, payload: {} });
+      changed = true;
+      expectRefusal(await cancel(), 409, 'CONFLICT', true, { reason: 'read-access-changed' });
+      expect(rig.runs.rows.get(runId)?.state).toBe('running');
+
+      changed = false;
+      expect((await cancel()).statusCode).toBe(200);
+    } finally {
+      held.release();
+      await rig.stop();
+    }
+  });
+});
+
 describe('a start by a person the policy masks', () => {
   it.each([[{}], [{ mask: false }]])('that asks %j makes a masked run: its reads through the gate and its record carry the mask', async (asked) => {
     const scopes: boolean[] = [];

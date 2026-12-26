@@ -81,6 +81,7 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
             sentences: kept.map(({ template, index }) => ({ text: template.text, placeholders: template.placeholders, cites: [...new Set(payload.sentences[index]?.cites ?? [])].flatMap((key) => refOf(key) ?? []) })),
             inputRefs: [...payload.inputRefs],
           };
+          await request.confirmBeforeKeeping?.();
           const stored = await aiNotes.append({ investigationId: investigation.id, expectedVersion: body.version, entry, maxRefs: request.caseSummarizer.maxElements });
           answer = stored.outcome === 'already-stored' ? { copied: 0, notCopied: 0, alreadyCopied: true, version: stored.version, save: stored.save } : { copied: kept.length, notCopied, alreadyCopied: false, version: stored.version, save: stored.save };
         }

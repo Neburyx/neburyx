@@ -159,6 +159,7 @@ export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): E
       if (!checked.ok) return refuse(checked.refusal, refusalOf(checked.refusal), checked.fault);
       if (checked.row.wait.id !== waitId || checked.row.waitDecision !== undefined) return refuse('unavailable');
       const event = eventOf(request, row, RUN_DECISION_ACTION, 'success', { phase: 'decision', runId, waitId, stepKey: checked.row.wait.stepKey, decision });
+      await request.confirmBeforeKeeping?.();
       let written: DecisionWrite;
       try {
         written = await options.decide(runId, waitId, decision, (transaction) => record(event, transaction));

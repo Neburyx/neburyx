@@ -1,4 +1,4 @@
-import { agentRunAuditDetailSchema, type AuditEvent, type AuditSink } from '@neburyx/contracts';
+import { agentRunAuditDetailSchema, ExtensionRefusal, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HEAVY_READS, heavyRig, INVESTIGATION, PERSON, refusalOf, RIG_SCOPE, routeRequest, SELECTED, SELECTED_ID, type Script } from '../testing/heavy-rig.js';
 import { createAgentRunContinuationRoute, createAgentRunDecisionRoute, RUN_DECISION_ACTION, RUN_DECISION_REFUSED_ACTION } from './continuation.js';
@@ -243,5 +243,21 @@ describe('the audit of a wait, after each end', () => {
       expect(closings(r.events), end).toHaveLength(1);
       valueFree(r);
     }
+  });
+});
+
+describe('a decision of a person whose access changed while the request ran', () => {
+  it('writes nothing to the run and records no decision', async () => {
+    const r = await rigWith();
+    await r.waiting();
+    const waitId = r.row().wait?.id;
+    const changed = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+    const request = { ...routeRequest(r.runId, { waitId, decision: 'confirm' }), confirmBeforeKeeping: () => Promise.reject(changed) };
+    await expect(r.routes.decision.handler(request)).rejects.toBe(changed);
+    expect(r.row().waitDecision).toBeUndefined();
+    expect(actions(r.events)).not.toContain(RUN_DECISION_ACTION);
+    expect(await r.decideBy(waitId)).toEqual({ accepted: true });
+    expect(actions(r.events)).toContain(RUN_DECISION_ACTION);
+    die();
   });
 });

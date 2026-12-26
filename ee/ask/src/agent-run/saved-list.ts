@@ -197,6 +197,8 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
         const built = listOf(request, row);
         const keys = [...new Set([...built.keys.values()].flat())];
         const checked = await listKeysNow(request, { investigationId: bound.id, sourceId: row.sourceId, mask: row.mask, policyVersion: row.policyVersion }, keys);
+        // the person is read again after the last of those reads and ahead of the write, so that a refusal stores neither the list nor its event
+        await request.confirmBeforeKeeping?.();
         // a list is never saved with a reference dropped: it must be what the person saw
         if (checked === 'source-changed' || keys.some((key) => !checked.readable.has(key))) throw refusalOf('record-no-longer-valid');
         return await options.lists.transaction(async (work) => {

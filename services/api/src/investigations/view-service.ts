@@ -11,7 +11,7 @@ import type { Principal } from '../seams/seams.js';
 import type { MappingModel } from '../mapping/model.js';
 import { contentHashOf } from './draft.js';
 import { alikeFor } from './shown-save.js';
-import { sourceStateOf } from './investigation-service.js';
+import { type ChangeCall, sourceStateOf } from './investigation-service.js';
 import { reviewedFilters } from './mapping-change.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from './read-only.js';
 import { recordViewRestore, viewEvent, type ViewCall } from './view-audit.js';
@@ -35,15 +35,15 @@ const positionSchema = z.strictObject({ createdKey: z.string().regex(/^\d{4}-\d{
 /** Every member asks, after the investigation is found to be the caller's and before anything else, whether they still hold the grant on its source: without it, `NOT_FOUND`. */
 export interface ViewService {
   /** Copies the caller's draft into a new named view, with the note given, when `expectedDraftVersion` is the draft's version. `CONFLICTED_VIEW_VERSION` when it is not, `CONFLICT` when the title was read at another version of the investigation. */
-  save(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly request: SaveViewRequest }): Promise<SaveViewResponse>;
+  save(call: ChangeCall & { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly request: SaveViewRequest }): Promise<SaveViewResponse>;
   /** A page of the investigation's named views, newest first. A `limit` of 0 is `INVALID_REQUEST`; above the maximum it is `QUERY_BUDGET_EXCEEDED`; a cursor that was not made for this call is `CURSOR_INVALIDATED`. */
   list(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly limit: number | undefined; readonly cursor: string | undefined }): Promise<ViewListResponse>;
   /** Copies a named view over the caller's draft when `expectedDraftVersion` is the draft's version, and answers the draft as it is now. `CONFLICTED_VIEW_VERSION` when it is not. The restore's event is written inside its transaction, so a sink that rejects it leaves the draft as it was and the call answers `AUDIT_UNAVAILABLE`. */
-  restore(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly signal?: AbortSignal }): Promise<RestoreViewResponse>;
+  restore(call: ChangeCall & { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedDraftVersion: number; readonly signal?: AbortSignal }): Promise<RestoreViewResponse>;
   /** Changes the name of a named view when `expectedVersion` is its version; `CONFLICTED_VIEW_VERSION` when it is not. */
-  rename(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly name: string }): Promise<NamedView>;
+  rename(call: ChangeCall & { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly name: string }): Promise<NamedView>;
   /** Deletes a named view when `expectedVersion` is its version, keeping the note with it. A closed or archived investigation is refused before the version is checked; `CONFLICTED_VIEW_VERSION` when it is stale; `NOT_FOUND` for a view that is not the caller's, unknown or already deleted. The draft is not changed. */
-  delete(call: { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly note: string | null }): Promise<DeleteViewResponse>;
+  delete(call: ChangeCall & { readonly traceId: string; readonly id: string; readonly viewId: string; readonly principal: Principal; readonly expectedVersion: number; readonly note: string | null }): Promise<DeleteViewResponse>;
 }
 
 export interface ViewServiceDeps {
@@ -92,13 +92,14 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
   const recordChange = (action: string, call: ViewCall): Promise<void> => deps.audit.record(viewEvent(action, call)).catch(() => undefined);
 
   return {
-    async save({ traceId, id, principal, expectedDraftVersion, request }) {
+    async save({ traceId, id, principal, expectedDraftVersion, request, beforeWrite }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const stored = await requireOwn(id, principal, traceId);
       const readOnly = readOnlyStatusOf(stored.investigation.status);
       if (readOnly !== undefined) throw readOnlyRefusal(readOnly);
       const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
       if (changed !== undefined) throw changed;
+      await beforeWrite?.();
       const result = await deps.store.saveNamedView({
         investigationId: id,
         ownerId: principal.id,
@@ -138,9 +139,10 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         draft: result.draft,
       };
     },
-    async rename({ traceId, id, viewId, principal, expectedVersion, name }) {
+    async rename({ traceId, id, viewId, principal, expectedVersion, name, beforeWrite }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
       const { sourceId } = await requireWritable(id, principal, traceId);
+      await beforeWrite?.();
       const result = await deps.store.renameNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, name });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
@@ -148,9 +150,10 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       await recordChange(RENAME_AUDIT_ACTION, { traceId, principal, sourceId, investigationId: id, viewId });
       return result.view;
     },
-    async delete({ traceId, id, viewId, principal, expectedVersion, note }) {
+    async delete({ traceId, id, viewId, principal, expectedVersion, note, beforeWrite }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
       const { sourceId, restriction } = await requireWritable(id, principal, traceId);
+      await beforeWrite?.();
       const result = await deps.store.deleteNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, note: note === null || note === '' ? null : note, shownAlike: alikeFor(restrictedViewFor(deps.mapping, sourceId, restriction)) });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
@@ -158,7 +161,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       await recordChange(DELETE_AUDIT_ACTION, { traceId, principal, sourceId, investigationId: id, viewId });
       return { id: result.id, version: result.version, deletedAt: result.deletedAt, draft: result.draft, save: result.save, count: { value: result.count, quality: 'exact', scope: 'named-views' } };
     },
-    async restore({ traceId, id, viewId, principal, expectedDraftVersion, signal }) {
+    async restore({ traceId, id, viewId, principal, expectedDraftVersion, signal, beforeWrite }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
       const stored = await requireOwn(id, principal, traceId);
       const readOnly = readOnlyStatusOf(stored.investigation.status);
@@ -183,6 +186,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         const [seen = 'withheld'] = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, sets: [{ start: startOf(deps.references, stored.investigation, restricted), layout: held.layout, queryContext: held.queryContext }], ...(signal === undefined ? {} : { signal }) });
         checked = { held: { ...held, ...onlySeen(held, seen) }, seen };
       }
+      await beforeWrite?.();
       const result = await deps.store.restoreNamedView({
         investigationId: id,
         viewId,

@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { entityViewKey } from '@neburyx/contracts';
+import { aiNotesResponseSchema, entityViewKey, investigationResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { AuditEvent, AuditSink, Principal } from '../seams/seams.js';
@@ -155,6 +155,44 @@ describe('a later model call of one request', () => {
     const answer = await held.rig.turn('What is shown?', inView);
     expect(answer.statusCode, answer.body).toBe(409);
     expect(held.sent()).toBe(1);
+    await held.rig.stop();
+  });
+});
+
+describe('what the AI features keep of an investigation, for a person whose access changed while the request ran', () => {
+  const change = CHANGES[1]?.[1];
+
+  it('copies nothing of a draft into the AI notes, answering as a copy answers a lost right', async () => {
+    const held = await started();
+    const drafted = summaryResponseSchema.parse((await summary(held)).json());
+    if (drafted.status !== 'ok') throw new Error('the summary was not drafted');
+    const notes = async () => aiNotesResponseSchema.parse((await held.rig.get(held.rig.notesUrl)).json()).entries;
+    const version = async () => investigationResponseSchema.parse((await held.rig.get(`/v1/investigations/${held.rig.investigationId}`)).json()).draft.version;
+    const before = await version();
+    held.person.now = change;
+    const refused = await held.rig.copy(drafted.summaryToken, before);
+    held.person.now = STARTED;
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect([await version(), await notes()]).toEqual([before, []]);
+    const given = await held.rig.copy(drafted.summaryToken, before);
+    expect(given.statusCode, given.body).toBe(200);
+    expect(await notes()).toHaveLength(1);
+    await held.rig.stop();
+  });
+
+  it('clears no thread', async () => {
+    const held = await started();
+    await turn(held);
+    await held.rig.threadWritten(1);
+    const kept = held.rig.threadsKept();
+    const clear = () => held.rig.post(`/v1/assistant/investigations/${held.rig.investigationId}/thread/clear`, {});
+    held.person.now = change;
+    const refused = await clear();
+    held.person.now = STARTED;
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(held.rig.threadsKept()).toBe(kept);
+    expect((await clear()).statusCode).toBe(200);
+    expect(held.rig.threadsKept()).not.toBe(kept);
     await held.rig.stop();
   });
 });

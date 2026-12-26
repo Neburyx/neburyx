@@ -46,6 +46,7 @@ export function createAssistantThreadClearRoute(options: ThreadClearRouteOptions
       const store = options.threads();
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
       await requireThreadSource(request, THREAD_CLEAR_ACTION, investigation);
+      await request.confirmBeforeKeeping?.();
       try {
         const cleared = await store.clearOwn(investigation.id, request.principalId);
         await writeEvent(request, investigation, 'success', cleared);

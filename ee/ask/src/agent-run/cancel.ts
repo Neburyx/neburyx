@@ -51,6 +51,7 @@ export function createAgentRunCancelRoute(options: AgentRunCancelOptions): Exten
         return { runId, outcome: 'already-ended', state };
       };
       if (!IN_PROGRESS.has(row.state)) return ended(row.state);
+      await request.confirmBeforeKeeping?.();
       const result = await options.cancel(runId);
       if (result === 'not-in-progress') return ended((await read()).state);
       // The lifecycle's answer decides the outcome; the reread only names the state, and when it fails the answer stands on its own.
