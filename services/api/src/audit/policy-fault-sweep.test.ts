@@ -221,6 +221,27 @@ describe('a policy that fails', () => {
     }
   });
 
+  // a route of an extension that names an investigation asks for the decision on its source before the route runs
+  it('answers one fault, and runs nothing, where that decision fails for a route of an extension that names an investigation', async () => {
+    const held = { down: false, ran: 0 };
+    const under = working();
+    const decide = <A>(call: (request: A) => ReturnType<Policy['decideSource']>) => (request: A) => (held.down ? Promise.reject(Object.assign(down(), { statusCode: 404 })) : call(request));
+    const policy: Policy = { ...under, authorizeSource: decide((request) => under.authorizeSource(request)), decideSource: decide((request: Parameters<Policy['decideSource']>[0]) => under.decideSource(request)) };
+    const probe: ProfileExtension = {
+      name: 'probe',
+      routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe/:id', permission: 'principal', params: z.object({ id: z.string() }), investigation: { param: 'id', missing: 'NOT_FOUND' }, responseSchema: z.unknown(), handler: async () => ({ ran: (held.ran += 1) }) }] }],
+    };
+    const rig = await startExportRig({ extension: probe, policy });
+    const investigation = await rig.open();
+    const read = () => rig.app.inject({ url: `/v1/probe/${investigation.id}` });
+    expect((await read()).statusCode).toBe(200);
+    held.down = true;
+    const refused = await read();
+    expect([refused.statusCode, errorResponseSchema.parse(refused.json()).error.code]).toEqual([500, 'INTERNAL_ERROR']);
+    expect(held.ran).toBe(1);
+    await rig.stop();
+  });
+
   it.each(Object.entries(CASES))('leaves %s answering an unknown source as before while it works', async (_route, ask) => {
     expect((await answer(working(), ask('nowhere'))).status).toBe(404);
   });

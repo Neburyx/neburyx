@@ -492,6 +492,9 @@ describe('hidden_types', () => {
     const loaded = parseMapping(written({ viewer: { entities: ['node_b'] } }, { entities }), 'neburyx.yaml');
     expect(effectiveRulesOf(loaded)).toEqual({ demo: { viewer: { entities: ['node_b', 'node_c'], labels: ['Shared'], relationships: [] } } });
     expect(effectiveRulesOf(parseMapping(written(undefined), 'neburyx.yaml'))).toEqual({});
+    // of one source where one is named, and nothing for a source the file does not hold
+    expect(effectiveRulesOf(loaded, 'demo')).toEqual(effectiveRulesOf(loaded));
+    expect(effectiveRulesOf(loaded, 'elsewhere')).toEqual({});
   });
 
   it.each([

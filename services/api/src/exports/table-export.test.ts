@@ -635,6 +635,25 @@ describe('a Viewer and a table export', () => {
     await rig.stop();
   });
 
+  it('answers one fault to a read of an export\'s details when the decision on its source fails', async () => {
+    const policy = { failsAt: 0, asked: 0 };
+    const failure = Object.assign(new Error('the policy is down'), { statusCode: 404 });
+    const rig = await startExportRig({ ...TABLE_RIG, principal: () => ({ role: 'investigator' }), capabilities: () => ((policy.asked += 1), policy.asked === policy.failsAt ? failure : 'by-role') });
+    const investigation = await rig.open();
+    const record = exportSchema.parse((await rig.create(investigation.id, table())).json());
+    const readFailingAt = async (question: number) => {
+      Object.assign(policy, { failsAt: question, asked: 0 });
+      return (await rig.app.inject({ url: `/v1/exports/${record.id}` })).statusCode;
+    };
+    expect(await readFailingAt(0)).toBe(200);
+    const questions = policy.asked;
+    expect(questions).toBeGreaterThan(0);
+    const answers: number[] = [];
+    for (let question = 1; question <= questions; question += 1) answers.push(await readFailingAt(question));
+    expect(answers).toEqual(answers.map(() => 500));
+    await rig.stop();
+  });
+
   it('is refused all the same when the refusal cannot be recorded, with nothing made or handed out', async () => {
     const person: { role: 'investigator' | 'viewer' } = { role: 'investigator' };
     const sink = { down: false };
