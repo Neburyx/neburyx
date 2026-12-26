@@ -82,6 +82,8 @@ interface ModelStub {
   readonly bodies: string[];
   /** The replies of the next requests, in order; the last one is repeated. */
   script(...replies: string[]): void;
+  /** Answers this many of the next requests as a provider that failed. */
+  failNext(count: number): void;
   close(): Promise<void>;
 }
 
@@ -91,12 +93,19 @@ export async function startModelStub(): Promise<ModelStub> {
   const agent = createAgentScript();
   let replies: string[] = ['{"done":true}'];
   let next = 0;
+  let failing = 0;
   const reply = (): string => replies[Math.min(next++, replies.length - 1)] ?? '{"done":true}';
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
     request.on('end', () => {
       bodies.push(body);
+      if (failing > 0) {
+        failing -= 1;
+        response.writeHead(500, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'the stub was told to fail' } }));
+        return;
+      }
       const content = agent.content(body, reply);
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ id: `msg_${bodies.length}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content, stop_reason: content.some((block) => block['type'] === 'tool_use') ? 'tool_use' : 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }));
@@ -109,6 +118,9 @@ export async function startModelStub(): Promise<ModelStub> {
     script: (...texts) => {
       replies = texts;
       next = 0;
+    },
+    failNext: (count) => {
+      failing = count;
     },
     close: () => {
       server.closeAllConnections();

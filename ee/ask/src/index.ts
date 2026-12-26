@@ -229,9 +229,14 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     !features.summary || summarySettings === undefined || instructions === undefined ? undefined : createCaseSummarizer({ settings: summarySettings, instructions, checks, onCheckRefused: (reason) => logger?.warn({ event: 'summary.check_refused', reason }, 'a check of a summary reply could not run'), model: summaryModelOf, audit: auditOf, tokenKeys: () => tokenKeys, runs: () => summaryRuns, availability: () => summaryAvailability({ askConfigured: provider !== undefined && instructions !== undefined, settings: summarySettings, tokenKeyConfigured: tokenKeys !== undefined }), ...(options.now === undefined ? {} : { now: options.now }) });
   const askClassifier = (): AskClassifier | undefined => {
     const model = modelOf();
-    return !features.ask || model === undefined || folder === undefined ? undefined : createAskClassifier({ model, folder: () => folder });
+    return !features.ask || model === undefined || configuration === undefined || folder === undefined ? undefined : createAskClassifier({ model, folder: () => folder, retries: { most: configuration.limits.maxRetries, timeoutMs: configuration.limits.timeoutMs } });
   };
-  const modelOf = (): AuditedModelCall | undefined => (configuration === undefined ? undefined : createAuditedModelCall({ provider: textProviderOf({ configuration, env: environment, baseUrl: options.modelBaseUrl, onFailure: reportFailure }), configuration, ...modelAudit }));
+  /** Ask's model with no retry inside the provider's client: the classifier makes a failed call again itself, so that the person of the request is looked at before each try. */
+  const modelOf = (): AuditedModelCall | undefined => {
+    if (configuration === undefined) return undefined;
+    const once = { ...configuration, limits: { ...configuration.limits, maxRetries: 0 } };
+    return createAuditedModelCall({ provider: textProviderOf({ configuration: once, env: environment, baseUrl: options.modelBaseUrl, onFailure: reportFailure }), configuration: once, ...modelAudit });
+  };
   const assistantModelOf = (): AuditedModelCall | undefined => {
     if (provider === undefined || assistantSettings === undefined) return undefined;
     const own = assistantProviderConfiguration(provider, assistantSettings);

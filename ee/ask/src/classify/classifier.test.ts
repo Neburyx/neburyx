@@ -141,3 +141,59 @@ describe('the classifier of Ask', () => {
     expect(events[0]?.detail).toMatchObject({ ai: { tokensIn: 20, tokensOut: 10 } });
   });
 });
+
+describe('a call of Ask that the provider did not take', () => {
+  const GOOD = '{"intent":"byId","entities":{"id":"A-1"}}';
+
+  /** A classifier that may try twice more, over a provider answering each try in turn, with every wait and look noted in the order they ran. */
+  function retried(codes: readonly ('unreachable' | 'rate-limited' | 'provider-error' | 'rejected' | 'timeout')[], options: { readonly most?: number; readonly wait?: () => Promise<void> } = {}) {
+    const order: string[] = [];
+    const events: AuditEvent[] = [];
+    const fixture = createFixtureProvider({ replies: { [replyKey(CLASSIFY_PROMPT_ID, CLASSIFY_PROMPT_VERSION)]: ok(GOOD) } });
+    let calls = 0;
+    const provider: ModelProvider = {
+      complete: (request, signal) => {
+        order.push('send');
+        const code = codes[calls];
+        calls += 1;
+        return code === undefined ? fixture.complete(request, signal) : createFixtureProvider({ replies: { [replyKey(CLASSIFY_PROMPT_ID, CLASSIFY_PROMPT_VERSION)]: { kind: 'failed', code } } }).complete(request, signal);
+      },
+    };
+    const model = createAuditedModelCall({ provider, configuration: { model: 'configured-model' }, sink: { record: (event) => (events.push(event), Promise.resolve()) } });
+    const classifier = createAskClassifier({ model, folder: () => folder, retries: { most: options.most ?? 2, timeoutMs: 60_000, wait: (ms) => (order.push(`wait ${ms}`), options.wait?.() ?? Promise.resolve()) } });
+    const beforeRetry = (): Promise<void> => (order.push('look'), Promise.resolve());
+    return { classifier, order, events, beforeRetry };
+  }
+
+  it('is made again after a wait, with the look before each try and one event for each', async () => {
+    const held = retried(['unreachable', 'rate-limited']);
+    expect(await held.classifier.classify(input({ beforeRetry: held.beforeRetry }), SIGNAL)).toMatchObject({ ok: true, intent: 'byId' });
+    expect(held.order).toEqual(['send', 'wait 500', 'look', 'send', 'wait 1000', 'look', 'send']);
+    expect(held.events.map((event) => event.result)).toEqual(['failed', 'failed', 'success']);
+  });
+
+  it('sends nothing more once the look refuses, and the refusal goes to the caller', async () => {
+    const held = retried(['provider-error', 'provider-error']);
+    const refusal = new Error('changed');
+    await expect(held.classifier.classify(input({ beforeRetry: () => Promise.reject(refusal) }), SIGNAL)).rejects.toBe(refusal);
+    expect(held.order).toEqual(['send', 'wait 500']);
+  });
+
+  it('is made no more often than the setting says', async () => {
+    const held = retried(['unreachable', 'unreachable', 'unreachable', 'unreachable'], { most: 1 });
+    expect(await held.classifier.classify(input({ beforeRetry: held.beforeRetry }), SIGNAL)).toEqual({ ok: false, cause: 'model-failed' });
+    expect(held.order).toEqual(['send', 'wait 500', 'look', 'send']);
+  });
+
+  it.each(['rejected', 'timeout'] as const)('is not made again after %s', async (code) => {
+    const held = retried([code]);
+    expect(await held.classifier.classify(input({ beforeRetry: held.beforeRetry }), SIGNAL)).toEqual({ ok: false, cause: 'model-failed' });
+    expect(held.order).toEqual(['send']);
+  });
+
+  it('is not made again when the wait is cut short', async () => {
+    const held = retried(['unreachable'], { wait: () => Promise.reject(new Error('aborted')) });
+    expect(await held.classifier.classify(input({ beforeRetry: held.beforeRetry }), SIGNAL)).toEqual({ ok: false, cause: 'model-failed' });
+    expect(held.order).toEqual(['send', 'wait 500']);
+  });
+});

@@ -153,7 +153,7 @@ describe('a question of a template intent', () => {
     expect(answer.answered).toMatchObject({ intent: 'shared', entities: { id: 'A-1' }, outcome: 'complete', result: { templateId: 'shared-attribute' } });
     expect(answer.answered['summary']).toBeDefined();
     expect(answer.answered['continueToken']).toBeUndefined();
-    expect(classified).toEqual([{ sourceId: SOURCE, question: QUESTION, actorId: 'p-1', actorRole: 'investigator', traceId: 'tr-1' }]);
+    expect(classified).toEqual([{ sourceId: SOURCE, question: QUESTION, actorId: 'p-1', actorRole: 'investigator', traceId: 'tr-1', beforeRetry: expect.any(Function) }]);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ action: 'ask.question', result: 'success', sourceId: SOURCE, actorId: 'p-1', resourceType: 'ask-intent', resourceRef: 'shared', traceId: 'tr-1' });
     expect(detailOf(events[0])).toMatchObject({ intent: 'shared', kind: 'template', outcome: 'complete', templateId: 'shared-attribute', rowCount: 2 });

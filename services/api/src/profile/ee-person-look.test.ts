@@ -1,10 +1,10 @@
 import { rmSync } from 'node:fs';
-import { aiNotesResponseSchema, entityViewKey, investigationResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
+import { AGENT_RUN_ENDED_STATES, agentRunStartResponseSchema, agentRunStatusResponseSchema, aiNotesResponseSchema, entityViewKey, investigationResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { AuditEvent, AuditSink, Principal } from '../seams/seams.js';
 import { DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
-import { startDeliveryRig } from '../testing/ai-delivery-rig.js';
+import { startDeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
 import { el, exportWebRoot } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 
@@ -23,7 +23,7 @@ const ANSWER_TEXT = 'Widget W-1 is listed.';
 const ANSWER = JSON.stringify({ sentences: [{ text: ANSWER_TEXT, cites: ['r1'] }] });
 
 /** The application with the AI features, one investigation of `demo` in it, and one person the test can change while a request runs. */
-async function started() {
+async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent'> = {}) {
   const person: { now: Principal | undefined } = { now: STARTED };
   const events: AuditEvent[] = [];
   const hooks: { onStored: (event: AuditEvent) => void } = { onStored: () => undefined };
@@ -34,12 +34,13 @@ async function started() {
       return Promise.resolve();
     },
   };
-  const rig = await startDeliveryRig({ sink }, { policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(STARTED), current: () => Promise.resolve(person.now) }, auditMember: sink, queued: sink });
+  const rig = await startDeliveryRig({ sink }, { policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(STARTED), current: () => Promise.resolve(person.now) }, auditMember: sink, queued: sink, ...options });
   events.length = 0;
-  /** Changes the person once the record of a model call of this action is stored, so between that call and the next one. */
-  const changeAfter = (action: string, to: Principal | undefined): void => {
+  /** Changes the person once the `nth` record of this action is stored, so between that call and the next one. */
+  const changeAfter = (action: string, to: Principal | undefined, nth = 1): void => {
+    let seen = 0;
     hooks.onStored = (event) => {
-      if (event.action === action) person.now = to;
+      if (event.action === action && ++seen >= nth) person.now = to;
     };
   };
   const of = (action: string): readonly AuditEvent[] => events.filter((event) => event.action === action);
@@ -108,8 +109,47 @@ describe('a later model call of one request', () => {
     expect(answer.statusCode, answer.body).toBe(409);
     expect(held.sent()).toBe(1);
     expect(held.of('ai.case-summary').length).toBe(1);
-    expect(held.of('ai.case-summary.closed').map((event) => event.result)).toEqual(['failed']);
+    expect(held.of('ai.case-summary.closed')).toEqual([expect.objectContaining({ result: 'refused', detail: { summary: expect.objectContaining({ outcome: 'access-changed' }) } })]);
     expect(answer.body).not.toContain('summaryToken');
+    await held.rig.stop();
+  });
+
+  it('is not made for a question whose call failed and is tried again', async () => {
+    const unchanged = await started({ env: { NEBURYX_ASK_MAX_RETRIES: '1' } });
+    unchanged.rig.stub.failNext(1);
+    expect((await question(unchanged)).statusCode).toBe(200);
+    expect(unchanged.of('ask.classify').map((event) => event.result)).toEqual(['failed', 'success']);
+    await unchanged.rig.stop();
+
+    const held = await started({ env: { NEBURYX_ASK_MAX_RETRIES: '1' } });
+    held.changeAfter('ask.classify', change);
+    held.rig.stub.failNext(1);
+    const answer = await question(held);
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect(held.sent()).toBe(1);
+    expect(held.of('ask.question').map((event) => event.result)).toEqual(['refused']);
+    await held.rig.stop();
+  });
+
+  it('is not made for a case summary drafted as a step of a turn', async () => {
+    const inView = { viewElementKeys: [entityViewKey(el('widget', 'W-1')), entityViewKey(el('widget', 'W-2'))] };
+    const drafted = async (held: Held) => {
+      held.rig.stub.script(ROUTE_TO_W1, '{"tool":"ai-summary","values":{}}', SUMMARY, DONE, ANSWER);
+      return held.rig.turn('Which accounts are shown?', inView);
+    };
+    const unchanged = await started();
+    expect((await drafted(unchanged)).statusCode).toBe(200);
+    expect(unchanged.of('ai.case-summary.closed').map((event) => event.result)).toEqual(['success']);
+    await unchanged.rig.stop();
+
+    const held = await started();
+    // the second call of the loop asks for the summary, whose own call is then the next one
+    held.changeAfter('assistant.agent', change, 2);
+    const answer = await drafted(held);
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect(held.sent()).toBe(3);
+    expect(held.of('ai.case-summary')).toEqual([]);
+    expect(held.of('ai.case-summary.closed')).toEqual([expect.objectContaining({ result: 'refused', detail: { summary: expect.objectContaining({ calls: 0, outcome: 'access-changed' }) } })]);
     await held.rig.stop();
   });
 
@@ -180,6 +220,28 @@ describe('what the AI features keep of an investigation, for a person whose acce
     await held.rig.stop();
   });
 
+  it('saves no checked list and records no save, for a change between the reads of the save', async () => {
+    const held = await started({ agent: true });
+    const runs = `/v1/agent/investigations/${held.rig.investigationId}/runs`;
+    const start = await held.rig.post(runs, { sourceId: 'demo', selection: [entityViewKey(el('widget', 'W-1'))] }, { 'idempotency-key': 'a-key-of-the-checked-run' });
+    const { runId } = agentRunStartResponseSchema.parse(start.json());
+    await vi.waitFor(async () => expect(AGENT_RUN_ENDED_STATES).toContain(agentRunStatusResponseSchema.parse((await held.rig.get(`${runs}/${runId}`)).json()).state), { timeout: 10_000, interval: 10 });
+    const save = () => held.rig.post(`/v1/investigations/${held.rig.investigationId}/checked-lists`, { runId });
+    const writes = () => held.rig.savedListCalls.filter((call) => call === 'write').length;
+    held.events.length = 0;
+    held.changeAfter('graph.read_refs', change);
+    const refused = await save();
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(held.of('graph.read_refs').length).toBeGreaterThan(0);
+    expect([writes(), held.of('checked-list.save')]).toEqual([0, []]);
+    held.changeAfter('graph.read_refs', STARTED);
+    held.person.now = STARTED;
+    expect((await save()).statusCode).toBe(201);
+    expect([writes(), held.of('checked-list.save').map((event) => event.result)]).toEqual([1, ['success']]);
+    await held.rig.stop();
+  });
+
   it('clears no thread', async () => {
     const held = await started();
     await turn(held);
@@ -209,6 +271,18 @@ describe('a streamed assistant turn', () => {
     expect(lines.length).toBeGreaterThan(1);
     expect(answer.body).not.toContain(ANSWER_TEXT);
     expect(held.of('request.withheld')).toHaveLength(1);
+    await held.rig.stop();
+  });
+
+  it.each([
+    ['the route was chosen', 'assistant.route'],
+    ['the first step', 'assistant.turn.step'],
+  ])('closes the turn as refused, not as given up by the client, for a change found once %s', async (_when, action) => {
+    const held = await started();
+    held.changeAfter(action, CHANGES[1]?.[1]);
+    const answer = await turn(held, true);
+    expect(answer.body).not.toContain(ANSWER_TEXT);
+    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed', detail: { turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict' }) } })]);
     await held.rig.stop();
   });
 

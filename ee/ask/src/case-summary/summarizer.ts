@@ -182,8 +182,12 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
       const run = await openRun(input);
       const { runId, runs, stored, finalize, publish, write } = run;
       const prepared = prepareSummary(input.reading, instructions.text, settings.maxInputTokens);
+      /** Whether the turn this draft is part of was stopped because a delivery of it was refused for the person's access. */
+      const stoppedByRefusal = (): boolean => signal.reason instanceof ExtensionRefusal;
       const record = async (outcome: CaseSummaryOutcome, checked?: Checked): Promise<CaseSummaryOutcome> => {
-        await write(outcome.status === 'tooLarge' ? 0 : outcome.calls, outcome.status === 'failed' ? outcome.kind : outcome.status, resultOf(outcome), checked, () => signal.aborted);
+        const calls = outcome.status === 'tooLarge' ? 0 : outcome.calls;
+        if (stoppedByRefusal()) await write(calls, 'access-changed', 'refused', checked);
+        else await write(calls, outcome.status === 'failed' ? outcome.kind : outcome.status, resultOf(outcome), checked, () => signal.aborted);
         return outcome;
       };
       if (!prepared.ready) return record(prepared.refusal);
@@ -258,11 +262,12 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
         }
         // a draft that ended with the caller's own time limit, while the client has not given up, ends as the time limit: the record and the event say so
         if (!signal.aborted && input.deadline?.aborted === true) return record({ status: 'timeLimit', calls: callsMade }, lastChecked);
-        // a refusal is of the person's access, so the elements read for this click are not ones to draft from
-        const ended = signal.aborted ? 'cancelled' : error instanceof ExtensionRefusal ? 'read-failed' : 'error';
+        // a refusal is of the person's access, so the click ends as refused: no read failed, and the client has not given up
+        const refused = error instanceof ExtensionRefusal || stoppedByRefusal();
+        const ended = refused ? 'access-changed' : signal.aborted ? 'cancelled' : 'error';
         // the record of the run must end, whatever the audit does; a failure of the event alone leaves the failure the click had
         await finalize(callsMade, ended);
-        await publish(callsMade, ended, 'failed', lastChecked).catch(() => undefined);
+        await publish(callsMade, ended, refused ? 'refused' : 'failed', lastChecked).catch(() => undefined);
         throw new SummaryHandled(error, callsMade);
       }
     },

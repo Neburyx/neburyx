@@ -115,7 +115,7 @@ export const askRunAuditDetailSchema = z.strictObject({
 export type AskRunAuditDetail = z.infer<typeof askRunAuditDetailSchema>;
 
 /** How a click of the case summary ended, as the closing audit event records it. */
-export const CASE_SUMMARY_OUTCOMES = ['ok', 'tooLarge', 'timeLimit', 'unavailable', 'format', 'timeout', 'unreachable', 'rate-limited', 'refused', 'truncated', 'rejected', 'provider-error', 'bad-reply', 'read-failed', 'error', 'cancelled', 'partial', 'unsupported'] as const;
+export const CASE_SUMMARY_OUTCOMES = ['ok', 'tooLarge', 'timeLimit', 'unavailable', 'format', 'timeout', 'unreachable', 'rate-limited', 'refused', 'truncated', 'rejected', 'provider-error', 'bad-reply', 'read-failed', 'error', 'cancelled', 'partial', 'unsupported', 'access-changed'] as const;
 
 /**
  * What a click of the case summary leaves in its closing audit event: how many elements the request named, a keyed hash of their references (so one request is told from another without holding a reference), the

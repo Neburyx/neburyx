@@ -104,7 +104,7 @@ export interface ExtensionMount {
   /** The signal that is aborted when the client gives up the request. */
   readonly signalOf?: (request: FastifyRequest) => AbortSignal;
   /** Aborts the signal of a request, as a client that gives up does; used when a stream outlives its limit. */
-  readonly abortOf?: (request: FastifyRequest) => void;
+  readonly abortOf?: (request: FastifyRequest, reason?: unknown) => void;
 }
 
 /**
@@ -352,7 +352,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               mount.abortOf?.(request);
             }, route.stream.maxMs);
             // a stream is past the check of an answer, so each of its parts is checked as it is delivered
-            const confirmed = release?.applies() === true ? confirmedStream(writer, () => release.confirm(), () => mount.abortOf?.(request)) : undefined;
+            const confirmed = release?.applies() === true ? confirmedStream(writer, () => release.confirm(), (refused) => mount.abortOf?.(request, extensionRefusalOf(refused))) : undefined;
             try {
               const answer = await produce(confirmed?.emit ?? writer.emit);
               await confirmed?.settled();
@@ -460,18 +460,23 @@ function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principa
   };
 }
 
-/** The members with which a route has the person of its request read again; a refusal is one of the route's own, so what it records of it says which. */
+/** A refusal of the look at the person as one of an extension's own, so that what a route records of it says which; anything else is as it was thrown. */
+function extensionRefusalOf(error: unknown): unknown {
+  if (!(error instanceof AppError)) return error;
+  if (error.code === 'CONFLICT') return new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+  if (error.code === 'NOT_FOUND') return new ExtensionRefusal({ code: 'NOT_FOUND' });
+  if (error.code === 'ACCESS_DENIED') return new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+  return error;
+}
+
+/** The members with which a route has the person of its request read again. */
 function personChecksOf(release: RequestRelease): Pick<ExtensionRequest, 'confirmPerson' | 'confirmBeforeKeeping'> {
   const asRefusal = async (check: () => Promise<void>, changedAs?: 'pack-binding-changed'): Promise<void> => {
     try {
       await check();
     } catch (error) {
-      if (!(error instanceof AppError)) throw error;
-      if (error.code === 'CONFLICT' && changedAs !== undefined) throw new AppError('CONFLICT', { reason: changedAs });
-      if (error.code === 'CONFLICT') throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
-      if (error.code === 'NOT_FOUND') throw new ExtensionRefusal({ code: 'NOT_FOUND' });
-      if (error.code === 'ACCESS_DENIED') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
-      throw error;
+      if (changedAs !== undefined && error instanceof AppError && error.code === 'CONFLICT') throw new AppError('CONFLICT', { reason: changedAs });
+      throw extensionRefusalOf(error);
     }
   };
   return {

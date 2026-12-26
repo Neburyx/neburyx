@@ -476,11 +476,12 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
       const built = listing === undefined ? undefined : buildPatternCatalog(listing);
       // the application's classifier: the one it was given, or the extension's own, or the Community default that says it is not available
       const { askClassifier: classifier } = request;
-      // the question is sent to the model only for the access the request began with
-      await beforeRun(options, request, ASK_QUESTION_ACTION, body.sourceId, async () => request.confirmPerson?.());
+      // the question is sent to the model only for the access the request began with, each try of the call included
+      const look = (): Promise<void> => beforeRun(options, request, ASK_QUESTION_ACTION, body.sourceId, async () => request.confirmPerson?.());
+      await look();
       let classified;
       try {
-        classified = await classifier.classify({ sourceId: body.sourceId, question: body.question, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, request.signal);
+        classified = await classifier.classify({ sourceId: body.sourceId, question: body.question, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, beforeRetry: look, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, request.signal);
       } catch (error) {
         // the model returned a prompt other than the one sent, so nothing of the call is kept: the one case in which a classification is withheld
         if (isAuditUnavailableError(error)) {

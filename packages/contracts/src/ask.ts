@@ -295,6 +295,8 @@ export interface AskClassifyInput {
   readonly investigationId?: string;
   /** The catalog text of the caller's own saved patterns on this source, built by the route; when it is given the model may answer the intent `saved-pattern`, and the text is sent after the question. */
   readonly patternCatalog?: string;
+  /** Run before a failed call of the model is made again; a throw ends the tries and goes on to the caller. */
+  readonly beforeRetry?: () => Promise<void>;
 }
 
 export type AskClassification = { readonly ok: true; readonly intent: string; readonly entities: AskEntities } | { readonly ok: false; readonly cause: AskRefusalCause };

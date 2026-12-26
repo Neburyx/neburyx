@@ -433,6 +433,8 @@ function closingEvent(request: ExtensionRequest, started: NonNullable<TurnNotes[
 }
 
 function endingFor(request: ExtensionRequest, notes: TurnNotes, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }): Ending {
+  // a delivery refused for the person's access stops the turn too, and that is not the client giving up
+  if (request.signal.reason instanceof ExtensionRefusal) return endingOfError(request.signal.reason);
   const ending: Ending = 'answer' in outcome ? endingOf(notes, outcome.answer) : endingOfError(outcome.error);
   return request.signal.aborted ? { ...ending, outcome: 'cancelled', result: 'failed', failureKind: 'cancelled' } : ending;
 }
