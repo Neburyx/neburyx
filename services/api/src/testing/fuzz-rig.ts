@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { appendFileSync, rmSync } from 'node:fs';
 import type { AuditSink, CaseSummarizer, PolicyProvider, ProfileExtension } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Seams } from '../seams/seams.js';
 import { createCopyToNotesRoute, createReadAiNotesRoute, createSummaryRoute, guardAiRouteGroup } from '@neburyx/ee-ask';
@@ -281,6 +282,8 @@ export interface FuzzRigOptions {
   readonly gatePolicy?: PolicyProvider;
   /** Turns on the degree cache of previews, as a server with a source check does. */
   readonly degreeVerdicts?: DegreeVerdicts;
+  /** The types a policy may name for the mapping. */
+  readonly declaredTypesOf?: DeclaredTypesOf;
   readonly store?: AppStore;
   readonly logLines?: string[];
 }
@@ -299,10 +302,10 @@ export async function startFuzzRig(options: FuzzRigOptions = {}) {
   const defaults: Seams = { ...communitySeams(), ...options.seams };
   const seams = { policy: options.gatePolicy ?? options.seams?.policy ?? versionedPolicy(() => policy.version), coordinator: defaults.coordinator, audit: defaults.audit, readAudit: defaults.readAudit };
   const cursors = createCursorCodec({ key: TEST_CURSOR_KEY, clock: clock.now });
-  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS });
+  const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }) });
   const webRoot = makeWebRoot();
   const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] })] };
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...defaults, policy: options.gatePolicy === undefined ? seams.policy : defaults.policy, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...defaults, policy: options.gatePolicy === undefined ? seams.policy : defaults.policy, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });
   const tally = { answers: new Map<string, number>(), statements: 0, distinct: new Set<string>() };
   const fold = (): void => {
     for (const call of executor.calls) {

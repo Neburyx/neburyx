@@ -651,6 +651,38 @@ export const mutants: readonly Mutant[] = [
       declared: 'answers nothing from a row that holds %s',
       row: "'a hidden label'",
       failure: "expected 'answered' to be 'refused",
+    }, {
+      path: 'search',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in an answer, a log or an event of a graph read',
+      declared: 'shows nothing of $of in an answer, a log or an event of a graph read',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of entity by path',",
+    }, {
+      path: 'exports',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in an export, an evidence pack or a reopened investigation',
+      declared: 'shows nothing of $of in an export, an evidence pack or a reopened investigation',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of download the json file',",
+    }, {
+      path: 'ask',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in the AI answer of 8 ask, or in what was sent to the model or kept',
+      declared: 'shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of 8 ask' ]",
+    }, {
+      path: 'assistant-and-summary',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden node in the AI answer of a case summary, or in what was sent to the model or kept',
+      declared: 'shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept',
+      row: "'a hidden node'",
+      failure: "expected [ 'the answer of a case summary',",
     }],
   },
   {
@@ -1575,6 +1607,14 @@ export const mutants: readonly Mutant[] = [
       declared: 'answers nothing from a row that holds %s',
       row: "'a relationship of a hidden type'",
       failure: "expected 'answered' to be 'refused",
+    }, {
+      path: 'patterns-and-templates',
+      file: 'services/api/src/gate/hostile-source.test.ts',
+      suite: 'a source that answers with hidden records whatever a statement asks',
+      title: 'shows nothing of a hidden relationship in an answer, a log or an event of a graph read',
+      declared: 'shows nothing of $of in an answer, a log or an event of a graph read',
+      row: "'a hidden relationship'",
+      failure: "expected [ 'the answer of run a pattern',"
     }],
   },
   {

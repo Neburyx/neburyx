@@ -165,6 +165,10 @@ export interface DeliveryRigOptions {
   readonly declaredTypesOf?: DeclaredTypesOf;
   /** More of the second entity type's mapping. */
   readonly gadgetMapping?: Readonly<Record<string, unknown>>;
+  /** What the source makes of an answer before it sends it, once the investigation is open. */
+  readonly tamper?: (outcome: ExecuteOutcome, call: ExecuteCall) => ExecuteOutcome;
+  /** The mapping declares the types `vault` and `STORED_IN` beside its own. */
+  readonly vault?: boolean;
   /** Answers a read of the source in place of the scripted answer, once the investigation is open. */
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome> | undefined;
   /** The application's audit member, in place of the list the rig keeps the events in. */
@@ -283,6 +287,8 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     ...(options.logLines === undefined ? {} : { logLines: options.logLines }),
     ...(options.store === undefined ? {} : { store: options.store }),
     answer: (call) => (armed.open ? (options.answer?.(call) ?? heavySource(call)) : undefined),
+    ...(options.vault === true ? { vault: true } : {}),
+    tamper: (outcome, call) => (armed.open ? (options.tamper?.(outcome, call) ?? outcome) : outcome),
   });
   const investigation = await rig.open();
   armed.open = true;

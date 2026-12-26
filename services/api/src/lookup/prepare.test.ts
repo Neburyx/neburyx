@@ -119,6 +119,17 @@ describe('POST /v1/lookup/prepare', () => {
     await rig.app.close();
   });
 
+  it('offers nothing of a hidden record the source answers in place of the one asked for', async () => {
+    const hidden = plainNode(['NodeA', 'NodeB'], { id: 'A-1', name: 'Zqxhidden Name', code: 'Zqxhidden-code', status: 'open' });
+    const rig = await started({ hidden: ['node_b'], answer: entityRows(hidden) });
+    const response = await prepare(rig);
+    expect(rig.executor.calls).not.toEqual([]);
+    expect(response.statusCode).toBe(500);
+    expect(bodyOf(response)).not.toHaveProperty('approvalToken');
+    expect(JSON.stringify([response.body, rig.lines, rig.events])).not.toContain('Zqxhidden');
+    await rig.app.close();
+  });
+
   it('refuses in front of the gate a person who may not read the source, whatever the gate would allow', async () => {
     const rig = await started({ inFront: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } });
     const response = await prepare(rig);

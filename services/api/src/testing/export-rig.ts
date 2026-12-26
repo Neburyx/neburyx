@@ -36,10 +36,11 @@ const ENTITIES = [
 ];
 const RELATIONSHIPS = [{ type: 'MADE_FROM', from: 'widget', to: 'gadget', stable_id: 'linkId' }];
 
-const exportMapping = (extra: { readonly database?: string; readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly gadgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[]; readonly patterns?: readonly Readonly<Record<string, unknown>>[]; readonly secondSource?: boolean } = {}) => {
+const exportMapping = (extra: { readonly database?: string; readonly widgetMapping?: Readonly<Record<string, unknown>>; readonly gadgetMapping?: Readonly<Record<string, unknown>>; readonly linkMapping?: Readonly<Record<string, unknown>>; readonly synthetic?: boolean; readonly descriptions?: Readonly<Record<string, string>>; readonly userConcurrency?: number; readonly requestsPerMinute?: number; readonly retention?: { readonly exports_days: number }; readonly derived?: readonly Readonly<Record<string, unknown>>[]; readonly patterns?: readonly Readonly<Record<string, unknown>>[]; readonly vault?: boolean; readonly secondSource?: boolean } = {}) => {
   const described = <T extends { readonly type: string }>(rows: readonly T[]) => rows.map((row) => (extra.descriptions?.[row.type] === undefined ? row : { ...row, description: extra.descriptions[row.type] }));
   const entities = ENTITIES.map((entity) => (entity.type === 'widget' && extra.widgetMapping !== undefined ? { ...entity, ...extra.widgetMapping } : entity.type === 'gadget' && extra.gadgetMapping !== undefined ? { ...entity, ...extra.gadgetMapping } : entity));
-  const source = baseSource({ id: 'demo', ...(extra.database === undefined ? {} : { database: extra.database }), ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: described(entities), relationships: described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }), ...(extra.derived === undefined ? {} : { derived: extra.derived }), ...(extra.patterns === undefined ? {} : { patterns: extra.patterns }) });
+  const vault = extra.vault === true ? { entities: [{ type: 'vault', label: 'Vault', stable_id: 'vaultId' }], relationships: [{ type: 'STORED_IN', from: 'widget', to: 'vault', stable_id: 'storeId' }] } : { entities: [], relationships: [] };
+  const source = baseSource({ id: 'demo', ...(extra.database === undefined ? {} : { database: extra.database }), ...(extra.synthetic === undefined ? {} : { synthetic: extra.synthetic }), entities: [...described(entities), ...vault.entities], relationships: [...described(RELATIONSHIPS.map((row) => (extra.linkMapping === undefined ? row : { ...row, ...extra.linkMapping }))), ...vault.relationships], ...(extra.userConcurrency === undefined && extra.requestsPerMinute === undefined ? {} : { budgets: { ...(extra.userConcurrency === undefined ? {} : { user_concurrency: extra.userConcurrency }), ...(extra.requestsPerMinute === undefined ? {} : { requests_per_minute: extra.requestsPerMinute }) } }), ...(extra.derived === undefined ? {} : { derived: extra.derived }), ...(extra.patterns === undefined ? {} : { patterns: extra.patterns }) });
   const sources = extra.secondSource === true ? [source, { ...source, id: 'second' }] : [source];
   const text = extra.retention === undefined ? fileOf(...sources) : stringify({ sources, retention: extra.retention }, { aliasDuplicateObjects: false, blockQuote: false });
   return parseMapping(text, 'neburyx.yaml');
@@ -140,6 +141,10 @@ export interface ExportRigOptions {
   /** What `GET /readyz` counts of the queues the test builds itself. */
   readonly auditCounts?: () => AuditCounts;
   readonly answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined;
+  /** What the source makes of an answer before it sends it, for a source that does not do as a statement asks. */
+  readonly tamper?: (outcome: ExecuteOutcome, call: ExecuteCall) => ExecuteOutcome;
+  /** With it the mapping declares a third type, `vault`, and a relationship type to it, `STORED_IN`, which no other case reads, for a policy to hide. */
+  readonly vault?: boolean;
   /** The stored file queries of an Ask folder, so the gate runs them. */
   readonly fileQueries?: FileQueryDeps;
   /** The extension and the switch of the application under test, and the summarizer its seams hold. */
@@ -166,32 +171,29 @@ const json = { 'content-type': 'application/json' };
 let sequence = 0;
 
 export async function startExportRig(options: ExportRigOptions = {}) {
-  const mapping = exportMapping({ ...(options.database === undefined ? {} : { database: options.database }), ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.secondSource === true ? { secondSource: true } : {}) });
+  const mapping = exportMapping({ ...(options.database === undefined ? {} : { database: options.database }), ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.secondSource === true ? { secondSource: true } : {}), ...(options.vault === true ? { vault: true } : {}) });
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has a source');
   const known = (id: string): boolean => (typeof options.widgets === 'function' ? options.widgets(id) : (options.widgets ?? ['W-1', 'W-2']).includes(id));
-  const executor = new TestExecutor(
-    withSchema(
-      () => schemaAnswer(onlineIndexesOf(source)),
-      async (call): Promise<ExecuteOutcome> => {
-        const custom = options.answer?.(call);
-        if (custom !== undefined) return custom;
-        if (call.templateId === 'entity-load') {
-          const id = String(call.parameters['stableId']);
-          if (known(id)) return { status: 'rows', rows: [{ n: widget(id, options.name?.(id) ?? 'Ana Silva', options.widgetProps?.(id)) }] };
-          return { status: 'rows', rows: [] };
-        }
-        const ids = idsOf(call);
-        if (call.templateId === 'entity-load-many') {
-          const refs = call.parameters['refs'];
-          const entityType = String(call.parameters['entityType'] ?? (Array.isArray(refs) ? (refs[0] as { entityType?: string } | undefined)?.entityType : undefined));
-          return { status: 'rows', rows: ids.flatMap((id, i) => (entityType === 'gadget' ? (id === 'GT-1' ? [{ i, dup: false, n: gadget() }] : []) : entityType === 'widget' && known(id) ? [{ i, dup: false, n: widget(id, options.name?.(id) ?? 'Ana Silva', options.widgetProps?.(id)) }] : [])) };
-        }
-        if (call.templateId === 'edge-load-many') return { status: 'rows', rows: ids.flatMap((id, i) => ((options.links ?? []).includes(id) ? [{ i, dup: false, ...link(id, options.linkFrom?.(id), options.linkProps?.(id)) }] : [])) };
-        return { status: 'rows', rows: [] };
-      },
-    ),
-  );
+  const scripted = async (call: ExecuteCall): Promise<ExecuteOutcome> => {
+    const custom = options.answer?.(call);
+    if (custom !== undefined) return custom;
+    if (call.templateId === 'entity-load') {
+      const id = String(call.parameters['stableId']);
+      if (known(id)) return { status: 'rows', rows: [{ n: widget(id, options.name?.(id) ?? 'Ana Silva', options.widgetProps?.(id)) }] };
+      return { status: 'rows', rows: [] };
+    }
+    const ids = idsOf(call);
+    if (call.templateId === 'entity-load-many') {
+      const refs = call.parameters['refs'];
+      const entityType = String(call.parameters['entityType'] ?? (Array.isArray(refs) ? (refs[0] as { entityType?: string } | undefined)?.entityType : undefined));
+      return { status: 'rows', rows: ids.flatMap((id, i) => (entityType === 'gadget' ? (id === 'GT-1' ? [{ i, dup: false, n: gadget() }] : []) : entityType === 'widget' && known(id) ? [{ i, dup: false, n: widget(id, options.name?.(id) ?? 'Ana Silva', options.widgetProps?.(id)) }] : [])) };
+    }
+    if (call.templateId === 'edge-load-many') return { status: 'rows', rows: ids.flatMap((id, i) => ((options.links ?? []).includes(id) ? [{ i, dup: false, ...link(id, options.linkFrom?.(id), options.linkProps?.(id)) }] : [])) };
+    return { status: 'rows', rows: [] };
+  };
+  const tamper = options.tamper;
+  const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), tamper === undefined ? scripted : async (call) => tamper(await scripted(call), call)));
   const events: AuditEvent[] = [];
   const stored: AuditSink = {
     record: (event) => {
