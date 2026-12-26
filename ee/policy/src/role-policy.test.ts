@@ -1,4 +1,4 @@
-import { CAPABILITIES, rolePolicyDecisionSchema, type Capability, type ResolvedPrincipal } from '@neburyx/contracts';
+import { allowanceOf, CAPABILITIES, rolePolicyDecisionSchema, type Capability, type ResolvedPrincipal } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createRolePolicy } from './role-policy.js';
 
@@ -181,5 +181,22 @@ describe('the decision of a person on a source', () => {
     expect(await version('investigator', 2)).not.toBe(before);
     expect(await version('viewer', 2)).toBe(before);
     expect(await version('viewer', 4)).not.toBe(before);
+  });
+});
+
+describe('the allowance a decision on a source gives, which is every part of its version but the grants counter', () => {
+  const allowance = async (role: Role, viewSensitive: boolean, grantsVersion = 2) => {
+    const decision = await createRolePolicy().decideSource?.({ principal: person(role, [{ sourceId: 'any-source', viewSensitive }], grantsVersion), sourceId: 'any-source' });
+    if (decision?.allowed !== true) throw new Error('the grant allows the source');
+    return [allowanceOf(decision.policyVersion), decision.maskSensitive, decision.restrictedEntityTypes, decision.restrictedRelationshipTypes];
+  };
+
+  it('is the same after the grants counter alone changes', async () => {
+    for (const role of ROLES) expect(await allowance(role, false, 7)).toEqual(await allowance(role, false));
+  });
+
+  it('is another after the role or the sensitive-properties grant changes', async () => {
+    expect(await allowance('viewer', false)).not.toEqual(await allowance('investigator', false));
+    expect(await allowance('investigator', true)).not.toEqual(await allowance('investigator', false));
   });
 });

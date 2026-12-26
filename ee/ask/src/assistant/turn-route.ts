@@ -549,6 +549,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     oneDecision: true,
     requestSchema: assistantTurnRequestSchema,
     responseSchema: assistantTurnAnswerSchema,
+    answerTags: 'body',
     stream: { events: { step: assistantStepMembersSchema }, maxMs: ASSISTANT_STREAM_MAX_MS },
     handler: withTurnAudit({ logger: options.logger, durable: options.durable, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.runs === undefined ? {} : { runs: options.runs }), ...(options.runSettings === undefined ? {} : { settings: options.runSettings }), ...(options.threads === undefined ? {} : { threads: options.threads }), ...(options.records === undefined ? {} : { records: options.records }), ...(options.now === undefined ? {} : { now: options.now }) }, async (request: ExtensionRequest): Promise<AssistantTurnAnswer> => {
       const answer = await turnAnswer(request);

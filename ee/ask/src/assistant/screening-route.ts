@@ -140,6 +140,7 @@ export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionR
     query: screeningQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: screeningResponseSchema,
+    answerTags: 'investigation',
     async handler(request: ExtensionRequest): Promise<ScreeningResponse> {
       const { investigation } = request;
       const store = options.store();

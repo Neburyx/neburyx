@@ -11,7 +11,7 @@ import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { mappingOf } from '../testing/gate-fixtures.js';
 import { baseSource } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
-import { listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from './source-decision.js';
+import { decisionMadeFor, keepingDecisions, listDecisionOf, sourceDecisionOf, type DeclaredTypesOf } from './source-decision.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -219,5 +219,44 @@ describe('every entry point asks the one resolver', () => {
     expect([refused.statusCode, refused.json()]).toMatchObject([403, { error: { code: 'ACCESS_DENIED' } }]);
     expect((await rig.app.inject({ url: '/v1/test/readable' })).json()).toEqual({ readable: false });
     await rig.stop();
+  });
+});
+
+describe('the decision the texts of an answer are taken from', () => {
+  const asked = { principal: signedIn, sourceId: 'demo' };
+
+  it('is the one the request was answered under, for that person and source alone', async () => {
+    await keepingDecisions(async () => {
+      expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
+      await sourceDecisionOf(roles(), asked);
+      await sourceDecisionOf(roles(), asked);
+      expect(decisionMadeFor(signedIn.id, 'demo')).toMatchObject({ policyVersion: 'investigator.g3.s0.m1' });
+      expect(decisionMadeFor('another-person', 'demo')).toBeUndefined();
+      expect(decisionMadeFor(signedIn.id, 'other')).toBeUndefined();
+    });
+  });
+
+  it.each([
+    ['allows something else', onSource({ policyVersion: 'investigator.g3.s0.m0', maskSensitive: false })],
+    ['refuses the source', { allowed: false as const, reason: 'no-grant' as const }],
+  ])('is none where a later decision of the request %s, as nothing says which made the answer', async (_case, later) => {
+    let decision: PolicyDecision = onSource();
+    const policy = roles(() => decision);
+    await keepingDecisions(async () => {
+      await sourceDecisionOf(policy, asked);
+      decision = later;
+      await sourceDecisionOf(policy, asked);
+      expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
+    });
+  });
+
+  it('is none where the source was refused or the policy answer could not be honored, and none outside a request', async () => {
+    await keepingDecisions(async () => {
+      await sourceDecisionOf(roles(() => ({ allowed: false, reason: 'no-grant' })), asked);
+      await sourceDecisionOf(roles(() => onSource({ policyVersion: 'none' })), asked);
+      expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
+    });
+    await sourceDecisionOf(roles(), asked);
+    expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
   });
 });

@@ -25,7 +25,7 @@ import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
 import { createCoverageService } from './graph/coverage-service.js';
 import { createReadRefsService } from './graph/read-refs-service.js';
 import { createExportService } from './exports/export-service.js';
-import { sourceDecisionOf } from './identity/source-decision.js';
+import { decisionMadeFor, sourceDecisionOf } from './identity/source-decision.js';
 import { lookupCapabilities } from './lookup/capability.js';
 import { openApproval } from './lookup/approval.js';
 import { createLookupPreparer } from './lookup/prepare.js';
@@ -89,7 +89,7 @@ import { routeCatalogsFor } from './registry/route-catalogs.js';
 import { sensitiveKeysOf, sensitivityVersionOf } from './mapping/sensitivity.js';
 import { matchesEntityTag, profileTagOf } from './registry/etag.js';
 import { identityHashOf, sourceIdentityOf } from './registry/identity-hash.js';
-import { describedView, listableViews, policyAnswer, readableSources } from './registry/readable-sources.js';
+import { describedView, listableViews, policyAnswer, sourcesOfPerson } from './registry/readable-sources.js';
 import { reportInView } from './registry/report-view.js';
 import { summariesOf } from './registry/summary.js';
 import { readinessResponse } from './health/readiness.js';
@@ -518,15 +518,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       options.store.deployment(),
       principal.role === null ? [] : options.store.listSources(),
       policyAnswer(() => personAnswerOf(policy, principal)),
-      principal.role === null ? new Map<string, never>() : readableSources(policy, mapping, principal, options.declaredTypesOf),
+      principal.role === null ? new Map<string, never>() : sourcesOfPerson(policy, mapping, principal, options.declaredTypesOf),
     ]);
     // a policy that cannot answer for the person has not said that nothing is readable
     if (!decision.allowed && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).flatMap(({ id: sourceId, synthetic }) => {
+      if (!readable.has(sourceId)) return [];
       const held = readable.get(sourceId);
-      if (held === undefined) return [];
-      const mark = accessTags.markOf(principal.id, held, mapping.sources.find((source) => source.id === sourceId));
-      return [{ sourceId, viewSensitive: held.sensitiveGrant, maskedByPolicy: held.maskSensitive, canReveal: held.mayReveal === true, synthetic, ...(mark === undefined ? {} : { access: mark.access }) }];
+      const source = mapping.sources.find((candidate) => candidate.id === sourceId);
+      const mark = held === undefined ? undefined : accessTags.markOf(principal.id, held, source);
+      const tags = accessTags.tagsOf(principal, sourceId, held, source === undefined ? undefined : identityHashOf(source));
+      // with no decision nothing is offered: no right to values, and they are drawn masked
+      const allowed = { viewSensitive: held?.sensitiveGrant === true, maskedByPolicy: held?.maskSensitive !== false, canReveal: held?.mayReveal === true };
+      return [{ sourceId, ...allowed, synthetic, ...(mark === undefined ? {} : { access: mark.access }), ...tags }];
     });
     return meResponseSchema.parse({ ...deployment, principal: { id: principal.id, displayName: principal.displayName, role: principal.role, ...(principal.localAccount === true ? { localAccount: true } : {}) }, capabilities: decision.allowed ? decision.capabilities : [], edition: options.edition ?? (options.extension === undefined ? 'community' : 'enterprise'), sources });
   });
@@ -618,6 +622,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   if (options.identity !== undefined) mountSignInRoutes(app, options.identity, clientAddressFor, signalOf);
   if (options.extension !== undefined) {
     mountSignInRoutes(app, options.extension, clientAddressFor, signalOf);
+    const sourceIdentity = (sourceId: string): string => {
+      const source = mapping.sources.find((candidate) => candidate.id === sourceId);
+      return source === undefined ? '' : identityHashOf(source);
+    };
     mountExtensionRoutes(app, options.extension, {
       previewOn: options.previewOn === true,
       audit: options.extensionAudit ?? (options.seams ?? communitySeams()).audit,
@@ -642,10 +650,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       sensitivityVersion: (sourceId) => sensitivityVersionOf(mapping.sources.find((source) => source.id === sourceId)),
       // a source that is no longer in the mapping has no version, so nothing bound to one matches it
       mappingVersion: (sourceId) => mapping.sources.find((source) => source.id === sourceId)?.configHash ?? '',
-      sourceIdentity: (sourceId) => {
-        const source = mapping.sources.find((candidate) => candidate.id === sourceId);
-        return source === undefined ? '' : identityHashOf(source);
-      },
+      sourceIdentity,
+      answerTagsFor: (principal, sourceId) => accessTags.tagsOf(principal, sourceId, decisionMadeFor(principal.id, sourceId), sourceIdentity(sourceId)),
       watchlistsFor: ({ signal }) => createWatchlistsCapability(options.watchlists ?? EMPTY_WATCHLISTS, signal),
       ...(options.schemaReads === undefined ? {} : { schemaReadsFor: options.schemaReads.track }),
       revealValuesFor: (request) => revealValuesOf(floorPolicy, revealRecorder, request),

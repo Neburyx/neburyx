@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { ASSISTANT_STEP_CODES, AGENT_RUN_ENDED_STATES } from './audit.js';
 import { AGENT_PATTERN_LABEL_MAX, AGENT_PLAN_PATTERNS_MAX, agentRunCountSchema } from './agent-runs.js';
 
@@ -147,6 +148,7 @@ const shownCheckedListSchema = z.strictObject({
 
 /** The checked list of a run that ended, for the person who started it: the run's state and plan version, and one item per check in the plan's order. Built from the run's record when it is displayed; stored nowhere. */
 export const agentCheckedListResponseSchema = shownCheckedListSchema
+  .safeExtend(answerTagFields)
   .refine((list) => (list.resultKind === undefined) === (list.limit === undefined), { message: 'a partial result names the limit that ended it' })
   .refine((list) => list.items.every(hasNotRunReason), { message: 'a check that did not run has a reason' });
 export type AgentCheckedListResponse = z.infer<typeof agentCheckedListResponseSchema>;

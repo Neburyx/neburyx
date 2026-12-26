@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { capabilitySchema } from './policy.js';
 import { identityModeSchema } from './sign-in.js';
 import { accessTagSchema } from './graph.js';
@@ -19,6 +20,8 @@ export const permittedSourceSchema = z.strictObject({
   synthetic: z.boolean(),
   /** For a signed-in person: what was read of this source under another text is not to be reused. */
   access: accessTagSchema.optional(),
+  /** A source whose decision cannot be made is listed all the same, with no text, not to be kept, and nothing offered on it. */
+  ...answerTagFields,
 });
 
 export const meResponseSchema = z.strictObject({

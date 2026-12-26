@@ -58,6 +58,13 @@ describe('the route that reads the thread of an investigation', () => {
     expect(route.requestSchema).toBeUndefined();
   });
 
+  it('names the investigation as what tells the source of its answer, and says nothing of the source itself: the application adds that from its own decision', async () => {
+    const route = createAssistantThreadRoute({ threads: () => createMemoryAssistantThreadStore(), limit: () => 100, logger: () => undefined, durable: () => STORED });
+    expect(route.answerTags).toBe('investigation');
+    const answer = assistantThreadResponseSchema.parse(await route.handler(requestOf()));
+    expect([answer.allowanceTag, answer.sourceTag, answer.reusable]).toEqual([undefined, undefined, undefined]);
+  });
+
   it('answers the caller’s turns in order, as kinds and counts only, and nothing of the hash, the references, the tokens or the run', async () => {
     const store = createMemoryAssistantThreadStore();
     await store.append(turn(), 0);

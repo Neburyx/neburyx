@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { ASK_FOLDER_LIMITS, isParameterName } from './ask-folder.js';
 import { ASK_SUMMARY_MAX_CITATIONS, ASK_TEMPLATE_IDS, SAVED_PATTERN_TEMPLATE_ID } from './ask.js';
 import { assistantTableUnitSchema, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_LIST_ITEMS_MAX, ASSISTANT_LIST_LABEL_MAX, ASSISTANT_OVERVIEW_SENTENCES_MAX, ASSISTANT_TABLE_CELL_MAX, ASSISTANT_TABLE_COLUMNS_MAX, ASSISTANT_TABLE_LABEL_MAX, ASSISTANT_TABLE_ROWS_MAX, ASSISTANT_VIEW_KEYS_MAX } from './assistant-turn.js';
@@ -206,7 +207,7 @@ export const THREAD_READ_TURNS_CEILING = 500;
  * `GET /v1/assistant/investigations/{id}/thread`: the caller's own thread (its most recent turns, at most `THREAD_READ_TURNS_CEILING`, and how many older ones there are), and when the caller's previous thread was cleared (the investigation was closed),
  * if it was and no thread has been started since.
  */
-export const assistantThreadResponseSchema = z.strictObject({ turns: z.array(assistantThreadTurnSchema).max(THREAD_READ_TURNS_CEILING), earlierTurns: wholeCount, previousThreadClearedAt: z.iso.datetime().nullable(), /** The count a turn of this person reads before it starts: it rises when the person clears their thread and when the investigation is closed, so a window can tell that its turns are from before. */ epoch: wholeCount.optional() });
+export const assistantThreadResponseSchema = z.strictObject({ ...answerTagFields, turns: z.array(assistantThreadTurnSchema).max(THREAD_READ_TURNS_CEILING), earlierTurns: wholeCount, previousThreadClearedAt: z.iso.datetime().nullable(), /** The count a turn of this person reads before it starts: it rises when the person clears their thread and when the investigation is closed, so a window can tell that its turns are from before. */ epoch: wholeCount.optional() });
 
 /** `POST /v1/assistant/investigations/{id}/thread/clear`: no member in the body; the answer says whether a thread of the caller was deleted (false: they had none), and holds nothing else. */
 export const assistantThreadClearRequestSchema = z.strictObject({});
@@ -241,6 +242,7 @@ export const assistantThreadListQuerySchema = z.strictObject({
 
 export const assistantThreadListItemSchema = chatInvestigationSchema.omit({ id: true }).extend({
   investigationId: chatInvestigationSchema.shape.id,
+  ...answerTagFields,
   /** When the last turn of the thread was stored (the date of the last question). */
   lastQuestionAt: z.iso.datetime(),
   /** How many turns the thread holds; 0 for a thread that has none yet. */

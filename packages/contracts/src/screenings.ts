@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { watchlistSummarySchema } from './watchlists.js';
 
 /** The reasons an element was not screened at all. `unavailable` is one reason for an element that is gone, denied or unreadable, so that a masked or forbidden element is not told apart from a missing one. */
@@ -67,6 +68,7 @@ const screeningUncountedCoverageSchema = z.strictObject({ complete: screeningCov
 
 /** `GET /v1/investigations/:id/screenings/:screeningId`: one screening as the person who ran it may read it now, with every element checked again against their access and mask. */
 export const screeningResponseSchema = z.strictObject({
+  ...answerTagFields,
   screeningId: z.string().min(1),
   lists: z.array(listUsedSchema),
   elements: z.array(screeningElementSchema),

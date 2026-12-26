@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { SUMMARY_DEFAULTS } from './ai.js';
 import { askAnswerSchema, askContinueRequestSchema } from './ask-question.js';
 import { edgeRefSchema, elementRefSchema, titleCutSchema } from './graph.js';
@@ -307,6 +308,7 @@ export type AssistantOverview = z.infer<typeof assistantOverviewSchema>;
 export const assistantTurnAnswerSchema = z.union([
   z
     .strictObject({
+      ...answerTagFields,
       status: z.literal('answered'),
       route: z.literal('refuse'),
       cause: z.enum(ASSISTANT_REFUSAL_CAUSES),
@@ -317,24 +319,26 @@ export const assistantTurnAnswerSchema = z.union([
       screenings: screeningNotesSchema.optional(),
     })
     .refine((answer) => answer.overview === undefined || (answer.cause === 'verdict' && answer.sentence === ASSISTANT_REFUSAL_SENTENCES.verdict), { message: 'only a verdict refusal carries an overview, and its sentence stays the fixed one', path: ['overview'] }),
-  z.strictObject({ status: z.literal('not-answered'), route: z.enum(['ask', 'view']), sentence: text, screenings: screeningNotesSchema.optional() }),
+  z.strictObject({ ...answerTagFields, status: z.literal('not-answered'), route: z.enum(['ask', 'view']), sentence: text, screenings: screeningNotesSchema.optional() }),
   /**
    * A question that asks only what types or links mean, answered by the server from the operator's text: each type the mapping describes with its description as the operator wrote it, and the fixed sentence for the types it does not. No model wrote any of it.
    */
   z.strictObject({
+    ...answerTagFields,
     status: z.literal('meaning'),
     described: z.array(z.strictObject({ typeKind: z.enum(['entity', 'relationship']), type: text.max(ASSISTANT_CITATION_TITLE_MAX), description: text.max(300) })).max(ASSISTANT_MEANING_NAMES_MAX),
     noDescription: z.strictObject({ sentence: text, names: z.array(text.max(ASSISTANT_CITATION_TITLE_MAX)).min(1).max(ASSISTANT_MEANING_NAMES_MAX) }).optional(),
   }).refine((answer) => answer.described.length > 0 || answer.noDescription !== undefined, { message: 'a meaning answer says something', path: ['described'] }),
   /** A question about what a type means, when the mapping gives the type no description: the fixed sentence the server wrote from the names of the profile, and the names. No element is cited and no model's word is shown. */
-  z.strictObject({ status: z.literal('no-description'), route: z.enum(['ask', 'view']), sentence: text, names: z.array(text.max(ASSISTANT_CITATION_TITLE_MAX)).min(1).max(40), screenings: screeningNotesSchema.optional() }),
+  z.strictObject({ ...answerTagFields, status: z.literal('no-description'), route: z.enum(['ask', 'view']), sentence: text, names: z.array(text.max(ASSISTANT_CITATION_TITLE_MAX)).min(1).max(40), screenings: screeningNotesSchema.optional() }),
   /** A failure of the model's service; `readStarted` is false when no read of the source began, and `retryAfterSeconds` is present only when the service said how long to wait. */
-  z.strictObject({ status: z.literal('unavailable'), kind: z.enum(ASSISTANT_FAILURE_KINDS), readStarted: z.boolean(), retryAfterSeconds: z.number().int().positive().optional() }),
-  z.strictObject({ status: z.literal('too-large'), sentence: text }),
+  z.strictObject({ ...answerTagFields, status: z.literal('unavailable'), kind: z.enum(ASSISTANT_FAILURE_KINDS), readStarted: z.boolean(), retryAfterSeconds: z.number().int().positive().optional() }),
+  z.strictObject({ ...answerTagFields, status: z.literal('too-large'), sentence: text }),
   /** A turn of the tool loop that reached one of its limits: it ran nothing more, and the sentence is the fixed one of the limit. */
-  z.strictObject({ status: z.literal('limit'), limit: z.enum(ASSISTANT_LIMITS), sentence: text, reads: z.array(assistantReadSchema).max(20), screenings: screeningNotesSchema.optional() }),
+  z.strictObject({ ...answerTagFields, status: z.literal('limit'), limit: z.enum(ASSISTANT_LIMITS), sentence: text, reads: z.array(assistantReadSchema).max(20), screenings: screeningNotesSchema.optional() }),
   /** The `ask` route: Ask's own answer, a result with its cited summary and sources, a heavy stop with its token, or a refusal with its cause. */
   z.strictObject({
+    ...answerTagFields,
     status: z.literal('answered'),
     route: z.literal('ask'),
     answer: askAnswerSchema,
@@ -349,19 +353,20 @@ export const assistantTurnAnswerSchema = z.union([
     /** The line the server wrote for each screening that ran in this turn, with its ID. */
     screenings: screeningNotesSchema.optional(),
   }),
-  z.strictObject({ status: z.literal('continue-invalid'), sentence: text }),
+  z.strictObject({ ...answerTagFields, status: z.literal('continue-invalid'), sentence: text }),
   /** A choice whose token is altered, old, another person's, another investigation's or another masking's, whose intent changed, or whose element is no longer readable: nothing was read. */
-  z.strictObject({ status: z.literal('choice-invalid'), sentence: text }),
+  z.strictObject({ ...answerTagFields, status: z.literal('choice-invalid'), sentence: text }),
   /** A message that carried a summary that can no longer be used, whatever the cause: no answer was built from it. */
-  z.strictObject({ status: z.literal('summary-invalid'), sentence: text }),
+  z.strictObject({ ...answerTagFields, status: z.literal('summary-invalid'), sentence: text }),
   /** A decision whose confirmation is unknown, used, expired, replaced, another person's, another investigation's, source's or masking's, whose plan is altered or whose message or view is not the one it was made for: nothing was read. */
-  z.strictObject({ status: z.literal('confirmation-invalid'), sentence: text }),
+  z.strictObject({ ...answerTagFields, status: z.literal('confirmation-invalid'), sentence: text }),
   /** The decision to cancel a waiting confirmation: the pending state is dropped and nothing was read. */
-  z.strictObject({ status: z.literal('cancelled') }),
+  z.strictObject({ ...answerTagFields, status: z.literal('cancelled') }),
   /**
    * A heavy step of the loop waits for the analyst: the pending id and the signed plan the decision sends back, what the step would read (its tool and kind, the subject, the count with its quality, the size of the page) and the reads made so far. Nothing of the step was read.
    */
   z.strictObject({
+    ...answerTagFields,
     status: z.literal('confirmation'),
     pendingId: z.string().uuid(),
     plan: z.string().max(ASSISTANT_PLAN_MAX_CHARACTERS).regex(ASSISTANT_PLAN_PATTERN),
@@ -379,12 +384,14 @@ export const assistantTurnAnswerSchema = z.union([
   }),
   /** A message the assistant cannot place on one element: the fixed question naming the entity type, and each element it may mean as the analyst sees it, with what the panel sends when it is picked. Nothing was read for the intent. */
   z.strictObject({
+    ...answerTagFields,
     status: z.literal('clarification'),
     question: text,
     candidates: z.array(z.strictObject({ title: text, type: text, choice: assistantChoiceSchema })).min(1).max(ASSISTANT_CLARIFICATION_MAX_CANDIDATES),
   }),
   /** The view route: sentences that each cite elements read again through the gate and kept by the checks, the citations they name, the model that wrote them and the calls the turn made. */
   z.strictObject({
+    ...answerTagFields,
     status: z.literal('answered'),
     route: z.literal('view'),
     blocks: assistantBlocksSchema,
@@ -404,6 +411,7 @@ export const assistantTurnAnswerSchema = z.union([
   }),
   /** The `ask` or the `view` route (the route the message was placed on) after tool steps: sentences that each cite elements the steps returned, or the line of a read (to state what it found, including nothing), kept by the checks, the citations of elements they name (none when every sentence cites reads only), the model that wrote them, the calls the turn made and the steps it ran. */
   z.strictObject({
+    ...answerTagFields,
     status: z.literal('answered'),
     route: z.enum(['ask', 'view']),
     blocks: assistantBlocksSchema,
@@ -430,6 +438,7 @@ export const assistantTurnAnswerSchema = z.union([
   }),
   /** The view route, asked for as a table: the rows that the checks kept, each citing the elements it reads, the citations they name, the coverage the server writes, the model and the calls. */
   z.strictObject({
+    ...answerTagFields,
     status: z.literal('answered'),
     route: z.literal('view'),
     blocks: assistantBlocksSchema,
@@ -446,6 +455,7 @@ export const assistantTurnAnswerSchema = z.union([
   }),
   /** The view route, asked for as a table, after tool steps: the table over the elements of the reads, with the steps and the reads of the turn. */
   z.strictObject({
+    ...answerTagFields,
     status: z.literal('answered'),
     route: z.literal('view'),
     blocks: assistantBlocksSchema,
@@ -465,7 +475,7 @@ export const assistantTurnAnswerSchema = z.union([
     screenings: screeningNotesSchema.optional(),
   }),
   /** A message over the limit of words: nothing was sent to a model and nothing was read. */
-  z.strictObject({ status: z.literal('too-long'), words: z.number().int().positive(), limit: z.number().int().positive() }),
+  z.strictObject({ ...answerTagFields, status: z.literal('too-long'), words: z.number().int().positive(), limit: z.number().int().positive() }),
 ]);
 
 export type AssistantTurnAnswer = z.infer<typeof assistantTurnAnswerSchema>;

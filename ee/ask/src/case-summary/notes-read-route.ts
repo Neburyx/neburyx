@@ -67,6 +67,7 @@ export function createReadAiNotesRoute(options: { readonly maxRefs: () => number
     query: aiNotesQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: aiNotesResponseSchema,
+    answerTags: 'investigation',
     async handler(request: ExtensionRequest): Promise<AiNotesResponse> {
       const { investigation, aiNotes } = request;
       const { readElements, investigationReadable, sourceReadable } = gateClientOf(request);

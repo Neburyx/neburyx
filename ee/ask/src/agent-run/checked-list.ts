@@ -493,6 +493,7 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
     query: agentCheckedListQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: agentCheckedListResponseSchema,
+    answerTags: 'investigation',
     async handler(request: ExtensionRequest): Promise<AgentCheckedListResponse> {
       const { id, runId } = request.params as { id: string; runId: string };
       if (request.investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });

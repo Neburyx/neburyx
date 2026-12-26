@@ -152,6 +152,7 @@ export function createAgentRunResultRoute(options: AgentRunResultOptions): Exten
     query: agentRunStatusQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: agentRunResultResponseSchema,
+    answerTags: 'investigation',
     async handler(request: ExtensionRequest): Promise<Result> {
       const { id, runId } = request.params as AgentRunStatusParams;
       if (request.investigation === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });

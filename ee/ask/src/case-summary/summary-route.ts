@@ -43,6 +43,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
     capability: 'ai',
     requestSchema: summaryRequestSchema,
     responseSchema: summaryResponseSchema,
+    answerTags: 'body',
     idempotent: {
       sourceOf: (body) => summaryRequestSchema.parse(body).sourceId,
       recheck: async (request) => {

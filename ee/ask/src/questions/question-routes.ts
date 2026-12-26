@@ -455,6 +455,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
     oneDecision: true,
     requestSchema: askQuestionRequestSchema,
     responseSchema: askAnswerSchema,
+    answerTags: 'body',
     async handler(request) {
       const capabilities = capabilitiesOf(request);
       const body = askQuestionRequestSchema.parse(request.body);
@@ -510,6 +511,7 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
     oneDecision: true,
     requestSchema: askContinueRequestSchema,
     responseSchema: askAnswerSchema,
+    answerTags: 'body',
     async handler(request) {
       const capabilities = capabilitiesOf(request);
       const body = askContinueRequestSchema.parse(request.body);

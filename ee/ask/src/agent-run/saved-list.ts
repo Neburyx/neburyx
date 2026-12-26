@@ -314,6 +314,7 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
     query: savedCheckedListQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: savedCheckedListResponseSchema,
+    answerTags: 'investigation',
     async handler(request: ExtensionRequest): Promise<SavedCheckedListResponse> {
       const bound = request.investigation;
       if (bound === undefined) throw new ExtensionRefusal({ code: 'NOT_FOUND' });

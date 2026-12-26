@@ -1954,6 +1954,7 @@ The three roles are `administrator`, `investigator` and `viewer` (`packages/cont
 - With no `auth.mode`, `communityPolicy` (`services/api/src/seams/community-seams.ts`) allows the one local person every configured source and masks nothing.
 - With one, the role policy (`ee/policy`) allows a source only with a grant for it ([grants](grants.md)) and masks the `pii` values of it for every role ([masking](#masking)). Roles limit no other data.
 - `GET /v1/me` reports `viewSensitive: true` for every source; the value is written in `services/api/src/app.ts` and nothing reads it. `maskedByPolicy` is what says whether the person's values are masked.
+- For a signed-in person, each source of `GET /v1/me` and each answer the page keeps carry `allowanceTag` (what the source allows them; a grant on another source leaves it as it was), `sourceTag` (which source it is) and `reusable` (false where a type is hidden from them or no decision was made). Both texts are keyed hashes and hold no name, id or role. A source whose decision cannot be made is still listed for a person who holds a grant for it, with no text and nothing offered on it.
 - Grants are given by the host command: there is no admin console and no per-team grant.
 
 Where a role matters, it is a check in code, and these are all of them:

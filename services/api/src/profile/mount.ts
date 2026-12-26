@@ -1,7 +1,7 @@
 import { markAskRunner, markReadElements } from './ai-reads.js';
 import { currentGate } from './current-gate.js';
 import { unchangedPerson } from '../seams/work-person.js';
-import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AnswerTags, type ExtensionRoute, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
@@ -17,7 +17,7 @@ import { hasRevealPermit, revealedSourceOf } from '../masking/reveal-permit.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { confirmedStream, createStreamWriter, wantsStream } from './stream.js';
-import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { keepingDecisions, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 import type { RouteCatalogs } from '../registry/route-catalogs.js';
 
 /** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
@@ -90,6 +90,8 @@ export interface ExtensionMount {
   readonly sensitivityVersion?: ExtensionRequest['sensitivityVersion'];
   readonly mappingVersion?: ExtensionRequest['mappingVersion'];
   readonly sourceIdentity?: ExtensionRequest['sourceIdentity'];
+  /** What an answer says of one source, from the decision made for the caller while the request was answered; absent, no answer says anything. */
+  readonly answerTagsFor?: (principal: Principal, sourceId: string) => AnswerTags;
   /** The approved lists for one request, with the request's signal; absent, the extension has none. */
   readonly watchlistsFor?: (context: { readonly signal: AbortSignal }) => ExtensionRequest['watchlists'];
   /** The signal that is aborted when the client gives up the request. */
@@ -108,6 +110,20 @@ export async function withExtensionAnswer(extension: ProfileExtension | undefine
     return undefined;
   });
   return has === undefined ? answer : { ...answer, savedCheckedList: has };
+}
+
+const namesSourceSchema = z.looseObject({ sourceId: z.string() });
+const sourceRowsSchema = z.looseObject({ items: z.array(namesSourceSchema) });
+const answerObjectSchema = z.looseObject({});
+
+/** The reply with what is said of its source beside it, or of each row's source beside the row: see `ExtensionRoute.answerTags`. A reply of another shape is left to its schema to refuse. */
+function withAnswerTags(reply: unknown, of: NonNullable<ExtensionRoute['answerTags']>, sourceId: string | undefined, tagsOf: (sourceId: string) => AnswerTags): unknown {
+  if (of === 'items') {
+    const listed = sourceRowsSchema.safeParse(reply);
+    return listed.success ? { ...listed.data, items: listed.data.items.map((item) => ({ ...item, ...tagsOf(item.sourceId) })) } : reply;
+  }
+  const answer = answerObjectSchema.safeParse(reply);
+  return answer.success && sourceId !== undefined ? { ...answer.data, ...tagsOf(sourceId) } : reply;
 }
 
 export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExtension, mount: ExtensionMount): void {
@@ -131,7 +147,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
         exposeHeadRoute: false,
         ...(route.bodyLimit === undefined ? {} : { bodyLimit: route.bodyLimit }),
         config: { permission: route.permission, ...(route.changesOnRead === true ? { changesOnRead: true as const } : {}), ...(route.capability === undefined ? {} : { capability: AI_ROUTE_CAPABILITY }) },
-        handler: async (request, replyOut) => {
+        handler: (request, replyOut) => keepingDecisions(async () => {
           const principal = principalOf(request);
           let body: unknown;
           const live = mount.previewOn && route.active?.() !== false;
@@ -301,6 +317,11 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             if (refusal.code === 'SOURCE_UNAVAILABLE') throw new AppError(refusal.code, details, refusal.reason);
             throw new AppError(refusal.code, details);
           }
+          const tagsFor = mount.answerTagsFor;
+          if (route.answerTags !== undefined && tagsFor !== undefined) {
+            const named = route.answerTags === 'body' ? namesSourceSchema.safeParse(body).data?.sourceId : investigation?.sourceId;
+            reply = withAnswerTags(reply, route.answerTags, named, (sourceId) => tagsFor(principal, sourceId));
+          }
           const parsed = route.responseSchema.safeParse(reply);
           if (!parsed.success) {
             request.log.error({ event: 'extension.reply_invalid', extension: extension.name }, 'an extension reply did not match its schema');
@@ -390,7 +411,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           await stillRevealing();
           if (answer.replayed) replyOut.header(IDEMPOTENT_REPLAY_HEADER, 'true');
           return replyOut.code(answer.statusCode).send(answer.body);
-        },
+        }),
       });
     }
   }

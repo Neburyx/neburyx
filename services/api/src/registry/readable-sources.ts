@@ -17,19 +17,30 @@ export async function policyAnswer<T>(ask: () => Promise<T>): Promise<T> {
 
 type ReadableDecision = Extract<PolicyDecision, { allowed: true }>;
 
+const askEach = (policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined) =>
+  Promise.all(mapping.sources.map(async (source) => ({ source, decision: await policyAnswer(() => sourceDecisionOf(policy, { principal, sourceId: source.id }, declaredTypesOf)) })));
+
+const undecided = (decision: PolicyDecision): boolean => !decision.allowed && decision.reason === 'policy-unavailable';
+
 /**
  * The sources a list may name, each with the decision on it: those the mapping holds and the policy allows. A policy that cannot answer is an error and never an empty list, so that an empty list always says that nothing is
  * readable.
  */
 async function decidedSources(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined) {
-  const decided = await Promise.all(mapping.sources.map(async (source) => ({ source, decision: await policyAnswer(() => sourceDecisionOf(policy, { principal, sourceId: source.id }, declaredTypesOf)) })));
-  if (decided.some(({ decision }) => !decision.allowed && decision.reason === 'policy-unavailable')) throw new AppError('INTERNAL_ERROR');
+  const decided = await askEach(policy, mapping, principal, declaredTypesOf);
+  if (decided.some(({ decision }) => undecided(decision))) throw new AppError('INTERNAL_ERROR');
   return decided.flatMap(({ source, decision }) => (decision.allowed ? [{ source, decision }] : []));
 }
 
-/** The decision on each source of `decidedSources`, by its id. */
-export async function readableSources(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf?: DeclaredTypesOf): Promise<ReadonlyMap<string, ReadableDecision>> {
-  return new Map((await decidedSources(policy, mapping, principal, declaredTypesOf)).map(({ source, decision }) => [source.id, decision]));
+/**
+ * The sources `/v1/me` lists, each with the decision on it. One whose decision cannot be made is listed too, with none, where the person holds a grant for it, so that a page can tell what is not known now from what is no longer
+ * theirs; of a source they hold no grant for, it is an error, as for every other list.
+ */
+export async function sourcesOfPerson(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf?: DeclaredTypesOf): Promise<ReadonlyMap<string, ReadableDecision | undefined>> {
+  const decided = await askEach(policy, mapping, principal, declaredTypesOf);
+  const granted = new Set(principal.grants?.map((grant) => grant.sourceId));
+  if (decided.some(({ source, decision }) => undecided(decision) && !granted.has(source.id))) throw new AppError('INTERNAL_ERROR');
+  return new Map(decided.flatMap(({ source, decision }): [string, ReadableDecision | undefined][] => (decision.allowed ? [[source.id, decision]] : undecided(decision) ? [[source.id, undefined]] : [])));
 }
 
 /** Each source of `decidedSources` as the person may be told of it, by its id. */

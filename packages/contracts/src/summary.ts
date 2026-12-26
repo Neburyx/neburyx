@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
 import { storedEdgeRefSchema } from './graph.js';
 import { countSchema, edgeRefSchema, edgeSchema, elementRefSchema, nodeSchema } from './graph.js';
@@ -65,13 +66,13 @@ const coverageSchema = z.strictObject({ retrieval: text, summary: text });
 const draftFields = { sentences: z.array(summaryResponseSentenceSchema), citations: z.array(citationSchema), coverage: coverageSchema, removedCount: callCount, sent: z.string(), model: text, calls: callCount.min(1), summaryToken: text };
 
 export const summaryResponseSchema = z.union([
-  z.strictObject({ status: z.literal('ok'), ...draftFields }),
-  z.strictObject({ status: z.literal('partial'), ...draftFields }),
-  z.strictObject({ status: z.literal('unsupported'), removedCount: callCount, coverage: coverageSchema, sent: z.string(), model: text, calls: callCount.min(1) }),
-  z.strictObject({ status: z.literal('tooLarge'), limit: z.literal('elements'), elements: z.number().int().nonnegative(), cap: z.number().int().nonnegative() }),
-  z.strictObject({ status: z.literal('tooLarge'), limit: z.literal('text'), estimatedTokens: z.number().int().nonnegative(), cap: z.number().int().positive() }),
-  z.strictObject({ status: z.literal('timeLimit'), calls: callCount }),
-  z.strictObject({ status: z.literal('failed'), kind: z.enum(SUMMARY_FAILURE_KINDS), calls: callCount }),
+  z.strictObject({ ...answerTagFields, status: z.literal('ok'), ...draftFields }),
+  z.strictObject({ ...answerTagFields, status: z.literal('partial'), ...draftFields }),
+  z.strictObject({ ...answerTagFields, status: z.literal('unsupported'), removedCount: callCount, coverage: coverageSchema, sent: z.string(), model: text, calls: callCount.min(1) }),
+  z.strictObject({ ...answerTagFields, status: z.literal('tooLarge'), limit: z.literal('elements'), elements: z.number().int().nonnegative(), cap: z.number().int().nonnegative() }),
+  z.strictObject({ ...answerTagFields, status: z.literal('tooLarge'), limit: z.literal('text'), estimatedTokens: z.number().int().nonnegative(), cap: z.number().int().positive() }),
+  z.strictObject({ ...answerTagFields, status: z.literal('timeLimit'), calls: callCount }),
+  z.strictObject({ ...answerTagFields, status: z.literal('failed'), kind: z.enum(SUMMARY_FAILURE_KINDS), calls: callCount }),
 ]);
 
 export type SummaryResponse = z.infer<typeof summaryResponseSchema>;

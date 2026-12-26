@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { AGENT_RUN_CAUSES, AGENT_RUN_ENDED_STATES, agentRunCauseFits } from './audit.js';
 import { readViewKeys } from './view-keys.js';
 
@@ -140,6 +141,7 @@ const agentRunStatusStepSchema = agentRunStepSchema.omit({ outcomes: true }).ext
  * Where the figures cannot be told as the person's access now stands, what was used is left out (`elapsedMs`, every `used`, `refusedSteps`, `modelCalls`, `notRead` and the steps' counts) and the configured limits stay.
  */
 export const agentRunStatusResponseSchema = z.strictObject({
+  ...answerTagFields,
   runId: z.uuid(),
   state: z.enum(AGENT_RUN_STATES),
   cause: z.enum(AGENT_RUN_CAUSES).optional(),
@@ -167,6 +169,7 @@ export type AgentRunCancelResponse = z.infer<typeof agentRunCancelResponseSchema
  */
 export const agentRunContinuationResponseSchema = z
   .strictObject({
+    ...answerTagFields,
     runId: z.uuid(),
     waitId: z.uuid(),
     stepKey: agentRunStepSchema.shape.key,

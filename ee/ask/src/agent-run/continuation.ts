@@ -76,6 +76,7 @@ export function createAgentRunContinuationRoute(options: AgentRunContinuationOpt
     query: agentRunStatusQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: agentRunContinuationResponseSchema,
+    answerTags: 'investigation',
     async handler(request: ExtensionRequest): Promise<AgentRunContinuationResponse> {
       const { runId } = request.params as AgentRunStatusParams;
       if (request.investigation !== undefined) await requireRunGrant(request, request.investigation, RUN_CONTINUATION_READ_ACTION, runId);

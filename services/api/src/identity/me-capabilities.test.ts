@@ -44,7 +44,7 @@ describe('GET /v1/me capabilities', () => {
 
   const holding = (role: ResolvedPrincipal['role'], viewSensitive: boolean): ResolvedPrincipal => ({ ...person(role), grants: [{ sourceId: 'alpha', viewSensitive }] });
   const sourcesOf = async (principal: ResolvedPrincipal, policy?: PolicyProvider) => meResponseSchema.parse((await meOf(principal, [ALPHA], policy)).json()).sources;
-  const answer = (viewSensitive: boolean, canReveal: boolean) => [{ sourceId: 'alpha', viewSensitive, maskedByPolicy: true, canReveal, synthetic: true, access: expect.any(String) }];
+  const answer = (viewSensitive: boolean, canReveal: boolean) => [{ sourceId: 'alpha', viewSensitive, maskedByPolicy: true, canReveal, synthetic: true, access: expect.any(String), allowanceTag: expect.any(String), sourceTag: expect.any(String), reusable: true }];
 
   it.each([
     ['an Administrator with a grant on it', 'administrator', false],
@@ -59,6 +59,18 @@ describe('GET /v1/me capabilities', () => {
     ['a Viewer whose grant carries the flag', holding('viewer', true)],
   ])('says for %s that it is masked and cannot be unmasked', async (_name, principal) => {
     expect(await sourcesOf(principal, createRolePolicy({ reveal: true }))).toEqual(answer(false, false));
+  });
+
+  const undecidable = (): PolicyProvider => ({ ...createRolePolicy(), decideSource: () => Promise.resolve({ allowed: false, reason: 'policy-unavailable' }) });
+
+  it('lists a source the person holds a grant for where its decision cannot be made, with no text, nothing offered on it and not to be kept', async () => {
+    expect(await sourcesOf(holding('investigator', true), undecidable())).toEqual([{ sourceId: 'alpha', viewSensitive: false, maskedByPolicy: true, canReveal: false, synthetic: true, reusable: false }]);
+  });
+
+  it('is an error where no decision can be made on a source the person holds no grant for, and names no source', async () => {
+    const response = await meOf({ ...person('administrator'), grants: [] }, [ALPHA], undecidable());
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain('alpha');
   });
 
   it('asks the policy about no source for a person with no role', async () => {

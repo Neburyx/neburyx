@@ -95,6 +95,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
     query: agentRunStatusQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: agentRunStatusResponseSchema,
+    answerTags: 'investigation',
     async handler(request: ExtensionRequest): Promise<AgentRunStatusResponse> {
       const { runId } = request.params as AgentRunStatusParams;
       const { investigation } = request;

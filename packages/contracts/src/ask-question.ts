@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { ASK_ENTITY_TEXT_MAX_LENGTH, ASK_QUESTION_MAX_CODE_POINTS, ASK_REFUSAL_CAUSES, ASK_SUMMARY_MAX_SENTENCE_LENGTH, ASK_VALUE_NOT_FIT_KINDS, askRunResultSchema, askSummarySchema, isHeavyResult } from './ask.js';
 import { ASK_FOLDER_LIMITS, ASK_SAVED_PATTERN_INTENT, isParameterName } from './ask-folder.js';
 import { savedPatternNameSchema } from './saved-pattern.js';
@@ -95,7 +96,7 @@ const refusedSchema = z
   .refine((refused) => (refused.cause === 'value-not-fit') === (refused.valueNotFit !== undefined), { message: 'a value that does not fit comes with its kind and types, and no other cause does', path: ['valueNotFit'] });
 
 /** What both routes answer: the answered question with its result, or the refusal with its cause. */
-export const askAnswerSchema = z.union([z.strictObject({ answered: answeredSchema }), z.strictObject({ refused: refusedSchema })]);
+export const askAnswerSchema = z.union([z.strictObject({ ...answerTagFields, answered: answeredSchema }), z.strictObject({ ...answerTagFields, refused: refusedSchema })]);
 
 export type AskQuestionRequest = z.infer<typeof askQuestionRequestSchema>;
 export type AskContinueRequest = z.infer<typeof askContinueRequestSchema>;

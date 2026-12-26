@@ -2926,8 +2926,8 @@ export const mutants: readonly Mutant[] = [
     id: 'the-sources-of-a-person-with-no-role-are-decided',
     edits: [{
       file: 'services/api/src/app.ts',
-      find: 'principal.role === null ? new Map<string, never>() : readableSources(policy, mapping, principal, options.declaredTypesOf),',
-      replace: 'readableSources(policy, mapping, principal, options.declaredTypesOf),',
+      find: 'principal.role === null ? new Map<string, never>() : sourcesOfPerson(policy, mapping, principal, options.declaredTypesOf),',
+      replace: 'sourcesOfPerson(policy, mapping, principal, options.declaredTypesOf),',
     }],
     cases: [{
       path: 'listings',

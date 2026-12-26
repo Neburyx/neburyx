@@ -1,6 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { COMMUNITY_POLICY_VERSION, policyDecisionSchema, type PolicyDecision, type SourceAuthorizationRequest } from '@neburyx/contracts';
+import { allowanceOf, COMMUNITY_POLICY_VERSION, policyDecisionSchema, type PolicyDecision, type SourceAuthorizationRequest } from '@neburyx/contracts';
 import { z } from 'zod';
+import { restrictionKeyOf, restrictionOf } from '../mapping/narrow.js';
 import { AppError } from '../errors.js';
 import { personDecisionOf, type PolicyProvider } from '../seams/seams.js';
 
@@ -22,6 +24,35 @@ const sourceAnswerSchema = z.discriminatedUnion('allowed', [z.object({ allowed: 
 const PERSON_VERSION = /^(administrator|investigator|viewer)\.g(0|[1-9][0-9]*)$/;
 /** The version of a signed-in person's decision, written from what the request holds of them; a person with no role or no grants version has none. */
 const versionOfPerson = ({ role, grantsVersion }: SourceAuthorizationRequest['principal']): string | undefined => (role === null || grantsVersion === undefined ? undefined : `${role}.g${grantsVersion}`);
+
+/** The first decision of a request on a source, and whether a later one of the same request was another. */
+interface Made {
+  readonly first: PolicyDecision;
+  other?: true;
+}
+
+const made = new AsyncLocalStorage<Map<string, Made>>();
+const madeKey = (principalId: string, sourceId: string): string => JSON.stringify([principalId, sourceId]);
+const allowedOf = (decision: PolicyDecision): string => (decision.allowed ? JSON.stringify([allowanceOf(decision.policyVersion), restrictionKeyOf(restrictionOf(decision))]) : decision.reason);
+
+/** Runs `work` keeping what was decided in it for each person and source, so that what an answer says of its source comes from the decisions it was made under and not from one asked afterwards. */
+export const keepingDecisions = <T>(work: () => T): T => made.run(new Map(), work);
+
+/** The decision the request was answered under; none where the first refused the source, or where a later one refused it or allowed something else of it, as nothing says which of the two made the answer. */
+export function decisionMadeFor(principalId: string, sourceId: string): PolicyDecision | undefined {
+  const kept = made.getStore()?.get(madeKey(principalId, sourceId));
+  return kept === undefined || kept.other === true || !kept.first.allowed ? undefined : kept.first;
+}
+
+function keep({ principal, sourceId }: SourceAuthorizationRequest, decision: PolicyDecision): PolicyDecision {
+  const kept = made.getStore();
+  if (kept === undefined) return decision;
+  const key = madeKey(principal.id, sourceId);
+  const held = kept.get(key);
+  if (held === undefined) kept.set(key, { first: decision });
+  else if (allowedOf(decision) !== allowedOf(held.first)) held.other = true;
+  return decision;
+}
 
 function answerOf(decision: unknown): PolicyDecision {
   const parsed = policyDecisionSchema.safeParse(decision);
@@ -46,6 +77,10 @@ function restrictsOnly(decision: Extract<PolicyDecision, { allowed: true }>, dec
  * the version `none` for a person a sign-in resolved, or a restricted type.
  */
 export async function sourceDecisionOf(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf?: DeclaredTypesOf): Promise<PolicyDecision> {
+  return keep(request, await decidedOn(policy, request, declaredTypesOf));
+}
+
+async function decidedOn(policy: PolicyProvider, request: SourceAuthorizationRequest, declaredTypesOf: DeclaredTypesOf | undefined): Promise<PolicyDecision> {
   const person = await personAnswerOf(policy, request.principal);
   if (!person.allowed) return person;
   const community = person.policyVersion === COMMUNITY_POLICY_VERSION;

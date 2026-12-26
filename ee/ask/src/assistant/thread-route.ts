@@ -50,6 +50,7 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
     query: threadQuerySchema,
     investigation: { param: 'id', missing: 'NOT_FOUND' },
     responseSchema: assistantThreadResponseSchema,
+    answerTags: 'investigation',
     async handler(request: ExtensionRequest): Promise<AssistantThreadResponse> {
       const { investigation } = request;
       const store = options.threads();

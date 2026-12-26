@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { AGENT_LEAD_NOT_DONE_CODES, AGENT_LEAD_REASONS, AGENT_RUN_MAX_LEAD_REFERENCES, AGENT_RUN_MAX_LEADS } from './agent-run-record.js';
 import { AGENT_COUNT_QUALITIES, AGENT_FINDING_NOT_DONE_MAX, AGENT_PATTERN_LABEL_MAX, AGENT_PLAN_PATTERNS_MAX, AGENT_STEP_OUTCOME_CODES, AGENT_STEP_OUTCOMES_MAX, AGENT_STEP_STATES, agentRunCountSchema } from './agent-runs.js';
 import { ASSISTANT_STEP_OUTCOMES } from './audit.js';
@@ -57,6 +58,7 @@ export const agentRunResultPatternSchema = z.strictObject({
  * For a person a type is hidden from, what was used is left out: the reads used, `notRead`, every step and outcome count, the coverage and a call's cost.
  */
 export const agentRunResultResponseSchema = z.strictObject({
+  ...answerTagFields,
   runId: z.uuid(),
   state: z.enum(AGENT_RESULT_STATES),
   planVersion: z.string().min(1).max(64),

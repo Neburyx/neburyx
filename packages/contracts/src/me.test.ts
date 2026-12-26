@@ -33,3 +33,26 @@ describe('meResponseSchema', () => {
     expect(meResponseSchema.safeParse(value).success).toBe(false);
   });
 });
+
+describe('what a source of /v1/me says of the person', () => {
+  const source = { sourceId: 'fincrime', viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true };
+  const listed = (extra: object) => meResponseSchema.safeParse({ ...valid, sources: [{ ...source, ...extra }] });
+  const tag = 'a'.repeat(43);
+
+  it('takes a text of the allowance, a text of the source and whether it may be kept', () => {
+    expect(listed({ allowanceTag: tag, sourceTag: tag, reusable: true }).success).toBe(true);
+    expect(listed({ reusable: false }).success).toBe(true);
+  });
+
+  it('adds no field with no sign-in', () => {
+    expect(Object.keys(meResponseSchema.parse({ ...valid, sources: [source] }).sources[0] ?? {})).toEqual(Object.keys(source));
+  });
+
+  it.each([
+    ['an allowance text that is a name', { allowanceTag: 'investigator' }],
+    ['a source text of another length', { sourceTag: `${tag}a` }],
+    ['a flag that is not yes or no', { reusable: 'yes' }],
+  ])('rejects %s', (_name, extra) => {
+    expect(listed(extra).success).toBe(false);
+  });
+});

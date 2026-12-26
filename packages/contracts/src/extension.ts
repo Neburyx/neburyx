@@ -502,6 +502,11 @@ export interface ExtensionRoute {
   readonly query?: ZodType;
   /** A route about one investigation of the caller: the path parameter that names it and the code a miss is answered with, before the handler runs. The request then carries `investigation` with the source of the record. */
   readonly investigation?: { readonly param: string; readonly missing: 'NOT_FOUND' | 'ACCESS_DENIED' };
+  /**
+   * Set where the page keeps what the route answers: the application adds `answerTagFields`, from the decision on the source made while the request was answered, to the answer, whose source is the `sourceId` of the body or that of the investigation
+   * of the path; for `items`, to each of the answer's `items`, by the item's `sourceId`. The response schema takes the fields.
+   */
+  readonly answerTags?: 'body' | 'investigation' | 'items';
   /** Required for a `POST` route and refused on a `GET` route: the strict schema of the body. */
   readonly requestSchema?: ZodType;
   readonly responseSchema: ZodType;

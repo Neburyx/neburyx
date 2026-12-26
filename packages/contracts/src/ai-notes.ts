@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { edgeRefSchema, elementRefSchema, titleCutSchema } from './graph.js';
 import type { InvestigationSave } from './investigations.js';
 import { sourcePolicyVersionSchema } from './policy.js';
@@ -113,6 +114,6 @@ const aiNotesSentenceSchema = z.strictObject({ text, citations: z.array(aiNotesC
 const aiNotesEntrySchema = z.strictObject({ tokenId: text, label: z.literal('AI-drafted'), model: text, generatedAt: z.iso.datetime(), sentences: z.array(aiNotesSentenceSchema), coverage: text.optional() });
 
 /** What the read answers: the entries in the order they were copied, and any entry that was not read, with a fixed reason. */
-export const aiNotesResponseSchema = z.strictObject({ entries: z.array(aiNotesEntrySchema), skipped: z.array(z.strictObject({ tokenId: text, reason: z.enum(['too-large', 'unreadable']) })) });
+export const aiNotesResponseSchema = z.strictObject({ ...answerTagFields, entries: z.array(aiNotesEntrySchema), skipped: z.array(z.strictObject({ tokenId: text, reason: z.enum(['too-large', 'unreadable']) })) });
 
 export type AiNotesResponse = z.infer<typeof aiNotesResponseSchema>;

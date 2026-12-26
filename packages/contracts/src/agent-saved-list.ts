@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { AGENT_CHECK_LIMITS, AGENT_CHECKED_LIST_MAX, agentCheckedListItemSchema, hasNotRunReason, shownSavedCheckedListSchema } from './agent-checked-list.js';
 import { RUN_RANGES } from './agent-settings.js';
 import { readViewKeys } from './view-keys.js';
@@ -70,5 +71,5 @@ export const savedCheckedListQuerySchema = z.strictObject({ mask: z.enum(['true'
  * The reader's saved list as they may see it now: when it was saved, the saver's display name as it is now and the run's short identifier, and the list built from the document with its figures recomputed or withheld for the reader. No
  * list identifier and no reference.
  */
-export const savedCheckedListResponseSchema = z.strictObject({ savedAt: z.iso.datetime(), saverName: z.string().min(1).optional(), runShortId: runShortIdSchema, list: shownSavedCheckedListSchema });
+export const savedCheckedListResponseSchema = z.strictObject({ ...answerTagFields, savedAt: z.iso.datetime(), saverName: z.string().min(1).optional(), runShortId: runShortIdSchema, list: shownSavedCheckedListSchema });
 export type SavedCheckedListResponse = z.infer<typeof savedCheckedListResponseSchema>;

@@ -108,6 +108,7 @@ export function createAssistantThreadListRoute(options: ThreadListRouteOptions):
     capability: 'ai',
     query: assistantThreadListQuerySchema,
     responseSchema: assistantThreadListResponseSchema,
+    answerTags: 'items',
     async handler(request: ExtensionRequest): Promise<AssistantThreadListResponse> {
       const store = options.threads();
       const { chatInvestigations, signText, listVersion } = request;
