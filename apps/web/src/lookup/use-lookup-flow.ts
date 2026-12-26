@@ -203,7 +203,8 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
     else outcome = lost.current ? { kind: 'withheld', dispatched: done.value.dispatched, byRole: true } : { kind: 'answer', answer: done.value };
     // the title was read with values the person may no longer be shown
     const subject = lost.current || outcome.kind === 'withheld' ? {} : { subject: prepared.subject.label };
-    finish({ ...(made === undefined ? {} : { made }), destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo, ...subject, outcome });
+    const named = outcome.kind === 'answer' ? { refs: { entities: [{ sourceId: request.sourceId, ...request.ref }], edges: [], aggregates: [], derived: [] }, mask: request.mask } : undefined;
+    finish({ ...(made === undefined ? {} : { made }), ...(named === undefined ? {} : { named }), destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo, ...subject, outcome });
   };
 
   /** Cancel, Escape and the ×: before the confirmation a denial of the approval held; after it, a stop of the wait. */

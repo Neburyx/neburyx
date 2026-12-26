@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ElementRefs } from '@neburyx/contracts';
-import { useApiClient } from '../api/client-context.js';
+import { useApiClientWhenProvided } from '../api/client-context.js';
 import { useReadMeWhenProvided } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
@@ -29,7 +29,7 @@ export interface HeldResult {
  */
 export function useRecheck(state: ClientState | undefined, held: HeldResult): { readonly recheck: Recheck; readonly again: () => void } {
   const access = state === undefined ? undefined : heldAccessOf(state);
-  const client = useApiClient();
+  const client = useApiClientWhenProvided();
   const readMe = useReadMeWhenProvided();
   const { result, made, standing } = held;
   const [seen] = useState(() => new WeakSet<object>(result === undefined ? [] : [result]));
@@ -49,7 +49,7 @@ export function useRecheck(state: ClientState | undefined, held: HeldResult): { 
   const due = needed && standing === 'current' && verdict?.result !== result;
 
   useEffect(() => {
-    if (!due || result === undefined || readMe === undefined || access === undefined) return undefined;
+    if (!due || result === undefined || client === undefined || readMe === undefined || access === undefined) return undefined;
     let live = true;
     const run = async (): Promise<void> => {
       // the reads of one check must be under the access the record gives now; after one change it is read and checked once more

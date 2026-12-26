@@ -1,4 +1,4 @@
-import type { LookupDestination, LookupPrepareResponse, LookupSendResponse } from '@neburyx/contracts';
+import type { LookupDestination, LookupPrepareResponse, LookupSendResponse, ElementRefs } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
 import type { Made } from '../access/held-access.js';
 
@@ -25,7 +25,7 @@ export type PanelOutcome =
   | { readonly kind: 'withheld'; readonly dispatched: LookupSendResponse['dispatched']; readonly byRole?: true }
   | { readonly kind: 'no-answer' }
   /** The result was dropped because the person's access changed, or its source did. */
-  | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' };
+  | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' | 'unresolved' };
 
 export interface PanelState {
   /** The title of what was looked up; left out of a result the person may no longer see. */
@@ -37,6 +37,8 @@ export interface PanelState {
   readonly returnTo?: HTMLElement | null;
   /** The access the lookup was asked for under. */
   readonly made?: Made;
+  /** What a result names, and the mask it was asked under, for the check before it is shown again. */
+  readonly named?: { readonly refs: ElementRefs; readonly mask: boolean };
   readonly outcome: PanelOutcome;
 }
 

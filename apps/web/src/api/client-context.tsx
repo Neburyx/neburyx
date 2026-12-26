@@ -7,6 +7,9 @@ export function ApiClientProvider({ client, children }: { readonly client: ApiCl
   return <ApiClientContext.Provider value={client}>{children}</ApiClientContext.Provider>;
 }
 
+/** The client where one is provided; a part of the app drawn without one reads nothing of its own. */
+export const useApiClientWhenProvided = (): ApiClient | undefined => useContext(ApiClientContext);
+
 export function useApiClient(): ApiClient {
   const client = useContext(ApiClientContext);
   if (client === undefined) throw new Error('the API client is not provided');

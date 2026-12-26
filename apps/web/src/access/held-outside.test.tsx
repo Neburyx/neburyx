@@ -1,3 +1,5 @@
+import { fakeClient } from '../api/fake-client.js';
+import { ApiClientProvider } from '../api/client-context.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -72,20 +74,30 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(within(h.box()).getByText(CLEARED_LINE)).toBeTruthy();
   });
 
-  async function panel() {
+  async function panel({ restricted = false } = {}) {
     const state = createClientState();
-    const record = heldRecord(state);
+    const record = heldRecord(state, { restricted });
+    const reads = refReads();
     await flush();
     const store = createLookupStore();
     const answer = found();
-    store.showPanel({ subject: 'Jordan Lee (synthetic)', destination: answer.destination, confirmedAt: '2026-12-05T10:00:00.000Z', parameterNames: ['name'], made: askedNow(state, 'a'), outcome: { kind: 'answer', answer } });
-    render(
-      <ClientStateProvider state={state}>
-        <LookupPanelContent store={store} />
-      </ClientStateProvider>,
-    );
+    store.showPanel({ subject: 'Jordan Lee (synthetic)', destination: answer.destination, confirmedAt: '2026-12-05T10:00:00.000Z', parameterNames: ['name'], made: askedNow(state, 'a'), named: { refs: { entities: [{ sourceId: 'a', entityType: 'Registrant', stableId: 'r-1' }], edges: [], aggregates: [], derived: [] }, mask: false }, outcome: { kind: 'answer', answer } });
+    const view = () =>
+      render(
+        <ApiClientProvider client={fakeClient({ readRefs: reads.readRefs })}>
+          <ClientStateProvider state={state}>{record.within(<LookupPanelContent store={store} />)}</ClientStateProvider>
+        </ApiClientProvider>,
+      );
+    let shown = view();
+    const reopen = async () => {
+      shown.unmount();
+      await act(async () => {
+        shown = view();
+      });
+      await flush();
+    };
     const item = () => screen.queryByRole('region', { name: /^Item 1 of/ });
-    return { record, store, item };
+    return { record, store, item, reads, reopen };
   }
 
   it('clears the result in the panel, and keeps nothing of it', async () => {
@@ -106,6 +118,37 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(h.item()).toBeNull();
     expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
     await h.record.change(TAGS);
+    expect(h.item()).not.toBeNull();
+  });
+
+  it('reads the entity it names before it draws a result it holds, for a person for whom a type is restricted', async () => {
+    const h = await panel({ restricted: true });
+    await flush();
+    expect(h.reads.calls.map((call) => call.entities.map((ref) => ref.stableId))).toEqual([['r-1']]);
+    expect(h.item()).not.toBeNull();
+    await h.reopen();
+    expect(h.reads.calls).toHaveLength(2);
+    expect(h.item()).not.toBeNull();
+  });
+
+  it('keeps nothing of a result whose entity no longer resolves', async () => {
+    const h = await panel({ restricted: true });
+    h.reads.remove('r-1');
+    await h.reopen();
+    expect(h.item()).toBeNull();
+    expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
+    expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
+    expect(h.store.panel.getState()).toMatchObject({ parameterNames: [], outcome: { kind: 'cleared', why: 'unresolved' } });
+  });
+
+  it('keeps a result it cannot check and draws it after Try again', async () => {
+    const h = await panel({ restricted: true });
+    h.reads.fail('SOURCE_UNAVAILABLE');
+    await h.reopen();
+    expect(h.item()).toBeNull();
+    expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
+    h.reads.fail(undefined);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(h.item()).not.toBeNull();
   });
 });

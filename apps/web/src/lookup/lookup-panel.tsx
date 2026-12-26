@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { LOOKUP_MAX_STRING_CHARACTERS, type LookupSendResponse } from '@neburyx/contracts';
 import { UiIcon } from '../shell/ui-icon.js';
 import { cutAt, itemHeading, itemsLabel, OUTCOME_NOTICES, PANEL_COPY, type NoticeText } from './copy.js';
@@ -96,9 +96,11 @@ interface Props {
   readonly onClose: () => void;
   /** Set while the result is kept and may not be offered: asks for the person's record again. */
   readonly onRetry?: (() => void) | undefined;
+  /** Given where the result is kept and may not be drawn yet: what stands in its place. */
+  readonly instead?: ReactNode;
 }
 
-export function LookupPanel({ state, onClose, onRetry }: Props) {
+export function LookupPanel({ state, onClose, onRetry, instead }: Props) {
   const close = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const closing = useRef(onClose);
@@ -141,7 +143,7 @@ export function LookupPanel({ state, onClose, onRetry }: Props) {
       <header className="lookup-panel-head">
         <div>
           <h2 className="lookup-panel-title">{PANEL_COPY.title}</h2>
-          {state.subject === undefined || onRetry !== undefined ? null : <p className="lookup-panel-subject">{state.subject}</p>}
+          {state.subject === undefined || onRetry !== undefined || instead !== undefined ? null : <p className="lookup-panel-subject">{state.subject}</p>}
         </div>
         <button type="button" className="sheet-close" aria-label={PANEL_COPY.close} onClick={onClose}>
           <UiIcon name="close-large" />
@@ -152,6 +154,8 @@ export function LookupPanel({ state, onClose, onRetry }: Props) {
           <ClearedLine text={clearedLine(outcome.why)} />
         ) : onRetry !== undefined ? (
           <HeldUnavailable onRetry={onRetry} />
+        ) : instead !== undefined ? (
+          instead
         ) : (
           <>
         {items === undefined ? null : (
