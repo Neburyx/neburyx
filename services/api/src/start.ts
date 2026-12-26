@@ -25,7 +25,7 @@ import { loadMappingFile } from './mapping/load.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
 import { createLiveMapping } from './mapping/live.js';
 import { typeRestrictionsIn } from './mapping/type-rules.js';
-import { whyNotServed } from './type-rules/against-record.js';
+import { createUnrecordedNote, whyNotServed } from './type-rules/against-record.js';
 import { declaredTypesIn } from './identity/source-decision.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
@@ -472,6 +472,9 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const referenceKeys = deriveReferenceKeys(await store.referenceKey());
     // a rule needs a sign-in, whose mode is fixed at the first start: without one the record is never asked
     const readRecordedRules = identity === undefined ? undefined : (sourceId: string) => openedStore.recordedTypeRules(sourceId);
+    const noteUnrecorded = createUnrecordedNote(io.logger);
+    const declaredTypesFor = (sources: MappingModel) => declaredTypesIn(sources, referenceKeys.ruleVersion, readRecordedRules, noteUnrecorded);
+    const servedTypes = declaredTypesFor(served);
     // one set of seams for the process: the gate's read slots are the app's
     const community = communitySeams(aiShare === undefined ? {} : { aiShare });
     // the audit store writes with the application's own login and the limits of the application's pool
@@ -527,7 +530,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const seams = { ...community, audit: audit.audit, readAudit: audit.readAudit, privilegedAudit: audit.privilegedAudit, ...(principals === undefined ? {} : { principals }), ...(policy === undefined ? {} : { policy }) };
     copyQueue = audit.copyQueue;
     const schemaReadTally = createSchemaReadTally();
-    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, declaredTypesOf: declaredTypesIn(mapping, referenceKeys.ruleVersion, readRecordedRules), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
+    sourceGate = (io.openSourceGate ?? createSourceGate)({ mapping, env, seams, declaredTypesOf: declaredTypesFor(mapping), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) });
     const initialGate = sourceGate;
     // in dev mode the gate can be replaced by a reload as the mapping can, so what the app, the checks and the ping hold is a switchable gate; otherwise it is the gate made here
     const switchable = config.dev ? createSwitchableGate(initialGate) : undefined;
@@ -564,7 +567,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       gate: gate.gate,
       catalog: gate.catalog,
       seams,
-      declaredTypesOf: declaredTypesIn(served, referenceKeys.ruleVersion, readRecordedRules),
+      declaredTypesOf: servedTypes,
       extension,
       ...(identity === undefined ? {} : { identity }),
       server,
@@ -613,10 +616,11 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const pingIntervalMs = io.pingIntervalMs ?? PING_INTERVAL_MS;
     const logPingOutcomes = createPingOutcomeLog(io.logger);
     const startChecks = (): void => {
-      const contact = createFirstContact({ system: gate.system, mapping: served, store: observingStore, record: usability, logger: io.logger, intervalMs: pingIntervalMs });
+      const confirmRules = (sourceId: string) => servedTypes(sourceId).confirmRules?.();
+      const contact = createFirstContact({ system: gate.system, mapping: served, store: observingStore, record: usability, logger: io.logger, intervalMs: pingIntervalMs, confirmRules });
       firstContact = contact;
       pingSchedule = startPingSchedule({
-        ping: createScheduledPing({ system: gate.system, mapping: served, cache: reachability }),
+        ping: createScheduledPing({ system: gate.system, mapping: served, cache: reachability, confirmRules }),
         intervalMs: pingIntervalMs,
         onResults: async (results) => {
           logPingOutcomes(results);
@@ -636,7 +640,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           path: config.mappingPath,
           live,
           gate: switchable,
-          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesIn(next, referenceKeys.ruleVersion, readRecordedRules), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
+          openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesFor(next), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
           recordedRules: () => openedStore.recordedTypeRules(),
           syncSources: (sources) => openedStore.syncSources(sources),
           reachability,

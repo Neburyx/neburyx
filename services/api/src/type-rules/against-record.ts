@@ -36,3 +36,13 @@ export async function confirmRecorded(mapping: MappingModel, sourceId: string, r
   }
   if (ruleChangesOf(recorded ?? {}, effectiveRulesOf(mapping, sourceId), [sourceId]).length > 0) throw new UnrecordedRules();
 }
+
+/** Says once for each source, however often it is refused, that the recorded rules are not those of this process. */
+export function createUnrecordedNote(logger: { warn(fields: object, message: string): void }): (sourceId: string) => void {
+  const said = new Set<string>();
+  return (sourceId) => {
+    if (said.has(sourceId)) return;
+    said.add(sourceId);
+    logger.warn({ event: 'source.type_rules_differ', sourceId }, 'the type rules of a source differ from the recorded ones: compare them with neburyx type-rules, then restart this process with the recorded file');
+  };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AppError } from '../errors.js';
+import { AppError, UnrecordedRules, UnreadTypeRules } from '../errors.js';
 import { assembleGate } from '../gate/assemble.js';
 import { DEFAULT_BUDGETS } from '../gate/budgets.js';
 import { SYSTEM_PRINCIPAL } from '../gate/system-principal.js';
@@ -14,6 +14,7 @@ import { testSourceGate } from '../testing/source-gate.js';
 import { SERVER_ROW } from '../testing/source-tester.js';
 import { createReachabilityCache } from './cache.js';
 import { createScheduledPing } from './ping.js';
+import { applyPingResults } from './state.js';
 
 const mapping = mappingOf(sourceWith('alpha'), sourceWith('beta'));
 const ids = mapping.sources.map((source) => source.id);
@@ -179,5 +180,26 @@ describe('a source that never answers', () => {
       vi.useRealTimers();
       await executor.close();
     }
+  });
+});
+
+describe('a source whose recorded type rules are not those of this process', () => {
+  it.each([
+    ['other rules are recorded', new UnrecordedRules()],
+    ['the record cannot be read', new UnreadTypeRules()],
+  ])('is skipped where %s: nothing is read or written and no failure is counted, while the others are asked', async (_name, failure) => {
+    const executor = answering();
+    const parts = testSourceGate(mapping, { executor, seams: auditing().seams });
+    const cache = createReachabilityCache(ids);
+    const ping = createScheduledPing({ system: parts.system, mapping, cache, confirmRules: (sourceId) => (sourceId === 'alpha' ? Promise.reject(failure) : Promise.resolve()) });
+    const results = await ping.run();
+    const written: string[] = [];
+    await applyPingResults({ applyPingState: (change) => (written.push(change.sourceId), Promise.resolve(true)) }, { warn: () => undefined }, results, { mapping });
+
+    expect(results.map((result) => [result.sourceId, result.skipped, result.failure, result.reason])).toEqual([['alpha', true, null, null], ['beta', false, null, null]]);
+    expect(executor.calls.map((call) => call.sourceId)).toEqual(['beta']);
+    expect(written).toEqual(['beta']);
+    expect(cache.get('alpha')).toBe('unknown');
+    expect(ping.metrics.snapshot()['alpha']).toEqual({ attempts: 1, reachable: 0, unreachable: 0, skipped: 1 });
   });
 });

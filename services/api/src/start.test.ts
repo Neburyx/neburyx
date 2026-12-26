@@ -416,6 +416,32 @@ describe('a mode in a build with sign-in code', () => {
     await result.app.close();
   });
 
+  it('while it runs, pings no source whose recorded rules are other ones, writes nothing of it and says so once', async () => {
+    const file = join(folder, 'running-ping.yaml');
+    writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [baseSource({ hidden_types: { viewer: { entities: ['node_b'] } } })] }, { aliasDuplicateObjects: false }));
+    const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')) }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
+    const started = run('user_based', identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
+    let recorded = effectiveRulesOf(loadMappingFile(file));
+    const store = memoryAppStore();
+    const applyPingState = vi.spyOn(store, 'applyPingState');
+    const openStore = () => ({ ...store, recordedTypeRules: () => Promise.resolve(recorded) });
+    const executor = new TestExecutor();
+    const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
+    const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore, openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 10 });
+    if (result.exitCode !== 0) throw new Error(started.errors.join(''));
+    const events = () => started.lines.map((line) => logLineSchema.parse(JSON.parse(line)).event);
+    await vi.waitFor(() => expect(applyPingState).toHaveBeenCalled());
+
+    recorded = { demo: { viewer: { entities: ['node_a'], labels: ['NodeA'], relationships: [] } } };
+    await vi.waitFor(() => expect(events()).toContain('source.type_rules_differ'));
+    const after = { reads: executor.calls.length, writes: applyPingState.mock.calls.length };
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect({ reads: executor.calls.length, writes: applyPingState.mock.calls.length }).toEqual(after);
+    expect(events().filter((event) => event === 'source.type_rules_differ')).toHaveLength(1);
+    await result.app.close();
+  });
+
   describe('type rules compared with the recorded ones', () => {
     const differs = (source: string): string =>
       `the type rules of source ${source} differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record and start every process with this file, or start with the file that is recorded\n`;

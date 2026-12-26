@@ -1,3 +1,4 @@
+import { RulesRefusal } from '../errors.js';
 import type { Clock, SystemRunner } from '../gate/types.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { PingResult } from '../source-ping/ping.js';
@@ -17,6 +18,8 @@ export interface FirstContactDeps {
   readonly logger: { info(fields: object, message: string): void; warn(fields: object, message: string): void };
   /** The time between two ticks of the ping, which the back-off counts in. */
   readonly intervalMs: number;
+  /** Throws a `RulesRefusal` where this process may not serve the source by its type rules: nothing of it is then read or stored, and the attempt is no failure. */
+  readonly confirmRules?: (sourceId: string) => Promise<void> | undefined;
 }
 
 export interface FirstContact {
@@ -50,13 +53,23 @@ export function createFirstContact(deps: FirstContactDeps): FirstContact {
   async function attempt(sourceId: string): Promise<void> {
     const source = deps.mapping.sources.find((candidate) => candidate.id === sourceId);
     if (source === undefined) return;
+    // asked again before the store, as the check takes long enough for other rules to be recorded under it
+    const store: CheckStore = {
+      hasActiveSource: (id) => deps.store.hasActiveSource(id),
+      recordSourceCheck: async (check) => {
+        await deps.confirmRules?.(sourceId);
+        await deps.store.recordSourceCheck(check);
+      },
+    };
     try {
-      const report = await checkSource({ store: deps.store, clock, logger: deps.logger }, source, (request) => deps.system.run(request), `tr-first-contact-${sourceId}`, null);
+      await deps.confirmRules?.(sourceId);
+      const report = await checkSource({ store, clock, logger: deps.logger }, source, (request) => deps.system.run(request), `tr-first-contact-${sourceId}`, null);
       attempts.delete(sourceId);
       const failure = report.server === null ? failureOfSentence(report.stateReason) : undefined;
       const log = report.outcome === 'pass' ? deps.logger.info : deps.logger.warn;
       log.call(deps.logger, { event: 'source.first_contact_check', sourceId, outcome: report.outcome, ...(failure === undefined ? {} : { failure }) }, 'source first-contact check');
-    } catch {
+    } catch (error) {
+      if (error instanceof RulesRefusal) return;
       const failures = (attempts.get(sourceId)?.failures ?? 0) + 1;
       attempts.set(sourceId, { failures, skip: Math.min(2 ** (failures - 1) - 1, maxSkip) });
       deps.logger.warn({ event: 'source.first_contact_failed', sourceId }, 'source first-contact check failed');

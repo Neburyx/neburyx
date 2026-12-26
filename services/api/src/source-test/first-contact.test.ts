@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { UnrecordedRules, UnreadTypeRules } from '../errors.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { PingResult } from '../source-ping/ping.js';
 import { memoryAppStore } from '../testing/app-store.js';
@@ -13,7 +14,7 @@ const INTERVAL = 30_000;
 const clock = () => Date.UTC(2026, 10, 2, 10, 0, 0);
 const reachable = (sourceId: string, overrides: Partial<PingResult> = {}): PingResult => ({ sourceId, previous: 'unknown', current: 'reachable', reason: null, failure: null, skipped: false, cause: null, recovered: true, startedAt: 1_000, ...overrides });
 
-function rig(options: { readonly capabilities?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome>; readonly schema?: (call: ExecuteCall) => ExecuteOutcome } = {}) {
+function rig(options: { readonly capabilities?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome>; readonly schema?: (call: ExecuteCall) => ExecuteOutcome; readonly confirmRules?: (sourceId: string) => Promise<void> } = {}) {
   const store = memoryAppStore();
   const record = createUsabilityRecord();
   const logs: object[] = [];
@@ -33,6 +34,7 @@ function rig(options: { readonly capabilities?: (call: ExecuteCall) => ExecuteOu
       warn: (fields) => void (lines.push({ level: 'warn', fields: { ...fields } }), logs.push(fields)),
     },
     intervalMs: INTERVAL,
+    ...(options.confirmRules === undefined ? {} : { confirmRules: options.confirmRules }),
   });
   return { contact, store, record, logs, lines, executor };
 }
@@ -227,5 +229,41 @@ describe('a check that does not settle', () => {
     contact.afterTick([reachable('alpha')]);
     await contact.drain();
     expect(executor.calls).toHaveLength(before);
+  });
+});
+
+describe('a first contact with a source whose recorded type rules are not those of this process', () => {
+  const stopped = [
+    ['other rules are recorded', new UnrecordedRules()],
+    ['the record cannot be read', new UnreadTypeRules()],
+  ] as const;
+
+  it.each(stopped)('reads and stores nothing, counts no failure and asks again on the next tick, where %s', async (_name, failure) => {
+    let refused = true;
+    const { contact, store, executor, lines } = rig({ confirmRules: () => (refused ? Promise.reject(failure) : Promise.resolve()) });
+    await store.syncSources(mapping.sources);
+    for (let tick = 0; tick < 4; tick += 1) {
+      contact.afterTick([reachable('alpha')]);
+      await contact.drain();
+    }
+    expect([executor.calls, store.checks, lines]).toEqual([[], [], []]);
+    expect(await states(store)).toEqual([['alpha', 'unknown'], ['beta', 'unknown']]);
+
+    refused = false;
+    contact.afterTick([reachable('alpha')]);
+    await contact.drain();
+    expect(store.checks).toHaveLength(1);
+  });
+
+  it.each(stopped)('stores nothing of a check during which %s', async (_name, failure) => {
+    let asked = 0;
+    const { contact, store, record, executor, lines } = rig({ confirmRules: () => ((asked += 1) === 1 ? Promise.resolve() : Promise.reject(failure)) });
+    await store.syncSources(mapping.sources);
+    contact.afterTick([reachable('alpha')]);
+    await contact.drain();
+    expect(executor.calls.length).toBeGreaterThan(0);
+    expect([store.checks, lines]).toEqual([[], []]);
+    expect(record.verdictOf('alpha')).toBe('unchecked');
+    expect(await states(store)).toEqual([['alpha', 'unknown'], ['beta', 'unknown']]);
   });
 });

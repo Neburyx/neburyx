@@ -38,6 +38,8 @@ export interface ScheduledPingDeps {
   readonly mapping: MappingModel;
   readonly cache: ReachabilityCache;
   readonly clock?: Clock;
+  /** Throws where this process may not serve the source by its type rules: the source is then skipped, as the run of it would tell nobody anything. */
+  readonly confirmRules?: (sourceId: string) => Promise<void> | undefined;
 }
 
 export interface ScheduledPing {
@@ -69,6 +71,7 @@ export function createScheduledPing(deps: ScheduledPingDeps): ScheduledPing {
     let reason: string | null = null;
     let failure: FailureReason | null = null;
     try {
+      await deps.confirmRules?.(sourceId);
       await deps.system.run({ traceId: `tr-ping-${sourceId}`, sourceId, templateId: CONNECTIVITY_ID, params: {}, limit: 1 });
       current = 'reachable';
     } catch (error) {

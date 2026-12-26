@@ -28,18 +28,26 @@ export type DeclaredTypesOf = (sourceId: string) => DeclaredTypes;
 
 /**
  * The declared types of the sources of a mapping, read at each call; a source the mapping does not hold declares none. `versionKey` keys the names a version gives a rule and the marks. `record` is given where there is a
- * sign-in, without which there is no rule: a decision on a source of the mapping then also asks the record whether this process holds its recorded rules.
+ * sign-in, without which there is no rule: a decision on a source of the mapping then also asks the record whether this process holds its recorded rules, and `onUnrecorded` hears of a source it does not.
  */
-export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer, record?: ReadRecordedRules): DeclaredTypesOf {
+export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer, record?: ReadRecordedRules, onUnrecorded?: (sourceId: string) => void): DeclaredTypesOf {
   return (sourceId) => {
     const source = mapping.sources.find((each) => each.id === sourceId);
     const marks = personalMarksOf(source?.entities ?? []);
+    const confirm = async (read: ReadRecordedRules): Promise<void> => {
+      try {
+        await confirmRecorded(mapping, sourceId, read);
+      } catch (error) {
+        if (error instanceof UnrecordedRules) onUnrecorded?.(sourceId);
+        throw error;
+      }
+    };
     return {
       entityTypes: new Set(source?.entities.map((entity) => entity.type)),
       relationshipTypes: new Set(source?.relationships.map((relationship) => relationship.type)),
       ruleDigestOf: ({ entityTypes, relationshipTypes }) => ruleDigestOf(versionKey, RULE_REVISION, effectiveRuleOf(source?.entities ?? [], { entities: entityTypes, relationships: [...new Set(relationshipTypes)] })),
       ...(marks.length === 0 ? {} : { personalMarks: { digestOf: () => markDigestOf(versionKey, MARK_REVISION, marks) } }),
-      ...(record === undefined ? {} : source === undefined ? { confirmAbsent: () => confirmRecorded(mapping, sourceId, record) } : { confirmRules: () => confirmRecorded(mapping, sourceId, record) }),
+      ...(record === undefined ? {} : source === undefined ? { confirmAbsent: () => confirm(record) } : { confirmRules: () => confirm(record) }),
     };
   };
 }
