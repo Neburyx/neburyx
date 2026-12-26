@@ -225,7 +225,8 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (when === 'record' && event.action === 'lookup.outcome' && (person = holding(false))) });
     const prepared = await prepare(rig);
     const response = await sendOf(rig, prepared.approvalToken, { mask: false });
-    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-result-withheld', dispatched: 'yes' }]);
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).details).toEqual({ reason: 'lookup-result-withheld', dispatched: 'yes' });
     expect(errorResponseSchema.safeParse(response.json()).success).toBe(true);
     expect(response.body).not.toContain(NAME);
     expect(standin.requests).toHaveLength(1);
@@ -755,7 +756,8 @@ describe('an outside lookup and the Viewer role', () => {
     const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = as('viewer'))) });
     const prepared = await prepare(rig);
     const response = await sendOf(rig, prepared.approvalToken);
-    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).details).toEqual({ reason: 'lookup-changed' });
     expect(requestsToStandin()).toBe(0);
     expect(rig.durable.filter((event) => event.action === 'lookup.outcome').map((event) => event.detail)).toEqual([expect.objectContaining({ lookup: expect.objectContaining({ outcome: 'cancelled', dispatched: 'no' }) })]);
   });
@@ -797,7 +799,8 @@ describe('an approval made under other access, or for a source since changed', (
     const first = person;
     person = signedIn({ role: 'administrator' });
     const response = await sendOf(rig, prepared.approvalToken, { mask: false });
-    expect([response.statusCode, errorOf(response).details]).toEqual([409, EXPIRED]);
+    expect(response.statusCode).toBe(409);
+    expect(errorOf(response).details).toEqual(EXPIRED);
     expectNothing(rig, reads);
     expect(refusedIn(rig)).toEqual([{ lookup: { phase: 'approval', reason: 'expired', destinationId: 'outside-one' } }]);
     // the access as it was again does not bring the approval back

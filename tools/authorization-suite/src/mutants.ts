@@ -6266,4 +6266,51 @@ export const mutants: readonly Mutant[] = [
       failure: "expected [ [ 1, 'repeated-structure',",
     }],
   },
+  {
+    id: 'a-lookup-is-sent-on-an-approval-made-under-another-access',
+    edits: [{
+      file: 'services/api/src/lookup/send.ts',
+      find: 'return approval.policyVersion === version && approval.sourceMark === mark;',
+      replace: 'return approval.sourceMark === mark;',
+    }],
+    cases: [{
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an approval made under other access, or for a source since changed',
+      title: 'is expired once the access changed, with nothing read or sent, and is used up',
+      failure: 'expected 200 to be 409',
+    }],
+  },
+  {
+    id: 'a-lookup-payload-leaves-for-a-person-no-longer-allowed',
+    edits: [{
+      file: 'services/api/src/lookup/send.ts',
+      find: 'await deps.stillAllowed?.(principal);\n        } catch (error) {',
+      replace: '} catch (error) {',
+    }],
+    cases: [{
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an outside lookup and the Viewer role',
+      title: 'sends nothing when the person becomes a Viewer while their send is under way',
+      failure: 'expected 200 to be 409',
+    }],
+  },
+  {
+    id: 'a-lookup-answer-is-shown-to-a-person-no-longer-allowed',
+    edits: [{
+      file: 'services/api/src/lookup/send.ts',
+      find: 'await deps.stillAllowed?.(principal).catch(',
+      replace: 'await Promise.resolve().catch(',
+    }],
+    cases: [{
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an outside lookup of a person who may reveal on the source',
+      title: 'withholds a result that says the value back when the grant is withdrawn while the destination answers',
+      declared: 'withholds a result that says the value back when the grant is withdrawn while %s',
+      row: "'the destination answers'",
+      failure: 'expected 200 to be 403',
+    }],
+  },
 ];

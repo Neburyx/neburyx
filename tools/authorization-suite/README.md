@@ -371,6 +371,9 @@ that are there.
 | outside-lookups | masked values | `services/api/src/lookup/send.test.ts` | leaves the masked field out, whatever mask is asked, and sends only what was approved |
 | outside-lookups | masked values | `services/api/src/lookup/prepare.test.ts` | lists a masked, a partly masked and an empty field as not sent with one identical reason, and sends the rest |
 | outside-lookups | masked values | `services/api/src/lookup/send.test.ts` | the mask, the access, and the status of the investigation |
+| outside-lookups | access changed since | `services/api/src/lookup/send.test.ts` | is expired once the access changed, with nothing read or sent, and is used up |
+| outside-lookups | access changed since | `services/api/src/lookup/send.test.ts` | sends nothing when the person becomes a Viewer while their send is under way |
+| outside-lookups | access changed since | `services/api/src/lookup/send.test.ts` | withholds a result that says the value back when the grant is withdrawn while %s |
 | exports | source grant | `services/api/src/exports/export-png.test.ts` | answers NOT_FOUND and audits a denial when the policy denies the source, reading nothing |
 | exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND |
 | exports | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
@@ -598,7 +601,7 @@ that are there.
 | saved-work | masked values | a named test of a masked value in what is answered |
 | saved-work | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
 | saved-work | access changed since | a named test of access that changes after something was made |
-| outside-lookups | access changed since | a named test of an approval used after the access has changed; approvals under changed access come later |
+| outside-lookups | access changed since | a named test of what is kept of a lookup once the access has changed; it comes later |
 | signed-and-deep-links | source grant | a named test for a source the person holds no grant on |
 | signed-and-deep-links | role | a named test of what each role may do here |
 | signed-and-deep-links | hidden types | a named test for a person a type is hidden from |
