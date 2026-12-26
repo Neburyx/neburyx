@@ -5,13 +5,16 @@ import { join } from 'node:path';
 import { investigationResponseSchema, openInvestigationResponseSchema, pathSegmentOf, savedPatternSchema, summaryResponseSchema, SYSTEM_ACTOR_ID, type ProfileExtension } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import type { LightMyRequestResponse } from 'fastify';
+import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createLookupTransport } from '../lookup/transport.js';
 import { startModelStub } from '../testing/ai-delivery-rig.js';
 import { DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
+import { entityRows } from '../testing/entity-fixtures.js';
 import { useInstallations, type Installation, type Sent, type Session } from '../testing/installation.js';
 import { LOOKUP_HOST, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
 import { startStandin, type Standin } from '../testing/lookup-standin.js';
+import { plainNode } from '../testing/normalize-fixtures.js';
 
 /**
  * A change of the person between two reads of one request, over the product's own sign-in, sessions and role policy on Postgres. The change is made by the database itself, in a trigger on the record of an event the
@@ -32,6 +35,17 @@ const IN_DEMO = { sourceId: 'demo', ...WIDGET };
 const DEFINITION = { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] };
 const ANSWER_TEXT = 'Widget W-1 is listed.';
 const ANSWER = JSON.stringify({ sentences: [{ text: ANSWER_TEXT, cites: ['r1'] }] });
+const PRESET = { id: 'shared-gizmos', name: 'Shared gizmos', template: 'shared-attribute', bind: { anchor: 'widget', attribute: 'gizmo', via: 'LINKS' } };
+const WIDGET_NODE = plainNode(['Widget'], { widgetId: 'W-1' });
+/** A source that answers the preset with a widget nothing else shares a gizmo with. */
+const unshared = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => {
+  if (call.templateId === 'shared-attribute-count') return Promise.resolve({ status: 'rows', rows: [{ matches: 0, anchorBounded: false, skipped: false }] });
+  if (call.templateId !== 'shared-attribute') return undefined;
+  return Promise.resolve({ status: 'rows', rows: [{ a: WIDGET_NODE, skipped: false, bounded: false, b: null, xs: null, ras: null, rbs: null, shared: null, evidenceCut: null }] });
+};
+const EMAIL = 'ivo.lowe@example.test';
+const PERSONAL_DATA = [{ type: 'widget', label: 'Widget', stable_id: 'widgetId', pii: [{ property: 'email', class: 'email' }] }, { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' }];
+const withEmail = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => (call.templateId === 'entity-load' ? Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1', email: EMAIL }))) : undefined);
 
 type Change = 'withdrawn' | 'role' | 'disabled';
 const CHANGES: readonly Change[] = ['withdrawn', 'role', 'disabled'];
@@ -129,13 +143,14 @@ describe('the search and graph reads of a person who changes between the read an
 });
 
 describe('the saved work of a person who changes while it is answered', () => {
-  it('releases nothing of an opened investigation, a saved run or a run of a definition', async () => {
-    const of = await held();
+  it('releases nothing of an opened investigation, a saved run, a preset run or a run of a definition', async () => {
+    const of = await held({ declares: { patterns: [PRESET] }, respond: unshared });
     const investigation = await opened(of);
     await refusedBetween(of, () => ({ method: 'GET', url: `/v1/investigations/${investigation}` }), 'investigation.open');
     const pattern = savedPatternSchema.parse((await of.call(post('/v1/patterns', { sourceId: 'demo', kind: 'definition', name: 'A pattern', definition: DEFINITION }, true))).json()).id;
     await refusedBetween(of, () => post(`/v1/patterns/${pattern}/run`, { anchor: WIDGET }, true), 'pattern.run');
     await refusedBetween(of, () => post('/v1/patterns/run', { sourceId: 'demo', definition: DEFINITION, anchor: WIDGET }, true), 'pattern.run');
+    await refusedBetween(of, () => post(`/v1/templates/${PRESET.id}/run`, { sourceId: 'demo', params: { ref: WIDGET } }, true), 'entity.shared_attribute_run');
   });
 
   it('keeps no investigation opened for a person who changed while its entity was read', async () => {
@@ -159,14 +174,21 @@ describe('the exports and evidence packs of a person who changes while one is ma
     const of = await held();
     const investigation = await opened(of);
     const create = (): Sent => post(`/v1/investigations/${investigation}/exports`, { kind: 'view', format: 'json', entities: [IN_DEMO] }, true);
-    await refusedBetween(of, create, 'export.create', { lostUnder: 'export.create' });
-    for (const change of CHANGES.filter((one) => one !== 'disabled')) {
+    await refusedBetween(of, create, 'export.create');
+    const files = async () => (await of.installation.sql('SELECT id FROM exports')).map((row) => String(row['id']));
+    // a disabled person can ask for nothing, so only the two changes after which they still can
+    for (const [change, onDownload] of [['role', [403, 'ACCESS_DENIED', 'access-changed']], ['withdrawn', GONE]] as const) {
+      const before = await files();
       await of.change('export.create', change);
-      await of.call(create());
-      const [kept] = await of.installation.sql('SELECT id FROM exports ORDER BY created_at DESC LIMIT 1');
+      const answer = await of.call(create());
+      expect(await of.changed()).toBe(true);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
+      const made = (await files()).filter((id) => !before.includes(id));
+      expect(made, `${change}: the file was kept`).toHaveLength(1);
       // still changed: the file made under the access the request began with is not handed out under the new one
-      const taken = await of.call({ method: 'GET', url: `/v1/exports/${String(kept?.['id'])}/download` });
-      expect(taken.statusCode, `${change}: ${taken.body}`).toBeGreaterThanOrEqual(403);
+      const taken = await of.call({ method: 'GET', url: `/v1/exports/${String(made[0])}/download` });
+      expect(shapeOf(taken), `${change}: ${taken.body}`).toEqual(onDownload);
+      expect(taken.headers['content-disposition']).toBeUndefined();
       await of.restore();
     }
   });
@@ -218,6 +240,9 @@ type WithModel = Awaited<ReturnType<typeof withModel>>;
 
 const summaryOf = (of: WithModel): Sent => post('/v1/summary', { investigationId: of.investigation, sourceId: 'demo', entities: [IN_DEMO], edges: [], aggregates: [], derived: [] }, true);
 const turnOf = (of: WithModel, over: object = {}): Sent => post('/v1/assistant/turns', { sourceId: 'demo', investigationId: of.investigation, message: 'Which widgets are shown?', viewElementKeys: [], ...over });
+/** How the turn of a request was closed on record. */
+const closingOf = (of: Held, answer: LightMyRequestResponse) => of.installation.sql("SELECT result, detail->'turn'->>'failureKind' AS kind FROM audit_events WHERE trace_id = $1 AND action = 'assistant.turn.closed'", [String(answer.headers['x-trace-id'])]);
+const kindOf = (change: Change): string => (change === 'withdrawn' ? 'not-found' : 'conflict');
 
 describe('the AI answers of a person who changes while one is made', () => {
   it('send the model nothing more of a case summary, and keep no draft', async () => {
@@ -257,22 +282,57 @@ describe('the AI answers of a person who changes while one is made', () => {
 
   it('send the model nothing more of an assistant turn, keep nothing of it and close it as refused', async () => {
     const of = await withModel();
-    const threads = async () => JSON.stringify(await of.installation.sql('SELECT * FROM assistant_threads t ORDER BY t::text'));
-    of.stub.script(ROUTE_TO_W1, DONE, ANSWER);
-    expect((await of.call(turnOf(of))).statusCode).toBe(200);
+    const threads = async () => (await of.installation.sql('SELECT id FROM assistant_turns')).length;
+    const turn = async () => {
+      of.stub.script(ROUTE_TO_W1, DONE, ANSWER);
+      return of.call(turnOf(of));
+    };
+    expect((await turn()).statusCode).toBe(200);
+    let kept = 1;
+    await vi.waitFor(async () => expect(await threads()).toBe(kept));
     for (const change of CHANGES) {
       const sent = of.stub.bodies.length;
-      const before = await threads();
       await of.change('assistant.route', change);
-      of.stub.script(ROUTE_TO_W1, DONE, ANSWER);
-      const answer = await of.call(turnOf(of));
+      const answer = await turn();
       expect(await of.changed()).toBe(true);
-      expect(answer.statusCode, `${change}: ${answer.body}`).toBeGreaterThanOrEqual(400);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
       expect(answer.body).not.toContain(ANSWER_TEXT);
       expect(of.stub.bodies.length, change).toBe(sent + 1);
-      expect(await threads(), change).toBe(before);
-      const closed = await of.installation.sql("SELECT result FROM audit_events WHERE trace_id = $1 AND action = 'assistant.turn.closed'", [String(answer.headers['x-trace-id'])]);
-      expect(closed, change).toEqual([expect.not.objectContaining({ result: 'success' })]);
+      expect(await closingOf(of, answer), change).toEqual([{ result: 'failed', kind: kindOf(change) }]);
+      await of.restore();
+      // records are written in the order they were queued, so once the row of a later turn is there nothing of the refused one is still to come
+      expect((await turn()).statusCode).toBe(200);
+      kept += 1;
+      await vi.waitFor(async () => expect(await threads(), change).toBe(kept));
+    }
+  });
+
+  it('stream nothing more to a person who changed, whether at the last model call or earlier, and close an earlier one as refused', async () => {
+    const of = await withModel();
+    const streamed = async () => {
+      of.stub.script(ROUTE_TO_W1, DONE, ANSWER);
+      return of.call({ ...turnOf(of), headers: { accept: 'application/x-ndjson' } });
+    };
+    const lastOf = (answer: LightMyRequestResponse) => JSON.parse(answer.body.trim().split('\n').at(-1) ?? '{}') as { readonly event?: string; readonly code?: string };
+    const given = await streamed();
+    expect(given.body).toContain(ANSWER_TEXT);
+    for (const change of CHANGES) {
+      // the closing event is the last thing stored before the answer is written, so only the look at the delivery can see this change
+      await of.change('assistant.turn.closed', change);
+      const late = await streamed();
+      expect(await of.changed()).toBe(true);
+      expect(lastOf(late), `${change}: ${late.body}`).toMatchObject({ event: 'error', code: change === 'withdrawn' ? 'NOT_FOUND' : 'CONFLICT' });
+      expect(late.body).not.toContain(ANSWER_TEXT);
+      await vi.waitFor(async () => expect(await of.denied(late), change).toHaveLength(1));
+      await of.restore();
+
+      const sent = of.stub.bodies.length;
+      await of.change('assistant.route', change);
+      const early = await streamed();
+      expect(await of.changed()).toBe(true);
+      expect(early.body).not.toContain(ANSWER_TEXT);
+      expect(of.stub.bodies.length, change).toBe(sent + 1);
+      expect(await closingOf(of, early), change).toEqual([{ result: 'failed', kind: kindOf(change) }]);
       await of.restore();
     }
   });
@@ -310,6 +370,20 @@ describe('the outside lookup of a person who changes while it is sent', () => {
     }
   });
 
+  it('sends nothing for a person who changed once the send was on record', async () => {
+    const of = await lookup();
+    for (const change of CHANGES) {
+      const send = await of.approved();
+      const received = standin.requests.length;
+      await of.change('lookup.send', change);
+      const answer = await of.call(send);
+      expect(await of.changed()).toBe(true);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'withdrawn' ? GONE : [409, 'CONFLICT', 'lookup-changed']);
+      expect(standin.requests.length, change).toBe(received);
+      await of.restore();
+    }
+  });
+
   it('withholds the result of a lookup that had already left', async () => {
     const of = await lookup();
     for (const change of CHANGES) {
@@ -328,6 +402,25 @@ describe('the outside lookup of a person who changes while it is sent', () => {
 describe('values shown without the mask to a person who changes while the answer is made', () => {
   /** The product's role policy with the reveal switched on, which only tests do. */
   const revealing = (built: ProfileExtension): ProfileExtension => ({ ...built, policyProvider: () => createRolePolicy({ reveal: true }) });
+
+  it('are released by no core read to a person whose access changed', async () => {
+    const of = await held({ identity: revealing, declares: { entities: PERSONAL_DATA }, respond: withEmail });
+    const grant = () => of.installation.sql('UPDATE source_grants SET view_sensitive = true WHERE user_id = $1', [of.person.userId]);
+    const read: Sent = { method: 'GET', url: `/v1/entities/demo/widget/${pathSegmentOf('W-1')}?mask=false` };
+    await grant();
+    const given = await of.call(read);
+    expect(given.statusCode, given.body).toBe(200);
+    expect(given.body).toContain(EMAIL);
+    for (const change of CHANGES) {
+      await of.change('entity.load', change);
+      const answer = await of.call(read);
+      expect(await of.changed()).toBe(true);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
+      expect(answer.body).not.toContain(EMAIL);
+      await of.restore();
+      await grant();
+    }
+  });
 
   it('are released to nobody whose access changed, as access denied', async () => {
     const of = await withModel({ identity: revealing });

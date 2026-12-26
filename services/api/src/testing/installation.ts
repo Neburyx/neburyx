@@ -113,7 +113,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     chmodSync(keyFile, 0o600);
   });
 
-  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], declares = {}, links, env = {}, modelUrl, registered, answers, enterprise, io: moreIo = {}, identity }: { /** What the source answers to the reads named here, in place of its usual answer. */ readonly answers?: (call: ExecuteCall) => ExecuteOutcome | undefined; readonly enterprise?: Parameters<typeof createEnterpriseExtension>[0]; readonly io?: Partial<StartIo>; readonly identity?: (built: ProfileExtension) => ProfileExtension; readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly modelUrl?: string; readonly registered?: (tasks: readonly Task[]) => void; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[]; readonly declares?: Declared } = {}) {
+  return async function install(mode: Mode, { onLoopback = false, auth: more = {}, breakGlass = false, moreEntities = [], moreSources = [], declares = {}, links, env = {}, modelUrl, registered, answers, enterprise, io: moreIo = {}, identity, respond }: { readonly respond?: (call: ExecuteCall) => Promise<ExecuteOutcome> | undefined; /** What the source answers to the reads named here, in place of its usual answer. */ readonly answers?: (call: ExecuteCall) => ExecuteOutcome | undefined; readonly enterprise?: Parameters<typeof createEnterpriseExtension>[0]; readonly io?: Partial<StartIo>; readonly identity?: (built: ProfileExtension) => ProfileExtension; readonly links?: object; readonly env?: Readonly<Record<string, string>>; readonly modelUrl?: string; readonly registered?: (tasks: readonly Task[]) => void; readonly onLoopback?: boolean; readonly auth?: Readonly<Record<string, unknown>> & { readonly mode?: never }; readonly breakGlass?: boolean; readonly moreEntities?: readonly Declared[]; readonly moreSources?: readonly Declared[]; readonly declares?: Declared } = {}) {
     if (work === undefined) throw new Error('the installation is used inside a test');
     const provider = mode === 'sso' ? await startTestIdp({ redirectUris: [SECURE_ORIGIN, ORIGIN].map((origin) => `${origin}/v1/auth/oidc/callback`) }) : undefined;
     let stopping: Promise<void> | undefined;
@@ -139,7 +139,7 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     const mapping = parseMapping(fileOf(declared, ...moreSources), 'neburyx.yaml');
     const [source] = mapping.sources;
     if (source === undefined) throw new Error('the mapping has a source');
-    const data = withOnlineIndexes(source, scripted);
+    const data = withOnlineIndexes(source, (call) => respond?.(call) ?? scripted(call));
     const executor = new TestExecutor((call) => {
       const own = answers?.(call);
       return own === undefined ? data(call) : Promise.resolve(own);
