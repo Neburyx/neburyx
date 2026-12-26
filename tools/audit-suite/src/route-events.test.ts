@@ -46,10 +46,12 @@ describe('the check of the calls against the table', () => {
     const read = (action: string): Expected => ({ action, result: 'success', path: 'durable' });
     const asking: Readonly<Record<string, AuditRule>> = {
       'POST /a': { releases: 'source', events: [{ name: 'a.done', path: 'durable' }], runsAskedReads: true },
-      'POST /v1/graph/expand': { releases: 'source', events: [{ name: 'graph.expand', path: 'durable' }] },
+      'POST /v1/graph/expand': { releases: 'source', events: [{ name: 'graph.expand', path: 'durable' }, { name: 'request.replay', path: 'durable' }] },
     };
     const calls = { 'POST /a': { success: [{ events: [read('a.done'), read('graph.expand'), read('request.replay')] }] } };
     expect(eventProblems(['POST /a'], calls, asking)).toEqual(['POST /a: expects request.replay durable, which the table does not say']);
+    const indexed = { 'POST /a': { success: [{ events: [read('a.done')] }, { events: [read('request.replay'), read('source.schema_indexes')] }] } };
+    expect(eventProblems(['POST /a'], indexed, asking)).toEqual(['POST /a: expects request.replay durable, which the table does not say', 'POST /a: expects source.schema_indexes durable, which the table does not say']);
     const starts = 'POST /v1/agent/investigations/:id/runs';
     const cancel = `${starts}/:runId/cancel`;
     const run: Readonly<Record<string, AuditRule>> = { [cancel]: { releases: 'source', none: 'asks a run to stop' }, [starts]: { releases: 'source', events: [{ name: 'agent.run.closed', path: 'durable' }] } };
