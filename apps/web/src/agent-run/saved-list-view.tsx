@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type { SavedCheckedListResponse } from '@neburyx/contracts';
 import { usePersonAiGateWhenProvided } from '../shell/shell-data.js';
 import { isServerFailure, type ApiClient } from '../api/client.js';
+import { HeldNotice } from '../access/held-notice.js';
+import { useHeldReply } from '../access/use-held-reply.js';
 import { useClientState, useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector, type Store } from '../state/store.js';
 import { SAVE_COPY, savedByText } from './checked-list-copy.js';
@@ -78,14 +80,19 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
     return () => controller.abort();
   }, [binding, investigationId, mask, attempt]);
   const now = binding.now();
+  const sourceId = useStoreSelector(state.investigation, (held) => held.sourceId);
+  const judged = useHeldReply(state, sourceId, shown.kind === 'shown' ? shown.saved : undefined, () => setAttempt((count) => count + 1));
+  const saved = shown.kind === 'shown' && judged.withheld === undefined ? shown.saved : undefined;
+  const loading = shown.kind === 'loading' || judged.withheld === 'checking';
   return (
     <>
       <div className="agent-body">
-        <div className="checked-list saved-list" aria-busy={shown.kind === 'loading'}>
+        <div className="checked-list saved-list" aria-busy={loading}>
           <p className="visually-hidden" aria-live="polite">
-            {announcementOf(shown)}
+            {judged.withheld === undefined ? announcementOf(shown) : loading ? SAVE_COPY.loadingSaved : ''}
           </p>
-          {shown.kind === 'loading' ? <SavedListSkeleton /> : null}
+          {loading ? <SavedListSkeleton /> : null}
+          {judged.withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={judged.retry} announced /> : null}
           {shown.kind === 'error' ? (
             <div className="checked-list-save">
               <p className="checked-list-save-failed" role="alert">
@@ -99,22 +106,22 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
             </div>
           ) : null}
           {shown.kind === 'not-found' ? <p className="checked-list-unavailable">{SAVE_COPY.notAvailable}</p> : null}
-          {shown.kind === 'shown' ? (
+          {saved === undefined ? null : (
             <>
               <p className="saved-list-head">
                 <span className="checked-list-chip checked-list-chip-completed">{SAVE_COPY.savedListChip}</span>
-                <span className="saved-list-by">{savedByText(shown.saved.savedAt, now, shown.saved.saverName)}</span>
+                <span className="saved-list-by">{savedByText(saved.savedAt, now, saved.saverName)}</span>
               </p>
-              <CheckedListItems list={shown.saved.list} limits={undefined} saved />
+              <CheckedListItems list={saved.list} limits={undefined} saved />
             </>
-          ) : null}
+          )}
         </div>
       </div>
-      {shown.kind === 'shown' ? (
+      {saved !== undefined ? (
         <div className="agent-foot">
           <div className="checked-list-foot">
             <p className="checked-list-fixed">{SAVE_COPY.fixedLine}</p>
-            {readOnly ? <p className="checked-list-save">{SAVE_COPY.closed}</p> : <SavedFooter savedAt={shown.saved.savedAt} now={now} />}
+            {readOnly ? <p className="checked-list-save">{SAVE_COPY.closed}</p> : <SavedFooter savedAt={saved.savedAt} now={now} />}
           </div>
         </div>
       ) : null}

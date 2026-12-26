@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { HeldNotice } from '../access/held-notice.js';
 import { AGENT_COPY, FOUND_NOTHING_WORDS } from '../agent-run/copy.js';
 import type { RunViewEntryProps } from '../agent-run/run-view-entries.js';
 import { useClientState, useVisibleGraph } from '../state/context.js';
@@ -261,10 +262,12 @@ export function LeadsBody(props: RunViewEntryProps) {
 }
 
 function LeadsOfRun({ investigationId, runId, mask, offered, open }: RunViewEntryProps) {
-  const { state: leads, retry } = useLeads({ investigationId, runId, mask });
+  const { state: leads, retry, held } = useLeads({ investigationId, runId, mask });
   const adds = useLeadAdd({ investigationId, runId });
   const content =
-    leads.kind === 'loading' ? (
+    held !== undefined ? (
+      <HeldNotice why="unchecked" onRetry={held} announced />
+    ) : leads.kind === 'loading' ? (
       <LeadsLoading />
     ) : leads.kind !== 'ready' ? (
       <LeadsFailure kind={leads.kind} retry={retry} />

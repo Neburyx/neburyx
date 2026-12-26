@@ -1,4 +1,6 @@
 import { heldRecord, TAGS, under } from '../access/held-kit.js';
+import { createStore } from '../state/store.js';
+import type { SavedListBinding } from './saved-list-view.js';
 import { UNCHECKED_LINE } from '../access/copy.js';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -657,8 +659,8 @@ describe('the Checked list in each of its states, from the keyboard', () => {
 });
 
 describe('an ended run shown again to a person for whom a type is restricted', () => {
-  async function ended(restricted: boolean) {
-    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(statusOf({ state: 'finished' })));
+  async function ended(restricted: boolean, run: Status['state'] = 'finished', leave: 'close' | 'saved' = 'close') {
+    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(under(statusOf({ state: run }), TAGS)));
     const held = storage();
     held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), RUN_ID);
     const state = loadedState();
@@ -667,19 +669,27 @@ describe('an ended run shown again to a person for whom a type is restricted', (
     const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
     const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: read };
     const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
+    const saved: SavedListBinding = { view: createStore(false), client: { getSavedCheckedList: () => new Promise(() => undefined) }, now: () => new Date(0) };
     const tree = () =>
       record.within(
         <ClientStateProvider state={state}>
-          <AgentRunProvider value={{ sessions, entries: createRunViewEntryRegistry() }}>
+          <AgentRunProvider value={{ sessions, entries: createRunViewEntryRegistry(), saved }}>
             <AgentPanel onClose={() => undefined} />
           </AgentRunProvider>
         </ClientStateProvider>,
       );
     const first = render(tree());
     await settle();
-    first.unmount();
-    const before = read.mock.calls.length;
-    render(tree());
+    let before: number;
+    if (leave === 'close') {
+      first.unmount();
+      before = read.mock.calls.length;
+      render(tree());
+    } else {
+      await act(async () => saved.view.setState(true));
+      before = read.mock.calls.length;
+      await act(async () => saved.view.setState(false));
+    }
     await settle();
     return read.mock.calls.length - before;
   }
@@ -690,6 +700,14 @@ describe('an ended run shown again to a person for whom a type is restricted', (
 
   it('is drawn from what was read where no type is restricted', async () => {
     expect(await ended(false)).toBe(0);
+  });
+
+  it('is read again when the person comes back from the saved list', async () => {
+    expect(await ended(true, 'finished', 'saved')).toBe(1);
+  });
+
+  it('is read again while it is still going', async () => {
+    expect(await ended(true, 'running')).toBe(1);
   });
 });
 
@@ -720,6 +738,8 @@ describe('a run on screen when the record cannot be read', () => {
     await act(async () => record.readAgain());
     expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
     expect(drawn()).toBe(`${UNCHECKED_LINE}Try again`);
+    // nothing of the status is said either
+    expect(panel().querySelector('p[role="status"]')?.textContent).toBe('');
     record.restore();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await settle();

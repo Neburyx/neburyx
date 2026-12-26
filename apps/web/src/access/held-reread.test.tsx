@@ -12,8 +12,8 @@ import { SCREENING_COPY } from '../screening/copy.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { useNotes } from '../summary/use-notes.js';
-import { useAccessKey } from './held-access.js';
-import { heldRecord, OTHER_ALLOWANCE, TAGS, under } from './held-kit.js';
+import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
+import { useHeldReply } from './use-held-reply.js';
 
 afterEach(cleanup);
 
@@ -26,17 +26,83 @@ function shown() {
 
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 
-describe('the key a read is mounted under', () => {
-  it('changes with the tags, and keeps the last one while the source has none', async () => {
-    const { state, record } = shown();
+function replyRig(first: object) {
+  const { state, record } = shown();
+  const asked = { again: 0 };
+  const view = renderHook(({ reply }: { readonly reply: object | undefined }) => useHeldReply(state, 'a', reply, () => (asked.again += 1)), {
+    initialProps: { reply: first as object | undefined },
+    wrapper: ({ children }: { readonly children: ReactNode }) => <>{record.within(children)}</>,
+  });
+  return { state, record, asked, view };
+}
+
+describe('a reply read from what the server keeps', () => {
+  it('is drawn under the tags of the record, and not under others: it is read again', async () => {
+    const reply = under({}, TAGS);
+    const { record, asked, view } = replyRig(reply);
     await record.readAgain();
-    const { result: key } = renderHook(() => useAccessKey(state, 'a'));
-    const first = key.current;
-    expect(first).not.toBe('');
-    await record.change(undefined);
-    expect(key.current).toBe(first);
+    await settle();
+    expect(view.result.current.withheld).toBeUndefined();
     await record.change(OTHER_ALLOWANCE);
-    expect(key.current).not.toBe(first);
+    expect(view.result.current.withheld).toBe('checking');
+    expect(asked.again).toBe(1);
+    await act(async () => view.rerender({ reply: under({}, OTHER_ALLOWANCE) }));
+    expect(view.result.current.withheld).toBeUndefined();
+    expect(asked.again).toBe(1);
+  });
+
+  it('reads the record again for a reply newer than it, and draws the reply once the record agrees', async () => {
+    const { record, view } = replyRig(under({}, TAGS));
+    await record.readAgain();
+    await settle();
+    record.changeQuietly(OTHER_ALLOWANCE);
+    const before = record.reads();
+    await act(async () => view.rerender({ reply: under({}, OTHER_ALLOWANCE) }));
+    await settle();
+    expect(record.reads()).toBeGreaterThan(before);
+    expect(view.result.current.withheld).toBeUndefined();
+  });
+
+  it('asks the person after two reads that still do not stand, and Try again starts over', async () => {
+    const { record, asked, view } = replyRig(under({}, TAGS));
+    await record.readAgain();
+    await settle();
+    for (let round = 0; round < 3; round += 1) await act(async () => view.rerender({ reply: under({}, OTHER_IDENTITY) }));
+    await settle();
+    expect(view.result.current.withheld).toBe('unchecked');
+    expect(asked.again).toBe(2);
+    await act(async () => view.result.current.retry());
+    expect(asked.again).toBeGreaterThan(2);
+  });
+
+  it('is not drawn when it names no access on a tagged source, and is read again', async () => {
+    const { record, asked, view } = replyRig({});
+    await record.readAgain();
+    await settle();
+    expect(view.result.current.withheld).not.toBeUndefined();
+    expect(asked.again).toBeGreaterThan(0);
+  });
+
+  it('is not drawn while the record cannot be read, though it was on screen', async () => {
+    const { record, view } = replyRig(under({}, TAGS));
+    await record.readAgain();
+    await settle();
+    record.fail();
+    await record.readAgain();
+    expect(view.result.current.withheld).toBe('unchecked');
+  });
+
+  it('stays on screen while its source has no tag, and one that arrives meanwhile waits', async () => {
+    const reply = under({}, TAGS);
+    const { record, view } = replyRig(reply);
+    await record.readAgain();
+    await settle();
+    await record.change(undefined);
+    expect(view.result.current.withheld).toBeUndefined();
+    await act(async () => view.rerender({ reply: under({}, TAGS) }));
+    expect(view.result.current.withheld).toBe('unchecked');
+    await record.change(TAGS);
+    expect(view.result.current.withheld).toBeUndefined();
   });
 });
 
@@ -49,7 +115,7 @@ describe('results the server keeps, when access changes', () => {
     const client = fakeClient({
       readScreening: async () => {
         reads += 1;
-        if (reads === 1) return { ok: true, value: result([element('ent-1')]) };
+        if (reads === 1) return { ok: true, value: under(result([element('ent-1')]), TAGS) };
         return new Promise(() => undefined);
       },
     });
@@ -82,7 +148,7 @@ describe('results the server keeps, when access changes', () => {
     const client = fakeClient({
       readAiNotes: async () => {
         reads += 1;
-        if (reads === 1) return { ok: true, value: { notes: [] } as never };
+        if (reads === 1) return { ok: true, value: under({ entries: [], skipped: [] }, TAGS) as never };
         return new Promise(() => undefined);
       },
     });

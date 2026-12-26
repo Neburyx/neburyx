@@ -1,4 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react';
+import { HeldNotice } from '../access/held-notice.js';
+import { useHeldReply } from '../access/use-held-reply.js';
+import { useClientState } from '../state/context.js';
 import { createStore, useStoreSelector } from '../state/store.js';
 import { AGENT_CHECK_STATES, type AgentCheckedListResponse, type SavedCheckedListResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiClient, type ApiFailure } from '../api/client.js';
@@ -182,27 +185,33 @@ export function createCheckedList(client: Client, now: () => Date = () => new Da
     useEffect(() => {
       const controller = new AbortController();
       setShown({ kind: 'loading' });
-      current.setState(undefined);
       void client.getAgentRunCheckedList(investigationId, runId, controller.signal).then((result) => {
         if (controller.signal.aborted) return;
         setShown(result.ok ? { kind: 'list', list: result.value } : shownOfFailure(result.failure));
-        current.setState(result.ok ? { runId, list: result.value } : undefined);
       });
-      return () => {
-        controller.abort();
-        current.setState(undefined);
-      };
+      return () => controller.abort();
     }, [investigationId, runId, mask, attempt]);
+    const state = useClientState();
+    const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+    const judged = useHeldReply(state, sourceId, shown.kind === 'list' ? shown.list : undefined, () => setAttempt((count) => count + 1));
+    const list = shown.kind === 'list' && judged.withheld === undefined ? shown.list : undefined;
+    // the foot offers to save what the body draws, and nothing else
+    useEffect(() => {
+      current.setState(list === undefined ? undefined : { runId, list });
+      return () => current.setState(undefined);
+    }, [runId, list]);
+    const loading = shown.kind === 'loading' || judged.withheld === 'checking';
     return (
-      <div className="checked-list" aria-busy={shown.kind === 'loading'}>
+      <div className="checked-list" aria-busy={loading}>
         <p className="visually-hidden" role="status" aria-live="polite">
-          {announcementOf(shown)}
+          {judged.withheld === undefined ? announcementOf(shown) : loading ? CHECKED_LIST_COPY.loading : ''}
         </p>
-        {shown.kind === 'loading' ? <CheckedListSkeleton /> : null}
+        {loading ? <CheckedListSkeleton /> : null}
+        {judged.withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={judged.retry} announced /> : null}
         {shown.kind === 'error' ? <AgentAlert tone="red" text={CHECKED_LIST_COPY.couldNotRead} action={{ label: AGENT_COPY.tryAgain, onPress: () => setAttempt((count) => count + 1) }} /> : null}
         {shown.kind === 'not-available' ? <p className="checked-list-unavailable">{CHECKED_LIST_COPY.notAvailable}</p> : null}
         {shown.kind === 'not-ended' ? <p className="checked-list-not-ended">{CHECKED_LIST_COPY.notEnded}</p> : null}
-        {shown.kind === 'list' ? <CheckedListItems list={shown.list} limits={limits} /> : null}
+        {list === undefined ? null : <CheckedListItems list={list} limits={limits} />}
       </div>
     );
   }

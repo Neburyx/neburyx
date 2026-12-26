@@ -11,6 +11,12 @@ export const POLL_INTERVAL_MS = 1000;
 /** How many failed reads in a row before the view says contact is lost. */
 export const LOST_CONTACT_AFTER = 3;
 
+/** The tags a reply carries, for what is kept of it. */
+function tagsIn(reply: object): { readonly allowanceTag?: string; readonly sourceTag?: string } {
+  const { allowanceTag, sourceTag } = reply as { readonly allowanceTag?: string; readonly sourceTag?: string };
+  return { ...(allowanceTag === undefined ? {} : { allowanceTag }), ...(sourceTag === undefined ? {} : { sourceTag }) };
+}
+
 export const ENDED_STATES: ReadonlySet<AgentRunStatusResponse['state']> = new Set(['finished', 'found-nothing', 'cancelled', 'failed', 'limit-reached']);
 
 /** Why a start was refused, one kind for each answer the start route can give and for no contact. */
@@ -28,7 +34,7 @@ export type StartRefusal =
   | { readonly kind: 'session-ended' };
 
 /** The leads of an ended run whose lead step completed: how many the result shows and whether it says more were found, that the result is no longer valid, so that reading it again cannot help, or that it was not released or could not be read. */
-export type LeadsOfRun = { readonly kind: 'shown'; readonly shown: number; readonly moreNotShown: boolean } | { readonly kind: 'no-longer-valid' } | { readonly kind: 'not-read' };
+export type LeadsOfRun = { readonly kind: 'shown'; readonly shown: number; readonly moreNotShown: boolean; readonly allowanceTag?: string; readonly sourceTag?: string } | { readonly kind: 'no-longer-valid' } | { readonly kind: 'not-read' };
 
 /** Why a decision on the waiting step was not taken: the wait can no longer be decided, the decision could not be recorded, the server failed, or it could not be reached. */
 type DecisionRefusal = 'unavailable' | 'audit' | 'server-error' | 'no-contact';
@@ -104,7 +110,7 @@ export interface RunSession {
   cancel(): void;
   /** Reads the status once now, after contact was lost. */
   checkAgain(): void;
-  /** Forgets what was read of an ended run and reads it again: it is not drawn from before. */
+  /** Forgets what was read of the run and reads it again: it is not drawn from before. The step a decision is out on stays, to be matched with its answer. */
   reread(): void;
   /** Reads the leads of the ended run once more, after its result could not be read. */
   readLeadsAgain(): void;
@@ -278,7 +284,7 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     const now = following();
     if (disposed || asked !== generation || now === undefined || now.runId !== runId) return;
     if (sessionEnded(result)) return ended();
-    const leads: LeadsOfRun = result.ok ? { kind: 'shown', shown: result.value.leads.length, moreNotShown: result.value.leadsNotShown !== undefined } : { kind: answerOfFailure(result.failure).kind === 'no-longer-valid' ? 'no-longer-valid' : 'not-read' };
+    const leads: LeadsOfRun = result.ok ? { kind: 'shown', shown: result.value.leads.length, moreNotShown: result.value.leadsNotShown !== undefined, ...tagsIn(result.value) } : { kind: answerOfFailure(result.failure).kind === 'no-longer-valid' ? 'no-longer-valid' : 'not-read' };
     set({ stage: { ...now, leads } });
   }
 
@@ -362,10 +368,12 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     },
     reread() {
       const current = following();
-      if (current?.status === undefined || !ENDED_STATES.has(current.status.state)) return;
+      if (current?.status === undefined) return;
       leadsAsked = undefined;
-      const { status: _status, leads: _leads, ...rest } = current;
-      set({ stage: rest });
+      const { status: _status, leads: _leads, continuation, ...rest } = current;
+      const decided = continuation?.sending !== undefined || continuation?.accepted !== undefined;
+      set({ stage: decided ? { ...rest, continuation } : rest });
+      stopPolling();
       void readStatus();
     },
     readLeadsAgain() {

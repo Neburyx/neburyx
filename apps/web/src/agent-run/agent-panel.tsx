@@ -1,7 +1,6 @@
-import { useAccessKey } from '../access/held-access.js';
 import { useRestricted } from '../access/use-recheck.js';
 import { HeldNotice } from '../access/held-notice.js';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { AgentAlert } from './banner.js';
@@ -11,10 +10,10 @@ import { EndView } from './end-view.js';
 import { AgentFoot } from './foot.js';
 import { SearchMark } from './search-mark.js';
 import { ReadyView } from './ready-view.js';
-import { ENDED_STATES, type RunSessionState } from './run-session.js';
+import { ENDED_STATES, type RunSession, type RunSessionState } from './run-session.js';
 import { RunView } from './run-view.js';
 import { SavedListPanel } from './saved-list-view.js';
-import { useHeldRun } from './use-held-run.js';
+import { useHeldReply, type HeldReply } from '../access/use-held-reply.js';
 
 const NO_ENTRIES = new Map();
 
@@ -56,14 +55,37 @@ function Body() {
   const context = useAgentRunContext();
   const session = useRunSession();
   const held = useRunSessionState(session);
+  const showingSaved = useShowingSaved();
+  if (showingSaved && context?.saved !== undefined) return <SavedListPanel binding={context.saved} />;
+  // mounted afresh each time the run is shown, so what it holds of the run is judged again before it is drawn
+  return <RunBody session={session} held={held} />;
+}
+
+/** What the run's replies hold is drawn only while it may be: one that may not be drawn takes the whole view, and what is announced of it, with it. */
+function useHeldReplies(session: RunSession | undefined, stage: RunSessionState['stage']): HeldReply {
+  const state = useClientState();
+  const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+  const following = stage.kind === 'following' ? stage : undefined;
+  const readAgain = (): void => session?.reread();
+  const status = useHeldReply(state, sourceId, following?.status, readAgain);
+  const wait = useHeldReply(state, sourceId, following?.continuation?.description, readAgain);
+  const leads = useHeldReply(state, sourceId, following?.leads?.kind === 'shown' ? following.leads : undefined, readAgain);
+  const all = [status, wait, leads];
+  return {
+    withheld: all.some((reply) => reply.withheld === 'unchecked') ? 'unchecked' : all.find((reply) => reply.withheld !== undefined)?.withheld,
+    retry: () => {
+      for (const reply of all) reply.retry();
+    },
+  };
+}
+
+function RunBody({ session, held }: { readonly session: RunSession | undefined; readonly held: RunSessionState }) {
+  const context = useAgentRunContext();
   const entries = useStoreSelector(context?.entries.view ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
   const feet = useStoreSelector(context?.entries.feet ?? { getState: () => NO_ENTRIES, subscribe: () => () => undefined }, (view) => view);
-  const showingSaved = useShowingSaved();
   const state = useClientState();
-  // what is drawn of a run or a list is mounted under the access it was read under
   const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
-  const access = useAccessKey(state, sourceId);
-  // where a type is restricted, an ended run that is shown again is read again before it is drawn
+  // where a type is restricted, a run that is shown again is read again before it is drawn
   const restricted = useRestricted(state, sourceId);
   useLayoutEffect(() => {
     if (restricted) session?.reread();
@@ -71,24 +93,35 @@ function Body() {
   const { stage } = held;
   const ended = stage.kind === 'following' && stage.status !== undefined && ENDED_STATES.has(stage.status.state);
   useEffect(() => {
-    if (ended && !showingSaved) session?.markSeen();
-  }, [ended, session, showingSaved]);
-  const heldRun = useHeldRun(state, session, sourceId, stage.kind === 'following' ? stage.status : undefined);
-  if (showingSaved && context?.saved !== undefined) return <SavedListPanel key={access} binding={context.saved} />;
+    if (ended) session?.markSeen();
+  }, [ended, session]);
+  const replies = useHeldReplies(session, stage);
+  return (
+    <>
+      <p className="visually-hidden" role="status" aria-live="polite">
+        {replies.withheld === undefined ? announcementOf(held) : ''}
+      </p>
+      {runViewOf(session, held, replies, entries, feet)}
+    </>
+  );
+}
+
+function runViewOf(session: RunSession | undefined, held: RunSessionState, replies: HeldReply, entries: Parameters<typeof EndView>[0]['entries'], feet: Parameters<typeof EndView>[0]['feet']): ReactNode {
+  const { stage } = held;
   if (session === undefined) return null;
   switch (stage.kind) {
     case 'ready':
       return <ReadyView session={session} plan={held.plan} starting={stage.starting} refusal={stage.refusal} />;
     case 'following':
-      if (heldRun.withheld !== undefined)
+      if (replies.withheld !== undefined)
         return (
           <>
-            <div className="agent-body">{heldRun.withheld === 'checking' ? null : <HeldNotice why={heldRun.withheld} onRetry={heldRun.retry} announced />}</div>
+            <div className="agent-body">{replies.withheld === 'checking' ? null : <HeldNotice why={replies.withheld} onRetry={replies.retry} announced />}</div>
             <AgentFoot />
           </>
         );
       return stage.status !== undefined && ENDED_STATES.has(stage.status.state) ? (
-        <EndView key={`${stage.runId} ${access}`} session={session} status={stage.status} entries={entries} feet={feet} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
+        <EndView key={stage.runId} session={session} status={stage.status} entries={entries} feet={feet} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
       ) : (
         <RunView session={session} status={stage.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} continuation={stage.continuation} />
       );
@@ -166,9 +199,6 @@ export function AgentPanel({ onClose }: { readonly onClose: () => void }) {
           ×
         </button>
       </header>
-      <p className="visually-hidden" role="status" aria-live="polite">
-        {announcementOf(held)}
-      </p>
       <Body />
     </section>
   );

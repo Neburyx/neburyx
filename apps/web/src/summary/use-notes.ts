@@ -1,4 +1,4 @@
-import { useAccessKey } from '../access/held-access.js';
+import { useHeldReply } from '../access/use-held-reply.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiNotesResponse } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
@@ -24,6 +24,8 @@ export interface NotesModel {
   readonly open: boolean;
   toggle(open: boolean): void;
   reload(): void;
+  /** Set where what was read cannot be drawn now; it asks again. */
+  readonly held: (() => void) | undefined;
 }
 
 /**
@@ -40,8 +42,8 @@ export function useNotes(copies: number, request: number): NotesModel {
   const sourceState = useStoreSelector(state.investigation, (investigation) => investigation.record?.sourceState ?? 'available');
   const basedOn = investigationId === null ? null : (draftSyncOf(state, client).stateOf(investigationId)?.basedOnViewId ?? null);
   const adoptions = investigationId === null ? 0 : draftSyncOf(state, client).adoptionsOf(investigationId);
-  const access = useAccessKey(state, useStoreSelector(state.investigation, (investigation) => investigation.sourceId));
-  const context = JSON.stringify([investigationId, mask, principal, sourceState, basedOn, adoptions, access]);
+  const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+  const context = JSON.stringify([investigationId, mask, principal, sourceState, basedOn, adoptions]);
   const [open, setOpen] = useState(request > 0);
   const [held, setHeld] = useState<{ readonly stage: NotesStage; readonly context: string }>({ stage: { kind: 'closed' }, context });
   const controller = useRef<AbortController | undefined>(undefined);
@@ -102,8 +104,16 @@ export function useNotes(copies: number, request: number): NotesModel {
 
   useEffect(() => () => controller.current?.abort(), []);
 
+  const stage = held.context === context ? held.stage : ({ kind: 'closed' } as const);
+  const reply = stage.kind === 'ready' || stage.kind === 'loading' || stage.kind === 'failed' ? stage.entries : undefined;
+  const judged = useHeldReply(state, sourceId, reply, () => {
+    if (open) read(false);
+  });
+
   return {
-    stage: held.context === context ? held.stage : { kind: 'closed' },
+    // what may not be drawn is read again, or waits for the person
+    stage: judged.withheld === undefined ? stage : { kind: 'loading', entries: undefined },
+    held: judged.withheld === 'unchecked' ? judged.retry : undefined,
     open,
     toggle: (next) => {
       setOpen(next);

@@ -135,17 +135,6 @@ export function useStanding(state: ClientState, made: Made | undefined, holds: b
   return { standing, again: () => setRead(readMe === undefined ? 'read' : 'checking') };
 }
 
-/**
- * The key under which a reader of something the server keeps is mounted: a change of the source's access drops what it shows and it is read again. While the record gives no tag the last known one stays, so that nothing on screen goes.
- */
-export function useAccessKey(state: ClientState, sourceId: string | null): string {
-  const access = heldAccessOf(state);
-  const key = useStoreSelector(access.record, () => tagsKeyOf(access.tagsOf(sourceId)));
-  const last = useRef(key);
-  if (key !== undefined) last.current = key;
-  return last.current ?? '';
-}
-
 /** What something asked for now is made under: the tags the record gives its source at this moment. */
 export function askedNow(state: ClientState, sourceId: string | null): Made {
   const under = heldAccessOf(state).tagsOf(sourceId);

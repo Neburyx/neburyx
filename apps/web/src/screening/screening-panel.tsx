@@ -1,4 +1,5 @@
-import { useAccessKey } from '../access/held-access.js';
+import { HeldNotice } from '../access/held-notice.js';
+import { useHeldReply } from '../access/use-held-reply.js';
 import { useEffect, useRef, useState } from 'react';
 import type { ScreeningElement, ScreeningResponse } from '@neburyx/contracts';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
@@ -239,8 +240,6 @@ export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
   const screeningId = useStoreSelector(state.presentation.view, (presentation) => presentation.screeningId);
   const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
   const mask = useSessionMask();
-  const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
-  const access = useAccessKey(state, sourceId);
   const openedIn = useRef(investigationId);
   const elsewhere = investigationId !== openedIn.current;
   // a source that was re-pointed or removed: no read of it is sent, so the panel closes instead of waiting for an answer that never comes
@@ -250,7 +249,7 @@ export function ScreeningPanel({ onClose }: { readonly onClose: () => void }) {
     if (leave) state.presentation.closeScreening();
   }, [leave, state]);
   if (leave) return null;
-  return <ScreeningPanelFor key={`${investigationId ?? ''}\u0000${screeningId ?? ''}\u0000${String(mask)}\u0000${access}`} investigationId={investigationId} screeningId={screeningId} mask={mask} onClose={onClose} />;
+  return <ScreeningPanelFor key={`${investigationId ?? ''}\u0000${screeningId ?? ''}\u0000${String(mask)}`} investigationId={investigationId} screeningId={screeningId} mask={mask} onClose={onClose} />;
 }
 
 function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { readonly investigationId: string | null; readonly screeningId: string | undefined; readonly mask: boolean; readonly onClose: () => void }) {
@@ -288,10 +287,12 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
   };
 
   const failure = request.state.phase === 'failed' || request.state.phase === 'ready' ? request.state.failure : undefined;
-  const data = request.state.phase === 'ready' && failure === undefined ? request.state.data : undefined;
+  const reply = request.state.phase === 'ready' && failure === undefined ? request.state.data : undefined;
+  const judged = useHeldReply(state, useStoreSelector(state.investigation, (investigation) => investigation.sourceId), reply, request.reload);
+  const data = judged.withheld === undefined ? reply : undefined;
   const expired = failure?.code === 'NOT_FOUND';
   const view = data === undefined ? undefined : screeningViewOf(data, subjectOf, mask);
-  const announced = expired ? `${SCREENING_COPY.expiredTitle}. ${SCREENING_COPY.expiredBody}` : request.state.phase === 'loading' || request.state.phase === 'idle' ? SCREENING_COPY.loading : '';
+  const announced = expired ? `${SCREENING_COPY.expiredTitle}. ${SCREENING_COPY.expiredBody}` : request.state.phase === 'loading' || request.state.phase === 'idle' || judged.withheld === 'checking' ? SCREENING_COPY.loading : '';
 
   return (
     <div
@@ -327,6 +328,7 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
           </section>
         ) : null}
         {failure !== undefined && !expired ? <FailureBox failure={failure} retry={{ name: SCREENING_COPY.readAgain, run: request.reload }} /> : null}
+        {judged.withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={judged.retry} announced /> : null}
         {view === undefined ? null : <Results view={view} onSelect={select} />}
       </div>
       <Foot />

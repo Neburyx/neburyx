@@ -7,6 +7,7 @@ import { useStoreSelector } from '../state/store.js';
 import { utcDateTime } from '../views/format.js';
 import { offersRetry } from '../failure-notice.js';
 import { failureWords } from '../failure-words.js';
+import { HeldNotice } from '../access/held-notice.js';
 import { SUMMARY_COPY } from './copy.js';
 import { useNotes, type NotesStage } from './use-notes.js';
 import { LoadingBlock, NotesShape } from '../waiting.js';
@@ -44,7 +45,8 @@ export function NotesSection({ copies, sourceId, request }: { readonly copies: n
     <details className="summary-notes" open={model.open} onToggle={(event) => (event.currentTarget.open === model.open ? undefined : model.toggle(event.currentTarget.open))}>
       <summary ref={heading}>{SUMMARY_COPY.notesTitle}</summary>
       <p className="summary-note">{SUMMARY_COPY.notesRebuilt}</p>
-      {model.stage.kind === 'loading' && entries === undefined ? (
+      {model.held === undefined ? null : <HeldNotice why="unchecked" onRetry={model.held} announced />}
+      {model.held === undefined && model.stage.kind === 'loading' && entries === undefined ? (
         <LoadingBlock sentence={SUMMARY_COPY.notesLoading}>
           <NotesShape />
         </LoadingBlock>
