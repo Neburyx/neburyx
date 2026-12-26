@@ -356,8 +356,14 @@ export function createExportService(deps: Deps): ExportService {
     return outcome;
   }
 
+  /** Asked before a file is kept or handed out: the rules of the source may have changed while it was made. */
+  async function stillServed(sourceId: string): Promise<void> {
+    await deps.declaredTypesOf?.(sourceId).confirmRules?.();
+  }
+
   /** Stores a built file as an export: the row and the audit event commit together after the file is written. A failure known not to have committed fails a row still `pending` and removes the file; one with an unknown outcome leaves both. */
   async function keep(call: CreateExportCall, source: KeptSource, file: KeptFile): Promise<ExportRecord> {
+    await stillServed(source.sourceId);
     // a restricted person's download reads every held reference again, so a file that holds more than one check reads could never be handed to them
     const exceeded = file.restricted ? checkLimitPassed(file.named) : undefined;
     if (exceeded !== undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-too-large', maxEntities: MAX_EXPORT_ENTITIES, maxRelationships: MAX_EXPORT_RELATIONSHIPS, maxAggregates: MAX_EXPORT_AGGREGATES, exceeded });
@@ -369,6 +375,7 @@ export function createExportService(deps: Deps): ExportService {
       if (call.signal?.aborted === true) throw new Error('cancelled');
       const written = await deps.files.write(id, file.bytes);
       storageKey = written.storageKey;
+      await stillServed(source.sourceId);
       await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields, heldReferences: rowReferencesOf(deps.references, file.named) }, async (transaction) => {
         // with the row locked, and before the event: a refusal keeps neither, and the file is removed
         await call.beforeWrite?.();
@@ -457,6 +464,7 @@ export function createExportService(deps: Deps): ExportService {
         // the browser draws from its own view, so a view in which the read left something out would show more than a file would
         if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
         const header = exportHeaderOf({ source: sourceId, exportedAt, shown: read.nodes.length, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: plannedFrom.mask, omitted: false });
+        await stillServed(sourceId);
         // looked at before the event: the picture is drawn only if this answer leaves, so no event may say it was made for a person who changed
         await call.beforeWrite?.();
         await record({ traceId: call.traceId, principal: call.principal, sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields } });
