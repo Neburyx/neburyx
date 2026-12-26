@@ -25,7 +25,7 @@ import { useKeepPlaceWhileCollapsed } from './use-keep-place.js';
 import { useRefReads } from './stored-reads.js';
 import { useCheckAgain, useRereadWhenShown, useStoredThread } from './stored-thread.js';
 import { SummaryContext } from './summary-context.js';
-import { useSummaryShownAgain } from './use-summary-shown-again.js';
+import { useChatReadAgain, useSummaryShownAgain } from './use-shown-again.js';
 import { TurnView, stepSentenceOf } from './turn-cards.js';
 import { useSuggestions } from './suggestions.js';
 import { EmptyThread, PageHeader } from './page-parts.js';
@@ -182,8 +182,10 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const held = useStanding(clientState, made, holds);
   // nothing held is drawn before the record is read again, nor while it cannot be checked
   const withheld = holds && held.standing !== 'current' ? held.standing : undefined;
+  const restricted = useRestricted(clientState, useStoreSelector(clientState.investigation, (investigation) => investigation.sourceId));
+  useChatReadAgain(session, { restricted, hidden: off || withheld !== undefined, unchecked: withheld === 'unchecked' });
   const summaryDropped = useSummaryShownAgain(attached, {
-    restricted: useRestricted(clientState, made?.sourceId),
+    restricted,
     hidden: off || withheld !== undefined || availability === 'unavailable',
     unchecked: withheld === 'unchecked',
     drop: () => session.store.setState({ ...session.store.getState(), summary: undefined, notice: { kind: 'access-changed', why: 'unresolved' } }),

@@ -1,5 +1,6 @@
 import { useAccessKey } from '../access/held-access.js';
-import { useEffect, useRef } from 'react';
+import { useRestricted } from '../access/use-recheck.js';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { AgentAlert } from './banner.js';
@@ -58,7 +59,13 @@ function Body() {
   const showingSaved = useShowingSaved();
   const state = useClientState();
   // what is drawn of a run or a list is mounted under the access it was read under
-  const access = useAccessKey(state, useStoreSelector(state.investigation, (investigation) => investigation.sourceId));
+  const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+  const access = useAccessKey(state, sourceId);
+  // where a type is restricted, an ended run that is shown again is read again before it is drawn
+  const restricted = useRestricted(state, sourceId);
+  useLayoutEffect(() => {
+    if (restricted) session?.reread();
+  }, [session]);
   const { stage } = held;
   const ended = stage.kind === 'following' && stage.status !== undefined && ENDED_STATES.has(stage.status.state);
   useEffect(() => {

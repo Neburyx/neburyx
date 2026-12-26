@@ -104,6 +104,8 @@ export interface RunSession {
   cancel(): void;
   /** Reads the status once now, after contact was lost. */
   checkAgain(): void;
+  /** Forgets what was read of an ended run and reads it again: it is not drawn from before. */
+  reread(): void;
   /** Reads the leads of the ended run once more, after its result could not be read. */
   readLeadsAgain(): void;
   /** Confirms or declines the wait the description named, once: a press while a decision is out, accepted or no longer possible sends nothing. */
@@ -357,6 +359,14 @@ export function createRunSession(options: RunSessionOptions): RunSession {
         stopPolling();
         void readStatus();
       });
+    },
+    reread() {
+      const current = following();
+      if (current?.status === undefined || !ENDED_STATES.has(current.status.state)) return;
+      leadsAsked = undefined;
+      const { status: _status, leads: _leads, ...rest } = current;
+      set({ stage: rest });
+      void readStatus();
     },
     readLeadsAgain() {
       const current = following();

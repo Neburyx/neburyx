@@ -258,3 +258,23 @@ describe('a summary attached to the chat of a person for whom a type is restrict
     expect(sentence()).not.toBeNull();
   });
 });
+
+describe('a chat shown again to a person for whom a type is restricted', () => {
+  async function reopened(restricted: boolean) {
+    const h = harness(stored({ question: STORED_QUESTION }), { restricted });
+    await h.open();
+    await h.close();
+    const before = h.reads();
+    await h.reopen();
+    await screen.findByText(STORED_QUESTION);
+    return h.reads() - before;
+  }
+
+  it('is read from the server again before it is drawn', async () => {
+    expect(await reopened(true)).toBe(1);
+  });
+
+  it('is drawn from what was read where no type is restricted', async () => {
+    expect(await reopened(false)).toBe(0);
+  });
+});

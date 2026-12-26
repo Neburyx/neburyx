@@ -1,3 +1,4 @@
+import { heldRecord } from '../access/held-kit.js';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -651,5 +652,42 @@ describe('the Checked list in each of its states, from the keyboard', () => {
     await userEvent.keyboard('{Escape}');
     expect(state.presentation.view.getState().agentOpen).toBe(false);
     expect(document.activeElement).toBe(document.querySelector('.header-agent'));
+  });
+});
+
+describe('an ended run shown again to a person for whom a type is restricted', () => {
+  async function ended(restricted: boolean) {
+    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(statusOf({ state: 'finished' })));
+    const held = storage();
+    held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), RUN_ID);
+    const state = loadedState();
+    const record = heldRecord(state, { restricted, client: { getAiStatus: async () => ({ ok: true, value: { ...aiStatus({}), agent: { available: true } } }) } });
+    await settle();
+    const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
+    const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: read };
+    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
+    const tree = () =>
+      record.within(
+        <ClientStateProvider state={state}>
+          <AgentRunProvider value={{ sessions, entries: createRunViewEntryRegistry() }}>
+            <AgentPanel onClose={() => undefined} />
+          </AgentRunProvider>
+        </ClientStateProvider>,
+      );
+    const first = render(tree());
+    await settle();
+    first.unmount();
+    const before = read.mock.calls.length;
+    render(tree());
+    await settle();
+    return read.mock.calls.length - before;
+  }
+
+  it('is read from the server again before it is drawn', async () => {
+    expect(await ended(true)).toBe(1);
+  });
+
+  it('is drawn from what was read where no type is restricted', async () => {
+    expect(await ended(false)).toBe(0);
   });
 });
