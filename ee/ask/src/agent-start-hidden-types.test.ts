@@ -1,6 +1,7 @@
 import type { ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
-import { createAgentRunStartRoute } from './start.js';
+import { createAgentRunStartRoute } from './agent-run/start.js';
+import { keysInView } from './compose-agent.js';
 
 const node = (entityType: string, id: string): string => JSON.stringify(['node', 'demo', entityType, id]);
 const HIDDEN = { entityTypes: ['sprocket'], relationshipTypes: [], names: ['sprocket'], shown: { entityTypes: ['widget'], relationshipTypes: [], derivedRules: [] } };
@@ -11,6 +12,7 @@ async function start(selection: readonly string[], hidden: typeof HIDDEN | undef
   let started = 0;
   const route = createAgentRunStartRoute({
     descriptor: {} as never,
+    keysInView,
     durable: () => undefined,
     cancel: () => Promise.resolve(undefined as never),
     planOf: (keys) => (planned.push(keys), { plan: (() => Promise.resolve('finished')) as never, patterns: 0, patternListVersion: 'none' }) as never,

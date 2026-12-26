@@ -158,7 +158,6 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'ee/ask/src/agent-run/result.ts': stored(1, STORED_RUN),
   'ee/ask/src/agent-run/lifecycle.ts': identity(3, 'keeps with a run the types hidden from its person at the start, to tell later whether more is hidden; no answer, record or request to a model carries one'),
   'ee/ask/src/agent-run/saved-list.ts': stored(8, STORED_RUN),
-  'ee/ask/src/agent-run/start.ts': view(1, CATALOGS, ee('agent-run/start-hidden-types.test.ts', 'plans over the selected elements that are in view for the person, and over every one when nothing is hidden')),
   'ee/ask/src/agent-run/status.ts': stored(4, STORED_RUN),
   'ee/ask/src/assistant/agent-turn.ts': view(1, CATALOGS, TYPOLOGY),
   'ee/ask/src/assistant/permitted-folder.ts': view(1, CATALOGS, REGISTRY, ee('assistant/permitted-folder.test.ts', 'leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike')),
@@ -172,6 +171,6 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'ee/ask/src/assistant/verdict-overview.ts': view(1, CATALOGS, ee('assistant/verdict-overview.test.ts', 'tells no name of a type hidden from the person that the model writes into the overview'), ee('assistant/verdict-overview.test.ts', 'hands the view path the names hidden from the person on the source of the turn, so that a sentence that states one is not shown')),
   'ee/ask/src/assistant/turn-route.ts': view(12, CATALOGS, REGISTRY, PROGRESS, ee('assistant/written-value-check.test.ts', 'is not checked when its role needs a hidden type: nothing is read and nothing is named')),
   'ee/ask/src/case-summary/summary-route.ts': view(3, CATALOGS, ee('case-summary/summary-route.test.ts', 'gives the summarizer the names of the hidden types beside what the gate returned, and no name when nothing is hidden')),
-  'ee/ask/src/compose-agent.ts': view(10, AGENT_RUN, CATALOGS, api('profile/agent-cycles.test.ts', 'counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other'), api('profile/ee-ai-withheld.test.ts', 'leaves, for a person a type is hidden from, what the same request without them leaves: $name')),
+  'ee/ask/src/compose-agent.ts': view(11, AGENT_RUN, CATALOGS, api('profile/agent-cycles.test.ts', 'counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other'), api('profile/ee-ai-withheld.test.ts', 'leaves, for a person a type is hidden from, what the same request without them leaves: $name'), ee('agent-start-hidden-types.test.ts', 'plans over the selected elements that are in view for the person, and over every one when nothing is hidden')),
   'ee/ask/src/questions/question-routes.ts': view(4, CATALOGS),
 };

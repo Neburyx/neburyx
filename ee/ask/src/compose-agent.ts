@@ -9,6 +9,7 @@ import { createPgAgentRunStore } from './agent-run/pg-run-store.js';
 import { createPgRunAuditReader, type RunAuditReader, type RunEventsReader } from './agent-run/audit-reader.js';
 import type { AgentRunStore } from './agent-run/run-store.js';
 import { readRunSettings, type RunSettings } from './agent-run/settings.js';
+import { shownKeys } from './shown-refs.js';
 import { createAgentPlanRoute } from './agent-run/plan-route.js';
 import { createAgentRunCheckedListRoute } from './agent-run/checked-list.js';
 import { createAgentRunResultRoute } from './agent-run/result.js';
@@ -213,6 +214,8 @@ function createRunDispatch(durable: () => AuditSink | undefined, analysis: Analy
 }
 
 /** The plan of one start, under the configured heavy share, for the keys of the selection on the investigation's source, over the pack's patterns of that source as the application gives them now, with the version of that list. */
+export const keysInView = (selection: readonly string[], sourceId: string, request: StartRequest): readonly string[] => shownKeys(selection, sourceId, request.hiddenTypes?.(sourceId));
+
 const planOfWith = (heavyStepPercent: number) => (selection: readonly string[], sourceId: string, request: StartRequest): PlannedStart | undefined => {
   const read = selectionOf(selection, sourceId);
   if (read === undefined) return undefined;
@@ -255,7 +258,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   const readRecord = createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version });
   const routes = [
     createAgentPlanRoute({ descriptor: configuration.descriptor, limits: configuration.settings.limits }),
-    createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf: planOfWith(configuration.settings.heavyStepPercent), durable: parts.durable }),
+    createAgentRunStartRoute({ start: runs.start, cancel: runs.cancel, descriptor: configuration.descriptor, planOf: planOfWith(configuration.settings.heavyStepPercent), keysInView, durable: parts.durable }),
     createAgentRunStatusRoute({ store, reap: runs.reap, expire: runs.expire, currentBinding }),
     createAgentRunCancelRoute({ store, cancel: runs.cancel, reap: runs.reap }),
     createAgentRunContinuationRoute({ store, resolveScope: resolveRecordScope }),

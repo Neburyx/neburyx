@@ -1,7 +1,6 @@
 import { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, ExtensionRefusal, agentRunStartParamsSchema, agentRunStartRequestSchema, agentRunStartResponseSchema, type AgentRunStartRequest, type AgentRunStartResponse, type AuditSink, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { runTraceOf } from './audit-reader.js';
 import type { RunPlan, StartInput, StartRequest, StartResult } from './lifecycle.js';
-import { shownKeys } from '../shown-refs.js';
 import type { PlanDescriptor } from './model.js';
 
 /** The action of the event that says a start's answer was not kept for a retry with its key. */
@@ -24,6 +23,8 @@ export interface AgentRunStartOptions {
   readonly descriptor: PlanDescriptor;
   /** The plan for the keys of the selection on the investigation's source, or undefined when the keys name nothing the plan can read. */
   readonly planOf: (selection: readonly string[], sourceId: string, request: StartRequest) => PlannedStart | undefined;
+  /** The keys of the selection without those of elements the person's view of the source does not hold. */
+  readonly keysInView: (selection: readonly string[], sourceId: string, request: StartRequest) => readonly string[];
   /** The application's durable audit writer. */
   readonly durable: () => AuditSink | undefined;
 }
@@ -94,7 +95,7 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
       if (body.sourceId !== investigation.sourceId) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'agent-source-mismatch' });
       // the run outlives the request: it is given the request without its signal, and has a signal of its own
       const { signal: _signal, ...startRequest } = request;
-      const selection = shownKeys(body.selection, investigation.sourceId, request.hiddenTypes?.(investigation.sourceId));
+      const selection = options.keysInView(body.selection, investigation.sourceId, startRequest);
       if (selection.length === 0) {
         // every type is told as hidden where the person's view of the source could not be had, so the source is asked before the keys are blamed; no run is started either way
         if ((await request.sourceReadable?.(investigation.sourceId)) === false) throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'run-source-unavailable' });
