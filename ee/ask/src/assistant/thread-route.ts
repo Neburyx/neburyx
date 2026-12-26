@@ -82,11 +82,12 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         }
         heldBack = floored && holdsUnmaskedTurns(read);
         presented = presentThread(read, maskNow, version, floored, sourceVersion, checks);
-        // of a source that can no longer be read, one taken out of the file among them, only what the person typed is sent: an answer holds counts and references beside its text
-        if (sourceVersion === undefined && (await request.sourceReadable?.(investigation.sourceId)) === false) presented = questionsOnly(presented);
       } catch {
         return failed();
       }
+      // of a source that can no longer be read, one taken out of the file among them, only what the person typed is sent: an answer holds counts and references beside its text
+      // asked outside the catch above, so that a refusal by the rules of the source is told as itself
+      if (sourceVersion === undefined && (await request.sourceReadable?.(investigation.sourceId)) === false) presented = questionsOnly(presented);
       if (heldBack) await recordLostAccess(request, investigation.sourceId, { action: THREAD_READ_ACTION, investigationId: investigation.id }, { madeMasked: false, stillShown: true });
       await storeThreadDelivery(options.durable, request, THREAD_READ_ACTION, investigation);
       return presented;

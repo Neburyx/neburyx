@@ -233,5 +233,5 @@ export function presentThread(read: AssistantThreadRead, maskNow: boolean, curre
   };
 }
 
-/** The thread with no answer of any turn and no count of one: each turn keeps what it was, when, and the question as the person typed it. */
-export const questionsOnly = (thread: AssistantThreadResponse): AssistantThreadResponse => ({ ...thread, turns: thread.turns.map(({ answer: _answer, citedElements: _cited, steps: _steps, ...kept }) => kept) });
+/** The thread with no answer of any turn, no count of one and no name of the question asked: each turn keeps its kind and outcome, when it was, and the question as the person typed it. */
+export const questionsOnly = (thread: AssistantThreadResponse): AssistantThreadResponse => ({ ...thread, turns: thread.turns.map(({ answer: _answer, citedElements: _cited, steps: _steps, intent: _intent, ...kept }) => kept) });

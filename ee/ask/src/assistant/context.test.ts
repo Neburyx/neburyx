@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import { shownRefs } from '../shown-refs.js';
 import { removeAskFolders } from '../testing/ask-folder.js';
 import { BODY, nodeOf, rig } from '../testing/assistant-rig.js';
 import { buildContext, withView } from './context.js';
@@ -45,7 +46,7 @@ describe('the view the router is given for a person a type is hidden from', () =
   };
 
   it('writes no key that names a hidden type, in an entity or a relationship of any kind, and keeps the rest', () => {
-    const routed = withView(undefined, view, 'demo', undefined, undefined, hidden);
+    const routed = withView(undefined, shownRefs(view, hidden), 'demo');
     expect(routed.viewText).not.toMatch(/sprocket|TURNS|S-1|S-2|J-2|T-1|hidden-rule/u);
     for (const kept of ['W-1', 'J-1', 'shown-rule']) expect(routed.viewText).toContain(kept);
     expect([...routed.keys.values()]).toEqual([ref('widget', 'W-1')]);

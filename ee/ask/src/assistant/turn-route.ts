@@ -56,6 +56,7 @@ import { checkIntentValues } from '../questions/written-values.js';
 import { candidatesFor, candidatesOfReply, clarificationAnswer, roleEntityType, type Candidate } from './clarification.js';
 import { followUpsOf, type FollowUp } from './follow-ups.js';
 import { buildContext, canonical, namingOffered, withView, type TurnContext } from './context.js';
+import { withShownKeys } from '../shown-refs.js';
 import { THREAD_CONTEXT_ACTION, storeThreadDelivery } from './thread-delivery.js';
 import { threadTextContext } from './thread-text-context.js';
 import { ATTACHED_SUMMARY_LINE, openAttachment, type SummaryAttachment } from './summary-attachment.js';
@@ -614,11 +615,12 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const startedAt = (options.now ?? Date.now)();
     const total = options.totalTimeoutMs?.();
     const deadline = total === undefined ? new AbortController().signal : (options.turnDeadline ?? AbortSignal.timeout)(total);
-    const body = assistantTurnRequestSchema.parse(request.body);
-    bindStepDelivery(request, { durable: options.durable, scope: { id: body.investigationId, sourceId: body.sourceId } });
-    await noteTurnDecision(body.sourceId);
-    await sourceReadable(body.sourceId);
-    await investigationReadable(body.investigationId, body.sourceId);
+    const sent = assistantTurnRequestSchema.parse(request.body);
+    bindStepDelivery(request, { durable: options.durable, scope: { id: sent.investigationId, sourceId: sent.sourceId } });
+    await noteTurnDecision(sent.sourceId);
+    await sourceReadable(sent.sourceId);
+    await investigationReadable(sent.investigationId, sent.sourceId);
+    const body = withShownKeys(sent, request.hiddenTypes?.(sent.sourceId));
     // read before anything of the source is: what this turn is asked to use, or seals for later, is compared with it
     const usesWaiting = 'choice' in body || 'confirmation' in body || 'continue' in body;
     const access = await (usesWaiting ? itemAccessOf : issuedAccessOf)(request, body.sourceId);
@@ -686,7 +688,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       options.logger()?.warn({ event: 'assistant.anchor_unavailable' }, 'the entity the investigation started from could not be read, so the view carries no anchor');
       anchor = undefined;
     }
-    const routed = withView(context, named, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined, anchor, request.hiddenTypes?.(body.sourceId));
+    const routed = withView(context, named, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined, anchor);
     holdElements(request, [...routed.keys.values()]);
     let outcome: RouterOutcome;
     try {

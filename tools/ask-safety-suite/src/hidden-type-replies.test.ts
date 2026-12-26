@@ -54,6 +54,35 @@ async function answered(role: RuledRole, { message, replies, view }: Reply) {
   return { answer, reads };
 }
 
+/** The answer and what every model call of the turn was sent, for a view turn over the keys. */
+async function viewTurnOf(role: RuledRole, view: readonly string[]) {
+  const rig = await rigOf(role);
+  const before = stub.requests.length;
+  const answer = await rig.turn('What is in view?', [VIEW_ROUTE, READ_VIEW, DONE, JSON.stringify({ sentences: [{ text: 'W-1 is in view.', cites: ['n1'] }] })], { viewElementKeys: view });
+  // the stand-in names each tool call anew, which is nothing of what was sent
+  const sent = stub.requests.slice(before).map((request) => request.replace(/toolu_[a-z0-9_]+/g, 'toolu'));
+  await rig.close();
+  const { turnId: _turn, ...body } = answer.body;
+  return { body: JSON.stringify(body), sent };
+}
+
+describe('a canvas that still holds hidden elements', () => {
+  const held = [KEY('widget', 'W-1'), KEY('sprocket', 'S-9'), JSON.stringify(['edge', 'demo', 'stored', 'MESHES_WITH', 'widget', 'sprocket', 'M-9'])];
+
+  it('gives the answer and every model call exactly as the same canvas without them does', async () => {
+    const without = await viewTurnOf('investigator', [KEY('widget', 'W-1')]);
+    const holding = await viewTurnOf('investigator', held);
+    expect(holding.body).toContain('W-1 is in view.');
+    expect(holding).toEqual(without);
+  });
+
+  it('canary: a person nothing is hidden from is told of what the canvas holds that could not be read', async () => {
+    const without = await viewTurnOf('administrator', [KEY('widget', 'W-1')]);
+    const holding = await viewTurnOf('administrator', held);
+    expect(holding.body).not.toBe(without.body);
+  });
+});
+
 const sentences = (...texts: string[]): string => JSON.stringify({ sentences: texts.map((text) => ({ text, cites: ['n1'] })) });
 
 describe('a reply of the model that names a type hidden from the person', () => {

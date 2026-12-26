@@ -1770,7 +1770,7 @@ describe('the thread of a signed-in person on a source that is no longer in the 
     expect(after.statusCode).toBe(200);
     const [turn] = after.json().turns;
     expect(turn).toMatchObject({ question: 'Who?', outcome: 'answered' });
-    for (const member of ['answer', 'citedElements', 'steps']) expect(turn).not.toHaveProperty(member);
+    for (const member of ['answer', 'citedElements', 'steps', 'intent']) expect(turn).not.toHaveProperty(member);
     expect(after.body).not.toContain('Fixed text.');
     await rig.stop();
   });

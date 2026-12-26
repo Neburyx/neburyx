@@ -35,7 +35,7 @@ const aggregateRef = (id: string) => ({ sourceId: 'demo', aggregate: { type: 'BA
 const derivedRef = (id: string) => ({ sourceId: 'demo', derived: { ruleId: 'rule', from: ref(`F-${id}`), to: ref(`T-${id}`) } });
 const storedRef = (id: string) => ({ sourceId: 'demo', type: 'MADE_FROM', from: 'widget', to: 'widget', stableId: id });
 
-function rig(options: { readonly nodes?: (id: string) => GraphNode | undefined; readonly edges?: (id: string) => GraphEdge | undefined; readonly coverage?: (call: CoverageCall) => Count; readonly uncounted?: (call: CoverageCall) => number; readonly hang?: boolean; readonly limits?: Partial<ShownReaderLimits> } = {}) {
+function rig(options: { readonly restriction?: { readonly entityTypes: readonly string[]; readonly relationshipTypes: readonly string[] }; readonly nodes?: (id: string) => GraphNode | undefined; readonly edges?: (id: string) => GraphEdge | undefined; readonly coverage?: (call: CoverageCall) => Count; readonly uncounted?: (call: CoverageCall) => number; readonly hang?: boolean; readonly limits?: Partial<ShownReaderLimits> } = {}) {
   const reads: ReadRefsCall[] = [];
   const asked: CoverageCall[] = [];
   const readRefs: ReadRefsService = {
@@ -53,7 +53,9 @@ function rig(options: { readonly nodes?: (id: string) => GraphNode | undefined; 
       return Promise.resolve({ notRetrieved: options.coverage?.(call) ?? { value: 2, quality: 'exact', scope }, uncounted: options.uncounted?.(call) ?? 0 });
     },
   };
-  const reader = createShownReader({ access: wholeViewsOf(searchMappingOf()), readRefs, coverage, limits: { ...DEFAULT_SHOWN_LIMITS, ...options.limits } });
+  const whole = wholeViewsOf(searchMappingOf());
+  const access: typeof whole = { requireView: async (call) => whole.requireView(call).then((held) => (options.restriction === undefined ? held : { ...held, view: { ...held.view, restriction: options.restriction } })) };
+  const reader = createShownReader({ access, readRefs, coverage, limits: { ...DEFAULT_SHOWN_LIMITS, ...options.limits } });
   const run = (entities: readonly string[], more: { readonly edges?: readonly string[]; readonly aggregates?: readonly string[]; readonly derived?: readonly string[]; readonly signal?: AbortSignal; readonly mask?: boolean } = {}) =>
     reader.read({ traceId: 't', principal: principalFixture, sourceId: 'demo', entities: entities.map(ref), edges: (more.edges ?? []).map(storedRef), aggregates: (more.aggregates ?? []).map(aggregateRef), derived: (more.derived ?? []).map(derivedRef), ...(more.signal === undefined ? {} : { signal: more.signal }), ...(more.mask === undefined ? {} : { mask: more.mask }) });
   return { run, reads, asked };
@@ -62,6 +64,12 @@ function rig(options: { readonly nodes?: (id: string) => GraphNode | undefined; 
 const ids = (count: number, start = 0): string[] => Array.from({ length: count }, (_unused, index) => `W-${start + index}`);
 
 describe('reading the shown elements for an export', () => {
+  it('says how many references resolve to nothing to a person nothing is hidden from, and to no one else', async () => {
+    const onlyFirst = (id: string): GraphNode | undefined => (id === 'W-1' ? node(id) : undefined);
+    await expect(rig({ nodes: onlyFirst }).run(['W-1', 'W-2'])).resolves.toMatchObject({ unresolved: true, unresolvedCount: 1 });
+    await expect(rig({ nodes: onlyFirst, restriction: { entityTypes: ['gizmo'], relationshipTypes: [] } }).run(['W-1', 'W-2'])).resolves.toMatchObject({ unresolved: true, unresolvedCount: 0 });
+  });
+
   it('reads in calls of at most 100 of each kind, counts no further request, and holds no read across calls', async () => {
     const { run, reads } = rig({ limits: { maxEntities: 1000 } });
     const result = await run(ids(250));

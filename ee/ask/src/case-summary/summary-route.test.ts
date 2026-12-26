@@ -79,7 +79,7 @@ describe('the case summary of a person with a hidden type', () => {
     const reading = { nodes: [], edges: [], unresolved: 0, omitted: false, notRetrieved: { quality: 'exact', value: 0, scope: 'coverage' }, uncounted: 0 };
     const catalog = { entityTypes: [{ type: 'widget', label: 'demo', displayName: 'Shown widget' }], relationshipTypes: [] };
     const readings: unknown[] = [];
-    for (const hidden of [{ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] }, undefined]) {
+    for (const hidden of [{ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'], shown: { entityTypes: ['widget'], relationshipTypes: [], derivedRules: [] } }, undefined]) {
       const read = { ...reading, readUnder: { policyVersion: 'p1', hiddenTypes: hidden, typeDescriptions: catalog } };
       readings.push(read);
       const request = {
@@ -135,7 +135,7 @@ describe('a case summary whose elements were read under other access than the re
   it.each([
     ['another version', { ...under, policyVersion: 'investigator.g2.s0.m0' }],
     ['the masking begun', { ...under, policyVersion: 'investigator.g1.s0.m1' }],
-    ['a type hidden', { ...under, hiddenTypes: { entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] } }],
+    ['a type hidden', { ...under, hiddenTypes: { entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'], shown: { entityTypes: ['node_a'], relationshipTypes: [], derivedRules: [] } } }],
     ['another catalog', { ...under, typeDescriptions: { entityTypes: [], relationshipTypes: [] } }],
     ['no decision reported', undefined],
   ])('is refused as a conflict with %s, with one closing record and nothing sent', async (_, readUnder) => {
@@ -186,5 +186,20 @@ describe('a case summary whose elements were read under other access than the re
       expect(held.summarized).toHaveLength(1);
       expect(held.summarized[0]?.typeDescriptions).toBeDefined();
     });
+  });
+});
+
+describe('the references of a case summary from a person a type is hidden from', () => {
+  it('reads and counts only those the person\'s view holds, and every one of them when nothing is hidden', async () => {
+    const shown = { sourceId: 'demo', entityType: 'node_a', stableId: 'a-1' };
+    const other = { sourceId: 'demo', entityType: 'gizmo', stableId: 'g-1' };
+    const hidden = { entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'], shown: { entityTypes: ['node_a'], relationshipTypes: [], derivedRules: [] } };
+    for (const [held, expected] of [[hidden, [shown]], [undefined, [shown, other]]] as const) {
+      const asked: unknown[] = [];
+      const read = { ...EMPTY_READING, readUnder: { policyVersion: 'investigator.g1.s0.m0', hiddenTypes: held, typeDescriptions: undefined } } as unknown as Awaited<ReturnType<NonNullable<ExtensionRequest['readElements']>>>;
+      const clicked = click({ body: { ...BODY, entities: [shown, other] }, hiddenTypes: () => held }, (_scope, refs) => (asked.push(refs.entities), Promise.resolve(read)));
+      await clicked.run();
+      expect(asked).toEqual([expected]);
+    }
   });
 });

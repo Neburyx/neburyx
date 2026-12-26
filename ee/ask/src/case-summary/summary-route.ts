@@ -1,4 +1,5 @@
 import { ExtensionRefusal, summaryRequestSchema, summaryResponseSchema, type CaseSummaryAuditDetail, type ExtensionRequest, type ExtensionRoute, type SummaryRequest, type SummaryResponse, sourceVersionNow } from '@neburyx/contracts';
+import { shownRefs } from '../shown-refs.js';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
@@ -72,7 +73,9 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       const role = request.principalRole;
       if (role !== 'administrator' && role !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       const { caseSummarizer } = request;
-      const body = summaryRequestSchema.parse(request.body);
+      const sent = summaryRequestSchema.parse(request.body);
+      // what the person's view does not hold is taken out before anything counts it, reads it or says it could not be read
+      const body = { ...sent, ...shownRefs(sent, request.hiddenTypes?.(sent.sourceId)) };
       if (!caseSummarizer.availability().available) {
         await closeEarly(request, role, body, 'unavailable', options.tokenKeys?.());
         throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });

@@ -1,4 +1,4 @@
-import { ASSISTANT_VIEW_KEYS_MAX, type ElementRefs, type HiddenTypes, type SummaryReading } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import type { AssistantContextTurn } from './thread-store.js';
 
@@ -117,19 +117,6 @@ export async function buildContext(options: { readonly turns: readonly Assistant
   return { text, keys, shown, recent };
 }
 
-/** The references of a view that name only what the person's view of the source holds; all of them when nothing is hidden from the person. A key is the client's own text, so it is judged here as no read judges it. */
-function shownRefs(view: ElementRefs, hidden: HiddenTypes | undefined): ElementRefs {
-  if (hidden === undefined) return view;
-  const { entityTypes, relationshipTypes, derivedRules } = hidden.shown;
-  const holds = (...types: readonly string[]): boolean => types.every((type) => entityTypes.includes(type));
-  return {
-    entities: view.entities.filter((ref) => holds(ref.entityType)),
-    edges: view.edges.filter((ref) => relationshipTypes.includes(ref.type) && holds(ref.from, ref.to)),
-    aggregates: view.aggregates.filter(({ aggregate }) => relationshipTypes.includes(aggregate.type) && holds(aggregate.from.entityType, aggregate.to.entityType)),
-    derived: view.derived.filter(({ derived }) => derivedRules.includes(derived.ruleId) && holds(derived.from.entityType, derived.to.entityType)),
-  };
-}
-
 const NO_VIEW = '(none)';
 /** What ends the line of an element in view that the analyst has selected on the canvas. */
 const SELECTED_MARK = ' (selected)';
@@ -141,8 +128,7 @@ const ANCHOR_MARK = ' (anchor)';
  * of its own with its type and the two ends the client's key holds; at most as many as a view may name. A key resolves only to a reference that came from the view or from the thread: nothing the model writes is taken for one. No element is read, so
  * nothing here is a title. A relationship's key names nothing a role can take. The thread's own text is left as it was, for the calls that are given the elements themselves.
  */
-export function withView(context: TurnContext | undefined, sent: ElementRefs, sourceId: string, selected?: ElementRefs, anchor?: EntityRef, hidden?: HiddenTypes): TurnContext {
-  const view = shownRefs(sent, hidden);
+export function withView(context: TurnContext | undefined, view: ElementRefs, sourceId: string, selected?: ElementRefs, anchor?: EntityRef): TurnContext {
   const keys = new Map(context?.keys);
   const shown = new Map(context?.shown);
   const heldKey = new Map([...keys].map(([key, ref]) => [canonical(ref), key]));

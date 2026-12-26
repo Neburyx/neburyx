@@ -117,11 +117,17 @@ describe('the route that reads the thread of an investigation', () => {
 
   it('sends only the questions, with no answer and no count, of a source that can no longer be read', async () => {
     const store = createMemoryAssistantThreadStore();
-    await store.append(turn({ question: 'Who?', maskOn: false, answer: { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Fixed text.', cites: [] }] }] } as never, sensitivityVersion: 'sv1:a' }), 0);
+    await store.append(turn({ question: 'Who?', intent: 'widgetById', maskOn: false, answer: { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Fixed text.', cites: [] }] }] } as never, sensitivityVersion: 'sv1:a' }), 0);
     const route = createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => STORED });
     const [shown] = assistantThreadResponseSchema.parse(await route.handler(requestOf({ policyVersion: () => Promise.reject(new Error('no decision')), sourceReadable: () => Promise.resolve(false) }))).turns;
     expect(shown).toMatchObject({ question: 'Who?', route: 'ask', outcome: 'answered' });
-    for (const member of ['answer', 'citedElements', 'steps']) expect(shown).not.toHaveProperty(member);
+    for (const member of ['answer', 'citedElements', 'steps', 'intent']) expect(shown).not.toHaveProperty(member);
+  });
+
+  it('tells a refusal by the rules of the source as itself, not as a thread that could not be read', async () => {
+    const route = createAssistantThreadRoute({ threads: () => createMemoryAssistantThreadStore(), limit: () => 100, logger: () => undefined, durable: () => STORED });
+    const refusal = Object.assign(new Error('SOURCE_UNAVAILABLE'), { code: 'SOURCE_UNAVAILABLE' });
+    await expect(route.handler(requestOf({ policyVersion: () => Promise.reject(refusal), sourceReadable: () => Promise.reject(refusal) }))).rejects.toBe(refusal);
   });
 
   it('treats a version that cannot be read as unknown: every item is withheld under the mask', async () => {

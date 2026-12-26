@@ -225,8 +225,10 @@ describe('a policy that fails', () => {
   it('answers one fault, and runs nothing, where that decision fails for a route of an extension that names an investigation', async () => {
     const held = { down: false, ran: 0 };
     const under = working();
-    const decide = <A>(call: (request: A) => ReturnType<Policy['decideSource']>) => (request: A) => (held.down ? Promise.reject(Object.assign(down(), { statusCode: 404 })) : call(request));
-    const policy: Policy = { ...under, authorizeSource: decide((request) => under.authorizeSource(request)), decideSource: decide((request: Parameters<Policy['decideSource']>[0]) => under.decideSource(request)) };
+    const fault = (): Promise<never> => Promise.reject(Object.assign(down(), { statusCode: 404 }));
+    const { decideSource } = under;
+    if (decideSource === undefined) throw new Error('the policy under test decides no source');
+    const policy: Policy = { ...under, authorizeSource: (request) => (held.down ? fault() : under.authorizeSource(request)), decideSource: (request) => (held.down ? fault() : decideSource(request)) };
     const probe: ProfileExtension = {
       name: 'probe',
       routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe/:id', permission: 'principal', params: z.object({ id: z.string() }), investigation: { param: 'id', missing: 'NOT_FOUND' }, responseSchema: z.unknown(), handler: async () => ({ ran: (held.ran += 1) }) }] }],
