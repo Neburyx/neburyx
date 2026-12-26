@@ -537,6 +537,11 @@ that are there.
 | agent-runs-lists-and-notes | hidden types | `services/api/src/profile/ee-notes.test.ts` | leaves out each sentence that cites an element of the type, and holds no name or value of it |
 | agent-runs-lists-and-notes | derived links | `ee/ask/src/agent/plan.test.ts` | reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat |
 | agent-runs-lists-and-notes | derived links | `services/api/src/profile/ee-notes.test.ts` | leaves out a sentence that cites a derived link through the type |
+| agent-runs-lists-and-notes | counts | `services/api/src/profile/ee-notes.test.ts` | are rebuilt through the mounted route with their sentences and no coverage line |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/case-summary/notes-rebuild.test.ts` | leaves out, silently, a sentence that states a member count, and sends no coverage line |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/agent-result-route.test.ts` | sends no used figure, coverage or cost for a person a type is hidden from under the same access, and keeps the states, the outcomes and the leads |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/run-status.test.ts` | answers no figure for a person a type is hidden from, under the same version of the access |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/saved-list-audience.test.ts` | answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan |
 | agent-runs-lists-and-notes | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | agent-runs-lists-and-notes | masked values | `services/api/src/profile/agent-start.test.ts` | reads with the bound actor, investigation, source and mask and the run's trace after the request's signal was aborted and its answer sent |
 | agent-runs-lists-and-notes | masked values | `services/api/src/profile/ee-ai-reveal.test.ts` | is not copied without mask=false, or by a person who may no longer reveal |
@@ -571,7 +576,6 @@ that are there.
 | signed-and-deep-links | access changed since | a named test of access that changes after something was made |
 | ask | access changed since | a named test of a stored answer or a continued one after access changes |
 | assistant-and-summary | access changed since | a named test of a stored turn, a choice or a replay after access changes |
-| agent-runs-lists-and-notes | counts | a named test of the counts of a stored run, list or note as each person reads it |
 | agent-runs-lists-and-notes | access changed since | a named test of a stored run, list or note after access changes |
 
 ## Not applicable

@@ -6070,4 +6070,85 @@ export const mutants: readonly Mutant[] = [
       failure: "not to contain 'zzmarked'",
     }],
   },
+  {
+    id: 'notes-send-a-restricted-reader-the-line-that-counts-their-elements',
+    edits: [{
+      file: 'ee/ask/src/case-summary/notes-rebuild.ts',
+      find: 'sentences, ...(restricted ? {} : { coverage }) };',
+      replace: 'sentences, coverage };',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/profile/ee-notes.test.ts',
+      suite: 'AI notes read by a person something is hidden from',
+      title: 'are rebuilt through the mounted route with their sentences and no coverage line',
+      failure: 'to not have property "coverage"',
+    }, {
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/case-summary/notes-rebuild.test.ts',
+      suite: 'rebuilding a stored sentence for a viewer something is hidden from',
+      title: 'leaves out, silently, a sentence that states a member count, and sends no coverage line',
+      failure: 'to not have property "coverage"',
+    }],
+  },
+  {
+    id: 'notes-keep-a-member-count-for-a-restricted-reader',
+    edits: [{
+      file: 'ee/ask/src/case-summary/notes-rebuild.ts',
+      find: "if (restricted && sentence.placeholders.some(({ descriptor }) => descriptor.kind === 'count')) continue;",
+      replace: '',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/case-summary/notes-rebuild.test.ts',
+      suite: 'rebuilding a stored sentence for a viewer something is hidden from',
+      title: 'leaves out, silently, a sentence that states a member count, and sends no coverage line',
+      failure: 'to deeply equal',
+    }],
+  },
+  {
+    id: 'a-stored-result-tells-a-restricted-person-what-the-run-used',
+    edits: [{
+      file: 'ee/ask/src/agent-run/result.ts',
+      find: 'options.bounds, !hidesTypes(request, row.sourceId));',
+      replace: 'options.bounds, true);',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/agent-result-route.test.ts',
+      suite: 'the result route (failure cases first)',
+      title: 'sends no used figure, coverage or cost for a person a type is hidden from under the same access, and keeps the states, the outcomes and the leads',
+      failure: 'to deeply equal',
+    }],
+  },
+  {
+    id: 'a-run-status-tells-a-restricted-person-its-figures',
+    edits: [{
+      file: 'ee/ask/src/agent-run/status.ts',
+      find: 'current?.policyVersion === row.policyVersion && !hidesTypes(request, row.sourceId) &&',
+      replace: 'current?.policyVersion === row.policyVersion &&',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/run-status.test.ts',
+      suite: 'the status of a run when the access it was made under no longer holds',
+      title: 'answers no figure for a person a type is hidden from, under the same version of the access',
+      failure: 'to deeply equal',
+    }],
+  },
+  {
+    id: 'a-saved-list-counts-the-checks-another-reader-is-not-shown',
+    edits: [{
+      file: 'ee/ask/src/agent-run/checked-list.ts',
+      find: 'counts: countsOf(items),',
+      replace: 'counts: countsOf(shown.map(({ check }) => check)),',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/saved-list-audience.test.ts',
+      suite: "a saved list's figures, recomputed for each reader",
+      title: 'answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan',
+      failure: 'to deeply equal',
+    }],
+  },
 ];
