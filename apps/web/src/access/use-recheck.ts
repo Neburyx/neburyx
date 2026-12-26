@@ -23,6 +23,8 @@ export interface HeldResult {
   readonly stays?: boolean;
   /** It is held and not on screen, as a card left for another is. */
   readonly hidden?: boolean;
+  /** It is kept by what stays mounted above: one already there as this is mounted is being shown again, or came while nothing showed it. */
+  readonly storedAbove?: boolean;
   /** Nothing it holds can be read by reference, so where it would be checked it is dropped. */
   readonly uncheckable?: boolean;
   /** What it cites and names. */
@@ -46,13 +48,13 @@ export function useRecheck(state: ClientState | undefined, held: HeldResult): { 
   const client = useApiClientWhenProvided();
   const readMe = useReadMeWhenProvided();
   const { result, made, standing, stays = false, hidden = false } = held;
-  const [seen] = useState(() => new WeakSet<object>(result !== undefined && DRAWN.has(result) ? [result] : []));
+  const [seen] = useState(() => new WeakSet<object>(result !== undefined && (held.storedAbove === true || DRAWN.has(result)) ? [result] : []));
   const last = useRef(result);
   if (last.current !== result) {
     if (result !== undefined && DRAWN.has(result)) seen.add(result);
     last.current = result;
   }
-  if (result !== undefined && !stays && (standing === 'unchecked' || (hidden && DRAWN.has(result)))) seen.add(result);
+  if (result !== undefined && !stays && (standing === 'unchecked' || hidden)) seen.add(result);
   const restricted = useRestricted(state, made?.sourceId);
   const [verdict, setVerdict] = useState<{ readonly result: object; readonly passed: boolean } | undefined>(undefined);
   // while it is not on screen, or may not be, what was judged before counts for nothing

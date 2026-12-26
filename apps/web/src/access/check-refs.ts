@@ -1,5 +1,6 @@
 import { aggregateEdgeRefSchema, derivedEdgeRefSchema, elementRefSchema, MAX_READ_REFS, statesNumber, storedEdgeRefSchema, type EdgeRef, type ElementRef, type ElementRefs } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
+import { reasonOf } from '../failure-words.js';
 import { AGGREGATE_REFS_WAIT_MS, boundedRead } from '../api/read-wait.js';
 
 /** The most a check reads; a result that names more cannot be checked. */
@@ -54,7 +55,11 @@ export async function checkRefs(client: ApiClient, { sourceId, mask, refs, acces
       const request = { sourceId, ...(mask ? { mask: true } : {}), entities: part(refs.entities, call), edges: part(refs.edges, call), aggregates: part(refs.aggregates, call), derived: part(refs.derived, call) };
       const answer = await boundedRead((signal) => client.readRefs(request, signal), deadline.signal, AGGREGATE_REFS_WAIT_MS);
       if (deadline.signal.aborted) return 'unresolved';
-      if (!answer.ok) return answer.failure.code === 'QUERY_TIMEOUT' ? 'unresolved' : 'failed';
+      if (!answer.ok) {
+        if (answer.failure.code === 'QUERY_TIMEOUT') return 'unresolved';
+        // the server says the access changed under the read: the same as reads that carry another tag
+        return reasonOf(answer.failure) === 'read-access-changed' ? 'moved' : 'failed';
+      }
       if (answer.value.access !== access) return 'moved';
       if (answer.value.missing.entities.length > 0 || answer.value.missing.edges.length > 0) return 'unresolved';
     }

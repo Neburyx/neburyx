@@ -12,5 +12,9 @@ export interface Made {
   readonly unstamped?: true;
 }
 
+/** Whether both say what they were made under, and they differ. */
+export const madeUnderOther = (made: Made | undefined, other: Made | undefined): boolean =>
+  made?.under !== undefined && other?.under !== undefined && (made.under.identity !== other.under.identity || made.under.allowance !== other.under.allowance);
+
 /** Why something made may no longer be shown at all. */
 export type OutOfDate = 'changed' | 'repointed' | 'unresolved';

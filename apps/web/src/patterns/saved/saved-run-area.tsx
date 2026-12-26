@@ -72,7 +72,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
   const anchor = start.anchor === undefined ? undefined : { entityType: start.anchor.ref.entityType, stableId: start.anchor.ref.stableId };
 
   const state = useClientStateWhenProvided();
-  const kept = useHeldItem(state, view.result !== undefined || view.heavy !== undefined || view.running ? view.made : undefined, store.clear, { result: view.result?.answer, heavy: view.heavy, mask, refs: () => namedRefs(view.result?.answer) });
+  const kept = useHeldItem(state, view.result !== undefined || view.heavy !== undefined || view.running ? view.made : undefined, store.clear, { result: view.result?.answer, resultMade: view.resultMade, storedAbove: true, heavy: view.heavy, mask, refs: () => namedRefs(view.result?.answer) });
   const shown = !kept.hidden && view.result !== undefined && view.result.ask.id === target.id ? view.result.answer : undefined;
   const addable = useMemo(() => (shown === undefined ? undefined : { nodes: shown.answer.nodes, edges: shown.answer.edges }), [shown]);
   const { add, added } = useAddResult(sourceId, addable, view.running, 'saved', mask);

@@ -768,7 +768,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
   }, [run.failure]);
 
 
-  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, run.drop, { result: run.result, heavy: run.heavy, other: run.result !== undefined && run.result.presetId !== preset.id, mask, refs: () => namedRefs(run.result) });
+  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, run.drop, { result: run.result, resultMade: run.resultMade, storedAbove: true, heavy: run.heavy, other: run.result !== undefined && run.result.presetId !== preset.id, mask, refs: () => namedRefs(run.result) });
   const heavy = run.heavy === undefined || kept.heavyHidden ? undefined : heavyDecisionOfRun(run.heavy);
   const timeout = source?.timeoutMs;
   const failure = run.failure === undefined ? undefined : refusalInFormWords(failureView(run.failure, sourceName), run.failure, preset);

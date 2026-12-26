@@ -2,7 +2,7 @@ import type { TemplateRunHeavy, TemplateRunOk } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { UNEXPECTED } from '../api/use-request.js';
 import { createStore, type ReadableStore } from '../state/store.js';
-import type { Made } from '../access/held-made.js';
+import { madeUnderOther, type Made } from '../access/held-made.js';
 
 /** What one press of Run sends: the pattern, its parameters, and whether it continues a run that stopped as heavy. */
 export interface RunAsk {
@@ -23,8 +23,10 @@ export interface PatternRunView {
   readonly cancelled: boolean;
   /** The ask the heavy stop, the failure and the cancelled line belong to, for Continue, Retry and Run again. */
   readonly ask: RunAsk | undefined;
-  /** The access the run that is held or on its way was asked for under. */
+  /** The access the newest run was asked for under. */
   readonly made: Made | undefined;
+  /** The access the run that gave `result` was asked for under. */
+  readonly resultMade: Made | undefined;
 }
 
 export interface PatternRunStore extends ReadableStore<PatternRunView> {
@@ -40,7 +42,7 @@ export interface PatternRunStore extends ReadableStore<PatternRunView> {
 
 const newKey = (): string => globalThis.crypto.randomUUID();
 
-const IDLE: PatternRunView = { running: false, result: undefined, elapsedMs: undefined, heavy: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined };
+const IDLE: PatternRunView = { running: false, result: undefined, elapsedMs: undefined, heavy: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined, resultMade: undefined };
 
 /**
  * One run at a time: a newer run, a cancel and leaving abort the older one, and an answer to an aborted run is never shown. It lives outside React, so a test of the cancellation suite drives the same store the panel uses.
@@ -55,7 +57,10 @@ export function createPatternRunStore(client: ApiClient, sourceId: string, mask:
     newest?.abort();
     const controller = new AbortController();
     newest = controller;
-    patch({ running: true, heavy: undefined, failure: undefined, cancelled: false, ask, made: asked?.() });
+    const made = asked?.();
+    // a result of other access than this run is asked under goes now, as the run may give none
+    const gone = madeUnderOther(made, store.getState().resultMade) ? { result: undefined, elapsedMs: undefined, resultMade: undefined } : {};
+    patch({ ...gone, running: true, heavy: undefined, failure: undefined, cancelled: false, ask, made });
     const send = async (): Promise<void> => {
       const started = performance.now();
       let result: Awaited<ReturnType<ApiClient['runTemplate']>>;
@@ -71,7 +76,7 @@ export function createPatternRunStore(client: ApiClient, sourceId: string, mask:
         return;
       }
       const answer = result.value;
-      patch(answer.status === 'heavy' ? { running: false, heavy: answer } : { running: false, result: answer, elapsedMs: performance.now() - started });
+      patch(answer.status === 'heavy' ? { running: false, heavy: answer } : { running: false, result: answer, elapsedMs: performance.now() - started, resultMade: made });
     };
     void send();
   };

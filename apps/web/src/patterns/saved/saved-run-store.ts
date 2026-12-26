@@ -3,7 +3,7 @@ import type { ApiClient, ApiFailure } from '../../api/client.js';
 import { UNEXPECTED } from '../../api/use-request.js';
 import { createStore, type ReadableStore } from '../../state/store.js';
 import type { DefinitionAsk, RunRequestMaker } from '../run/definition-run-store.js';
-import type { Made } from '../../access/held-made.js';
+import { madeUnderOther, type Made } from '../../access/held-made.js';
 
 /** What one press of Run on a saved pattern sends: the pattern, the entity it starts from when it holds none, and whether it continues a run that stopped as heavy. */
 /** Whether the saved pattern is a built-in run, whose answer is a template answer: the kind the person pressed Run on says which to expect. */
@@ -30,8 +30,10 @@ export interface SavedRunView {
   readonly cancelled: boolean;
   /** The ask the heavy stop, the failure and the cancelled line belong to. */
   readonly ask: SavedAsk | undefined;
-  /** The access the run that is held or on its way was asked for under. */
+  /** The access the newest run was asked for under. */
   readonly made: Made | undefined;
+  /** The access the run that gave `result` was asked for under. */
+  readonly resultMade: Made | undefined;
 }
 
 export interface SavedRunStore extends ReadableStore<SavedRunView> {
@@ -43,7 +45,7 @@ export interface SavedRunStore extends ReadableStore<SavedRunView> {
 }
 
 const newKey = (): string => globalThis.crypto.randomUUID();
-const IDLE: SavedRunView = { running: false, result: undefined, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined };
+const IDLE: SavedRunView = { running: false, result: undefined, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined, resultMade: undefined };
 
 /**
  * One saved run at a time: a newer run, a cancel and leaving abort the older one, and an answer to an aborted run is never shown. The source and the mask are the investigation's. It lives outside React, as the other run stores do.
@@ -57,7 +59,10 @@ export function createSavedRunStore(client: ApiClient, sourceId: string | null, 
     newest?.abort();
     const controller = new AbortController();
     newest = controller;
-    patch({ running: true, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask, made: asked?.() });
+    const made = asked?.();
+    // a result of other access than this run is asked under goes now, as the run may give none
+    const gone = madeUnderOther(made, store.getState().resultMade) ? { result: undefined, resultMade: undefined } : {};
+    patch({ ...gone, running: true, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask, made });
     const send = async (): Promise<void> => {
       const started = performance.now();
       let result: Awaited<ReturnType<ApiClient['runSavedPattern']>>;
@@ -78,11 +83,11 @@ export function createSavedRunStore(client: ApiClient, sourceId: string | null, 
       if (ask.kind === 'preset-run') {
         const template = templateRunResponseSchema.safeParse(answer);
         if (!template.success) return patch({ running: false, failure: { code: 'SCHEMA_MISMATCH' } });
-        return patch(template.data.status === 'heavy' ? { running: false, heavy: { kind: 'template', answer: template.data } } : { running: false, result: { ask, answer: { kind: 'template', answer: template.data }, elapsedMs: performance.now() - started } });
+        return patch(template.data.status === 'heavy' ? { running: false, heavy: { kind: 'template', answer: template.data } } : { running: false, result: { ask, answer: { kind: 'template', answer: template.data }, elapsedMs: performance.now() - started }, resultMade: made });
       }
       const pattern = patternRunResponseSchema.safeParse(answer);
       if (!pattern.success) return patch({ running: false, failure: { code: 'SCHEMA_MISMATCH' } });
-      patch(pattern.data.status === 'heavy' ? { running: false, heavy: { kind: 'pattern', answer: pattern.data } } : { running: false, result: { ask, answer: { kind: 'pattern', answer: pattern.data }, elapsedMs: performance.now() - started } });
+      patch(pattern.data.status === 'heavy' ? { running: false, heavy: { kind: 'pattern', answer: pattern.data } } : { running: false, result: { ask, answer: { kind: 'pattern', answer: pattern.data }, elapsedMs: performance.now() - started }, resultMade: made });
     };
     void send();
   };
