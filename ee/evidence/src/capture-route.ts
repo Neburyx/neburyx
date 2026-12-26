@@ -165,8 +165,8 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
           { packId, investigationId: investigation.id, sourceId: investigation.sourceId, createdBy: request.principalId, createdAtUtc: createdAt.toISOString(), sha256: built.sha256, sourceIdentityHash: view.sourceIdentityHash, policyVersion: view.policyVersion },
           built.chunks,
           async (stored, transaction) => {
-            // the rules of the source may have changed since it was read: this refuses then, and the record is rolled back
-            await request.sourceReadable?.(investigation.sourceId);
+            // the rules of the source, or the person's grant of it, may have changed since it was read: the record is rolled back then
+            if ((await request.sourceReadable?.(investigation.sourceId)) === false) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
             // looked at with the file written and the row inserted, so that a refusal keeps neither and the answer which says no pack was kept is true
             await request.confirmBeforeKeeping?.('pack-binding-changed');
             // the event is written in the transaction of the record: it commits with it or the record is rolled back

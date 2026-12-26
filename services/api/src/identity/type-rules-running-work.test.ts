@@ -12,14 +12,14 @@ import { fileQueryDepsOf } from '../gate/file-query.js';
 import type { ExecuteCall } from '../gate/executor.js';
 import { packMappingText, PACKS } from '../testing/pack-fixtures.js';
 import { SUMMARY } from '../testing/ai-delivery-paths.js';
-import { startDeliveryRig } from '../testing/ai-delivery-rig.js';
+import { startDeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
 import { packRig, type PackRig } from '../testing/agent-pack-rig.js';
 import { createAgentScript } from '../testing/agent-script.js';
 import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { typologyFile } from '../testing/assistant-turns.js';
 import { changingRecord } from '../testing/changing-record.js';
-import { el, exportMapping, exportWebRoot, startExportRig } from '../testing/export-rig.js';
+import { el, exportMapping, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { parseMapping } from '../mapping/load.js';
 import type { ReadRecordedRules } from '../type-rules/against-record.js';
@@ -29,6 +29,23 @@ afterAll(() => {
   rmSync(exportWebRoot, { recursive: true, force: true });
   removeAskFolders();
 });
+
+/** The shipped role policy, which gives the person no grant of the source once `end` is called. */
+function endingPolicy() {
+  const role = createRolePolicy({ typeRestrictionsOf: () => undefined });
+  const { decideSource } = role;
+  if (decideSource === undefined) throw new Error('the role policy decides on a source');
+  let ended = false;
+  const refused = { allowed: false as const, reason: 'no-grant' as const };
+  return {
+    end: (): void => void (ended = true),
+    policy: {
+      ...role,
+      authorizeSource: (request: Parameters<typeof role.authorizeSource>[0]) => (ended ? Promise.resolve(refused) : role.authorizeSource(request)),
+      decideSource: (request: Parameters<typeof decideSource>[0]) => (ended ? Promise.resolve(refused) : decideSource(request)),
+    },
+  };
+}
 
 const deniedIn = (events: readonly AuditEvent[]) => events.filter((event) => event.result === 'denied');
 
@@ -135,9 +152,9 @@ const TABLE_EXPORT = { kind: 'table-csv', format: 'csv', tab: 'entities', column
 const LAST_READ_ACTION = 'entity.degree_preview';
 
 /** The application with the evidence routes over a pack store in memory, its record changing when a test says so. */
-async function filesRig() {
+async function filesRig(policy: ExportRigOptions['policy'] = createRolePolicy({ typeRestrictionsOf: () => undefined })) {
   const record = changingRecord();
-  const at: { action?: string; signing?: boolean; storing?: boolean } = {};
+  const at: { action?: string; signing?: boolean; storing?: boolean; onSigning?: () => void } = {};
   const inner = createStubEvidencePackStore();
   const store: EvidencePackStore = {
     ...inner,
@@ -146,7 +163,7 @@ async function filesRig() {
       return inner.append(input, chunks, inTransaction);
     },
   };
-  const signer = { ...testSigner, sign: (...given: Parameters<typeof testSigner.sign>) => (at.signing === true && record.differ(), testSigner.sign(...given)) };
+  const signer = { ...testSigner, sign: (...given: Parameters<typeof testSigner.sign>) => (at.signing === true && record.differ(), at.onSigning?.(), testSigner.sign(...given)) };
   const durable: AuditEvent[] = [];
   const sink = { record: async (event: AuditEvent) => void durable.push(event) };
   const current = () => ({ ready: true as const, store, signer });
@@ -154,7 +171,7 @@ async function filesRig() {
   const rig = await startExportRig({
     extension: { name: 'evidence', routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => sink }), createPackReadRoute(deps), createPackDownloadRoute(deps)] }] },
     previewOn: true,
-    policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
+    policy,
     declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, record.read),
     principal: () => ({ role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }),
     failAudit: (action) => (action === at.action && record.differ(), false),
@@ -240,6 +257,21 @@ describe('a file being made while the record of the rules changes', () => {
     made.record.restore();
     expect((await made.capture(key)).statusCode).toBe(201);
     expect(await made.kept()).toMatchObject({ packs: 1 });
+    await made.rig.stop();
+  });
+});
+
+describe('a file being made while the person stops being allowed the source', () => {
+  it('stores no evidence pack when the person may no longer read the source after its reads', async () => {
+    const decisions = endingPolicy();
+    const made = await filesRig(decisions.policy);
+    made.at.onSigning = decisions.end;
+
+    const refused = await made.capture();
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED' } });
+    expect(await made.kept()).toEqual({ ready: 0, files: 0, packs: 0 });
+    expect(made.events().map((event) => event.action)).not.toContain('evidence.pack.create');
     await made.rig.stop();
   });
 });
@@ -407,14 +439,14 @@ describe('a turn of the assistant while the record of the rules changes', () => 
 });
 
 /** The real application with the case summary on; the record of the rules changes as the durable event of `at.action` is written. */
-async function summaryRig() {
+async function summaryRig(policy: DeliveryRigOptions['policy'] = createRolePolicy({ typeRestrictionsOf: () => undefined }), onDurable?: (action: string) => void) {
   const record = changingRecord();
   const at: { action?: string } = {};
   const closings: AuditEvent[] = [];
   const rig = await startDeliveryRig(
-    { sink: { record: async (event) => void (event.action === at.action && record.differ()) } },
+    { sink: { record: async (event) => void (onDurable?.(event.action), event.action === at.action && record.differ()) } },
     {
-      policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
+      policy,
       declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, record.read),
       principals: { resolve: () => Promise.resolve({ ...LOCAL_PRINCIPAL, id: LOCAL_IDENTITY.principal.id, role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }) },
       queued: { record: async (event) => void (event.detail !== undefined && 'summary' in event.detail && closings.push(event)) },
@@ -451,6 +483,19 @@ describe('a case summary while the record of the rules changes', () => {
     const again = await rig.summary(key);
     expect(again.statusCode, again.body).toBe(200);
     expect(again.json()).toMatchObject({ status: drafted });
+    await rig.stop();
+  });
+
+  it('gives nothing of a summary to a person who may no longer read the source once it is drafted', async () => {
+    const decisions = endingPolicy();
+    const { rig, closings } = await summaryRig(decisions.policy, (action) => void (action === MODEL_CALL && decisions.end()));
+    rig.stub.script(SUMMARY);
+
+    const refused = await rig.summary();
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED' } });
+    expect(refused.body).not.toContain('W-1');
+    expect(closings.map((event) => event.result)).toEqual(['failed']);
     await rig.stop();
   });
 
