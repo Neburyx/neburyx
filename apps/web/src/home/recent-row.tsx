@@ -5,11 +5,12 @@ import { EXPLORE_PATH } from '../shell/navigation.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../lifecycle/copy.js';
 import { CASE_REFERENCE_LABEL, LAST_EDITED, savedBadge, sourceStateNote, UNSAVED } from './copy.js';
 import { relativeTime, utcClock, utcMoment } from './relative-time.js';
+import { reasonBesideState } from '../shell/current-source.js';
 
 function sourceNote(item: InvestigationListItem, source: SourceSummary | undefined): string | undefined {
   if (item.sourceState !== 'available') return undefined;
   if (source === undefined || source.state === 'connected') return undefined;
-  return sourceStateNote(source.state, source.stateReason);
+  return sourceStateNote(source.state, reasonBesideState(source));
 }
 
 function Entity({ item, profile }: { readonly item: InvestigationListItem; readonly profile: SourceProfile | undefined }) {

@@ -18,6 +18,7 @@ import { ExcerptsProvider } from './excerpts-context.js';
 import { createTestRuns } from './test-runs.js';
 import { TestRunsProvider } from './test-runs-context.js';
 import { SourcesPage } from './sources-page.js';
+import { COPY } from './copy.js';
 
 const profiled = (overrides: Partial<ApiClient> = {}): ApiClient => fakeClient({ getProfile: async (id) => ({ ok: true, value: testProfile(id) }), ...overrides });
 
@@ -838,5 +839,33 @@ describe('the requests of the Sources page', () => {
       direct.mockRestore();
       Reflect.deleteProperty(navigator, 'sendBeacon');
     }
+  });
+});
+
+describe('a source the server may not serve', () => {
+  it('asks for no mapping example and shows none, nor the note on the mapping counts, while a source that only does not answer keeps both', async () => {
+    const user = userEvent.setup();
+    const asked: string[] = [];
+    const served = source('a', { alias: 'silent', state: 'unavailable', stateReason: 'The source could not be reached.' });
+    const unserved = source('b', { alias: 'unserved', state: 'unavailable', stateReason: 'The source could not be reached.', mappingSummary: null });
+    const client = profiled({
+      getMe: async () => ({ ok: true, value: me() }),
+      getSources: async () => ({ ok: true, value: { items: [served, unserved], nextCursor: null } }),
+      getProfile: async (id) => {
+        asked.push(id);
+        return { ok: true, value: { ...testProfile(id), mappingExcerpt: `sources:\n  - id: ${id}` } };
+      },
+    });
+    render(<Harness client={client} />);
+    await screen.findByRole('region', { name: 'Mapping example' });
+    expect(screen.getByText(COPY.schemaNote)).toBeTruthy();
+
+    await user.click(rowButton(1));
+    expect(screen.getByRole('heading', { name: 'unserved', level: 2 })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Mapping example' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Mapping example' })).toBeNull();
+    expect(screen.queryByText(COPY.schemaNote)).toBeNull();
+    await act(async () => undefined);
+    expect(asked).toEqual(['a']);
   });
 });

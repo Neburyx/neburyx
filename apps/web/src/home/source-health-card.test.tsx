@@ -127,7 +127,9 @@ describe('Home: the Source health card', () => {
     expect(within(blockOf('alpha')).getByText(reason)).toBeTruthy();
     const lastTest = [['Last test', formatUtc(STORED.checkedAt)]];
     expect(factsIn(blockOf('alpha'))).toEqual(lastTest);
-    expect(await screen.findByText(`Source unavailable · ${reason}`)).toBeTruthy();
+    // the recent row names the state alone
+    expect(await screen.findByText('Source unavailable', { selector: '.recent-note' })).toBeTruthy();
+    expect(screen.getByRole('main').textContent?.split(reason)).toHaveLength(2);
 
     await user.click(screen.getByRole('link', { name: 'Sources' }));
     expect(within(await screen.findByRole('list', { name: 'Configured sources' })).getByText(reason)).toBeTruthy();

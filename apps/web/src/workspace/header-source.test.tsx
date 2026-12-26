@@ -32,6 +32,13 @@ describe('the source status in the header', () => {
     expect((await status()).textContent).toBe(`● ${expected}`);
   });
 
+  it('gives no reason for a source the server may not serve, in the line or in its tip', async () => {
+    renderApp('/explore', clientWith({ me: me(), sources: [source('a', { alias: 'fincrime', state: 'unavailable', stateReason: 'Said where the sources are listed', mappingSummary: null })] }));
+    const region = await status();
+    expect(region.textContent).toBe('● fincrime · read-only · unavailable');
+    expect(region.getAttribute('title')).toBe('fincrime · read-only · unavailable');
+  });
+
   it('reads "N sources · K connected" for several configured sources and none bound', async () => {
     renderApp('/explore', clientWith({ me: me(), sources: [source('a'), source('b', { state: 'unavailable' }), source('c')] }));
     expect((await status()).textContent).toBe('3 sources · 2 connected');

@@ -7,6 +7,7 @@ import { HealthFacts } from './health-facts-view.js';
 import { lastTestView } from './health-facts.js';
 import { DiagnosticsRow } from './diagnostics-row.js';
 import { useExcerpts } from './excerpts-context.js';
+import { isServed } from '../shell/current-source.js';
 import { MappingExample } from './mapping-example.js';
 import { StatePill } from './state-pill.js';
 import { useStartTest, useTestRun } from './test-runs-context.js';
@@ -16,7 +17,10 @@ export function SourceDetail({ source, opening }: { readonly source: SourceSumma
   const start = useStartTest();
   const view = lastTestView(source, run.held);
   const excerpts = useExcerpts();
-  useEffect(() => excerpts.show(source.id, opening), [excerpts, source.id, opening]);
+  const served = isServed(source);
+  useEffect(() => {
+    if (served) excerpts.show(source.id, opening);
+  }, [excerpts, source.id, opening, served]);
   return (
     <section className="source-detail" aria-label={COPY.detailLabel(source.alias)}>
       <div className="detail-heading">
@@ -36,7 +40,7 @@ export function SourceDetail({ source, opening }: { readonly source: SourceSumma
       {run.failure === undefined ? null : <FailureNotice failure={run.failure} />}
       <HealthFacts source={source} view={view} />
       <DegreeNotice view={view} />
-      <MappingExample sourceId={source.id} opening={opening} />
+      {served ? <MappingExample sourceId={source.id} opening={opening} /> : null}
       <DiagnosticsRow />
     </section>
   );

@@ -19,6 +19,12 @@ export function currentSource(items: readonly SourceSummary[], boundId: string |
   return { kind: 'summary', total: items.length, connected: items.filter((item) => item.state === 'connected').length };
 }
 
+/** Whether the server serves the source: one without a mapping summary it may not serve. */
+export const isServed = (source: SourceSummary): boolean => source.mappingSummary !== null;
+
+/** The reason of the state as a line beside the state says it. The reason of a source that is not served is said where the sources are listed with their health, and nowhere else. */
+export const reasonBesideState = (source: SourceSummary): string | null => (isServed(source) ? source.stateReason : null);
+
 /** The badge says the data is synthetic, so it is shown only when no real source could be in view. */
 export function showsSyntheticBadge(current: CurrentSource, items: readonly SourceSummary[]): boolean {
   switch (current.kind) {

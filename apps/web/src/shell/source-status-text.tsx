@@ -1,4 +1,4 @@
-import type { CurrentSource } from './current-source.js';
+import { reasonBesideState, type CurrentSource } from './current-source.js';
 
 /** The words of the status of the source after its dot, as its tip reads them: its alias, read-only and its state, and with `reason` the reason of the state too. */
 export function sourceStatusOf(current: CurrentSource, reason = true): string {
@@ -7,7 +7,7 @@ export function sourceStatusOf(current: CurrentSource, reason = true): string {
       return 'No source connected';
     case 'only':
     case 'bound':
-      return `${current.source.alias}${READ_ONLY}${stateOf(current.source.state)}${reasonOf(!reason ? null : current.source.stateReason)}`;
+      return `${current.source.alias}${READ_ONLY}${stateOf(current.source.state)}${reasonOf(!reason ? null : reasonBesideState(current.source))}`;
     case 'bound-unknown':
       return `${current.sourceId}${READ_ONLY}${stateOf('unknown')}`;
     case 'summary':
@@ -61,7 +61,7 @@ export function SourceStatusText({ current, reason = true, parts = false }: { re
     case 'bound-unknown': {
       const alias = current.kind === 'bound-unknown' ? current.sourceId : current.source.alias;
       const state = stateOf(current.kind === 'bound-unknown' ? 'unknown' : current.source.state);
-      const because = current.kind === 'bound-unknown' ? '' : reasonOf(!reason ? null : current.source.stateReason);
+      const because = current.kind === 'bound-unknown' ? '' : reasonOf(!reason ? null : reasonBesideState(current.source));
       return parts ? (
         <SourceParts alias={alias} state={state} reason={because} />
       ) : (

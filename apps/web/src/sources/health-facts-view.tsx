@@ -1,4 +1,5 @@
 import type { SourceSummary } from '@neburyx/contracts';
+import { isServed } from '../shell/current-source.js';
 import { COPY } from './copy.js';
 import { healthFacts, type Fact, type LastTestView } from './health-facts.js';
 
@@ -19,7 +20,7 @@ export function HealthFacts({ source, view }: { readonly source: SourceSummary; 
   return (
     <div className="health-facts">
       <FactList facts={healthFacts(source, view)} />
-      <p className="facts-note">{COPY.schemaNote}</p>
+      {isServed(source) ? <p className="facts-note">{COPY.schemaNote}</p> : null}
     </div>
   );
 }
