@@ -1,7 +1,8 @@
+import { evidencePackCreatedSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
-import { callsOf, DENIED, durable, privileged, proveCall, unsigned, type Call, type Calls } from './route-calls.js';
+import { callsOf, durable, privileged, proveCall, queued, unsigned, type Call, type Calls } from './route-calls.js';
 import { eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
@@ -19,7 +20,7 @@ interface Held {
 async function captured(world: World): Promise<Held> {
   const investigation = await openInvestigation(world);
   const answer = await ok(world, post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey()));
-  return { investigation, pack: String(answer.json<{ id: unknown }>().id) };
+  return { investigation, pack: evidencePackCreatedSchema.parse(answer.json()).packId };
 }
 
 /** A call by the person whose work the pack is of, or by another once that person has made it. */
@@ -35,9 +36,24 @@ const call = (what: string, status: number, events: readonly Expected[], request
   events,
 });
 
-const onPack = (status: number, events: readonly Expected[], request: (held: Held) => Sent): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
+const onPack = (status: number, events: readonly Expected[], request: (held: Held) => Sent, refused: readonly Expected[] = []): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
   success: [call('by its owner', status, events, request)],
-  refusal: [call('by another person', 404, [DENIED], request, 'another')],
+  refusal: [call('by another person', 404, refused, request, 'another')],
+});
+
+/** A capture reads what it takes by reference and records it: its own reads stand beside the one the table names. */
+const CAPTURED = [durable('graph.read_refs'), durable('entity.load'), durable('source.schema_indexes'), durable('entity.degree_preview'), privileged('evidence.pack.create')];
+
+const repeated = (): Call => ({
+  what: 'repeated under its key',
+  arrange: async (app) => {
+    const world: World = { app, session: await app.signIn(app.people.first) };
+    const request = post(`/v1/investigations/${await openInvestigation(world)}/evidence-packs`, CAPTURE, newKey());
+    await ok(world, request);
+    return () => app.call(world.session, request);
+  },
+  status: 201,
+  events: [durable('request.replay')],
 });
 
 const CALLS: Calls = {
@@ -46,9 +62,12 @@ const CALLS: Calls = {
     refusal: [unsigned('GET', '/v1/evidence-packs')],
   },
   'GET /v1/investigations/:id/evidence-packs': onPack(200, [], ({ investigation }) => ({ method: 'GET', url: `/v1/investigations/${investigation}/evidence-packs` })),
-  'POST /v1/investigations/:id/evidence-packs': onPack(201, [durable('graph.read_refs'), privileged('evidence.pack.create')], ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey())),
-  'GET /v1/evidence-packs/:id': onPack(200, [durable('evidence.pack.read')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}` })),
-  'GET /v1/evidence-packs/:id/download': onPack(200, [durable('evidence.pack.download')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}/download` })),
+  'POST /v1/investigations/:id/evidence-packs': {
+    success: [...onPack(201, CAPTURED, ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey())).success, repeated()],
+    refusal: onPack(201, CAPTURED, ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey())).refusal,
+  },
+  'GET /v1/evidence-packs/:id': onPack(200, [durable('evidence.pack.read')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}` }), [queued('evidence.pack.read', 'refused')]),
+  'GET /v1/evidence-packs/:id/download': onPack(200, [durable('evidence.pack.download')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}/download` }), [queued('evidence.pack.download', 'refused')]),
 };
 
 describe('the evidence pack routes', () => {

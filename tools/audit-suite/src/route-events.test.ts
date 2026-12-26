@@ -1,8 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES, type AuditRule } from '../../../services/api/src/audit/route-rules.js';
-import { eventProblems, type Expected } from './route-events.js';
+import { declaresNamed } from './privileged.js';
+import { eventProblems, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { groupProblems, ROUTE_GROUPS } from './route-groups.js';
 
 const RULES: Readonly<Record<string, AuditRule>> = {
@@ -16,6 +17,36 @@ const rows = Object.keys(RULES);
 describe('the check of the calls against the table', () => {
   it('accepts calls that expect what the table says', () => {
     expect(eventProblems(rows, sound, RULES)).toEqual([]);
+  });
+
+  it('takes the events the table says stand without being named, those of a read by references only where the row names it', () => {
+    const byReference: Readonly<Record<string, AuditRule>> = { 'POST /a': { releases: 'source', events: [{ name: 'graph.read_refs', path: 'durable' }] } };
+    const read = (action: string): Expected => ({ action, result: 'success', path: 'durable' });
+    const calling = (...events: Expected[]) => ({ 'POST /a': { success: [{ events }] } });
+    expect(eventProblems(['POST /a'], calling(read('graph.read_refs'), read('entity.load'), read('source.schema_indexes'), read('sensitive.access')), byReference)).toEqual([]);
+    expect(eventProblems(rows, { ...sound, 'POST /a': { success: [{ events: [done, read('entity.load')] }] } }, RULES)).toEqual(['POST /a: expects entity.load durable, which the table does not say']);
+    expect(eventProblems(rows, { ...sound, 'GET /b': { success: [{ events: [read('source.schema_indexes')] }] } }, RULES)).toEqual(['GET /b: expects source.schema_indexes durable, which the table does not say']);
+    expect(eventProblems(['POST /a'], calling(read('graph.read_refs'), { ...read('entity.load'), path: 'queued' }), byReference)).toEqual(['POST /a: expects entity.load queued, which the table does not say']);
+  });
+
+  it('leaves the events of asked reads unnamed only in a row that runs them, and those of a run only in a row that follows it', () => {
+    const read = (action: string): Expected => ({ action, result: 'success', path: 'durable' });
+    const asking: Readonly<Record<string, AuditRule>> = {
+      'POST /a': { releases: 'source', events: [{ name: 'a.done', path: 'durable' }], runsAskedReads: true },
+      'POST /v1/graph/expand': { releases: 'source', events: [{ name: 'graph.expand', path: 'durable' }] },
+    };
+    const calls = { 'POST /a': { success: [{ events: [read('a.done'), read('graph.expand'), read('request.replay')] }] } };
+    expect(eventProblems(['POST /a'], calls, asking)).toEqual(['POST /a: expects request.replay durable, which the table does not say']);
+    const starts = 'POST /v1/agent/investigations/:id/runs';
+    const cancel = `${starts}/:runId/cancel`;
+    const run: Readonly<Record<string, AuditRule>> = { [cancel]: { releases: 'source', none: 'asks a run to stop' }, [starts]: { releases: 'source', events: [{ name: 'agent.run.closed', path: 'durable' }] } };
+    expect(eventProblems([cancel], { [cancel]: { success: [{ events: [read('agent.run.closed')] }] } }, run)).toEqual([]);
+    expect(eventProblems([cancel], { [cancel]: { success: [{ events: [read('a.done')] }] } }, run)).toEqual([`${cancel}: expects a.done durable, which the table does not say`]);
+  });
+
+  it('names for each event left to a unit test one that is declared', () => {
+    const read = (file: string) => readFileSync(fileURLToPath(new URL(`../../../${file}`, import.meta.url)), 'utf8');
+    for (const { test } of Object.values(PROVED_BY_A_UNIT_TEST)) expect(declaresNamed(test, read), test.title).toBe(true);
   });
 
   it('names a row with no call, and a call with no row', () => {

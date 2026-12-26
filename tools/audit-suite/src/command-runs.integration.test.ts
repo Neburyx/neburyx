@@ -68,8 +68,6 @@ interface World extends Trail {
 
 interface CommandRun extends RunExpectation {
   readonly what: string;
-  /** The rows a flag of the command adds besides those of its own rule. */
-  readonly also?: readonly Expected[];
   readonly arrange: () => Promise<World>;
 }
 
@@ -422,14 +420,13 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
   'test-source': [testSource('constrained'), testSource('unconstrained')],
   'test-source --write-probe': [
     {
-      ...onInstallation('a source with its write probe', [durable('source.write_probe')], async (app) => {
+      ...onInstallation('a source with its write probe', [...sourceReads('constrained'), durable('source.write_probe')], async (app) => {
         const { run, probe } = sourceTestCommand(app, folder);
         return async () => {
           expect(await run('--write-probe')).toBe(0);
           expect(probe.sessions.length).toBeGreaterThan(0);
         };
       }),
-      also: sourceReads('constrained'),
     },
   ],
   'source rebind': [
@@ -549,7 +546,7 @@ describe('the runs of the host commands and the scheduled jobs', () => {
 describe('a host command run against Postgres', () => {
   it.each(Object.entries(COMMAND_RUNS).flatMap(([row, runs]) => runs.map((run) => ({ row, what: run.what, run }))))('$row ($what) adds the rows expected and no other', async ({ run }) => {
     const world = await run.arrange();
-    expect(await addedBy(world, world.act)).toEqual(rowsOf([...run.events, ...(run.also ?? [])]));
+    expect(await addedBy(world, world.act)).toEqual(rowsOf(run.events));
   });
 });
 

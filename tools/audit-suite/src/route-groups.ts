@@ -64,7 +64,7 @@ export const ROUTE_GROUPS = {
     ],
   },
   'saved work': {
-    calls: 'pending',
+    calls: 'saved-work-routes.integration.test.ts',
     rows: [
       'POST /v1/investigations',
       'GET /v1/investigations',
@@ -92,7 +92,7 @@ export const ROUTE_GROUPS = {
     ],
   },
   ai: {
-    calls: 'pending',
+    calls: 'ai-routes.integration.test.ts',
     rows: [
       'POST /v1/ask',
       'POST /v1/ask/continue',
@@ -118,7 +118,7 @@ export const ROUTE_GROUPS = {
     ],
   },
   evidence: {
-    calls: 'pending',
+    calls: 'evidence-routes.integration.test.ts',
     rows: ['GET /v1/evidence-packs', 'GET /v1/investigations/:id/evidence-packs', 'POST /v1/investigations/:id/evidence-packs', 'GET /v1/evidence-packs/:id', 'GET /v1/evidence-packs/:id/download'],
   },
 } as const satisfies Readonly<Record<string, RouteGroup>>;

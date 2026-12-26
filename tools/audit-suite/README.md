@@ -24,6 +24,15 @@ a read, and when the application registers a job that is not listed.
 A call to the model service is not counted as a change. The event of a question or a summary says what came of the call,
 so it is written after the call: refusing it holds the answer back and cannot undo the call.
 
+## What each route and command records
+
+`src/route-groups.ts` splits the routes of the rule table (`services/api/src/audit/route-rules.ts`) into groups. The
+calls of a group are in the file it names: each runs on a new installation over Postgres and holds the events it adds
+to exactly those it expects. An event the table says goes first is stored by the time of the answer, and a queued one
+only once the writer is let go. A test of this package compares the expected events of a group with the table. The host
+commands and the scheduled jobs have their calls in `src/command-runs.integration.test.ts`. The model service is a
+stand-in on the loopback address, so no key and no network are needed.
+
 ## The register
 
 The register below says what proves each claim. A test of this package fails when a named test is gone, renamed or

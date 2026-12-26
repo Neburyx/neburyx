@@ -28,7 +28,10 @@ type Need = 'ask off' | 'summary off' | 'assistant off' | 'agent off' | 'model d
 const INTENTS = {
   widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } },
   sharedGizmo: { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'gizmo', via: 'LINKS' } },
+  widgetsByQuery: { parameters: ['id'], query: 'MATCH (w:Widget {widgetId: $id}) RETURN w LIMIT 5' },
 };
+const CLASSIFY_QUERY = '{"intent":"widgetsByQuery","entities":{"id":"W-1"}}';
+const ROUTE_HEAVY = '{"route":"ask","intent":"sharedGizmo","entities":{"id":"W-1"}}';
 const CLASSIFY_HEAVY = '{"intent":"sharedGizmo","entities":{"id":"W-1"}}';
 const SUMMARY = JSON.stringify({ sentences: [{ text: 'One widget is listed.', cites: ['n1'] }] });
 const ANSWER_OF_THE_READ = JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] });
@@ -92,8 +95,11 @@ function heavyRead(call: ExecuteCall): ExecuteOutcome | undefined {
   return { status: 'rows', rows: [{ a: widget('W-1'), b: widget('W-2'), xs: [gizmo], ras: [link('W-1')], rbs: [link('W-2')], skipped: false, bounded: false, shared: 1, evidenceCut: false }] };
 }
 
+/** The row the query of the operator's own folder returns. */
+const queryRead = (call: ExecuteCall): ExecuteOutcome | undefined => (call.templateId === 'file-query' ? { status: 'rows', rows: [{ w: widget('W-1') }] } : undefined);
+
 const SCREENED_ENTITIES = [
-  { type: 'widget', label: 'Widget', stable_id: 'widgetId', title: 'name', screening: { names: ['name'] } },
+  { type: 'widget', label: 'Widget', stable_id: 'widgetId', title: 'name', pii: [{ property: 'name', class: 'name' }], screening: { names: ['name'] } },
   { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' },
 ];
 
@@ -109,7 +115,7 @@ function namedRead(call: ExecuteCall): ExecuteOutcome | undefined {
 const SHARED_PATTERN = { id: 'shared-gizmo', name: 'Widgets that share a gizmo', template: 'shared-attribute', bind: { anchor: 'widget', attribute: 'gizmo', via: 'LINKS' } };
 
 function setupOf(need: Need | undefined): Setup {
-  const usual = { env, modelUrl: stub.url };
+  const usual = { env, modelUrl: stub.url, answers: queryRead };
   const withEnv = (more: Readonly<Record<string, string>>): Setup => ({ ...usual, env: { ...env, ...more } });
   switch (need) {
     case undefined:
@@ -160,6 +166,17 @@ const sending =
 
 const get = (url: string): Sent => ({ method: 'GET', url });
 
+/** A turn of a new investigation whose model replies as scripted. */
+const turnScripted = (over: Readonly<Record<string, unknown>>, ...replies: readonly string[]): Arrange =>
+  sending(async (world) => {
+    const id = await openInvestigation(world);
+    stub.script(...replies);
+    return turnOf(id, over);
+  });
+
+const scriptTurn = (): void => stub.script(ROUTE_TO_W1, DONE, ANSWER_OF_THE_READ);
+
+
 const REFUSED_OFF = queued('ai.route_refused', 'refused');
 const off = (need: 'ask off' | 'summary off' | 'assistant off', arrange: (world: World) => Promise<Sent>): Call => needing(need, signed('with the feature off', 403, [REFUSED_OFF], sending(arrange)));
 const agentOff = (arrange: (world: World) => Promise<Sent>): Call => needing('agent off', signed('with the agent off', 404, [], sending(arrange)));
@@ -192,9 +209,11 @@ async function drafted(world: World, investigationId: string): Promise<string> {
 const notesUrl = (id: string): string => `/v1/investigations/${id}/draft/ai-notes`;
 const copyOf = (id: string, summaryToken: string): Sent => post(notesUrl(id), { summaryToken, version: 1 });
 
-const turnOf = (investigationId: string): Sent => post('/v1/assistant/turns', { sourceId: 'demo', investigationId, message: 'Which widgets are shown?', viewElementKeys: [] });
+const turnOf = (investigationId: string, over: Readonly<Record<string, unknown>> = {}, headers: Readonly<Record<string, string>> = {}): Sent =>
+  post('/v1/assistant/turns', { sourceId: 'demo', investigationId, message: 'Which widgets are shown?', viewElementKeys: [], ...over }, headers);
 
-const scriptTurn = (): void => stub.script(ROUTE_TO_W1, DONE, ANSWER_OF_THE_READ);
+const shown = { viewElementKeys: [entityViewKey(ANCHOR)] };
+const cited = (cite: string): string => JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: [cite] }] });
 
 /** An investigation whose thread holds one answered turn. */
 async function threaded(world: World): Promise<string> {
@@ -267,7 +286,9 @@ const AGENT_RUN = '/v1/agent/investigations/:id/runs/:runId';
 
 const CALLS: Calls = {
   'POST /v1/ask': {
-    success: [signed('a question that is answered', 200, [durable('ask.classify'), durable('ask.question')], askQuestion, (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } }))],
+    success: [signed('a question that is answered', 200, [durable('ask.classify'), durable('ask.question')], askQuestion, (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } })),
+      signed('a question that names a query of the folder', 200, [durable('ask.classify')], sending(async () => (stub.script(CLASSIFY_QUERY), post('/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' })))),
+    ],
     refusal: [
       unsigned('POST', '/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' }),
       off('ask off', async () => ask),
@@ -295,6 +316,17 @@ const CALLS: Calls = {
         }),
         (answer) => expect(summaryResponseSchema.parse(answer.json()).status).toBe('ok'),
       ),
+      signed(
+        'repeated under its key',
+        200,
+        [durable('request.replay')],
+        sending(async (world) => {
+          const request = summaryOf(await openInvestigation(world));
+          stub.script(SUMMARY);
+          await ok(world, request);
+          return request;
+        }),
+      ),
     ],
     refusal: [
       unsigned('POST', '/v1/summary', { investigationId: NO_ID, sourceId: 'demo', entities: [ANCHOR] }),
@@ -318,6 +350,37 @@ const CALLS: Calls = {
         }),
         (answer) => expect(answer.json()).toMatchObject({ status: 'answered', route: 'ask' }),
       ),
+      signed(
+        'a streamed turn that follows another',
+        200,
+        [],
+        sending(async (world) => {
+          const id = await threaded(world);
+          scriptTurn();
+          return turnOf(id, {}, { accept: 'application/x-ndjson' });
+        }),
+      ),
+      signed('a turn about the view', 200, [], turnScripted(shown, '{"route":"view"}', cited('n1'))),
+      signed('a turn whose verdict is refused', 200, [], turnScripted(shown, '{"route":"refuse","cause":"verdict"}', cited('n1'))),
+      signed('a turn that summarizes the view', 200, [], turnScripted(shown, ROUTE_TO_W1, '{"tool":"ai-summary","values":{}}', SUMMARY, DONE, ANSWER_OF_THE_READ)),
+      signed('a turn that runs a query of the folder', 200, [], turnScripted({}, '{"route":"ask","intent":"widgetsByQuery","entities":{"id":"W-1"}}', DONE, ANSWER_OF_THE_READ)),
+      needing('heavy read', signed('a turn that stops at a heavy read', 200, [], turnScripted({}, ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ))),
+      needing(
+        'heavy read',
+        signed(
+          'the continue of a heavy stop',
+          200,
+          [],
+          sending(async (world) => {
+            const id = await openInvestigation(world);
+            stub.script(ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ);
+            const first = await ok(world, turnOf(id));
+            const token = /"continueToken":"([^"]+)"/u.exec(first.body)?.[1] ?? '';
+            return post('/v1/assistant/turns', { sourceId: 'demo', investigationId: id, viewElementKeys: [], continue: { intent: 'sharedGizmo', entities: { id: 'W-1' }, continueToken: token } });
+          }),
+        ),
+      ),
+      needing('heavy step', signed('a turn whose step waits for a confirmation', 200, [], turnScripted({}, ROUTE_TO_W1, '{"tool":"sharedGizmo","values":{"id":"W-1"}}', DONE, ANSWER_OF_THE_READ))),
     ],
     refusal: [
       unsigned('POST', '/v1/assistant/turns', { sourceId: 'demo', investigationId: NO_ID, message: 'Which widgets are shown?', viewElementKeys: [] }),
@@ -409,6 +472,29 @@ const CALLS: Calls = {
           return answer;
         };
       }),
+      signed('repeated under its key', 200, [durable('request.replay')], async (world) => {
+        const id = await openInvestigation(world);
+        const start = startOf(id);
+        const first = await ok(world, start);
+        await reaches(world, id, agentRunStartResponseSchema.parse(first.json()).runId, ENDED);
+        return () => world.app.call(world.session, start);
+      }),
+      // a run that ends with no result has its record removed there and then
+      needing(
+        'heavy step',
+        signed('a run stopped while it waits', 200, [durable('agent.run.started')], async (world) => {
+          const id = await openInvestigation(world);
+          const start = startOf(id);
+          return async () => {
+            const answer = await world.app.call(world.session, start);
+            const { runId } = agentRunStartResponseSchema.parse(answer.json());
+            await reaches(world, id, runId, /^waiting$/u);
+            await ok(world, post(`${runsUrl(id)}/${runId}/cancel`, {}));
+            await reaches(world, id, runId, /^cancelled$/u);
+            return answer;
+          };
+        }),
+      ),
     ],
     refusal: [
       unsigned('POST', runsUrl(NO_ID), { sourceId: 'demo', selection: [entityViewKey(ANCHOR)] }),
@@ -534,7 +620,7 @@ describe('the AI routes', () => {
       await settled(app);
       await new Promise((resolve) => setTimeout(resolve, 300));
       const added = await rows(app.database.ownerUrl, 'SELECT action, result FROM audit_events WHERE NOT (id = ANY ($1::uuid[])) ORDER BY at, action', [before]);
-      writeFileSync(process.env['NBX_DISCOVER'], `${JSON.stringify({ row: route, need: NEEDS.get(call) ?? '', what: call.what, url: answer.raw.req.url, method: answer.raw.req.method, status: answer.statusCode, added: added.map((row) => `${String(row['action'])} ${String(row['result'])}`), body: answer.statusCode >= 300 ? answer.body : answer.body.slice(0, 200) })}\n`, { flag: 'a' });
+      writeFileSync(process.env['NBX_DISCOVER'], `${JSON.stringify({ row: route, need: NEEDS.get(call) ?? '', what: call.what, url: answer.raw.req.url, method: answer.raw.req.method, status: answer.statusCode, added: added.map((row) => `${String(row['action'])} ${String(row['result'])}`), body: true ? answer.body : answer.body.slice(0, 200) })}\n`, { flag: 'a' });
       return;
     }
     await proveCall(app, call);

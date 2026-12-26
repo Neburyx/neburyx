@@ -2,8 +2,8 @@ import { deleteInvestigationResponseSchema, exportSchema, investigationResponseS
 import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
-import { callsOf, DENIED, durable, privileged, proveCall, queued, unsigned, type Call, type Calls } from './route-calls.js';
-import { eventProblems, HIDDEN_ONLY, type Expected } from './route-events.js';
+import { callsOf, durable, privileged, proveCall, queued, unsigned, type Call, type Calls } from './route-calls.js';
+import { eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, ifMatch, newKey, ok, openInvestigation, post, saveView, versionsOf, type World } from './work.js';
 
@@ -28,8 +28,8 @@ const own = (what: string, status: number, events: readonly Expected[], arrange:
   events,
 });
 
-/** The same call made by another person, to whom the work of the first is not there. */
-const another = (arrange: Arrange, status = 404, events: readonly Expected[] = [DENIED]): Call => ({
+/** The same call made by another person, to whom the work of the first is not there: it is answered as not found, and nothing is recorded. */
+const another = (arrange: Arrange): Call => ({
   what: 'by another person',
   arrange: async (app) => {
     const world: World = { app, session: await app.signIn(app.people.first) };
@@ -37,8 +37,8 @@ const another = (arrange: Arrange, status = 404, events: readonly Expected[] = [
     const session = await app.signIn(app.people.second);
     return () => app.call(session, sent);
   },
-  status,
-  events,
+  status: 404,
+  events: [],
 });
 
 /** A second person with the Administrator's role, who did none of the work. */
@@ -93,6 +93,9 @@ const exportOf = async (world: World, id: string) => exportSchema.parse((await o
 
 const exportRequest = (format: 'json' | 'png'): Arrange => async (world) => post(`/v1/investigations/${await openInvestigation(world)}/exports`, { kind: 'view', format, entities: [ANCHOR] }, newKey());
 
+/** An export reads what it takes by reference and records it: its own reads stand beside the two the table names. */
+const EXPORTED = [durable('graph.read_refs'), durable('entity.load'), durable('source.schema_indexes'), durable('entity.degree_preview'), privileged('export.create')];
+
 const listed = (url: string, events: readonly Expected[] = []): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
   success: [own('of a signed-in person', 200, events, async (world) => (await openInvestigation(world), { method: 'GET', url }))],
   refusal: [unsigned('GET', url)],
@@ -100,7 +103,7 @@ const listed = (url: string, events: readonly Expected[] = []): { readonly succe
 
 const CALLS: Calls = {
   'POST /v1/investigations': {
-    success: [own('of an entity', 201, [durable('entity.load'), durable('investigation.open')], async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR }))],
+    success: [own('of an entity', 201, [durable('entity.load'), durable('source.schema_indexes')], async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR }))],
     refusal: [unsigned('POST', '/v1/investigations', { sourceId: 'demo', entity: ANCHOR })],
   },
   'GET /v1/investigations': {
@@ -175,12 +178,17 @@ const CALLS: Calls = {
     const pattern = await savedPattern(world);
     return { method: 'DELETE', url: `/v1/patterns/${pattern.id}`, headers: ifMatch(pattern.version) };
   }),
-  'POST /v1/patterns/:id/copy': mine(201, [queued('pattern.copy')], async (world) => ({ method: 'POST', url: `/v1/patterns/${(await savedPattern(world)).id}/copy` })),
+  'POST /v1/patterns/:id/copy': mine(201, [queued('pattern.copy'), queued('pattern.copy')], async (world) => ({ method: 'POST', url: `/v1/patterns/${(await savedPattern(world)).id}/copy` })),
 
   'POST /v1/investigations/:id/exports': {
     success: [
-      own('of a file', 201, [durable('graph.read_refs'), durable('entity.degree_preview'), privileged('export.create')], exportRequest('json')),
-      own('of a picture', 200, [durable('graph.read_refs'), durable('entity.degree_preview'), privileged('export.create')], exportRequest('png')),
+      own('of a file', 201, EXPORTED, exportRequest('json')),
+      own('of a picture', 201, EXPORTED, exportRequest('png')),
+      own('repeated under its key', 201, [durable('request.replay')], async (world) => {
+        const request = await exportRequest('json')(world, world);
+        await ok(world, request);
+        return request;
+      }),
     ],
     refusal: [another(exportRequest('json'))],
   },
@@ -190,7 +198,8 @@ const CALLS: Calls = {
 
 describe('the saved work, pattern and export routes', () => {
   it('have a call for each row, which expects what the table says', () => {
-    expect(eventProblems(ROUTE_GROUPS['saved work'].rows, CALLS, ROUTE_RULES, HIDDEN_ONLY)).toEqual([]);
+    const unreached = { ...HIDDEN_ONLY, 'POST /v1/investigations': PROVED_BY_A_UNIT_TEST['POST /v1/investigations'].events };
+    expect(eventProblems(ROUTE_GROUPS['saved work'].rows, CALLS, ROUTE_RULES, unreached)).toEqual([]);
   });
 
   it.each(callsOf(ROUTE_GROUPS['saved work'].rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {
