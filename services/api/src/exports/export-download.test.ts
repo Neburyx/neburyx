@@ -200,6 +200,42 @@ describe('GET /v1/exports/{id}/download', () => {
       await rig.stop();
     });
 
+    // a file of a source this process does not hold: the record says whether another file, with rules for it, still serves it
+    async function downloadedWithout(record: (held: ReturnType<typeof changingRecord>) => void) {
+      const held = changingRecord('gone');
+      const rig = await startExportRig({ declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, held.read) });
+      const { record: made } = await ready(rig);
+      const investigation = rig.store.investigations[0];
+      if (investigation === undefined) throw new Error('the rig holds an investigation');
+      rig.store.investigations[0] = { ...investigation, sourceId: 'gone' };
+      record(held);
+      const refused = await rig.download(made.id);
+      return { rig, made, held, refused };
+    }
+
+    it.each([
+      ['rules are recorded for it', (held: ReturnType<typeof changingRecord>) => held.differ(), 503, 'SOURCE_UNAVAILABLE'],
+      ['the record cannot be read', (held: ReturnType<typeof changingRecord>) => held.fail(), 500, 'INTERNAL_ERROR'],
+    ])('refuses a file of a source it does not hold where %s, and keeps the file and the export', async (_name, record, status, code) => {
+      const { rig, made, refused } = await downloadedWithout(record);
+
+      expect([refused.statusCode, refused.json()]).toMatchObject([status, { error: { code } }]);
+      expect(refused.headers['content-disposition']).toBeUndefined();
+      expect(await rig.files.list()).toHaveLength(1);
+      expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+      expect((await rig.download(made.id)).statusCode).toBe(refused.statusCode);
+      await rig.stop();
+    });
+
+    it('expires a file of a source it does not hold where nothing is recorded for it, as before', async () => {
+      const { rig, refused } = await downloadedWithout(() => undefined);
+
+      expect(refused.json()).toMatchObject(refusedBody);
+      expect(await rig.files.list()).toEqual([]);
+      expect(firstRow(rig)).toMatchObject({ status: 'expired', storageKey: null });
+      await rig.stop();
+    });
+
     it('audits the refusal once, as denied, with the format and the reason only', async () => {
       const rig = await startExportRig();
       const { record } = await ready(rig);

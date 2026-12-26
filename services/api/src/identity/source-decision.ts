@@ -20,6 +20,8 @@ interface DeclaredTypes {
   readonly personalMarks?: { readonly digestOf?: () => string };
   /** Present for a source of the mapping where there is a sign-in: asks the record of the type rules, and throws where this process may not serve the source. */
   readonly confirmRules?: (() => Promise<void>) | undefined;
+  /** In its place for a source the mapping does not hold: throws where rules are recorded for it, so that nothing of it is destroyed on the word of a file that lacks it. */
+  readonly confirmAbsent?: (() => Promise<void>) | undefined;
 }
 
 export type DeclaredTypesOf = (sourceId: string) => DeclaredTypes;
@@ -37,7 +39,7 @@ export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer, recor
       relationshipTypes: new Set(source?.relationships.map((relationship) => relationship.type)),
       ruleDigestOf: ({ entityTypes, relationshipTypes }) => ruleDigestOf(versionKey, RULE_REVISION, effectiveRuleOf(source?.entities ?? [], { entities: entityTypes, relationships: [...new Set(relationshipTypes)] })),
       ...(marks.length === 0 ? {} : { personalMarks: { digestOf: () => markDigestOf(versionKey, MARK_REVISION, marks) } }),
-      ...(record === undefined || source === undefined ? {} : { confirmRules: () => confirmRecorded(mapping, sourceId, record) }),
+      ...(record === undefined ? {} : source === undefined ? { confirmAbsent: () => confirmRecorded(mapping, sourceId, record) } : { confirmRules: () => confirmRecorded(mapping, sourceId, record) }),
     };
   };
 }
