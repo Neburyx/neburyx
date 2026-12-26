@@ -207,7 +207,7 @@ When a provider key is set, the API reads these variables. An empty value counts
 | `NEBURYX_ASK_MAPPING_FOLDER` | Required. The absolute path of the Ask folder, described below |
 | `NEBURYX_ASK_EFFORT` | How much work the model puts into a reply: `low`, `medium`, `high`, `xhigh` or `max`. The default is `medium` |
 | `NEBURYX_ASK_TIMEOUT_MS` | How long one call to the model may take, from 1000 to 600000. The default is 60000 |
-| `NEBURYX_ASK_MAX_RETRIES` | How many times a failed call is tried again, from 0 to 5. The default is 0 |
+| `NEBURYX_ASK_MAX_RETRIES` | How many times a question's call is made again when the provider could not be reached, was rate limited or failed, from 0 to 5, within the time limit above. Each try is audited, and where people sign in the person is read again before it. The default is 0 |
 | `NEBURYX_ASK_MAX_TOKENS` | The most tokens a reply may use, from 1 to 32768. The default is 8192 |
 | `NEBURYX_AI_CACHE` | `on` or `off`. The default is `on`; see [Prompt caching](#prompt-caching) |
 | `NEBURYX_AI_CACHE_TTL` | `5m` or `1h`. The default is `5m` |
