@@ -41,7 +41,7 @@ interface ShownRead {
   readonly omitted: boolean;
   /** True when a reference asked for came back with no item (it no longer resolves, or the read left it out). */
   readonly unresolved: boolean;
-  /** How many distinct references asked for came back with no item, counted before the export right leaves anything out. */
+  /** How many distinct references asked for came back with no item, counted before the export right leaves anything out; 0 for a person something is hidden from, for whom `unresolved` may then be true beside it. */
   readonly unresolvedCount: number;
   /** How many distinct fields in the read items are masked. */
   readonly maskedFields: number;

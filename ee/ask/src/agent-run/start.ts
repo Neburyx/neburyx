@@ -1,6 +1,7 @@
 import { AGENT_RUN_ANSWER_NOT_KEPT_REASONS, ExtensionRefusal, agentRunStartParamsSchema, agentRunStartRequestSchema, agentRunStartResponseSchema, type AgentRunStartRequest, type AgentRunStartResponse, type AuditSink, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { runTraceOf } from './audit-reader.js';
 import type { RunPlan, StartInput, StartRequest, StartResult } from './lifecycle.js';
+import { shownKeys } from '../shown-refs.js';
 import type { PlanDescriptor } from './model.js';
 
 /** The action of the event that says a start's answer was not kept for a retry with its key. */
@@ -93,7 +94,10 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
       if (body.sourceId !== investigation.sourceId) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'agent-source-mismatch' });
       // the run outlives the request: it is given the request without its signal, and has a signal of its own
       const { signal: _signal, ...startRequest } = request;
-      const planned = options.planOf(body.selection, investigation.sourceId, startRequest);
+      // a selection of hidden elements alone is the empty selection, which is refused as one, and no run is started over it
+      const selection = shownKeys(body.selection, investigation.sourceId, request.hiddenTypes?.(investigation.sourceId));
+      if (selection.length === 0) throw new ExtensionRefusal({ code: 'INVALID_REQUEST' });
+      const planned = options.planOf(selection, investigation.sourceId, startRequest);
       // the schema has read the keys on this source already: a selection the plan cannot read here is a fault of the server
       if (planned === undefined) throw new Error('the selection cannot be read');
       const descriptor = { ...options.descriptor, patterns: planned.patterns };

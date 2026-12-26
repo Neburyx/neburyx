@@ -19,12 +19,17 @@ function isShownKey(key: string, sourceId: string, hidden: HiddenTypes): boolean
   return !read.ok || Object.values(shownRefs(read.refs, hidden)).some((refs) => refs.length > 0);
 }
 
+/** The keys a client sends without those of hidden elements; all of them when nothing is hidden from the person. */
+export function shownKeys(keys: readonly string[], sourceId: string, hidden: HiddenTypes | undefined): string[] {
+  return hidden === undefined ? [...keys] : keys.filter((key) => isShownKey(key, sourceId, hidden));
+}
+
 /**
  * The request with the view and selection keys of hidden elements taken out, before anything of it reads or counts them: a canvas may still hold them after a rule or a role changed, and no figure or line of an answer may differ by how many
  * it holds.
  */
 export function withShownKeys<T extends { readonly sourceId: string; readonly viewElementKeys?: readonly string[] | undefined; readonly selectionKeys?: readonly string[] | undefined }>(body: T, hidden: HiddenTypes | undefined): T {
   if (hidden === undefined) return body;
-  const kept = (keys: readonly string[]): string[] => keys.filter((key) => isShownKey(key, body.sourceId, hidden));
+  const kept = (keys: readonly string[]): string[] => shownKeys(keys, body.sourceId, hidden);
   return { ...body, ...(body.viewElementKeys === undefined ? {} : { viewElementKeys: kept(body.viewElementKeys) }), ...(body.selectionKeys === undefined ? {} : { selectionKeys: kept(body.selectionKeys) }) };
 }
