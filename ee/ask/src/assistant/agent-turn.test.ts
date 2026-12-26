@@ -624,7 +624,8 @@ describe('a role that may not use AI features, at the turn itself', () => {
 });
 
 describe('the names of hidden types in what the agent drafts', () => {
-  const hidden = (name: string) => ({ hiddenTypes: () => (hiddenBeside({ entityTypes: [], relationshipTypes: [], names: [name] })) });
+  // the view holds the types of the pack the suite runs on, as a person's view declares them
+  const hidden = (name: string) => ({ hiddenTypes: () => (hiddenBeside({ entityTypes: [], relationshipTypes: [], names: [name] }, { entityTypes: [V.anchor, V.other], relationshipTypes: V.links })) });
   const kept = `${V.title} A-1 is in view.`;
   const named = `${V.title} A-2 is also in view.`;
   const answered = async (blocks: readonly unknown[], over: object, form = 'view', message = VIEW_BODY.message) => {
