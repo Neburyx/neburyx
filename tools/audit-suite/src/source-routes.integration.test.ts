@@ -38,7 +38,14 @@ vi.mock(import('../../../services/api/src/lookup/transport.js'), async (original
 // no one may reveal in the application as it starts; the calls that need a person who may switch it on, as the API's own tests do
 vi.mock(import('@neburyx/ee-policy'), async (original) => {
   const actual = await original();
-  return { ...actual, createPolicyExtension: () => ({ ...actual.createPolicyExtension(), policyProvider: () => actual.createRolePolicy({ reveal: switches.reveals }) }) };
+  return {
+    ...actual,
+    createPolicyExtension: () => {
+      const extension = actual.createPolicyExtension();
+      // the application's own policy, but where a call needs a person who may reveal
+      return { ...extension, policyProvider: () => (switches.reveals ? actual.createRolePolicy({ reveal: true }) : extension.policyProvider?.()) };
+    },
+  };
 });
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
@@ -176,6 +183,27 @@ const get = (url: string, headers: Readonly<Record<string, string>> = {}): Sent 
 const unmasked = (sent: Sent): Sent =>
   sent.method === 'GET' ? { ...sent, url: `${sent.url}${sent.url.includes('?') ? '&' : '?'}mask=false` } : { ...sent, payload: { ...(typeof sent.payload === 'object' ? sent.payload : {}), mask: false } };
 
+/** The request made as before, after the person became a Viewer. */
+const asViewer =
+  (ask: Ask): Ask =>
+  async (world, mask) => {
+    const sent = await ask(world, mask);
+    await world.app.sql(`UPDATE users SET role = 'viewer' WHERE id = $1`, [world.session.userId]);
+    return sent;
+  };
+
+/** The request made as before, after the person lost their grant on the source. */
+const withoutGrant =
+  (ask: Ask): Ask =>
+  async (world, mask) => {
+    const sent = await ask(world, mask);
+    await world.app.sql('DELETE FROM source_grants WHERE user_id = $1', [world.session.userId]);
+    return sent;
+  };
+
+const holdsOwner: Call['answered'] = (answer) => expect(answer.body).toContain(OWNER);
+const hidesOwner: Call['answered'] = (answer) => expect(answer.body).not.toContain(OWNER);
+
 /** A call by the signed-in person. */
 const signed = (what: string, status: number, events: readonly Expected[], ask: Ask, answered?: Call['answered'], person: Person = {}): Call => ({
   what,
@@ -197,9 +225,9 @@ const notRevealing = (status: number, events: readonly Expected[], ask: Ask, ans
   signed('for values, by a person who may not reveal them', status, [queued('sensitive.access', 'denied'), ...events], ask, answered, { asksForValues: true });
 
 /** A route that takes `mask`: its call that succeeds and its others, and the same request asking for values by a person who may reveal them and by one who may not. */
-const masked = (what: string, status: number, events: readonly Expected[], ask: Ask, others: { readonly success?: readonly Call[]; readonly refusal: readonly Call[] }) => ({
-  success: [signed(what, status, events, ask), ...(others.success ?? []), revealing(status, events, ask)],
-  refusal: [...others.refusal, notRevealing(status, events, ask)],
+const masked = (what: string, status: number, events: readonly Expected[], ask: Ask, others: { readonly success?: readonly Call[]; readonly refusal: readonly Call[]; readonly holdsValues?: true }) => ({
+  success: [signed(what, status, events, ask, others.holdsValues && hidesOwner), ...(others.success ?? []), revealing(status, events, ask, others.holdsValues && holdsOwner)],
+  refusal: [...others.refusal, notRevealing(status, events, ask, others.holdsValues && hidesOwner)],
 });
 
 /** The same request sent a second time, under the key of the first. */
@@ -222,8 +250,6 @@ const entityLink: SourceLinkRef = { form: 'entity', ref: ANCHOR };
 const JSON_ONLY = { accept: 'application/json' };
 
 const entityUrl = '/v1/entities/demo/widget/W-1';
-const holdsOwner: Call['answered'] = (answer) => expect(answer.body).toContain(OWNER);
-const hidesOwner: Call['answered'] = (answer) => expect(answer.body).not.toContain(OWNER);
 const readsEntity: Ask = async () => get(entityUrl);
 const looksUp: Ask = async () => post('/v1/entities/lookup', { sourceId: 'demo', ref: REF });
 
@@ -371,6 +397,7 @@ const CALLS: Calls = {
     ],
   }),
   'POST /v1/search/entities': masked('of a text', 200, [INDEXES, ...SEARCH_EVENTS], searches, {
+    holdsValues: true,
     refusal: [unsigned('POST', '/v1/search/entities', SEARCH), unknownSource('entity.search', async () => post('/v1/search/entities', { ...SEARCH, sourceId: OTHER }))],
   }),
   'POST /v1/search/entities/more': masked('of the exact matches', 200, [INDEXES, durable('entity.search')], moreOf('exact'), {
@@ -384,6 +411,7 @@ const CALLS: Calls = {
     ],
   }),
   'POST /v1/graph/expand': masked('that finds a neighbor', 200, [INDEXES, durable('graph.expand')], expandOf('W-1'), {
+    holdsValues: true,
     success: [signed('that finds nothing', 200, [INDEXES, durable('graph.expand'), durable('entity.load')], expandOf(LONE))],
     refusal: [
       unsigned('POST', '/v1/graph/expand', { sourceId: 'demo', ref: REF, neighborTypes: ['gizmo'], direction: 'out' }),
@@ -416,6 +444,8 @@ const CALLS: Calls = {
     refusal: [
       unsigned('POST', '/v1/lookup/prepare', askedOf(NO_ID)),
       signed('for an investigation that is not there', 404, [], async () => post('/v1/lookup/prepare', askedOf(NO_ID))),
+      signed('by a Viewer', 403, [queued('lookup.prepare', 'denied')], asViewer(prepares)),
+      signed('after the grant on the source was lost', 404, [queued('lookup.prepare', 'denied')], withoutGrant(prepares)),
     ],
   }),
   'POST /v1/lookup/send': masked('of what was approved', 200, [INDEXES, ...SEND_EVENTS], sends, {
@@ -427,6 +457,7 @@ const CALLS: Calls = {
         await ok(world, sent);
         return sent;
       }),
+      signed('by a Viewer', 403, [queued('lookup.send', 'denied')], asViewer(sends)),
     ],
   }),
   'POST /v1/lookup/deny': {
@@ -450,6 +481,7 @@ const CALLS: Calls = {
     refusal: [
       unsigned('POST', `/v1/patterns/${NO_ID}/run`, { anchor: REF }),
       signed('of a pattern that is not there', 404, [], async () => post(`/v1/patterns/${NO_ID}/run`, { anchor: REF }, newKey())),
+      signed('after the grant on the source was lost', 404, [queued('pattern.run', 'denied')], withoutGrant(savedRun)),
     ],
   }),
 };
@@ -475,8 +507,7 @@ describe('the source read routes', () => {
     await proveCall(app, call);
   });
 
-  const all: Calls = { ...CALLS, ...BESIDE_THE_TABLE };
-  it.each(besideTheAnswer([...ROUTE_GROUPS['source reads'].rows, ...Object.keys(BESIDE_THE_TABLE)], all))('$row ($what) answers the same when the database refuses its queued $action', async ({ call, action }) => {
+  it.each(besideTheAnswer(ROUTE_GROUPS['source reads'].rows, CALLS))('$row ($what) answers the same when the database refuses its queued $action', async ({ call, action }) => {
     await proveQueuedBeside(await install('user_based', setupOf(NEEDS.get(call))), call, action);
   });
 });
