@@ -124,7 +124,7 @@ interface Report {
 }
 
 /** Starts one test run in a process group of its own, so that stopping it stops its workers too. */
-function start(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, options: Options): Promise<{ output: string; timedOut: boolean }> {
+function start(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, options: Options): Promise<{ output: string; timedOut: boolean; failed: boolean }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
@@ -145,10 +145,10 @@ function start(command: string, args: readonly string[], cwd: string, env: NodeJ
     child.stdout.on('data', keep);
     child.stderr.on('data', keep);
     child.on('error', reject);
-    child.on('close', () => {
+    child.on('close', (code) => {
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', stop);
-      resolve({ output, timedOut });
+      resolve({ output, timedOut, failed: code !== 0 });
     });
   });
 }
@@ -181,7 +181,10 @@ async function run(cases: readonly Case[], mutant: Mutant | undefined, options: 
         broken.push(`${root}: no report\n${ran.output.slice(-2000)}`);
         continue;
       }
-      for (const file of (JSON.parse(readFileSync(report, 'utf8')) as Report).testResults) {
+      const reported = (JSON.parse(readFileSync(report, 'utf8')) as Report).testResults;
+      // a run that fails unchanged proves nothing, even where every case passed: a teardown or a rejection nothing handled fails the process and no case
+      if (mutant === undefined && ran.failed) broken.push(`${root}: the unchanged run failed\n${ran.output.slice(-2000)}`);
+      for (const file of reported) {
         const name = relative(repository, file.name).split(sep).join('/');
         if (file.status === 'failed' && file.assertionResults.length === 0) broken.push(`${name} did not load: ${stripVTControlCharacters(file.message ?? '').split('\n')[0] ?? ''}`);
         for (const test of file.assertionResults) {
@@ -247,7 +250,7 @@ export async function runMutants(mutants: readonly Mutant[], options: Options): 
         const found = unchanged.results.get(keyOf(each.file, nameOf(each)));
         return found === undefined || found.length !== 1 || found[0]?.status !== 'passed';
       });
-      if (failing.length === 0 && !unchanged.timedOut) continue;
+      if (failing.length === 0 && !unchanged.timedOut && unchanged.broken.length === 0) continue;
       const notes = [...(unchanged.timedOut ? ['the unchanged run timed out'] : []), ...unchanged.broken, ...failing.map((each) => `${each.path}: "${each.title}" does not pass unchanged`)];
       outcomes.set(mutant.id, { id: mutant.id, status: 'error', notes });
     }

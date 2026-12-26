@@ -96,6 +96,11 @@ describe('CI workflow', () => {
     expect([workflow.jobs[job], ...steps].filter((each) => each?.if !== undefined || each?.['continue-on-error'] !== undefined)).toEqual([]);
   });
 
+  // the shard is appended to the last command of the root script: it reaches the runner, and nothing narrows what the runner runs, only if both scripts are these
+  const RUNS_PACKAGE = 'pnpm --fail-if-no-match --filter @neburyx/authorization-suite mutants';
+  const runsEveryMutant = (root: string, inPackage: string) => root.split(' && ').at(-1) === RUNS_PACKAGE && !/[;|]/u.test(root) && inPackage === 'node src/run.ts';
+  const mutantsScript = () => readPackageJson(join(repoRoot, 'tools', 'authorization-suite')).scripts?.['mutants'] ?? '';
+
   it('runs the authorization mutants in one job per shard, and the shards are all of them', () => {
     const job = workflow.jobs['authorization'];
     expect(job?.strategy).toEqual({ 'fail-fast': false, matrix: { shard: ['1', '2', '3', '4', '5', '6'] } });
@@ -106,8 +111,17 @@ describe('CI workflow', () => {
     // the number after the slash is the number of shards of the matrix: a smaller one would leave mutants in no job
     expect(steps.map((step) => step.uses?.split('@')[0] ?? step.run)).toEqual([PRINT_DOCKER_VERSIONS, 'actions/checkout', 'actions/setup-node', 'corepack enable', 'pnpm install --frozen-lockfile', 'pnpm test:authorization:mutants --shard=${{ matrix.shard }}/6']);
     expect(steps.find((step) => step.uses?.startsWith('actions/setup-node'))?.with).toEqual({ 'node-version-file': '.nvmrc' });
-    expect(Object.keys(rootScripts)).toContain('test:authorization:mutants');
+    expect(runsEveryMutant(rootScripts['test:authorization:mutants'] ?? '', mutantsScript())).toBe(true);
     expect([job, ...steps].filter((each) => each?.if !== undefined || each?.['continue-on-error'] !== undefined)).toEqual([]);
+  });
+
+  it.each([
+    ['the package names a path', RUNS_PACKAGE, 'node src/run.ts search'],
+    ['the root names a path', `${RUNS_PACKAGE} search`, 'node src/run.ts'],
+    ['another command comes after the runner', `${RUNS_PACKAGE} && echo done`, 'node src/run.ts'],
+    ['a failure of the runner is ignored', `${RUNS_PACKAGE} || true`, 'node src/run.ts'],
+  ])('would tell that not every mutant runs when %s', (_name, root, inPackage) => {
+    expect(runsEveryMutant(root, inPackage)).toBe(false);
   });
 
   it('runs the identity tests by their one command in a job of their own, with the browser it needs', () => {

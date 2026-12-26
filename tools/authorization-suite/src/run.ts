@@ -15,7 +15,6 @@ try {
   if (more.length > 0) throw new Error('one shard is asked for at a time');
   const selected = select(mutants, process.argv.slice(2).filter((argument) => !isShard(argument)));
   const dealt = shard === undefined ? selected : shardOf(selected, shard.slice('--shard='.length));
-  // printed so that the logs of the shards can be added up
   if (shard !== undefined) say(`shard ${shard.slice('--shard='.length)}: ${dealt.length} of ${selected.length} mutants`);
   const outcomes = await runMutants(dealt, {
     repository: fileURLToPath(new URL('../../../', import.meta.url)),

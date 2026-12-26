@@ -151,6 +151,26 @@ describe('a run of the mutants', () => {
     expect(outcome.notes).toContain('does not pass unchanged');
   });
 
+  it('is an error when the unchanged run fails though every case in it passes', async () => {
+    const other = createFixture();
+    other.write('services/api/src/leftover.test.ts', "import { describe, it } from 'vitest';\ndescribe('a case beside an error', () => {\n  it('passes', () => { setTimeout(() => { throw new Error('left over'); }, 0); return new Promise((resolve) => setTimeout(resolve, 50)); });\n});\n");
+    const leftover: Case = { ...guardCase, file: 'services/api/src/leftover.test.ts', suite: 'a case beside an error', title: 'passes' };
+    const [outcome] = await runMutants([{ ...grantMutant, cases: [leftover] }], { repository: other.repository });
+    expect(outcome?.status).toBe('error');
+    expect(outcome?.notes.join('\n')).toContain('the unchanged run failed');
+    other.remove();
+  });
+
+  it('is an error when the unchanged run fails after its cases have passed', async () => {
+    const other = createFixture();
+    other.write('services/api/src/teardown.test.ts', "import { afterAll, describe, it } from 'vitest';\ndescribe('a case before a teardown', () => {\n  afterAll(() => { throw new Error('not torn down'); });\n  it('passes', () => {});\n});\n");
+    const before: Case = { ...guardCase, file: 'services/api/src/teardown.test.ts', suite: 'a case before a teardown', title: 'passes' };
+    const [outcome] = await runMutants([{ ...grantMutant, cases: [before] }], { repository: other.repository });
+    expect(outcome?.status).toBe('error');
+    expect(outcome?.notes.join('\n')).toContain('the unchanged run failed');
+    other.remove();
+  });
+
   it('is an error when the run takes too long, and no worker of it is left', async () => {
     const marker = join(fixture.repository, 'looping');
     const outcome = await outcomeOf(guard(loopAfterMarking(marker)), 8_000);
