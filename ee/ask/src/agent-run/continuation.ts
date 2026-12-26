@@ -24,6 +24,8 @@ type ContinuationCheck = { readonly ok: true; readonly row: RunRow & { readonly 
  */
 async function checkContinuation(request: StartRequest, row: RunRow, resolveScope: AgentRunContinuationOptions['resolveScope'], store: AgentRunStore): Promise<ContinuationCheck> {
   const current = await resolveScope(request, row.investigationId, row.mask).catch((): ScopeResolution => ({ status: 'not-available', fault: true }));
+  // nothing is recorded and the run is not ended here: its own check ends it
+  if (current.status === 'unavailable') throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
   if (current.status !== 'ok') return { ok: false, refusal: 'access', ...(current.status === 'not-available' && current.fault === true ? { fault: true as const } : {}) };
   const { scope } = current;
   if (scope.policyVersion !== row.policyVersion || scope.mappingVersion !== row.mappingVersion || (scope.patternListVersion ?? '') !== row.patternListVersion || scope.mask !== row.mask || scope.sourceId !== row.sourceId) return { ok: false, refusal: 'binding' };

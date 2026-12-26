@@ -112,6 +112,22 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     expect(r.stepOf('run-patterns')).toMatchObject({ state: 'not run', reason: 'declined' });
   });
 
+  it('answers a source that cannot be served now as unavailable, records nothing and leaves the run to its own check, which ends it failed', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    const r = await rigWith();
+    await r.waiting();
+    r.now.scope = { status: 'unavailable' };
+    expect(await refusalOf(r.route.handler(routeRequest(r.runId, { waitId: r.row().wait?.id, decision: 'confirm' })))).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable', message: '' });
+    expect(r.decide).not.toHaveBeenCalled();
+    expect(r.accessLost).not.toHaveBeenCalled();
+    expect(refusedCauses(r.events)).toEqual([]);
+    expect(r.row().state).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    await r.settled;
+    expect(r.row()).toMatchObject({ state: 'failed', cause: 'dispatch-error' });
+    expect(r.patternCalls()).toEqual([]);
+  });
+
   it('answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost', async () => {
     const r = await rigWith();
     await r.waiting();

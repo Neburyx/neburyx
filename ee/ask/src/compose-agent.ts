@@ -98,9 +98,14 @@ const NO_PATTERN_LIST = 'none';
 /** The codes with which the application's checks refuse a person; anything else they throw is a fault. */
 const REFUSAL_CODES: ReadonlySet<unknown> = new Set(['NOT_FOUND', 'CONFLICT', 'ACCESS_DENIED', 'UNAUTHENTICATED']);
 
-const refuses = (error: unknown): boolean => typeof error === 'object' && error !== null && 'code' in error && REFUSAL_CODES.has(error.code);
+/** A refusal that says the source cannot be served now takes nothing from the person, so it is told apart from a refusal of them and from a fault. */
+const refusedScope = (error: unknown): ScopeResolution => {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+  if (code === 'SOURCE_UNAVAILABLE') return { status: 'unavailable' };
+  return REFUSAL_CODES.has(code) ? { status: 'not-available' } : { status: 'not-available', fault: true };
+};
 
-/** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for; an investigation or a source the caller may no longer read, and any part that cannot be read, is the one identical not-available. */
+/** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for. A source that cannot be served now is `unavailable`; an investigation or a source the caller may no longer read, and any other part that cannot be read, is the one identical not-available. */
 async function resolveRunScope(request: StartRequest, investigationId: string): Promise<ScopeResolution> {
   const bound = request.investigation;
   if (bound === undefined || bound.id !== investigationId || request.policyVersion === undefined || request.mappingVersion === undefined || request.investigationReadable === undefined || request.sourceReadable === undefined) return { status: 'not-available' };
@@ -111,7 +116,7 @@ async function resolveRunScope(request: StartRequest, investigationId: string): 
     // the grant can go between the look at the source and the look at its version: the refusal is then the decision it is
     policyVersion = await request.policyVersion(bound.sourceId);
   } catch (error) {
-    return refuses(error) ? { status: 'not-available' } : { status: 'not-available', fault: true };
+    return refusedScope(error);
   }
   const body = request.body;
   const mask = typeof body === 'object' && body !== null && Object.getOwnPropertyDescriptor(body, 'mask')?.value === true;

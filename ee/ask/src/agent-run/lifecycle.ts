@@ -135,8 +135,8 @@ export interface StartInput {
   readonly patternListVersion?: string;
 }
 
-/** The scope a run is bound to now; a scope with no pattern list version has the empty one. */
-export type ScopeResolution = { readonly status: 'ok'; readonly scope: Omit<RunBinding, 'userId' | 'investigationId' | 'patternListVersion'> & { readonly patternListVersion?: string } } | /** `fault`: the checks could not be made, which says nothing of the person. */ { readonly status: 'not-available'; readonly fault?: true } | { readonly status: 'closed' };
+/** The scope a run is bound to now; a scope with no pattern list version has the empty one. `unavailable`: the source cannot be served now, which is no loss of the person's access. */
+export type ScopeResolution = { readonly status: 'ok'; readonly scope: Omit<RunBinding, 'userId' | 'investigationId' | 'patternListVersion'> & { readonly patternListVersion?: string } } | /** `fault`: the checks could not be made, which says nothing of the person. */ { readonly status: 'not-available'; readonly fault?: true } | { readonly status: 'unavailable' } | { readonly status: 'closed' };
 
 /** What the run gives the code that builds the dispatch: the request with the run's own signal, the scope, the run's limits as ceilings and its usage. */
 export interface RunDispatchContext {
@@ -191,8 +191,8 @@ const startSchema = z.strictObject({
 
 const RESULT_OF_STATE: Readonly<Record<EndedState, AuditResult>> = { finished: 'success', 'found-nothing': 'success', cancelled: 'partial', failed: 'failed', 'limit-reached': 'partial' };
 
-/** How a run ends when the check of its person does not let it go on. A check that could not be made says nothing of the person, so it is no lost access. */
-const CHECK_ENDS = { lost: { state: 'cancelled', cause: 'access-lost' }, unchecked: { state: 'failed', cause: 'access-unchecked' } } as const;
+/** How a run ends when the check of its person does not let it go on. A check that could not be made says nothing of the person, and neither does a source that cannot be served now, so neither is lost access. */
+const CHECK_ENDS = { lost: { state: 'cancelled', cause: 'access-lost' }, unchecked: { state: 'failed', cause: 'access-unchecked' }, unserved: { state: 'failed', cause: 'dispatch-error' } } as const;
 type CheckFailure = keyof typeof CHECK_ENDS;
 
 const isFault = (current: ScopeResolution): boolean => current.status === 'not-available' && current.fault === true;
@@ -472,7 +472,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
     await expire();
     const resolved = await deps.resolveScope(request, input.investigationId);
     if (resolved.status !== 'ok') {
-      deps.queue(resolved.status === 'closed' ? refusedEvent(request, 'closed') : refusedEvent(request, 'not-available', undefined, resolved.fault === true ? 'failed' : 'denied'));
+      // a source that cannot be served now is not a refusal of the person
+      deps.queue(resolved.status === 'closed' ? refusedEvent(request, 'closed') : refusedEvent(request, 'not-available', undefined, resolved.status === 'unavailable' ? 'refused' : resolved.fault === true ? 'failed' : 'denied'));
       return { ok: false, code: resolved.status === 'closed' ? 'INVESTIGATION_CLOSED' : 'NOT_AVAILABLE' };
     }
     if (input.patternListVersion !== undefined && input.patternListVersion !== (resolved.scope.patternListVersion ?? '')) {
@@ -779,6 +780,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
     const bindingBroken = async (): Promise<CheckFailure | undefined> => {
       const current = await resolveNow();
+      if (current.status === 'unavailable') return 'unserved';
       if (isFault(current)) return 'unchecked';
       const holds = current.status === 'ok' && current.scope.policyVersion === binding.policyVersion && current.scope.mappingVersion === binding.mappingVersion && (current.scope.patternListVersion ?? '') === binding.patternListVersion && current.scope.mask === binding.mask && current.scope.sourceId === binding.sourceId;
       if (!holds) return 'lost';
@@ -959,7 +961,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
           // a step that ran and whose own event was stored has its entry in the record, in its order, and counts in the usage, so the closing counts equal the step events; one whose event was not stored has none
           const carried = dispatch.takeFailedStep();
           const appended = carried === undefined ? undefined : await appendStep(carried);
-          const broken = appended === 'lost' || appended === 'unchecked' ? appended : appended === undefined ? await bindingBroken() : undefined;
+          const broken = appended === 'lost' || appended === 'unchecked' || appended === 'unserved' ? appended : appended === undefined ? await bindingBroken() : undefined;
           if (broken !== undefined) await end(CHECK_ENDS[broken].state, CHECK_ENDS[broken].cause);
           else if (appended === 'store') {
             writeFailed();
@@ -983,7 +985,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
           await end('failed', 'dispatch-error');
           throw new RunEnded();
         }
-        if (appended === 'lost' || appended === 'unchecked') {
+        if (appended === 'lost' || appended === 'unchecked' || appended === 'unserved') {
           calls.set(key, settled.map((call, at) => (at === index ? { state: 'stopped' as const } : call)));
           await end(CHECK_ENDS[appended].state, CHECK_ENDS[appended].cause);
           throw new RunEnded();

@@ -195,6 +195,19 @@ describe('the waiting step of a run, described to its owner (failure cases first
     await run.agent.cancel(run.runId);
   });
 
+  it('gives no description of a source that cannot be served now, and records nothing of it', async () => {
+    const r = rig();
+    const run = await startWaiting(r);
+    r.scope = { status: 'unavailable' };
+    const queued: AuditEvent[] = [];
+    const audit = { record: async (event: AuditEvent) => void queued.push(event) } as AuditSink;
+    const asked = { ...readRequest(run.runId), audit, principalRole: 'investigator', traceId: 'trace-1', sourceReadable: async () => false } as unknown as ExtensionRequest;
+    expect(await refusalOf(routeOf(r).handler(asked) as Promise<unknown>)).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable', message: '' });
+    expect(queued).toEqual([]);
+    expect(rowOf(r, run.runId).state).toBe('waiting');
+    await run.agent.cancel(run.runId);
+  });
+
   it('describes a masked run whose bindings are unchanged, resolved with the run\'s bound mask', async () => {
     const r = rig(FIRST_DATA, true);
     const run = await startWaiting(r);

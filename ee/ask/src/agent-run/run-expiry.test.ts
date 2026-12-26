@@ -2,7 +2,7 @@ import { agentRunAuditDetailSchema, ExtensionRefusal, type AuditEvent, type Audi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRuns, type RunPlan, type StartRequest } from './lifecycle.js';
 import { DEFAULT_RUN_LIMITS, EXPIRY_HOLD_MS, HEARTBEAT_MS, RETENTION_MS, STATUS_WINDOW_MS, type PlanDescriptor } from './model.js';
-import { createRunRecordReader } from './record.js';
+import { createRunListBindings, createRunRecordReader } from './record.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 import { createAgentRunStatusRoute } from './status.js';
 import { rowEvidence } from './run-test-support.js';
@@ -150,6 +150,23 @@ describe('a row past its expiry is never returned, even before it is removed', (
     const reader = createRunRecordReader({ store: w.store, planVersion: 'plan.1', resolveScope: () => Promise.resolve({ status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
     expect(await reader(requestOf(), INVESTIGATION, id)).toEqual({ ok: false, code: 'NOT_FOUND' });
     expect(w.store.rows.has(id)).toBe(true);
+  });
+});
+
+describe('a record of a source that cannot be served now', () => {
+  it('is refused as unavailable by the accessor, unresolved for a list, and stays stored', async () => {
+    const w = world();
+    const a = agentOf(w);
+    const id = await startOn(a, finishing);
+    await vi.advanceTimersByTimeAsync(0);
+    const resolveScope = () => Promise.resolve({ status: 'unavailable' as const });
+    await expect(createRunRecordReader({ store: w.store, resolveScope, planVersion: 'plan.1' })(requestOf(), INVESTIGATION, id)).rejects.toMatchObject({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+    const row = w.store.rows.get(id);
+    if (row === undefined) throw new Error('no such run');
+    // the list first asks whether the source changed since the run, and takes a host that cannot say as one where it did
+    const unchanged = { ...requestOf(), checkStored: () => Promise.resolve({ restricted: false, sourceChanged: false, copies: [] }) };
+    expect(await createRunListBindings({ resolveScope, planVersion: 'plan.1' })(unchanged, row)).toEqual({ ok: false, code: 'UNRESOLVED' });
+    expect(w.store.rows.get(id)).toMatchObject({ recordCleared: false });
   });
 });
 

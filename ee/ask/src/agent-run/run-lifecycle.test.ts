@@ -804,6 +804,114 @@ describe('a run whose person changes while it works', () => {
   });
 });
 
+describe('a run whose source cannot be served while it works', () => {
+  const served = { status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } };
+  /** A run whose source is served while `held.served` says so, at whatever moment it is asked. */
+  const stopping = () => {
+    const held = { served: true };
+    const r = rig({ resolveScope: () => Promise.resolve(held.served ? served : { status: 'unavailable' }) });
+    return { ...r, held };
+  };
+  const ran = async (r: Rig, plan: RunPlan) => {
+    const started = await createAgentRuns(r.deps).start(input(plan));
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    return r.store.rows.get(started.runId);
+  };
+  const ended = { state: 'failed', cause: 'dispatch-error' };
+  const oneStep = async (run: Parameters<RunPlan>[0]) => {
+    await run.step('look', call);
+    return 'finished' as const;
+  };
+
+  it('is not started, as an unavailable source and with no refusal of access recorded', async () => {
+    const r = stopping();
+    r.held.served = false;
+    expect(await createAgentRuns(r.deps).start(input(finishes))).toEqual({ ok: false, code: 'NOT_AVAILABLE' });
+    expect(r.queued).toMatchObject([{ action: 'agent.run.refused', result: 'refused' }]);
+    expect(r.store.rows.size).toBe(0);
+    expect(r.durable).toEqual([]);
+  });
+
+  it.each([
+    ['the step answered', undefined],
+    ['the read was refused', new Error('refused')],
+  ])('keeps nothing of a step the source stopped being served during, when %s', async (_, thrown) => {
+    const r = stopping();
+    const create = r.deps.createDispatch;
+    r.dispatch.throws = thrown;
+    const deps: AgentRunDeps = { ...r.deps, createDispatch: (context) => {
+      const dispatch = create(context);
+      return { ...dispatch, run: (...given) => { r.held.served = false; return dispatch.run(...given); } };
+    } };
+    const row = await ran({ ...r, deps }, oneStep);
+    expect(row).toMatchObject({ ...ended, recordCleared: true, entries: [] });
+    expect(closedEvents(r.durable).map((event) => event.detail)).toMatchObject([{ run: ended }]);
+  });
+
+  it('makes no read once the source is not served', async () => {
+    const r = stopping();
+    const row = await ran(r, async (run) => {
+      r.held.served = false;
+      await run.step('look', call).catch(() => undefined);
+      return 'finished';
+    });
+    expect(row).toMatchObject({ ...ended, entries: [] });
+    expect(row?.usage.reads).toBe(0);
+  });
+
+  it('releases no result when the source stops being served after the last read', async () => {
+    const r = stopping();
+    const row = await ran(r, async (run) => {
+      await run.step('look', call);
+      r.held.served = false;
+      return 'finished';
+    });
+    expect(row).toMatchObject({ ...ended, recordCleared: true, entries: [], leads: [] });
+    expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.closed', 'agent.run.expired']);
+  });
+
+  it('releases no result when the source stops being served while the closing event is written', async () => {
+    const r = stopping();
+    const sinkOf = r.deps.durable;
+    const deps: AgentRunDeps = { ...r.deps, durable: () => {
+      const sink = sinkOf();
+      return sink && ({ record: (...given: Parameters<AuditSink['record']>) => {
+        if (given[0].action === 'agent.run.closed') r.held.served = false;
+        return sink.record(...given);
+      } } as AuditSink);
+    } };
+    const row = await ran({ ...r, deps }, oneStep);
+    expect(row).toMatchObject({ ...ended, recordCleared: true, entries: [] });
+  });
+
+  it('stores no leads once the source is not served', async () => {
+    const r = stopping();
+    const answers: unknown[] = [];
+    const row = await ran(r, async (run) => {
+      await run.step('look', call);
+      r.held.served = false;
+      answers.push(await run.setLeads([{ reason: 'partly-read', references: ['ref-1'] }]));
+      return 'finished';
+    });
+    expect(answers).toEqual([{ ok: false, code: 'run-stopped' }]);
+    expect(row).toMatchObject(ended);
+    expect(row?.leads ?? []).toEqual([]);
+  });
+
+  it('ends at its next heartbeat, with no step asking', async () => {
+    const r = stopping();
+    const release = deferred<'finished'>();
+    const started = await createAgentRuns(r.deps).start(input(() => release.promise));
+    if (!started.ok) throw new Error('start');
+    r.held.served = false;
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    expect(r.store.rows.get(started.runId)).toMatchObject(ended);
+    release.resolve('finished');
+    await started.settled;
+  });
+});
+
 describe('the module imports', () => {
   it('no provider, model or ai-runtime code', () => {
     const folder = fileURLToPath(new URL('.', import.meta.url));

@@ -1,4 +1,4 @@
-import { isAccessChanged, isFault, type AgentRunEntry, type AgentRunLead } from '@neburyx/contracts';
+import { ExtensionRefusal, isAccessChanged, isFault, type AgentRunEntry, type AgentRunLead } from '@neburyx/contracts';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
@@ -47,6 +47,8 @@ export function createRunRecordReader(options: RunRecordOptions) {
       if (isAccessChanged(error) || isFault(error)) throw error;
       return { status: 'not-available' as const };
     }).then(decidedOf);
+    // the record is valid still: it cannot be read now
+    if (current.status === 'unavailable') throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
     if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion || (await narrowedSinceStart(request, row))) return { ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: row.mask };
     const pages = pageTotalOf(row);
     return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, row, ...(pages === undefined ? {} : { pages }) };
@@ -77,6 +79,7 @@ export function createRunListBindings(options: RunListBindingsOptions) {
       if (isAccessChanged(error) || isFault(error)) throw error;
       return { ok: false, code: 'UNRESOLVED' };
     }
+    if (current.status === 'unavailable') return { ok: false, code: 'UNRESOLVED' };
     if (current.status !== 'ok' || current.scope.sourceId !== row.sourceId) return { ok: false, code: 'NOT_FOUND' };
     const stale = current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || current.scope.mask !== row.mask;
     return { ok: true, bindings: stale ? 'stale' : 'current', planVersion: options.planVersion, planChanged, patternsChanged: (current.scope.patternListVersion ?? '') !== row.patternListVersion };
