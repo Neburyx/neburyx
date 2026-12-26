@@ -283,7 +283,8 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/lookup/send.test.ts',
       suite: 'POST /v1/lookup/send',
       title: 'sends nothing for a person who may no longer read the source of what they approved',
-      failure: 'expected 200 to be 409',
+      // without the refusal the approval is still refused, as one made under other access
+      failure: "expected { reason: 'lookup-approval-expired', approvalMinutes: 15 } to deeply equal { reason: 'lookup-changed' }",
     }, {
       path: 'entity-and-edge-reads',
       file: 'services/api/src/source-links/source-link-route.test.ts',
