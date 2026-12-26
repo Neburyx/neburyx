@@ -47,20 +47,20 @@ const NAMED_READ_ROUTES = [
 const namesOf = (rule: AuditRule | undefined): readonly string[] => (rule !== undefined && 'events' in rule ? rule.events.map((event) => event.name) : []);
 
 /**
- * An event the table says stands without being named: the first read of a source writes the index read's event, a person who asks a route of a source for values without the mask has `sensitive.access`
- * written first, a row that reads by references names `graph.read_refs` alone, and a row that runs asked reads does not name theirs again.
+ * An event the table says stands without being named, judged among the events of its own call: the first read of a source writes the index read's event beside that read, a row that reads by
+ * references names `graph.read_refs` alone for what the same read writes, and a row that runs asked reads does not name theirs again.
  */
-function unnamed(event: Expected, rule: AuditRule, rules: Readonly<Record<string, AuditRule>>): boolean {
+function unnamed(event: Expected, call: readonly Expected[], rule: AuditRule, rules: Readonly<Record<string, AuditRule>>): boolean {
   const named = namesOf(rule);
   if (event.path !== 'durable' || named.length === 0) return false;
-  if (event.action === 'source.schema_indexes') return true;
-  if (event.action === 'sensitive.access') return rule.releases === 'source';
-  if (BY_REFERENCE.includes(event.action) && named.includes('graph.read_refs')) return true;
-  return rule.runsAskedReads === true && event.action !== 'request.replay' && NAMED_READ_ROUTES.some((route) => namesOf(rules[route]).includes(event.action));
+  const askedRead = (action: string): boolean => NAMED_READ_ROUTES.some((route) => namesOf(rules[route]).includes(action));
+  if (event.action === 'source.schema_indexes') return call.some((other) => other.path === 'durable' && (other.action === 'graph.read_refs' || BY_REFERENCE.includes(other.action) || askedRead(other.action)));
+  if (BY_REFERENCE.includes(event.action) && named.includes('graph.read_refs') && call.some((other) => other.action === 'graph.read_refs')) return true;
+  return rule.runsAskedReads === true && event.action !== 'request.replay' && askedRead(event.action);
 }
 
-const says = (event: Expected, rule: AuditRule, rules: Readonly<Record<string, AuditRule>>): boolean =>
-  ('events' in rule && rule.events.some((listed) => listed.name === event.action && listed.path === event.path)) || unnamed(event, rule, rules);
+const says = (event: Expected, call: readonly Expected[], rule: AuditRule, rules: Readonly<Record<string, AuditRule>>): boolean =>
+  ('events' in rule && rule.events.some((listed) => listed.name === event.action && listed.path === event.path)) || unnamed(event, call, rule, rules);
 
 /** The rows whose requests only change a run that goes on: what the run writes after them is held to the row that starts runs. */
 const FOLLOWS: Readonly<Record<string, string>> = {
@@ -68,12 +68,11 @@ const FOLLOWS: Readonly<Record<string, string>> = {
   'POST /v1/agent/investigations/:id/runs/:runId/continuation': 'POST /v1/agent/investigations/:id/runs',
 };
 
-/** Events of a row that no call here reaches, with the test that proves each: opening is answered with a stored investigation, with no read, only once its source points elsewhere. */
+/** What only the start of a run writes, which a request that follows it does not. */
+const STARTS_ONLY = ['agent.run.started', 'request.replay'];
+
+/** Events of a row that no call here reaches, with the test that proves each. */
 export const PROVED_BY_A_UNIT_TEST = {
-  'POST /v1/investigations': {
-    events: ['investigation.open durable'],
-    test: { file: 'services/api/src/investigations/resume-and-read.test.ts', title: 'records who is answered with a stored investigation of a source that now points elsewhere, and answers nothing of it when that cannot be stored' },
-  },
   // a heavy stop in a turn waits for a decision, so no turn here offers a continue
   'POST /v1/assistant/turns': {
     events: ['assistant.continue durable'],
@@ -97,11 +96,14 @@ export function eventProblems(rows: readonly string[], calls: Readonly<Record<st
     if (rule === undefined || found === undefined) return [];
     const listed = 'events' in rule ? rule.events.map((event) => `${event.name} ${event.path}`) : [];
     const expected = found.success.flatMap((call) => call.events);
+    const follows = rules[FOLLOWS[row] ?? ''];
+    const unsaid = found.success.flatMap((call) =>
+      call.events.filter((event) => !says(event, call.events, rule, rules) && !(follows !== undefined && !STARTS_ONLY.includes(event.action) && says(event, call.events, follows, rules))),
+    );
     const reached = expected.map((event) => `${event.action} ${event.path}`);
     const beyond = unreached[row] ?? [];
-    const follows = rules[FOLLOWS[row] ?? ''];
     return [
-      ...expected.filter((event) => !says(event, rule, rules) && !(follows !== undefined && says(event, follows, rules))).map((event) => `${row}: expects ${event.action} ${event.path}, which the table does not say`),
+      ...unsaid.map((event) => `${row}: expects ${event.action} ${event.path}, which the table does not say`),
       ...listed.filter((event) => !reached.includes(event) && !beyond.includes(event)).map((event) => `${row}: no call expects ${event}`),
       ...beyond.filter((event) => !listed.includes(event) || reached.includes(event)).map((event) => `${row}: ${event} is said to be reached by no call, and is not so`),
     ];

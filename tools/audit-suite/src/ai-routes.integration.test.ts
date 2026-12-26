@@ -14,7 +14,7 @@ import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js
 import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import { fixtureList, makeWatchlistsFolder, NAMES_OF_THE_FIXTURE, removeWatchlistsFolders } from '../../../services/api/src/testing/watchlists.js';
-import { callsOf, DENIED, durable, privileged, proveCall, queued, settled, unsigned, type Call, type Calls, type Request } from './route-calls.js';
+import { callsOf, DENIED, durable, privileged, proveCall, queued, settled, unsigned, type Call, type Calls, type Request, besideTheAnswer, proveQueuedBeside } from './route-calls.js';
 import { eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
@@ -138,9 +138,9 @@ function setupOf(need: Need | undefined): Setup {
       return { ...usual, modelUrl: down.url };
     case 'heavy read':
       return { ...usual, answers: heavyRead };
-    // under a share of one percent every pattern of the plan waits for the investigator
     case 'shown link':
       return { ...usual, declares: { relationships: [{ type: 'LINKS', from: 'widget', to: 'gizmo', stable_id: 'linkId' }] }, answers: linkedRead };
+    // under a share of one percent every pattern of the plan waits for the investigator
     case 'heavy step':
       return { ...withEnv({ [HEAVY_STEP_PERCENT_VARIABLE]: '1' }), declares: { patterns: [SHARED_PATTERN] } };
     case 'screened source':
@@ -172,6 +172,9 @@ const sending =
     return () => world.app.call(world.session, sent);
   };
 
+/** A continue token of the right shape that this application signed for no question. */
+const UNISSUED_TOKEN = `9999999999999.${'0'.repeat(64)}`;
+
 const get = (url: string): Sent => ({ method: 'GET', url });
 
 /** A turn of a new investigation whose model replies as scripted. */
@@ -183,7 +186,6 @@ const turnScripted = (over: Readonly<Record<string, unknown>>, ...replies: reado
   });
 
 const scriptTurn = (): void => stub.script(ROUTE_TO_W1, DONE, ANSWER_OF_THE_READ);
-
 
 const REFUSED_OFF = queued('ai.route_refused', 'refused');
 const off = (need: 'ask off' | 'summary off' | 'assistant off', arrange: (world: World) => Promise<Sent>): Call => needing(need, signed('with the feature off', 403, [REFUSED_OFF], sending(arrange)));
@@ -305,13 +307,17 @@ const CALLS: Calls = {
     refusal: [
       unsigned('POST', '/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' }),
       off('ask off', async () => ask),
+      signed('by a Viewer', 403, [queued('ai.route_refused', 'denied')], sending(async (world) => {
+        await world.app.sql(`UPDATE users SET role = 'viewer' WHERE id = $1`, [world.session.userId]);
+        return ask;
+      })),
       needing('model down', signed('with the model failing', 200, [durable('ask.classify', 'failed'), durable('ask.question', 'refused')], sending(async () => ask), (answer) => expect(answer.json()).toMatchObject({ refused: { cause: 'model-failed' } }))),
     ],
   },
   'POST /v1/ask/continue': {
     success: [needing('heavy read', signed('a question that stopped', 200, [durable('source.schema_indexes'), durable('entity.shared_attribute_run'), durable('ask.continue')], sending(async (world) => continued(await continueToken(world))), (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'sharedGizmo' } })))],
     refusal: [
-      signed('with a token that was not issued', 400, [], sending(async () => continued('not-a-token'))),
+      signed('with a token that was not issued', 400, [durable('ask.continue', 'refused')], sending(async () => continued(UNISSUED_TOKEN))),
       unsigned('POST', '/v1/ask/continue', { sourceId: 'demo', intent: 'sharedGizmo', entities: { id: 'W-1' }, continueToken: 'not-a-token' }),
       off('ask off', async () => continued('not-a-token')),
     ],
@@ -637,5 +643,9 @@ describe('the AI routes', () => {
   it.each(callsOf(ROUTE_GROUPS.ai.rows, CALLS))('$row adds the rows expected: $what', async ({ row: route, call }) => {
     const app = await install('user_based', setupOf(NEEDS.get(call)));
     await proveCall(app, call);
+  });
+
+  it.each(besideTheAnswer(ROUTE_GROUPS.ai.rows, CALLS))('$row ($what) answers the same when the database refuses its queued $action', async ({ call, action }) => {
+    await proveQueuedBeside(await install('user_based', setupOf(NEEDS.get(call))), call, action);
   });
 });

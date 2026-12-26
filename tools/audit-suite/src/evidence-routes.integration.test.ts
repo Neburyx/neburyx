@@ -44,6 +44,18 @@ const onPack = (status: number, events: readonly Expected[], request: (held: Hel
 /** A capture reads what it takes by reference and records it: its own reads stand beside the one the table names. */
 const CAPTURED = [durable('graph.read_refs'), durable('entity.load'), durable('source.schema_indexes'), durable('entity.degree_preview'), privileged('evidence.pack.create')];
 
+const byViewer = (): Call => ({
+  what: 'by a Viewer',
+  arrange: async (app) => {
+    const world: World = { app, session: await app.signIn(app.people.first) };
+    const investigation = await openInvestigation(world);
+    await app.sql(`UPDATE users SET role = 'viewer' WHERE id = $1`, [world.session.userId]);
+    return () => app.call(world.session, post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey()));
+  },
+  status: 403,
+  events: [queued('evidence.pack.create', 'denied')],
+});
+
 const repeated = (): Call => ({
   what: 'repeated under its key',
   arrange: async (app) => {
@@ -64,7 +76,7 @@ const CALLS: Calls = {
   'GET /v1/investigations/:id/evidence-packs': onPack(200, [], ({ investigation }) => ({ method: 'GET', url: `/v1/investigations/${investigation}/evidence-packs` })),
   'POST /v1/investigations/:id/evidence-packs': {
     success: [...onPack(201, CAPTURED, ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey())).success, repeated()],
-    refusal: onPack(201, CAPTURED, ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey())).refusal,
+    refusal: [...onPack(201, CAPTURED, ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey())).refusal, byViewer()],
   },
   'GET /v1/evidence-packs/:id': onPack(200, [durable('evidence.pack.read')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}` }), [queued('evidence.pack.read', 'refused')]),
   'GET /v1/evidence-packs/:id/download': onPack(200, [durable('evidence.pack.download')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}/download` }), [queued('evidence.pack.download', 'refused')]),

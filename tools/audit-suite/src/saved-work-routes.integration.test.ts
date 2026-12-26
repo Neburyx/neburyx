@@ -67,6 +67,38 @@ const mine = (status: number, events: readonly Expected[], arrange: Arrange): { 
   refusal: [another(arrange)],
 });
 
+const savedPattern = async (world: World) => savedPatternSchema.parse((await ok(world, post('/v1/patterns', PATTERN))).json());
+
+/** A call by the person whose work it is, after their role became Viewer. */
+const asViewer = (action: string, arrange: Arrange): Call => ({
+  what: 'by a Viewer',
+  arrange: async (app) => {
+    const world: World = { app, session: await app.signIn(app.people.first) };
+    const sent = await arrange(world, world);
+    await app.sql(`UPDATE users SET role = 'viewer' WHERE id = $1`, [world.session.userId]);
+    return () => app.call(world.session, sent);
+  },
+  status: 403,
+  events: [queued(action, 'denied')],
+});
+
+const refusingViewer = (action: string, arrange: Arrange, calls: { readonly success: readonly Call[]; readonly refusal: readonly Call[] }) => ({ success: calls.success, refusal: [...calls.refusal, asViewer(action, arrange)] });
+
+const newPattern: Arrange = async () => post('/v1/patterns', PATTERN);
+const patternDeletion: Arrange = async (world) => {
+  const pattern = await savedPattern(world);
+  return { method: 'DELETE', url: `/v1/patterns/${pattern.id}`, headers: ifMatch(pattern.version) };
+};
+const patternCopy: Arrange = async (world) => ({ method: 'POST', url: `/v1/patterns/${(await savedPattern(world)).id}/copy` });
+
+/** An open of the case of an investigation whose source now points elsewhere: it is answered as stored, and nothing is read. */
+const reopening: Arrange = async (world) => {
+  const request = post('/v1/investigations', { sourceId: 'demo', caseRef: 'CASE-1', entity: ANCHOR });
+  await ok(world, request);
+  await world.app.sql(`UPDATE investigations SET source_identity_hash = repeat('0', 64)`);
+  return request;
+};
+
 const investigationRead: Arrange = async (world) => ({ method: 'GET', url: `/v1/investigations/${await openInvestigation(world)}` });
 
 const statusOf = (status: 'closed' | 'archived' | 'open', before: readonly ('closed' | 'archived')[]): Arrange => async (world) => {
@@ -80,8 +112,6 @@ const viewCall = (request: (investigation: string, view: { readonly id: string; 
   const view = await saveView(world, id);
   return request(id, view, (await versionsOf(world, id)).draft);
 };
-
-const savedPattern = async (world: World) => savedPatternSchema.parse((await ok(world, post('/v1/patterns', PATTERN))).json());
 
 const patternChange = (change: object, shared = false): Arrange => async (world) => {
   let pattern = await savedPattern(world);
@@ -103,7 +133,7 @@ const listed = (url: string, events: readonly Expected[] = []): { readonly succe
 
 const CALLS: Calls = {
   'POST /v1/investigations': {
-    success: [own('of an entity', 201, [durable('entity.load'), durable('source.schema_indexes')], async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR }))],
+    success: [own('of an entity', 201, [durable('entity.load'), durable('source.schema_indexes')], async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR })), own('of a case whose source points elsewhere', 200, [durable('investigation.open')], reopening)],
     refusal: [unsigned('POST', '/v1/investigations', { sourceId: 'demo', entity: ANCHOR })],
   },
   'GET /v1/investigations': {
@@ -163,8 +193,8 @@ const CALLS: Calls = {
     refusal: [unsigned('GET', '/v1/patterns?sourceId=demo')],
   },
   'POST /v1/patterns': {
-    success: [own('of a definition', 201, [queued('pattern.save')], async () => post('/v1/patterns', PATTERN))],
-    refusal: [unsigned('POST', '/v1/patterns', PATTERN)],
+    success: [own('of a definition', 201, [queued('pattern.save')], newPattern)],
+    refusal: [unsigned('POST', '/v1/patterns', PATTERN), asViewer('pattern.save', newPattern)],
   },
   'PUT /v1/patterns/:id': {
     success: [
@@ -172,13 +202,11 @@ const CALLS: Calls = {
       own('to shared', 200, [queued('pattern.share')], patternChange({ visibility: 'shared' })),
       own('to private', 200, [queued('pattern.unshare')], patternChange({ visibility: 'private' }, true)),
     ],
-    refusal: [another(patternChange({ name: 'Another name' }))],
+    refusal: [another(patternChange({ name: 'Another name' })), asViewer('pattern.change', patternChange({ name: 'Another name' }))],
   },
-  'DELETE /v1/patterns/:id': mine(200, [queued('pattern.delete')], async (world) => {
-    const pattern = await savedPattern(world);
-    return { method: 'DELETE', url: `/v1/patterns/${pattern.id}`, headers: ifMatch(pattern.version) };
-  }),
-  'POST /v1/patterns/:id/copy': mine(201, [queued('pattern.copy'), queued('pattern.copy')], async (world) => ({ method: 'POST', url: `/v1/patterns/${(await savedPattern(world)).id}/copy` })),
+  'DELETE /v1/patterns/:id': refusingViewer('pattern.delete', patternDeletion, mine(200, [queued('pattern.delete')], patternDeletion)),
+  // one event for the copy and one for the pattern copied
+  'POST /v1/patterns/:id/copy': refusingViewer('pattern.copy', patternCopy, mine(201, [queued('pattern.copy'), queued('pattern.copy')], patternCopy)),
 
   'POST /v1/investigations/:id/exports': {
     success: [
@@ -190,7 +218,7 @@ const CALLS: Calls = {
         return request;
       }),
     ],
-    refusal: [another(exportRequest('json'))],
+    refusal: [another(exportRequest('json')), asViewer('export.create', exportRequest('json'))],
   },
   'GET /v1/exports/:id': mine(200, [], async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}` })),
   'GET /v1/exports/:id/download': mine(200, [privileged('export.download')], async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}/download` })),
@@ -198,8 +226,7 @@ const CALLS: Calls = {
 
 describe('the saved work, pattern and export routes', () => {
   it('have a call for each row, which expects what the table says', () => {
-    const unreached = { ...HIDDEN_ONLY, 'POST /v1/investigations': PROVED_BY_A_UNIT_TEST['POST /v1/investigations'].events };
-    expect(eventProblems(ROUTE_GROUPS['saved work'].rows, CALLS, ROUTE_RULES, unreached)).toEqual([]);
+    expect(eventProblems(ROUTE_GROUPS['saved work'].rows, CALLS, ROUTE_RULES, HIDDEN_ONLY)).toEqual([]);
   });
 
   it.each(callsOf(ROUTE_GROUPS['saved work'].rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {

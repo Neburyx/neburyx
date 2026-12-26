@@ -26,7 +26,7 @@ import { PASSWORD } from '../../../services/api/src/testing/sign-in-rig.js';
 import { startApi, stopApi } from '../../../services/api/src/testing/start-api.js';
 import { runsProblems, type RunExpectation } from './command-runs.js';
 import { JOBS } from './privileged.js';
-import { durable, privileged, settled } from './route-calls.js';
+import { drained, durable, privileged, settled } from './route-calls.js';
 import type { Expected } from './route-events.js';
 import { serverAnswers, sourceTestCommand, type StableIds } from './source-server.js';
 
@@ -173,14 +173,17 @@ async function retaining() {
   const extensionLoader: ExtensionLoader = { load: () => Promise.resolve(composeProfileExtensions([createEnterpriseExtension(), createEvidenceExtension()])) };
   const settings = { NEBURYX_CONFIG: config, NEBURYX_AGENT_ENABLED: 'off', NEBURYX_EVIDENCE_SIGNING_KEY_FILE: keyFile, NEBURYX_EVIDENCE_STORE_DIR: directory };
   const migrate = () => exits(runInProcess({ ...settings, DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }, MIGRATIONS, { extensionLoader }));
+  let waiting = (): Promise<unknown> => Promise.resolve();
   const start = async () => {
     let tasks: readonly Task[] = [];
     const { result, stderr } = await startApi({ ...settings, DATABASE_URL: database.appUrl }, undefined, { extensionLoader, startJobRunner: (_url, registered) => ((tasks = registered), Promise.resolve(undefined)) });
     expect(result.exitCode, stderr).toBe(0);
     closers.push(() => stopApi(result));
+    if (result.exitCode === 0) waiting = () => drained(() => result.app.inject({ method: 'GET', url: '/readyz' }));
     return tasks;
   };
-  return { database, directory, migrate, start };
+  // nothing to wait for until the application runs, and nothing it queued may be counted late after that
+  return { database, directory, migrate, start, settle: () => waiting() };
 }
 
 const randomKey = (): string => generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -285,12 +288,13 @@ const JOB_RUNS: Readonly<Record<string, JobRun>> = {
   'purge-expired-evidence-packs': {
     events: [privileged('evidence.pack.purge')],
     start: async () => {
-      const { database, directory, migrate, start } = await retaining();
+      const { database, directory, migrate, start, settle } = await retaining();
       await migrate();
       const task = (await start()).find((candidate) => candidate.name === 'purge-expired-evidence-packs');
       if (task === undefined) throw new Error('the removal of evidence packs is not registered');
       return {
         database,
+        settle,
         task: () => task.run(undefined),
         arrange: () => storedPack(database, directory),
         due: () => count(database, `SELECT count(*)::int AS n FROM evidence_packs WHERE created_at < now() - interval '${PACK_RETENTION_DAYS} days'`),
@@ -395,9 +399,9 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
       what: 'the start, with no removal run',
       events: [],
       arrange: async () => {
-        const { database, migrate, start } = await retaining();
+        const { database, migrate, start, settle } = await retaining();
         await migrate();
-        return { database, act: start };
+        return { database, settle, act: start };
       },
     },
     removal('purge-deleted-investigations'),
