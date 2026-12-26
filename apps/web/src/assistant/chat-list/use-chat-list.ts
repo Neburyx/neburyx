@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AssistantThreadListResponse } from '@neburyx/contracts';
 import type { ApiFailure } from '../../api/client.js';
 import { useApiClient } from '../../api/client-context.js';
-import { heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf } from '../../access/held-access.js';
+import { heldAccessOf, heldUnderOf, tagsKeyOf } from '../../access/held-access.js';
 import { useClientState } from '../../state/context.js';
 import { useStoreSelector } from '../../state/store.js';
 import { boundedRead } from '../../api/read-wait.js';
@@ -32,10 +32,11 @@ const START: ChatListState = { rows: [], nextCursor: null, first: 'loading', fir
  * The caller's chats for a search text (none for no search), read again whenever `trigger` changes or `reload` is called. Only the answer of the newest read is applied: a stale one is dropped. A cursor the server no longer accepts
  * (`CURSOR_INVALIDATED`) starts again from the first page, keeping the rows on screen until it answers.
  */
-export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly hidden: boolean; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void } {
+export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly hidden: boolean; /** Set where rows are left out and nothing more is read by itself; it asks again. */ readonly held: (() => void) | undefined; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void } {
   const client = useApiClient();
   const access = heldAccessOf(useClientState());
-  const { me: record } = useStoreSelector(access.record, (value) => value);
+  const personRecord = useStoreSelector(access.record, (value) => value);
+  const record = personRecord.me;
   // the access to every source, as one key
   const accessKey = JSON.stringify(record?.sources.map((source) => [source.sourceId, tagsKeyOf(heldUnderOf(source))]) ?? []);
   const [state, setState] = useState<ChatListState>(START);
@@ -164,13 +165,37 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
     if (held.current.nextCursor !== null) fetchMore(true);
   }, [state.first, fetchMore]);
 
-  // a row of a source whose access changed since the list was read is not shown; the list is read again
-  const shown = useMemo(() => ({ ...state, rows: state.rows.filter((row) => !isOutOfDate(access.standing({ sourceId: row.sourceId, under: heldUnderOf(row) }))) }), [access, record, state]);
-  // a row can also be newer than the record, which is then read again; either way a list with rows hidden is not an empty one
-  const hidden = shown.rows.length < state.rows.length;
+  // a row is drawn only under the access it was read under; while its source has no tag, one already on screen stays
+  const onScreen = useRef<ReadonlySet<ChatRow>>(new Set());
+  const standingOf = (row: ChatRow) => access.standing({ sourceId: row.sourceId, under: heldUnderOf(row) });
+  const shown = useMemo(() => ({
+    ...state,
+    rows: state.rows.filter((row) => {
+      const standing = standingOf(row);
+      return standing === 'current' || (standing === 'unchecked' && access.untagged(row.sourceId) && onScreen.current.has(row));
+    }),
+  }), [access, personRecord, state]);
   useEffect(() => {
-    if (hidden) access.reread();
+    onScreen.current = new Set(shown.rows);
+  });
+  // a list with rows left out is not an empty one: the record, which a row can be newer than, and the list are read once more, and after that the person asks
+  const hidden = shown.rows.length < state.rows.length;
+  const readOnce = useRef(false);
+  useEffect(() => {
+    if (state.first !== 'ready') return;
+    if (!hidden) readOnce.current = false;
+    else if (!readOnce.current) {
+      readOnce.current = true;
+      access.reread();
+      setReloads((count) => count + 1);
+    }
   }, [state.rows]);
+  const stuck = hidden && state.first !== 'loading' && (readOnce.current || state.rows.some((row) => standingOf(row) === 'unchecked'));
+  const retryHeld = useCallback(() => {
+    readOnce.current = false;
+    access.reread();
+    setReloads((count) => count + 1);
+  }, [access]);
 
-  return { state: shown, hidden, reload, turnAnswered, refreshIfOld, loadMore };
+  return { state: shown, hidden, held: stuck ? retryHeld : undefined, reload, turnAnswered, refreshIfOld, loadMore };
 }

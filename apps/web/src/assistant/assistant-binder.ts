@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf } from '../access/held-access.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate, onTagsChanged, tagsKeyOf } from '../access/held-access.js';
 import { registerAiAction } from '../ai/ai-actions.js';
 import { AiPanelGate } from '../ai/ai-panel-gate.js';
 import { INSPECTOR_PANEL_TOP } from '../inspector/inspector-layout.js';
@@ -95,6 +95,8 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     if (isSourceChanged(investigation.record?.sourceState) && (held.turns.length > 0 || held.summary !== undefined || session.stored.getState().kind !== 'idle')) session.clear(held.turns.length > 0 || held.summary !== undefined ? { notice: { kind: 'source-changed' } } : {});
   };
   const access = heldAccessOf(state);
+  /** Whether the record, as it stands, says what the source allows now. */
+  const comparable = (sourceId: string | null): boolean => sourceId !== null && access.offerable(sourceId) && access.tagsOf(sourceId) !== undefined;
   // a thread read refused because the record was behind is made again once the record is here; a server that keeps disagreeing is left as a failure
   let refusals = 0;
   const drop = (why: 'changed' | 'repointed' | 'unresolved'): void => {
@@ -110,10 +112,11 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     const content = held.summary !== undefined || held.turns.some((turn) => !holdsNothingOfSource(turn)) || (thread.kind === 'ready' && thread.thread.turns.length > 0);
     const before = held.made?.under;
     const other = held.made !== undefined && content && tagsKeyOf(before) !== tagsKeyOf(made.under);
-    // while the record gives the source no tag, an answer that names none is taken and what is held keeps its own
-    const keeps = other && made.under === undefined && access.untagged(made.sourceId);
+    // while the record cannot be compared with, an answer is taken and waits, and what is held keeps its own: neither is changed, as far as can be told
+    const waits = standing === 'unchecked' && !comparable(made.sourceId);
+    const keeps = other && waits;
     // an answer that says nothing of the access of a source the record tags, as one replayed can, is not stored; what is held keeps its own
-    const untold = standing === 'unchecked' && made.under === undefined && access.tagsOf(made.sourceId) !== undefined;
+    const untold = standing === 'unchecked' && !waits && made.under === undefined;
     // what is held is never stamped with other access than it was made under: an answer made under another ends it, whether or not the record can say so yet
     if (isOutOfDate(standing) || untold || (other && !keeps)) {
       refusals += 1;
@@ -122,8 +125,8 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
       return false;
     }
     refusals = 0;
-    // taken with nothing to compare it by: the server is asked to judge it once the record gives a tag
-    if (made.under === undefined && access.untagged(made.sourceId)) unjudged = true;
+    // taken with nothing to compare it by: the server is asked to judge it once the record can be compared with
+    if (waits && (made.under === undefined || keeps)) unjudged = true;
     if (!keeps) session.store.setState({ ...held, made });
     return true;
   };
@@ -132,13 +135,18 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     const { made } = session.store.getState();
     const standing = access.standing(made);
     if (isOutOfDate(standing)) drop(standing);
-    else if (unjudged && access.tagsOf(made?.sourceId ?? null) !== undefined) {
+    else if (unjudged && comparable(made?.sourceId ?? null)) {
       unjudged = false;
       readChatAgain(session);
     }
     else if (refusals > 0 && refusals < 3 && session.stored.getState().kind === 'failed') session.stored.setState(NO_STORED_THREAD);
   };
-  const stops = [access.record.subscribe(syncAccess), state.presentation.view.subscribe(syncPanel), state.investigation.subscribe(syncThread), state.mask.subscribe(syncThread), followClearNotice(state, session)];
+  // what a turn still out has read so far was read under the access of then
+  const forgetSteps = (): void => {
+    const held = session.store.getState();
+    if (held.turns.some((turn) => turn.outcome.kind === 'pending' && (turn.outcome.steps?.length ?? 0) > 0)) session.store.setState({ ...held, turns: held.turns.map((turn) => (turn.outcome.kind === 'pending' ? { ...turn, outcome: { ...turn.outcome, steps: [] } } : turn)) });
+  };
+  const stops = [onTagsChanged(state, forgetSteps), access.record.subscribe(syncAccess), state.presentation.view.subscribe(syncPanel), state.investigation.subscribe(syncThread), state.mask.subscribe(syncThread), followClearNotice(state, session)];
   const unregisterSession = registerAssistantSession(state, session);
   const unregister = registerAiAction('assistant', () => state.presentation.setAssistantOpen(!state.presentation.view.getState().assistantOpen));
   syncThread();

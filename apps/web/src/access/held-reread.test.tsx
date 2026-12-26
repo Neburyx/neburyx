@@ -183,6 +183,55 @@ describe('results the server keeps, when access changes', () => {
     expect(record.reads()).toBe(before + 1);
   });
 
+  it('reads the list once more for rows it cannot draw, and then leaves it to the person', async () => {
+    const { state, record } = shown();
+    await record.readAgain();
+    let reads = 0;
+    const row = under({ investigationId: 'inv-1', title: 'Chat of a', caseRef: null, sourceId: 'a', sourceAlias: 'a', sourceState: 'available' as const, lastQuestionAt: new Date().toISOString(), turns: 1 }, OTHER_ALLOWANCE);
+    const client = fakeClient({
+      listAssistantThreads: async () => {
+        reads += 1;
+        return { ok: true, value: { items: [row as never], nextCursor: null } };
+      },
+    });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <ApiClientProvider client={client}>
+        <ClientStateProvider state={state}>{record.within(children)}</ClientStateProvider>
+      </ApiClientProvider>
+    );
+    const { result: list } = renderHook(() => useChatList(undefined, 0), { wrapper });
+    await settle();
+    await settle();
+    expect(reads).toBe(2);
+    expect(list.current.state.rows).toHaveLength(0);
+    expect(list.current.held).toBeDefined();
+    await act(async () => list.current.held?.());
+    await settle();
+    expect(reads).toBeGreaterThan(2);
+  });
+
+  it('draws no chat row while the record cannot be read, and keeps one on screen while its source has no tag', async () => {
+    const { state, record } = shown();
+    await record.readAgain();
+    const row = under({ investigationId: 'inv-1', title: 'Chat of a', caseRef: null, sourceId: 'a', sourceAlias: 'a', sourceState: 'available' as const, lastQuestionAt: new Date().toISOString(), turns: 1 }, TAGS);
+    const client = fakeClient({ listAssistantThreads: async () => ({ ok: true, value: { items: [row as never], nextCursor: null } }) });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <ApiClientProvider client={client}>
+        <ClientStateProvider state={state}>{record.within(children)}</ClientStateProvider>
+      </ApiClientProvider>
+    );
+    const { result: list } = renderHook(() => useChatList(undefined, 0), { wrapper });
+    await settle();
+    await record.change(undefined);
+    await settle();
+    expect(list.current.state.rows).toHaveLength(1);
+    record.fail();
+    await record.readAgain();
+    await settle();
+    expect(list.current.state.rows).toHaveLength(0);
+    expect(list.current.held).toBeDefined();
+  });
+
   it('takes a chat row of the source off the list and reads the list again', async () => {
     const { state, record } = shown();
     await record.readAgain();

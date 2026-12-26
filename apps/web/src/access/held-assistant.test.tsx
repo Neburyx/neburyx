@@ -2,6 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ASSISTANT_NOT_ANSWERED_SENTENCE, type AssistantThreadResponse, type AssistantTurnAnswer } from '@neburyx/contracts';
+import type { TurnStep } from '../api/turn-stream.js';
 import { ApiClientProvider } from '../api/client-context.js';
 import { fakeClient } from '../api/fake-client.js';
 import { bindAssistantPanel } from '../assistant/assistant-binder.js';
@@ -42,13 +43,18 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false 
   let tags: typeof TAGS | undefined = TAGS;
   let reads = 0;
   let turns = 0;
+  let steps: readonly TurnStep[] | undefined;
   const client = fakeClient({
     assistantThread: async () => {
       reads += 1;
       return { ok: true, value: under(thread, tags) };
     },
-    assistantTurn: async () => {
+    assistantTurn: async (_request, _signal, onStep) => {
       turns += 1;
+      if (steps !== undefined) {
+        for (const step of steps) onStep?.(step);
+        return new Promise(() => undefined);
+      }
       return { ok: true, value: under(ANSWER, tags) };
     },
   });
@@ -72,6 +78,7 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false 
     state,
     reads: () => reads,
     turns: () => turns,
+    readSteps: (next: readonly TurnStep[]) => (steps = next),
     answerUnder: (next: typeof TAGS | undefined) => (tags = next),
     async open(): Promise<void> {
       await act(async () => {
@@ -202,24 +209,45 @@ describe('the Assistant chat held on the page when access changes', () => {
   });
 
   it.each([
-    ['the source has no tag', async (record: ReturnType<typeof heldRecord>) => record.change(undefined)],
-    [
-      'the record cannot be read',
-      async (record: ReturnType<typeof heldRecord>) => {
-        record.fail();
-        await record.readAgain();
-      },
-    ],
-  ])('ends what it holds when an answer made under another allowance arrives while %s, and never stamps it with that access', async (_why, unable) => {
+    ['ends the summary once the tag is that of the answer', OTHER_ALLOWANCE, false],
+    ['keeps the summary once the tag is its own again, and reads the chat again', TAGS, true],
+  ])('takes an answer made under another allowance while the source has no tag, drops nothing held then, and %s', async (_then, next, keeps) => {
     const h = harness();
     await h.open();
     await h.attach();
-    await unable(h.record);
+    await h.record.change(undefined);
     h.answerUnder(OTHER_ALLOWANCE);
     await h.type('a new question{Enter}');
-    expect(h.session.store.getState().summary).toBeUndefined();
+    expect(h.session.store.getState().summary).toBeDefined();
+    expect(h.session.store.getState().turns).toHaveLength(1);
+    const before = h.reads();
+    h.answerUnder(next);
+    await h.record.change(next);
+    expect(h.session.store.getState().summary !== undefined).toBe(keeps);
     expect(h.session.store.getState().turns).toEqual([]);
-    expect(screen.queryByText('A held sentence of the summary.')).toBeNull();
+    expect(h.reads()).toBeGreaterThan(before);
+  });
+
+  it('shows nothing a turn still out has read while its source has no tag', async () => {
+    const h = harness();
+    await h.open();
+    h.readSteps([{ phase: 'reading', tool: 'connected_things', subject: 'Widget One' }]);
+    await h.type('a new question{Enter}');
+    expect(screen.queryAllByText(/Widget One/).length).toBeGreaterThan(0);
+    await h.record.change(undefined);
+    expect(screen.queryByText(/Widget One/)).toBeNull();
+  });
+
+  it('sends no message with an attached summary that cannot be shown', async () => {
+    const h = harness();
+    await h.open();
+    await h.attach();
+    h.record.fail();
+    await h.record.readAgain();
+    await h.type('a new question{Enter}');
+    expect(h.turns()).toBe(0);
+    expect((screen.getByRole('button', { name: ASSISTANT_COPY.send }) as HTMLButtonElement).disabled).toBe(true);
+    expect(h.session.store.getState().summary).toBeDefined();
   });
 
   it('asks the server to judge an answer taken while the source had no tag, once it has one', async () => {

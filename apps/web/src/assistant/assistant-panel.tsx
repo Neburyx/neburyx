@@ -1,4 +1,4 @@
-import { useStanding, useStaysOnScreen, heldAccessOf } from '../access/held-access.js';
+import { useStanding, useStaysOnScreen, heldAccessOf, useOffers } from '../access/held-access.js';
 import { useRestricted } from '../access/use-recheck.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
@@ -139,6 +139,8 @@ function NotAvailable() {
 
 export type AssistantVariant = 'panel' | 'page';
 
+const NONE_STORED: readonly never[] = [];
+
 export function AssistantPanel({ onClose }: { readonly onClose: () => void }) {
   return <AssistantSurface variant="panel" onClose={onClose} />;
 }
@@ -191,6 +193,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const shownStored = judging && !stays.kept(thread) ? [] : storedTurns;
   const shownTurns = judging ? turns.filter((turn) => !sourced(turn) || stays.kept(turn.outcome)) : turns;
   const summaryWaits = judging && attached !== undefined && !stays.kept(attached.sentences);
+  // a summary that is attached goes with the next message, so none is sent while it cannot be shown
+  const holdsSend = attached?.status === 'attached' && (withheld !== undefined || summaryWaits);
   const someWaits = withheld === undefined && (shownStored.length < storedTurns.length || shownTurns.length < turns.length || summaryWaits);
   const onScreen = withheld === undefined && !off && !collapsed;
   stays.drew(onScreen ? [shownStored.length > 0 ? thread : undefined, summaryWaits ? undefined : attached?.sentences, ...shownTurns.map((turn) => turn.outcome)] : []);
@@ -209,7 +213,13 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
     drop: () => session.store.setState({ ...session.store.getState(), summary: undefined, notice: { kind: 'access-changed', why: 'unresolved' } }),
   });
   const summary = summaryDropped ? undefined : attached;
-  const bound = useMemo(() => boundElementsOf(storedTurns.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [storedTurns]);
+  // only what is drawn is read for by reference
+  const readFor = withheld === undefined && shownStored.length > 0 ? storedTurns : NONE_STORED;
+  const bound = useMemo(() => boundElementsOf(readFor.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [readFor]);
+  // while the record cannot be compared with, what a turn still out reads is not shown
+  const { offerable } = useOffers();
+  const comparable = model.sourceId === null || offerable(model.sourceId);
+  const drawnTurns = comparable ? shownTurns : shownTurns.map((turn) => (turn.outcome.kind === 'pending' ? { ...turn, outcome: { ...turn.outcome, steps: [] } } : turn));
   const reads = useRefReads(bound, stored.kind === 'ready' && !off);
   useOpenAtEnd(body, stored.kind === 'ready' && !off && storedTurns.length > 0 && investigationId !== null ? `${investigationId}:${storedTurns[0]?.id ?? ''}` : undefined, turns.length);
   useKeepPlaceWhileCollapsed(body, collapsed, storedTurns.length + turns.length);
@@ -293,10 +303,10 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   useEffect(() => {
     if (model.canCancel) cancel.current?.focus();
   }, [model.canCancel]);
-  const canSend = model.canSend && available;
+  const canSend = model.canSend && available && !holdsSend;
   const limit = model.limit;
   // the one live region of the panel says the step in progress when the server reports one, and the waiting sentence until then
-  const step = turns.flatMap((turn) => (turn.outcome.kind === 'pending' ? (turn.outcome.steps ?? []).slice(-1) : []))[0];
+  const step = (comparable ? turns : []).flatMap((turn) => (turn.outcome.kind === 'pending' ? (turn.outcome.steps ?? []).slice(-1) : []))[0];
   const announced = pending ? (step === undefined ? ASSISTANT_COPY.working : stepSentenceOf(step)) : '';
   const close = (): void => {
     onClose?.();
@@ -318,7 +328,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
     decide: model.decide,
     cancelWaiting: model.cancelWaiting,
     followUpsTurn: model.followUpsTurn,
-    busy: model.busy,
+    busy: model.busy || holdsSend,
   };
 
   return (
@@ -385,10 +395,10 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
         {withheld === 'unchecked' || someWaits ? <HeldNotice why="unchecked" onRetry={someWaits ? heldAccessOf(clientState).reread : held.again} /> : null}
         {!unavailable && withheld === undefined && shownStored.length > 0 ? <StoredTurns turns={shownStored} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
         {!unavailable && withheld === undefined && !summaryWaits && summary !== undefined ? <SummaryContext summary={summary} /> : null}
-        {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing ? null : <Intro limit={limit} />}
+        {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged || holdsSend} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing ? null : <Intro limit={limit} />}
         {!unavailable && withheld === undefined && turns.length > 0 ? (
           <ol className="assistant-thread" aria-label={ASSISTANT_COPY.thread}>
-            {shownTurns.map((turn) => (
+            {drawnTurns.map((turn) => (
               <TurnView key={turn.id} turn={turn} actions={actions} />
             ))}
           </ol>
