@@ -342,6 +342,9 @@ async function turnRig(onCall: (call: number) => void) {
   return { record, rig, post, bodies, reads, events, stop };
 }
 
+/** The kind of failure the closing event of the turn records. */
+const failureOf = (events: readonly AuditEvent[]) => events.flatMap((event) => (event.action === 'assistant.turn.closed' && event.detail !== undefined && 'turn' in event.detail ? [event.detail.turn?.failureKind] : []));
+
 const linesOf = (body: string) => body.split('\n').filter((line) => line !== '').map((line) => JSON.parse(line) as { event: string; phase?: string; code?: string; details?: unknown });
 const STREAMED = { accept: EXTENSION_STREAM_MEDIA_TYPE };
 
@@ -377,6 +380,7 @@ describe('a turn of the assistant while the record of the rules changes', () => 
     expect(lines.map((line) => line.event)).not.toContain('answer');
     expect(answer.body).not.toContain(SENTENCE);
     if (at < 3) expect(lines.map((line) => line.phase)).not.toContain('reading');
+    expect(failureOf(turn.events)).toEqual(['source-unavailable']);
     expect(deniedIn([...turn.events, ...turn.rig.events])).toEqual([]);
     await turn.stop();
   });
@@ -390,6 +394,7 @@ describe('a turn of the assistant while the record of the rules changes', () => 
     expect(answer.statusCode, answer.body).toBe(503);
     expect(answer.json()).toMatchObject({ error: { code: 'SOURCE_UNAVAILABLE', details: { reason: 'unreachable' } } });
     expect(answer.body).not.toContain(SENTENCE);
+    expect(failureOf(turn.events)).toEqual(['source-unavailable']);
     await turn.stop();
   });
 

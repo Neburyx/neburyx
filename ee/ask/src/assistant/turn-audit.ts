@@ -417,10 +417,16 @@ function endingOf(notes: TurnNotes, answer: AssistantTurnAnswer): Ending {
   }
 }
 
+/** The code of what ended a turn: of a refusal of the extension, or of the application's own where it says the source cannot be served. */
+const failureCodeOf = (error: unknown): string | undefined => {
+  if (error instanceof ExtensionRefusal) return error.code;
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'SOURCE_UNAVAILABLE' ? error.code : undefined;
+};
+
 const endingOfError = (error: unknown): Ending =>
   isAccessChanged(error)
     ? { outcome: 'refused', result: 'refused', cause: 'read-access-changed' }
-    : { outcome: 'failed', result: 'failed', failureKind: error instanceof ExtensionRefusal ? codeOf(error.code) : 'internal' };
+    : { outcome: 'failed', result: 'failed', failureKind: codeOf(failureCodeOf(error) ?? 'internal') };
 
 function detailOf(notes: TurnNotes, ending: Ending): AssistantTurnAuditDetail {
   const route = ending.route ?? notes.route;
