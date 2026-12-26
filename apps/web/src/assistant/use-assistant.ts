@@ -230,6 +230,7 @@ export function useAssistant(): AssistantModel {
         // an answer made under other access than the record says now stores nothing
         if (!session.admit(result.value)) {
           store.setState({ ...store.getState(), turns: store.getState().turns.filter((turn) => turn.id !== turnId) });
+          if (retry.kind === 'message') restoreInput(retry.text);
           setFocus('input');
           return;
         }

@@ -34,7 +34,7 @@ function harness(options: { readonly restricted?: boolean; readonly answer?: Ask
   const panels = createPanelRegistry();
   let registered: PanelEntry | undefined;
   unbind.push(bindAskPanel(state, { ...panels, register: (panel) => ((registered = panel), () => (registered = undefined)) }));
-  const client = fakeClient({ ask: async () => ({ ok: true, value: under(options.answer ?? answer(), TAGS) }), readRefs: reads.readRefs });
+  const client = fakeClient({ ask: async () => ({ ok: true, value: under(options.answer ?? answer(), TAGS) }), askContinue: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }), readRefs: reads.readRefs });
   const Content = () => {
     const Panel = registered?.content;
     return Panel === undefined ? null : <Panel />;
@@ -269,6 +269,35 @@ describe('what an Ask stage holds besides an answer', () => {
     await h.record.readAgain();
     expect(h.reads.calls).toHaveLength(2);
     expect(shown()).toBeNull();
+    expect(line(UNCHECKED_LINE)).not.toBeNull();
+  });
+});
+
+describe('what was taken off the screen, and a source that then gives no tag', () => {
+  it('is not drawn again after a spell in which the record could not be read', async () => {
+    const h = harness({ restricted: false });
+    await h.answered();
+    h.record.fail();
+    await h.record.readAgain();
+    expect(shown()).toBeNull();
+    h.record.restore();
+    await h.record.change(undefined);
+    expect(shown()).toBeNull();
+    expect(line(UNCHECKED_LINE)).not.toBeNull();
+    await h.record.change(TAGS);
+    expect(shown()).not.toBeNull();
+  });
+
+  it('shows the failure of each continue while the panel stays open, though the stop it keeps cannot be checked', async () => {
+    const h = harness({ answer: { answered: { intent: 'paths-between', entities: { first: 'a', second: 'z' }, outcome: 'partial', continueToken: 'ctk_abc', result: { templateId: 'shortest-paths', result: { status: 'heavy', estimate: { quality: 'lowerBound', value: 500, scope: 'paths:estimate' }, threshold: 500, continueLimit: 25, warnings: [] } } } } });
+    await h.answered();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(line(UNCHECKED_LINE)).toBeNull();
+    await h.reopen();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(line(UNCHECKED_LINE)).not.toBeNull();
   });
 });

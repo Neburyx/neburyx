@@ -39,7 +39,7 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false 
   const session = createAssistantSession(null);
   unbind.push(bindAssistantPanel(state, createPanelRegistry(), session));
   const record = heldRecord(state, { restricted, client: { getAiStatus: async () => ({ ok: true, value: aiStatus({ summary: true, assistant: 1000 }) }) } });
-  let tags = TAGS;
+  let tags: typeof TAGS | undefined = TAGS;
   let reads = 0;
   let turns = 0;
   const client = fakeClient({
@@ -72,7 +72,7 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false 
     state,
     reads: () => reads,
     turns: () => turns,
-    answerUnder: (next: typeof TAGS) => (tags = next),
+    answerUnder: (next: typeof TAGS | undefined) => (tags = next),
     async open(): Promise<void> {
       await act(async () => {
         view = render(tree());
@@ -199,6 +199,33 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(screen.queryByText('A held sentence of the summary.')).toBeNull();
   });
 
+  it('asks the server to judge an answer taken while the source had no tag, once it has one', async () => {
+    const h = harness();
+    await h.open();
+    await h.record.change(undefined);
+    h.answerUnder(undefined);
+    await h.type('a new question{Enter}');
+    expect(h.session.store.getState().turns).toHaveLength(1);
+    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    const before = h.reads();
+    h.answerUnder(TAGS);
+    await h.record.change(TAGS);
+    expect(h.session.store.getState().turns).toEqual([]);
+    expect(h.reads()).toBe(before + 1);
+  });
+
+  it('stores nothing of an answer that names no access for a source the record tags, keeps the rest and puts the message back', async () => {
+    const h = harness();
+    await h.open();
+    await h.attach();
+    h.answerUnder(undefined);
+    await h.type('a new question{Enter}');
+    expect(h.session.store.getState().turns).toEqual([]);
+    expect(h.session.store.getState().summary).toBeDefined();
+    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    expect(field().value).toBe('a new question');
+  });
+
   it('reads the record again for a popped-out chat that is shown here again', async () => {
     const restore = installFakeBroadcastChannel();
     const h = harness();
@@ -226,7 +253,9 @@ describe('the Assistant chat held on the page when access changes', () => {
     h.record.changeQuietly(OTHER_ALLOWANCE);
     await h.type('a new question{Enter}');
     expect(screen.queryByText(ASSISTANT_NOT_ANSWERED_SENTENCE)).toBeNull();
-    expect(screen.queryByText('a new question')).toBeNull();
+    // no turn of it is shown; the message is back in the field to be sent again
+    expect(screen.queryByText('a new question', { ignore: 'textarea' })).toBeNull();
+    expect(field().value).toBe('a new question');
     // the server says it of each turn it kept, so the page adds no line of its own
     expect(note(ACCESS_CHANGED_LINE)).toBeNull();
     expect(await screen.findByText(STORED_QUESTION)).toBeTruthy();

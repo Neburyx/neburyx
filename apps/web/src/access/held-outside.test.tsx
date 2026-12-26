@@ -10,7 +10,7 @@ import type { PanelState } from '../lookup/lookup-flow.js';
 import { LookupPanelContent } from '../lookup/lookup-panel-content.js';
 import { createLookupStore } from '../lookup/lookup-store.js';
 import { accessOf, backend, deferred, REQUEST, type Behaviour } from '../lookup/lookup-test-rig.js';
-import { definitionOk, settle, heavyRun, okRun, openBuiltIn, patternsWorkspace, selectAccount, setNumber } from '../patterns/patterns-kit.js';
+import { definitionOk, settle, heavyRun, okRun, openBuiltIn, patternsWorkspace, selectAccount, setNumber, choosePreset } from '../patterns/patterns-kit.js';
 import { ran, runWorkspace } from '../patterns/run/run-kit.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
@@ -307,6 +307,25 @@ describe('a preset run held on the list, when the list is left or the source has
     await h.leaveAndReturn();
     expect(screen.queryByText(/Estimated/)).toBeNull();
     expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
+  });
+
+  it('shows the stop of another preset while the result held for the first is not on screen', async () => {
+    const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, reusable: false, access: ACCESS };
+    const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
+    let runs = 0;
+    const kit = await patternsWorkspace({ me: signedIn, run: async () => ({ ok: true, value: ++runs === 1 ? okRun(['acc-2']) : heavyRun() }), readRefs: refReads().readRefs });
+    heldRecord(kit.state, { restricted: true });
+    await settle();
+    await openBuiltIn();
+    selectAccount(kit.state, 'acc-1');
+    setNumber('Max matching accounts', '100');
+    await userEvent.click(screen.getByRole('button', { name: 'Run pattern' }));
+    await settle();
+    await choosePreset('Shared addresses');
+    await userEvent.click(screen.getByRole('button', { name: 'Run pattern' }));
+    await settle();
+    expect(screen.getByText(/Estimated/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Continue with/ })).toBeTruthy();
   });
 
   it('is never drawn once a tag is given where it was run while the source had none', async () => {

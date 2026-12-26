@@ -298,7 +298,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   );
 
   let body: React.ReactNode;
-  if (kept.hidden && (screen === 'heavy' || screen === 'result')) {
+  if (screen === 'heavy' ? kept.heavyHidden : screen === 'result' && kept.hidden) {
     body = kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : null;
   } else if (screen === 'outOfDate' && reasons !== undefined) {
     const own = saved?.item.ownedByYou === true;

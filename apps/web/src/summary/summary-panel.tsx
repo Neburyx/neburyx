@@ -49,16 +49,19 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
   const holds = draft !== undefined || heldOutcome !== undefined;
   const clientState = useClientState();
   const held = useStanding(clientState, model.state.made, holds);
-  const stays = useStaysOnScreen(clientState, model.state.made, held.standing, [draft?.response, heldOutcome].filter((item) => item !== undefined));
-  const judged = { made: model.state.made, standing: held.standing, stays, mask: model.state.mask };
+  const stays = useStaysOnScreen(clientState, model.state.made, held.standing);
+  const inPanel = [draft?.response, heldOutcome].filter((item) => item !== undefined);
+  const allStay = inPanel.length > 0 && inPanel.every((item) => stays.kept(item));
+  const judged = { made: model.state.made, standing: held.standing, stays: allStay, mask: model.state.mask };
   const { recheck, again } = useRecheck(clientState, { ...judged, result: draft?.response, refs: () => namedRefs(draft?.response.citations), drop: () => session.setState(summarySessionAfterRecheck(session.getState())) });
   // the text sent and the figures of an outcome hold no reference
   const outcomeCheck = useRecheck(clientState, { ...judged, result: heldOutcome, uncheckable: true, refs: () => namedRefs(undefined), drop: () => session.setState(summarySessionWithoutOutcome(session.getState())) });
   const failed = recheck === 'failed';
-  const standing = held.standing !== 'current' && !stays ? held.standing : undefined;
+  const standing = held.standing !== 'current' && !allStay ? held.standing : undefined;
   // a held draft is not drawn before the record is read again and, under a restricted type, what it cites with it, nor while either cannot be checked
   const withheld = !holds ? undefined : (standing ?? (failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined));
   const outcomeWithheld = heldOutcome !== undefined && (standing !== undefined || outcomeCheck.recheck === 'checking');
+  stays.drew([withheld === undefined ? draft?.response : undefined, outcomeWithheld ? undefined : heldOutcome]);
   // judged when the check passes: what is typed after that is the person's own
   const leftOut = useMemo(() => (recheck !== 'passed' || draft === undefined ? undefined : leftOutOf(draft)), [recheck, draft?.response]);
   const begin = useRef(model.begin);

@@ -30,11 +30,15 @@ export function useChatReadAgain(session: AssistantSession, { restricted, hidden
   useLayoutEffect(() => {
     if (!again.current || hidden) return;
     again.current = false;
-    if (!restricted) return;
-    const held = session.store.getState();
-    const turns = held.turns.filter(holdsNothingOfSource);
-    for (const turn of held.turns) if (!turns.includes(turn)) session.requests.get(turn.id)?.abort();
-    if (turns.length !== held.turns.length) session.store.setState({ ...held, turns });
-    if (session.stored.getState().kind === 'ready') session.stored.setState(NO_STORED_THREAD);
+    if (restricted) readChatAgain(session);
   });
+}
+
+/** Ends what the chat shows of the source and reads the thread again, so that the server judges each turn: a message still out, or one that failed, stays. */
+export function readChatAgain(session: AssistantSession): void {
+  const held = session.store.getState();
+  const turns = held.turns.filter(holdsNothingOfSource);
+  for (const turn of held.turns) if (!turns.includes(turn)) session.requests.get(turn.id)?.abort();
+  if (turns.length !== held.turns.length) session.store.setState({ ...held, turns });
+  if (session.stored.getState().kind === 'ready') session.stored.setState(NO_STORED_THREAD);
 }

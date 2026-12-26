@@ -104,8 +104,10 @@ export function useAsk(onClose: () => void): AskModel {
         const access = heldAccessOf(state);
         const standing = access.standing(made);
         const holdsNothing = 'refused' in result.value && result.value.refused.valueNotFit === undefined;
-        if (!holdsNothing && isOutOfDate(standing)) {
-          patch({ made: undefined, stage: { kind: 'access-cleared', why: standing } });
+        // nor what says nothing of the access of a source the record tags, as an answer replayed can
+        const untold = standing === 'unchecked' && made.under === undefined && access.tagsOf(made.sourceId) !== undefined;
+        if (!holdsNothing && (isOutOfDate(standing) || untold)) {
+          patch({ made: undefined, stage: { kind: 'access-cleared', why: isOutOfDate(standing) ? standing : 'unresolved' } });
           setFocus('note');
           access.reread();
           return;

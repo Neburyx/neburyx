@@ -94,13 +94,15 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
   const session = useAskSession();
   // what the stage holds of the source, the same object for as long as it is held; a heavy stop's holds nothing that can be read by reference
   const heavy = stage.kind === 'heavy' ? stage.answer : stage.kind === 'failed' ? stage.heavy : undefined;
-  const item = !holds ? undefined : stage.kind === 'answered' ? stage.answer : stage.kind === 'refused' ? stage.refused : heavy;
-  const stays = useStaysOnScreen(clientState, model.state.made, held.standing, item === undefined ? [] : [item]);
+  // a failed continue draws no figure, so each failure is one that arrived: the stage is what is held then
+  const item = !holds ? undefined : stage.kind === 'answered' ? stage.answer : stage.kind === 'refused' ? stage.refused : stage.kind === 'heavy' ? stage.answer : stage;
+  const stays = useStaysOnScreen(clientState, model.state.made, held.standing);
+  const itemStays = stays.kept(item);
   const { recheck, again } = useRecheck(clientState, {
     result: item,
     made: model.state.made,
     standing: held.standing,
-    stays,
+    stays: itemStays,
     mask: model.state.mask,
     uncheckable: heavy !== undefined,
     refs: () => namedRefs(item),
@@ -108,7 +110,8 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
   });
   const failed = recheck === 'failed';
   // nothing held is drawn before the record is read again and, under a restricted type, what it names with it, nor while either cannot be checked
-  const withheld = !holds ? undefined : held.standing !== 'current' && !stays ? held.standing : failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined;
+  const withheld = !holds ? undefined : held.standing !== 'current' && !itemStays ? held.standing : failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined;
+  stays.drew([withheld === undefined ? item : undefined]);
   // a result drawn without its figures is not spoken with them either
   const announced = recheck === 'passed' && stage.kind === 'answered' ? ASK_COPY.ready : spoken;
 

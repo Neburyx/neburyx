@@ -77,7 +77,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
   const addable = useMemo(() => (shown === undefined ? undefined : { nodes: shown.answer.nodes, edges: shown.answer.edges }), [shown]);
   const { add, added } = useAddResult(sourceId, addable, view.running, 'saved', mask);
   const failure = view.failure === undefined ? undefined : runFailureView(view.failure, sourceName);
-  const heavy = view.heavy === undefined || kept.hidden ? undefined : heavyParts(view.heavy);
+  const heavy = view.heavy === undefined || kept.heavyHidden ? undefined : heavyParts(view.heavy);
   const unavailable = view.unavailable !== undefined && view.unavailable.id === target.id ? view.unavailable.answer : undefined;
   const reasons = unavailable?.reasons ?? (target.availability.status === 'unavailable' ? target.availability.reasons : undefined);
   const press = (ask: SavedAsk): void => store.run(ask);

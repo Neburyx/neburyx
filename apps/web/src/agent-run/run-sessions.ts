@@ -70,7 +70,7 @@ export function createRunSessions(options: RunSessionsOptions): RunSessions {
   const changed = (): void => {
     for (const listener of [...listeners]) listener();
   };
-  let held: { readonly principalId: string; readonly investigationId: string; readonly session: RunSession; readonly memory: RunMemory; readonly access: string | undefined } | undefined;
+  let held: { readonly principalId: string; readonly investigationId: string; readonly session: RunSession; readonly memory: RunMemory; readonly access: string | undefined; readonly unseen?: boolean } | undefined;
   const start = (principalId: string, investigationId: string, memory: RunMemory): RunSession => {
     const session = createRunSession({ client: options.client, investigationId, memory, timers: options.timers, newKey: options.newKey });
     held = { principalId, investigationId, session, memory, access: options.accessOf?.(investigationId) };
@@ -90,13 +90,20 @@ export function createRunSessions(options: RunSessionsOptions): RunSessions {
     recheck() {
       if (held === undefined) return;
       const now = options.accessOf?.(held.investigationId);
-      if (now === undefined || now === held.access) return;
-      if (held.access === undefined) {
-        held = { ...held, access: now };
+      if (now === undefined) {
+        held = { ...held, unseen: true };
         return;
       }
-      held.session.dispose();
-      start(held.principalId, held.investigationId, held.memory);
+      if (held.access !== undefined && now !== held.access) {
+        held.session.dispose();
+        start(held.principalId, held.investigationId, held.memory);
+        return;
+      }
+      // what was read while the access was not known is read again once it is
+      if (held.access !== undefined && held.unseen !== true) return;
+      const { session } = held;
+      held = { ...held, access: now, unseen: false };
+      session.reread();
     },
     heldFor: (principalId, investigationId) => (held !== undefined && held.principalId === principalId && held.investigationId === investigationId ? held.session : undefined),
     subscribe(listener) {

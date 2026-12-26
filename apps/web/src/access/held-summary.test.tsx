@@ -32,7 +32,7 @@ const DRAFT = {
   summaryToken: 'tok',
 } as unknown as SummaryResponse;
 
-function harness({ restricted = false, draft = DRAFT } = {}) {
+function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: boolean; readonly draft?: SummaryResponse | (() => SummaryResponse) } = {}) {
   const state = createClientState();
   state.bindSource('a');
   const result = { sourceId: 'a', nodes: [node('a', 'ent-1'), node('a', 'ent-2')], edges: [EDGE] };
@@ -48,7 +48,7 @@ function harness({ restricted = false, draft = DRAFT } = {}) {
   const client = fakeClient({
     summarize: async () => {
       sent += 1;
-      return { ok: true, value: under(draft, tags) };
+      return { ok: true, value: under(typeof draft === 'function' ? draft() : draft, tags) };
     },
     readRefs: reads.readRefs,
   });
@@ -242,12 +242,34 @@ describe('the text sent for a draft with no support, held on the page', () => {
     expect(h.sent()).toBe(1);
   });
 
-  it('is dropped, as nothing in it can be read again, when a restricted person is shown it again', async () => {
+  it('is dropped, as nothing in it can be read again, when a restricted person is shown it after a spell without a check', async () => {
     const h = await unsupported({ restricted: true });
-    await h.close();
-    await h.open();
+    h.record.fail();
+    await h.record.readAgain();
+    expect(held()).toBeNull();
+    h.record.restore();
+    await h.record.readAgain();
     expect(held()).toBeNull();
     expect(note(UNCHECKED_LINE)).toBeTruthy();
+    expect(h.sent()).toBe(1);
     expect(h.reads.calls).toEqual([]);
+  });
+
+});
+
+describe('an outcome that arrives beside a held draft', () => {
+  it('is not stored under the draft when it was made under other access, and the draft stays', async () => {
+    const outcomes = [DRAFT, { status: 'unsupported', removedCount: 2, coverage: { retrieval: '2 shown', summary: 'none cited' }, sent: 'the-held-text', model: 'stub-model', calls: 3 } as unknown as SummaryResponse];
+    let at = 0;
+    const h = harness({ draft: () => outcomes[at++] as SummaryResponse });
+    await h.open();
+    await draftIt();
+    // the draft stays on screen while the source has no tag, so another can be asked for
+    await h.record.change(undefined);
+    h.answerUnder(OTHER_ALLOWANCE);
+    await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    await h.record.change(TAGS);
+    expect(screen.queryByText('the-held-text')).toBeNull();
+    expect(sentence()).not.toBeNull();
   });
 });

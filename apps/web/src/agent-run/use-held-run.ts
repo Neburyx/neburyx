@@ -1,11 +1,13 @@
-import { heldUnderOf, useStanding, useStaysOnScreen, askedNow } from '../access/held-access.js';
+import { useEffect } from 'react';
+import { askedOnce, heldAccessOf, heldUnderOf, useStanding, useStaysOnScreen } from '../access/held-access.js';
 import type { Made } from '../access/held-made.js';
 import type { HeldWhy } from '../access/held-notice.js';
 import type { ClientState } from '../state/client-state.js';
+import { useStoreSelector } from '../state/store.js';
 import type { RunSession } from './run-session.js';
 
-/** The access a run is followed under, for a status that names none: what the record gave when its session first had one. */
-const STAMPS = new WeakMap<RunSession, Made>();
+/** The access a status that names none arrived under: what the record gave when it was first seen, kept with that status and never given to it later. */
+const STAMPS = new WeakMap<object, Made>();
 
 export interface HeldRun {
   /** Why the status is not drawn; `checking` while the record is read, `undefined` while it is drawn. */
@@ -17,20 +19,23 @@ export interface HeldRun {
 export function useHeldRun(state: ClientState, session: RunSession | undefined, sourceId: string | null, status: object | undefined): HeldRun {
   const carried = heldUnderOf(status);
   let made: Made | undefined;
-  if (status !== undefined && session !== undefined) {
-    if (carried !== undefined) made = { sourceId, under: carried };
-    else {
-      made = STAMPS.get(session);
-      if (made === undefined || made.under === undefined) {
-        made = askedNow(state, sourceId);
-        STAMPS.set(session, made);
-      }
-    }
+  if (status !== undefined) {
+    made = carried === undefined ? (STAMPS.get(status) ?? askedOnce(state, sourceId)) : { sourceId, under: carried };
+    if (carried === undefined) STAMPS.set(status, made);
   }
   const held = useStanding(state, made, status !== undefined);
-  const stays = useStaysOnScreen(state, made, held.standing, status === undefined ? [] : [status]);
+  // a status seen while its source had no tag cannot be judged, so an ended run is read again once there is one
+  const access = heldAccessOf(state);
+  const tagged = useStoreSelector(access.record, () => access.tagsOf(sourceId) !== undefined);
+  const unstamped = made?.unstamped === true;
+  useEffect(() => {
+    if (unstamped && tagged) session?.reread();
+  }, [unstamped, tagged, status]);
+  const stays = useStaysOnScreen(state, made, held.standing);
+  const withheld = status === undefined || held.standing === 'current' || stays.kept(status) ? undefined : held.standing;
+  stays.drew([withheld === undefined ? status : undefined]);
   return {
-    withheld: status === undefined || stays || held.standing === 'current' ? undefined : held.standing,
+    withheld,
     retry: () => {
       held.again();
       session?.reread();

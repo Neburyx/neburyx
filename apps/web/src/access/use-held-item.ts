@@ -20,8 +20,10 @@ export interface ShownResult {
 export interface HeldItem {
   /** Why it was dropped, until another is asked for. */
   readonly cleared: 'changed' | 'repointed' | 'unresolved' | undefined;
-  /** It may not be drawn now. */
+  /** The result may not be drawn now. */
   readonly hidden: boolean;
+  /** The stop for a heavy run may not be drawn now. */
+  readonly heavyHidden: boolean;
   /** The record cannot be read, or gives the source no tag. */
   readonly unchecked: boolean;
   /** What it names could not be read; `retry` asks again. */
@@ -35,13 +37,15 @@ export interface HeldItem {
 export function useHeldItem(state: ClientState | undefined, made: Made | undefined, drop: () => void, shown: ShownResult): HeldItem {
   const standing = useHeld(state, made);
   const [cleared, setCleared] = useState<HeldItem['cleared']>(undefined);
-  const onScreen = useOnScreen();
-  const stays = useStaysOnScreen(state, made, standing, !onScreen || shown.other === true ? [] : [shown.result, shown.heavy].filter((item) => item !== undefined));
+  const visible = useOnScreen();
+  // the result this view shows; the stop belongs to the view whatever result is held beside it
+  const resultHere = visible && shown.other !== true;
+  const stays = useStaysOnScreen(state, made, standing);
+  const resultStays = stays.kept(shown.result);
+  const stopStays = stays.kept(shown.heavy);
   const judged = {
     made,
     standing,
-    stays,
-    hidden: !onScreen || shown.other === true,
     mask: shown.mask,
     refs: () => shown.refs(),
     drop: () => {
@@ -49,8 +53,13 @@ export function useHeldItem(state: ClientState | undefined, made: Made | undefin
       drop();
     },
   };
-  const { recheck, again } = useRecheck(state, { ...judged, result: shown.result });
-  const stop = useRecheck(state, { ...judged, result: shown.heavy, uncheckable: true });
+  const { recheck, again } = useRecheck(state, { ...judged, result: shown.result, stays: resultStays, hidden: !resultHere });
+  const stop = useRecheck(state, { ...judged, result: shown.heavy, stays: stopStays, hidden: !visible, uncheckable: true });
+  const judging = recheck === 'checking' || recheck === 'failed';
+  const hidden = (standing !== 'current' && !resultStays) || judging;
+  const heavyHidden = (standing !== 'current' && !stopStays) || stop.recheck === 'checking' || (resultHere && judging);
+  stays.drew([resultHere && !hidden ? shown.result : undefined, visible && !heavyHidden ? shown.heavy : undefined]);
+  const waits = (resultHere && shown.result !== undefined && !resultStays) || (visible && shown.heavy !== undefined && !stopStays);
   useEffect(() => {
     if (made !== undefined) setCleared(undefined);
   }, [made]);
@@ -61,8 +70,9 @@ export function useHeldItem(state: ClientState | undefined, made: Made | undefin
   }, [standing]);
   return {
     cleared,
-    hidden: (standing !== 'current' && !stays) || recheck === 'checking' || recheck === 'failed' || stop.recheck === 'checking',
-    unchecked: standing === 'unchecked' && !stays,
+    hidden,
+    heavyHidden,
+    unchecked: standing === 'unchecked' && (waits || !(resultStays || stopStays)),
     failed: recheck === 'failed',
     retry: recheck === 'failed' ? again : () => state !== undefined && heldAccessOf(state).reread(),
     checked: recheck === 'passed',

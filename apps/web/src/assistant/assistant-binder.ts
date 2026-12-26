@@ -10,6 +10,7 @@ import { AssistantPanel } from './assistant-panel.js';
 import { AssistantSessionProvider, createAssistantSession, holdsNothingOfSource, registerAssistantSession, type AssistantSession } from './assistant-session.js';
 import { ASSISTANT_COPY } from './copy.js';
 import { NO_STORED_THREAD } from './stored-thread-state.js';
+import { readChatAgain } from './use-shown-again.js';
 import { ASSISTANT_PANEL_ID, ASSISTANT_PANEL_WIDEST_SHARE, ASSISTANT_PANEL_WIDTH } from './panel-layout.js';
 
 /**
@@ -93,7 +94,10 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
   const access = heldAccessOf(state);
   // a thread read refused because the record was behind is made again once the record is here; a server that keeps disagreeing is left as a failure
   let refusals = 0;
+  // an answer that named no access was taken while the record gave none: once it gives one, the server is asked to judge it
+  let unjudged = false;
   const drop = (why: 'changed' | 'repointed' | 'unresolved'): void => {
+    unjudged = false;
     const held = session.store.getState();
     session.clear({ input: held.input, ...(held.summary !== undefined ? { notice: { kind: 'access-changed', why } } : {}) });
   };
@@ -107,21 +111,29 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     const other = held.made !== undefined && content && tagsKeyOf(before) !== tagsKeyOf(made.under);
     // while the record gives the source no tag, an answer that names none is taken and what is held keeps its own
     const keeps = other && made.under === undefined && access.untagged(made.sourceId);
+    // an answer that says nothing of the access of a source the record tags, as one replayed can, is not stored; what is held keeps its own
+    const untold = standing === 'unchecked' && made.under === undefined && access.tagsOf(made.sourceId) !== undefined;
     // what is held is never stamped with other access than it was made under: an answer made under another ends it, whether or not the record can say so yet
-    if (isOutOfDate(standing) || (other && !keeps)) {
+    if (isOutOfDate(standing) || untold || (other && !keeps)) {
       refusals += 1;
-      if (held.made !== undefined) drop(isOutOfDate(standing) ? standing : before === undefined || made.under === undefined ? 'unresolved' : before.identity === made.under.identity ? 'changed' : 'repointed');
+      if (held.made !== undefined && !untold) drop(isOutOfDate(standing) ? standing : before === undefined || made.under === undefined ? 'unresolved' : before.identity === made.under.identity ? 'changed' : 'repointed');
       access.reread();
       return false;
     }
     refusals = 0;
-    if (!keeps) session.store.setState({ ...held, made });
+    if (keeps) unjudged = true;
+    else session.store.setState({ ...held, made });
     return true;
   };
   // open or closed: what the session holds is judged each time the person's record is read
   const syncAccess = (): void => {
-    const standing = access.standing(session.store.getState().made);
+    const { made } = session.store.getState();
+    const standing = access.standing(made);
     if (isOutOfDate(standing)) drop(standing);
+    else if (unjudged && access.tagsOf(made?.sourceId ?? null) !== undefined) {
+      unjudged = false;
+      readChatAgain(session);
+    }
     else if (refusals > 0 && refusals < 3 && session.stored.getState().kind === 'failed') session.stored.setState(NO_STORED_THREAD);
   };
   const stops = [access.record.subscribe(syncAccess), state.presentation.view.subscribe(syncPanel), state.investigation.subscribe(syncThread), state.mask.subscribe(syncThread), followClearNotice(state, session)];

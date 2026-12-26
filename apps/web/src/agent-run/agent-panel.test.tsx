@@ -1,4 +1,4 @@
-import { heldRecord } from '../access/held-kit.js';
+import { heldRecord, TAGS } from '../access/held-kit.js';
 import { UNCHECKED_LINE } from '../access/copy.js';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -724,5 +724,36 @@ describe('a run on screen when the record cannot be read', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await settle();
     expect(drawn()).toBe(status);
+  });
+});
+
+describe('a run read while its source gave no tag', () => {
+  it('is read again once there is one, and what was read before is not drawn under it', async () => {
+    const held = storage();
+    held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), RUN_ID);
+    const state = loadedState();
+    const record = heldRecord(state, { client: { getAiStatus: async () => ({ ok: true, value: { ...aiStatus({}), agent: { available: true } } }) } });
+    await settle();
+    await record.change(undefined);
+    const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
+    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(statusOf({ state: 'finished' })));
+    const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: read };
+    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
+    render(
+      record.within(
+        <ClientStateProvider state={state}>
+          <AgentRunProvider value={{ sessions, entries: createRunViewEntryRegistry() }}>
+            <AgentPanel onClose={() => undefined} />
+          </AgentRunProvider>
+        </ClientStateProvider>,
+      ),
+    );
+    await settle();
+    expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
+    const before = read.mock.calls.length;
+    await record.change(TAGS);
+    await settle();
+    expect(read.mock.calls.length).toBeGreaterThan(before);
+    expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
   });
 });

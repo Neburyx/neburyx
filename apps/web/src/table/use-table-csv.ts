@@ -5,7 +5,7 @@ import type { BannerController } from '../banner/banner-controller.js';
 import { keyAfter, newExportKey } from '../exports/export-attempt.js';
 import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
 import { saveFile } from '../exports/save-file.js';
-import { askedNow, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
+import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
 import type { Made } from '../access/held-made.js';
 import type { ClientState } from '../state/client-state.js';
 import { workspaceOf, exportBlockedOf } from '../state/investigation-state.js';
@@ -130,7 +130,7 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     const key = store.getState().key;
     const attempt = store.getState().attempt + 1;
     update(store, () => ({ exporting: { kind: 'exporting', rows }, ready: undefined, attempt, sentMasked: request.mask === true, lastTab: listed.tab, exportOnOpen: false }));
-    const asked = askedNow(state, state.sourceOfInvestigation(investigationId) ?? null);
+    const asked = askedOnce(state, state.sourceOfInvestigation(investigationId) ?? null);
     const made = await client.createExport(investigationId, request, key);
     if (store.getState().investigationId !== investigationId || store.getState().attempt !== attempt) return;
     const standing = heldAccessOf(state).standing(asked);

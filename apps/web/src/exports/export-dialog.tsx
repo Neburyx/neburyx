@@ -25,7 +25,7 @@ import { useSummaryOption } from './summary-option.js';
 import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
 import { saveFile } from './save-file.js';
-import { askedNow, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
+import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
 import type { Made } from '../access/held-made.js';
 import { ClearedLine, HeldUnavailable, clearedLine } from '../access/held-notice.js';
 import { pictureForPack } from './pack-picture.js';
@@ -335,7 +335,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     sendingNow.current = true;
     setSending(true);
     setOutcome({ kind: 'none' });
-    asked.current = askedNow(state, state.sourceOfInvestigation(investigationId) ?? sourceId);
+    asked.current = askedOnce(state, state.sourceOfInvestigation(investigationId) ?? sourceId);
     if (isPack) {
       await sendPack(investigationId);
       return;

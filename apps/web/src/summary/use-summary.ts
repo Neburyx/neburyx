@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../api/client-context.js';
-import { heldAccessOf, heldUnderOf, isOutOfDate } from '../access/held-access.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf } from '../access/held-access.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -112,13 +112,21 @@ export function useSummary(onClose: () => void): SummaryModel {
         // what was made under other access than the record says now stores nothing, and the record is read again; so does what says nothing of the access of a source the record tags, as an answer replayed can
         const access = heldAccessOf(state);
         const standing = access.standing(made);
-        const untold = made.under === undefined && access.tagsOf(sourceId) !== undefined;
+        const untold = standing === 'unchecked' && made.under === undefined && access.tagsOf(sourceId) !== undefined;
         if (isOutOfDate(standing) || untold) {
           patch({ draft: undefined, made: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: isOutOfDate(standing) ? standing : 'unresolved' } } });
           setFocus('title');
           access.reread();
           return;
         }
+      }
+      // an outcome beside a draft made under other access is not stored under the draft's: the draft stays, and nothing of the outcome
+      const beside = session.getState();
+      if (made !== undefined && !('draft' in settled) && beside.draft !== undefined && tagsKeyOf(beside.made?.under) !== tagsKeyOf(made.under)) {
+        patch({ attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } });
+        setFocus('title');
+        heldAccessOf(state).reread();
+        return;
       }
       if ('draft' in settled) {
         session.setState({ ...session.getState(), made, draft: { response: settled.draft, entries: citationEntries(settled.draft, state.loadedGraph()), edits: new Map(), viewLine: loadedLine(state.visibleGraph()), arrivedAt: Date.now() }, attempt: { kind: 'idle' }, copy: { kind: 'idle' } });
