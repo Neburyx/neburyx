@@ -287,6 +287,51 @@ describe('what the model service receives from the assistant and the case summar
     expect(requests.join('\n')).toContain(written);
   });
 
+  /** A turn that asks the folder's question over the sprocket, made as the first role, and the next turn of the thread made as the second: what the router and the steps of that next turn received. */
+  async function nextTurn(first: RuledRole, second: RuledRole) {
+    let role = first;
+    const rig = await startAssistantRig({ stub, role: () => role, threads: true, hiddenTypes: HIDES_SPROCKET, moreEntities: [SPROCKET], moreRelationships: [MESHES_WITH], moreIntents: { sprocketHolders: SPROCKET_INTENT }, respond: (call) => sprocketRead(call.templateId) });
+    const asked = (intent: string): string => JSON.stringify({ route: 'ask', intent, entities: { id: 'W-1' } });
+    const answered = JSON.stringify({ sentences: [{ text: 'W-1 is listed.', cites: ['r1'] }] });
+    await rig.turn('Who else holds what W-1 holds?', [asked('sprocketHolders'), '{"done":true}', answered]);
+    await rig.threadWritten(1);
+    const before = stub.requests.length;
+    role = second;
+    await rig.turn('And what else?', [asked('widgetById'), '{"done":true}', answered]);
+    const [router, ...steps] = stub.requests.slice(before);
+    await rig.close();
+    return { router: router ?? '', steps: steps.join('\n') };
+  }
+
+  it('tells neither the router nor a step the name of a question asked over a hidden type in an earlier turn, made before the rule held for the person', async () => {
+    const kept = await nextTurn('administrator', 'administrator');
+    for (const sent of [kept.router, kept.steps]) expect(sent).toContain('ask \\"sprocketHolders\\"');
+
+    // a turn made under other access is not drawn, so nothing of it is sent
+    const restricted = await nextTurn('administrator', 'investigator');
+    for (const sent of [restricted.router, restricted.steps]) {
+      expect(sent).not.toContain('ran for');
+      expect(sent).not.toMatch(HIDDEN_WORDS);
+    }
+  });
+
+  it('writes the router no key of the view that names a hidden type, which the canvas may still hold', async () => {
+    const view = [JSON.stringify(['node', 'demo', 'widget', 'W-1']), JSON.stringify(['node', 'demo', 'sprocket', 'S-9']), JSON.stringify(['edge', 'demo', 'stored', 'MESHES_WITH', 'widget', 'sprocket', 'M-9'])];
+    const routerOf = async (role: RuledRole): Promise<string> => {
+      const rig = await startAssistantRig({ stub, role, hiddenTypes: HIDES_SPROCKET, moreEntities: [SPROCKET], moreRelationships: [MESHES_WITH], descriptions: { widget: 'A part.' }, respond: () => undefined });
+      await rig.turn('What is a widget?', [JSON.stringify({ route: 'meaning', types: ['widget'] })], { viewElementKeys: view });
+      const [router] = stub.requests;
+      await rig.close();
+      return router ?? '';
+    };
+    const open = await routerOf('administrator');
+    for (const written of ['S-9', 'M-9', 'MESHES_WITH']) expect(open).toContain(written);
+    const restricted = await routerOf('investigator');
+    expect(restricted).toContain('W-1');
+    expect(restricted).not.toMatch(HIDDEN_WORDS);
+    expect(restricted).not.toMatch(/S-9|M-9/u);
+  });
+
   it('is, with a rule for another role in the file, what it is under a file with no rule', async () => {
     const before = await assistantRequests({ role: 'investigator' });
     expect(await assistantRequests({ role: 'investigator', hiddenTypes: { viewer: { entities: [SPROCKET.type] } } })).toEqual(before);

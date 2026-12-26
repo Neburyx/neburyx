@@ -17,7 +17,19 @@ function hiddenTypeOf(pack: Pack) {
   const hidden = source.entities.find((entity) => !used.has(entity.label));
   if (hidden === undefined) throw new Error('every label of the pack is used by the pattern');
   const declared = { entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) };
-  return { hidden, declared };
+  const start = preset?.bind['anchor'];
+  const link = source.relationships.find((each) => (each.from === start && each.to === hidden.type) || (each.to === start && each.from === hidden.type));
+  if (start === undefined || link === undefined) throw new Error('the pack has no relationship from the start of the pattern to the hidden type');
+  return { hidden, declared, start, via: link.type };
+}
+
+/** The pack's file with one more saved pattern, from the seeded pattern's start to the hidden type and named after it, so that what a run states of it names the type. */
+function namingText(pack: Pack): string {
+  const { hidden, start, via } = hiddenTypeOf(pack);
+  const pattern = `      - { id: hidden-type-links, name: "${hidden.label} links", template: linked-entities, bind: { anchor: ${start}, target: ${hidden.type}, via: ${via} } }\n`;
+  const text = packMappingText(pack).replace(/^ {4}patterns:\n/mu, (heading) => `${heading}${pattern}`);
+  if (!text.includes(pattern)) throw new Error('the pack file has no list of patterns');
+  return text;
 }
 
 /** One finished run: what its closing event says it did, what its status tells the person of it and what it found, and the text of every statement it sent, the schema read apart. */
@@ -242,7 +254,7 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run under a type r
 
   /** One finished run of a person of the role: what the model service received, what the run states and the statements it sent. */
   async function ruled(role: RuledRole) {
-    const rig = await packRig(pack, {}, undefined, undefined, { file: { text: withHiddenTypes(packMappingText(pack), { investigator: { entities: [hidden.type] } }), role } });
+    const rig = await packRig(pack, {}, undefined, undefined, { file: { text: withHiddenTypes(namingText(pack), { investigator: { entities: [hidden.type] } }), role } });
     const runId = await rig.begin();
     const status = await rig.ended(runId);
     const result = (await rig.result(runId)).body;
@@ -262,6 +274,8 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run under a type r
 
     const free = await ruled('administrator');
     expect(free.state).toBe('finished');
+    // canary: the same run states the hidden type by name, so its absence above is the rule's doing
+    expect(free.answered).toMatch(named);
     expect(free.statements.filter((statement) => excluded.test(statement))).toEqual([]);
   });
 });

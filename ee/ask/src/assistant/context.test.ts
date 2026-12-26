@@ -33,6 +33,30 @@ describe('the context of the router', () => {
   });
 });
 
+describe('the view the router is given for a person a type is hidden from', () => {
+  const ref = (entityType: string, stableId: string) => ({ sourceId: 'demo', entityType, stableId });
+  const hidden = { entityTypes: ['sprocket'], relationshipTypes: ['TURNS'], names: ['sprocket', 'TURNS'], shown: { entityTypes: ['widget'], relationshipTypes: ['JOINS'], derivedRules: ['shown-rule'] } };
+  const link = (type: string, from: string, to: string, id: string) => ({ sourceId: 'demo', type, from, to, stableId: id });
+  const view = {
+    entities: [ref('widget', 'W-1'), ref('sprocket', 'S-1')],
+    edges: [link('JOINS', 'widget', 'widget', 'J-1'), link('JOINS', 'widget', 'sprocket', 'J-2'), link('TURNS', 'widget', 'widget', 'T-1')],
+    aggregates: [{ sourceId: 'demo', aggregate: { type: 'TURNS', from: ref('widget', 'W-1'), to: ref('widget', 'W-2') } }, { sourceId: 'demo', aggregate: { type: 'JOINS', from: ref('widget', 'W-1'), to: ref('sprocket', 'S-2') } }],
+    derived: [{ sourceId: 'demo', derived: { ruleId: 'hidden-rule', from: ref('widget', 'W-1'), to: ref('widget', 'W-2') } }, { sourceId: 'demo', derived: { ruleId: 'shown-rule', from: ref('widget', 'W-1'), to: ref('widget', 'W-3') } }],
+  };
+
+  it('writes no key that names a hidden type, in an entity or a relationship of any kind, and keeps the rest', () => {
+    const routed = withView(undefined, view, 'demo', undefined, undefined, hidden);
+    expect(routed.viewText).not.toMatch(/sprocket|TURNS|S-1|S-2|J-2|T-1|hidden-rule/u);
+    for (const kept of ['W-1', 'J-1', 'shown-rule']) expect(routed.viewText).toContain(kept);
+    expect([...routed.keys.values()]).toEqual([ref('widget', 'W-1')]);
+  });
+
+  it('canary: writes every one of them when nothing is hidden', () => {
+    const text = withView(undefined, view, 'demo').viewText;
+    for (const written of ['sprocket', 'TURNS', 'S-1', 'S-2', 'J-2', 'T-1', 'hidden-rule']) expect(text).toContain(written);
+  });
+});
+
 describe('the view the router is given, with the thread\'s anchor', () => {
   const refOf = (entityType: string, stableId: string, sourceId = 'demo') => ({ sourceId, entityType, stableId });
   const empty = { entities: [], edges: [], aggregates: [], derived: [] };

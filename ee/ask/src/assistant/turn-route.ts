@@ -55,7 +55,7 @@ import { issueChoiceToken, verifyChoiceToken } from './choice-token.js';
 import { checkIntentValues } from '../questions/written-values.js';
 import { candidatesFor, candidatesOfReply, clarificationAnswer, roleEntityType, type Candidate } from './clarification.js';
 import { followUpsOf, type FollowUp } from './follow-ups.js';
-import { buildContext, canonical, withView, type TurnContext } from './context.js';
+import { buildContext, canonical, namingOffered, withView, type TurnContext } from './context.js';
 import { THREAD_CONTEXT_ACTION, storeThreadDelivery } from './thread-delivery.js';
 import { threadTextContext } from './thread-text-context.js';
 import { ATTACHED_SUMMARY_LINE, openAttachment, type SummaryAttachment } from './summary-attachment.js';
@@ -303,7 +303,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   async function contextOf(body: { readonly sourceId: string; readonly investigationId: string; readonly mask?: boolean | undefined }, readElements: ExtensionRequest['readElements'], signal: AbortSignal): Promise<TurnContext | undefined> {
     const limit = options.contextTurns?.();
     if (limit === undefined || readElements === undefined) return undefined;
-    const turns = await readTurnContext(limit);
+    const folder = withTemplateTools(options.folder());
+    const turns = namingOffered(await readTurnContext(limit), (intent) => intent === ASK_SAVED_PATTERN_INTENT || folder?.intent(body.sourceId, intent) !== undefined);
     return buildContext({ turns, sourceId: body.sourceId, read: (refs) => readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal }, refs) });
   }
 
@@ -685,7 +686,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       options.logger()?.warn({ event: 'assistant.anchor_unavailable' }, 'the entity the investigation started from could not be read, so the view carries no anchor');
       anchor = undefined;
     }
-    const routed = withView(context, named, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined, anchor);
+    const routed = withView(context, named, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined, anchor, request.hiddenTypes?.(body.sourceId));
     holdElements(request, [...routed.keys.values()]);
     let outcome: RouterOutcome;
     try {

@@ -51,6 +51,9 @@ async function follow(reply: (values: string, call: number) => FixtureReply, opt
 }
 
 const ASKED_A1 = routeAsk('shared', { id: 'A-1' });
+/** A folder that offers the question each seeded turn names, so that the name is one the context may tell. */
+const offering = (...names: readonly string[]) => Object.fromEntries(['shared', ...names].map((name) => [name, { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } }]));
+const NUMBERED = ['i1', 'i2', 'i3', 'i4', 'i5'];
 const naming = (key: string | undefined, extra: Record<string, unknown> = {}): FixtureReply => ok(JSON.stringify({ route: 'ask', intent: 'shared', entities: {}, elements: { id: key ?? 'c9' }, ...extra }));
 const ranFor = (rig: Rig): string[] => rig.runs.map((run) => JSON.stringify(run.asked));
 const storedTurns = (threads: MemoryAssistantThreadStore): AssistantThreadTurnWrite[] => threads.threads.get(`${INVESTIGATION}:${PERSON}`)?.turns ?? [];
@@ -157,7 +160,7 @@ describe('a follow-up that names no entity, resolved from the thread', () => {
   });
 
   it('keeps a turn made without the mask out of the context of a question the policy masks, and gives the one made with it', async () => {
-    const t = await follow(() => routeAsk('shared', { id: 'A-9' }), { readNodes: (refs) => refs.entities.map((ref) => nodeOf(ref.stableId)) });
+    const t = await follow(() => routeAsk('shared', { id: 'A-9' }), { intents: offering('masked-match', 'raw-match'), readNodes: (refs) => refs.entities.map((ref) => nodeOf(ref.stableId)) });
     const matched = (stableId: string) => [{ role: 'id', ref: { sourceId: 'demo', entityType: 'widget', stableId } }];
     const turn = (stableId: string, maskOn: boolean): AssistantThreadTurnWrite => ({ id: randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date(1_800_000_000_000), route: 'ask', outcome: 'answered', intent: maskOn ? 'masked-match' : 'raw-match', questionHash: 'a'.repeat(64), entities: matched(stableId), citationRefs: [], steps: 1, maskOn });
     await t.threads.append(turn('A-1', false), 0);
@@ -166,6 +169,20 @@ describe('a follow-up that names no entity, resolved from the thread', () => {
     const values = routerValues(t.rig, 0);
     expect(values).toContain('1. ask "masked-match"; ran for id = c1');
     expect(values).not.toContain('raw-match');
+    expect(JSON.stringify(t.rig.elementReads)).not.toContain('"A-1"');
+  });
+
+  it('leaves out what an earlier turn asked, and the roles that question names, when the turn was made under another decision on the source or the question is not one offered now', async () => {
+    const t = await follow(() => routeAsk('shared', { id: 'A-9' }), { intents: offering('asked-before', 'asked-now'), readNodes: (refs) => refs.entities.map((ref) => nodeOf(ref.stableId)) });
+    const ran = (role: string, stableId: string) => ({ entities: [{ role, ref: widget(stableId) }] });
+    const EARLIER = 'investigator.g1.s0.m1';
+    const NOW = 'investigator.g1.s0.m1.r0123456789abcdef';
+    await seed(t.threads, asked('asked-before', { policyVersion: EARLIER, ...ran('earlierRole', 'A-1') }), asked('asked-now', { policyVersion: NOW, ...ran('id', 'A-2') }), asked('withdrawn', { policyVersion: NOW, ...ran('withdrawnRole', 'A-3') }));
+    // a turn made under other access is not drawn at all, so nothing of it is in the context
+    await t.send(FOLLOW_UP, { policyVersion: () => Promise.resolve(NOW), checkStored: (_scope, copies) => Promise.resolve({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked') }) });
+    const values = routerValues(t.rig, 0);
+    expect(values).toContain('1. ask "asked-now"; ran for id = c1\n2. ask; ran for c2');
+    expect(values).not.toMatch(/asked-before|earlierRole|withdrawn/u);
     expect(JSON.stringify(t.rig.elementReads)).not.toContain('"A-1"');
   });
 
@@ -194,7 +211,7 @@ describe('the context of a follow-up: how much of the thread, whose, and what a 
     [{ [SETTING]: '2' }, ['i4', 'i5'], ['i1', 'i2', 'i3']],
     [{ [SETTING]: '6' }, ['i1', 'i2', 'i3', 'i4', 'i5'], []],
   ])('shows the router only the last N turns, newest last, N being the setting (%j)', async (env, shown, hidden) => {
-    const t = await follow(quiet, { settingsEnv: env });
+    const t = await follow(quiet, { intents: offering(...NUMBERED), settingsEnv: env });
     await seed(t.threads, ...['i1', 'i2', 'i3', 'i4', 'i5'].map((intent) => asked(intent)));
     await t.send(FOLLOW_UP);
     const values = routerValues(t.rig, 0);
@@ -207,7 +224,7 @@ describe('the context of a follow-up: how much of the thread, whose, and what a 
     const keys = { current: { kid: 'cur00001', bytes: Buffer.alloc(32, 1) } };
     const ref = (stableId: string) => ({ sourceId: 'demo', entityType: 'widget', stableId });
     const token = sealToken(keys, { investigationId: INVESTIGATION, generatedBy: PERSON, policyVersion: 'none', modelRef: 'm', promptId: 'case-summary', promptVersion: '1', sentences: [{ text: 'Account A-1 is listed.', cites: ['n1'] }], inputRefs: [{ key: 'n1', kind: 'entity', ref: ref('A-1') }], propertyValuesSent: false, runId: '0192f000-0000-7000-8000-0000000000aa', mask: false, wordListVersion: 2, templates: [{ storable: false, reason: 'unlisted-word' }] }, 1_800_000_000_000);
-    const t = await follow(quiet, { settingsEnv: { [SETTING]: '2' }, summaryKeys: keys });
+    const t = await follow(quiet, { intents: offering(...NUMBERED), settingsEnv: { [SETTING]: '2' }, summaryKeys: keys });
     await seed(t.threads, ...['i1', 'i2', 'i3', 'i4'].map((intent) => asked(intent)));
     await t.send(FOLLOW_UP, { policyVersion: () => Promise.resolve('none') }, undefined, token);
     const values = routerValues(t.rig, 0);
@@ -496,17 +513,16 @@ describe('choosing a candidate', () => {
   });
 
   it.each([
-    ['a type its intent names', 'widget', 0],
-    ['a type it does not name', 'maker', 1],
-  ])('judges a choice again under a rule added since it was offered, one that hides %s, with no model call', async (_name, gone, ran) => {
+    ['a type its intent names', 'widget'],
+    ['a type it does not name', 'maker'],
+  ])('refuses a choice offered before a rule was added, one that hides %s, with no model call and no read', async (_name, gone) => {
     const { t, choices } = await asked_();
     const [reads, calls] = [t.rig.elementReads.length, t.rig.fixture.calls.length];
-    // the choice holds no version, so the version the rule moved is not what decides
+    // the rule moved the version the choice was offered under, and a choice is bound to it
     const under = { principalId: PERSON, policyVersion: () => Promise.resolve('investigator.g1.s0.m0.r0123456789abcdef'), hiddenTypes: () => hiddenBeside({ entityTypes: [gone], relationshipTypes: [], names: [gone] }) };
     const answer = await answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice: choices[0] }, under)));
-    if (ran === 0) expect(answer).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
-    else expect(answer).toMatchObject({ status: 'answered', route: 'ask' });
-    expect([ranFor(t.rig).length, t.rig.elementReads.length - reads, t.rig.fixture.calls.length - calls]).toEqual([ran, ran, 0]);
+    expect(answer).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
+    expect([ranFor(t.rig).length, t.rig.elementReads.length - reads, t.rig.fixture.calls.length - calls]).toEqual([0, 0, 0]);
   });
 
   it.each([

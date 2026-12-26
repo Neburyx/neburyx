@@ -37,6 +37,8 @@ export interface AssistantContextTurn {
   readonly masked: boolean;
   /** Whether the turn is known to have been written with the mask off; neither is set for a turn that kept no mask, such as one that waits for a confirmation. */
   readonly unmasked?: true;
+  /** Set when what the turn asked is left out of the context: neither its intent nor the roles that intent names is written. */
+  readonly unnamed?: true;
 }
 
 /** A turn of the context as the store gives it, with the id that says which turn of a read of the thread it is. */

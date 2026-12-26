@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ASSISTANT_REFUSAL_SENTENCES } from '@neburyx/contracts';
 import { removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
 import type { RuledRole } from '../../../services/api/src/testing/file-rules.js';
 import { startAssistantRig, type AssistantRig, type AssistantRigOptions } from './assistant-rig.js';
@@ -60,7 +61,7 @@ describe('a reply of the model that names a type hidden from the person', () => 
     ['a sentence about the view', { message: 'What is in view?', replies: [VIEW_ROUTE, READ_VIEW, DONE, sentences('W-1 is in view.', 'W-1 turns a sprocket.')], view: [KEY('widget', 'W-1')] }, 'W-1 is in view.'],
     ['an item of a list', { message: 'List what is in view.', replies: [VIEW_ROUTE, READ_VIEW, DONE, JSON.stringify({ blocks: [{ kind: 'list', items: [{ text: 'W-1 is a widget.', cites: ['n1'] }, { text: 'W-1 carries a flywheel.', cites: ['n1'] }] }] })], view: [KEY('widget', 'W-1')] }, 'W-1 is a widget.'],
     ['a sentence after the tool steps of a question', { message: 'Show W-1.', replies: [ASK_ROUTE, DONE, JSON.stringify({ sentences: [{ text: 'W-1 is listed.', cites: ['r1'] }, { text: 'W-1 meshes with another part.', cites: ['r1'] }] })] }, 'W-1 is listed.'],
-    ['a sentence of the overview beside a verdict refusal', { message: 'Is this owner laundering money?', replies: [route({ route: 'refuse', cause: 'verdict' }), JSON.stringify({ sentences: [{ text: 'A widget is made from a gadget, not from a sprocket.', cites: ['e1'] }] })], view: VIEW }, ''],
+    ['a sentence of the overview beside a verdict refusal', { message: 'Is this owner laundering money?', replies: [route({ route: 'refuse', cause: 'verdict' }), JSON.stringify({ sentences: [{ text: 'A widget is made from a gadget, not from a sprocket.', cites: ['e1'] }] })], view: VIEW }, ASSISTANT_REFUSAL_SENTENCES.verdict],
   ])('does not show %s, which a person it is not hidden from is shown', async (_name, reply, kept) => {
     const open = await answered('administrator', reply);
     expect(open.answer.status).toBe(200);
@@ -70,6 +71,7 @@ describe('a reply of the model that names a type hidden from the person', () => 
     expect(restricted.answer.status).toBe(200);
     expect(JSON.stringify(restricted.answer.body)).not.toMatch(HIDDEN_WORDS);
     expect(JSON.stringify(restricted.answer.body)).toContain(kept);
+    expect(restricted.answer.body).not.toHaveProperty('overview');
   });
 
   it('does not show a sentence of a case summary, which a person it is not hidden from is shown', async () => {
