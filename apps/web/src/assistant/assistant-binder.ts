@@ -64,6 +64,8 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     }
   };
   let status = state.investigation.getState().record?.status;
+  // an answer that named no access was taken while the record gave none: once it gives one, the server is asked to judge it
+  let unjudged = false;
   const syncThread = (): void => {
     const held = session.store.getState();
     const investigation = state.investigation.getState();
@@ -81,6 +83,7 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     }
     const mask = state.mask.getState();
     if (held.investigationId !== investigation.id) {
+      unjudged = false;
       session.clear({ investigationId: investigation.id, mask });
       return;
     }
@@ -94,8 +97,6 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
   const access = heldAccessOf(state);
   // a thread read refused because the record was behind is made again once the record is here; a server that keeps disagreeing is left as a failure
   let refusals = 0;
-  // an answer that named no access was taken while the record gave none: once it gives one, the server is asked to judge it
-  let unjudged = false;
   const drop = (why: 'changed' | 'repointed' | 'unresolved'): void => {
     unjudged = false;
     const held = session.store.getState();
