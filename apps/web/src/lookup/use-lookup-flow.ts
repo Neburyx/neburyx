@@ -1,6 +1,6 @@
 import type { LookupDestination, LookupPrepareResponse } from '@neburyx/contracts';
 import { useEffect, useRef, useState } from 'react';
-import { askedNow, heldAccessOf, isOutOfDate, useHeld, type Made } from '../access/held-access.js';
+import { askedOnce, heldAccessOf, isOutOfDate, useHeld, type Made } from '../access/held-access.js';
 import { isServerFailure, type ApiClient } from '../api/client.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import type { LookupAccess } from './lookup-access.js';
@@ -81,7 +81,7 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
       return;
     }
     if (mine !== generation.current || gone.current || lost.current) return;
-    asked.current = state === undefined ? undefined : askedNow(state, request.sourceId);
+    asked.current = state === undefined ? undefined : askedOnce(state, request.sourceId);
     const done = await client.lookupPrepare({ investigationId: request.investigationId, destinationId: destination.id, ref: request.ref, mask: request.mask });
     if (done.ok) held.add(done.value.approvalToken);
     if (mine !== generation.current || gone.current) {

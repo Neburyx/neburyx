@@ -10,7 +10,7 @@ import type { PanelState } from '../lookup/lookup-flow.js';
 import { LookupPanelContent } from '../lookup/lookup-panel-content.js';
 import { createLookupStore } from '../lookup/lookup-store.js';
 import { accessOf, backend, deferred, REQUEST, type Behaviour } from '../lookup/lookup-test-rig.js';
-import { definitionOk, settle } from '../patterns/patterns-kit.js';
+import { definitionOk, settle, heavyRun, okRun, openBuiltIn, patternsWorkspace, selectAccount, setNumber } from '../patterns/patterns-kit.js';
 import { ran, runWorkspace } from '../patterns/run/run-kit.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
@@ -112,22 +112,24 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(h.store.panel.getState()?.subject).toBeUndefined();
   });
 
-  it('keeps the result and does not draw it while the source has no tag', async () => {
+  it('keeps the result on screen while the source has no tag, and does not draw it when shown again until the tag is back', async () => {
     const h = await panel();
     await h.record.change(undefined);
+    expect(h.item()).not.toBeNull();
+    await h.reopen();
     expect(h.item()).toBeNull();
     expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
     await h.record.change(TAGS);
     expect(h.item()).not.toBeNull();
   });
 
-  it('reads the entity it names before it draws a result it holds, for a person for whom a type is restricted', async () => {
+  it('draws a result as it arrives, and reads the entity it names before it draws it again, for a person for whom a type is restricted', async () => {
     const h = await panel({ restricted: true });
     await flush();
-    expect(h.reads.calls.map((call) => call.entities.map((ref) => ref.stableId))).toEqual([['r-1']]);
+    expect(h.reads.calls).toEqual([]);
     expect(h.item()).not.toBeNull();
     await h.reopen();
-    expect(h.reads.calls).toHaveLength(2);
+    expect(h.reads.calls.map((call) => call.entities.map((ref) => ref.stableId))).toEqual([['r-1']]);
     expect(h.item()).not.toBeNull();
   });
 
@@ -182,11 +184,10 @@ describe('a pattern run on the page, when access changes', () => {
     expect(h.runs).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the result and does not draw it while the source has no tag', async () => {
+  it('keeps the result on screen while the source has no tag, and runs nothing', async () => {
     const h = await result();
     await h.record.change(undefined);
-    expect(h.shown()).toBeNull();
-    expect(screen.getByRole('button', { name: HELD_RETRY })).toBeTruthy();
+    expect(h.shown()).not.toBeNull();
     await h.record.change(TAGS);
     expect(h.shown()).not.toBeNull();
     expect(h.runs).toHaveBeenCalledTimes(1);
@@ -243,7 +244,12 @@ describe('a pattern run shown again to a person for whom a type is restricted', 
 
   it('is checked before it is drawn once the source has a tag again, and offers Try again while the source cannot be reached', async () => {
     const h = await twoPages();
+    await h.press(/^Next/);
     await h.record.change(undefined);
+    expect(h.matches()).not.toBeNull();
+    // the page turned back to is shown again: it waits for a tag, and then for the check
+    await h.press(/Previous$/);
+    expect(h.matches()).toBeNull();
     h.reads.fail('SOURCE_UNAVAILABLE');
     await h.record.change(TAGS);
     await settle();
@@ -253,5 +259,62 @@ describe('a pattern run shown again to a person for whom a type is restricted', 
     await h.press(/^Try again$/);
     expect(h.matches()).not.toBeNull();
     expect(h.figure()).toBeNull();
+  });
+});
+
+describe('a preset run held on the list, when the list is left or the source has no tag', () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => {
+    cleanup();
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  });
+
+  async function preset({ restricted = true, heavy = false, untagged = false } = {}) {
+    const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, ...(restricted ? { reusable: false, access: ACCESS } : {}) };
+    const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
+    const reads = refReads();
+    const kit = await patternsWorkspace({ me: signedIn, run: async () => ({ ok: true, value: heavy ? heavyRun() : okRun(['acc-2']) }), readRefs: reads.readRefs });
+    const record = heldRecord(kit.state, { restricted });
+    await settle();
+    if (untagged) await record.change(undefined);
+    await openBuiltIn();
+    selectAccount(kit.state, 'acc-1');
+    setNumber('Max matching accounts', '100');
+    await userEvent.click(screen.getByRole('button', { name: 'Run pattern' }));
+    await settle();
+    const leaveAndReturn = async () => {
+      await userEvent.click(screen.getByRole('button', { name: /New pattern/ }));
+      await settle();
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await settle();
+    };
+    return { record, reads, leaveAndReturn };
+  }
+
+  it('is read by reference again once the builder is left for the list', async () => {
+    const h = await preset();
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(h.reads.calls).toHaveLength(0);
+    await h.leaveAndReturn();
+    expect(h.reads.calls).toHaveLength(1);
+    expect(screen.getByRole('table')).toBeTruthy();
+  });
+
+  it('drops a heavy stop, whose figure cannot be checked, when a restricted person returns to it', async () => {
+    const h = await preset({ heavy: true });
+    expect(screen.getByText(/Estimated/)).toBeTruthy();
+    await h.leaveAndReturn();
+    expect(screen.queryByText(/Estimated/)).toBeNull();
+    expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
+  });
+
+  it('is never drawn once a tag is given where it was run while the source had none', async () => {
+    const h = await preset({ restricted: false, untagged: true });
+    expect(screen.queryByRole('table')).toBeNull();
+    await h.record.change(TAGS);
+    await settle();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
   });
 });

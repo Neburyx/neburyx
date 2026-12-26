@@ -106,22 +106,27 @@ export function useSummary(onClose: () => void): SummaryModel {
       if (open.signal.aborted) return;
       controller.current = undefined;
       const settled = settledOf(result);
-      if ('draft' in settled) {
-        // a draft made under other access than the record says now stores nothing, and the record is read again
-        const made = { sourceId, under: heldUnderOf(settled.draft) };
+      const carried = 'draft' in settled ? settled.draft : settled.outcome.kind === 'unsupported' || settled.outcome.kind === 'too-large' ? settled.outcome.response : undefined;
+      const made = carried === undefined ? undefined : { sourceId, under: heldUnderOf(carried) };
+      if (made !== undefined) {
+        // what was made under other access than the record says now stores nothing, and the record is read again; so does what says nothing of the access of a source the record tags, as an answer replayed can
         const access = heldAccessOf(state);
         const standing = access.standing(made);
-        if (isOutOfDate(standing)) {
-          patch({ draft: undefined, made: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: standing } } });
+        const untold = made.under === undefined && access.tagsOf(sourceId) !== undefined;
+        if (isOutOfDate(standing) || untold) {
+          patch({ draft: undefined, made: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: isOutOfDate(standing) ? standing : 'unresolved' } } });
           setFocus('title');
           access.reread();
           return;
         }
+      }
+      if ('draft' in settled) {
         session.setState({ ...session.getState(), made, draft: { response: settled.draft, entries: citationEntries(settled.draft, state.loadedGraph()), edits: new Map(), viewLine: loadedLine(state.visibleGraph()), arrivedAt: Date.now() }, attempt: { kind: 'idle' }, copy: { kind: 'idle' } });
         setFocus('draft');
         return;
       }
-      patch({ attempt: { kind: 'outcome', outcome: settled.outcome } });
+      // a draft on screen keeps the access it was made under
+      patch({ attempt: { kind: 'outcome', outcome: settled.outcome }, ...(made !== undefined && session.getState().draft === undefined ? { made } : {}) });
       setFocus('title');
     });
   }, [client, investigationId, mask, patch, session, setFocus, sourceChanged, sourceId, state]);

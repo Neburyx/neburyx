@@ -15,6 +15,8 @@ export interface HeldUnder {
 export interface Made {
   readonly sourceId: string | null;
   readonly under: HeldUnder | undefined;
+  /** Set on something asked for while its source gave no tag: it was stamped with none, so once one is given nothing can say it may be shown. */
+  readonly unstamped?: true;
 }
 
 /** The tags an answer, or a source of `/v1/me`, carries. */
@@ -43,6 +45,8 @@ export interface HeldAccess {
   standing(made: Made | undefined): Standing;
   /** Whether something listed from a source may be offered: not while the record cannot be read, nor while it lists the source with no tag. */
   offerable(sourceId: string): boolean;
+  /** Whether the record, as read last, lists the source and gives it no tag for now. */
+  untagged(sourceId: string | null): boolean;
   /** The tags the record gives a source now. */
   tagsOf(sourceId: string | null): HeldUnder | undefined;
   /** Reads the record again, for an answer that shows it is behind. */
@@ -68,6 +72,7 @@ function create(): Bound {
   return {
     record: readable(record),
     tagsOf,
+    untagged: (sourceId) => !unwatched() && !record.getState().failed && listed(sourceId) !== undefined && tagsOf(sourceId) === undefined,
     offerable(sourceId) {
       return unwatched() || (!record.getState().failed && (listed(sourceId) === undefined || tagsOf(sourceId) !== undefined));
     },
@@ -76,6 +81,7 @@ function create(): Bound {
       const { me, failed } = record.getState();
       const under = made?.under;
       const now = tagsOf(made?.sourceId ?? null);
+      if (me !== undefined && !failed && now !== undefined && made?.unstamped === true) return 'repointed';
       if (me === undefined || failed || now === undefined || under === undefined) return 'unchecked';
       if (under.identity !== now.identity) return 'repointed';
       return under.allowance === now.allowance ? 'current' : 'changed';
@@ -154,7 +160,31 @@ export function useAccessKey(state: ClientState, sourceId: string | null): strin
 }
 
 /** What something asked for now is made under: the tags the record gives its source at this moment. */
-export const askedNow = (state: ClientState, sourceId: string | null): Made => ({ sourceId, under: heldAccessOf(state).tagsOf(sourceId) });
+export function askedNow(state: ClientState, sourceId: string | null): Made {
+  const under = heldAccessOf(state).tagsOf(sourceId);
+  return { sourceId, under };
+}
+
+/** As `askedNow`, for something that is dropped rather than kept where it was asked for with no tag: it can be asked for again. */
+export function askedOnce(state: ClientState, sourceId: string | null): Made {
+  const made = askedNow(state, sourceId);
+  return made.under === undefined ? { ...made, unstamped: true } : made;
+}
+
+/**
+ * Whether what is on screen stays there while its source gives no tag for now: it was drawn before the tag went, and nothing of it has arrived since. Something shown again, or arriving meanwhile, waits.
+ */
+export function useStaysOnScreen(state: ClientState | undefined, made: Made | undefined, standing: Standing | 'checking', items: readonly object[]): boolean {
+  const access = state === undefined ? undefined : heldAccessOf(state);
+  const untagged = useStoreSelector(access?.record ?? UNREAD, () => access?.untagged(made?.sourceId ?? null) ?? false);
+  // what was on screen at the last drawing under access that could be compared
+  const drawn = useRef<readonly object[]>([]);
+  const stays = untagged && standing === 'unchecked' && items.length > 0 && items.every((item) => drawn.current.includes(item));
+  useEffect(() => {
+    if (standing === 'current') drawn.current = items;
+  });
+  return stays;
+}
 
 /** How something held stands, followed as the record is read; current while nothing is held, and in a part of the app drawn without its state, where nobody's record is read. */
 export function useHeld(state: ClientState | undefined, made: Made | undefined): Standing {

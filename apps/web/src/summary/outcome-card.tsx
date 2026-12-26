@@ -1,4 +1,4 @@
-import { clearedLine } from '../access/held-notice.js';
+import { clearedLine, useTakesLostFocus } from '../access/held-notice.js';
 import { useEffect, useState } from 'react';
 import { failureWords, retryAfterMsOf } from '../failure-words.js';
 import { FAILURE_KIND_TEXT, SUMMARY_COPY, TOO_LARGE_ELEMENTS_TEXT, TOO_LARGE_TEXT, tooLargeFigure } from './copy.js';
@@ -83,8 +83,10 @@ function TryAgain({ waitMs, onTryAgain }: { readonly waitMs: number | undefined;
 /** The latest attempt's outcome when it is not a draft: one fixed sentence and the right next step; it never holds text from the provider. */
 export function OutcomeCard({ outcome, sourceId, onTryAgain, onReturn }: OutcomeCardProps) {
   const words = wordsOf(outcome, sourceId);
+  // what was cleared may have held the focus
+  const card = useTakesLostFocus<HTMLElement>(outcome.kind === 'cleared');
   return (
-    <section className="summary-outcome" aria-labelledby="summary-outcome-title">
+    <section ref={card} className="summary-outcome" aria-labelledby="summary-outcome-title" tabIndex={-1}>
       {words.icon === undefined ? null : <Icon kind={words.icon} />}
       <h3 id="summary-outcome-title" tabIndex={-1} data-summary-focus="title">
         {words.title}

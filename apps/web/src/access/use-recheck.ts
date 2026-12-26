@@ -18,6 +18,12 @@ export interface HeldResult {
   readonly made: Made | undefined;
   readonly standing: Standing | 'checking';
   readonly mask: boolean;
+  /** It is on screen already and stays there while its source gives no tag: nothing is judged again. */
+  readonly stays?: boolean;
+  /** It is held and not on screen, as a card left for another is. */
+  readonly hidden?: boolean;
+  /** Nothing it holds can be read by reference, so where it would be checked it is dropped. */
+  readonly uncheckable?: boolean;
   /** What it cites and names. */
   refs(): ElementRefs;
   /** Takes it from the page: something it names is not there for this person. */
@@ -28,32 +34,48 @@ export interface HeldResult {
 export const useRestricted = (state: ClientState | undefined, sourceId: string | null | undefined): boolean =>
   useStoreSelector(state === undefined ? UNREAD : heldAccessOf(state).record, ({ me }) => me?.sources.some((source) => source.sourceId === sourceId && (source as { readonly reusable?: boolean }).reusable === false && heldUnderOf(source) !== undefined) ?? false);
 
+/** The results that have been on screen, so that one that arrived where nothing showed it is drawn as it came. */
+const DRAWN = new WeakSet<object>();
+
 /**
- * Where a type is restricted for the person, a node can gain a hidden label without any tag changing, so what is shown again is first read by reference: a result that was there when the panel was mounted, that was left and is back, or that could not be checked for a while.
+ * Where a type is restricted for the person, a node can gain a hidden label without any tag changing, so what is shown again is first read by reference: a result that was on screen before the panel was mounted, that was left and is back, or that could not be checked for a while.
  */
 export function useRecheck(state: ClientState | undefined, held: HeldResult): { readonly recheck: Recheck; readonly again: () => void } {
   const access = state === undefined ? undefined : heldAccessOf(state);
   const client = useApiClientWhenProvided();
   const readMe = useReadMeWhenProvided();
-  const { result, made, standing } = held;
-  const [seen] = useState(() => new WeakSet<object>(result === undefined ? [] : [result]));
-  // a result that was left for another and is back, as a kept page is, is shown again
+  const { result, made, standing, stays = false, hidden = false } = held;
+  const [seen] = useState(() => new WeakSet<object>(result !== undefined && DRAWN.has(result) ? [result] : []));
   const last = useRef(result);
   if (last.current !== result) {
-    if (last.current !== undefined) seen.add(last.current);
+    if (result !== undefined && DRAWN.has(result)) seen.add(result);
     last.current = result;
   }
-  if (result !== undefined && standing === 'unchecked') seen.add(result);
+  if (result !== undefined && !stays && (standing === 'unchecked' || (hidden && DRAWN.has(result)))) seen.add(result);
   const restricted = useRestricted(state, made?.sourceId);
   const [verdict, setVerdict] = useState<{ readonly result: object; readonly passed: boolean } | undefined>(undefined);
+  // while it is not on screen, or may not be, what was judged before counts for nothing
+  const away = !stays && (standing !== 'current' || hidden);
+  if (away && verdict !== undefined) setVerdict(undefined);
   const latest = useRef(held);
   latest.current = held;
   const needed = result !== undefined && restricted && seen.has(result);
-  const recheck: Recheck = !needed ? 'unneeded' : verdict?.result !== result || standing !== 'current' ? 'checking' : verdict.passed ? 'passed' : 'failed';
-  const due = needed && standing === 'current' && verdict?.result !== result;
+  const recheck: Recheck = !needed ? 'unneeded' : verdict?.result !== result || away ? 'checking' : verdict.passed ? 'passed' : 'failed';
+  const due = needed && !away && !stays && verdict?.result !== result;
+  const shown = useRef(recheck);
+  if (!stays) shown.current = recheck;
 
   useEffect(() => {
-    if (!due || result === undefined || client === undefined || readMe === undefined || access === undefined) return undefined;
+    if (result !== undefined && !away && !stays && (recheck === 'unneeded' || recheck === 'passed')) DRAWN.add(result);
+  });
+
+  useEffect(() => {
+    if (!due || result === undefined) return undefined;
+    if (latest.current.uncheckable === true) {
+      latest.current.drop();
+      return undefined;
+    }
+    if (client === undefined || readMe === undefined || access === undefined) return undefined;
     let live = true;
     const run = async (): Promise<void> => {
       // the reads of one check must be under the access the record gives now; after one change it is read and checked once more
@@ -86,7 +108,7 @@ export function useRecheck(state: ClientState | undefined, held: HeldResult): { 
   }, [due, result]);
 
   return {
-    recheck,
+    recheck: stays ? shown.current : recheck,
     again: () => {
       setVerdict(undefined);
       access?.reread();

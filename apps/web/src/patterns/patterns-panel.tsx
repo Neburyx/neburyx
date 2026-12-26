@@ -50,9 +50,10 @@ import { SavedPresetRun } from './saved/saved-run-area.js';
 import { createSavedRunStore } from './saved/saved-run-store.js';
 import { isReadable, kindLineOf, type ReadablePattern } from './saved/saved-model.js';
 import { boundedRead } from '../api/read-wait.js';
-import { askedNow, heldAccessOf } from '../access/held-access.js';
+import { askedOnce, heldAccessOf } from '../access/held-access.js';
 import { namedRefs } from '../access/check-refs.js';
 import { useHeldItem } from '../access/use-held-item.js';
+import { OnScreenProvider } from '../access/on-screen.js';
 import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../access/held-notice.js';
 
 type Reason = Extract<ListedPattern['availability'], { status: 'unavailable' }>['reasons'][number];
@@ -154,7 +155,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const role = usePatternRoleWhenProvided();
   const reloadMe = useReloadMeWhenProvided();
   const clientState = useClientState();
-  const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask, () => askedNow(clientState, sourceId)), [client, sourceId, mask, clientState]);
+  const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask, () => askedOnce(clientState, sourceId)), [client, sourceId, mask, clientState]);
   useEffect(() => () => presetStore.dispose(), [presetStore]);
   const presetView = useStoreSelector(presetStore, (current) => current);
   const timeoutMs = sourceId === null ? undefined : answeredData(shell.sources)?.items.find((item) => item.id === sourceId)?.timeoutMs;
@@ -454,6 +455,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
               </button>
             </div>
           ) : null}
+          <OnScreenProvider value={view === 'list'}>
           <div hidden={view !== 'list'}>
             {templates.state.phase === 'loading' && templateData === undefined ? (
               <p className="search-panel-note" role="status">
@@ -494,6 +496,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
               }
             />
           </div>
+          </OnScreenProvider>
           {view === 'saved-preset' && savedItem !== undefined && templateData !== undefined ? (
             <SavedPresetRun
               client={client}
@@ -765,7 +768,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
   }, [run.failure]);
 
 
-  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, run.drop, { result: run.result, mask, refs: () => namedRefs(run.result) });
+  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, run.drop, { result: run.result, heavy: run.heavy, other: run.result !== undefined && run.result.presetId !== preset.id, mask, refs: () => namedRefs(run.result) });
   const heavy = run.heavy === undefined || kept.hidden ? undefined : heavyDecisionOfRun(run.heavy);
   const timeout = source?.timeoutMs;
   const failure = run.failure === undefined ? undefined : refusalInFormWords(failureView(run.failure, sourceName), run.failure, preset);

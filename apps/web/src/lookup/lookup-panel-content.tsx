@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { namedRefs } from '../access/check-refs.js';
-import { heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
+import { heldAccessOf, isOutOfDate, useHeld, useStaysOnScreen } from '../access/held-access.js';
 import { HeldNotice } from '../access/held-notice.js';
 import { useRecheck } from '../access/use-recheck.js';
 import { useClientStateWhenProvided } from '../state/context.js';
@@ -20,10 +20,12 @@ export function LookupPanelContent({ store }: { readonly store: LookupStore }) {
     if (held !== undefined && isOutOfDate(standing)) store.showPanel(cleared(held, standing));
   }, [held, standing]);
   const result = held?.outcome.kind === 'answer' ? held.outcome.answer : undefined;
+  const stays = useStaysOnScreen(state, held?.made, standing, result === undefined ? [] : [result]);
   const { recheck, again } = useRecheck(state, {
     result,
     made: held?.made,
     standing,
+    stays,
     mask: held?.named?.mask ?? false,
     refs: () => held?.named?.refs ?? namedRefs(undefined),
     drop: () => held !== undefined && store.showPanel(cleared(held, 'unresolved')),
@@ -33,5 +35,5 @@ export function LookupPanelContent({ store }: { readonly store: LookupStore }) {
   const instead = recheck === 'checking' ? null : recheck === 'failed' ? <HeldNotice why="unchecked" onRetry={again} /> : undefined;
   // the dropped one is drawn at once, not after the effect: the result is not on screen for a frame
   const shown = isOutOfDate(standing) ? cleared(held, standing) : held;
-  return <LookupPanel state={shown} onClose={store.closePanel} onRetry={standing === 'unchecked' && state !== undefined ? heldAccessOf(state).reread : undefined} {...(instead === undefined || isOutOfDate(standing) ? {} : { instead })} />;
+  return <LookupPanel state={shown} onClose={store.closePanel} onRetry={standing === 'unchecked' && !stays && state !== undefined ? heldAccessOf(state).reread : undefined} {...(instead === undefined || isOutOfDate(standing) ? {} : { instead })} />;
 }

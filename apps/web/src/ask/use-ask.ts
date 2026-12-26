@@ -99,23 +99,24 @@ export function useAsk(onClose: () => void): AskModel {
       if (signal.aborted) return;
       controller.current = undefined;
       if (result.ok) {
+        // an answer made under other access than the record says now stores nothing, and the record is read again; so does a refusal that names what the source holds
+        const made = { sourceId, under: heldUnderOf(result.value) };
+        const access = heldAccessOf(state);
+        const standing = access.standing(made);
+        const holdsNothing = 'refused' in result.value && result.value.refused.valueNotFit === undefined;
+        if (!holdsNothing && isOutOfDate(standing)) {
+          patch({ made: undefined, stage: { kind: 'access-cleared', why: standing } });
+          setFocus('note');
+          access.reread();
+          return;
+        }
+        if (!holdsNothing) patch({ made });
         if ('refused' in result.value) {
           setStage({ kind: 'refused', refused: result.value.refused });
           setFocus('title');
           return;
         }
         const { answered } = result.value;
-        // an answer made under other access than the record says now stores nothing, and the record is read again
-        const made = { sourceId, under: heldUnderOf(result.value) };
-        const access = heldAccessOf(state);
-        const standing = access.standing(made);
-        if (isOutOfDate(standing)) {
-          patch({ made: undefined, stage: { kind: 'access-cleared', why: standing } });
-          setFocus('note');
-          access.reread();
-          return;
-        }
-        patch({ made });
         setStage(answered.continueToken === undefined ? { kind: 'answered', answer: answered, seconds: seconds(began), added: undefined } : { kind: 'heavy', answer: answered, token: answered.continueToken, seconds: seconds(began) });
         setFocus('title');
         return;

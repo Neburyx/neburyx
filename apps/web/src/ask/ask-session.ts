@@ -45,7 +45,7 @@ export function askSessionAfterMaskChange(held: AskSessionState, mask: boolean):
 }
 
 /** Whether the stage draws something read under the person's access, which is judged again before it is drawn. */
-export const holdsAnswer = (stage: AskStage): boolean => stage.kind === 'answered' || stage.kind === 'heavy' || (stage.kind === 'failed' && stage.heavy !== undefined);
+export const holdsAnswer = (stage: AskStage): boolean => stage.kind === 'answered' || stage.kind === 'heavy' || (stage.kind === 'failed' && stage.heavy !== undefined) || (stage.kind === 'refused' && stage.refused.valueNotFit !== undefined);
 
 /** The session once the record has been read: an answer, or a hold, made under other access or against another source is gone, and its line stands in its place. */
 export function askSessionAfterAccess(held: AskSessionState, standing: Standing): AskSessionState {

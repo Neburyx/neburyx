@@ -1,7 +1,7 @@
-import { useStanding } from '../access/held-access.js';
+import { useStanding, useStaysOnScreen } from '../access/held-access.js';
 import { namedRefs } from '../access/check-refs.js';
 import { useRecheck } from '../access/use-recheck.js';
-import { leftOutOf, summarySessionAfterRecheck, useSummarySession } from './summary-session.js';
+import { leftOutOf, summarySessionAfterRecheck, useSummarySession, heldOutcomeOf, summarySessionWithoutOutcome } from './summary-session.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useClientState } from '../state/context.js';
 import { useEffect, useRef, useMemo } from 'react';
@@ -44,13 +44,21 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
   const { draft, attempt } = model.state;
   const generating = attempt.kind === 'generating';
   const outcome = attempt.kind === 'outcome' ? attempt.outcome : undefined;
-  const holds = draft !== undefined;
-  const held = useStanding(useClientState(), model.state.made, holds);
   const session = useSummarySession();
-  const { recheck, again } = useRecheck(useClientState(), { result: draft?.response, made: model.state.made, standing: held.standing, mask: model.state.mask, refs: () => namedRefs(draft?.response.citations), drop: () => session.setState(summarySessionAfterRecheck(session.getState())) });
+  const heldOutcome = heldOutcomeOf(model.state);
+  const holds = draft !== undefined || heldOutcome !== undefined;
+  const clientState = useClientState();
+  const held = useStanding(clientState, model.state.made, holds);
+  const stays = useStaysOnScreen(clientState, model.state.made, held.standing, [draft?.response, heldOutcome].filter((item) => item !== undefined));
+  const judged = { made: model.state.made, standing: held.standing, stays, mask: model.state.mask };
+  const { recheck, again } = useRecheck(clientState, { ...judged, result: draft?.response, refs: () => namedRefs(draft?.response.citations), drop: () => session.setState(summarySessionAfterRecheck(session.getState())) });
+  // the text sent and the figures of an outcome hold no reference
+  const outcomeCheck = useRecheck(clientState, { ...judged, result: heldOutcome, uncheckable: true, refs: () => namedRefs(undefined), drop: () => session.setState(summarySessionWithoutOutcome(session.getState())) });
   const failed = recheck === 'failed';
+  const standing = held.standing !== 'current' && !stays ? held.standing : undefined;
   // a held draft is not drawn before the record is read again and, under a restricted type, what it cites with it, nor while either cannot be checked
-  const withheld = !holds ? undefined : held.standing !== 'current' ? held.standing : failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined;
+  const withheld = !holds ? undefined : (standing ?? (failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined));
+  const outcomeWithheld = heldOutcome !== undefined && (standing !== undefined || outcomeCheck.recheck === 'checking');
   // judged when the check passes: what is typed after that is the person's own
   const leftOut = useMemo(() => (recheck !== 'passed' || draft === undefined ? undefined : leftOutOf(draft)), [recheck, draft?.response]);
   const begin = useRef(model.begin);
@@ -121,7 +129,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
             </div>
           </section>
         ) : null}
-        {outcome !== undefined ? <OutcomeCard outcome={outcome} sourceId={model.sourceId ?? ''} onTryAgain={model.generate} onReturn={returnToGraph} /> : null}
+        {outcome !== undefined && !outcomeWithheld ? <OutcomeCard outcome={outcome} sourceId={model.sourceId ?? ''} onTryAgain={model.generate} onReturn={returnToGraph} /> : null}
         {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={failed ? again : held.again} focus={{ 'data-summary-focus': 'title' }} /> : null}
         {draft !== undefined && withheld === undefined ? <DraftCard draft={draft} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={model.copy} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={() => model.askAbout(leftOut)} leftOut={leftOut} /> : null}
       </div>

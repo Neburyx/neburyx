@@ -53,16 +53,28 @@ export function summarySessionAfterMaskChange(held: SummarySessionState, mask: b
   return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask, attempt: hadSomething && held.investigationId !== null ? { kind: 'outcome', outcome: { kind: 'cleared', reason: 'masking' } } : { kind: 'idle' } };
 }
 
-/** The session once the record has been read: a draft made under other access or against another source is gone with its edits, and the person is told why. */
+/** What an outcome on screen holds of the source: the text that was sent for a draft with no support, or the figures of one that was too large. */
+export function heldOutcomeOf({ attempt }: SummarySessionState): object | undefined {
+  return attempt.kind === 'outcome' && (attempt.outcome.kind === 'unsupported' || attempt.outcome.kind === 'too-large') ? attempt.outcome.response : undefined;
+}
+
+const holdsSomething = (held: SummarySessionState): boolean => held.draft !== undefined || heldOutcomeOf(held) !== undefined;
+
+/** The session once the record has been read: a draft, or an outcome that holds something, made under other access or against another source is gone, and the person is told why. */
 export function summarySessionAfterAccess(held: SummarySessionState, standing: Standing): SummarySessionState {
-  if (held.draft === undefined || !isOutOfDate(standing)) return held;
+  if (!holdsSomething(held) || !isOutOfDate(standing)) return held;
   return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask: held.mask, copies: held.copies, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: standing } } };
 }
 
 /** The session once something the draft names was found to be no longer there: the draft is gone with its edits. */
 export function summarySessionAfterRecheck(held: SummarySessionState): SummarySessionState {
-  if (held.draft === undefined) return held;
+  if (!holdsSomething(held)) return held;
   return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask: held.mask, copies: held.copies, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } };
+}
+
+/** The session once an outcome that holds something can no longer be checked: it is gone, and a draft beside it stays. */
+export function summarySessionWithoutOutcome(held: SummarySessionState): SummarySessionState {
+  return heldOutcomeOf(held) === undefined ? held : { ...held, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } };
 }
 
 /** The sentences, by position, that may not be said again where a type is restricted: each is judged as it reads now, an edit included. */

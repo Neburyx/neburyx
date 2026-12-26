@@ -30,7 +30,7 @@ import { useChangeFlow } from './use-change-flow.js';
 import { useAddMatches } from './use-add-matches.js';
 import { usePatternPreview } from './use-preview.js';
 import { useStartEntity } from './use-start-entity.js';
-import { askedNow } from '../../access/held-access.js';
+import { askedOnce } from '../../access/held-access.js';
 import { namedRefs } from '../../access/check-refs.js';
 import { useHeldItem } from '../../access/use-held-item.js';
 import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../../access/held-notice.js';
@@ -101,14 +101,14 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   const evidence = useEvidenceHandle();
   const key = useMemo(() => JSON.stringify(definition), [definition]);
   const savedId = saved?.item.id;
-  const store = useMemo(() => createDefinitionRunStore(savedId === undefined ? definitionRunRequest(client, sourceId, mask) : savedRunRequest(client, sourceId, savedId, mask), () => askedNow(state, sourceId)), [client, sourceId, mask, savedId, state]);
+  const store = useMemo(() => createDefinitionRunStore(savedId === undefined ? definitionRunRequest(client, sourceId, mask) : savedRunRequest(client, sourceId, savedId, mask), () => askedOnce(state, sourceId)), [client, sourceId, mask, savedId, state]);
   useEffect(() => () => store.dispose(), [store]);
   const run = useStoreSelector(store, (view) => view);
   // what a run left, or is waiting for, is dropped once the source allows the person something else
   const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, () => {
     store.reset();
     setStage('preview');
-  }, { result: run.result?.answer, mask, refs: () => namedRefs(run.result?.answer) });
+  }, { result: run.result?.answer, heavy: run.heavy, mask, refs: () => namedRefs(run.result?.answer) });
   const listedReasons = saved?.item.availability.status === 'unavailable' ? saved.item.availability.reasons : undefined;
   const reasons = run.unavailable?.reasons ?? listedReasons;
   // a stored value the person was not given cannot be put into words; the run of the stored pattern names it by id and stays on

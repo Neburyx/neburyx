@@ -106,6 +106,14 @@ describe('a drafted summary held on the page when access changes', () => {
     expect(h.sent()).toBe(1);
   });
 
+  it('moves the focus to the line that says so when what was cleared held it', async () => {
+    const h = await openWithDraft();
+    act(() => (sentence() as HTMLTextAreaElement).focus());
+    await h.record.change(OTHER_ALLOWANCE);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent).toContain(CLEARED_LINE);
+  });
+
   it('goes with the words for not checked when the source was pointed elsewhere', async () => {
     const h = await openWithDraft();
     await h.record.change(OTHER_IDENTITY);
@@ -211,5 +219,35 @@ describe('a drafted summary shown again to a person for whom a type is restricte
     expect(note(UNCHECKED_LINE)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(h.sent()).toBe(1);
+  });
+});
+
+describe('the text sent for a draft with no support, held on the page', () => {
+  const UNSUPPORTED = { status: 'unsupported', removedCount: 2, coverage: { retrieval: '2 shown', summary: 'none cited' }, sent: 'the-held-text', model: 'stub-model', calls: 3 } as unknown as SummaryResponse;
+  const held = () => screen.queryByText('the-held-text');
+
+  async function unsupported(options: { readonly restricted?: boolean } = {}) {
+    const h = harness({ ...options, draft: UNSUPPORTED });
+    await h.open();
+    await screen.findByRole('button', { name: 'Regenerate' });
+    expect(held()).not.toBeNull();
+    return h;
+  }
+
+  it('goes when the source allows something else now', async () => {
+    const h = await unsupported();
+    await h.record.change(OTHER_ALLOWANCE);
+    expect(held()).toBeNull();
+    expect(note(CLEARED_LINE)).toBeTruthy();
+    expect(h.sent()).toBe(1);
+  });
+
+  it('is dropped, as nothing in it can be read again, when a restricted person is shown it again', async () => {
+    const h = await unsupported({ restricted: true });
+    await h.close();
+    await h.open();
+    expect(held()).toBeNull();
+    expect(note(UNCHECKED_LINE)).toBeTruthy();
+    expect(h.reads.calls).toEqual([]);
   });
 });

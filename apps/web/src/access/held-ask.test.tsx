@@ -10,7 +10,7 @@ import { createClientState, type ClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { createPanelRegistry, type PanelEntry } from '../workspace/panel-registry.js';
 import { createToolRegistry, ToolsProvider } from '../workspace/tool-registry.js';
-import { ACCESS_CHANGED_LINE, UNCHECKED_LINE } from './copy.js';
+import { ACCESS_CHANGED_LINE, UNCHECKED_LINE, CLEARED_LINE } from './copy.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 
 const unbind: (() => void)[] = [];
@@ -149,11 +149,14 @@ describe('an Ask answer held on the page when access changes', () => {
     expect(screen.getByText(ACCESS_CHANGED_LINE, { selector: '.held-notice p' })).toBeTruthy();
   });
 
-  it('is kept but not drawn while the source has no tag, then shown under the same tag', async () => {
+  it('stays on screen while the source has no tag; shown again it is kept and not drawn, then shown under the same tag', async () => {
     const h = harness();
     await h.open();
     await h.ask();
     await h.record.change(undefined);
+    expect(shown()).not.toBeNull();
+    await h.close();
+    await h.open();
     expect(shown()).toBeNull();
     expect(screen.getByText(UNCHECKED_LINE, { selector: '.held-notice p' })).toBeTruthy();
     await h.record.change(TAGS);

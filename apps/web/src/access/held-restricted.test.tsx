@@ -212,3 +212,63 @@ describe('an Ask answer shown again to a person for whom a type is restricted', 
     expect(h.reads.calls).toHaveLength(1);
   });
 });
+
+describe('what an Ask stage holds besides an answer', () => {
+  const REFUSED: AskAnswer = {
+    refused: {
+      cause: 'value-not-fit',
+      sentence: 'A held sentence of the refusal.',
+      intent: 'shared-devices',
+      valueNotFit: { kind: 'other-type', needed: 'kind-b', found: 'kind-a', citation: { ref: { sourceId: 'a', entityType: 'kind-a', stableId: 'acc-9' }, title: 'the-held-title', type: 'kind-a' } },
+    },
+  };
+  const HEAVY: AskAnswer = {
+    answered: { intent: 'paths-between', entities: { first: 'a', second: 'z' }, outcome: 'partial', continueToken: 'ctk_abc', result: { templateId: 'shortest-paths', result: { status: 'heavy', estimate: { quality: 'lowerBound', value: 500, scope: 'paths:estimate' }, threshold: 500, continueLimit: 25, warnings: [] } } },
+  };
+  const title = () => screen.queryByText(/the-held-title/);
+
+  it('drops a refusal that names an element when the source allows something else', async () => {
+    const h = harness({ restricted: false, answer: REFUSED });
+    await h.answered();
+    expect(title()).not.toBeNull();
+    await h.record.change(OTHER_ALLOWANCE);
+    expect(title()).toBeNull();
+    expect(line(ACCESS_CHANGED_LINE)).not.toBeNull();
+  });
+
+  it('reads the element a refusal names before showing it again, and drops it once it does not resolve', async () => {
+    const h = harness({ answer: REFUSED });
+    await h.answered();
+    h.reads.remove('acc-9');
+    await h.reopen();
+    expect(h.reads.calls[0]?.entities.map((ref) => ref.stableId)).toEqual(['acc-9']);
+    expect(title()).toBeNull();
+    expect(line(UNCHECKED_LINE)).not.toBeNull();
+  });
+
+  it('drops a heavy stop, whose figure cannot be checked, when a restricted person is shown it again', async () => {
+    const h = harness({ answer: HEAVY });
+    await h.answered();
+    expect(screen.getByText('≥ 500 matches')).toBeTruthy();
+    await h.reopen();
+    expect(screen.queryByText('≥ 500 matches')).toBeNull();
+    expect(line(UNCHECKED_LINE)).not.toBeNull();
+    expect(h.reads.calls).toEqual([]);
+  });
+
+  it('judges an answer again after a spell in which nothing could be compared, whatever it passed before', async () => {
+    const h = harness();
+    await h.answered();
+    await h.reopen();
+    expect(h.reads.calls).toHaveLength(1);
+    h.record.fail();
+    await h.record.readAgain();
+    expect(shown()).toBeNull();
+    h.reads.remove('acc-2');
+    h.record.restore();
+    await h.record.readAgain();
+    expect(h.reads.calls).toHaveLength(2);
+    expect(shown()).toBeNull();
+    expect(line(UNCHECKED_LINE)).not.toBeNull();
+  });
+});
