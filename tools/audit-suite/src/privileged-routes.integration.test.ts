@@ -8,9 +8,12 @@ import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate
 import { CLASSIFY_ONE, DONE, ROUTE_TO_W1 } from '../../../services/api/src/testing/ai-delivery-paths.js';
 import { startModelStub } from '../../../services/api/src/testing/ai-delivery-rig.js';
 import { makeAskFolder, removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
+import { MARKER, marked } from '../../../services/api/src/testing/audit-markers.js';
 import { rows } from '../../../services/api/src/testing/database.js';
-import { useInstallations, type Installation, type Mode, type Sent, type Session } from '../../../services/api/src/testing/installation.js';
-import { destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../../../services/api/src/testing/lookup.js';
+import type { Installation, Mode, Sent, Session } from '../../../services/api/src/testing/installation.js';
+import { destinationOf, LOOKUP_HOST, lookupFileText, makeLookupFile, removeLookupFolders } from '../../../services/api/src/testing/lookup.js';
+import { expectNothingMarked } from './marked-events.js';
+import { MARKED_PROPERTY, useMarkedInstallations } from './marked-installations.js';
 import { MODEL_CALL_READS, ROUTE_CASES } from './privileged.js';
 import { countOfEvents, refuseEveryAppend, refuseEvents, type Restore } from './refusing.js';
 import type { Answer } from './route-calls.js';
@@ -29,15 +32,26 @@ vi.mock(import('../../../services/api/src/lookup/transport.js'), async (original
   }),
 }));
 
-const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
 const INTENTS = { widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } } };
 const SUMMARY = JSON.stringify({ sentences: [{ text: 'One widget is listed.', cites: ['n1'] }] });
-const DEFINITION_OF_DESTINATION = destinationOf({ id: 'outside', fields: [{ entityType: 'widget', property: 'widgetId', parameter: 'subject_id' }] });
+const DEFINITION_OF_DESTINATION = destinationOf({
+  id: 'outside',
+  url: `https://${LOOKUP_HOST}/v1/${marked('check')}`,
+  fields: [
+    { entityType: 'widget', property: 'widgetId', parameter: 'subject_id' },
+    { entityType: 'widget', property: 'remark', parameter: 'subject_remark' },
+  ],
+});
+const QUESTION = `Show widget W-1 ${MARKER}`;
+const MESSAGE = `Which widgets are shown ${MARKER}?`;
+// a sentence with a word of its own cannot be copied into the notes, so the case that copies one uses the plain summary
+const MARKED_SUMMARY = JSON.stringify({ sentences: [{ text: `One widget is listed ${MARKER}.`, cites: ['n1'] }] });
 
 const folder = mkdtempSync(join(tmpdir(), 'audit-privileged-'));
 /** A reply the answer check keeps over this installation's data: it says no more than the read of the widget holds. */
-const ANSWER_OF_THE_READ = JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] });
+const ANSWER_OF_THE_READ = JSON.stringify({ sentences: [{ text: `Widget W-1 is listed ${MARKER}.`, cites: ['r1'] }] });
 
 let stub: Awaited<ReturnType<typeof startModelStub>>;
 let env: Readonly<Record<string, string>>;
@@ -121,7 +135,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
       {
         events: ['ask.question'],
         arm: async () => stub.script(CLASSIFY_ONE),
-        send: () => world.app.call(world.session, post('/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' })),
+        send: () => world.app.call(world.session, post('/v1/ask', { sourceId: 'demo', question: QUESTION })),
         left: async () => expect(await world.app.sql('SELECT id FROM ask_runs')).toEqual([]),
         done: (answer) => {
           succeeded(answer);
@@ -138,7 +152,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
       return [
         {
           events: ['ai.case-summary'],
-          arm: async () => stub.script(SUMMARY),
+          arm: async () => stub.script(MARKED_SUMMARY),
           send: () => world.app.call(world.session, post('/v1/summary', { investigationId: id, sourceId: 'demo', entities: [ANCHOR] }, newKey())),
           // the record of the model call is kept for a summary that could not be recorded, without the reply
           may: ['public.summary_runs', 'public.summary_run_calls', 'public.summary_run_removals'],
@@ -284,7 +298,10 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
           events: ['lookup.send'],
           arm: async () => {
             sent.lookups = 0;
-            approvalToken = lookupPrepareResponseSchema.parse((await ok(world, post('/v1/lookup/prepare', { investigationId: id, destinationId: 'outside', ref: { entityType: ANCHOR.entityType, stableId: ANCHOR.stableId } }))).json()).approvalToken;
+            const prepared = lookupPrepareResponseSchema.parse((await ok(world, post('/v1/lookup/prepare', { investigationId: id, destinationId: 'outside', ref: { entityType: ANCHOR.entityType, stableId: ANCHOR.stableId } }))).json());
+            // the marked property is what would be sent out
+            expect(prepared.payload.map((field) => field.value)).toContain(MARKED_PROPERTY);
+            approvalToken = prepared.approvalToken;
           },
           send: () => world.app.call(world.session, post('/v1/lookup/send', { approvalToken })),
           // the approval is used up before the send is recorded: the person has to look and approve again
@@ -364,7 +381,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
         {
           events: ['assistant.turn.closed'],
           arm: async () => stub.script(ROUTE_TO_W1, DONE, ANSWER_OF_THE_READ),
-          send: () => world.app.call(world.session, post('/v1/assistant/turns', { sourceId: 'demo', investigationId: id, message: 'Which widgets are shown?', viewElementKeys: [] })),
+          send: () => world.app.call(world.session, post('/v1/assistant/turns', { sourceId: 'demo', investigationId: id, message: MESSAGE, viewElementKeys: [] })),
           done: (answer) => {
             succeeded(answer);
             expect(answer.json(), answer.body).toMatchObject({ status: 'answered', route: 'ask' });
@@ -425,6 +442,7 @@ async function prove(app: Installation, step: Step): Promise<void> {
   const after = await stored(app);
   // the comparison that holds a refused action still can see this action
   if (step.changes !== false) expect([...kept(before, after), ...(JSON.stringify(after.files) === JSON.stringify(before.files) ? [] : ['a file'])]).not.toEqual([]);
+  await expectNothingMarked(app.database);
 }
 
 describe('a route whose event the database refuses', () => {
@@ -452,7 +470,7 @@ describe('a queued event the database refuses', () => {
     const restore = await refuseEvents(app.database, VIEW_EVENTS);
 
     const view = await saveView(world, id);
-    const renamed = await ok(world, { method: 'PUT', url: `/v1/investigations/${id}/views/${view.id}`, headers: ifMatch(view.version), payload: { name: 'Second name' } });
+    const renamed = await ok(world, { method: 'PUT', url: `/v1/investigations/${id}/views/${view.id}`, headers: ifMatch(view.version), payload: { name: marked('second name') } });
     await ok(world, post(`/v1/investigations/${id}/views/${view.id}/delete`, {}, ifMatch(namedViewSchema.parse(renamed.json()).version)));
 
     await settled(app);
@@ -462,5 +480,6 @@ describe('a queued event the database refuses', () => {
     await saveView(world, id);
     await settled(app);
     expect(await countOfEvents(app.database, VIEW_EVENTS)).toBe(1);
+    await expectNothingMarked(app.database);
   });
 });

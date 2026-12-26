@@ -11,15 +11,17 @@ import { CLASSIFY_ONE, DONE, ROUTE_TO_W1 } from '../../../services/api/src/testi
 import { startModelStub } from '../../../services/api/src/testing/ai-delivery-rig.js';
 import { makeAskFolder, removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
 import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js';
-import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
+import { MARKER, marked } from '../../../services/api/src/testing/audit-markers.js';
+import type { Sent } from '../../../services/api/src/testing/installation.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import { fixtureList, makeWatchlistsFolder, NAMES_OF_THE_FIXTURE, removeWatchlistsFolders } from '../../../services/api/src/testing/watchlists.js';
+import { useMarkedInstallations } from './marked-installations.js';
 import { callsOf, DENIED, durable, privileged, proveCall, queued, settled, unsigned, type Call, type Calls, type Request, besideTheAnswer, proveQueuedBeside } from './route-calls.js';
 import { eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
 
-const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
 type Setup = NonNullable<Parameters<typeof install>[1]>;
 type Need = 'ask off' | 'summary off' | 'assistant off' | 'agent off' | 'model down' | 'heavy read' | 'heavy step' | 'screened source' | 'shown link';
@@ -27,13 +29,19 @@ type Need = 'ask off' | 'summary off' | 'assistant off' | 'agent off' | 'model d
 const INTENTS = {
   widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } },
   sharedGizmo: { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'gizmo', via: 'LINKS' } },
-  widgetsByQuery: { parameters: ['id'], query: 'MATCH (w:Widget {widgetId: $id}) RETURN w LIMIT 5' },
+  // the text of a query of the operator's file holds the marker, so an event that keeps the text is seen
+  widgetsByQuery: { parameters: ['id'], query: `MATCH (w:Widget {widgetId: $id}) WHERE w.widgetId <> '${marked('file query')}' RETURN w LIMIT 5` },
 };
 const CLASSIFY_QUERY = '{"intent":"widgetsByQuery","entities":{"id":"W-1"}}';
 const ROUTE_HEAVY = '{"route":"ask","intent":"sharedGizmo","entities":{"id":"W-1"}}';
 const CLASSIFY_HEAVY = '{"intent":"sharedGizmo","entities":{"id":"W-1"}}';
 const SUMMARY = JSON.stringify({ sentences: [{ text: 'One widget is listed.', cites: ['n1'] }] });
-const ANSWER_OF_THE_READ = JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] });
+// a sentence with a word of its own cannot be copied into the notes, so the calls that copy use the one above
+const MARKED_SUMMARY = JSON.stringify({ sentences: [{ text: `One widget is listed ${MARKER}.`, cites: ['n1'] }] });
+const ANSWER_OF_THE_READ = JSON.stringify({ sentences: [{ text: `Widget W-1 is listed ${MARKER}.`, cites: ['r1'] }] });
+const QUESTION = `Show widget W-1 ${MARKER}`;
+const HEAVY_QUESTION = `Which widgets share a gizmo with W-1 ${MARKER}?`;
+const MESSAGE = `Which widgets are shown ${MARKER}?`;
 const SCREEN = '{"tool":"screen_list","values":{"elements":["r1"]}}';
 const NO_ID = '00000000-0000-4000-8000-000000000000';
 
@@ -191,7 +199,27 @@ const REFUSED_OFF = queued('ai.route_refused', 'refused');
 const off = (need: 'ask off' | 'summary off' | 'assistant off', arrange: (world: World) => Promise<Sent>): Call => needing(need, signed('with the feature off', 403, [REFUSED_OFF], sending(arrange)));
 const agentOff = (arrange: (world: World) => Promise<Sent>): Call => needing('agent off', signed('with the agent off', 404, [], sending(arrange)));
 
-const ask: Sent = post('/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' });
+const ask: Sent = post('/v1/ask', { sourceId: 'demo', question: QUESTION });
+
+/** The call, and what has to hold once it was made: the marked text it sends on reached the model or the source. */
+const reaching =
+  (arrange: Arrange, check: (world: World, askedBefore: number) => void): Arrange =>
+  async (world) => {
+    const request = await arrange(world);
+    return async () => {
+      const askedBefore = stub.bodies.length;
+      const answer = await request();
+      check(world, askedBefore);
+      return answer;
+    };
+  };
+
+const modelGiven =
+  (text: string) =>
+  (_world: World, askedBefore: number): void =>
+    expect(stub.bodies.slice(askedBefore).join('\n')).toContain(text);
+
+const sourceGivenTheQuery = (world: World): void => expect(world.app.executor.calls.find((call) => call.templateId === 'file-query')?.cypher).toContain(marked('file query'));
 
 const askQuestion = sending(async () => {
   stub.script(CLASSIFY_ONE);
@@ -200,7 +228,7 @@ const askQuestion = sending(async () => {
 
 async function continueToken(world: World): Promise<string> {
   stub.script(CLASSIFY_HEAVY);
-  const answer = askAnswerSchema.parse((await ok(world, post('/v1/ask', { sourceId: 'demo', question: 'Which widgets share a gizmo with W-1?' }))).json());
+  const answer = askAnswerSchema.parse((await ok(world, post('/v1/ask', { sourceId: 'demo', question: HEAVY_QUESTION }))).json());
   if (!('answered' in answer) || answer.answered.continueToken === undefined) throw new Error('the question did not stop with a token');
   return answer.answered.continueToken;
 }
@@ -220,11 +248,11 @@ const notesUrl = (id: string): string => `/v1/investigations/${id}/draft/ai-note
 const copyOf = (id: string, summaryToken: string): Sent => post(notesUrl(id), { summaryToken, version: 1 });
 
 const turnOf = (investigationId: string, over: Readonly<Record<string, unknown>> = {}, headers: Readonly<Record<string, string>> = {}): Sent =>
-  post('/v1/assistant/turns', { sourceId: 'demo', investigationId, message: 'Which widgets are shown?', viewElementKeys: [], ...over }, headers);
+  post('/v1/assistant/turns', { sourceId: 'demo', investigationId, message: MESSAGE, viewElementKeys: [], ...over }, headers);
 
 const shown = { viewElementKeys: [entityViewKey(ANCHOR)] };
 const shownWithLink = { viewElementKeys: [entityViewKey(ANCHOR), JSON.stringify(['edge', 'demo', 'stored', 'LINKS', 'widget', 'gizmo', 'L-1'])] };
-const cited = (cite: string): string => JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: [cite] }] });
+const cited = (cite: string): string => JSON.stringify({ sentences: [{ text: `Widget W-1 is listed ${MARKER}.`, cites: [cite] }] });
 
 /** An investigation whose thread holds one answered turn. */
 async function threaded(world: World): Promise<string> {
@@ -301,11 +329,11 @@ const FIRST_READ = [durable('source.schema_indexes'), ...READ_AGAIN];
 
 const CALLS: Calls = {
   'POST /v1/ask': {
-    success: [signed('a question that is answered', 200, [durable('ask.classify'), ...FIRST_READ, durable('entity.load'), durable('ask.question')], askQuestion, (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } })),
-      signed('a question that names a query of the folder', 200, [durable('ask.classify'), durable('ask.file_query'), durable('ask.question')], sending(async () => (stub.script(CLASSIFY_QUERY), post('/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' })))),
+    success: [signed('a question that is answered', 200, [durable('ask.classify'), ...FIRST_READ, durable('entity.load'), durable('ask.question')], reaching(askQuestion, modelGiven(QUESTION)), (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } })),
+      signed('a question that names a query of the folder', 200, [durable('ask.classify'), durable('ask.file_query'), durable('ask.question')], reaching(sending(async () => (stub.script(CLASSIFY_QUERY), post('/v1/ask', { sourceId: 'demo', question: QUESTION }))), sourceGivenTheQuery)),
     ],
     refusal: [
-      unsigned('POST', '/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' }),
+      unsigned('POST', '/v1/ask', { sourceId: 'demo', question: QUESTION }),
       off('ask off', async () => ask),
       signed('by a Viewer', 403, [queued('ai.route_refused', 'denied')], sending(async (world) => {
         await world.app.sql(`UPDATE users SET role = 'viewer' WHERE id = $1`, [world.session.userId]);
@@ -330,10 +358,13 @@ const CALLS: Calls = {
         [...FIRST_READ, durable('ai.case-summary'), queued('ai.case-summary.closed')],
         sending(async (world) => {
           const id = await openInvestigation(world);
-          stub.script(SUMMARY);
+          stub.script(MARKED_SUMMARY);
           return summaryOf(id);
         }),
-        (answer) => expect(summaryResponseSchema.parse(answer.json()).status).toBe('ok'),
+        (answer) => {
+          expect(summaryResponseSchema.parse(answer.json()).status).toBe('ok');
+          expect(answer.body).toContain(`listed ${MARKER}`);
+        },
       ),
       signed(
         'repeated under its key',
@@ -362,12 +393,18 @@ const CALLS: Calls = {
         'a whole turn with each of its rows and no other',
         200,
         [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.load'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')],
-        sending(async (world) => {
-          const id = await openInvestigation(world);
-          scriptTurn();
-          return turnOf(id);
-        }),
-        (answer) => expect(answer.json()).toMatchObject({ status: 'answered', route: 'ask' }),
+        reaching(
+          sending(async (world) => {
+            const id = await openInvestigation(world);
+            scriptTurn();
+            return turnOf(id);
+          }),
+          modelGiven(MESSAGE),
+        ),
+        (answer) => {
+          expect(answer.json()).toMatchObject({ status: 'answered', route: 'ask' });
+          expect(answer.body).toContain(`listed ${MARKER}`);
+        },
       ),
       signed(
         'a streamed turn that follows another',
@@ -391,7 +428,7 @@ const CALLS: Calls = {
         }),
       ),
       needing('shown link', signed('a turn whose verdict is refused', 200, [durable('assistant.route'), ...FIRST_READ, durable('edge.load'), durable('assistant.overview'), durable('assistant.turn.closed', 'refused')], turnScripted(shownWithLink, '{"route":"refuse","cause":"verdict"}', cited('e1')))),
-      signed('a turn that summarizes the view', 200, [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.load'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), ...READ_AGAIN, durable('ai.case-summary'), queued('ai.case-summary.closed'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')], turnScripted(shown, ROUTE_TO_W1, '{"tool":"ai-summary","values":{}}', SUMMARY, DONE, ANSWER_OF_THE_READ)),
+      signed('a turn that summarizes the view', 200, [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.load'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), ...READ_AGAIN, durable('ai.case-summary'), queued('ai.case-summary.closed'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')], turnScripted(shown, ROUTE_TO_W1, '{"tool":"ai-summary","values":{}}', MARKED_SUMMARY, DONE, ANSWER_OF_THE_READ)),
       signed('a turn that runs a query of the folder', 200, [durable('assistant.route'), durable('assistant.agent'), durable('ask.file_query'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')], turnScripted({}, '{"route":"ask","intent":"widgetsByQuery","entities":{"id":"W-1"}}', DONE, ANSWER_OF_THE_READ)),
       needing('heavy read', signed('a turn that stops at a heavy read', 200, [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.shared_attribute_count'), durable('assistant.ask', 'partial'), durable('assistant.turn.step', 'partial'), queued('assistant.confirmation'), durable('assistant.turn.closed')], turnScripted({}, ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ))),
       needing(
@@ -412,7 +449,7 @@ const CALLS: Calls = {
       ),
     ],
     refusal: [
-      unsigned('POST', '/v1/assistant/turns', { sourceId: 'demo', investigationId: NO_ID, message: 'Which widgets are shown?', viewElementKeys: [] }),
+      unsigned('POST', '/v1/assistant/turns', { sourceId: 'demo', investigationId: NO_ID, message: MESSAGE, viewElementKeys: [] }),
       off('assistant off', async (world) => turnOf(await openInvestigation(world))),
       needing('model down', signed('with the model failing', 200, [durable('assistant.route', 'failed'), durable('assistant.turn.closed', 'failed')], sending(async (world) => turnOf(await openInvestigation(world))))),
     ],

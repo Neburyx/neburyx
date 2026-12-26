@@ -1,13 +1,14 @@
 import { evidencePackCreatedSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
-import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
+import type { Sent } from '../../../services/api/src/testing/installation.js';
+import { useMarkedInstallations } from './marked-installations.js';
 import { callsOf, durable, privileged, proveCall, queued, unsigned, type Call, type Calls } from './route-calls.js';
 import { eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
 
-const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
 const INSTALL = { env: { NEBURYX_AUDIT_WRITE_TIMEOUT_MS: '60000' } };
 const CAPTURE = { entities: [ANCHOR] };

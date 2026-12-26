@@ -3,19 +3,27 @@ import { openedInviteSchema, openedLinkSchema } from '@neburyx/contracts';
 import { totpStepAt } from '@neburyx/ee-auth/testing';
 import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
-import { useInstallations, type Installation, type Session } from '../../../services/api/src/testing/installation.js';
+import { marked } from '../../../services/api/src/testing/audit-markers.js';
+import type { Installation, Session } from '../../../services/api/src/testing/installation.js';
 import { codeAt, codeOf, LOGIN, PASSWORD, WRONG_PASSWORD, wrongCodeOf } from '../../../services/api/src/testing/sign-in-rig.js';
+import { expectNothingMarked } from './marked-events.js';
+import { useMarkedInstallations } from './marked-installations.js';
 import { refuseEvents } from './refusing.js';
 import { addedSince, callsOf, DENIED, privileged, proveCall, queued, settled, storedIds, unsigned, type Answer, type Call, type Calls } from './route-calls.js';
 import { eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 
-const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
 const REDEEM = '/v1/auth/local/links/redeem';
 const VERIFY = '/v1/auth/links/verify';
 const LINK_SECRET = 'NEBURYX_TEST_LINK_SECRET';
-const RECOVERED = 'a recovered synthetic phrase of length';
+const RECOVERED = marked('a recovered synthetic phrase of length');
+/** The sign-in names the cases type; each holds the marker, as the name of the person signed in does. */
+const ADA = marked('ada.example');
+const CARA = marked('cara.example');
+const GLASS = marked('glass.example');
+const NOT_A_TOKEN = marked('A'.repeat(38));
 // long enough for a queued event to wait out a held writer without being given up
 const INSTALL = { links: { secret_env: LINK_SECRET }, env: { [LINK_SECRET]: randomBytes(32).toString('base64'), NEBURYX_AUDIT_WRITE_TIMEOUT_MS: '60000' } };
 
@@ -35,9 +43,9 @@ const cookieOf = (answer: Answer, name: string): string => {
 
 /** A person signed in with a local account whose authenticator key the test keeps. */
 async function signedInWithKey(app: Installation) {
-  const account = await app.account('ada.example');
+  const account = await app.account(ADA);
   const person = await app.browser();
-  const answer = await person.mfa(await person.login('ada.example'), codeOf(account.key));
+  const answer = await person.mfa(await person.login(ADA), codeOf(account.key));
   expect(answer.statusCode, answer.body).toBe(204);
   const cookie = cookieOf(answer, 'nbx_session');
   const me = await app.call({ userId: account.id, cookie, proof: '' }, { method: 'GET', url: '/v1/me' });
@@ -47,7 +55,7 @@ async function signedInWithKey(app: Installation) {
 
 const asked = (url: string): Call => ({ what: 'asked', arrange: async (app) => () => app.call(undefined, { method: 'GET', url }), status: 200, events: [] });
 
-const signedCall = (method: 'GET' | 'PUT', url: string, payload?: object): Call => ({
+const signedCall = (method: 'GET' | 'PUT', url: string, payload?: object, answered?: Call['answered']): Call => ({
   what: 'of a signed-in person',
   arrange: async (app) => {
     const session = await app.signIn(app.people.first);
@@ -55,6 +63,7 @@ const signedCall = (method: 'GET' | 'PUT', url: string, payload?: object): Call 
   },
   status: 200,
   events: [],
+  ...(answered === undefined ? {} : { answered }),
 });
 
 const mfaCall = (what: string, event: Expected, breakGlass: boolean, right: boolean): Call => ({
@@ -64,12 +73,12 @@ const mfaCall = (what: string, event: Expected, breakGlass: boolean, right: bool
   arrange: async (app) => {
     const person = await app.browser();
     if (breakGlass) {
-      const made = await app.makeBreakGlass('glass.example');
+      const made = await app.makeBreakGlass(GLASS);
       const challenge = await person.login(made.login, made.password);
       return () => person.mfa(challenge, right ? codeAt(made.key, totpStepAt(new Date()) + 1) : wrongCodeOf(made.key));
     }
-    const account = await app.account('ada.example');
-    const challenge = await person.login('ada.example');
+    const account = await app.account(ADA);
+    const challenge = await person.login(ADA);
     return () => person.mfa(challenge, right ? codeOf(account.key) : wrongCodeOf(account.key));
   },
   status: right ? 204 : 400,
@@ -79,8 +88,8 @@ const mfaCall = (what: string, event: Expected, breakGlass: boolean, right: bool
 const recovery = (reset: 'password' | 'authenticator'): Call => ({
   what: `a recovery link for the ${reset}`,
   arrange: async (app) => {
-    const account = await app.account('ada.example');
-    const token = tokenIn((await app.command('recovery-link', '--reset', reset, 'ada.example')).stdout);
+    const account = await app.account(ADA);
+    const token = tokenIn((await app.command('recovery-link', '--reset', reset, ADA)).stdout);
     const person = await app.browser();
     if (reset === 'password') return () => person.post(REDEEM, { token, password: RECOVERED, code: codeOf(account.key) });
     const opened = openedLinkSchema.parse((await person.post(REDEEM, { token })).json());
@@ -110,15 +119,15 @@ const CALLS: Calls = {
       {
         what: 'of a name and its password',
         arrange: async (app) => {
-          await app.account('ada.example');
+          await app.account(ADA);
           const person = await app.browser();
-          return () => person.post(LOGIN, { name: 'ada.example', password: PASSWORD });
+          return () => person.post(LOGIN, { name: ADA, password: PASSWORD });
         },
         status: 200,
         events: [],
       },
     ],
-    refusal: [{ what: 'with no proof', arrange: async (app) => () => app.call(undefined, { method: 'POST', url: LOGIN, payload: { name: 'ada.example', password: PASSWORD } }), status: 403, events: [DENIED] }],
+    refusal: [{ what: 'with no proof', arrange: async (app) => () => app.call(undefined, { method: 'POST', url: LOGIN, payload: { name: ADA, password: PASSWORD } }), status: 403, events: [DENIED] }],
   },
   'POST /v1/auth/local/mfa': {
     success: [mfaCall('of an account', privileged('auth.signin'), false, true), mfaCall('of the break-glass account', privileged('auth.break_glass.signin'), true, true)],
@@ -129,7 +138,7 @@ const CALLS: Calls = {
       {
         what: 'an invite',
         arrange: async (app) => {
-          const token = tokenIn((await app.command('invite', '--role', 'investigator', 'cara.example')).stdout);
+          const token = tokenIn((await app.command('invite', '--role', 'investigator', CARA)).stdout);
           const person = await app.browser();
           const opened = openedInviteSchema.parse((await person.post(REDEEM, { token })).json());
           return () => person.post(REDEEM, { token, password: PASSWORD, code: codeOf(opened.authenticator.key), ticket: opened.ticket });
@@ -145,7 +154,7 @@ const CALLS: Calls = {
         what: 'a link that does not work',
         arrange: async (app) => {
           const person = await app.browser();
-          return () => person.post(REDEEM, { token: 'A'.repeat(43) });
+          return () => person.post(REDEEM, { token: NOT_A_TOKEN });
         },
         status: 404,
         events: [],
@@ -169,7 +178,7 @@ const CALLS: Calls = {
         what: 'a signature that is not valid',
         arrange: async (app) => {
           const session = await app.signIn(app.people.first);
-          return () => app.call(session, { method: 'POST', url: VERIFY, payload: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1', expires: '1', signature: 'A'.repeat(43) } });
+          return () => app.call(session, { method: 'POST', url: VERIFY, payload: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1', expires: '1', signature: NOT_A_TOKEN } });
         },
         status: 200,
         events: [queued('link.verify', 'refused')],
@@ -256,7 +265,7 @@ const CALLS: Calls = {
     ],
     refusal: [unsigned('POST', '/v1/auth/logout')],
   },
-  'GET /v1/me': { success: [signedCall('GET', '/v1/me')], refusal: [unsigned('GET', '/v1/me')] },
+  'GET /v1/me': { success: [signedCall('GET', '/v1/me', undefined, (answer) => expect(answer.body).toContain(ADA))], refusal: [unsigned('GET', '/v1/me')] },
   'POST /v1/me/password': {
     success: [passwordChange('with the current password and a code', PASSWORD, 204, [privileged('user.password.change')])],
     refusal: [
@@ -305,5 +314,6 @@ describe('the sign-in, account and status routes', () => {
     } finally {
       await release();
     }
+    await expectNothingMarked(app.database);
   });
 });

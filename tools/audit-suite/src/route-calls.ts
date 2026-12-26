@@ -3,6 +3,7 @@ import { expect, vi } from 'vitest';
 import { rows, testPool } from '../../../services/api/src/testing/database.js';
 import type { Installation, Mode } from '../../../services/api/src/testing/installation.js';
 import type { TestDatabase } from '../../../services/api/src/testing/postgres.js';
+import { expectNothingMarked, loggedCount, loggedSince } from './marked-events.js';
 import { refuseEvents } from './refusing.js';
 import type { Expected } from './route-events.js';
 
@@ -86,6 +87,7 @@ export async function proveCall(app: Installation, call: Call): Promise<void> {
   const request = await call.arrange(app);
   await settled(app);
   const before = await storedIds(app);
+  const logged = loggedCount();
   const onlyQueued = call.events.length > 0 && call.events.every((event) => event.path === 'queued');
   const release = onlyQueued ? await holdTrail(app.database) : undefined;
   try {
@@ -100,6 +102,9 @@ export async function proveCall(app: Installation, call: Call): Promise<void> {
   }
   await settled(app);
   expect(await addedSince(app, before)).toEqual(named(call.events));
+  // a queued event has a line in the log sink too, so the lines searched below are the ones this call wrote
+  expect(loggedSince(logged)).toEqual(expect.arrayContaining(call.events.filter((event) => event.path === 'queued').map((event) => event.action)));
+  await expectNothingMarked(app.database);
 }
 
 /** Each queued event written beside one that goes with the answer, which `proveCall` cannot hold back without holding the others. */
@@ -121,4 +126,5 @@ export async function proveQueuedBeside(app: Installation, call: Call, action: s
   } finally {
     await release();
   }
+  await expectNothingMarked(app.database);
 }

@@ -33,6 +33,21 @@ only once the writer is let go. A test of this package compares the expected eve
 commands and the scheduled jobs have their calls in `src/command-runs.integration.test.ts`. The model service is a
 stand-in on the loopback address, so no key and no network are needed.
 
+## No stored event holds a value
+
+The calls of the suite run over fixtures in which what a person, the source or the mapping gives holds a marker
+(`src/marked-installations.ts` and the call files): the names of accounts, the address and login of the source, a property
+of every node, titles, notes, names of views and patterns, case references, search text, questions and replies of the
+model, parts of URLs, the text of a query of the operator's folder and a stable ID the mapping marks as personal data.
+After each call of a route and each run of a command or job, every column of every row of `audit_events` and
+`pattern_events`, and every line of the `stdout` sink, is searched for the marker, the secrets the fixtures sign in with and
+the one address every client has (`src/marked-events.ts`). A plain stable ID, which a reference may hold, carries no
+marker. The only marked value the trail may hold is the client address of a sign-in of the break-glass account, succeeded
+or refused. `src/no-values.integration.test.ts` plants values and shows that they are reported.
+
+The application's other logs are not searched here. The identity tests (`services/api/src/identity/`, run by
+`pnpm test:identity`) search what the sign-in flows leave behind, those logs included, for passwords, codes, keys and tokens.
+
 ## The register
 
 The register below says what proves each claim. A test of this package fails when a named test is gone, renamed or
@@ -76,10 +91,23 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s ends in failure and changes nothing, and does it once the event is stored |
 | A privileged action whose event is refused changes nothing | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s removes nothing while its event is refused, and removes it once the event is stored |
 | A view event that cannot be stored fails no action | `tools/audit-suite/src/privileged-routes.integration.test.ts` | fails no save, rename or delete of a named view, and is only missing from the trail |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/no-values.integration.test.ts` | is reported in a stored event, and in a column either table gets later |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/no-values.integration.test.ts` | is reported in a line of the log sink |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/no-values.integration.test.ts` | is held for a sign-in that succeeds and one that is refused, and reported in the event of any other action |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/account-routes.integration.test.ts` | $row adds the rows expected: $what |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/source-routes.integration.test.ts` | $row adds the rows expected: $what |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/source-routes.integration.test.ts` | send the source the text typed and a stable ID marked as personal data, and no stored event or log line holds either |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/saved-work-routes.integration.test.ts` | $row adds the rows expected: $what |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/evidence-routes.integration.test.ts` | $row adds the rows expected: $what |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/ai-routes.integration.test.ts` | $row adds the rows expected: $what |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/privileged-routes.integration.test.ts` | changes nothing for %s, and does it once the event is stored |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s ends in failure and changes nothing, and does it once the event is stored |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s removes nothing while its event is refused, and removes it once the event is stored |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/command-runs.integration.test.ts` | $row ($what) adds the rows expected and no other |
+| No stored event holds a value, query text or an address | `tools/audit-suite/src/command-runs.integration.test.ts` | $name adds its rows with something to do, and none with nothing to do |
 
 ## Pending
 
 | Claim | Missing |
 |---|---|
 | Every route and command writes the events its rule says | one call of each, with the events it has to leave |
-| No stored event holds a value, query text or an address | a search of every stored event and log line for marked values |

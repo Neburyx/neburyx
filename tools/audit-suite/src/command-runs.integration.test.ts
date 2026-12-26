@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deleteInvestigationResponseSchema, exportSchema, investigationResponseSchema, openInvestigationResponseSchema, savedPatternSchema } from '@neburyx/contracts';
+import { deleteInvestigationResponseSchema, exportSchema, investigationResponseSchema, savedPatternSchema } from '@neburyx/contracts';
 import { createEnterpriseExtension } from '@neburyx/ee-ask';
 import { createEvidenceExtension, createLocalEvidencePackStore } from '@neburyx/ee-evidence';
 import { createSamplePack, testPublicKeyPem } from '@neburyx/ee-evidence/testing';
@@ -17,26 +17,32 @@ import { composeProfileExtensions } from '../../../services/api/src/profile/comp
 import type { ExtensionLoader } from '../../../services/api/src/profile/extension.js';
 import { runSourceRebindCommand } from '../../../services/api/src/source-rebind/command.js';
 import { createNeo4jExecutor } from '../../../services/api/src/sources/executor.js';
+import { marked } from '../../../services/api/src/testing/audit-markers.js';
 import { rows, runInProcess, testPool } from '../../../services/api/src/testing/database.js';
 import { fakeDrivers } from '../../../services/api/src/testing/fake-source-driver.js';
-import { useInstallations, type Installation, type Sent, type Session } from '../../../services/api/src/testing/installation.js';
+import type { Installation, Sent, Session } from '../../../services/api/src/testing/installation.js';
 import { baseSource, fileOf } from '../../../services/api/src/testing/mapping.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../../../services/api/src/testing/postgres.js';
 import { PASSWORD } from '../../../services/api/src/testing/sign-in-rig.js';
 import { startApi, stopApi } from '../../../services/api/src/testing/start-api.js';
 import { runsProblems, type RunExpectation } from './command-runs.js';
+import { expectNothingMarked } from './marked-events.js';
+import { MARKED_CONNECTION, SOURCE_LOGIN, SOURCE_PASSWORD, useMarkedInstallations } from './marked-installations.js';
 import { JOBS } from './privileged.js';
 import { drained, durable, privileged, settled } from './route-calls.js';
 import type { Expected } from './route-events.js';
 import { serverAnswers, sourceTestCommand, type StableIds } from './source-server.js';
+import { ANCHOR, openInvestigation } from './work.js';
 
-const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 const MIGRATIONS = fileURLToPath(new URL('../../../services/api/migrations', import.meta.url));
 const folder = mkdtempSync(join(tmpdir(), 'audit-command-runs-'));
-const ANCHOR = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 const DEFINITION = { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] };
 const PACK_RETENTION_DAYS = 30;
 const EMPTY_PAST_MONTH = '2025-01-01';
+const CAL = marked('cal.example');
+const DEE = marked('dee.example');
+const GLASS = marked('glass.example');
 
 /** For the installation that runs the removal of evidence packs, which the shared installation has no period for. */
 let postgres: TestPostgres;
@@ -92,12 +98,15 @@ async function storedEvents(database: TestDatabase): Promise<readonly Record<str
 
 const rowsOf = (events: readonly Expected[]): readonly string[] => events.map((event) => `${event.action} ${event.result}`).sort();
 
-/** The rows the action adds to the trail, each as often as it is added. */
+/** The rows the action adds to the trail, each as often as it is added. Nothing marked is in the trail or in the log sink before it or after it. */
 async function addedBy({ database, settle }: Trail, action: () => Promise<unknown>): Promise<readonly string[]> {
   await settle?.();
+  // what was made for the run is searched too: a job may remove it
+  await expectNothingMarked(database);
   const before = new Set((await storedEvents(database)).map((row) => row['id']));
   await action();
   await settle?.();
+  await expectNothingMarked(database);
   return (await storedEvents(database))
     .filter((row) => !before.has(row['id']))
     .map((row) => `${String(row['action'])} ${String(row['result'])}`)
@@ -128,19 +137,16 @@ async function exits(command: Promise<{ readonly code: number | undefined; reado
   expect(ran.code, ran.stderr).toBe(code);
 }
 
-const investigationOf = async (app: Installation, session: Session): Promise<string> =>
-  openInvestigationResponseSchema.parse((await ok(app, session, { method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: ANCHOR } })).json()).investigation.id;
-
 async function exportOf(app: Installation): Promise<string> {
   const session = await app.signIn(app.people.first);
-  const id = await investigationOf(app, session);
+  const id = await openInvestigation({ app, session });
   const made = await ok(app, session, { method: 'POST', url: `/v1/investigations/${id}/exports`, payload: { kind: 'view', format: 'json', entities: [ANCHOR] }, headers: { 'idempotency-key': randomUUID() } });
   return exportSchema.parse(made.json()).id;
 }
 
 async function deletedInvestigation(app: Installation): Promise<void> {
   const session = await app.signIn(app.people.first);
-  const id = await investigationOf(app, session);
+  const id = await openInvestigation({ app, session });
   const { version } = investigationResponseSchema.parse((await ok(app, session, { method: 'GET', url: `/v1/investigations/${id}` })).json()).investigation;
   deleteInvestigationResponseSchema.parse((await ok(app, session, { method: 'DELETE', url: `/v1/investigations/${id}`, headers: { 'if-match': `"${version}"` } })).json());
   await rows(app.database.ownerUrl, `UPDATE investigations SET deleted_at = now() - interval '40 days', purge_after = now() - interval '1 day' WHERE id = $1`, [id]);
@@ -148,7 +154,7 @@ async function deletedInvestigation(app: Installation): Promise<void> {
 
 async function deletedPattern(app: Installation): Promise<void> {
   const session = await app.signIn(app.people.first);
-  const made = savedPatternSchema.parse((await ok(app, session, { method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', kind: 'definition', name: 'A pattern', definition: DEFINITION } })).json());
+  const made = savedPatternSchema.parse((await ok(app, session, { method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', kind: 'definition', name: marked('a pattern'), definition: DEFINITION } })).json());
   await ok(app, session, { method: 'DELETE', url: `/v1/patterns/${made.id}`, headers: { 'if-match': `"${made.version}"` } });
   await rows(app.database.ownerUrl, `UPDATE saved_patterns SET deleted_at = now() - interval '40 days', purge_after = now() - interval '1 day' WHERE id = $1`, [made.id]);
 }
@@ -171,7 +177,7 @@ async function retaining() {
   const config = `${directory}.yaml`;
   writeFileSync(config, stringify({ sources: [], retention: { evidence_packs_days: PACK_RETENTION_DAYS } }));
   const extensionLoader: ExtensionLoader = { load: () => Promise.resolve(composeProfileExtensions([createEnterpriseExtension(), createEvidenceExtension()])) };
-  const settings = { NEBURYX_CONFIG: config, NEBURYX_AGENT_ENABLED: 'off', NEBURYX_EVIDENCE_SIGNING_KEY_FILE: keyFile, NEBURYX_EVIDENCE_STORE_DIR: directory };
+  const settings = { NEBURYX_CONFIG: config, NEBURYX_AGENT_ENABLED: 'off', NEBURYX_AUDIT_SINKS: 'postgres,stdout', NEBURYX_EVIDENCE_SIGNING_KEY_FILE: keyFile, NEBURYX_EVIDENCE_STORE_DIR: directory };
   const migrate = () => exits(runInProcess({ ...settings, DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole }, MIGRATIONS, { extensionLoader }));
   let waiting = (): Promise<unknown> => Promise.resolve();
   const start = async () => {
@@ -348,7 +354,7 @@ const testSource = (ids: StableIds): CommandRun =>
 /** `source rebind` of the installation's source, over a mapping file that names the same connection. */
 const rebind = (app: Installation) => async (code: number): Promise<void> => {
   const config = join(folder, 'rebind.yaml');
-  writeFileSync(config, fileOf(baseSource({ id: 'demo' })));
+  writeFileSync(config, fileOf(baseSource({ id: 'demo', ...MARKED_CONNECTION })));
   let stderr = '';
   const ran = await runSourceRebindCommand(['rebind', 'demo', '--confirm', 'demo'], { DATABASE_URL: app.database.appUrl, NEBURYX_CONFIG: config }, { stdout: { write: () => true }, stderr: { write: (text) => (stderr += text) } });
   expect(ran, stderr).toBe(code);
@@ -357,7 +363,7 @@ const rebind = (app: Installation) => async (code: number): Promise<void> => {
 async function investigationOnSource(app: Installation, tested: boolean): Promise<void> {
   const session = await app.signIn(app.people.first);
   if (tested) await ok(app, session, { method: 'POST', url: '/v1/sources/demo/test' });
-  await investigationOf(app, session);
+  await openInvestigation({ app, session });
 }
 
 const repointed = (app: Installation) => rows(app.database.ownerUrl, `UPDATE investigations SET source_identity_hash = repeat('0', 64)`);
@@ -371,8 +377,9 @@ const SCHEMA = {
 async function init(app: Installation): Promise<void> {
   const fake = fakeDrivers(SCHEMA);
   let stderr = '';
-  const env = { DATABASE_URL: app.database.appUrl, NEO4J_USERNAME: 'synthetic', NEO4J_PASSWORD: 'synthetic' };
-  const code = await runInitCommand(['--source', 'drafted', '--uri', 'bolt://source.example.test:7687'], env, {
+  const env = { DATABASE_URL: app.database.appUrl, NEO4J_USERNAME: SOURCE_LOGIN, NEO4J_PASSWORD: SOURCE_PASSWORD };
+  const uri = `bolt://${marked('host')}.example.test:7687`;
+  const code = await runInitCommand(['--source', 'drafted', '--uri', uri], env, {
     stdout: { write: () => true },
     stderr: { write: (text) => (stderr += text) },
     openSourceGate: (options) => {
@@ -382,10 +389,12 @@ async function init(app: Installation): Promise<void> {
     },
   });
   expect(code, stderr).toBe(0);
+  // the marked address and login are what the driver connects with
+  expect(fake.drivers.map((driver) => [driver.settings.uri, driver.settings.username])).toContainEqual([uri, SOURCE_LOGIN]);
 }
 
 const withAccount = async (app: Installation, ...then: readonly (readonly string[])[]): Promise<void> => {
-  await app.account('cal.example');
+  await app.account(CAL);
   for (const words of then) await exits(app.hostCommand(...words));
 };
 
@@ -429,6 +438,7 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
         return async () => {
           expect(await run('--write-probe')).toBe(0);
           expect(probe.sessions.length).toBeGreaterThan(0);
+          expect(probe.settings.map((settings) => [settings.uri, settings.username])).toContainEqual([MARKED_CONNECTION.uri, SOURCE_LOGIN]);
         };
       }),
     },
@@ -459,7 +469,7 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
       return () => rebind(app)(1);
     }),
   ],
-  'admin invite': [onInstallation('a new person', [privileged('user.invite')], async (app) => () => exits(app.command('invite', '--role', 'investigator', 'dee.example')))],
+  'admin invite': [onInstallation('a new person', [privileged('user.invite')], async (app) => () => exits(app.command('invite', '--role', 'investigator', DEE)))],
   'admin recovery-link': (
     [
       ['password', 'user.password_reset'],
@@ -468,52 +478,52 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
   ).map(([factor, action]) =>
     onInstallation(`for a ${factor}`, [privileged(action)], async (app) => {
       await withAccount(app);
-      return () => exits(app.command('recovery-link', '--reset', factor, 'cal.example'));
+      return () => exits(app.command('recovery-link', '--reset', factor, CAL));
     }),
   ),
   'admin disable': [
     onInstallation('an account', [privileged('user.disable')], async (app) => {
       await withAccount(app);
-      return () => exits(app.command('disable', 'cal.example'));
+      return () => exits(app.command('disable', CAL));
     }),
     onInstallation('an open invite', [privileged('user.invite.revoke')], async (app) => {
-      await exits(app.command('invite', '--role', 'investigator', 'dee.example'));
-      return () => exits(app.command('disable', 'dee.example'));
+      await exits(app.command('invite', '--role', 'investigator', DEE));
+      return () => exits(app.command('disable', DEE));
     }),
   ],
   'admin enable': [
     onInstallation('a disabled account', [privileged('user.enable')], async (app) => {
       await withAccount(app);
-      await exits(app.command('disable', 'cal.example'));
-      return () => exits(app.command('enable', 'cal.example'));
+      await exits(app.command('disable', CAL));
+      return () => exits(app.command('enable', CAL));
     }),
   ],
   'admin break-glass': [
-    breakGlass('create', [privileged('user.break_glass.create')], async (app) => () => app.makeBreakGlass('glass.example')),
+    breakGlass('create', [privileged('user.break_glass.create')], async (app) => () => app.makeBreakGlass(GLASS)),
     breakGlass('replace', [privileged('user.break_glass.replace')], async (app) => {
-      await app.makeBreakGlass('glass.example');
-      return () => app.makeBreakGlass('glass.example', PASSWORD, ['create', '--replace']);
+      await app.makeBreakGlass(GLASS);
+      return () => app.makeBreakGlass(GLASS, PASSWORD, ['create', '--replace']);
     }),
     breakGlass('unlock', [privileged('user.break_glass.unlock')], async (app) => {
-      await app.makeBreakGlass('glass.example');
+      await app.makeBreakGlass(GLASS);
       return () => exits(app.command('break-glass', 'unlock'));
     }),
   ],
   grant: [
     onInstallation('a source to a person', [privileged('admin.grants.update')], async (app) => {
       await withAccount(app);
-      return () => exits(app.hostCommand('grant', 'cal.example', 'demo'));
+      return () => exits(app.hostCommand('grant', CAL, 'demo'));
     }),
   ],
   revoke: [
     onInstallation('a grant that is held', [privileged('admin.grants.update')], async (app) => {
-      await withAccount(app, ['grant', 'cal.example', 'demo']);
-      return () => exits(app.hostCommand('revoke', 'cal.example', 'demo'));
+      await withAccount(app, ['grant', CAL, 'demo']);
+      return () => exits(app.hostCommand('revoke', CAL, 'demo'));
     }),
   ],
   grants: [
     onInstallation('the grants that are held', [], async (app) => {
-      await withAccount(app, ['grant', 'cal.example', 'demo']);
+      await withAccount(app, ['grant', CAL, 'demo']);
       return () => exits(app.hostCommand('grants'));
     }),
   ],

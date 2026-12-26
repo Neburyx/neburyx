@@ -14,6 +14,7 @@ import { runTestSourceCommand } from '../../../services/api/src/source-test/comm
 import { fakeProbeDriver } from '../../../services/api/src/testing/fake-probe-driver.js';
 import { sourceWith } from '../../../services/api/src/testing/gate-fixtures.js';
 import type { Installation } from '../../../services/api/src/testing/installation.js';
+import { MARKED_CONNECTION, SOURCE_LOGIN, SOURCE_PASSWORD } from './marked-installations.js';
 import { fittingIndexes } from '../../../services/api/src/testing/fitting-schema.js';
 import { fileOf } from '../../../services/api/src/testing/mapping.js';
 import { fittingSchemaAnswer, serverExecutor, SERVER_ROW } from '../../../services/api/src/testing/source-tester.js';
@@ -43,8 +44,8 @@ export function serverAnswers(ids: StableIds): (call: ExecuteCall) => ExecuteOut
 /** `test-source` on the installation's database, over a source whose reads and write probe are fakes; its mapping file is written into `folder`. */
 export function sourceTestCommand(app: Installation, folder: string, ids: StableIds = 'constrained') {
   const file = join(folder, 'neburyx.yaml');
-  writeFileSync(file, fileOf(sourceWith('demo', { uri: 'neo4j+s://source.example.test:7687', auth: { kind: 'basic', username_env: 'SOURCE_USER', password_env: 'SOURCE_PASSWORD' } })));
-  const env = { DATABASE_URL: app.database.appUrl, NEBURYX_CONFIG: file, SOURCE_USER: 'synthetic', SOURCE_PASSWORD: 'synthetic' };
+  writeFileSync(file, fileOf(sourceWith('demo', { ...MARKED_CONNECTION, auth: { kind: 'basic', username_env: 'SOURCE_USER', password_env: 'SOURCE_PASSWORD' } })));
+  const env = { DATABASE_URL: app.database.appUrl, NEBURYX_CONFIG: file, SOURCE_USER: SOURCE_LOGIN, SOURCE_PASSWORD };
   const probe = fakeProbeDriver();
   const run = (...args: readonly string[]) =>
     runTestSourceCommand(['--name', 'demo', ...args], env, {

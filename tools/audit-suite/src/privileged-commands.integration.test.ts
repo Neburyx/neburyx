@@ -1,21 +1,26 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deleteInvestigationResponseSchema, investigationResponseSchema, openInvestigationResponseSchema, savedPatternSchema } from '@neburyx/contracts';
+import { deleteInvestigationResponseSchema, investigationResponseSchema, savedPatternSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Task } from '../../../services/api/src/jobs/tasks.js';
+import { marked } from '../../../services/api/src/testing/audit-markers.js';
 import { rows } from '../../../services/api/src/testing/database.js';
-import { useInstallations, type Installation, type Sent, type Session } from '../../../services/api/src/testing/installation.js';
+import type { Installation, Sent, Session } from '../../../services/api/src/testing/installation.js';
+import { expectNothingMarked } from './marked-events.js';
+import { SOURCE_LOGIN, useMarkedInstallations } from './marked-installations.js';
 import { COMMAND_CASES, jobProblems, JOBS } from './privileged.js';
+import { settled } from './route-calls.js';
 import { sourceTestCommand } from './source-server.js';
 import { countOfEvents, refuseEveryAppend, refuseEvents, type Restore } from './refusing.js';
+import { openInvestigation } from './work.js';
 
 type Answer = Awaited<ReturnType<Installation['call']>>;
 
-const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
+const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
-const ANCHOR = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 const DEFINITION = { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] };
+const CAL = marked('cal.example');
 const folder = mkdtempSync(join(tmpdir(), 'audit-commands-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
@@ -54,6 +59,8 @@ async function prove(app: Installation, events: readonly string[], action: () =>
   expect(await countOfEvents(app.database, events)).toBeGreaterThan(counted);
   // the comparison that holds a refused action still can see this action
   expect({ tables: await tablesBut(app, ...left), files: app.files() }).not.toEqual(before);
+  await settled(app);
+  await expectNothingMarked(app.database);
 }
 
 describe('the scheduled jobs', () => {
@@ -65,13 +72,13 @@ describe('the scheduled jobs', () => {
   /** What each marked job without a test of its own needs before it has something to remove. */
   const DUE: Readonly<Record<string, (app: Installation, session: Session) => Promise<void>>> = {
     'purge-deleted-investigations': async (app, session) => {
-      const id = openInvestigationResponseSchema.parse((await ok(app, session, { method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: ANCHOR } })).json()).investigation.id;
+      const id = await openInvestigation({ app, session });
       const { version } = investigationResponseSchema.parse((await ok(app, session, { method: 'GET', url: `/v1/investigations/${id}` })).json()).investigation;
       deleteInvestigationResponseSchema.parse((await ok(app, session, { method: 'DELETE', url: `/v1/investigations/${id}`, headers: { 'if-match': `"${version}"` } })).json());
       await rows(app.database.ownerUrl, `UPDATE investigations SET deleted_at = now() - interval '40 days', purge_after = now() - interval '1 day' WHERE id = $1`, [id]);
     },
     'purge-deleted-patterns': async (app, session) => {
-      const made = savedPatternSchema.parse((await ok(app, session, { method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', kind: 'definition', name: 'A pattern', definition: DEFINITION } })).json());
+      const made = savedPatternSchema.parse((await ok(app, session, { method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', kind: 'definition', name: marked('a pattern'), definition: DEFINITION } })).json());
       await ok(app, session, { method: 'DELETE', url: `/v1/patterns/${made.id}`, headers: { 'if-match': `"${made.version}"` } });
       await rows(app.database.ownerUrl, `UPDATE saved_patterns SET deleted_at = now() - interval '40 days', purge_after = now() - interval '1 day' WHERE id = $1`, [made.id]);
     },
@@ -97,14 +104,14 @@ describe('the scheduled jobs', () => {
 const COMMANDS: Readonly<Record<(typeof COMMAND_CASES)[number], () => Promise<void>>> = {
   grant: async () => {
     const { app } = await installed();
-    await app.account('cal.example');
-    await prove(app, ['admin.grants.update'], async () => (await app.hostCommand('grant', 'cal.example', 'demo')).code === 0);
+    await app.account(CAL);
+    await prove(app, ['admin.grants.update'], async () => (await app.hostCommand('grant', CAL, 'demo')).code === 0);
   },
   revoke: async () => {
     const { app } = await installed();
-    await app.account('cal.example');
-    expect((await app.hostCommand('grant', 'cal.example', 'demo')).code).toBe(0);
-    await prove(app, ['admin.grants.update'], async () => (await app.hostCommand('revoke', 'cal.example', 'demo')).code === 0);
+    await app.account(CAL);
+    expect((await app.hostCommand('grant', CAL, 'demo')).code).toBe(0);
+    await prove(app, ['admin.grants.update'], async () => (await app.hostCommand('revoke', CAL, 'demo')).code === 0);
   },
   'test-source': async () => {
     const { app } = await installed();
@@ -123,7 +130,11 @@ const COMMANDS: Readonly<Record<(typeof COMMAND_CASES)[number], () => Promise<vo
     }
     expect(await run('--write-probe')).toBe(0);
     expect(probe.sessions.length).toBeGreaterThan(0);
+    // the marked login of the source is what the probe connects with
+    expect(probe.settings.map((settings) => settings.username)).toContain(SOURCE_LOGIN);
     expect(await countOfEvents(app.database, ['source.write_probe'])).toBe(1);
+    await settled(app);
+    await expectNothingMarked(app.database);
   },
 };
 
