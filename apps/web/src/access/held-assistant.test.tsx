@@ -231,7 +231,7 @@ describe('the Assistant chat held on the page when access changes', () => {
   it('shows nothing a turn still out has read while its source has no tag', async () => {
     const h = harness();
     await h.open();
-    h.readSteps([{ phase: 'reading', tool: 'connected_things', subject: 'Widget One' }]);
+    h.readSteps([{ n: 1, phase: 'reading', tool: 'connected_things', subject: 'Widget One' }]);
     await h.type('a new question{Enter}');
     expect(screen.queryAllByText(/Widget One/).length).toBeGreaterThan(0);
     await h.record.change(undefined);
