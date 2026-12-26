@@ -140,7 +140,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
 
 /** Every command of the `neburyx` command line, by its words. */
 export const COMMAND_RULES: Readonly<Record<string, AuditRule>> = {
-  api: { releases: 'nothing', events: privileged('investigation.purge', 'pattern.purge', 'evidence.pack.purge'), note: 'the routes have their own rows; these are the events of the scheduled removals' },
+  api: { releases: 'nothing', events: privileged('investigation.purge', 'pattern.purge', 'evidence.pack.purge', 'audit.partition.drop', 'audit.pattern_events.purge'), note: 'the routes have their own rows; these are the events of the scheduled removals' },
   migrate: { releases: 'nothing', none: 'it makes the store an event would be written to' },
   init: { releases: 'source', none: 'it reads a source’s schema before any store is set up for the audit' },
   'test-source': { releases: 'source', events: SOURCE_TEST_READS },
