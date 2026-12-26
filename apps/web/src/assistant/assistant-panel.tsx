@@ -182,7 +182,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const held = useStanding(clientState, made, holds);
   // nothing held is drawn before the record is read again, nor while it cannot be checked
   const withheld = holds && held.standing !== 'current' ? held.standing : undefined;
-  const restricted = useRestricted(clientState, useStoreSelector(clientState.investigation, (investigation) => investigation.sourceId));
+  const restricted = useRestricted(clientState, made?.sourceId);
   useChatReadAgain(session, { restricted, hidden: off || withheld !== undefined, unchecked: withheld === 'unchecked' });
   const summaryDropped = useSummaryShownAgain(attached, {
     restricted,
