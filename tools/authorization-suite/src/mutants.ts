@@ -4359,8 +4359,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-question-is-asked-of-a-source-nobody-checked',
     edits: [{
       file: 'services/api/src/app.ts',
-      find: "await access.require({ traceId, principal, sourceId, auditAction: 'ask.question' });",
-      replace: 'return void [traceId, principal, sourceId];',
+      find: 'await access.require({ traceId, principal, sourceId, auditAction });',
+      replace: 'return void [traceId, principal, sourceId, auditAction];',
     }],
     cases: [{
       path: 'ask',
@@ -4389,8 +4389,8 @@ export const mutants: readonly Mutant[] = [
     id: 'the-continue-route-does-not-ask-about-the-source',
     edits: [{
       file: 'ee/ask/src/questions/question-routes.ts',
-      find: 'await capabilities.askSourceReadable(body.sourceId);\n      return execute(',
-      replace: 'return execute(',
+      find: 'await beforeRun(options, request, ASK_CONTINUE_ACTION, body.sourceId, () => capabilities.askSourceReadable(body.sourceId));',
+      replace: '',
     }],
     cases: [{
       path: 'ask',
@@ -4564,8 +4564,8 @@ export const mutants: readonly Mutant[] = [
     id: 'ask-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/questions/question-routes.ts',
-      find: "url: ASK_QUESTION_URL,\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: ASK_QUESTION_URL,\n    permission: 'principal',",
+      find: "url: ASK_QUESTION_URL,\n    refusalAction: ASK_QUESTION_ACTION,\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: ASK_QUESTION_URL,\n    refusalAction: ASK_QUESTION_ACTION,\n    permission: 'principal',",
     }],
     cases: [{
       path: 'ask',
@@ -4579,8 +4579,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-continued-answer-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/questions/question-routes.ts',
-      find: "url: ASK_CONTINUE_URL,\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: ASK_CONTINUE_URL,\n    permission: 'principal',",
+      find: "url: ASK_CONTINUE_URL,\n    refusalAction: ASK_CONTINUE_ACTION,\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: ASK_CONTINUE_URL,\n    refusalAction: ASK_CONTINUE_ACTION,\n    permission: 'principal',",
     }],
     cases: [{
       path: 'ask',
@@ -4596,8 +4596,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-turn-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/assistant/turn-route.ts',
-      find: "url: TURNS_URL,\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: TURNS_URL,\n    permission: 'principal',",
+      find: "url: TURNS_URL,\n    refusalAction: TURN_CLOSED_ACTION,\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: TURNS_URL,\n    refusalAction: TURN_CLOSED_ACTION,\n    permission: 'principal',",
     }],
     cases: [{
       path: 'assistant-and-summary',
@@ -4681,8 +4681,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-screening-read-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/assistant/screening-route.ts',
-      find: "url: SCREENING_URL,\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: SCREENING_URL,\n    permission: 'principal',",
+      find: "url: SCREENING_URL,\n    refusalAction: 'screening.read',\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: SCREENING_URL,\n    refusalAction: 'screening.read',\n    permission: 'principal',",
     }],
     cases: [{
       path: 'assistant-and-summary',
@@ -4698,8 +4698,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-summary-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/case-summary/summary-route.ts',
-      find: "url: SUMMARY_URL,\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: SUMMARY_URL,\n    permission: 'principal',",
+      find: "url: SUMMARY_URL,\n    refusalAction: SUMMARY_READ_AUDIT_ACTION,\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: SUMMARY_URL,\n    refusalAction: SUMMARY_READ_AUDIT_ACTION,\n    permission: 'principal',",
     }],
     cases: [{
       path: 'assistant-and-summary',
@@ -4728,8 +4728,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-read-of-ai-notes-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/case-summary/notes-read-route.ts',
-      find: "url: READ_URL,\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: READ_URL,\n    permission: 'principal',",
+      find: "url: READ_URL,\n    refusalAction: NOTES_READ_ACTION,\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: READ_URL,\n    refusalAction: NOTES_READ_ACTION,\n    permission: 'principal',",
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
@@ -4794,8 +4794,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-run-result-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/agent-run/result.ts',
-      find: "url: '/v1/agent/investigations/:id/runs/:runId/result',\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: '/v1/agent/investigations/:id/runs/:runId/result',\n    permission: 'principal',",
+      find: "url: '/v1/agent/investigations/:id/runs/:runId/result',\n    refusalAction: 'agent.run.result.read',\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: '/v1/agent/investigations/:id/runs/:runId/result',\n    refusalAction: 'agent.run.result.read',\n    permission: 'principal',",
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
@@ -4862,8 +4862,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-checked-list-of-a-run-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/agent-run/checked-list.ts',
-      find: "url: '/v1/agent/investigations/:id/runs/:runId/checked-list',\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: '/v1/agent/investigations/:id/runs/:runId/checked-list',\n    permission: 'principal',",
+      find: "url: '/v1/agent/investigations/:id/runs/:runId/checked-list',\n    refusalAction: 'checked-list.read',\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: '/v1/agent/investigations/:id/runs/:runId/checked-list',\n    refusalAction: 'checked-list.read',\n    permission: 'principal',",
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
@@ -4879,8 +4879,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-save-of-a-checked-list-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/agent-run/saved-list.ts',
-      find: "method: 'POST',\n    url: '/v1/investigations/:id/checked-lists',\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "method: 'POST',\n    url: '/v1/investigations/:id/checked-lists',\n    permission: 'principal',",
+      find: "method: 'POST',\n    url: '/v1/investigations/:id/checked-lists',\n    refusalAction: 'checked-list.save',\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "method: 'POST',\n    url: '/v1/investigations/:id/checked-lists',\n    refusalAction: 'checked-list.save',\n    permission: 'principal',",
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
@@ -4896,8 +4896,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-saved-checked-list-declares-no-capability',
     edits: [{
       file: 'ee/ask/src/agent-run/saved-list.ts',
-      find: "url: '/v1/investigations/:id/checked-list',\n    permission: 'principal',\n    capability: 'ai',",
-      replace: "url: '/v1/investigations/:id/checked-list',\n    permission: 'principal',",
+      find: "url: '/v1/investigations/:id/checked-list',\n    refusalAction: 'checked-list.read',\n    permission: 'principal',\n    capability: 'ai',",
+      replace: "url: '/v1/investigations/:id/checked-list',\n    refusalAction: 'checked-list.read',\n    permission: 'principal',",
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
@@ -6137,11 +6137,11 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
-    id: 'a-saved-list-counts-the-checks-another-reader-is-not-shown',
+    id: 'a-saved-list-lists-and-counts-for-another-reader-a-check-withheld-from-them',
     edits: [{
       file: 'ee/ask/src/agent-run/checked-list.ts',
-      find: 'counts: countsOf(items),',
-      replace: 'counts: countsOf(shown.map(({ check }) => check)),',
+      find: 'shown.filter(({ check, withheld }) => !withheld && isShownToOthers(check))',
+      replace: 'shown.filter(({ check }) => isShownToOthers(check))',
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
