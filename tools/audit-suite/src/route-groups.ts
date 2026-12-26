@@ -69,6 +69,7 @@ export const ROUTE_GROUPS = {
       'POST /v1/investigations',
       'GET /v1/investigations',
       'GET /v1/investigations/:id',
+      'GET /v1/investigations/:id/oversight',
       'PUT /v1/investigations/:id',
       'DELETE /v1/investigations/:id',
       'POST /v1/investigations/:id/status',

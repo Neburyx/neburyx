@@ -52,6 +52,7 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | A late insert into a sealed window fails closed | `tools/audit-suite/src/refused-read.integration.test.ts` | releases nothing while a seal ends after the database clock |
 | A read whose event the database refuses releases nothing | `tools/audit-suite/src/refused-read.integration.test.ts` | releases nothing while a seal ends after the database clock |
 | A read whose event the database refuses releases nothing | `tools/audit-suite/src/refused-read.integration.test.ts` | releases nothing while the month has no partition |
+| A read whose event the database refuses releases nothing | `tools/audit-suite/src/refused-read.integration.test.ts` | lists and opens nothing of another person’s investigation for an Administrator |
 | A read whose event the database refuses releases nothing | `services/api/src/audit/audit-store.integration.test.ts` | is answered once its event is stored, and refused with no data |
 | A read whose event the database refuses releases nothing | `tools/audit-suite/src/privileged-routes.integration.test.ts` | releases nothing the model gave for %s, and answers once the event is stored |
 | The application login cannot update, delete or truncate the trail | `services/api/src/migrate/audit-direct-insert.integration.test.ts` | refuses the application role every write on the table |
