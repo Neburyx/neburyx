@@ -42,6 +42,7 @@ import { elementsOfStoredRun } from './exports/replayed-run.js';
 import { raiseMaskFloor, replayedBodyOf, revealValuesOf } from './masking/floor.js';
 import { createRevealRecorder } from './masking/reveal.js';
 import { createReleaseCheck } from './identity/release-check.js';
+import { noteSourceOf } from './identity/request-sources.js';
 import { DEFAULT_SHOWN_LIMITS, createShownReader } from './exports/shown-reader.js';
 import type { ExportFileStore } from './exports/store.js';
 import { createDegreePreviewService } from './graph/degree-preview-service.js';
@@ -679,7 +680,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       aiNotesFor: (context) => aiNotesCapabilities.current?.(context),
       investigationSourceFor: (context) => investigationSources.current?.(context),
       signalOf,
-      abortOf: (request) => controllerOf(request).abort(),
+      abortOf: (request, reason) => controllerOf(request).abort(reason),
     });
   }
 
@@ -707,6 +708,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     return keepingDecisions(async () => {
       const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principal, sourceId, options.declaredTypesOf);
       if (view === undefined) return access.refuseUnreadable({ traceId: request.id, principal, sourceId, auditAction: LOOKUP_DESTINATIONS_AUDIT_ACTION });
+      noteSourceOf(principal, sourceId, LOOKUP_DESTINATIONS_AUDIT_ACTION);
       const lookup = options.lookup ?? EMPTY_LOOKUP;
       void reply.header('Cache-Control', 'no-store');
       return lookupDestinationsResponseSchema.parse({ ...answerTagsFor(principal, sourceId), configured: lookup.configured, destinations: lookup.summaries(view.source) });
@@ -724,6 +726,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     if (!params.success) throw new AppError('NOT_FOUND');
     const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), params.data.id, options.declaredTypesOf);
     if (view === undefined) return access.refuseUnreadable({ traceId: request.id, principal: principalOf(request), sourceId: params.data.id, auditAction: SOURCE_PROFILE_AUDIT_ACTION });
+    noteSourceOf(principalOf(request), params.data.id, SOURCE_PROFILE_AUDIT_ACTION);
     const profile = buildSourceProfile(view.source);
     const tag = profileTagOf(view, profile);
     reply.header('etag', tag);
@@ -907,6 +910,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (!query.success) throw new AppError('INVALID_REQUEST');
       const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), query.data.sourceId, options.declaredTypesOf);
       if (view === undefined) return access.refuseUnreadable({ traceId: request.id, principal: principalOf(request), sourceId: query.data.sourceId, auditAction: TEMPLATE_LIST_AUDIT_ACTION });
+      noteSourceOf(principalOf(request), query.data.sourceId, TEMPLATE_LIST_AUDIT_ACTION);
       return templateListResponseSchema.parse(templateList.list(view.source));
     });
 

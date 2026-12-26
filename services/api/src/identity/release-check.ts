@@ -58,7 +58,7 @@ interface State {
 }
 
 /** Headers that would say something of an answer that is not released. */
-const HEADERS_OF_AN_ANSWER = ['content-disposition', 'location', 'etag'];
+const HEADERS_OF_AN_ANSWER = ['content-disposition', 'location', 'etag', 'idempotent-replay'];
 
 export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseCheck {
   const states = new WeakMap<FastifyRequest, State>();
@@ -87,7 +87,8 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
   async function lostSourceOf(now: Principal, sources: ReadonlyMap<string, string>): Promise<readonly [string, string] | undefined> {
     for (const [sourceId, action] of sources) {
       const decision = await sourceDecisionOf(deps.policy, { principal: now, sourceId }, deps.declaredTypesOf);
-      if (!decision.allowed) return [sourceId, action];
+      // a policy that could not answer has not refused the source
+      if (!decision.allowed && decision.reason !== 'policy-unavailable') return [sourceId, action];
     }
     return undefined;
   }

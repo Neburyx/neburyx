@@ -2,7 +2,7 @@ import { createRolePolicy } from '@neburyx/ee-policy';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { AppError, errorStatus } from '../errors.js';
-import type { AuditEvent, AuditSink, Principal } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { createReleaseCheck, type ReleaseCheck } from './release-check.js';
 import { principalOf, resolvePrincipals } from './request-principal.js';
@@ -20,7 +20,7 @@ interface Person {
 }
 
 /** A server with one route of each kind, whose person is `started` when the request arrives and `person.now` whenever they are read again. */
-function served(options: { readonly withoutCurrent?: boolean; readonly handled?: (check: ReleaseCheck, request: FastifyRequest) => Promise<void> } = {}) {
+function served(options: { readonly withoutCurrent?: boolean; readonly policy?: PolicyProvider; readonly handled?: (check: ReleaseCheck, request: FastifyRequest) => Promise<void> } = {}) {
   const person: Person = { now: STARTED, reads: 0 };
   const events: AuditEvent[] = [];
   const sink: AuditSink = { record: (event) => (events.push(event), Promise.resolve()) };
@@ -32,7 +32,7 @@ function served(options: { readonly withoutCurrent?: boolean; readonly handled?:
       };
   const app = Fastify();
   resolvePrincipals(app, { resolve: () => Promise.resolve(STARTED) }, sink);
-  const check = createReleaseCheck(app, { current, policy: createRolePolicy(), audit: sink, durableAudit: sink });
+  const check = createReleaseCheck(app, { current, policy: options.policy ?? createRolePolicy(), audit: sink, durableAudit: sink });
   app.setErrorHandler(async (error, _request, reply) => {
     const code = error instanceof AppError ? error.code : 'INTERNAL_ERROR';
     return reply.code(errorStatus(code)).send({ code, ...(error instanceof AppError && error.details !== undefined ? { details: error.details } : {}) });
@@ -48,7 +48,7 @@ function served(options: { readonly withoutCurrent?: boolean; readonly handled?:
   });
   app.get('/file', { config }, async (request, reply) => {
     await readSource(request);
-    return reply.header('content-disposition', 'attachment; filename="a.csv"').header('etag', '"1"').send(Buffer.from(VALUE));
+    return reply.header('content-disposition', 'attachment; filename="a.csv"').header('etag', '"1"').header('idempotent-replay', 'true').send(Buffer.from(VALUE));
   });
   app.get('/link', { config }, async (request, reply) => {
     await readSource(request);
@@ -93,6 +93,14 @@ describe('the look at the person before an answer is released', () => {
     expect(held.events).toEqual([expect.objectContaining({ actorId: 'p1', actorRole: 'investigator', action: 'entity.search', result: 'denied', sourceId: 'demo' })]);
   });
 
+  it('does not call a source lost because the policy could not answer for it', async () => {
+    const held = served({ policy: { ...createRolePolicy(), decideSource: () => Promise.resolve({ allowed: false, reason: 'policy-unavailable' }) } });
+    held.person.now = ROLE_CHANGED;
+    const answer = await held.get();
+    expect([answer.statusCode, answer.json()]).toEqual([409, { code: 'CONFLICT', details: { reason: 'read-access-changed' } }]);
+    expect(held.actions()).toEqual(['request.withheld:denied']);
+  });
+
   it('releases nothing when the person cannot be read', async () => {
     const held = served();
     held.person.now = new Error('the store is down');
@@ -107,12 +115,13 @@ describe('the look at the person before an answer is released', () => {
     const answer = await held.get(url);
     expect(answer.statusCode).toBe(409);
     expect(answer.body).not.toContain(VALUE);
-    expect([answer.headers['content-disposition'], answer.headers['etag'], answer.headers['location']]).toEqual([undefined, undefined, undefined]);
+    expect([answer.headers['content-disposition'], answer.headers['etag'], answer.headers['location'], answer.headers['idempotent-replay']]).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it('gives the file and the redirect while nothing changed, so the refusals above can fail', async () => {
     const held = served();
-    expect((await held.get('/file')).headers['content-disposition']).toBe('attachment; filename="a.csv"');
+    const file = await held.get('/file');
+    expect([file.headers['content-disposition'], file.headers['idempotent-replay']]).toEqual(['attachment; filename="a.csv"', 'true']);
     expect((await held.get('/link')).headers['location']).toBe('https://records.example/1');
   });
 
