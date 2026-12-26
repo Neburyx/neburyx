@@ -99,6 +99,8 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
       if (selection.length === 0) {
         // every type is told as hidden where the person's view of the source could not be had, so the source is asked before the keys are blamed; no run is started either way
         if ((await request.sourceReadable?.(investigation.sourceId)) === false) throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'run-source-unavailable' });
+        // a rule never leaves a role with no entity type, so none in view means the view was not had: a refusal that is not kept under the key
+        if (request.hiddenTypes?.(investigation.sourceId)?.shown.entityTypes.length === 0) throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
         throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-keys' });
       }
       const planned = options.planOf(selection, investigation.sourceId, startRequest);
