@@ -1,4 +1,4 @@
-import { heldRecord, TAGS } from '../access/held-kit.js';
+import { heldRecord, TAGS, under } from '../access/held-kit.js';
 import { UNCHECKED_LINE } from '../access/copy.js';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -727,16 +727,17 @@ describe('a run on screen when the record cannot be read', () => {
   });
 });
 
-describe('a run read while its source gave no tag', () => {
-  it('is read again once there is one, and what was read before is not drawn under it', async () => {
+describe('a run status that names no access, for a person who signs in', () => {
+  async function shownRun(untagged: boolean) {
     const held = storage();
     held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), RUN_ID);
     const state = loadedState();
     const record = heldRecord(state, { client: { getAiStatus: async () => ({ ok: true, value: { ...aiStatus({}), agent: { available: true } } }) } });
     await settle();
-    await record.change(undefined);
+    if (untagged) await record.change(undefined);
     const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
-    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(statusOf({ state: 'finished' })));
+    let tags: typeof TAGS | undefined;
+    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(under(statusOf({ state: 'finished' }), tags)));
     const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: read };
     const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
     render(
@@ -749,11 +750,28 @@ describe('a run read while its source gave no tag', () => {
       ),
     );
     await settle();
+    return { record, read, answerUnder: (next: typeof TAGS) => (tags = next) };
+  }
+
+  it('is read again once its source has a tag, where it was seen while there was none', async () => {
+    const h = await shownRun(true);
     expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
-    const before = read.mock.calls.length;
-    await record.change(TAGS);
+    const before = h.read.mock.calls.length;
+    h.answerUnder(TAGS);
+    await h.record.change(TAGS);
     await settle();
-    expect(read.mock.calls.length).toBeGreaterThan(before);
+    expect(h.read.mock.calls.length).toBeGreaterThan(before);
+    expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
+  });
+
+  it('is not drawn under the record’s tag, and Try again reads it again', async () => {
+    const h = await shownRun(false);
+    expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
+    const before = h.read.mock.calls.length;
+    h.answerUnder(TAGS);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(h.read.mock.calls.length).toBeGreaterThan(before);
     expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
   });
 });

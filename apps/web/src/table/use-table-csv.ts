@@ -6,7 +6,7 @@ import { keyAfter, newExportKey } from '../exports/export-attempt.js';
 import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
 import { saveFile } from '../exports/save-file.js';
 import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
-import type { Made } from '../access/held-made.js';
+import type { Made, OutOfDate } from '../access/held-made.js';
 import type { ClientState } from '../state/client-state.js';
 import { workspaceOf, exportBlockedOf } from '../state/investigation-state.js';
 import { createStore, useStoreSelector, type Store } from '../state/store.js';
@@ -69,7 +69,7 @@ function update(store: Store<TableCsvState>, change: (state: TableCsvState) => P
 
 const say = (state: TableCsvState, text: string): Pick<TableCsvState, 'said'> => ({ said: { text, count: state.said.count + 1 } });
 
-function dropFile(store: Store<TableCsvState>, why: 'changed' | 'repointed'): void {
+function dropFile(store: Store<TableCsvState>, why: OutOfDate): void {
   update(store, (held) => ({ exporting: { kind: 'cleared', why }, ready: undefined, attempt: held.attempt + 1, key: newExportKey(), ...say(held, clearedText(why)) }));
 }
 

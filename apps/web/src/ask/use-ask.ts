@@ -9,7 +9,7 @@ import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
 import { isNotInThisEdition } from './ask-failure.js';
-import { heldAccessOf, heldUnderOf, isOutOfDate } from '../access/held-access.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate, markUntagged } from '../access/held-access.js';
 import { EMPTY_SESSION, askSessionAfterMaskChange, useAskSession, type Answered, type AskCall, type AskSessionState, type AskStage } from './ask-session.js';
 import { addableOf } from './result-model.js';
 
@@ -100,14 +100,12 @@ export function useAsk(onClose: () => void): AskModel {
       controller.current = undefined;
       if (result.ok) {
         // an answer made under other access than the record says now stores nothing, and the record is read again; so does a refusal that names what the source holds
-        const made = { sourceId, under: heldUnderOf(result.value) };
+        const made = markUntagged({ sourceId, under: heldUnderOf(result.value) });
         const access = heldAccessOf(state);
         const standing = access.standing(made);
         const holdsNothing = 'refused' in result.value && result.value.refused.valueNotFit === undefined;
-        // nor what says nothing of the access of a source the record tags, as an answer replayed can
-        const untold = standing === 'unchecked' && made.under === undefined && access.tagsOf(made.sourceId) !== undefined;
-        if (!holdsNothing && (isOutOfDate(standing) || untold)) {
-          patch({ made: undefined, stage: { kind: 'access-cleared', why: isOutOfDate(standing) ? standing : 'unresolved' } });
+        if (!holdsNothing && isOutOfDate(standing)) {
+          patch({ made: undefined, stage: { kind: 'access-cleared', why: standing } });
           setFocus('note');
           access.reread();
           return;

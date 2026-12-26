@@ -121,8 +121,9 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
       return false;
     }
     refusals = 0;
-    if (keeps) unjudged = true;
-    else session.store.setState({ ...held, made });
+    // taken with nothing to compare it by: the server is asked to judge it once the record gives a tag
+    if (made.under === undefined && access.untagged(made.sourceId)) unjudged = true;
+    if (!keeps) session.store.setState({ ...held, made });
     return true;
   };
   // open or closed: what the session holds is judged each time the person's record is read

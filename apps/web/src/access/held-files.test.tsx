@@ -51,11 +51,12 @@ afterEach(() => {
 });
 
 describe('a file the export dialog holds or waits for, when access changes', () => {
-  async function dialog() {
+  async function dialog({ untagged = false } = {}) {
     savingSpy();
     const state = shownState('open');
     const record = heldRecord(state, { sourceId: 'demo' });
     await settle();
+    if (untagged) await record.change(undefined);
     const answer = deferred<ApiResult<DownloadedFile>>();
     const downloads = vi.fn(() => answer.promise);
     renderExport(state, { createExport: () => ok(RECORD), downloadExport: downloads, evidencePackStatus: () => ok({ available: false, reason: 'not-configured' }) }, undefined, record.shell);
@@ -99,6 +100,15 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     expect(clicks).toHaveBeenCalledTimes(1);
   });
 
+  it('says not checked, and not that the source changed, of a file asked for while the source had no tag', async () => {
+    const h = await dialog({ untagged: true });
+    await h.arrive();
+    await h.record.change(TAGS);
+    expect(clicks).not.toHaveBeenCalled();
+    expect(within(screen.getByRole('dialog')).getByText(UNCHECKED_LINE)).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).queryByText(SOURCE_LINE)).toBeNull();
+  });
+
   it('offers nothing while the record cannot be read', async () => {
     const h = await dialog();
     h.record.fail();
@@ -117,7 +127,7 @@ describe('a ready table file, when access changes', () => {
   const edges = [packEdge('L-1', a, b, '2026-10-05T09:30:00Z')];
   const listed: ListedTable = { tab: 'entities', columns: shownColumns('entities', { entities: {}, relationships: {} }), entityRows: entityRows([a, b], edges, pack.profile), relationshipRows: [], shownRows: 2, loaded: { nodes: [a, b], edges }, profile: pack.profile, sourceName: 'Source A' };
 
-  async function ready() {
+  async function ready({ untagged = false } = {}) {
     savingSpy();
     const state = shownState('open');
     act(() => {
@@ -126,6 +136,7 @@ describe('a ready table file, when access changes', () => {
     });
     const record = heldRecord(state, { sourceId: 'demo' });
     await settle();
+    if (untagged) await record.change(undefined);
     const downloads = vi.fn(() => ok(file));
     render(
       <ClientStateProvider state={state}>
@@ -148,6 +159,15 @@ describe('a ready table file, when access changes', () => {
     await h.record.change(OTHER_ALLOWANCE);
     expect(h.link()).toBeNull();
     expect(screen.getAllByText(CLEARED_LINE).length).toBeGreaterThan(0);
+    expect(h.downloads).not.toHaveBeenCalled();
+  });
+
+  it('says not checked of a file asked for while the source had no tag, once it has one', async () => {
+    const h = await ready({ untagged: true });
+    await h.record.change(TAGS);
+    expect(h.link()).toBeNull();
+    expect(screen.getAllByText(UNCHECKED_LINE).length).toBeGreaterThan(0);
+    expect(screen.queryByText(SOURCE_LINE)).toBeNull();
     expect(h.downloads).not.toHaveBeenCalled();
   });
 

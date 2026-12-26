@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type Ref } from 'react';
 import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
 import { CSV_WORDS, clearedText, copiedText, exportingText, readyText, traceText, tryAgainIn } from './csv-words.js';
+import type { OutOfDate } from '../access/held-made.js';
 
 /** Where the copy stands: nothing yet, copied (shown for a few seconds), or refused by the browser. */
 export type CopyState = { readonly kind: 'idle' } | { readonly kind: 'copied'; readonly rows: number; readonly of: number; readonly columns: number } | { readonly kind: 'refused' };
@@ -16,7 +17,7 @@ export type ExportState =
   | { readonly kind: 'ready'; readonly rows: number; readonly loaded: number; readonly downloadFailed?: boolean }
   | { readonly kind: 'expired' }
   /** The file was dropped because the person's access changed, or its source did. */
-  | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' }
+  | { readonly kind: 'cleared'; readonly why: OutOfDate }
   /** The file is kept and cannot be offered now. */
   | { readonly kind: 'held'; readonly reread: () => void }
   | { readonly kind: 'refused'; readonly sentence: string }

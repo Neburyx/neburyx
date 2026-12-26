@@ -26,7 +26,7 @@ import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
 import { saveFile } from './save-file.js';
 import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
-import type { Made } from '../access/held-made.js';
+import type { Made, OutOfDate } from '../access/held-made.js';
 import { ClearedLine, HeldUnavailable, clearedLine } from '../access/held-notice.js';
 import { pictureForPack } from './pack-picture.js';
 import { UiIcon } from '../shell/ui-icon.js';
@@ -48,7 +48,7 @@ type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readon
 const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
 const lockSentence = (reason: keyof typeof EVIDENCE_REASON_SENTENCES): string => (reason === 'key-not-configured' ? PACK_UNAVAILABLE_KEY : EVIDENCE_REASON_SENTENCES[reason]);
 
-type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' } | { readonly kind: 'withheld'; readonly file: Parameters<typeof saveFile>[0] };
+type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: OutOfDate } | { readonly kind: 'withheld'; readonly file: Parameters<typeof saveFile>[0] };
 
 function failureText(failure: ApiFailure): string {
   if (!('message' in failure)) return failure.code === 'SCHEMA_MISMATCH' ? SCHEMA_FAILURE : NETWORK_FAILURE;
@@ -174,7 +174,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     setOutcome(next);
   };
 
-  const clear = (why: 'changed' | 'repointed'): void => {
+  const clear = (why: OutOfDate): void => {
     key.current = newExportKey();
     stopSending({ kind: 'cleared', why });
   };
@@ -477,7 +477,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           <p role="status" className="export-problem">
             {problem}
           </p>
-          {outcome.kind === 'cleared' ? <ClearedLine text={outcome.why === 'changed' ? clearedLine('changed') : `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}`} /> : null}
+          {outcome.kind === 'cleared' ? <ClearedLine text={outcome.why === 'repointed' ? `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}` : clearedLine(outcome.why)} /> : null}
           {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
           {outcome.kind === 'withheld' && held === 'current' ? (
             <button

@@ -15,11 +15,11 @@ export function heldUnderOf(carrier: object | undefined): HeldUnder | undefined 
 /** A source's tags as one key; none while the record gives none. */
 export const tagsKeyOf = (under: HeldUnder | undefined): string | undefined => (under === undefined ? undefined : `${under.identity} ${under.allowance}`);
 
-/** How something held stands: made under today's access, under another, against another source, or not known. */
-export type Standing = 'current' | 'changed' | 'repointed' | 'unchecked';
+/** How something held stands: made under today's access, under another, against another source, never to be compared (`unresolved`), or not known for now. */
+export type Standing = 'current' | 'changed' | 'repointed' | 'unresolved' | 'unchecked';
 
 /** Whether a standing says that what was made may no longer be shown at all. */
-export const isOutOfDate = (standing: Standing | 'checking'): standing is 'changed' | 'repointed' => standing === 'changed' || standing === 'repointed';
+export const isOutOfDate = (standing: Standing | 'checking'): standing is 'changed' | 'repointed' | 'unresolved' => standing === 'changed' || standing === 'repointed' || standing === 'unresolved';
 
 /** The person's record as read last: `me` is `undefined` before the first answer and where none is bound, `failed` says that the newest read of it did not answer. */
 interface HeldRecord {
@@ -68,7 +68,7 @@ function create(): Bound {
       const { me, failed } = record.getState();
       const under = made?.under;
       const now = tagsOf(made?.sourceId ?? null);
-      if (me !== undefined && !failed && now !== undefined && made?.unstamped === true) return 'repointed';
+      if (me !== undefined && !failed && now !== undefined && made?.unstamped === true) return 'unresolved';
       if (me === undefined || failed || now === undefined || under === undefined) return 'unchecked';
       if (under.identity !== now.identity) return 'repointed';
       return under.allowance === now.allowance ? 'current' : 'changed';
@@ -152,10 +152,12 @@ export function askedNow(state: ClientState, sourceId: string | null): Made {
   return { sourceId, under };
 }
 
+/** Marks something that names no access as never to be compared: it is dropped once its source has a tag, as it can be asked for again. */
+export const markUntagged = (made: Made): Made => (made.under === undefined ? { ...made, unstamped: true } : made);
+
 /** As `askedNow`, for something that is dropped rather than kept where it was asked for with no tag: it can be asked for again. */
 export function askedOnce(state: ClientState, sourceId: string | null): Made {
-  const made = askedNow(state, sourceId);
-  return made.under === undefined ? { ...made, unstamped: true } : made;
+  return markUntagged(askedNow(state, sourceId));
 }
 
 /**

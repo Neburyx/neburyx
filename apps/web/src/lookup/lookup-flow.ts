@@ -1,6 +1,6 @@
 import type { LookupDestination, LookupPrepareResponse, LookupSendResponse, ElementRefs } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
-import type { Made } from '../access/held-made.js';
+import type { Made, OutOfDate } from '../access/held-made.js';
 
 export type Step =
   | { readonly kind: 'preparing' }
@@ -14,7 +14,7 @@ export type Step =
   | { readonly kind: 'used' }
   | { readonly kind: 'changed' }
   /** What was prepared was dropped because the person's access changed, or its source did. */
-  | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' }
+  | { readonly kind: 'cleared'; readonly why: OutOfDate }
   | { readonly kind: 'not-allowed' };
 
 export type PanelOutcome =

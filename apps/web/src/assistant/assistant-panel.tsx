@@ -1,4 +1,4 @@
-import { useStanding, useStaysOnScreen } from '../access/held-access.js';
+import { useStanding, useStaysOnScreen, heldAccessOf } from '../access/held-access.js';
 import { useRestricted } from '../access/use-recheck.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
@@ -382,7 +382,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             </button>
           </p>
         ) : null}
-        {withheld === 'unchecked' || someWaits ? <HeldNotice why="unchecked" onRetry={held.again} /> : null}
+        {withheld === 'unchecked' || someWaits ? <HeldNotice why="unchecked" onRetry={someWaits ? heldAccessOf(clientState).reread : held.again} /> : null}
         {!unavailable && withheld === undefined && shownStored.length > 0 ? <StoredTurns turns={shownStored} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
         {!unavailable && withheld === undefined && !summaryWaits && summary !== undefined ? <SummaryContext summary={summary} /> : null}
         {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing ? null : <Intro limit={limit} />}

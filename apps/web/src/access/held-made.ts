@@ -11,3 +11,6 @@ export interface Made {
   /** Set on something asked for while its source gave no tag: it was stamped with none, so once one is given nothing can say it may be shown. */
   readonly unstamped?: true;
 }
+
+/** Why something made may no longer be shown at all. */
+export type OutOfDate = 'changed' | 'repointed' | 'unresolved';

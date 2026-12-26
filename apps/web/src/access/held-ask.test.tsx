@@ -186,4 +186,16 @@ describe('an Ask answer held on the page when access changes', () => {
     expect(shown()).not.toBeNull();
     expect(h.record.reads()).toBe(before);
   });
+
+  it('is dropped with its line, and offers nothing to try again, where it arrived while the source had no tag', async () => {
+    const h = harness({ tags: undefined });
+    await h.record.change(undefined);
+    await h.open();
+    await h.ask();
+    expect(shown()).toBeNull();
+    await h.record.change(TAGS);
+    expect(shown()).toBeNull();
+    expect(screen.getAllByText(UNCHECKED_LINE).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
 });

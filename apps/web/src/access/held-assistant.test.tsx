@@ -178,6 +178,29 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(h.reads()).toBe(1);
   });
 
+  it('reads a thread first read while its source had no tag again, once it has one', async () => {
+    const h = harness();
+    await h.record.change(undefined);
+    h.answerUnder(undefined);
+    await h.reopen();
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    h.answerUnder(TAGS);
+    await h.record.change(TAGS);
+    expect(await screen.findByText(STORED_QUESTION)).toBeTruthy();
+    expect(note(UNCHECKED_LINE)).toBeNull();
+  });
+
+  it('keeps what stays on screen through Try again, while the source still has no tag', async () => {
+    const h = harness();
+    await h.open();
+    await h.record.change(undefined);
+    h.answerUnder(undefined);
+    await h.type('a new question{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
+  });
+
   it.each([
     ['the source has no tag', async (record: ReturnType<typeof heldRecord>) => record.change(undefined)],
     [

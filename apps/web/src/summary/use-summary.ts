@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../api/client-context.js';
-import { heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf } from '../access/held-access.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, markUntagged } from '../access/held-access.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -107,14 +107,13 @@ export function useSummary(onClose: () => void): SummaryModel {
       controller.current = undefined;
       const settled = settledOf(result);
       const carried = 'draft' in settled ? settled.draft : settled.outcome.kind === 'unsupported' || settled.outcome.kind === 'too-large' ? settled.outcome.response : undefined;
-      const made = carried === undefined ? undefined : { sourceId, under: heldUnderOf(carried) };
+      const made = carried === undefined ? undefined : markUntagged({ sourceId, under: heldUnderOf(carried) });
       if (made !== undefined) {
-        // what was made under other access than the record says now stores nothing, and the record is read again; so does what says nothing of the access of a source the record tags, as an answer replayed can
+        // what was made under other access than the record says now stores nothing, and the record is read again; so does what names no access for a source the record tags, as an answer replayed can
         const access = heldAccessOf(state);
         const standing = access.standing(made);
-        const untold = standing === 'unchecked' && made.under === undefined && access.tagsOf(sourceId) !== undefined;
-        if (isOutOfDate(standing) || untold) {
-          patch({ draft: undefined, made: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: isOutOfDate(standing) ? standing : 'unresolved' } } });
+        if (isOutOfDate(standing)) {
+          patch({ draft: undefined, made: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: standing } } });
           setFocus('title');
           access.reread();
           return;
