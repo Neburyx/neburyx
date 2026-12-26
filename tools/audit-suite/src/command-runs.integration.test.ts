@@ -420,8 +420,8 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
   'test-source': [testSource('constrained'), testSource('unconstrained')],
   'test-source --write-probe': [
     {
-      ...onInstallation('a source with its write probe', [...sourceReads('constrained'), durable('source.write_probe')], async (app) => {
-        const { run, probe } = sourceTestCommand(app, folder);
+      ...onInstallation('a source with its write probe', [...sourceReads('unconstrained'), durable('source.write_probe')], async (app) => {
+        const { run, probe } = sourceTestCommand(app, folder, 'unconstrained');
         return async () => {
           expect(await run('--write-probe')).toBe(0);
           expect(probe.sessions.length).toBeGreaterThan(0);

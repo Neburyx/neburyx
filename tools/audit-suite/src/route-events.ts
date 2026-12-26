@@ -63,7 +63,7 @@ const says = (event: Expected, rule: AuditRule, rules: Readonly<Record<string, A
   ('events' in rule && rule.events.some((listed) => listed.name === event.action && listed.path === event.path)) || unnamed(event, rule, rules);
 
 /** The rows whose requests only change a run that goes on: what the run writes after them is held to the row that starts runs. */
-export const FOLLOWS: Readonly<Record<string, string>> = {
+const FOLLOWS: Readonly<Record<string, string>> = {
   'POST /v1/agent/investigations/:id/runs/:runId/cancel': 'POST /v1/agent/investigations/:id/runs',
   'POST /v1/agent/investigations/:id/runs/:runId/continuation': 'POST /v1/agent/investigations/:id/runs',
 };
@@ -73,6 +73,11 @@ export const PROVED_BY_A_UNIT_TEST = {
   'POST /v1/investigations': {
     events: ['investigation.open durable'],
     test: { file: 'services/api/src/investigations/resume-and-read.test.ts', title: 'records who is answered with a stored investigation of a source that now points elsewhere, and answers nothing of it when that cannot be stored' },
+  },
+  // a heavy stop in a turn waits for a decision, so no turn here offers a continue
+  'POST /v1/assistant/turns': {
+    events: ['assistant.continue durable'],
+    test: { file: 'ee/ask/src/assistant/turn-ask.test.ts', title: 'reads one bounded first page, with no router call, and answers the cited result; the token works again until it expires' },
   },
 } as const;
 

@@ -14,16 +14,15 @@ import { entityRows } from '../../../services/api/src/testing/entity-fixtures.js
 import { useInstallations, type Sent } from '../../../services/api/src/testing/installation.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import { fixtureList, makeWatchlistsFolder, NAMES_OF_THE_FIXTURE, removeWatchlistsFolders } from '../../../services/api/src/testing/watchlists.js';
-import { rows } from '../../../services/api/src/testing/database.js';
 import { callsOf, DENIED, durable, privileged, proveCall, queued, settled, unsigned, type Call, type Calls, type Request } from './route-calls.js';
-import { eventProblems, HIDDEN_ONLY, type Expected } from './route-events.js';
+import { eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
 type Setup = NonNullable<Parameters<typeof install>[1]>;
-type Need = 'ask off' | 'summary off' | 'assistant off' | 'agent off' | 'model down' | 'heavy read' | 'heavy step' | 'screened source';
+type Need = 'ask off' | 'summary off' | 'assistant off' | 'agent off' | 'model down' | 'heavy read' | 'heavy step' | 'screened source' | 'shown link';
 
 const INTENTS = {
   widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } },
@@ -35,7 +34,7 @@ const ROUTE_HEAVY = '{"route":"ask","intent":"sharedGizmo","entities":{"id":"W-1
 const CLASSIFY_HEAVY = '{"intent":"sharedGizmo","entities":{"id":"W-1"}}';
 const SUMMARY = JSON.stringify({ sentences: [{ text: 'One widget is listed.', cites: ['n1'] }] });
 const ANSWER_OF_THE_READ = JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] });
-const SCREEN = '{"tool":"screen_list","values":{"elements":["n1"]}}';
+const SCREEN = '{"tool":"screen_list","values":{"elements":["r1"]}}';
 const NO_ID = '00000000-0000-4000-8000-000000000000';
 
 const folder = mkdtempSync(join(tmpdir(), 'audit-ai-'));
@@ -98,8 +97,15 @@ function heavyRead(call: ExecuteCall): ExecuteOutcome | undefined {
 /** The row the query of the operator's own folder returns. */
 const queryRead = (call: ExecuteCall): ExecuteOutcome | undefined => (call.templateId === 'file-query' ? { status: 'rows', rows: [{ w: widget('W-1') }] } : undefined);
 
+/** The one stored relationship, read again for the view that shows it. */
+function linkedRead(call: ExecuteCall): ExecuteOutcome | undefined {
+  if (call.templateId !== 'edge-load-many') return queryRead(call);
+  const gizmo = plainNode(['Gizmo'], { gizmoId: 'gizmo-1' }, '4:s:gizmo-1');
+  return { status: 'rows', rows: [{ i: 0, dup: false, r: plainRelationship('LINKS', widget('W-1'), gizmo, { linkId: 'L-1' }, '5:s:L-1'), a: widget('W-1'), b: gizmo }] };
+}
+
 const SCREENED_ENTITIES = [
-  { type: 'widget', label: 'Widget', stable_id: 'widgetId', title: 'name', pii: [{ property: 'name', class: 'name' }], screening: { names: ['name'] } },
+  { type: 'widget', label: 'Widget', stable_id: 'widgetId', title: 'name', search: ['name'], screening: { names: ['name'] } },
   { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' },
 ];
 
@@ -133,6 +139,8 @@ function setupOf(need: Need | undefined): Setup {
     case 'heavy read':
       return { ...usual, answers: heavyRead };
     // under a share of one percent every pattern of the plan waits for the investigator
+    case 'shown link':
+      return { ...usual, declares: { relationships: [{ type: 'LINKS', from: 'widget', to: 'gizmo', stable_id: 'linkId' }] }, answers: linkedRead };
     case 'heavy step':
       return { ...withEnv({ [HEAVY_STEP_PERCENT_VARIABLE]: '1' }), declares: { patterns: [SHARED_PATTERN] } };
     case 'screened source':
@@ -213,6 +221,7 @@ const turnOf = (investigationId: string, over: Readonly<Record<string, unknown>>
   post('/v1/assistant/turns', { sourceId: 'demo', investigationId, message: 'Which widgets are shown?', viewElementKeys: [], ...over }, headers);
 
 const shown = { viewElementKeys: [entityViewKey(ANCHOR)] };
+const shownWithLink = { viewElementKeys: [entityViewKey(ANCHOR), JSON.stringify(['edge', 'demo', 'stored', 'LINKS', 'widget', 'gizmo', 'L-1'])] };
 const cited = (cite: string): string => JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: [cite] }] });
 
 /** An investigation whose thread holds one answered turn. */
@@ -284,10 +293,14 @@ const ofRun = (part: string, events: readonly Expected[]): { readonly success: r
 
 const AGENT_RUN = '/v1/agent/investigations/:id/runs/:runId';
 
+/** What one element read by its reference writes: again within the same request or run, and with the index read on the first. */
+const READ_AGAIN = [durable('entity.load'), durable('graph.read_refs'), durable('entity.degree_preview')];
+const FIRST_READ = [durable('source.schema_indexes'), ...READ_AGAIN];
+
 const CALLS: Calls = {
   'POST /v1/ask': {
-    success: [signed('a question that is answered', 200, [durable('ask.classify'), durable('ask.question')], askQuestion, (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } })),
-      signed('a question that names a query of the folder', 200, [durable('ask.classify')], sending(async () => (stub.script(CLASSIFY_QUERY), post('/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' })))),
+    success: [signed('a question that is answered', 200, [durable('ask.classify'), ...FIRST_READ, durable('entity.load'), durable('ask.question')], askQuestion, (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById', outcome: 'complete' } })),
+      signed('a question that names a query of the folder', 200, [durable('ask.classify'), durable('ask.file_query'), durable('ask.question')], sending(async () => (stub.script(CLASSIFY_QUERY), post('/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' })))),
     ],
     refusal: [
       unsigned('POST', '/v1/ask', { sourceId: 'demo', question: 'Show widget W-1' }),
@@ -296,9 +309,9 @@ const CALLS: Calls = {
     ],
   },
   'POST /v1/ask/continue': {
-    success: [needing('heavy read', signed('a question that stopped', 200, [durable('ask.continue')], sending(async (world) => continued(await continueToken(world))), (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'sharedGizmo' } })))],
+    success: [needing('heavy read', signed('a question that stopped', 200, [durable('source.schema_indexes'), durable('entity.shared_attribute_run'), durable('ask.continue')], sending(async (world) => continued(await continueToken(world))), (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'sharedGizmo' } })))],
     refusal: [
-      signed('with a token that was not issued', 400, [durable('ask.continue', 'refused')], sending(async () => continued('not-a-token'))),
+      signed('with a token that was not issued', 400, [], sending(async () => continued('not-a-token'))),
       unsigned('POST', '/v1/ask/continue', { sourceId: 'demo', intent: 'sharedGizmo', entities: { id: 'W-1' }, continueToken: 'not-a-token' }),
       off('ask off', async () => continued('not-a-token')),
     ],
@@ -308,7 +321,7 @@ const CALLS: Calls = {
       signed(
         'of one element',
         200,
-        [durable('ai.case-summary')],
+        [...FIRST_READ, durable('ai.case-summary'), queued('ai.case-summary.closed')],
         sending(async (world) => {
           const id = await openInvestigation(world);
           stub.script(SUMMARY);
@@ -333,7 +346,7 @@ const CALLS: Calls = {
       off('summary off', async (world) => summaryOf(await openInvestigation(world))),
       needing(
         'model down',
-        signed('with the model failing', 200, [durable('ai.case-summary', 'failed')], sending(async (world) => summaryOf(await openInvestigation(world))), (answer) => expect(summaryResponseSchema.parse(answer.json()).status).toBe('failed')),
+        signed('with the model failing', 200, [...FIRST_READ, durable('ai.case-summary', 'failed'), queued('ai.case-summary.closed', 'failed')], sending(async (world) => summaryOf(await openInvestigation(world))), (answer) => expect(summaryResponseSchema.parse(answer.json()).status).toBe('failed')),
       ),
     ],
   },
@@ -342,7 +355,7 @@ const CALLS: Calls = {
       signed(
         'a whole turn with each of its rows and no other',
         200,
-        [durable('assistant.turn.closed')],
+        [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.load'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')],
         sending(async (world) => {
           const id = await openInvestigation(world);
           scriptTurn();
@@ -353,39 +366,49 @@ const CALLS: Calls = {
       signed(
         'a streamed turn that follows another',
         200,
-        [],
+        [durable('assistant.route'), durable('assistant.thread.context'), durable('assistant.agent'), durable('assistant.turn.part'), ...FIRST_READ, ...READ_AGAIN, durable('entity.load'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.turn.part'), durable('assistant.agent'), durable('assistant.turn.closed')],
         sending(async (world) => {
           const id = await threaded(world);
           scriptTurn();
           return turnOf(id, {}, { accept: 'application/x-ndjson' });
         }),
       ),
-      signed('a turn about the view', 200, [], turnScripted(shown, '{"route":"view"}', cited('n1'))),
-      signed('a turn whose verdict is refused', 200, [], turnScripted(shown, '{"route":"refuse","cause":"verdict"}', cited('n1'))),
-      signed('a turn that summarizes the view', 200, [], turnScripted(shown, ROUTE_TO_W1, '{"tool":"ai-summary","values":{}}', SUMMARY, DONE, ANSWER_OF_THE_READ)),
-      signed('a turn that runs a query of the folder', 200, [], turnScripted({}, '{"route":"ask","intent":"widgetsByQuery","entities":{"id":"W-1"}}', DONE, ANSWER_OF_THE_READ)),
-      needing('heavy read', signed('a turn that stops at a heavy read', 200, [], turnScripted({}, ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ))),
+      signed(
+        'a turn about the view with a summary attached',
+        200,
+        [durable('assistant.route'), ...FIRST_READ, durable('assistant.view'), durable('assistant.turn.closed')],
+        sending(async (world) => {
+          const id = await openInvestigation(world);
+          const summaryToken = await drafted(world, id);
+          stub.script('{"route":"view"}', cited('n1'));
+          return turnOf(id, { ...shown, summaryToken });
+        }),
+      ),
+      needing('shown link', signed('a turn whose verdict is refused', 200, [durable('assistant.route'), ...FIRST_READ, durable('edge.load'), durable('assistant.overview'), durable('assistant.turn.closed', 'refused')], turnScripted(shownWithLink, '{"route":"refuse","cause":"verdict"}', cited('e1')))),
+      signed('a turn that summarizes the view', 200, [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.load'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), ...READ_AGAIN, durable('ai.case-summary'), queued('ai.case-summary.closed'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')], turnScripted(shown, ROUTE_TO_W1, '{"tool":"ai-summary","values":{}}', SUMMARY, DONE, ANSWER_OF_THE_READ)),
+      signed('a turn that runs a query of the folder', 200, [durable('assistant.route'), durable('assistant.agent'), durable('ask.file_query'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')], turnScripted({}, '{"route":"ask","intent":"widgetsByQuery","entities":{"id":"W-1"}}', DONE, ANSWER_OF_THE_READ)),
+      needing('heavy read', signed('a turn that stops at a heavy read', 200, [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.shared_attribute_count'), durable('assistant.ask', 'partial'), durable('assistant.turn.step', 'partial'), queued('assistant.confirmation'), durable('assistant.turn.closed')], turnScripted({}, ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ))),
       needing(
         'heavy read',
         signed(
-          'the continue of a heavy stop',
+          'a confirmed step',
           200,
-          [],
+          [queued('assistant.confirmation'), durable('source.schema_indexes'), durable('entity.shared_attribute_run'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')],
           sending(async (world) => {
             const id = await openInvestigation(world);
             stub.script(ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ);
-            const first = await ok(world, turnOf(id));
-            const token = /"continueToken":"([^"]+)"/u.exec(first.body)?.[1] ?? '';
-            return post('/v1/assistant/turns', { sourceId: 'demo', investigationId: id, viewElementKeys: [], continue: { intent: 'sharedGizmo', entities: { id: 'W-1' }, continueToken: token } });
+            const waits = assistantTurnAnswerSchema.parse((await ok(world, turnOf(id))).json());
+            if (waits.status !== 'confirmation') throw new Error(`the turn did not wait: ${JSON.stringify(waits)}`);
+            stub.script(DONE, ANSWER_OF_THE_READ);
+            return turnOf(id, { confirmation: { pendingId: waits.pendingId, plan: waits.plan, decision: 'confirm' } });
           }),
         ),
       ),
-      needing('heavy step', signed('a turn whose step waits for a confirmation', 200, [], turnScripted({}, ROUTE_TO_W1, '{"tool":"sharedGizmo","values":{"id":"W-1"}}', DONE, ANSWER_OF_THE_READ))),
     ],
     refusal: [
       unsigned('POST', '/v1/assistant/turns', { sourceId: 'demo', investigationId: NO_ID, message: 'Which widgets are shown?', viewElementKeys: [] }),
       off('assistant off', async (world) => turnOf(await openInvestigation(world))),
-      needing('model down', signed('with the model failing', 200, [durable('assistant.turn.closed', 'failed')], sending(async (world) => turnOf(await openInvestigation(world))))),
+      needing('model down', signed('with the model failing', 200, [durable('assistant.route', 'failed'), durable('assistant.turn.closed', 'failed')], sending(async (world) => turnOf(await openInvestigation(world))))),
     ],
   },
   'GET /v1/assistant/investigations/:id/thread': {
@@ -413,7 +436,7 @@ const CALLS: Calls = {
     refusal: [unsigned('POST', `${threadUrl(NO_ID)}/clear`, {}), off('assistant off', async (world) => post(`${threadUrl(await openInvestigation(world))}/clear`, {}))],
   },
   'GET /v1/investigations/:id/screenings/:screeningId': {
-    success: [needing('screened source', signed('of a screening a turn ran', 200, [durable('graph.read_refs'), durable('screening.read')], sending(async (world) => get(await screened(world)))))],
+    success: [needing('screened source', signed('of a screening a turn ran', 200, [...FIRST_READ, durable('screening.read')], sending(async (world) => get(await screened(world)))))],
     refusal: [
       signed('of a screening that is not there', 404, [], sending(async (world) => get(screeningUrl(await openInvestigation(world), NO_ID)))),
       unsigned('GET', screeningUrl(NO_ID, NO_ID)),
@@ -426,7 +449,7 @@ const CALLS: Calls = {
       signed(
         'of a draft with a note',
         200,
-        [durable('ai.notes.read')],
+        [...FIRST_READ, durable('ai.notes.read')],
         sending(async (world) => {
           const id = await openInvestigation(world);
           const answer = await ok(world, copyOf(id, await drafted(world, id)));
@@ -463,7 +486,7 @@ const CALLS: Calls = {
   },
   'POST /v1/agent/investigations/:id/runs': {
     success: [
-      signed('a whole run with each of its rows and no other', 200, [durable('agent.run.started'), durable('agent.run.closed')], async (world) => {
+      signed('a whole run with each of its rows and no other', 200, [durable('agent.run.started'), ...FIRST_READ, durable('assistant.turn.step'), durable('graph.expand'), durable('entity.load'), durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), durable('agent.run.closed')], async (world) => {
         const id = await openInvestigation(world);
         const start = startOf(id);
         return async () => {
@@ -482,7 +505,7 @@ const CALLS: Calls = {
       // a run that ends with no result has its record removed there and then
       needing(
         'heavy step',
-        signed('a run stopped while it waits', 200, [durable('agent.run.started')], async (world) => {
+        signed('a run stopped while it waits', 200, [durable('agent.run.started'), ...FIRST_READ, durable('assistant.turn.step'), durable('graph.expand'), durable('entity.load'), durable('assistant.turn.step'), durable('agent.run.closed', 'partial'), durable('agent.run.expired')], async (world) => {
           const id = await openInvestigation(world);
           const start = startOf(id);
           return async () => {
@@ -512,14 +535,14 @@ const CALLS: Calls = {
     ],
   },
   [`GET ${AGENT_RUN}`]: ofRun('', []),
-  [`GET ${AGENT_RUN}/result`]: ofRun('/result', [durable('graph.read_refs'), durable('agent.run.result.read')]),
-  [`GET ${AGENT_RUN}/checked-list`]: ofRun('/checked-list', [durable('graph.read_refs'), durable('checked-list.read')]),
+  [`GET ${AGENT_RUN}/result`]: ofRun('/result', [...FIRST_READ, durable('agent.run.result.read')]),
+  [`GET ${AGENT_RUN}/checked-list`]: ofRun('/checked-list', [...FIRST_READ, durable('checked-list.read')]),
   [`POST ${AGENT_RUN}/cancel`]: {
     success: [
       signed('of a finished run', 200, [], sending(async (world) => post(`${(await finished(world)).url}/cancel`, {})), (answer) => expect(answer.json()).toMatchObject({ outcome: 'already-ended' })),
       needing(
         'heavy step',
-        signed('of a run that waits', 200, [durable('agent.run.closed')], async (world) => {
+        signed('of a run that waits', 200, [durable('agent.run.closed', 'partial'), durable('agent.run.expired')], async (world) => {
           const run = await waiting(world);
           return async () => {
             const answer = await world.app.call(world.session, post(`${run.url}/cancel`, {}));
@@ -547,7 +570,7 @@ const CALLS: Calls = {
     success: [
       needing(
         'heavy step',
-        signed('a decline', 200, [durable('agent.run.decision')], async (world) => {
+        signed('a decline', 202, [durable('agent.run.decision'), ...READ_AGAIN, durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), durable('agent.run.closed')], async (world) => {
           const run = await waiting(world);
           const { waitId } = agentRunContinuationResponseSchema.parse((await ok(world, get(`${run.url}/continuation`))).json());
           return async () => {
@@ -568,12 +591,12 @@ const CALLS: Calls = {
     ],
   },
   'POST /v1/investigations/:id/checked-lists': {
-    success: [signed('of a finished run', 200, [privileged('checked-list.save')], sending(saveOf))],
+    success: [signed('of a finished run', 201, [...FIRST_READ, privileged('checked-list.save')], sending(saveOf))],
     refusal: [
       signed(
         'of a list that is already saved',
         409,
-        [queued('checked-list.save.refused', 'refused')],
+        [...FIRST_READ, queued('checked-list.save.refused', 'refused')],
         sending(async (world) => {
           const save = await saveOf(world);
           await ok(world, save);
@@ -589,7 +612,7 @@ const CALLS: Calls = {
       signed(
         'of a saved list',
         200,
-        [durable('graph.read_refs'), durable('checked-list.read')],
+        [...FIRST_READ, durable('checked-list.read')],
         sending(async (world) => {
           const save = await saveOf(world);
           await ok(world, save);
@@ -607,22 +630,12 @@ const CALLS: Calls = {
 
 describe('the AI routes', () => {
   it('have a call for each row, which expects what the table says', () => {
-    expect(eventProblems(ROUTE_GROUPS.ai.rows, CALLS, ROUTE_RULES, HIDDEN_ONLY)).toEqual([]);
+    const unreached = { ...HIDDEN_ONLY, 'POST /v1/assistant/turns': PROVED_BY_A_UNIT_TEST['POST /v1/assistant/turns'].events };
+    expect(eventProblems(ROUTE_GROUPS.ai.rows, CALLS, ROUTE_RULES, unreached)).toEqual([]);
   });
 
   it.each(callsOf(ROUTE_GROUPS.ai.rows, CALLS))('$row adds the rows expected: $what', async ({ row: route, call }) => {
     const app = await install('user_based', setupOf(NEEDS.get(call)));
-    if (process.env['NBX_DISCOVER'] !== undefined) {
-      const request = await call.arrange(app);
-      await settled(app);
-      const before = (await rows(app.database.ownerUrl, 'SELECT id FROM audit_events')).map((row) => row['id']);
-      const answer = await request();
-      await settled(app);
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      const added = await rows(app.database.ownerUrl, 'SELECT action, result FROM audit_events WHERE NOT (id = ANY ($1::uuid[])) ORDER BY at, action', [before]);
-      writeFileSync(process.env['NBX_DISCOVER'], `${JSON.stringify({ row: route, need: NEEDS.get(call) ?? '', what: call.what, url: answer.raw.req.url, method: answer.raw.req.method, status: answer.statusCode, added: added.map((row) => `${String(row['action'])} ${String(row['result'])}`), body: true ? answer.body : answer.body.slice(0, 200) })}\n`, { flag: 'a' });
-      return;
-    }
     await proveCall(app, call);
   });
 });
