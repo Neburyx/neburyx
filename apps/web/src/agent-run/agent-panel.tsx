@@ -1,5 +1,6 @@
 import { useAccessKey } from '../access/held-access.js';
 import { useRestricted } from '../access/use-recheck.js';
+import { HeldNotice } from '../access/held-notice.js';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -13,6 +14,7 @@ import { ReadyView } from './ready-view.js';
 import { ENDED_STATES, type RunSessionState } from './run-session.js';
 import { RunView } from './run-view.js';
 import { SavedListPanel } from './saved-list-view.js';
+import { useHeldRun } from './use-held-run.js';
 
 const NO_ENTRIES = new Map();
 
@@ -71,12 +73,20 @@ function Body() {
   useEffect(() => {
     if (ended && !showingSaved) session?.markSeen();
   }, [ended, session, showingSaved]);
+  const heldRun = useHeldRun(state, session, sourceId, stage.kind === 'following' ? stage.status : undefined);
   if (showingSaved && context?.saved !== undefined) return <SavedListPanel key={access} binding={context.saved} />;
   if (session === undefined) return null;
   switch (stage.kind) {
     case 'ready':
       return <ReadyView session={session} plan={held.plan} starting={stage.starting} refusal={stage.refusal} />;
     case 'following':
+      if (heldRun.withheld !== undefined)
+        return (
+          <>
+            <div className="agent-body">{heldRun.withheld === 'checking' ? null : <HeldNotice why={heldRun.withheld} onRetry={heldRun.retry} announced />}</div>
+            <AgentFoot />
+          </>
+        );
       return stage.status !== undefined && ENDED_STATES.has(stage.status.state) ? (
         <EndView key={`${stage.runId} ${access}`} session={session} status={stage.status} entries={entries} feet={feet} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
       ) : (

@@ -1,4 +1,5 @@
 import { heldRecord } from '../access/held-kit.js';
+import { UNCHECKED_LINE } from '../access/copy.js';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -689,5 +690,39 @@ describe('an ended run shown again to a person for whom a type is restricted', (
 
   it('is drawn from what was read where no type is restricted', async () => {
     expect(await ended(false)).toBe(0);
+  });
+});
+
+describe('a run on screen when the record cannot be read', () => {
+  it('draws nothing of its status until the record is read, and offers Try again', async () => {
+    const held = storage();
+    held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), RUN_ID);
+    const state = loadedState();
+    const record = heldRecord(state, { client: { getAiStatus: async () => ({ ok: true, value: { ...aiStatus({}), agent: { available: true } } }) } });
+    await settle();
+    const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
+    const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: async () => ok(statusOf({ state: 'finished' })) };
+    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
+    render(
+      record.within(
+        <ClientStateProvider state={state}>
+          <AgentRunProvider value={{ sessions, entries: createRunViewEntryRegistry() }}>
+            <AgentPanel onClose={() => undefined} />
+          </AgentRunProvider>
+        </ClientStateProvider>,
+      ),
+    );
+    await settle();
+    const drawn = () => document.querySelector('.agent-body')?.textContent ?? '';
+    const status = drawn();
+    expect(status).not.toBe('');
+    record.fail();
+    await act(async () => record.readAgain());
+    expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
+    expect(drawn()).toBe(`${UNCHECKED_LINE}Try again`);
+    record.restore();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(drawn()).toBe(status);
   });
 });
