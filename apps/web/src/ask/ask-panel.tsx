@@ -91,7 +91,7 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
   const holds = holdsAnswer(stage);
   const held = useStanding(useClientState(), model.state.made, holds);
   const session = useAskSession();
-  const answer = stage.kind === 'answered' || stage.kind === 'heavy' ? stage.answer : undefined;
+  const answer = stage.kind === 'answered' ? stage.answer : undefined;
   const { recheck, again } = useRecheck(useClientState(), { result: answer, made: model.state.made, standing: held.standing, mask: model.state.mask, refs: () => namedRefs(answer), drop: () => session.setState(askSessionAfterRecheck(session.getState())) });
   const failed = recheck === 'failed';
   // nothing held is drawn before the record is read again and, under a restricted type, what it names with it, nor while either cannot be checked
@@ -178,7 +178,7 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
         ) : null}
         {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={failed ? again : held.again} focus={{ 'data-ask-focus': 'note' }} /> : null}
         {withheld === undefined && stage.kind === 'answered' ? <AnswerCard answer={stage.answer} added={stage.added} canAdd={model.canAdd} onAdd={model.addToGraph} checked={recheck === 'passed'} /> : null}
-        {withheld === undefined && stage.kind === 'heavy' ? <HeavyCard answer={stage.answer} onContinue={model.continueRun} {...(recheck === 'passed' ? { checked: true, body: ASK_COPY.heavyBodyUncounted } : {})} /> : null}
+        {withheld === undefined && stage.kind === 'heavy' ? <HeavyCard answer={stage.answer} onContinue={model.continueRun} /> : null}
         {stage.kind === 'refused' ? <RefusalCard refused={stage.refused} question={model.state.asked} /> : null}
         {withheld === undefined && stage.kind === 'failed' && words !== undefined ? (
           <section className={isContinueInvalid(stage.failure) ? 'ask-failure ask-failure-caution' : 'ask-failure'} aria-labelledby="ask-failure-title" role="alert">

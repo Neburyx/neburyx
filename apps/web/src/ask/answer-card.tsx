@@ -294,7 +294,7 @@ export function AnswerCard({ answer, added, canAdd, onAdd, checked = false }: An
 }
 
 /** A result that would read more than the source allows without being asked: the estimate, and Continue. Nothing was read. */
-export function HeavyCard({ answer, onContinue, body = ASK_COPY.heavyBody, note = ASK_COPY.heavyNote, checked = false }: { readonly answer: Answered; readonly onContinue: () => void; readonly body?: string; readonly note?: string; readonly checked?: boolean }) {
+export function HeavyCard({ answer, onContinue, body = ASK_COPY.heavyBody, note = ASK_COPY.heavyNote }: { readonly answer: Answered; readonly onContinue: () => void; readonly body?: string; readonly note?: string }) {
   const view = resultView(answer.result);
   const titleId = useId();
   return (
@@ -304,7 +304,7 @@ export function HeavyCard({ answer, onContinue, body = ASK_COPY.heavyBody, note 
       </h3>
       <Understood answer={answer} />
       <div className="ask-heavy">
-        {checked || view.count === undefined ? null : (
+        {view.count === undefined ? null : (
           <div className="ask-count-row">
             <span className="ask-count-figure">{countFigure(view.count)}</span>
             <span className="ask-heavy-tag">{QUALITY_WORDS[view.count.count.quality]}</span>

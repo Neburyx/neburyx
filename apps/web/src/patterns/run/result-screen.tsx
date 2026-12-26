@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { Count, PatternRunOk } from '@neburyx/contracts';
+import { holdsNumber, type Count, type PatternRunOk } from '@neburyx/contracts';
 import { formatNumber } from '../../workspace/scope-text.js';
 import { addedText, noticeText } from '../copy.js';
 import { SAVED_COPY } from '../saved/saved-copy.js';
@@ -9,6 +9,8 @@ import { RUN_COPY, addAll, cutMatchesLine, addThese, countedBy, estimatedBy, mat
 import type { AddResult } from './use-add-matches.js';
 
 interface Props {
+  /** Shown again where a type is restricted: no figure of the run is drawn. */
+  readonly checked?: boolean;
   readonly answer: PatternRunOk;
   readonly at: Date;
   /** The index of the page, from 0, and the matches on the pages before it. */
@@ -68,7 +70,7 @@ function summaryOf(count: Count, returned: number, before: number, at: Date, pag
 }
 
 /** A page of a result: the count with its label, Add to graph for the page, a card for each match, and Previous and Next when the run has more pages. */
-export function ResultScreen({ answer, at, page, before, hasNext, reading, mask, personal, keyProperties, keyed, startName, typeName, add, evidenceOpener, notice, saveLink, roleLine, editOff, onEdit, editLabel, onRunAnother, onPrevious, onNext }: Props) {
+export function ResultScreen({ answer, at, page, before, hasNext, reading, mask, personal, keyProperties, keyed, startName, typeName, add, evidenceOpener, notice, saveLink, roleLine, editOff, onEdit, editLabel, onRunAnother, onPrevious, onNext, checked = false }: Props) {
   const returned = answer.matches.length;
   const summary = summaryOf(answer.count, returned, before, at, page);
   const cutMatches = cutMatchCount(answer, mask, personal, keyProperties);
@@ -85,6 +87,11 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
     <>
       <div className="run-body">
         {notice}
+        {checked ? (
+          <div tabIndex={-1} ref={summaryRef}>
+            {holdsPolicyMask(answer) ? <p>{RUN_COPY.maskedNeverMatch}</p> : null}
+          </div>
+        ) : (
         <div className="run-card run-summary" tabIndex={-1} ref={summaryRef}>
           <div className="run-count-row">
             <p className="run-count" role="status">
@@ -101,15 +108,16 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
           <p>{returned === 0 && page === 0 ? noMatchText(startName) : `${summary.line}${cutMatches === 0 ? '' : ` ${cutMatchesLine(cutMatches)}`}`}</p>
           {holdsPolicyMask(answer) ? <p>{RUN_COPY.maskedNeverMatch}</p> : null}
         </div>
+        )}
         {add.added === undefined ? null : (
           <p className="patterns-state" role="status">
-            {addedText(add.added, answer.count)}
+            {addedText(add.added, checked ? { quality: 'exact', value: 0, scope: 'none' } : answer.count)}
           </p>
         )}
         <div className="run-actions">
           {returned === 0 ? null : (
             <button type="button" className="primary" disabled={allOnGraph || !add.canAdd || add.running} onClick={() => add.add(everything)}>
-              {allOnGraph ? RUN_COPY.onGraph : exactPage ? addAll(returned) : addThese(returned)}
+              {allOnGraph ? RUN_COPY.onGraph : exactPage && !checked ? addAll(returned) : addThese(returned)}
             </button>
           )}
           <button type="button" className="secondary" disabled={editOff} aria-describedby={editOff === true ? roleLine : undefined} onClick={onEdit}>
@@ -130,14 +138,14 @@ export function ResultScreen({ answer, at, page, before, hasNext, reading, mask,
         {returned === 0 ? null : (
           <>
             <h3 className="run-matches-heading" tabIndex={-1} ref={heading}>
-              {showingHeading(before + 1, before + returned, summary.of)}
+              {showingHeading(before + 1, before + returned, checked ? undefined : summary.of)}
             </h3>
             <ol className="run-cards" aria-label={RUN_COPY.matches}>
               {answer.matches.map((match, index) => (
                 <MatchCard key={`${match.match.entityType}/${match.match.stableId}`} number={before + index + 1} match={match} answer={answer} mask={mask} personal={personal} keyProperties={keyProperties} keyed={keyed} add={add} evidenceOpener={evidenceOpener} />
               ))}
             </ol>
-            {answer.notices.map((notice, index) => (
+            {answer.notices.filter((notice) => !checked || !holdsNumber(noticeText(notice))).map((notice, index) => (
               <p className="search-panel-note" key={`${notice.code}-${index}`}>
                 {noticeText(notice)}
               </p>

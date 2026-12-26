@@ -155,6 +155,7 @@ export interface KitOptions {
   readonly me?: MeResponse;
   /** Answers who the person is in place of `me`, for a role that changes or is not read. */
   readonly getMe?: ApiClient['getMe'];
+  readonly readRefs?: ApiClient['readRefs'];
 }
 
 /** The workspace with the Patterns tool over a graph of accounts (`kind-a`), devices (`kind-b`) and addresses (`kind-c`); the panel is closed. */
@@ -167,6 +168,7 @@ export async function patternsWorkspace(options: KitOptions = {}): Promise<Patte
   const patternCalls: PatternCall[] = [];
   const saved = options.patterns ?? {};
   const client = fakeClient({
+    ...(options.readRefs === undefined ? {} : { readRefs: options.readRefs }),
     getProfile: options.profile ?? (async (sourceId) => ({ ok: true, value: profiled(sourceId, ['kind-a', 'kind-b', 'kind-c']) })),
     previewPattern: async (request, signal) => {
       previews.push(request);

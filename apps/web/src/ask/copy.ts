@@ -40,7 +40,6 @@ export const ASK_COPY = {
   askAgain: 'Ask again',
   maskingCleared: 'Masking changed, so this answer is cleared. Ask again to see it.',
   heavyBody: 'This read would be very large, so Ask stopped before reading it. At least this many match.',
-  heavyBodyUncounted: 'This read would be very large, so Ask stopped before reading it.',
   heavyNote: 'Continue reads a first page only. Or reword the question to narrow it.',
   continue: 'Continue',
   continueInvalid: 'This stop has expired, or the graph or your access changed. Ask the question again.',

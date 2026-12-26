@@ -56,7 +56,7 @@ interface Bound extends HeldAccess {
 
 const holders = new WeakMap<ClientState, Bound>();
 
-const UNREAD: ReadableStore<HeldRecord> = readable(createStore<HeldRecord>({ me: undefined, failed: false }));
+export const UNREAD: ReadableStore<HeldRecord> = readable(createStore<HeldRecord>({ me: undefined, failed: false }));
 
 function create(): Bound {
   const record = createStore<HeldRecord>({ me: undefined, failed: false });
@@ -181,23 +181,6 @@ export function onTagsChanged(state: ClientState, heed: () => void): () => void 
   return access.record.subscribe(() => {
     if (note()) heed();
   });
-}
-
-/**
- * For a result a panel holds: once the access it was made under differs it is dropped, and `cleared` says why until another is asked for. `hidden` says that it may not be drawn now.
- */
-export function useHeldItem(state: ClientState | undefined, made: Made | undefined, drop: () => void): { readonly cleared: 'changed' | 'repointed' | undefined; readonly hidden: boolean; readonly unchecked: boolean } {
-  const standing = useHeld(state, made);
-  const [cleared, setCleared] = useState<'changed' | 'repointed' | undefined>(undefined);
-  useEffect(() => {
-    if (made !== undefined) setCleared(undefined);
-  }, [made]);
-  useEffect(() => {
-    if (!isOutOfDate(standing)) return;
-    setCleared(standing);
-    drop();
-  }, [standing]);
-  return { cleared, hidden: standing !== 'current', unchecked: standing === 'unchecked' };
 }
 
 /** Whether a view may offer what is listed from a source, drawn again as the record is read. A view drawn without the app's state offers everything. */

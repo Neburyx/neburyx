@@ -50,8 +50,10 @@ import { SavedPresetRun } from './saved/saved-run-area.js';
 import { createSavedRunStore } from './saved/saved-run-store.js';
 import { isReadable, kindLineOf, type ReadablePattern } from './saved/saved-model.js';
 import { boundedRead } from '../api/read-wait.js';
-import { askedNow, heldAccessOf, useHeldItem } from '../access/held-access.js';
-import { ClearedLine, HeldUnavailable, clearedLine } from '../access/held-notice.js';
+import { askedNow, heldAccessOf } from '../access/held-access.js';
+import { namedRefs } from '../access/check-refs.js';
+import { useHeldItem } from '../access/use-held-item.js';
+import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../access/held-notice.js';
 
 type Reason = Extract<ListedPattern['availability'], { status: 'unavailable' }>['reasons'][number];
 
@@ -763,7 +765,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
   }, [run.failure]);
 
 
-  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, run.drop);
+  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, run.drop, { result: run.result, mask, refs: () => namedRefs(run.result) });
   const heavy = run.heavy === undefined || kept.hidden ? undefined : heavyDecisionOfRun(run.heavy);
   const timeout = source?.timeoutMs;
   const failure = run.failure === undefined ? undefined : refusalInFormWords(failureView(run.failure, sourceName), run.failure, preset);
@@ -902,11 +904,12 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
         </p>
       ) : null}
       {kept.cleared === undefined ? null : <ClearedLine text={clearedLine(kept.cleared)} />}
-      {kept.unchecked ? <HeldUnavailable onRetry={() => heldAccessOf(state).reread()} /> : null}
+      {kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : null}
       {result === undefined ? null : (
         <PatternResult
           result={result}
           elapsedMs={run.elapsedMs}
+          checked={kept.checked}
           {...(addControl === undefined ? {} : { add: addControl })}
           {...(added === undefined || added.result !== result ? {} : { added: added.outcome })}
           {...(evidenceOpener === undefined ? {} : { evidenceOpener })}

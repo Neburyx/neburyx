@@ -21,8 +21,9 @@ import { OversightSaveOff, ViewerSaveOff } from './viewer-save-off.js';
 import { labelOf } from '../form-model.js';
 import { definitionStartType, type ReadablePattern } from './saved-model.js';
 import type { SavedAsk, SavedHeavy, SavedRunStore, SavedRunView } from './saved-run-store.js';
-import { heldAccessOf, useHeldItem } from '../../access/held-access.js';
-import { ClearedLine, HeldUnavailable, clearedLine } from '../../access/held-notice.js';
+import { namedRefs } from '../../access/check-refs.js';
+import { useHeldItem } from '../../access/use-held-item.js';
+import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../../access/held-notice.js';
 import { useClientStateWhenProvided } from '../../state/context.js';
 
 /** The type of entity a saved pattern starts from: its definition's start type, or the type its built-in pattern is bound to. */
@@ -71,7 +72,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
   const anchor = start.anchor === undefined ? undefined : { entityType: start.anchor.ref.entityType, stableId: start.anchor.ref.stableId };
 
   const state = useClientStateWhenProvided();
-  const kept = useHeldItem(state, view.result !== undefined || view.heavy !== undefined || view.running ? view.made : undefined, store.clear);
+  const kept = useHeldItem(state, view.result !== undefined || view.heavy !== undefined || view.running ? view.made : undefined, store.clear, { result: view.result?.answer, mask, refs: () => namedRefs(view.result?.answer) });
   const shown = !kept.hidden && view.result !== undefined && view.result.ask.id === target.id ? view.result.answer : undefined;
   const addable = useMemo(() => (shown === undefined ? undefined : { nodes: shown.answer.nodes, edges: shown.answer.edges }), [shown]);
   const { add, added } = useAddResult(sourceId, addable, view.running, 'saved', mask);
@@ -102,7 +103,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
         </button>
       </div>
       {kept.cleared === undefined ? null : <ClearedLine text={clearedLine(kept.cleared)} />}
-      {kept.unchecked && state !== undefined ? <HeldUnavailable onRetry={() => heldAccessOf(state).reread()} /> : null}
+      {kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked && state !== undefined ? <HeldUnavailable onRetry={kept.retry} /> : null}
       {reasons !== undefined ? <OutOfDate reasons={reasons} offer={undefined} onChange={onBack} onCopyAndChange={onBack} /> : null}
       {asks && startType !== undefined && reasons === undefined ? (
         <>
@@ -167,6 +168,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
       {shown === undefined || shown.kind !== 'template' ? null : (
         <PatternResult
           result={shown.answer}
+          checked={kept.checked}
           elapsedMs={view.result?.elapsedMs}
           matchHeading={nameOf(shown.answer.matchIds[0]?.entityType) || PATTERNS_COPY.matchHeading}
           sharedHeading={shown.answer.links !== undefined ? PATTERNS_COPY.reachedHeading : `Shared ${nameOf(presets?.find((preset) => target.kind === 'preset-run' && preset.id === target.presetId)?.bind.attribute).toLowerCase() || 'attribute'}`}

@@ -5,7 +5,7 @@ import { useReadMeWhenProvided } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
 import { checkRefs } from './check-refs.js';
-import { heldAccessOf, heldUnderOf, type Made, type Standing } from './held-access.js';
+import { heldAccessOf, heldUnderOf, UNREAD, type Made, type Standing } from './held-access.js';
 
 /**
  * `unneeded`: it may be drawn as it arrived. `checking`: not drawn yet. `passed`: drawn without the figures and the sentences that cannot be checked. `failed`: not drawn, and `again` asks once more.
@@ -25,16 +25,22 @@ export interface HeldResult {
 }
 
 /**
- * Where a type is restricted for the person, a node can gain a hidden label without any tag changing, so what is shown again is first read by reference: a result that was there when the panel was mounted, or that could not be checked for a while.
+ * Where a type is restricted for the person, a node can gain a hidden label without any tag changing, so what is shown again is first read by reference: a result that was there when the panel was mounted, that was left and is back, or that could not be checked for a while.
  */
-export function useRecheck(state: ClientState, held: HeldResult): { readonly recheck: Recheck; readonly again: () => void } {
-  const access = heldAccessOf(state);
+export function useRecheck(state: ClientState | undefined, held: HeldResult): { readonly recheck: Recheck; readonly again: () => void } {
+  const access = state === undefined ? undefined : heldAccessOf(state);
   const client = useApiClient();
   const readMe = useReadMeWhenProvided();
   const { result, made, standing } = held;
   const [seen] = useState(() => new WeakSet<object>(result === undefined ? [] : [result]));
+  // a result that was left for another and is back, as a kept page is, is shown again
+  const last = useRef(result);
+  if (last.current !== result) {
+    if (last.current !== undefined) seen.add(last.current);
+    last.current = result;
+  }
   if (result !== undefined && standing === 'unchecked') seen.add(result);
-  const restricted = useStoreSelector(access.record, ({ me }) => me?.sources.some((source) => source.sourceId === made?.sourceId && (source as { readonly reusable?: boolean }).reusable === false && heldUnderOf(source) !== undefined) ?? false);
+  const restricted = useStoreSelector(access?.record ?? UNREAD, ({ me }) => me?.sources.some((source) => source.sourceId === made?.sourceId && (source as { readonly reusable?: boolean }).reusable === false && heldUnderOf(source) !== undefined) ?? false);
   const [verdict, setVerdict] = useState<{ readonly result: object; readonly passed: boolean } | undefined>(undefined);
   const latest = useRef(held);
   latest.current = held;
@@ -43,7 +49,7 @@ export function useRecheck(state: ClientState, held: HeldResult): { readonly rec
   const due = needed && standing === 'current' && verdict?.result !== result;
 
   useEffect(() => {
-    if (!due || result === undefined || readMe === undefined) return undefined;
+    if (!due || result === undefined || readMe === undefined || access === undefined) return undefined;
     let live = true;
     const run = async (): Promise<void> => {
       // the reads of one check must be under the access the record gives now; after one change it is read and checked once more
@@ -79,7 +85,7 @@ export function useRecheck(state: ClientState, held: HeldResult): { readonly rec
     recheck,
     again: () => {
       setVerdict(undefined);
-      access.reread();
+      access?.reread();
     },
   };
 }

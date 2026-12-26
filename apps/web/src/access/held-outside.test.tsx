@@ -15,7 +15,8 @@ import { ClientStateProvider } from '../state/context.js';
 import { me } from '../test-utils.js';
 import { CLEARED_LINE, HELD_RETRY, UNCHECKED_LINE } from './copy.js';
 import { askedNow } from './held-access.js';
-import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
+import { ACCESS, heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
+import { refReads } from './held-restricted-kit.js';
 
 const flush = async (): Promise<void> => act(async () => undefined);
 
@@ -146,5 +147,68 @@ describe('a pattern run on the page, when access changes', () => {
     await h.record.change(TAGS);
     expect(h.shown()).not.toBeNull();
     expect(h.runs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a pattern run shown again to a person for whom a type is restricted', () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => {
+    cleanup();
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  });
+
+  async function twoPages() {
+    const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, reusable: false, access: ACCESS };
+    const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
+    const runs = vi.fn(async (request: { readonly cursor?: string | undefined }) => ({ ok: true as const, value: definitionOk([request.cursor === undefined ? 'acc-2' : 'acc-3'], request.cursor === undefined ? { nextCursor: 'more' } : {}) }));
+    const reads = refReads();
+    const kit = await runWorkspace({ me: signedIn, runDefinition: runs, readRefs: reads.readRefs });
+    const record = heldRecord(kit.state, { restricted: true });
+    await settle();
+    await ran();
+    const press = async (name: RegExp) => {
+      await userEvent.click(screen.getByRole('button', { name }));
+      await settle();
+    };
+    const figure = () => document.querySelector('.run-figure');
+    const matches = () => screen.queryByRole('list', { name: 'Matches' });
+    return { record, reads, runs, press, figure, matches };
+  }
+
+  it('reads a kept page by reference before it is turned back to, and draws it without figures', async () => {
+    const h = await twoPages();
+    await h.press(/^Next/);
+    expect(h.figure()).not.toBeNull();
+    expect(h.reads.calls).toEqual([]);
+    await h.press(/Previous$/);
+    expect(h.reads.calls).toHaveLength(1);
+    expect(h.matches()).not.toBeNull();
+    expect(h.figure()).toBeNull();
+    expect(h.runs).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps nothing of the run once something it names no longer resolves', async () => {
+    const h = await twoPages();
+    h.reads.remove('acc-2');
+    await h.press(/^Next/);
+    await h.press(/Previous$/);
+    expect(h.matches()).toBeNull();
+    expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
+    expect(h.runs).toHaveBeenCalledTimes(2);
+  });
+
+  it('is checked before it is drawn once the source has a tag again, and offers Try again while the source cannot be reached', async () => {
+    const h = await twoPages();
+    await h.record.change(undefined);
+    h.reads.fail('SOURCE_UNAVAILABLE');
+    await h.record.change(TAGS);
+    await settle();
+    expect(h.matches()).toBeNull();
+    expect(screen.getByText(UNCHECKED_LINE, { selector: '.held-notice p' })).toBeTruthy();
+    h.reads.fail(undefined);
+    await h.press(/^Try again$/);
+    expect(h.matches()).not.toBeNull();
+    expect(h.figure()).toBeNull();
   });
 });

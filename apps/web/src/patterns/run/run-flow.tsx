@@ -30,8 +30,10 @@ import { useChangeFlow } from './use-change-flow.js';
 import { useAddMatches } from './use-add-matches.js';
 import { usePatternPreview } from './use-preview.js';
 import { useStartEntity } from './use-start-entity.js';
-import { askedNow, heldAccessOf, useHeldItem } from '../../access/held-access.js';
-import { ClearedLine, HeldUnavailable, clearedLine } from '../../access/held-notice.js';
+import { askedNow } from '../../access/held-access.js';
+import { namedRefs } from '../../access/check-refs.js';
+import { useHeldItem } from '../../access/use-held-item.js';
+import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../../access/held-notice.js';
 
 /** What the panel writes under its own heading while a screen of the run shows. */
 export interface RunHeader {
@@ -106,7 +108,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, () => {
     store.reset();
     setStage('preview');
-  });
+  }, { result: run.result?.answer, mask, refs: () => namedRefs(run.result?.answer) });
   const listedReasons = saved?.item.availability.status === 'unavailable' ? saved.item.availability.reasons : undefined;
   const reasons = run.unavailable?.reasons ?? listedReasons;
   // a stored value the person was not given cannot be put into words; the run of the stored pattern names it by id and stays on
@@ -297,7 +299,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
 
   let body: React.ReactNode;
   if (kept.hidden && (screen === 'heavy' || screen === 'result')) {
-    body = kept.unchecked ? <HeldUnavailable onRetry={() => heldAccessOf(state).reread()} /> : null;
+    body = kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : null;
   } else if (screen === 'outOfDate' && reasons !== undefined) {
     const own = saved?.item.ownedByYou === true;
     body = <OutOfDate reasons={reasons} offer={saved?.item.kind !== 'definition' ? undefined : own ? 'change' : 'copy'} onChange={() => saved?.onChangePattern()} onCopyAndChange={() => saved?.onCopyAndChange()} roleLine={viewerLine} editOff={editOff} />;
@@ -322,6 +324,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
     body = (
       <ResultScreen
         answer={shown}
+        checked={kept.checked}
         at={page?.at ?? new Date()}
         page={run.page}
         before={run.pages.slice(0, run.page).reduce((sum, kept) => sum + kept.answer.matches.length, 0)}
