@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { SavedPatternRunResponse } from '@neburyx/contracts';
+import type { ChangeCall } from '../investigations/investigation-service.js';
 import type { PatternRow, PatternStore } from '../db/patterns-repository.js';
 import { AppError } from '../errors.js';
 import { LINKED_ENTITIES_ID, linkedEntitiesTemplate } from '../gate/templates/linked-entities.js';
@@ -15,7 +16,7 @@ import { isWithheld } from './withheld.js';
 import type { PatternRunService } from './run-service.js';
 import { namedByPattern } from './named-types.js';
 
-interface SavedPatternRunCall {
+interface SavedPatternRunCall extends ChangeCall {
   readonly traceId: string;
   readonly principal: Principal;
   /** The pattern, as `find` returned it for this caller. */
@@ -93,6 +94,7 @@ export function createSavedPatternRunService(deps: {
           ? await deps.patternRuns.run({ ...run, definition: row.definition, anchor, limit: call.limit, cursor: call.cursor })
           : await deps.templateRuns.run({ ...run, id: row.presetId ?? '', params: { ...row.params, ...(call.limit === undefined ? {} : { limit: call.limit }), ref: anchor } });
       if (answer.status === 'ok' && call.cursor === undefined && row.ownerId === principal.id) {
+        await call.beforeWrite?.();
         try {
           await deps.store.recordPatternRun(row.id, principal.id);
         } catch (error) {

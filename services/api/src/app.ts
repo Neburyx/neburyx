@@ -554,6 +554,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const body = preferencesWriteRequestSchema.safeParse(request.body);
     if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
     const principal = principalOf(request);
+    await beforeWriteOf(request)();
     return preferencesResponseSchema.parse({ preferences: await options.store.writePreferences(principal.id, body.data.preferences) });
   });
   app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(options.extension?.aiAvailability?.() ?? { ask: { available: false }, summary: { available: false }, assistant: { available: false }, ...(options.agentUnavailable === undefined ? {} : { agent: { available: false, reason: options.agentUnavailable } }) }));
@@ -773,7 +774,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = lookupPrepareRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const prepared = await keepingDecisions(() => lookupPreparer.prepare({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) }));
+      const prepared = await keepingDecisions(() => lookupPreparer.prepare({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request), beforeWrite: beforeWriteOf(request) }));
       void reply.header('Cache-Control', 'no-store');
       return lookupPrepareResponseSchema.parse(prepared);
     });
@@ -805,7 +806,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = lookupDenyRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      await lookupSender.deny({ traceId: request.id, principal: principal, approvalToken: body.data.approvalToken });
+      await lookupSender.deny({ traceId: request.id, principal: principal, approvalToken: body.data.approvalToken, beforeWrite: beforeWriteOf(request) });
       void reply.header('Cache-Control', 'no-store');
       return lookupDenyResponseSchema.parse({ denied: true });
     });
@@ -1276,7 +1277,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = changePatternRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const changed = savedPatternSchema.parse(await savedPatterns.change({ traceId: request.id, principal: principal, id: params.data.id, request: body.data }));
+      const changed = savedPatternSchema.parse(await savedPatterns.change({ traceId: request.id, principal: principal, id: params.data.id, request: body.data, beforeWrite: beforeWriteOf(request) }));
       return reply.header('etag', `"${changed.version}"`).send(changed);
     });
     app.delete('/v1/patterns/:id', { config: { permission: 'principal', capability: changingPattern({ auditAction: 'pattern.delete' }) } }, async (request, reply) => {
@@ -1284,21 +1285,21 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const expected = ifMatchSchema.safeParse(request.headers['if-match']);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !expected.success || (request.body !== undefined && request.body !== null)) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await savedPatterns.delete({ traceId: request.id, principal: principal, id: params.data.id, expectedVersion: expected.data });
+      const answer = await savedPatterns.delete({ traceId: request.id, principal: principal, id: params.data.id, expectedVersion: expected.data, beforeWrite: beforeWriteOf(request) });
       return reply.header('etag', `"${answer.version}"`).send(deletePatternResponseSchema.parse(answer));
     });
     app.post('/v1/patterns/:id/copy', { config: { permission: 'principal', capability: changingPattern({ auditAction: 'pattern.copy' }) } }, async (request, reply) => {
       const params = profileParamsSchema.safeParse(request.params);
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !z.strictObject({}).nullish().safeParse(request.body).success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const copied = savedPatternSchema.parse(await savedPatterns.copy({ traceId: request.id, principal: principal, id: params.data.id }));
+      const copied = savedPatternSchema.parse(await savedPatterns.copy({ traceId: request.id, principal: principal, id: params.data.id, beforeWrite: beforeWriteOf(request) }));
       return reply.code(201).header('etag', `"${copied.version}"`).send(copied);
     });
     app.post('/v1/patterns', { config: { permission: 'principal', capability: savingPattern } }, async (request, reply) => {
       const body = savePatternRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const saved = savedPatternSchema.parse(await savedPatterns.save({ traceId: request.id, principal: principal, request: body.data }));
+      const saved = savedPatternSchema.parse(await savedPatterns.save({ traceId: request.id, principal: principal, request: body.data, beforeWrite: beforeWriteOf(request) }));
       return reply.code(201).header('etag', `"${saved.version}"`).send(saved);
     });
 
@@ -1313,9 +1314,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const sourceId = pattern.sourceId;
       const answer = await keepingDecisions(() => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
-        { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), shownUnderRestriction: (response, under) => storedRunShown({ traceId: request.id, principal, sourceId, signal: signalOf(request) }, under, response), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
+        { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), shownUnderRestriction: (response, under) => storedRunShown({ traceId: request.id, principal, sourceId, signal: signalOf(request) }, under, response), lookRefused: () => release.of(request).refused(), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
         async () => {
-          const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
+          const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request), beforeWrite: beforeWriteOf(request) });
           return { statusCode: 200, body: { ...savedPatternRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),

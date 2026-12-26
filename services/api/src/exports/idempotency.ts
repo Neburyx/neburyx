@@ -76,6 +76,8 @@ interface Call {
   readonly sourceConfigured: () => Promise<boolean>;
   /** What else the person must still hold for the stored answer, beside the source: false when they have lost it, `unavailable` when the answer cannot be given for a reason that is not their access. */
   readonly stillReadable?: () => Promise<boolean | 'unavailable'>;
+  /** Whether the look at the person of this request refused it: what it answers is of that moment, so nothing is kept and a retry runs again. */
+  readonly lookRefused?: () => boolean;
   readonly onReplay?: () => Promise<void>;
   /**
    * Whether a stored success may be sent again to a person the source's decision hides a type from: true only when what it holds can be checked and still is all theirs. Absent, it never is. A check the source gave no answer to
@@ -141,8 +143,8 @@ async function replayed(call: Call, started: Replay, decision: Decision, policyV
 /**
  * Runs `work` once per person and key: a repeat with the same request returns the first answer, another request or a call still running is `CONFLICT`, and a repeat after the policy changed `CONFLICT`.
  * A repeat after the person can no longer read the source is `NOT_FOUND`, and after they lost what else the answer needs `ACCESS_DENIED`, each recorded `denied`. A stored refusal is sent again while the policy is the
- * one it was made under, a `NOT_FOUND` for a source that is not there being made anew, and one of access records its event again. A replay hands a stored success out only after `onReplay` has resolved: the event of the delivery. A first call that ended in a server error is
- * forgotten, so a retry runs again.
+ * one it was made under, a `NOT_FOUND` for a source that is not there being made anew, and one of access records its event again. A replay hands a stored success out only after `onReplay` has resolved: the event of the delivery. A first call that ended in a server error, or
+ * that the look at its person refused, is forgotten, so a retry runs again.
  */
 export async function runOnce(
   deps: Deps,
@@ -165,12 +167,12 @@ export async function runOnce(
   const note: RefusalNote = { traceId: call.traceId };
   try {
     const answer = await withRefusalNote(note, work);
-    if (answer.forget === true) await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
+    if (answer.forget === true || call.lookRefused?.() === true) await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
     else await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, answer.statusCode, answer.body, note.denied);
     return answer;
   } catch (error) {
     const failure = describeFailure(error);
-    if (failure === undefined || failure.statusCode >= SERVER_ERROR) {
+    if (failure === undefined || failure.statusCode >= SERVER_ERROR || call.lookRefused?.() === true) {
       await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
       throw error;
     }

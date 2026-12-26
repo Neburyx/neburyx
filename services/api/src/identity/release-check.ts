@@ -28,6 +28,8 @@ export interface RequestRelease {
   answersDenied(reason: AccessDeniedReason | undefined, sourceId?: string): void;
   /** The action the refusal of a lost source is recorded under, in place of the one of the request's first read. */
   actsAs(action: string): void;
+  /** Whether a look of this request has refused it. */
+  refused(): boolean;
 }
 
 export interface ReleaseCheck {
@@ -149,6 +151,7 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
         const state = stateOf(request);
         if (state !== undefined) state.action = action;
       },
+      refused: () => states.get(request)?.refusal !== undefined,
     };
   }
 

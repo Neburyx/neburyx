@@ -5,7 +5,7 @@ import type { SourceAccess } from '../investigations/source-access.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { AppError } from '../errors.js';
 import { uuidv7 } from '../identity/uuid.js';
-import { sourceStateOf } from '../investigations/investigation-service.js';
+import { sourceStateOf, type ChangeCall } from '../investigations/investigation-service.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from '../investigations/read-only.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { AuditSink, Principal } from '../seams/seams.js';
@@ -17,7 +17,7 @@ import type { LookupRunning } from './running.js';
 const LOOKUP_APPROVAL_AUDIT_ACTION = 'lookup.approval';
 const LOOKUP_PREPARE_AUDIT_ACTION = 'lookup.prepare';
 
-interface PrepareCall {
+interface PrepareCall extends ChangeCall {
   readonly traceId: string;
   readonly principal: Principal;
   readonly request: LookupPrepareRequest;
@@ -72,6 +72,7 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
       const at = now();
       const approvalId = uuidv7(at);
       const { token, expiresAtMs } = issueApproval(deps.sign, { approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, entityType, stableId, destinationId: destination.id, mask, payloadHash: built.hash, destinationDigest: destination.digest, policyVersion: allowanceOf(policyVersion), sourceMark: sourceMarkOf(deps.sign, stored.investigation.sourceIdentityHash) }, at);
+      await call.beforeWrite?.();
       const { usedUp } = await deps.store.addLookupApproval({ id: approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, expiresAtMs }, at, MAX_OUTSTANDING_APPROVALS);
       for (const id of usedUp) {
         // an approval used up to make room expired unused: nothing left, so the event is queued and a loss of it never changes the answer

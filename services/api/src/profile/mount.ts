@@ -389,6 +389,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               fingerprint: fingerprintOf({ method: route.method, path: path ?? '', query, body: replayedBodyOf(request), source: idempotency.sourceIdentity(sourceId) }),
               traceId: request.id,
               sourceConfigured: () => idempotency.stillReadable(sourceId),
+              lookRefused: () => release?.refused() === true,
               ...(recheck === undefined ? {} : { stillReadable: () => recheck(build()) }),
               ...(restricted === undefined
                 ? {}

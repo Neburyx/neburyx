@@ -3,7 +3,7 @@ import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { AppError } from '../errors.js';
-import { sourceStateOf } from '../investigations/investigation-service.js';
+import { sourceStateOf, type ChangeCall } from '../investigations/investigation-service.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
@@ -32,7 +32,7 @@ interface Call {
 export interface LookupSender {
   send(call: Call & { readonly request: LookupSendRequest; readonly release?: RequestRelease }): Promise<LookupSendResponse>;
   /** Uses an approval up so it can never be sent; nothing leaves. */
-  deny(call: { readonly traceId: string; readonly principal: Principal; readonly approvalToken: string }): Promise<void>;
+  deny(call: ChangeCall & { readonly traceId: string; readonly principal: Principal; readonly approvalToken: string }): Promise<void>;
 }
 
 interface Deps {
@@ -113,6 +113,7 @@ export function createLookupSender(deps: Deps): LookupSender {
   return {
     async deny(call) {
       const { approval, expiresAtMs } = opened(call, call.approvalToken);
+      await call.beforeWrite?.();
       const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now());
       if (claim === 'other') throw invalid();
       if (claim === 'used') throw new AppError('CONFLICT', { reason: 'lookup-approval-used' });
@@ -147,6 +148,13 @@ export function createLookupSender(deps: Deps): LookupSender {
       const end = deps.running.begin(principal.id);
       if (end === undefined) throw new AppError('CONFLICT', { reason: 'lookup-running' });
       try {
+        const withheld = { resourceType: 'lookup-approval', resourceRef: approval.approvalId, sourceId: approval.sourceId, investigationId: approval.investigationId };
+        call.release?.actsAs(SEND_AUDIT_ACTION);
+        // asked ahead of the claim too, so that a person who has changed by now uses no approval up
+        await call.release?.confirm(withheld).catch((error: unknown) => {
+          if (error instanceof AppError && error.code === 'CONFLICT') throw changed();
+          throw error;
+        });
         const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
         if (claim === 'other') throw invalid();
         if (claim === 'expired') {
@@ -170,8 +178,6 @@ export function createLookupSender(deps: Deps): LookupSender {
         if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: deps.recordedHash(built.hash) } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
 
         // a payload leaves only while the person is who the request started as, asked last, after its record is stored
-        const withheld = { resourceType: base.resourceType, resourceRef: base.resourceRef, sourceId: base.sourceId, investigationId: base.investigationId };
-        call.release?.actsAs(SEND_AUDIT_ACTION);
         try {
           await call.release?.confirm(withheld);
         } catch (error) {

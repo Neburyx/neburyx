@@ -96,6 +96,12 @@ describe('a capture by a person whose access changed while the view was read', (
     expect(response.json()).toMatchObject({ error: { code: 'CONFLICT', details: { reason: 'pack-binding-changed' } } });
     expect((await store.list({ investigationId: investigation.id, limit: 10 })).packs).toEqual([]);
     expect(successes).toEqual([]);
+    // the refusal is not kept under the key, so the same request makes the pack once nothing changes
+    armed = false;
+    person.now = started;
+    const retried = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': 'capture-person-000001-abc' }, payload: JSON.stringify(view) });
+    expect(retried.statusCode, retried.body).toBe(201);
+    expect(retried.headers['idempotent-replay']).toBeUndefined();
     await rig.stop();
   });
 });

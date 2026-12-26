@@ -76,6 +76,8 @@ export interface PatternAppOptions extends MemoryAppStoreOptions {
   readonly cursors?: CursorCodec;
   /** A signed-in person the application answers for, read at each request and decided by the given policy. */
   readonly person?: () => ResolvedPrincipal;
+  /** The signed-in person as they are read again before a write or an answer; absent, they are not read again. */
+  readonly personNow?: () => ResolvedPrincipal;
   /** A policy in place of the Community one. */
   readonly policy?: PolicyProvider;
   /** The audit sink refuses every event after recording it. */
@@ -119,14 +121,14 @@ export async function patternApp(options: PatternAppOptions = {}) {
       : withSchema(() => schemaAnswer(onlineIndexesOf(first)), (call) => Promise.resolve(lookupAnswer(call, mapping, options.answer)) as Promise<ExecuteOutcome>),
   );
   const sink: AuditSink = options.queuedAudit ?? (options.auditFails === true ? { record: (event) => audit.sink.record(event).then(() => Promise.reject(new Error('the store is down'))) } : audit.sink);
-  const { person } = options;
+  const { person, personNow } = options;
   const seams: Seams = {
     ...communitySeams(),
     audit: sink,
     ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }),
     ...(options.grantsVersion === undefined ? {} : { policy: versionedPolicy(options.grantsVersion) }),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
-    ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()) } }),
+    ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), ...(personNow === undefined ? {} : { current: () => Promise.resolve(personNow()) }) } }),
     ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}),
   };
   // the gate of a signed-in person is given their policy, or it reads their grants version as one nothing stands behind

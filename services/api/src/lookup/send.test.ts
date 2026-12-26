@@ -294,6 +294,57 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect(standin.requests).toHaveLength(1);
   });
 
+  it.each(CHANGES)('uses no approval up when %s while the subject of a masked approval is read again', async (_case, changed) => {
+    reset();
+    let person = holding(false);
+    let armed = false;
+    const rows = entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' }));
+    const rig = await started({ policy: revealingPolicy(), person: () => person, node: () => {
+      if (armed) person = changed(person);
+      return rows;
+    } });
+    const prepared = await prepare(rig, { mask: true });
+    armed = true;
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
+    expect(rig.durable.filter((event) => event.action === 'lookup.send')).toEqual([]);
+    armed = false;
+    person = holding(false);
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
+  });
+
+  /** The person who arrives with what they had and has changed by the time they are read again. */
+  const changedAfterArrival = () => {
+    const state = { reads: 0, armed: false };
+    return { state, person: (): Principal => (state.armed && (state.reads += 1) > 1 ? { ...holding(false), role: 'viewer' } : holding(false)) };
+  };
+
+  it('keeps no approval for a person who changed while the subject was read', async () => {
+    reset();
+    const { state, person } = changedAfterArrival();
+    const rig = await started({ policy: revealingPolicy(), person });
+    const kept = vi.spyOn(rig.store, 'addLookupApproval');
+    state.armed = true;
+    const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare', payload: { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' }, mask: true } });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'read-access-changed' }]);
+    expect(kept).not.toHaveBeenCalled();
+    state.armed = false;
+    await prepare(rig, { mask: true });
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses no approval up on a refusal to deny it', async () => {
+    reset();
+    const { state, person } = changedAfterArrival();
+    const rig = await started({ policy: revealingPolicy(), person });
+    const prepared = await prepare(rig, { mask: true });
+    state.armed = true;
+    const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: prepared.approvalToken } });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'read-access-changed' }]);
+    state.armed = false;
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
+  });
+
   it('answers a source lost before the request leaves as one that is not there, with one denied event of the send', async () => {
     reset();
     let person = holding(false);

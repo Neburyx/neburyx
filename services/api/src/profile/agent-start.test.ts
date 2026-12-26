@@ -359,13 +359,17 @@ describe('an action on a run by a person whose access changed while the request 
     let changed = false;
     const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(changed ? { ...LOCAL_PRINCIPAL, role: 'viewer' } : LOCAL_PRINCIPAL) } });
     try {
+      const key = newKey();
       changed = true;
-      expectRefusal(await rig.start(), 409, 'CONFLICT', true, { reason: 'read-access-changed' });
+      expectRefusal(await rig.start(undefined, key), 409, 'CONFLICT', true, { reason: 'read-access-changed' });
       expect(rig.runCount()).toBe(0);
       expect(rig.durable).toEqual([]);
 
+      // the refusal is of that moment and is not kept under the key: the same request starts the run
       changed = false;
-      const { runId } = (await rig.start()).json() as { runId: string };
+      const retried = await rig.start(undefined, key);
+      expect(retried.headers['idempotent-replay']).toBeUndefined();
+      const { runId } = retried.json() as { runId: string };
       await vi.waitFor(() => expect(rig.runs.rows.get(runId)?.summary.some((entry) => entry.state === 'running')).toBe(true));
       const cancel = () => rig.rig.app.inject({ method: 'POST', url: `${rig.url}/${runId}/cancel`, headers: { 'content-type': 'application/json' }, payload: {} });
       changed = true;
