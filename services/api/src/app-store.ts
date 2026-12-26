@@ -33,8 +33,8 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   deployment(): Promise<Deployment>;
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */
   localPrincipal(): Promise<Principal>;
-  /** The type rules last recorded, by source, or `undefined` where the database has no table of them yet; a start and a dev reload read them and write nothing. */
-  recordedTypeRules(): Promise<EffectiveRules | undefined>;
+  /** The type rules last recorded, by source, of one source where it is named, or `undefined` where the database has no table of them yet; it writes nothing. */
+  recordedTypeRules(sourceId?: string): Promise<EffectiveRules | undefined>;
   syncSources(sources: readonly SourceModel[]): Promise<readonly string[]>;
   /** The sources in the mapping; `ids` reads those only, their stored checks included. */
   listSources(ids?: readonly string[]): Promise<readonly SourceRow[]>;
@@ -138,9 +138,9 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
       return { edition, identityMode };
     },
     localPrincipal,
-    recordedTypeRules: async () => {
+    recordedTypeRules: async (sourceId) => {
       try {
-        return await readRecordedTypeRulesIfMade(pool);
+        return await readRecordedTypeRulesIfMade(pool, sourceId);
       } catch (error) {
         // only an unreachable database is renamed: what else fails keeps its code, for the start to say
         throw isConnectionError(error) ? toStartError(error) : error;

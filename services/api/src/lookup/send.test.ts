@@ -1173,10 +1173,10 @@ describe('an outside lookup whose source is decided anew while the request runs'
 });
 
 describe('an outside lookup of a source for which the record comes to hold other rules than the process has', () => {
-  const recorded = async (onDurable?: (event: AuditEvent, record: ReturnType<typeof changingRecord>) => void) => {
+  const recorded = async (onDurable?: (event: AuditEvent, record: ReturnType<typeof changingRecord>) => void, node?: (record: ReturnType<typeof changingRecord>) => ExecuteOutcome) => {
     reset();
     const record = changingRecord();
-    const rig = await started({ declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, record.read), onDurable: (event) => onDurable?.(event, record) });
+    const rig = await started({ declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, record.read), onDurable: (event) => onDurable?.(event, record), ...(node === undefined ? {} : { node: () => node(record) }) });
     return { rig, record };
   };
   const denyOf = (rig: Rig, approvalToken: string) => rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken } });
@@ -1192,6 +1192,23 @@ describe('an outside lookup of a source for which the record comes to hold other
     expect([refused.statusCode, errorOf(refused).code]).toEqual([status, code]);
     expect(requestsToStandin()).toBe(0);
     expect(rig.durable.filter((event) => event.action.startsWith('lookup.'))).toEqual([]);
+    record.restore();
+    expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
+    expect(requestsToStandin()).toBe(1);
+  });
+
+  it('leaves the approval unused where the rules are recorded while the source is read for the send', async () => {
+    let armed = false;
+    const { rig, record } = await recorded(undefined, (held) => {
+      if (armed) held.differ();
+      return entityRows(plainNode(['NodeA'], { id: 'A-1', name: NAME, code: CODE, status: 'open' }));
+    });
+    const prepared = await prepare(rig);
+    armed = true;
+    const refused = await sendOf(rig, prepared.approvalToken);
+    expect([refused.statusCode, errorOf(refused).code]).toEqual([503, 'SOURCE_UNAVAILABLE']);
+    expect(rig.durable.filter((event) => event.action.startsWith('lookup.'))).toEqual([]);
+    armed = false;
     record.restore();
     expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
     expect(requestsToStandin()).toBe(1);

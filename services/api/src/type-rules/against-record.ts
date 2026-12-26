@@ -23,16 +23,16 @@ export function whyNotServed(mapping: MappingModel, recorded: EffectiveRules | u
   return lines.join('\n');
 }
 
-/** Reads the record as it is now; `undefined` where the database has no table of it yet. */
-export type ReadRecordedRules = () => Promise<EffectiveRules | undefined>;
+/** Reads what the record holds of a source as it is now; `undefined` where the database has no table of it yet. */
+export type ReadRecordedRules = (sourceId: string) => Promise<EffectiveRules | undefined>;
 
 /** The comparison of `whyNotServed` for one source of a process that is running: throws unless the rules it holds for the source are the recorded ones now. */
 export async function confirmRecorded(mapping: MappingModel, sourceId: string, read: ReadRecordedRules): Promise<void> {
   let recorded: EffectiveRules | undefined;
   try {
-    recorded = await read();
+    recorded = await read(sourceId);
   } catch {
     throw new UnreadTypeRules();
   }
-  if (ruleChangesOf(recorded ?? {}, effectiveRulesOf(mapping), [sourceId]).length > 0) throw new UnrecordedRules();
+  if (ruleChangesOf(recorded ?? {}, effectiveRulesOf(mapping, sourceId), [sourceId]).length > 0) throw new UnrecordedRules();
 }

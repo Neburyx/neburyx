@@ -225,6 +225,13 @@ export function createExportService(deps: Deps): ExportService {
     }
   }
 
+  /** Whatever the policy throws is answered as one fault: it may not choose this answer. A refusal by the rules of the source is its own. */
+  const oneFault = (error: unknown): never => {
+    if (error instanceof RulesRefusal) throw error;
+    deps.logger.warn({ event: 'identity.capability_check_failed' }, 'what the person may do could not be read; the request is not run');
+    throw new AppError('INTERNAL_ERROR');
+  };
+
   /** The row is committed as expired before its file goes; a removal that fails is left to the cleanup task, and the file of a row another path already took is left to that path. */
   async function expire(id: string, storageKey: string): Promise<void> {
     if (await deps.store.expireExport(id)) await removeReleasedFile(deps.files, deps.store, storageKey).catch(() => undefined);
@@ -265,10 +272,7 @@ export function createExportService(deps: Deps): ExportService {
         decision: await asked,
         person: await personAnswerOf(deps.policy, principal),
       }))
-      .catch(() => {
-        deps.logger.warn({ event: 'identity.capability_check_failed' }, 'what the person may do could not be read; the request is not run');
-        throw new AppError('INTERNAL_ERROR');
-      });
+      .catch(oneFault);
     if (investigation.ownerId !== principal.id) return deletes('access-changed');
     // a decision that could not be made is no loss of access, so it costs no file
     if (undecided(decision) || (decision.allowed && undecided(person))) throw new AppError('INTERNAL_ERROR');
@@ -490,7 +494,10 @@ export function createExportService(deps: Deps): ExportService {
       const { asked } = await decisionFirst(call.principal, investigation.sourceId);
       const record = exportRecordOf(row);
       // a download of anything but a ready, unexpired file is NOT_FOUND, so its record names no file
-      if (row.status !== 'ready' || found.expiredNow) return { ...record, status: row.status === 'ready' ? 'expired' : record.status, filename: null, sizeBytes: null };
+      if (row.status !== 'ready' || found.expiredNow) {
+        await asked.catch(oneFault);
+        return { ...record, status: row.status === 'ready' ? 'expired' : record.status, filename: null, sizeBytes: null };
+      }
       // its name and size are not told to a person its download would be refused; only a download deletes or expires
       const refusal = await downloadRefusal(call, { ...row, format: record.format }, investigation, asked);
       if (refusal === undefined) return record;

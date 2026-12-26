@@ -1,7 +1,7 @@
 import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sameAllowance, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
 import { z } from 'zod';
 import { recordLostAccess } from '../agent-run/lost-access.js';
-import { elementsOfTurn, holdsUnmaskedTurns, presentThread, type TurnChecks } from './thread-present.js';
+import { elementsOfTurn, holdsUnmaskedTurns, presentThread, questionsOnly, type TurnChecks } from './thread-present.js';
 import { THREAD_READ_ACTION, requireThreadSource, storeThreadDelivery } from './thread-delivery.js';
 import type { AssistantThreadRead, AssistantThreadStore } from './thread-store.js';
 
@@ -82,6 +82,8 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
         }
         heldBack = floored && holdsUnmaskedTurns(read);
         presented = presentThread(read, maskNow, version, floored, sourceVersion, checks);
+        // of a source that can no longer be read, one taken out of the file among them, only what the person typed is sent: an answer holds counts and references beside its text
+        if (sourceVersion === undefined && (await request.sourceReadable?.(investigation.sourceId)) === false) presented = questionsOnly(presented);
       } catch {
         return failed();
       }

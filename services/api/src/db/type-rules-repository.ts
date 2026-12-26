@@ -8,9 +8,12 @@ import { ruleChangesOf, type RuleChange } from '../type-rules/changes.js';
 const names = z.array(z.string());
 const sourceRules = z.partialRecord(z.enum(RULE_ROLES), z.strictObject({ entities: names, labels: names, relationships: names }));
 
-/** The rules last recorded, by source; a source with no row has none. A row of another shape fails the read: it is never taken for no rules. */
-export async function readRecordedTypeRules(db: pg.Pool | pg.PoolClient): Promise<EffectiveRules> {
-  const result = await db.query<{ source_id: string; rules: unknown }>('SELECT source_id, rules FROM public.recorded_type_rules');
+const EVERY_RULE = 'SELECT source_id, rules FROM public.recorded_type_rules';
+const RULE_OF_SOURCE = `${EVERY_RULE} WHERE source_id = $1`;
+
+/** The rules last recorded, by source, of one source where it is named; a source with no row has none. A row of another shape fails the read: it is never taken for no rules. */
+export async function readRecordedTypeRules(db: pg.Pool | pg.PoolClient, sourceId?: string): Promise<EffectiveRules> {
+  const result = await db.query<{ source_id: string; rules: unknown }>(sourceId === undefined ? EVERY_RULE : RULE_OF_SOURCE, sourceId === undefined ? [] : [sourceId]);
   return Object.fromEntries(result.rows.map((row) => [row.source_id, sourceRules.parse(row.rules)]));
 }
 
@@ -19,9 +22,9 @@ const UNDEFINED_TABLE = '42P01';
 const RECORD_TABLE = `SELECT 1 FROM pg_catalog.pg_class AS tables JOIN pg_catalog.pg_namespace AS schemas ON schemas.oid = tables.relnamespace WHERE schemas.nspname = 'public' AND tables.relname = 'recorded_type_rules'`;
 
 /** As `readRecordedTypeRules`, and `undefined` where the database has no table of the record yet. Every other failure is thrown: a recorded rule may exist that cannot be read. */
-export async function readRecordedTypeRulesIfMade(db: pg.Pool): Promise<EffectiveRules | undefined> {
+export async function readRecordedTypeRulesIfMade(db: pg.Pool, sourceId?: string): Promise<EffectiveRules | undefined> {
   try {
-    return await readRecordedTypeRules(db);
+    return await readRecordedTypeRules(db, sourceId);
   } catch (error) {
     if (errorCode(error) !== UNDEFINED_TABLE || (await db.query(RECORD_TABLE)).rows.length > 0) throw error;
     return undefined;

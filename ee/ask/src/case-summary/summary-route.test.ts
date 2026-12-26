@@ -13,7 +13,7 @@ import { createSummaryRoute } from './summary-route.js';
 const INVESTIGATION = '0192f000-0000-7000-8000-000000000001';
 
 /** A click whose decision on the source cannot be made, with what the route reads and records counted. */
-function unversioned(sourceReadable: boolean, decision = new Error('no decision')) {
+function unversioned(sourceReadable: boolean | Error, decision = new Error('no decision')) {
   const reads: unknown[] = [];
   const outcomes: string[] = [];
   const request = {
@@ -23,7 +23,7 @@ function unversioned(sourceReadable: boolean, decision = new Error('no decision'
     signal: new AbortController().signal,
     body: { investigationId: INVESTIGATION, sourceId: 'demo', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], edges: [], aggregates: [], derived: [] },
     policyVersion: () => Promise.reject(decision),
-    sourceReadable: () => Promise.resolve(sourceReadable),
+    sourceReadable: () => (sourceReadable instanceof Error ? Promise.reject(sourceReadable) : Promise.resolve(sourceReadable)),
     caseSummarizer: {
       maxElements: 10,
       availability: () => ({ available: true }),
@@ -52,6 +52,15 @@ describe('a case summary with no decision on the source', () => {
     const held = unversioned(sourceReadable, fault);
 
     await expect(held.run()).rejects.toBe(fault);
+    expect(held.reads).toEqual([]);
+    expect(held.outcomes).toEqual(['read-failed']);
+  });
+
+  it('lets through what the check of the source refuses with, so that it is not told as a lost grant', async () => {
+    const refusal = Object.assign(new Error('SOURCE_UNAVAILABLE'), { code: 'SOURCE_UNAVAILABLE' });
+    const held = unversioned(refusal);
+
+    await expect(held.run()).rejects.toBe(refusal);
     expect(held.reads).toEqual([]);
     expect(held.outcomes).toEqual(['read-failed']);
   });

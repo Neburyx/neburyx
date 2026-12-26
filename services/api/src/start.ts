@@ -471,7 +471,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const cursors = createCursorCodec({ key: cursorKeyMaterial, clock: Date.now });
     const referenceKeys = deriveReferenceKeys(await store.referenceKey());
     // a rule needs a sign-in, whose mode is fixed at the first start: without one the record is never asked
-    const readRecordedRules = identity === undefined ? undefined : () => openedStore.recordedTypeRules();
+    const readRecordedRules = identity === undefined ? undefined : (sourceId: string) => openedStore.recordedTypeRules(sourceId);
     // one set of seams for the process: the gate's read slots are the app's
     const community = communitySeams(aiShare === undefined ? {} : { aiShare });
     // the audit store writes with the application's own login and the limits of the application's pool

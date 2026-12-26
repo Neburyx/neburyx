@@ -232,3 +232,6 @@ export function presentThread(read: AssistantThreadRead, maskNow: boolean, curre
     epoch: read.epoch,
   };
 }
+
+/** The thread with no answer of any turn and no count of one: each turn keeps what it was, when, and the question as the person typed it. */
+export const questionsOnly = (thread: AssistantThreadResponse): AssistantThreadResponse => ({ ...thread, turns: thread.turns.map(({ answer: _answer, citedElements: _cited, steps: _steps, ...kept }) => kept) });

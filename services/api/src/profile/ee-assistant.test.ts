@@ -1750,3 +1750,28 @@ describe('a table answer through the real application', () => {
     expect(answer).toMatchObject({ status: 'answered', blocks: [{ kind: 'table', table: { rows: [{ cells: ['W-1', 'widget'] }], droppedRows: 1 } }] });
   });
 });
+
+
+describe('the thread of a signed-in person on a source that is no longer in the file', () => {
+  it('keeps the question and gives no answer and no count of a turn made while the source was there, with no rule and no marks', async () => {
+    const threads = createMemoryAssistantThreadStore();
+    const rig = await assistantRig({ threadStore: threads, principal: () => ({ role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }), grantsVersion: () => 1 });
+    const person = await rig.rig.store.localPrincipal();
+    const answer = { blocks: [{ kind: 'sentences', items: [{ form: 'frozen', text: 'Fixed text.', cites: [] }] }] };
+    await threads.append({ id: randomUUID(), investigationId: rig.body.investigationId, userId: person.id, at: new Date(), route: 'ask', outcome: 'answered', questionHash: 'a'.repeat(64), intent: 'widgetById', entities: [], citationRefs: [], steps: 1, question: 'Who?', maskOn: false, answer: answer as never, sensitivityVersion: 'sv1:a', policyVersion: 'investigator.g1.s0.m0' }, 0);
+    const read = () => rig.rig.app.inject({ url: `/v1/assistant/investigations/${rig.body.investigationId}/thread` });
+    const before = await read();
+    expect(before.statusCode).toBe(200);
+    expect(before.json().turns[0]).toMatchObject({ question: 'Who?', answer: expect.anything(), steps: 1 });
+
+    // the file as a later start reads it, without the source
+    (rig.rig.mapping.sources as unknown[]).splice(0);
+    const after = await read();
+    expect(after.statusCode).toBe(200);
+    const [turn] = after.json().turns;
+    expect(turn).toMatchObject({ question: 'Who?', outcome: 'answered' });
+    for (const member of ['answer', 'citedElements', 'steps']) expect(turn).not.toHaveProperty(member);
+    expect(after.body).not.toContain('Fixed text.');
+    await rig.stop();
+  });
+});

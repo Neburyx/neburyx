@@ -177,6 +177,8 @@ export function createLookupSender(deps: Deps): LookupSender {
       const end = deps.running.begin(principal.id);
       if (end === undefined) throw new AppError('CONFLICT', { reason: 'lookup-running' });
       try {
+        // asked before the approval is taken, so that rules recorded while the source was read do not use it up
+        await deps.access.sourceVersion({ principal, sourceId: approval.sourceId });
         const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now(), unchangedAtClaim);
         if (claim === 'other') throw invalid();
         if (claim === 'expired') {

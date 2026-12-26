@@ -195,9 +195,11 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
                 throw error;
               }
               // what such a route gives or changes is of this source, whether or not it reads it
-              const found = investigation.sourceId;
-              const holding = mount.idempotency;
-              if (holding !== undefined) await policyAnswer(() => sourceDecisionOf(holding.policy, { principal, sourceId: found }, holding.declaredTypesOf));
+              if (mount.idempotency !== undefined) {
+                const { policy, declaredTypesOf } = mount.idempotency;
+                const { sourceId } = investigation;
+                await policyAnswer(() => sourceDecisionOf(policy, { principal, sourceId }, declaredTypesOf));
+              }
             }
           }
           const catalogs = await mount.catalogsFor?.(principal);
@@ -486,6 +488,8 @@ function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principa
   return async (sourceId) => {
     const decision = await answeredDecisionOf(idempotency, principal, sourceId);
     if (!decision.allowed) throw new AppError('ACCESS_DENIED');
+    // as the application's own source access: a signed-in person has no version of a source that is no longer configured, so nothing kept under one is current for them
+    if (principal.grantsVersion !== undefined && !(await idempotency.stillReadable(sourceId))) throw new AppError('ACCESS_DENIED');
     // a route held to one decision is refused here too when only what is hidden changed, which the version alone does not say
     holdDecision(sourceId, { restriction: restrictionOf(decision), policyVersion: decision.policyVersion });
     return decision.policyVersion;

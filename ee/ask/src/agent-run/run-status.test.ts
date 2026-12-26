@@ -189,6 +189,14 @@ describe('the status of a run, for the person who started it and no other', () =
     await held.end();
   });
 
+  it('answers NOT_FOUND, with no figure of the run, where there is no binding because its source can no longer be read', async () => {
+    const r = rig();
+    const held = await startHeld(r);
+    const request = { ...readRequest(held.runId), sourceReadable: () => Promise.resolve(false) } as ExtensionRequest;
+    expect((await refusalOf(routeOf(r.store, undefined).handler(request))).code).toBe('NOT_FOUND');
+    await held.end();
+  });
+
   it('reads the store without writing it, and a store that fails to read answers nothing as found', async () => {
     const r = rig();
     const held = await startHeld(r);

@@ -1,4 +1,5 @@
-import { draftWriteResponseSchema, errorResponseSchema, exportSchema, investigationResponseSchema, meResponseSchema, saveViewResponseSchema, sourcesResponseSchema, type Investigation, type ProfileExtension } from '@neburyx/contracts';
+import { draftWriteResponseSchema, errorResponseSchema, exportSchema, investigationResponseSchema, meResponseSchema, saveViewResponseSchema, savedPatternSchema, sourcesResponseSchema, type Investigation, type ProfileExtension } from '@neburyx/contracts';
+import { createReadAiNotesRoute } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -17,11 +18,13 @@ const BOTH = ['demo', 'second'];
 const jsonType = { 'content-type': 'application/json' };
 const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 const table = { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', 'type'], rows: [ref] };
+const definition = { anchorType: 'widget', steps: [{ relationshipTypes: ['MADE_FROM'], direction: 'out', arrivesAt: 'gadget' }] };
+const pattern = { sourceId: 'demo', kind: 'definition', name: 'A pattern', definition };
 
-/** A route of an extension that gives back something stored of the investigation's source and reads nothing of it. */
+/** A route of an extension that gives back something stored of the investigation's source and reads nothing of it, beside one the product ships. */
 const probe: ProfileExtension = {
   name: 'probe',
-  routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe/:id', permission: 'principal', params: z.object({ id: z.string() }), investigation: { param: 'id', missing: 'NOT_FOUND' }, responseSchema: z.unknown(), handler: async () => ({ kept: CANARY }) }] }],
+  routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe/:id', permission: 'principal', params: z.object({ id: z.string() }), investigation: { param: 'id', missing: 'NOT_FOUND' }, responseSchema: z.unknown(), handler: async () => ({ kept: CANARY }) }, createReadAiNotesRoute({ maxRefs: () => 100, durable: () => ({ record: async () => undefined }) })] }],
 };
 
 async function running({ asked = true }: { readonly asked?: boolean } = {}) {
@@ -46,7 +49,8 @@ async function prepared(rig: ExportRig) {
   const current = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${investigation.id}` })).json());
   const key = rig.newKey();
   const made = exportSchema.parse((await rig.create(investigation.id, table, key)).json());
-  return { investigation: current.investigation, draft: current.draft, basis: current.basis, other, view, key, made };
+  const saved = savedPatternSchema.parse((await rig.app.inject({ method: 'POST', url: '/v1/patterns', headers: jsonType, payload: pattern })).json());
+  return { investigation: current.investigation, draft: current.draft, basis: current.basis, other, view, key, made, saved };
 }
 type Work = Awaited<ReturnType<typeof prepared>>;
 
@@ -69,6 +73,8 @@ const KINDS: readonly Kind[] = [
   { name: 'the templates of the source', served: 200, send: get('/v1/templates?sourceId=demo') },
   { name: 'the lookup destinations', served: 200, send: get('/v1/lookup/destinations?sourceId=demo') },
   { name: 'the saved patterns of the source', served: 200, send: get('/v1/patterns?sourceId=demo') },
+  { name: 'saving a pattern', served: 201, send: post('/v1/patterns', { ...pattern, name: 'Another pattern' }) },
+  { name: 'deleting a saved pattern', served: 200, send: (rig, work) => rig.app.inject({ method: 'DELETE', url: `/v1/patterns/${work.saved.id}`, headers: { 'if-match': `"${work.saved.version}"` } }) },
   { name: 'opening an investigation', served: 201, send: post('/v1/investigations', { sourceId: 'demo', entity: ref, caseRef: 'CASE-2' }) },
   { name: 'a stored investigation, which no source read serves', served: 200, send: (rig, work) => get(of(work.investigation))(rig) },
   { name: 'saving a draft', served: 200, send: (rig, work) => rig.app.inject({ method: 'PUT', url: `${of(work.investigation)}/draft`, headers: { 'if-match': `"${work.draft.version}"` }, payload: { notes: CANARY, layout: work.draft.layout, queryContext: work.draft.queryContext, ...(work.basis === undefined ? {} : { basis: work.basis }) } }) },
@@ -87,9 +93,10 @@ const KINDS: readonly Kind[] = [
 
 /** A route of an extension asks for access itself; what the application asks for it before its handler runs is the record alone. */
 const EXTENSION: Kind = { name: 'a stored delivery of an extension route', served: 200, send: (rig, work) => get(`/v1/probe/${work.investigation.id}`)(rig) };
-const EVERY = [...KINDS, EXTENSION].map((kind) => [kind.name, kind] as const);
+const SHIPPED_EXTENSION: Kind = { name: 'the AI notes of a draft, a route of an extension', served: 200, send: (rig, work) => get(`${of(work.investigation)}/draft/ai-notes`)(rig) };
+const EVERY = [...KINDS, EXTENSION, SHIPPED_EXTENSION].map((kind) => [kind.name, kind] as const);
 
-const storedIn = async (rig: ExportRig) => JSON.stringify([rig.store.investigations, rig.store.drafts, rig.store.namedViews, rig.store.checks, rig.store.exports.rows, rig.store.exports.keys, await rig.files.list()]);
+const storedIn = async (rig: ExportRig) => JSON.stringify([rig.store.investigations, rig.store.drafts, rig.store.namedViews, rig.store.checks, rig.store.exports.rows, rig.store.exports.keys, rig.store.patternRows, await rig.files.list()]);
 const errorOf = (response: { json(): unknown }) => errorResponseSchema.parse(response.json()).error;
 const denied = (rig: ExportRig) => rig.events.filter((event) => event.result === 'denied');
 
@@ -143,7 +150,7 @@ describe('a running process while the record holds other rules for a source', ()
     const response = await kind.send(rig, work);
     const answered = response.statusCode < 300 ? 'served' : errorOf(response).code;
     // a refusal stores its own answer under the key, so the keys are not compared
-    const kept = [rig.store.investigations, rig.store.namedViews, rig.store.exports.rows].map((rows) => rows.length);
+    const kept = [rig.store.investigations, rig.store.namedViews, rig.store.exports.rows, rig.store.patternRows].map((rows) => rows.length);
     const outcome = { status: response.statusCode, answered, kept, files: (await rig.files.list()).length, asked: record.reads() - asked };
     await rig.stop();
     return outcome;

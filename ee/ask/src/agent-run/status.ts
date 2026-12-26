@@ -133,6 +133,8 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
       if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigation.id || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       if ((await withheldByPolicy(request, row.mask)) || (await narrowedSinceStart(request, row))) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const current = await options.currentBinding(request, row.sourceId, row.mask);
+      // of a run on a source that can no longer be read, one taken out of the file among them, not even the figures of what was read are sent
+      if (current === undefined && (await request.sourceReadable?.(row.sourceId)) === false) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;

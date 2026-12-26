@@ -102,9 +102,10 @@ export function ruleDigestOf(key: Buffer, revision: number, hidden: EffectiveRul
 
 export type EffectiveRules = Readonly<Record<string, Readonly<Partial<Record<(typeof RULE_ROLES)[number], EffectiveRule>>>>>;
 
-/** The effective rules of every source of a mapping that hides anything, by source and role. */
-export function effectiveRulesOf(mapping: MappingModel): EffectiveRules {
-  return Object.fromEntries(mapping.sources.flatMap((source) => {
+/** The effective rules of every source of a mapping that hides anything, by source and role; of one source where it is named. */
+export function effectiveRulesOf(mapping: MappingModel, only?: string): EffectiveRules {
+  const sources = only === undefined ? mapping.sources : mapping.sources.filter((source) => source.id === only);
+  return Object.fromEntries(sources.flatMap((source) => {
     const rules = mapping.typeRules !== undefined && Object.hasOwn(mapping.typeRules, source.id) ? mapping.typeRules[source.id] : undefined;
     if (rules === undefined) return [];
     return [[source.id, Object.fromEntries(RULE_ROLES.flatMap((role) => (rules[role] === undefined ? [] : [[role, effectiveRuleOf(source.entities, rules[role])] as const])))] as const];

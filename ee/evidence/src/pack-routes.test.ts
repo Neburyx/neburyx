@@ -144,6 +144,20 @@ describe.each(['read', 'download'] as const)('the %s route when the policy versi
   });
 });
 
+describe.each(['read', 'download'] as const)('the %s route when the version cannot be had because the source is refused', (route) => {
+  it('lets the refusal through, and records no denial', async () => {
+    const r = await rig();
+    const refusal = Object.assign(new Error('SOURCE_UNAVAILABLE'), { code: 'SOURCE_UNAVAILABLE' });
+    // the first check of the source passes, and the rules that refuse it are recorded before the version is asked for
+    let asked = 0;
+    const under: Partial<ExtensionRequest> = { sourceReadable: () => ((asked += 1) === 1 ? Promise.resolve(true) : Promise.reject(refusal)), policyVersion: () => Promise.reject(refusal) };
+    await expect(r[route].handler(r.request(under))).rejects.toBe(refusal);
+    expect(r.queued).toEqual([]);
+    expect(r.written).toEqual([]);
+    expect(r.calls).not.toContain('read');
+  });
+});
+
 describe.each(['read', 'download'] as const)('the %s route between its own lookups', (route) => {
   it('refuses a record that is not the one that was authorized, and sends nothing', async () => {
     const r = await rig({ fileRecord: { sha256: 'f'.repeat(64) } });

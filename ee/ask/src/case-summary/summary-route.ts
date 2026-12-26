@@ -95,7 +95,14 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
         return new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       };
       // a source the person may not read is left to the read, which refuses it as it always has and reads nothing
-      if (policyVersion === undefined && (await request.sourceReadable?.(body.sourceId).catch(() => undefined)) !== false) throw await unbound();
+      if (policyVersion === undefined) {
+        // asked again: a refusal by the rules of the source, or another fault of the check, is let through as it is, so that neither is told as a lost grant
+        const readable = await request.sourceReadable?.(body.sourceId).catch(async (error: unknown) => {
+          await closeEarly(request, role, body, 'read-failed');
+          throw error;
+        });
+        if (readable !== false) throw await unbound();
+      }
       let reading;
       try {
         reading = await readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true }, refs);
