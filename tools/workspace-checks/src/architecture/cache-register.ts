@@ -50,6 +50,7 @@ const CACHE_REGISTER: Readonly<Record<string, string>> = {
   'services/api/src/source-test/first-contact.ts attempts': `${INFRASTRUCTURE}: attempts to reach a source`,
   'services/api/src/source-test/usability.ts held': `${INFRASTRUCTURE}: what the check of a source found, the same for every person`,
   'services/api/src/source-test/usability.ts floors': `${INFRASTRUCTURE}: what the check of a source found, the same for every person`,
+  'services/api/src/type-rules/against-record.ts said': `${INFRASTRUCTURE}: the sources whose differing rules the log has already named`,
   'services/api/src/sources/executor.ts drivers': `${INFRASTRUCTURE}: the connections to each source`,
   'services/api/src/sources/executor.ts pending': `${INFRASTRUCTURE}: connections being opened`,
   'services/api/src/watchlists/capability.ts kindsCache': `${INFRASTRUCTURE}: the identifier kinds of an operator's list`,
