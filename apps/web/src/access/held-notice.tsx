@@ -3,7 +3,8 @@ import { SOURCE_UNAVAILABLE_ENTRIES } from '@neburyx/contracts';
 import type { Standing } from './held-access.js';
 import { ACCESS_CHANGED_LINE, CLEARED_LINE, HELD_RETRY, HELD_TRY_AGAIN, UNCHECKED_LINE } from './copy.js';
 
-export type HeldWhy = Exclude<Standing, 'current'>;
+/** `unresolved`: something it names is no longer there for this person. */
+export type HeldWhy = Exclude<Standing, 'current'> | 'unresolved';
 
 // another source under the same name is not a change of this person's access, so it is said as not checked
 export const heldLine = (why: HeldWhy): string => (why === 'changed' ? ACCESS_CHANGED_LINE : UNCHECKED_LINE);

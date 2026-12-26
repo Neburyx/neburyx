@@ -264,3 +264,4 @@ export { checkPng, keepAcceptedPngChunks } from './png-structure.js';
 export type { PngCheck, PngRefusal } from './png-structure.js';
 export type { CapturedEdgeEvidence, CapturedRead, CapturedView, EvidencePackCaptureRequest, EvidencePackCreated } from './evidence-capture.js';
 export type { EvidencePackInput, EvidencePackListQuery, EvidencePackPage, EvidencePackRecord, EvidencePackStatus, EvidencePackStore, EvidencePackTransactionStep } from './evidence-store.js';
+export { holdsNumber, NUMBER_OR_DATE_WORDS, statesNumber } from './number-rule.js';

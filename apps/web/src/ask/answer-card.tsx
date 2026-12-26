@@ -1,8 +1,10 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
-import { ASK_SAVED_PATTERN_INTENT, isPathSentence, pathSentenceStart, type AskSummary, AskSummaryCitation, Count } from '@neburyx/contracts';
+import { ASK_SAVED_PATTERN_INTENT, holdsNumber, isPathSentence, pathSentenceStart, type AskSummary, AskSummaryCitation, Count } from '@neburyx/contracts';
 import { heldKeysOf } from '../api/merge-into-loaded.js';
 import type { AddedOutcome } from '../patterns/add-to-graph.js';
 import { addedText } from '../patterns/copy.js';
+import { stillSayable } from '../access/check-refs.js';
+import { LEFT_OUT_LINE } from '../access/copy.js';
 import { useClientState, useVisibleGraph } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { drawnKeys } from '../state/loaded-graph.js';
@@ -128,17 +130,30 @@ function shownSentences(summary: AskSummary, answer: Answered): AskSummary['sent
   return answer.result.templateId === 'shortest-paths' ? summary.sentences.filter((sentence) => !isPathSentence(sentence.text)) : summary.sentences;
 }
 
-function Answer({ summary, answer, cites }: { readonly summary: AskSummary; readonly answer: Answered; readonly cites: Citations }) {
+/** Whether a sentence cites something and states no number besides the names of what it cites. */
+function sayable(entry: AskSummary['sentences'][number], summary: AskSummary): boolean {
+  const cited = summary.citations.filter((citation) => entry.cites.includes(citation.key));
+  return stillSayable(
+    entry.text,
+    cited.map((citation) => citation.element),
+    cited.map((citation) => citation.title),
+  );
+}
+
+function Answer({ summary, answer, cites, checked }: { readonly summary: AskSummary; readonly answer: Answered; readonly cites: Citations; readonly checked: boolean }) {
   const { stateOf, press, markerLabel, sentence } = cites;
+  const all = shownSentences(summary, answer);
+  const shown = checked ? all.filter((entry) => sayable(entry, summary)) : all;
   return (
     <>
       <section className="ask-section" aria-label={ASK_COPY.answer}>
         <h4 className="ask-section-title">{ASK_COPY.answer}</h4>
         <p className="ask-answer-text">
-          {shownSentences(summary, answer).map((entry, index) => (
+          {shown.map((entry, index) => (
             <Fragment key={index}>{sentence(entry.text, entry.cites)} </Fragment>
           ))}
         </p>
+        {shown.length < all.length ? <p className="ask-note">{LEFT_OUT_LINE}</p> : null}
       </section>
       <section className="ask-section" aria-label={ASK_COPY.sources}>
         <h4 className="ask-section-title">
@@ -166,7 +181,7 @@ function Answer({ summary, answer, cites }: { readonly summary: AskSummary; read
             );
           })}
         </ul>
-        {summary.omissions === undefined ? null : <p className="ask-note">{summary.omissions}</p>}
+        {checked || summary.omissions === undefined ? null : <p className="ask-note">{summary.omissions}</p>}
       </section>
     </>
   );
@@ -193,14 +208,19 @@ export interface AnswerCardProps {
   readonly added: AddedOutcome | undefined;
   readonly canAdd: boolean;
   onAdd(): void;
+  /** Shown again where a type is restricted: no coverage or count figure, and no sentence that cannot be checked. */
+  readonly checked?: boolean;
 }
 
 /** What a question gave: what it was taken as, the count with its quality word, the notices, the rows of a file query, the answer with its sources, and Add to graph. */
-export function AnswerCard({ answer, added, canAdd, onAdd }: AnswerCardProps) {
+export function AnswerCard({ answer, added, canAdd, onAdd, checked = false }: AnswerCardProps) {
   const [note, setNote] = useState('');
   const view = resultView(answer.result);
   const cites = useCitations(answer.summary, answer, added !== undefined, setNote);
   const titleId = useId();
+  // the lines of a result without a figure of its own are counts, but for the line that names an entity
+  const lines = checked && answer.result.templateId !== 'entity' ? [] : view.lines;
+  const notices = checked ? view.notices.filter((notice) => !holdsNumber(notice)) : view.notices;
   return (
     <section className="ask-card" aria-labelledby={titleId}>
       <h3 id={titleId} className="visually-hidden" tabIndex={-1} data-ask-focus="title">
@@ -209,17 +229,17 @@ export function AnswerCard({ answer, added, canAdd, onAdd }: AnswerCardProps) {
       <Understood answer={answer} />
       {view.count === undefined ? (
         <dl className="ask-lines">
-          {view.lines.map((line) => (
+          {lines.map((line) => (
             <div key={line.label} className="ask-line">
               <dt>{line.label}</dt>
               <dd>{line.text}</dd>
             </div>
           ))}
         </dl>
-      ) : (
+      ) : checked ? null : (
         <CountStrip fact={view.count} />
       )}
-      {answer.outcome === 'partial' ? <p className="ask-notice">{view.cutText ?? ASK_COPY.partial}</p> : null}
+      {answer.outcome === 'partial' ? <p className="ask-notice">{(checked ? undefined : view.cutText) ?? ASK_COPY.partial}</p> : null}
       {view.paths === undefined || view.paths.length === 0 ? null : (
         <ol className="ask-paths" aria-label={ASK_COPY.paths}>
           {view.paths.map((path) => (
@@ -237,7 +257,7 @@ export function AnswerCard({ answer, added, canAdd, onAdd }: AnswerCardProps) {
           ))}
         </ol>
       )}
-      {view.notices.map((notice) => (
+      {notices.map((notice) => (
         <p key={notice} className="ask-notice">
           {notice}
         </p>
@@ -254,7 +274,7 @@ export function AnswerCard({ answer, added, canAdd, onAdd }: AnswerCardProps) {
           </ul>
         </section>
       )}
-      {answer.summary === undefined ? null : <Answer summary={answer.summary} answer={answer} cites={cites} />}
+      {answer.summary === undefined ? null : <Answer summary={answer.summary} answer={answer} cites={cites} checked={checked} />}
       <p className="ask-note" role="status">
         {note}
       </p>
@@ -262,11 +282,11 @@ export function AnswerCard({ answer, added, canAdd, onAdd }: AnswerCardProps) {
         <p className="ask-note">{ASK_COPY.nothingToDraw}</p>
       ) : added === undefined ? (
         <button type="button" className="ask-add" disabled={!canAdd} onClick={onAdd}>
-          {buttonLabel(view)}
+          {checked ? addLabel(formatNumber(view.listed ?? view.addable.nodes.length)) : buttonLabel(view)}
         </button>
       ) : (
         <p className="ask-note" role="status">
-          {addedText(added, view.count?.count ?? { quality: 'exact', value: 0, scope: 'none' })}
+          {addedText(added, (checked ? undefined : view.count?.count) ?? { quality: 'exact', value: 0, scope: 'none' })}
         </p>
       )}
     </section>
@@ -274,7 +294,7 @@ export function AnswerCard({ answer, added, canAdd, onAdd }: AnswerCardProps) {
 }
 
 /** A result that would read more than the source allows without being asked: the estimate, and Continue. Nothing was read. */
-export function HeavyCard({ answer, onContinue, body = ASK_COPY.heavyBody, note = ASK_COPY.heavyNote }: { readonly answer: Answered; readonly onContinue: () => void; readonly body?: string; readonly note?: string }) {
+export function HeavyCard({ answer, onContinue, body = ASK_COPY.heavyBody, note = ASK_COPY.heavyNote, checked = false }: { readonly answer: Answered; readonly onContinue: () => void; readonly body?: string; readonly note?: string; readonly checked?: boolean }) {
   const view = resultView(answer.result);
   const titleId = useId();
   return (
@@ -284,7 +304,7 @@ export function HeavyCard({ answer, onContinue, body = ASK_COPY.heavyBody, note 
       </h3>
       <Understood answer={answer} />
       <div className="ask-heavy">
-        {view.count === undefined ? null : (
+        {checked || view.count === undefined ? null : (
           <div className="ask-count-row">
             <span className="ask-count-figure">{countFigure(view.count)}</span>
             <span className="ask-heavy-tag">{QUALITY_WORDS[view.count.count.quality]}</span>

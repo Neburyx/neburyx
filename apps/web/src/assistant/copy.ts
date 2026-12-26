@@ -1,3 +1,4 @@
+import { LEFT_OUT_LINE } from '../access/copy.js';
 import { ASSISTANT_TABLE_ANCHOR_WITHHELD, type AssistantFailureKind } from '@neburyx/contracts';
 import { READ_STOPPED_SENTENCE } from '../ask/copy.js';
 
@@ -161,7 +162,7 @@ export const ASSISTANT_COPY = {
   /** Stands for the answer of a turn made under other access to the source (frames N7e and N7f). */
   storedAccessChanged: 'Your access changed since this answer was made, so it is not shown.',
   storedUnchecked: 'This answer could not be checked, so it is not shown.',
-  storedLeftOut: 'Part of this answer is left out because it cannot be checked.',
+  storedLeftOut: LEFT_OUT_LINE,
   /** Stands for the element a reopened table was listed from when the read withheld its title. */
   storedAnchorWithheld: ASSISTANT_TABLE_ANCHOR_WITHHELD,
   valuesLoading: 'Reading the values of the earlier answers…',

@@ -19,7 +19,7 @@ export type AskStage =
   | { readonly kind: 'failed'; readonly call: AskCall; readonly failure: ApiFailure; readonly heavy: { readonly answer: Answered; readonly token: string } | undefined }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'masking-cleared' }
-  | { readonly kind: 'access-cleared'; readonly why: 'changed' | 'repointed' };
+  | { readonly kind: 'access-cleared'; readonly why: 'changed' | 'repointed' | 'unresolved' };
 
 /** What the panel keeps while it is closed: the question, the one that produced the stage, and the stage, for one investigation and one masking. */
 export interface AskSessionState {
@@ -52,6 +52,9 @@ export function askSessionAfterAccess(held: AskSessionState, standing: Standing)
   if (!holdsAnswer(held.stage) || !isOutOfDate(standing)) return held;
   return { ...held, made: undefined, stage: { kind: 'access-cleared', why: standing } };
 }
+
+/** The session once something the answer names was found to be no longer there: nothing of the answer is kept. */
+export const askSessionAfterRecheck = (held: AskSessionState): AskSessionState => (holdsAnswer(held.stage) ? { ...held, made: undefined, stage: { kind: 'access-cleared', why: 'unresolved' } } : held);
 
 export const createAskSession = (): AskSession => createStore<AskSessionState>(EMPTY_SESSION);
 

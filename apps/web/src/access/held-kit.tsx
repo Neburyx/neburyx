@@ -15,14 +15,18 @@ export const OTHER_IDENTITY: HeldUnder = { ...TAGS, identity: 'j'.repeat(43) };
 /** An answer as the server sends it under `tags`. */
 export const under = <T extends object>(answer: T, tags: HeldUnder | undefined): T => (tags === undefined ? answer : { ...answer, allowanceTag: tags.allowance, sourceTag: tags.identity });
 
+/** The access tag the sources of a restricted person's record carry, and the reads by reference made under it. */
+export const ACCESS = 'x'.repeat(43);
+
 /** A signed-in person's record that a test changes: the tags of one source, whether it can be read, and how often it was. */
-export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 'user_based' as MeResponse['identityMode'], client = {} as Partial<ApiClient> } = {}) {
+export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 'user_based' as MeResponse['identityMode'], client = {} as Partial<ApiClient>, restricted = false } = {}) {
   let tags: HeldUnder | undefined = TAGS;
   let readable = true;
+  let access = ACCESS;
   let reads = 0;
   const record = (): MeResponse => ({
     ...me({ identityMode }),
-    sources: [under({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true }, tags)],
+    sources: [under({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true, ...(restricted ? { reusable: false, access } : {}) }, tags)],
   });
   const shell = createShellData(
     fakeClient({
@@ -55,6 +59,10 @@ export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 
     /** Changes what the server would answer without the page reading it. */
     changeQuietly(next: HeldUnder | undefined): void {
       tags = next;
+    },
+    /** The access tag the record gives from the next reading. */
+    moveAccess(next: string): void {
+      access = next;
     },
     fail(): void {
       readable = false;

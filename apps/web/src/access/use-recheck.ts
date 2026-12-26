@@ -1,0 +1,85 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ElementRefs } from '@neburyx/contracts';
+import { useApiClient } from '../api/client-context.js';
+import { useReadMeWhenProvided } from '../shell/shell-data.js';
+import type { ClientState } from '../state/client-state.js';
+import { useStoreSelector } from '../state/store.js';
+import { checkRefs } from './check-refs.js';
+import { heldAccessOf, heldUnderOf, type Made, type Standing } from './held-access.js';
+
+/**
+ * `unneeded`: it may be drawn as it arrived. `checking`: not drawn yet. `passed`: drawn without the figures and the sentences that cannot be checked. `failed`: not drawn, and `again` asks once more.
+ */
+export type Recheck = 'unneeded' | 'checking' | 'passed' | 'failed';
+
+export interface HeldResult {
+  /** The result as it arrived; the same object for as long as it is held. */
+  readonly result: object | undefined;
+  readonly made: Made | undefined;
+  readonly standing: Standing | 'checking';
+  readonly mask: boolean;
+  /** What it cites and names. */
+  refs(): ElementRefs;
+  /** Takes it from the page: something it names is not there for this person. */
+  drop(): void;
+}
+
+/**
+ * Where a type is restricted for the person, a node can gain a hidden label without any tag changing, so what is shown again is first read by reference: a result that was there when the panel was mounted, or that could not be checked for a while.
+ */
+export function useRecheck(state: ClientState, held: HeldResult): { readonly recheck: Recheck; readonly again: () => void } {
+  const access = heldAccessOf(state);
+  const client = useApiClient();
+  const readMe = useReadMeWhenProvided();
+  const { result, made, standing } = held;
+  const [seen] = useState(() => new WeakSet<object>(result === undefined ? [] : [result]));
+  if (result !== undefined && standing === 'unchecked') seen.add(result);
+  const restricted = useStoreSelector(access.record, ({ me }) => me?.sources.some((source) => source.sourceId === made?.sourceId && (source as { readonly reusable?: boolean }).reusable === false && heldUnderOf(source) !== undefined) ?? false);
+  const [verdict, setVerdict] = useState<{ readonly result: object; readonly passed: boolean } | undefined>(undefined);
+  const latest = useRef(held);
+  latest.current = held;
+  const needed = result !== undefined && restricted && seen.has(result);
+  const recheck: Recheck = !needed ? 'unneeded' : verdict?.result !== result || standing !== 'current' ? 'checking' : verdict.passed ? 'passed' : 'failed';
+  const due = needed && standing === 'current' && verdict?.result !== result;
+
+  useEffect(() => {
+    if (!due || result === undefined || readMe === undefined) return undefined;
+    let live = true;
+    const run = async (): Promise<void> => {
+      // the reads of one check must be under the access the record gives now; after one change it is read and checked once more
+      for (let round = 0; round < 2; round += 1) {
+        const me = await readMe();
+        const { made: under, mask, refs } = latest.current;
+        if (!live) return;
+        const sourceId = under?.sourceId ?? null;
+        // under another access, or unreadable: what the record now says is applied where the result is held
+        if (access.standing(under) !== 'current') return;
+        if (!me.ok || sourceId === null) break;
+        const outcome = await checkRefs(client, { sourceId, mask, refs: refs(), access: me.value.sources.find((source) => source.sourceId === sourceId)?.access });
+        if (!live) return;
+        if (outcome === 'unresolved') {
+          latest.current.drop();
+          return;
+        }
+        if (outcome === 'passed') {
+          setVerdict({ result, passed: true });
+          return;
+        }
+        if (outcome === 'failed') break;
+      }
+      setVerdict({ result, passed: false });
+    };
+    void run();
+    return () => {
+      live = false;
+    };
+  }, [due, result]);
+
+  return {
+    recheck,
+    again: () => {
+      setVerdict(undefined);
+      access.reread();
+    },
+  };
+}
