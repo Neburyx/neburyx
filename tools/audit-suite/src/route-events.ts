@@ -18,7 +18,10 @@ export interface RowExpectations {
  * suite fails once one can.
  */
 export const HIDDEN_ONLY: Readonly<Record<string, readonly string[]>> = {
+  'GET /v1/investigations/:id': ['graph.read_refs durable'],
+  'GET /v1/investigations/:id/oversight': ['graph.read_refs durable'],
   'PUT /v1/investigations/:id': ['graph.read_refs durable'],
+  'POST /v1/investigations/:id/status': ['graph.read_refs durable'],
   'PUT /v1/investigations/:id/draft': ['graph.read_refs durable'],
   'POST /v1/investigations/:id/restore': ['graph.read_refs durable'],
   'POST /v1/investigations/:id/views/:viewId/restore': ['graph.read_refs durable'],

@@ -41,6 +41,26 @@ const another = (arrange: Arrange, status = 404, events: readonly Expected[] = [
   events,
 });
 
+/** A second person with the Administrator's role, who did none of the work. */
+async function administrator(world: World): Promise<World> {
+  const session = await world.app.signIn(world.app.people.second);
+  await world.app.sql(`UPDATE users SET role = 'administrator' WHERE id = $1`, [session.userId]);
+  return { app: world.app, session };
+}
+
+/** A call by an Administrator over work another person made. */
+const overseeing = (what: string, status: number, events: readonly Expected[], arrange: Arrange): Call => ({
+  what,
+  arrange: async (app) => {
+    const world: World = { app, session: await app.signIn(app.people.first) };
+    const sent = await arrange(world, world);
+    const { session } = await administrator(world);
+    return () => app.call(session, sent);
+  },
+  status,
+  events,
+});
+
 /** A call on one person's own work, and the same call by another. */
 const mine = (status: number, events: readonly Expected[], arrange: Arrange): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
   success: [own('by its owner', status, events, arrange)],
@@ -80,11 +100,24 @@ const listed = (url: string, events: readonly Expected[] = []): { readonly succe
 
 const CALLS: Calls = {
   'POST /v1/investigations': {
-    success: [own('of an entity', 201, [durable('entity.load')], async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR }))],
+    success: [own('of an entity', 201, [durable('entity.load'), durable('investigation.open')], async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR }))],
     refusal: [unsigned('POST', '/v1/investigations', { sourceId: 'demo', entity: ANCHOR })],
   },
-  'GET /v1/investigations': listed('/v1/investigations'),
-  'GET /v1/investigations/:id': mine(200, [], investigationRead),
+  'GET /v1/investigations': {
+    success: [
+      ...listed('/v1/investigations').success,
+      overseeing('of everyone’s, by an Administrator', 200, [durable('investigation.list.oversight')], async (world) => (await openInvestigation(world), { method: 'GET', url: '/v1/investigations?oversight=true' })),
+    ],
+    refusal: [unsigned('GET', '/v1/investigations'), own('of everyone’s, by a person who is not an Administrator', 403, [queued('investigation.list.oversight', 'denied')], async () => ({ method: 'GET', url: '/v1/investigations?oversight=true' }))],
+  },
+  'GET /v1/investigations/:id': mine(200, [durable('investigation.open')], investigationRead),
+  'GET /v1/investigations/:id/oversight': {
+    success: [overseeing('of another person’s, by an Administrator', 200, [durable('investigation.open.oversight')], async (world) => ({ method: 'GET', url: `/v1/investigations/${await openInvestigation(world)}/oversight` }))],
+    refusal: [
+      own('by a person who is not an Administrator', 403, [queued('investigation.open.oversight', 'denied')], async (world) => ({ method: 'GET', url: `/v1/investigations/${await openInvestigation(world)}/oversight` })),
+      overseeing('of an investigation that is not there', 404, [durable('investigation.open.oversight', 'refused')], async () => ({ method: 'GET', url: '/v1/investigations/00000000-0000-7000-8000-000000000000/oversight' })),
+    ],
+  },
   'PUT /v1/investigations/:id': mine(200, [], async (world) => {
     const id = await openInvestigation(world);
     return { method: 'PUT', url: `/v1/investigations/${id}`, payload: { title: 'A new title', expectedVersion: (await versionsOf(world, id)).investigation } };
