@@ -4,6 +4,7 @@ import { useStoreSelector } from '../state/store.js';
 import { drawnKeys } from '../state/loaded-graph.js';
 import { failureWords } from '../failure-words.js';
 import { callsText, copiedText, noneStoredText, notCopiedText, notStoredReasons, removedText, SUMMARY_COPY } from './copy.js';
+import { LEFT_OUT_LINE } from '../access/copy.js';
 import { editedOf, storableCountOf, type CitationEntry, type DraftResponse } from './summary-model.js';
 import type { CopyStage, SummaryDraft } from './summary-session.js';
 
@@ -66,18 +67,23 @@ interface DraftCardProps {
   readonly onRegenerate: () => void;
   readonly onDiscard: () => void;
   readonly onAsk: () => void;
+  /** Given when the draft is shown again where a type is restricted: the sentences not shown, by position. No figure of the draft is drawn then. */
+  readonly leftOut?: ReadonlySet<number> | undefined;
 }
 
-export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy, onEdit, onPress, onRegenerate, onDiscard, onAsk }: DraftCardProps) {
+export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy, onEdit, onPress, onRegenerate, onDiscard, onAsk, leftOut }: DraftCardProps) {
   const graph = useVisibleGraph();
   const state = useClientState();
   const investigation = useStoreSelector(state.investigation, (held) => held);
   const heldKeys = new Set([...investigation.nodeRefs.map(elementKey), ...investigation.edgeRefs.map(edgeKey)]);
   const drawn = drawnKeys(graph);
   const { response, entries } = draft;
+  const checked = leftOut !== undefined;
+  const sentences = response.sentences.flatMap((sentence, index) => (leftOut?.has(index) === true ? [] : [{ sentence, index }]));
+  const shown = checked ? { ...response, sentences: sentences.map(({ sentence }) => sentence) } : response;
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
   const edited = editedOf(draft);
-  const storable = storableCountOf(response);
+  const storable = storableCountOf(shown);
   const skipped = copy.kind === 'copied' && copy.notCopied > 0;
   const canCopy = !edited && storable > 0 && !busy && copy.kind !== 'copying';
   const statusWords = (entry: CitationEntry): string => (drawn.has(entry.graphKey) ? SUMMARY_COPY.select : heldKeys.has(entry.graphKey) ? SUMMARY_COPY.outsideView : SUMMARY_COPY.gone);
@@ -92,14 +98,14 @@ export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy,
         {previous ? <span className="summary-tag">{SUMMARY_COPY.previous}</span> : null}
         {edited ? <span className="summary-tag">{SUMMARY_COPY.edited}</span> : null}
       </div>
-      <p className="summary-view">{draft.viewLine}</p>
-      {response.status === 'partial' ? <p className="summary-note">{removedText(response.removedCount)}</p> : null}
+      {checked ? null : <p className="summary-view">{draft.viewLine}</p>}
+      {!checked && response.status === 'partial' ? <p className="summary-note">{removedText(response.removedCount)}</p> : null}
       <ol className="summary-sentences">
-        {response.sentences.map((sentence, index) => (
+        {sentences.map(({ sentence, index }, position) => (
           <li key={index} className={skipped && !sentence.storable ? 'summary-block summary-block-skipped' : 'summary-block'}>
             <textarea
               className="summary-sentence"
-              aria-label={`${SUMMARY_COPY.sentence} ${index + 1}`}
+              aria-label={`${SUMMARY_COPY.sentence} ${position + 1}`}
               rows={2}
               value={draft.edits.get(index) ?? sentence.text}
               onChange={(event) => onEdit(index, event.target.value)}
@@ -124,10 +130,11 @@ export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy,
           </li>
         ))}
       </ol>
+      {leftOut !== undefined && leftOut.size > 0 ? <p className="summary-note">{LEFT_OUT_LINE}</p> : null}
       <p className="summary-note" role="status">
         {note}
       </p>
-      <CoverageBox retrieval={response.coverage.retrieval} summary={response.coverage.summary} />
+      {checked ? null : <CoverageBox retrieval={response.coverage.retrieval} summary={response.coverage.summary} />}
       <div className="summary-actions">
         <button type="button" className="summary-button" disabled={!canCopy} onClick={onCopy}>
           {copy.kind === 'copying' ? SUMMARY_COPY.copying : SUMMARY_COPY.copyToNotes}
@@ -140,7 +147,7 @@ export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy,
         </button>
       </div>
       <p className="summary-note" role="status">
-        {edited ? SUMMARY_COPY.editedNoCopy : storable === 0 ? noneStoredText(notStoredReasons(response.sentences)) : copyWords(copy, response.sentences, sourceId)}
+        {edited ? SUMMARY_COPY.editedNoCopy : storable === 0 ? noneStoredText(notStoredReasons(shown.sentences)) : copyWords(copy, shown.sentences, sourceId)}
       </p>
       {copy.kind === 'conflict' || (copy.kind === 'failed' && (copy.failure === undefined || failureWords(copy.failure, sourceId).action === 'try-again')) ? (
         <button type="button" className="summary-link" onClick={onCopy}>
@@ -159,7 +166,7 @@ export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy,
         </p>
         <p className="summary-note">{SUMMARY_COPY.askNote}</p>
       </div>
-      <Disclosure sent={response.sent} calls={response.calls} />
+      {checked ? null : <Disclosure sent={response.sent} calls={response.calls} />}
     </section>
   );
 }

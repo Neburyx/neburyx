@@ -9,8 +9,9 @@ import { ClientStateProvider } from '../state/context.js';
 import { edge, key, node, ref } from '../state/test-data.js';
 import { bindSummaryPanel } from '../summary/summary-binder.js';
 import { createPanelRegistry, type PanelEntry } from '../workspace/panel-registry.js';
-import { CLEARED_LINE, UNCHECKED_LINE } from './copy.js';
+import { CLEARED_LINE, LEFT_OUT_LINE, UNCHECKED_LINE } from './copy.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
+import { refReads } from './held-restricted-kit.js';
 
 const unbind: (() => void)[] = [];
 afterEach(() => {
@@ -31,13 +32,14 @@ const DRAFT = {
   summaryToken: 'tok',
 } as unknown as SummaryResponse;
 
-function harness() {
+function harness({ restricted = false, draft = DRAFT } = {}) {
   const state = createClientState();
   state.bindSource('a');
   const result = { sourceId: 'a', nodes: [node('a', 'ent-1'), node('a', 'ent-2')], edges: [EDGE] };
   const record = { title: 'T', caseRef: null, status: 'open' as const, readOnly: false, version: 1, save: { kind: 'unsaved' as const } };
   state.show({ id: 'inv-1', sourceId: 'a', record, resultKeys: [key('a')], nodeRefs: [ref('a', 'type-a', 'ent-1'), ref('a', 'type-a', 'ent-2')], edgeRefs: [EDGE.ref] }, [{ key: key('a'), result }]);
-  const held = heldRecord(state);
+  const held = heldRecord(state, { restricted });
+  const reads = refReads();
   const panels = createPanelRegistry();
   let registered: PanelEntry | undefined;
   unbind.push(bindSummaryPanel(state, { ...panels, register: (panel) => ((registered = panel), () => (registered = undefined)) }));
@@ -46,8 +48,9 @@ function harness() {
   const client = fakeClient({
     summarize: async () => {
       sent += 1;
-      return { ok: true, value: under(DRAFT, tags) };
+      return { ok: true, value: under(draft, tags) };
     },
+    readRefs: reads.readRefs,
   });
   const Content = () => {
     const Panel = registered?.content;
@@ -56,6 +59,7 @@ function harness() {
   let view: ReturnType<typeof render> | undefined;
   return {
     record: held,
+    reads,
     sent: () => sent,
     answerUnder: (next: typeof TAGS) => (tags = next),
     async open(): Promise<void> {
@@ -138,6 +142,74 @@ describe('a drafted summary held on the page when access changes', () => {
     await screen.findByText(CLEARED_LINE);
     expect(sentence()).toBeNull();
     expect(h.record.reads()).toBeGreaterThan(before);
+    expect(h.sent()).toBe(1);
+  });
+});
+
+const LONG = {
+  ...DRAFT,
+  sentences: [
+    { text: 'ent-1 and ent-2 are linked.', cites: ['e1'], storable: true },
+    { text: 'They share three transfers.', cites: ['e1'], storable: false },
+    { text: 'The activity is unusual.', cites: [], storable: false },
+    { text: 'The link is stored.', cites: ['e1'], storable: true },
+  ],
+  status: 'partial',
+  removedCount: 2,
+} as unknown as SummaryResponse;
+
+describe('a drafted summary shown again to a person for whom a type is restricted', () => {
+  const restrictedDraft = async (draft = LONG) => {
+    const h = harness({ restricted: true, draft });
+    await h.open();
+    await draftIt();
+    return h;
+  };
+  const reopen = async (h: Awaited<ReturnType<typeof restrictedDraft>>) => {
+    await h.close();
+    await h.open();
+  };
+  const texts = () => [...document.querySelectorAll<HTMLTextAreaElement>('.summary-sentence')].map((field) => field.value);
+
+  it('is read by reference first, leaves out each sentence that cannot be checked and draws no figure', async () => {
+    const h = await restrictedDraft();
+    expect(texts()).toHaveLength(4);
+    expect(h.reads.calls).toEqual([]);
+    await reopen(h);
+    expect(h.reads.calls).toHaveLength(1);
+    expect(texts()).toEqual(['ent-1 and ent-2 are linked.', 'The link is stored.']);
+    expect(screen.getByText(LEFT_OUT_LINE)).toBeTruthy();
+    expect(document.querySelector('.summary-coverage')).toBeNull();
+    expect(document.querySelector('.summary-sent')).toBeNull();
+    expect(screen.queryByText(/removed/i, { selector: 'p.summary-note' })).toBeNull();
+  });
+
+  it('judges an edited sentence as it reads when it is shown again, and leaves what is typed after that', async () => {
+    const h = await restrictedDraft();
+    fireEvent.change(sentence() as HTMLTextAreaElement, { target: { value: 'They moved funds 4 times.' } });
+    await reopen(h);
+    expect(texts()).toEqual(['The link is stored.']);
+    fireEvent.change(sentence() as HTMLTextAreaElement, { target: { value: 'I counted 2 of them.' } });
+    expect(texts()).toEqual(['I counted 2 of them.']);
+  });
+
+  it('says nothing is left out where nothing is', async () => {
+    const h = await restrictedDraft(DRAFT);
+    await reopen(h);
+    expect(texts()).toEqual(['ent-1 and ent-2 are linked.']);
+    expect(screen.queryByText(LEFT_OUT_LINE)).toBeNull();
+  });
+
+  it('goes with its edits when something it cites no longer resolves', async () => {
+    const h = await restrictedDraft();
+    fireEvent.change(sentence() as HTMLTextAreaElement, { target: { value: 'My own wording.' } });
+    await h.close();
+    h.reads.removeEdges();
+    await h.open();
+    expect(texts()).toEqual([]);
+    expect(screen.queryByDisplayValue('My own wording.')).toBeNull();
+    expect(note(UNCHECKED_LINE)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(h.sent()).toBe(1);
   });
 });

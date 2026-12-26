@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type { ApiFailure } from '../api/client.js';
 import { createStore, type Store } from '../state/store.js';
 import { isOutOfDate, type Made, type Standing } from '../access/held-access.js';
+import { stillSayable } from '../access/check-refs.js';
 import type { CitationEntry, DraftResponse, SummaryOutcome } from './summary-model.js';
 
 /** A draft the panel holds: the answer, the citation numbers and labels fixed when it arrived, and the edits of the person, which live nowhere else. */
@@ -56,6 +57,24 @@ export function summarySessionAfterMaskChange(held: SummarySessionState, mask: b
 export function summarySessionAfterAccess(held: SummarySessionState, standing: Standing): SummarySessionState {
   if (held.draft === undefined || !isOutOfDate(standing)) return held;
   return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask: held.mask, copies: held.copies, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: standing } } };
+}
+
+/** The session once something the draft names was found to be no longer there: the draft is gone with its edits. */
+export function summarySessionAfterRecheck(held: SummarySessionState): SummarySessionState {
+  if (held.draft === undefined) return held;
+  return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask: held.mask, copies: held.copies, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } };
+}
+
+/** The sentences, by position, that may not be said again where a type is restricted: each is judged as it reads now, an edit included. */
+export function leftOutOf({ response, entries, edits }: SummaryDraft): ReadonlySet<number> {
+  return new Set(
+    response.sentences.flatMap((sentence, index) => {
+      const refs = response.citations.filter((citation) => sentence.cites.includes(citation.key)).map((citation) => citation.ref);
+      // the names of what it cites, the two ends of a cited relationship among them, state no number
+      const titles = entries.filter((entry) => sentence.cites.includes(entry.key)).flatMap((entry) => [entry.label, entry.shape?.from.title, entry.shape?.to.title].filter((title) => title !== undefined));
+      return stillSayable(edits.get(index) ?? sentence.text, refs, titles) ? [] : [index];
+    }),
+  );
 }
 
 export const createSummarySession = (): SummarySession => createStore<SummarySessionState>(EMPTY_SUMMARY_SESSION);

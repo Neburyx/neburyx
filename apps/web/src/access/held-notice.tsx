@@ -24,7 +24,7 @@ export function HeldNotice({ why, onRetry, focus }: { readonly why: HeldWhy; rea
 }
 
 /** The line of a prepared file, lookup result or pattern result that was dropped. */
-export const clearedLine = (why: 'changed' | 'repointed'): string => (why === 'changed' ? CLEARED_LINE : UNCHECKED_LINE);
+export const clearedLine = (why: 'changed' | 'repointed' | 'unresolved'): string => (why === 'changed' ? CLEARED_LINE : UNCHECKED_LINE);
 
 /** Takes the focus when what was dropped held it. */
 export function ClearedLine({ text, announced = true }: { readonly text: string; readonly announced?: boolean }) {

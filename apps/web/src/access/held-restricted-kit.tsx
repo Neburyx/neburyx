@@ -7,18 +7,20 @@ export function refReads() {
   const calls: ReadRefsRequest[] = [];
   const gone = new Set<string>();
   let access = ACCESS;
+  let edgesGone = false;
   let failure: string | undefined;
   let gate: Promise<void> | undefined;
   const readRefs = async (request: ReadRefsRequest): Promise<ApiResult<ReadRefsResponse>> => {
     calls.push(request);
     await gate;
     if (failure !== undefined) return { ok: false, failure: { code: failure } } as ApiResult<ReadRefsResponse>;
-    return { ok: true, value: { nodes: [], edges: [], missing: { entities: request.entities.filter((ref) => gone.has(ref.stableId)), edges: [] }, access } };
+    return { ok: true, value: { nodes: [], edges: [], missing: { entities: request.entities.filter((ref) => gone.has(ref.stableId)), edges: edgesGone ? [...request.edges, ...request.aggregates, ...request.derived] : [] }, access } };
   };
   return {
     readRefs,
     calls,
     remove: (stableId: string) => gone.add(stableId),
+    removeEdges: () => (edgesGone = true),
     under: (next: string) => (access = next),
     fail: (code: string | undefined) => (failure = code),
     hold(): () => void {

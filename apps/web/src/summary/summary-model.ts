@@ -111,7 +111,7 @@ export type SummaryOutcome =
   | { readonly kind: 'request-failed'; readonly failure: ApiFailure }
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'source-changed' }
-  | { readonly kind: 'cleared'; readonly reason: 'investigation' | 'masking' | 'changed' | 'repointed' };
+  | { readonly kind: 'cleared'; readonly reason: 'investigation' | 'masking' | 'changed' | 'repointed' | 'unresolved' };
 
 /** What an answer of the server is to the panel: a draft to show, or the outcome to say. */
 export function settledOf(result: ApiResult<SummaryResponse>): { readonly draft: DraftResponse } | { readonly outcome: SummaryOutcome } {

@@ -40,7 +40,8 @@ export interface SummaryModel {
   press(entry: CitationEntry): void;
   close(): void;
   /** Hands the draft to the Assistant as context for this thread and opens it; the summary panel closes as the Assistant opens. */
-  askAbout(): void;
+  /** `leftOut` are the sentences the panel does not show, by position; they are not attached. */
+  askAbout(leftOut?: ReadonlySet<number>): void;
 }
 
 const newKey = (): string => crypto.randomUUID();
@@ -211,11 +212,11 @@ export function useSummary(onClose: () => void): SummaryModel {
       state.presentation.select([entry.graphKey]);
     },
     close: onClose,
-    askAbout: () => {
+    askAbout: (leftOut) => {
       const draft = session.getState().draft;
       const assistant = assistantSessionOf(state);
       if (draft === undefined || assistant === undefined) return;
-      assistant.store.setState({ ...assistant.store.getState(), made: session.getState().made, summary: { token: draft.response.summaryToken, sentences: draft.response.sentences.map((sentence) => sentence.text), model: draft.response.model, arrivedAt: draft.arrivedAt, status: 'attached' } });
+      assistant.store.setState({ ...assistant.store.getState(), made: session.getState().made, summary: { token: draft.response.summaryToken, sentences: draft.response.sentences.flatMap((sentence, index) => (leftOut?.has(index) === true ? [] : [sentence.text])), model: draft.response.model, arrivedAt: draft.arrivedAt, status: 'attached' } });
       state.presentation.setAssistantOpen(true);
     },
   };

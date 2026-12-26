@@ -1,7 +1,10 @@
 import { useStanding } from '../access/held-access.js';
+import { namedRefs } from '../access/check-refs.js';
+import { useRecheck } from '../access/use-recheck.js';
+import { leftOutOf, summarySessionAfterRecheck, useSummarySession } from './summary-session.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useClientState } from '../state/context.js';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useMemo } from 'react';
 import { MENU_BUTTON_LABEL } from '../lifecycle/copy.js';
 import { SUMMARY_COPY, sentencesText } from './copy.js';
 import { DraftCard } from './draft-card.js';
@@ -43,8 +46,13 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
   const outcome = attempt.kind === 'outcome' ? attempt.outcome : undefined;
   const holds = draft !== undefined;
   const held = useStanding(useClientState(), model.state.made, holds);
-  // a held draft is not drawn before the record is read again, nor while it cannot be checked
-  const withheld = holds && held.standing !== 'current' ? held.standing : undefined;
+  const session = useSummarySession();
+  const { recheck, again } = useRecheck(useClientState(), { result: draft?.response, made: model.state.made, standing: held.standing, mask: model.state.mask, refs: () => namedRefs(draft?.response.citations), drop: () => session.setState(summarySessionAfterRecheck(session.getState())) });
+  const failed = recheck === 'failed';
+  // a held draft is not drawn before the record is read again and, under a restricted type, what it cites with it, nor while either cannot be checked
+  const withheld = !holds ? undefined : held.standing !== 'current' ? held.standing : failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined;
+  // judged when the check passes: what is typed after that is the person's own
+  const leftOut = useMemo(() => (recheck !== 'passed' || draft === undefined ? undefined : leftOutOf(draft)), [recheck, draft?.response]);
   const begin = useRef(model.begin);
   useEffect(() => {
     begin.current = model.begin;
@@ -58,7 +66,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
     const target = model.focus.target;
     if (target !== undefined) body.current?.querySelector<HTMLElement>(`[data-summary-focus="${target}"]`)?.focus();
   }, [model.focus]);
-  const announced = generating ? SUMMARY_COPY.generating : outcome !== undefined ? '' : withheld === 'unchecked' ? heldLine(withheld) : draft !== undefined && withheld === undefined ? `${SUMMARY_COPY.drafted}, ${sentencesText(draft.response.sentences.length)}` : '';
+  const announced = generating ? SUMMARY_COPY.generating : outcome !== undefined ? '' : withheld === 'unchecked' ? heldLine(withheld) : draft !== undefined && withheld === undefined ? `${SUMMARY_COPY.drafted}, ${sentencesText(draft.response.sentences.length - (leftOut?.size ?? 0))}` : '';
 
   return (
     <div
@@ -114,8 +122,8 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
           </section>
         ) : null}
         {outcome !== undefined ? <OutcomeCard outcome={outcome} sourceId={model.sourceId ?? ''} onTryAgain={model.generate} onReturn={returnToGraph} /> : null}
-        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={held.again} focus={{ 'data-summary-focus': 'title' }} /> : null}
-        {draft !== undefined && withheld === undefined ? <DraftCard draft={draft} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={model.copy} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={model.askAbout} /> : null}
+        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={failed ? again : held.again} focus={{ 'data-summary-focus': 'title' }} /> : null}
+        {draft !== undefined && withheld === undefined ? <DraftCard draft={draft} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={model.copy} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={() => model.askAbout(leftOut)} leftOut={leftOut} /> : null}
       </div>
       <div className="summary-body">
         <NotesSection copies={model.state.copies} sourceId={model.sourceId ?? ''} request={model.notesRequests} />
