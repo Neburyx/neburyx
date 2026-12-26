@@ -48,13 +48,15 @@ const namesOf = (rule: AuditRule | undefined): readonly string[] => (rule !== un
 
 /**
  * An event the table says stands without being named, judged among the events of its own call: the first read of a source writes the index read's event beside that read, a row that reads by
- * references names `graph.read_refs` alone for what the same read writes, and a row that runs asked reads does not name theirs again.
+ * references names `graph.read_refs` alone for what the same read writes, a row that runs asked reads does not name theirs again, and a person who asks a route of a source for values without
+ * the mask has `sensitive.access` written first.
  */
 function unnamed(event: Expected, call: readonly Expected[], rule: AuditRule, rules: Readonly<Record<string, AuditRule>>): boolean {
   const named = namesOf(rule);
   if (event.path !== 'durable' || named.length === 0) return false;
   const askedRead = (action: string): boolean => NAMED_READ_ROUTES.some((route) => namesOf(rules[route]).includes(action));
   if (event.action === 'source.schema_indexes') return call.some((other) => other.path === 'durable' && (other.action === 'graph.read_refs' || BY_REFERENCE.includes(other.action) || askedRead(other.action)));
+  if (event.action === 'sensitive.access') return rule.releases === 'source';
   if (BY_REFERENCE.includes(event.action) && named.includes('graph.read_refs') && call.some((other) => other.action === 'graph.read_refs')) return true;
   return rule.runsAskedReads === true && event.action !== 'request.replay' && askedRead(event.action);
 }

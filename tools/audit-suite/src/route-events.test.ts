@@ -23,7 +23,7 @@ describe('the check of the calls against the table', () => {
     const byReference: Readonly<Record<string, AuditRule>> = { 'POST /a': { releases: 'source', events: [{ name: 'graph.read_refs', path: 'durable' }] } };
     const read = (action: string): Expected => ({ action, result: 'success', path: 'durable' });
     const calling = (...events: Expected[]) => ({ 'POST /a': { success: [{ events }] } });
-    expect(eventProblems(['POST /a'], calling(read('graph.read_refs'), read('entity.load'), read('source.schema_indexes')), byReference)).toEqual([]);
+    expect(eventProblems(['POST /a'], calling(read('graph.read_refs'), read('entity.load'), read('source.schema_indexes'), read('sensitive.access')), byReference)).toEqual([]);
     expect(eventProblems(rows, { ...sound, 'POST /a': { success: [{ events: [done, read('entity.load')] }] } }, RULES)).toEqual(['POST /a: expects entity.load durable, which the table does not say']);
     expect(eventProblems(rows, { ...sound, 'GET /b': { success: [{ events: [read('source.schema_indexes')] }] } }, RULES)).toEqual(['GET /b: expects source.schema_indexes durable, which the table does not say']);
     expect(eventProblems(['POST /a'], calling(read('graph.read_refs'), { ...read('entity.load'), path: 'queued' }), byReference)).toEqual(['POST /a: expects entity.load queued, which the table does not say']);
@@ -35,6 +35,11 @@ describe('the check of the calls against the table', () => {
     const calls = { 'POST /a': { success: [{ events: [read('graph.read_refs')] }, { events: [read('entity.load')] }] } };
     expect(eventProblems(['POST /a'], calls, byReference)).toEqual(['POST /a: expects entity.load durable, which the table does not say']);
     expect(eventProblems(rows, { ...sound, 'POST /a': { success: [{ events: [done, read('source.schema_indexes')] }] } }, RULES)).toEqual(['POST /a: expects source.schema_indexes durable, which the table does not say']);
+  });
+
+  it('takes a request for values without the mask only in a row that reads from a source', () => {
+    const asked: Expected = { action: 'sensitive.access', result: 'success', path: 'durable' };
+    expect(eventProblems(rows, { ...sound, 'POST /a': { success: [{ events: [done, asked] }] } }, RULES)).toEqual(['POST /a: expects sensitive.access durable, which the table does not say']);
   });
 
   it('leaves the events of asked reads unnamed only in a row that runs them, and those of a run only in a row that follows it', () => {

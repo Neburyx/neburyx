@@ -21,7 +21,7 @@ import { destinationOf, LOOKUP_HOST, lookupFileText, makeLookupFile, removeLooku
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import { facetRowOf } from '../../../services/api/src/testing/search-fixtures.js';
 import { SERVER_ROW } from '../../../services/api/src/testing/source-tester.js';
-import { callsOf, DENIED, durable, proveCall, queued, unsigned, type Call, type Calls } from './route-calls.js';
+import { besideTheAnswer, callsOf, DENIED, durable, proveCall, proveQueuedBeside, queued, unsigned, type Call, type Calls } from './route-calls.js';
 import { eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
@@ -473,5 +473,10 @@ describe('the source read routes', () => {
   it.each([...callsOf(ROUTE_GROUPS['source reads'].rows, CALLS), ...callsOf(Object.keys(BESIDE_THE_TABLE), BESIDE_THE_TABLE)])('$row adds the rows expected: $what', async ({ row: route, call }) => {
     const app = await install('user_based', setupOf(NEEDS.get(call)));
     await proveCall(app, call);
+  });
+
+  const all: Calls = { ...CALLS, ...BESIDE_THE_TABLE };
+  it.each(besideTheAnswer([...ROUTE_GROUPS['source reads'].rows, ...Object.keys(BESIDE_THE_TABLE)], all))('$row ($what) answers the same when the database refuses its queued $action', async ({ call, action }) => {
+    await proveQueuedBeside(await install('user_based', setupOf(NEEDS.get(call))), call, action);
   });
 });
