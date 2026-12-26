@@ -1,6 +1,6 @@
 import type { LookupDestination, LookupPrepareResponse, LookupSendResponse, ElementRefs } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
-import type { Made } from '../access/held-access.js';
+import type { Made } from '../access/held-made.js';
 
 export type Step =
   | { readonly kind: 'preparing' }

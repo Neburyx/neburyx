@@ -6,7 +6,8 @@ import { fakeClient } from '../api/fake-client.js';
 import { me } from '../test-utils.js';
 import { createShellData, ShellDataProvider } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
-import { bindHeldAccess, type HeldUnder } from './held-access.js';
+import { bindHeldAccess } from './held-access.js';
+import type { HeldUnder } from './held-made.js';
 
 export const TAGS: HeldUnder = { allowance: 'a'.repeat(43), identity: 'i'.repeat(43) };
 export const OTHER_ALLOWANCE: HeldUnder = { ...TAGS, allowance: 'b'.repeat(43) };

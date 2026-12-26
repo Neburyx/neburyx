@@ -3,7 +3,7 @@ import type { ApiClient, ApiFailure, ApiResult } from '../../api/client.js';
 import { UNEXPECTED } from '../../api/use-request.js';
 import { reasonOf } from '../../failure-words.js';
 import { createStore, type ReadableStore } from '../../state/store.js';
-import type { Made } from '../../access/held-access.js';
+import type { Made } from '../../access/held-made.js';
 
 /**
  * What one press of Run sends: the definition, the entity it starts from, whether it continues a run that stopped as heavy (with the page the server offered), and the cursor of the page before when it asks for the next page.

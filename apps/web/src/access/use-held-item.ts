@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ElementRefs } from '@neburyx/contracts';
 import type { ClientState } from '../state/client-state.js';
-import { heldAccessOf, isOutOfDate, useHeld, useStaysOnScreen, type Made } from './held-access.js';
+import { heldAccessOf, isOutOfDate, useHeld, useStaysOnScreen } from './held-access.js';
+import type { Made } from './held-made.js';
 import { useOnScreen } from './on-screen.js';
 import { useRecheck } from './use-recheck.js';
 

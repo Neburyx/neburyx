@@ -8,7 +8,7 @@ import type { AddedOutcome } from '../patterns/add-to-graph.js';
 import type { Answered, Refused } from '../ask/ask-session.js';
 import { createStore, type Store } from '../state/store.js';
 import { NO_STORED_THREAD, type StoredThreadState } from './stored-thread-state.js';
-import type { Made } from '../access/held-access.js';
+import type { Made } from '../access/held-made.js';
 
 export interface FollowUp {
   readonly titles: readonly string[];

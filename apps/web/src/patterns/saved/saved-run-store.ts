@@ -3,7 +3,7 @@ import type { ApiClient, ApiFailure } from '../../api/client.js';
 import { UNEXPECTED } from '../../api/use-request.js';
 import { createStore, type ReadableStore } from '../../state/store.js';
 import type { DefinitionAsk, RunRequestMaker } from '../run/definition-run-store.js';
-import type { Made } from '../../access/held-access.js';
+import type { Made } from '../../access/held-made.js';
 
 /** What one press of Run on a saved pattern sends: the pattern, the entity it starts from when it holds none, and whether it continues a run that stopped as heavy. */
 /** Whether the saved pattern is a built-in run, whose answer is a template answer: the kind the person pressed Run on says which to expect. */

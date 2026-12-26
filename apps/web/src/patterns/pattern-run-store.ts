@@ -2,7 +2,7 @@ import type { TemplateRunHeavy, TemplateRunOk } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { UNEXPECTED } from '../api/use-request.js';
 import { createStore, type ReadableStore } from '../state/store.js';
-import type { Made } from '../access/held-access.js';
+import type { Made } from '../access/held-made.js';
 
 /** What one press of Run sends: the pattern, its parameters, and whether it continues a run that stopped as heavy. */
 export interface RunAsk {

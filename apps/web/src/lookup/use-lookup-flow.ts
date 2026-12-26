@@ -1,6 +1,7 @@
 import type { LookupDestination, LookupPrepareResponse } from '@neburyx/contracts';
 import { useEffect, useRef, useState } from 'react';
-import { askedOnce, heldAccessOf, isOutOfDate, useHeld, type Made } from '../access/held-access.js';
+import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
+import type { Made } from '../access/held-made.js';
 import { isServerFailure, type ApiClient } from '../api/client.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import type { LookupAccess } from './lookup-access.js';

@@ -1,4 +1,5 @@
-import { heldUnderOf, useStanding, useStaysOnScreen, type Made, askedNow } from '../access/held-access.js';
+import { heldUnderOf, useStanding, useStaysOnScreen, askedNow } from '../access/held-access.js';
+import type { Made } from '../access/held-made.js';
 import type { HeldWhy } from '../access/held-notice.js';
 import type { ClientState } from '../state/client-state.js';
 import type { RunSession } from './run-session.js';

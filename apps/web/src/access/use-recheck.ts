@@ -5,7 +5,8 @@ import { useReadMeWhenProvided } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
 import { checkRefs } from './check-refs.js';
-import { heldAccessOf, heldUnderOf, UNREAD, type Made, type Standing } from './held-access.js';
+import { heldAccessOf, heldUnderOf, UNREAD, type Standing } from './held-access.js';
+import type { Made } from './held-made.js';
 
 /**
  * `unneeded`: it may be drawn as it arrived. `checking`: not drawn yet. `passed`: drawn without the figures and the sentences that cannot be checked. `failed`: not drawn, and `again` asks once more.

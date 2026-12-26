@@ -3,7 +3,8 @@ import type { AskAnswer } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import type { AddedOutcome } from '../patterns/add-to-graph.js';
 import { createStore, type Store } from '../state/store.js';
-import { isOutOfDate, type Made, type Standing } from '../access/held-access.js';
+import { isOutOfDate, type Standing } from '../access/held-access.js';
+import type { Made } from '../access/held-made.js';
 
 export type Answered = Extract<AskAnswer, { answered: unknown }>['answered'];
 export type Refused = Extract<AskAnswer, { refused: unknown }>['refused'];

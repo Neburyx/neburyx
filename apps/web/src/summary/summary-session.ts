@@ -1,7 +1,8 @@
 import { createContext, useContext } from 'react';
 import type { ApiFailure } from '../api/client.js';
 import { createStore, type Store } from '../state/store.js';
-import { isOutOfDate, type Made, type Standing } from '../access/held-access.js';
+import { isOutOfDate, type Standing } from '../access/held-access.js';
+import type { Made } from '../access/held-made.js';
 import { stillSayable } from '../access/check-refs.js';
 import type { CitationEntry, DraftResponse, SummaryOutcome } from './summary-model.js';
 
