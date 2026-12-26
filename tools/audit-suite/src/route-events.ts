@@ -54,11 +54,12 @@ const namesOf = (rule: AuditRule | undefined): readonly string[] => (rule !== un
 function unnamed(event: Expected, call: readonly Expected[], rule: AuditRule, rules: Readonly<Record<string, AuditRule>>): boolean {
   const named = namesOf(rule);
   if (event.path !== 'durable' || named.length === 0) return false;
-  const askedRead = (action: string): boolean => NAMED_READ_ROUTES.some((route) => namesOf(rules[route]).includes(action));
+  // a replay reads no source, whichever row lists it
+  const askedRead = (action: string): boolean => action !== 'request.replay' && NAMED_READ_ROUTES.some((route) => namesOf(rules[route]).includes(action));
   if (event.action === 'source.schema_indexes') return call.some((other) => other.path === 'durable' && (other.action === 'graph.read_refs' || BY_REFERENCE.includes(other.action) || askedRead(other.action)));
   if (event.action === 'sensitive.access') return rule.releases === 'source';
   if (BY_REFERENCE.includes(event.action) && named.includes('graph.read_refs') && call.some((other) => other.action === 'graph.read_refs')) return true;
-  return rule.runsAskedReads === true && event.action !== 'request.replay' && askedRead(event.action);
+  return rule.runsAskedReads === true && askedRead(event.action);
 }
 
 const says = (event: Expected, call: readonly Expected[], rule: AuditRule, rules: Readonly<Record<string, AuditRule>>): boolean =>
