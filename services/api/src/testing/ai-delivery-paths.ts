@@ -209,3 +209,6 @@ export const PATHS: readonly Path[] = [
   },
 ];
 
+/** An answer that names nobody: under the mask a sentence that repeats a name is not supported by what was read, and the turn would answer nothing. */
+const UNNAMED = JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] });
+export const UNNAMED_REPLIES: Readonly<Record<string, readonly string[]>> = { '5 assistant turn, JSON': [ROUTE_TO_W1, DONE, UNNAMED], '5 assistant turn, NDJSON': [ROUTE_TO_W1, DONE, UNNAMED], '6 confirmation resume': [DONE, UNNAMED] };

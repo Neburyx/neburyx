@@ -111,6 +111,8 @@ that are there.
 | search | masked values | `services/api/src/masking/sweep.test.ts` | every read a viewer can make |
 | search | masked values | `services/api/src/search/search-policy.test.ts` | masks the rows for a person who may reveal and has no reveal on record |
 | search | masked values | `services/api/src/search/search-unreferenced.test.ts` | has its personal-data properties and its title masked as a node is, when the search asks for masking |
+| search | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
+| search | masked values | `services/api/src/masking/sweep.test.ts` | reports a marked value that only a cursor holds, and one that only the degree cache holds |
 | search | conditions on a masked property | `services/api/src/search/search-pii.test.ts` | does not search a personal-data property while masked, and finds the entity by it when not masked |
 | search | conditions on a masked property | `services/api/src/search/search-more.test.ts` | names no personal-data property on an exact page of a masked search |
 | search | conditions on a masked property | `services/api/src/gate/search-prefix.test.ts` | refuses a target that names a personal-data property, reads nothing and records it as refused |
@@ -147,6 +149,7 @@ that are there.
 | expand | masked values | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed, though it was planned masked |
 | expand | masked values | `services/api/src/graph/changing-view-reads.test.ts` | refuses it as changed at every later decision when masking begins, with no degree read once it has |
 | expand | masked values | `services/api/src/gate/expand-keyed.test.ts` | expands from a keyed node by its token, reads the token back, and refuses a token of another type or source |
+| expand | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
 | expand | conditions on a masked property | `services/api/src/graph/expand-route.test.ts` | refuses a condition on a personal-data property while masking is asked, and allows it when it is not |
 | expand | conditions on a masked property | `services/api/src/graph/expand-route.test.ts` | refuses a rank on a personal-data property while masking is asked, and allows it when not |
 | expand | conditions on a masked property | `services/api/src/masking/counts.test.ts` | refuses an expansion %s by a masked property before any read, a count and a degree read included |
@@ -180,6 +183,7 @@ that are there.
 | counts | counts | `services/api/src/count-register.test.ts` | has a row for every number of a produced evidence capture and export file, and no row for one that is gone |
 | counts | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | counts | masked values | `services/api/src/graph/coverage-route.test.ts` | never serves a preview made under the other mask setting |
+| counts | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
 | counts | access changed since | `services/api/src/graph/coverage-route.test.ts` | answers NOT_FOUND once the person may no longer read the source, and still answers after a failed mapping check |
 | counts | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | answers %s as not found, with nothing read |
 | counts | access changed since | `services/api/src/graph/degree-preview-cache.test.ts` | serves no kept answer to a view that restricts a type, even when the next decision the request asks for does not: the request is refused as changed, with no read |
@@ -207,6 +211,7 @@ that are there.
 | derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | is a lower bound of the ends listed, and never exact |
 | derived-links | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | derived-links | masked values | `services/api/src/graph/derived-neighbors-route.test.ts` | masks the personal properties of the nodes when masking is asked |
+| derived-links | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
 | derived-links | conditions on a masked property | `services/api/src/graph/derived-neighbors-route.test.ts` | answers INVALID_REQUEST, reading nothing, when masking is asked and the stop list of the rule is personal data |
 | derived-links | access changed since | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with nothing read, when access to the source ends after the check in front |
 | derived-links | access changed since | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a decision that changed after the request was planned, so a narrowed list is never called exact |
@@ -242,6 +247,8 @@ that are there.
 | entity-and-edge-reads | masked values | `services/api/src/graph/read-refs.test.ts` | refuses %s and reads nothing |
 | entity-and-edge-reads | masked values | `services/api/src/source-links/source-link-service.test.ts` | gives no link from a stable ID the gate returned masked |
 | entity-and-edge-reads | masked values | `services/api/src/reference/lookup.test.ts` | refuses a raw value of a keyed type while masked, and reads nothing |
+| entity-and-edge-reads | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
+| entity-and-edge-reads | masked values | `services/api/src/masking/pack-sweep.test.ts` | shows the %s every entity with a marked field, and no marked value |
 | entity-and-edge-reads | conditions on a masked property | `services/api/src/reference/lookup.test.ts` | refuses %s with the same body as any other bad reference |
 | entity-and-edge-reads | conditions on a masked property | `services/api/src/graph/read-refs.test.ts` | refuses %s and reads nothing |
 | entity-and-edge-reads | conditions on a masked property | `services/api/src/gate/derived-edge-support.test.ts` | is INVALID_REQUEST while masking is asked and the rule uses a pii property for its stop list |
@@ -265,6 +272,7 @@ that are there.
 | paths | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | paths | masked values | `services/api/src/graph/paths-route.test.ts` | masks the pii properties of the nodes when the request asks |
 | paths | masked values | `services/api/src/graph/paths-route.test.ts` | refuses an end given as the value of a keyed type and not as its token |
+| paths | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
 | paths | conditions on a masked property | `services/api/src/graph/paths-route.test.ts` | refuses an end given as the value of a keyed type and not as its token |
 | paths | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | answers %s as not found, with nothing read |
 | paths | access changed since | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
@@ -301,6 +309,7 @@ that are there.
 | patterns-and-templates | masked values | `services/api/src/patterns/saved-pattern-masked.test.ts` | is listed for its owner with no value they typed |
 | patterns-and-templates | masked values | `services/api/src/patterns/saved-pattern-masked.test.ts` | is renamed with no value in the answer |
 | patterns-and-templates | masked values | `services/api/src/patterns/masked-condition-route.test.ts` | shows a person the policy masks no stored value in the answer to a copy, also for a type the mapping no longer names |
+| patterns-and-templates | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
 | patterns-and-templates | conditions on a masked property | `services/api/src/graph/template-run-route.test.ts` | masks the personal properties of the nodes when mask is asked, and refuses a masked run whose stop-list property is personal |
 | patterns-and-templates | conditions on a masked property | `services/api/src/patterns/masked-condition-route.test.ts` | refuses %s with the property, before any read |
 | patterns-and-templates | conditions on a masked property | `services/api/src/patterns/masked-condition-route.test.ts` | judges POST /v1/patterns/%s, which names a condition on a masked property whatever mask the request says |
@@ -373,6 +382,7 @@ that are there.
 | exports | masked values | `services/api/src/exports/changing-view-reading.test.ts` | of a %s is kept as masked and says so, though it holds no property to mask |
 | exports | masked values | `services/api/src/exports/export-masking.test.ts` | is the masked file whatever was asked |
 | exports | masked values | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
+| exports | masked values | `services/api/src/masking/sweep.test.ts` | every file an export writes, and every answer about it |
 | exports | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once masking begins: $name |
 | exports | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once a type becomes hidden: $name |
 | exports | access changed since | `services/api/src/exports/export-routes.test.ts` | answers %s, and sends no stored answer |
@@ -451,6 +461,8 @@ that are there.
 | ask | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets no marked value in an answer to a question, though the request asks for no mask |
 | ask | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | ask | masked values | `ee/ask/src/questions/question-routes.test.ts` | passes the mask of the request to the run |
+| ask | masked values | `services/api/src/masking/sweep.test.ts` | AI delivery: $name |
+| ask | masked values | `services/api/src/masking/stores.integration.test.ts` | after $name |
 | ask | conditions on a masked property | `services/api/src/ask/ask-runner.searchable.test.ts` | is not listed for a masked request where it is personal data |
 | ask | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | ask | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
@@ -520,6 +532,8 @@ that are there.
 | assistant-and-summary | masked values | `services/api/src/profile/ee-summary.test.ts` | applies the mask of the request |
 | assistant-and-summary | masked values | `ee/ask/src/assistant/screening-route.test.ts` | reads the screened elements again for this viewer with the mask of the request, in calls of at most the gate’s limit, and not the skipped ones |
 | assistant-and-summary | masked values | `ee/ask/src/assistant/screening-masked.test.ts` | shows no match on a name the person may not see (query "%s") |
+| assistant-and-summary | masked values | `services/api/src/masking/sweep.test.ts` | AI delivery: $name |
+| assistant-and-summary | masked values | `services/api/src/masking/stores.integration.test.ts` | after $name |
 | assistant-and-summary | conditions on a masked property | `services/api/src/ask/ask-runner.searchable.test.ts` | is not listed for a masked request where it is personal data |
 | assistant-and-summary | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | assistant-and-summary | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
@@ -549,6 +563,7 @@ that are there.
 | agent-runs-lists-and-notes | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | agent-runs-lists-and-notes | masked values | `services/api/src/profile/agent-start.test.ts` | reads with the bound actor, investigation, source and mask and the run's trace after the request's signal was aborted and its answer sent |
 | agent-runs-lists-and-notes | masked values | `services/api/src/profile/ee-ai-reveal.test.ts` | is not copied without mask=false, or by a person who may no longer reveal |
+| agent-runs-lists-and-notes | masked values | `services/api/src/masking/stores.integration.test.ts` | after an agent run and its saved checked list |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
 

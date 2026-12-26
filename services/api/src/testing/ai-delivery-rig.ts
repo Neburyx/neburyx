@@ -153,6 +153,8 @@ export interface DeliveryRigOptions {
   /** Who each request is made by, and the policy that judges them. */
   readonly principals?: PrincipalResolver;
   readonly policy?: PolicyProvider;
+  /** Keeps what the features keep in this migrated Postgres database, in place of the memory stores. */
+  readonly databaseUrl?: string;
   /** Composes the agent beside the other features, over runs kept in memory. */
   readonly agent?: boolean;
   /** Which features are switched on, in place of all three. */
@@ -222,10 +224,8 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     close: async () => undefined,
   };
   const sourceIds = options.secondSource === true ? ['demo', 'second'] : ['demo'];
-  const extension = createEnterpriseExtension({
+  const memory = {
     savedListStore: () => savedLists,
-    checks: createInlineCheckRunner(),
-    modelBaseUrl: stub.url,
     assistantRunStore: () => createMemoryAssistantRunStore(),
     assistantThreadStore: () => threads,
     assistantPendingStore: () => createMemoryAssistantPendingStore(),
@@ -235,6 +235,11 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
       runStore: () => ({ ...agentRuns, close: async () => undefined }),
       auditReader: () => ({ read: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }), close: async () => undefined }),
     },
+  };
+  const extension = createEnterpriseExtension({
+    ...(options.databaseUrl === undefined ? memory : {}),
+    checks: createInlineCheckRunner(),
+    modelBaseUrl: stub.url,
   });
   const folder = makeAskFolder(sourceIds, { ...INTENTS, ...options.moreIntents });
   if (options.instructions !== undefined) for (const sourceId of sourceIds) writeFileSync(join(folder, sourceId, 'classification.md'), options.instructions);
@@ -253,7 +258,9 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     { sourceIds, features: options.features ?? { ask: true, summary: true, assistant: true }, ...(options.agent === true ? { agent: { wanted: true, explicit: true, only: false } } : {}) },
   );
   if (configured?.ok !== true) throw new Error('the extension was not configured');
-  const opened = extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
+  const real = options.databaseUrl !== undefined;
+  const waitMs = real ? 5000 : 100;
+  const opened = extension.openStores?.({ databaseUrl: options.databaseUrl ?? 'postgres://app@db.example.test:5432/neburyx', poolSize: real ? 4 : 1, connectionTimeoutMs: waitMs, statementTimeoutMs: waitMs, queryTimeoutMs: waitMs, newId: () => randomUUID(), onConnectionError: () => undefined });
   const records = createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } });
   extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
   extension.attachAudit?.(options.queued ?? { record: async () => undefined });
@@ -306,10 +313,17 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     threadUrl: `/v1/assistant/investigations/${investigation.id}/thread`,
     notesUrl: `/v1/investigations/${investigation.id}/draft/ai-notes?mask=false`,
     copy: (summaryToken: string, version: number, over: Record<string, unknown> = {}) => post(`/v1/investigations/${investigation.id}/draft/ai-notes`, { summaryToken, version, ...over }),
-    /** Waits until the thread holds `count` turns written by the queue of the records. */
+    /** Waits until the queue of the records has written at least `count` and has none left to write: a store that takes its time may have written the run's record and not yet the turn. */
     threadWritten: async (count: number): Promise<void> => {
-      for (let wait = 0; wait < 200 && records.counts().written < count; wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));
-      if (records.counts().written < count) throw new Error(`the thread holds ${records.counts().written} records, not ${count}`);
+      for (let wait = 0; wait < 500 && (records.counts().written < count || records.counts().queued > 0); wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      const { written, queued } = records.counts();
+      if (written < count || queued > 0) throw new Error(`the records are not all written: ${written} written, at least ${count} expected, ${queued} still queued`);
+    },
+    /** Waits for every record the features queued to be written, takes no more, and says how many writes failed. */
+    recordsWritten: async (): Promise<number> => {
+      await records.stop(10_000);
+      const { failed, dropped, queued } = records.counts();
+      return failed + dropped + queued;
     },
     stop: async (): Promise<void> => {
       await rig.stop();

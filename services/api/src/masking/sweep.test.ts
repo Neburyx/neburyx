@@ -2,23 +2,35 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { MASK_FLOOR_HEADER } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { registeredRoutesOf } from '../app.js';
+import { createCursorCodec } from '../gate/cursor/codec.js';
+import { createDegreeCache } from '../graph/degree-cache.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, AuditSink, PolicyProvider, Principal, Seams } from '../seams/seams.js';
-import { DONE, PATHS, ROUTE_TO_W1 } from '../testing/ai-delivery-paths.js';
+import { PATHS, UNNAMED_REPLIES } from '../testing/ai-delivery-paths.js';
 import { selectiveWriter, startDeliveryRig } from '../testing/ai-delivery-rig.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
 import { closedSetOf } from '../testing/fuzz-closed-set.js';
 import { FUZZ_ENTITIES, FUZZ_SOURCE, FUZZ_TIGHT_SOURCE, FUZZ_TWIN_SOURCE, fuzzMappingOf, respond, startFuzzRig, type FuzzRigOptions } from '../testing/fuzz-rig.js';
-import { LOCAL_PRINCIPAL } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TEST_CURSOR_KEY } from '../testing/gate.js';
 import { NO_DEGREE_VERDICTS } from '../source-test/usability.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { documentedOperations, NO_VALUE, READ_CASES, SENTINEL_PII, SENTINEL_VALUES, sentinelsIn, withSentinels } from '../testing/masking-sweep.js';
 import { MASKED_ROUTES } from './floor.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
+
+/**
+ * The one cache of the process that holds something about an element is the degree cache (the others hold a person, a source or the operator's own files), so every key and answer it is given
+ * is kept as text for the sweep to read.
+ */
+const degreeCacheSeen = vi.hoisted((): string[] => []);
+vi.mock('../graph/degree-cache.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../graph/degree-cache.js')>();
+  return { ...real, createDegreeCache: (...given: Parameters<typeof real.createDegreeCache>) => watched(real.createDegreeCache(...given), degreeCacheSeen) };
+});
 
 const MAPPING = fuzzMappingOf(FUZZ_ENTITIES.map((entity) => (entity.type === 'widget' ? { ...entity, pii: SENTINEL_PII } : entity)));
 const ROLES = createRolePolicy();
@@ -62,6 +74,10 @@ interface Recorded {
 
 const recording = (): Recorded => ({ answers: [], logs: [], events: [], kept: [] });
 
+/** The list each page cursor in an answer pages. A cursor is signed, not encrypted, and the sweep reads what it holds as it reads any other text of base64. */
+const pagedBy = (answers: readonly Answer[]): Set<string> =>
+  new Set(answers.flatMap((answer) => [...answer.body.matchAll(/\bv1\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+/g)].map(([, payload = '']) => String((JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { t: unknown }).t))));
+
 /** Everything that left the application, and everything it kept, that holds a sentinel. */
 function leaksOf(recorded: Recorded): string[] {
   return [
@@ -69,6 +85,7 @@ function leaksOf(recorded: Recorded): string[] {
     ...sentinelsIn('the log', recorded.logs.join('')),
     ...sentinelsIn('the audit events', JSON.stringify(recorded.events)),
     ...sentinelsIn('what is kept', recorded.kept.join('\n')),
+    ...sentinelsIn('the degree cache', degreeCacheSeen.join('\n')),
   ];
 }
 
@@ -142,10 +159,6 @@ async function sendReadCases(app: App): Promise<void> {
 }
 
 const shownBy = (answers: readonly Answer[], route: string): boolean => answers.some((answer) => answer.route === route && answer.status < 300 && answer.body.includes('•'));
-
-/** An answer that names nobody: under the mask a sentence that repeats a name is not supported by what was read, and the turn would answer nothing. */
-const UNNAMED = JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] });
-const UNNAMED_REPLIES: Readonly<Record<string, readonly string[]>> = { '5 assistant turn, JSON': [ROUTE_TO_W1, DONE, UNNAMED], '5 assistant turn, NDJSON': [ROUTE_TO_W1, DONE, UNNAMED], '6 confirmation resume': [DONE, UNNAMED] };
 
 /** A drive of the sweep, made once whichever test asks first: the inventory reads the answers of them all, so it does not depend on the order of the tests. */
 function once<T>(drive: () => Promise<T>): () => Promise<T> {
@@ -231,6 +244,9 @@ describe('no output shows a marked value to a person the policy masks', () => {
     // the degree cache was in use: some preview was answered from it, with no read
     const previews = recorded.answers.filter((answer) => answer.route === 'POST /v1/graph/preview-expansion' && answer.status < 300).length;
     expect(rig.executor.calls.filter((call) => call.templateId.startsWith('degree-preview')).length).toBeLessThan(previews);
+    // the sweep had cursors of every paged read to read, and a cache that was given these elements
+    expect([...pagedBy(recorded.answers)].sort()).toEqual(['entity-related', 'entity-search', 'expand-neighbors']);
+    expect(degreeCacheSeen.join('')).toContain('W-1');
   }, 120_000);
 
   it('every read a viewer can make', async () => {
@@ -257,6 +273,20 @@ describe('the sweep can fail', () => {
     await sendReadCases(rig.app);
     const found = leaksOf(recorded);
     for (const value of Object.values(SENTINEL_VALUES)) expect(found.some((line) => line.endsWith(value)), value).toBe(true);
+  });
+
+  it('reports a marked value that only a cursor holds, and one that only the degree cache holds', async () => {
+    const value = SENTINEL_VALUES['ownerName'] ?? '';
+    const binding = { source: 'demo', principal: 'p', policyVersion: '1', filterHash: 'f', sort: 'observed', target: 'entity-search', targetVersion: '1' };
+    const inCursor = recording();
+    inCursor.answers.push({ route: 'planted', status: 200, headers: '', body: JSON.stringify({ nextCursor: createCursorCodec({ key: TEST_CURSOR_KEY, clock: () => 0 }).mint(binding, { after: value }) }) });
+    expect(inCursor.answers[0]?.body).not.toContain(value);
+    expect(leaksOf(inCursor)).toEqual([`answer 0 of planted holds ${value}`]);
+
+    const before = degreeCacheSeen.length;
+    createDegreeCache().set({ sourceId: 'demo', configHash: 'c', principalId: 'p', role: 'investigator', policyVersion: '1', entityType: 'widget', stableId: value, mask: true, verdictRevision: 0 }, { total: { value: 0, quality: 'exact', scope: 'source' }, groups: [], warnings: [] } as never);
+    expect(leaksOf(recording())).toEqual([`the degree cache holds ${value}`]);
+    degreeCacheSeen.splice(before);
   });
 
   it('sees the request hook missing even though the gate still masks', async () => {
