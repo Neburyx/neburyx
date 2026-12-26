@@ -192,7 +192,7 @@ export function LookupPanel({ state, onClose, onRetry }: Props) {
         )}
       </div>
       <footer className="lookup-panel-foot">
-        <p className="lookup-label">{PANEL_COPY.footer}</p>
+        {outcome.kind === 'cleared' ? null : <p className="lookup-label">{PANEL_COPY.footer}</p>}
         <button ref={close} type="button" className="lookup-close" onClick={onClose}>
           {PANEL_COPY.close}
         </button>

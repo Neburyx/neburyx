@@ -366,7 +366,8 @@
 }
 
 .assistant-stored-hidden p,
-.held-notice p {
+.held-notice p,
+.held-cleared {
   margin: 0;
 }
 

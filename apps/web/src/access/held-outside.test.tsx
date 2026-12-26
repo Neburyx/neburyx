@@ -94,6 +94,7 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(h.item()).toBeNull();
     expect(screen.getByText(CLEARED_LINE)).toBeTruthy();
     expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
+    expect(screen.queryByText('This result is not saved. Closing discards it.')).toBeNull();
     expect(h.store.panel.getState()).toMatchObject({ parameterNames: [], outcome: { kind: 'cleared', why: 'changed' } });
     expect(h.store.panel.getState()?.subject).toBeUndefined();
   });
