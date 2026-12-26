@@ -6,7 +6,7 @@ import { failureWords } from '../failure-words.js';
 import { callsText, copiedText, noneStoredText, notCopiedText, notStoredReasons, removedText, SUMMARY_COPY } from './copy.js';
 import { LEFT_OUT_LINE } from '../access/copy.js';
 import { editedOf, storableCountOf, type CitationEntry, type DraftResponse } from './summary-model.js';
-import type { CopyStage, SummaryDraft } from './summary-session.js';
+import { leftOutOf, type CopyStage, type SummaryDraft } from './summary-session.js';
 
 const labelOf = (entry: CitationEntry): string => entry.label ?? `${entry.kind === 'entity' ? SUMMARY_COPY.entity : SUMMARY_COPY.relationship} ${entry.key}`;
 
@@ -85,7 +85,9 @@ export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy,
   const edited = editedOf(draft);
   const storable = storableCountOf(shown);
   const skipped = copy.kind === 'copied' && copy.notCopied > 0;
-  const canCopy = !edited && storable > 0 && !busy && copy.kind !== 'copying';
+  // what copies the draft or asks about it sends all of it, so neither is offered where a part of it may not be shown, as edited or as written
+  const partial = leftOut !== undefined && (leftOut.size > 0 || leftOutOf({ ...draft, edits: new Map() }).size > 0);
+  const canCopy = !partial && !edited && storable > 0 && !busy && copy.kind !== 'copying';
   const statusWords = (entry: CitationEntry): string => (drawn.has(entry.graphKey) ? SUMMARY_COPY.select : heldKeys.has(entry.graphKey) ? SUMMARY_COPY.outsideView : SUMMARY_COPY.gone);
   return (
     <section className="summary-draft" aria-labelledby="summary-draft-title">
@@ -147,9 +149,9 @@ export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy,
         </button>
       </div>
       <p className="summary-note" role="status">
-        {edited ? SUMMARY_COPY.editedNoCopy : storable === 0 ? noneStoredText(notStoredReasons(shown.sentences)) : copyWords(copy, shown.sentences, sourceId)}
+        {edited ? SUMMARY_COPY.editedNoCopy : storable === 0 ? noneStoredText(notStoredReasons(shown.sentences)) : partial ? '' : copyWords(copy, shown.sentences, sourceId)}
       </p>
-      {copy.kind === 'conflict' || (copy.kind === 'failed' && (copy.failure === undefined || failureWords(copy.failure, sourceId).action === 'try-again')) ? (
+      {!partial && (copy.kind === 'conflict' || (copy.kind === 'failed' && (copy.failure === undefined || failureWords(copy.failure, sourceId).action === 'try-again'))) ? (
         <button type="button" className="summary-link" onClick={onCopy}>
           {SUMMARY_COPY.tryAgain}
         </button>
@@ -159,7 +161,7 @@ export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy,
       </p>
       <div className="summary-ask">
         <p className="summary-ask-row">
-          <button type="button" className="summary-button summary-button-outline" onClick={onAsk}>
+          <button type="button" className="summary-button summary-button-outline" disabled={partial} onClick={onAsk}>
             {SUMMARY_COPY.askAbout}
           </button>
           <span className="summary-tag summary-tag-accent">{SUMMARY_COPY.askNew}</span>

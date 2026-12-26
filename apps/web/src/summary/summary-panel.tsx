@@ -134,7 +134,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
         ) : null}
         {outcome !== undefined && !outcomeWithheld ? <OutcomeCard outcome={outcome} sourceId={model.sourceId ?? ''} onTryAgain={model.generate} onReturn={returnToGraph} /> : null}
         {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={failed ? again : held.again} focus={{ 'data-summary-focus': 'title' }} /> : null}
-        {draft !== undefined && withheld === undefined ? <DraftCard draft={draft} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={model.copy} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={() => model.askAbout(leftOut)} leftOut={leftOut} /> : null}
+        {draft !== undefined && withheld === undefined ? <DraftCard draft={draft} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={model.copy} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={model.askAbout} leftOut={leftOut} /> : null}
       </div>
       <div className="summary-body">
         <NotesSection copies={model.state.copies} sourceId={model.sourceId ?? ''} request={model.notesRequests} />

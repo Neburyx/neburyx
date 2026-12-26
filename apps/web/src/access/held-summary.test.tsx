@@ -9,6 +9,7 @@ import { ClientStateProvider } from '../state/context.js';
 import { edge, key, node, ref } from '../state/test-data.js';
 import { bindSummaryPanel } from '../summary/summary-binder.js';
 import { createPanelRegistry, type PanelEntry } from '../workspace/panel-registry.js';
+import { SUMMARY_COPY } from '../summary/copy.js';
 import { CLEARED_LINE, LEFT_OUT_LINE, UNCHECKED_LINE } from './copy.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 import { refReads } from './held-restricted-kit.js';
@@ -190,6 +191,23 @@ describe('a drafted summary shown again to a person for whom a type is restricte
     expect(document.querySelector('.summary-coverage')).toBeNull();
     expect(document.querySelector('.summary-sent')).toBeNull();
     expect(screen.queryByText(/removed/i, { selector: 'p.summary-note' })).toBeNull();
+  });
+
+  const action = (name: string) => screen.getByRole('button', { name }).hasAttribute('disabled');
+
+  it('offers neither a copy nor a question about it where a sentence is left out, as either would send the whole draft', async () => {
+    const h = await restrictedDraft();
+    expect(action(SUMMARY_COPY.askAbout)).toBe(false);
+    await reopen(h);
+    expect(action(SUMMARY_COPY.copyToNotes)).toBe(true);
+    expect(action(SUMMARY_COPY.askAbout)).toBe(true);
+  });
+
+  it('offers both where nothing is left out', async () => {
+    const h = await restrictedDraft({ ...DRAFT, sentences: [{ text: 'ent-1 and ent-2 are linked.', cites: ['e1'], storable: true }] } as unknown as SummaryResponse);
+    await reopen(h);
+    expect(action(SUMMARY_COPY.copyToNotes)).toBe(false);
+    expect(action(SUMMARY_COPY.askAbout)).toBe(false);
   });
 
   it('judges an edited sentence as it reads when it is shown again, and leaves what is typed after that', async () => {
