@@ -23,7 +23,7 @@ describe('the plan of a confirmation', () => {
 
   it('is refused, with the values its steps hold, once the request is masked', () => {
     const token = issuePlan(sign, BINDING, PLAN, NOW) ?? '';
-    expect(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')).toContain('DEV-884');
+    expect(JSON.stringify(readPlan(sign, token, BINDING, NOW + 1))).toContain('DEV-884');
     const masked = { ...BINDING, mask: true, access: { ...ACCESS, policyVersion: 'investigator.g1.s0.m1' } };
     expect(readPlan(sign, token, masked, NOW + 1)).toBeUndefined();
     expect(readPlan(sign, token, { ...BINDING, mask: true }, NOW + 1)).toBeUndefined();

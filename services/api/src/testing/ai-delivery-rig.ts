@@ -13,7 +13,6 @@ import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import { createAgentScript } from './agent-script.js';
 import { makeAskFolder } from './ask-folder.js';
-import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { el, startExportRig, widget as widgetRow } from './export-rig.js';
 import { plainNode, plainRelationship } from './normalize-fixtures.js';
 import { typologyFile } from './assistant-turns.js';
@@ -176,8 +175,6 @@ export interface DeliveryRigOptions {
   readonly sourceIdentity?: string;
   readonly logLines?: string[];
   readonly store?: AppStore;
-  /** The types the mapping declares, which lets the policy hide some of them. */
-  readonly declaredTypesOf?: DeclaredTypesOf;
   /** What the operator wrote for the model about each source, in place of the line the rig's folder has. */
   readonly instructions?: string;
   /** Settings of the extension beside the rig's own, or in place of them. */
