@@ -94,9 +94,12 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
       if (body.sourceId !== investigation.sourceId) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'agent-source-mismatch' });
       // the run outlives the request: it is given the request without its signal, and has a signal of its own
       const { signal: _signal, ...startRequest } = request;
-      // a selection of hidden elements alone names nothing the person's view holds: it is refused as keys that cannot be used, and no run is started
       const selection = shownKeys(body.selection, investigation.sourceId, request.hiddenTypes?.(investigation.sourceId));
-      if (selection.length === 0) throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-keys' });
+      if (selection.length === 0) {
+        // every type is told as hidden where the person's view of the source could not be had, so the source is asked before the keys are blamed; no run is started either way
+        if ((await request.sourceReadable?.(investigation.sourceId)) === false) throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'run-source-unavailable' });
+        throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'view-keys' });
+      }
       const planned = options.planOf(selection, investigation.sourceId, startRequest);
       // the schema has read the keys on this source already: a selection the plan cannot read here is a fault of the server
       if (planned === undefined) throw new Error('the selection cannot be read');

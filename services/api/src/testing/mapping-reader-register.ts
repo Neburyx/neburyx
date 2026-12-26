@@ -158,6 +158,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'ee/ask/src/agent-run/result.ts': stored(1, STORED_RUN),
   'ee/ask/src/agent-run/lifecycle.ts': identity(3, 'keeps with a run the types hidden from its person at the start, to tell later whether more is hidden; no answer, record or request to a model carries one'),
   'ee/ask/src/agent-run/saved-list.ts': stored(8, STORED_RUN),
+  'ee/ask/src/agent-run/start.ts': view(1, CATALOGS, ee('agent-run/start-hidden-types.test.ts', 'plans over the selected elements that are in view for the person, and over every one when nothing is hidden')),
   'ee/ask/src/agent-run/status.ts': stored(4, STORED_RUN),
   'ee/ask/src/assistant/agent-turn.ts': view(1, CATALOGS, TYPOLOGY),
   'ee/ask/src/assistant/permitted-folder.ts': view(1, CATALOGS, REGISTRY, ee('assistant/permitted-folder.test.ts', 'leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike')),
