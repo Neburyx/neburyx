@@ -6082,13 +6082,13 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/profile/ee-notes.test.ts',
       suite: 'AI notes read by a person something is hidden from',
       title: 'are rebuilt through the mounted route with their sentences and no coverage line',
-      failure: 'to not have property "coverage"',
+      failure: "label: 'AI-drafted', model:",
     }, {
       path: 'agent-runs-lists-and-notes',
       file: 'ee/ask/src/case-summary/notes-rebuild.test.ts',
       suite: 'rebuilding a stored sentence for a viewer something is hidden from',
       title: 'leaves out, silently, a sentence that states a member count, and sends no coverage line',
-      failure: 'to not have property "coverage"',
+      failure: "expected { tokenId: 'tok-1', modelRef: 'model',",
     }],
   },
   {
@@ -6103,7 +6103,7 @@ export const mutants: readonly Mutant[] = [
       file: 'ee/ask/src/case-summary/notes-rebuild.test.ts',
       suite: 'rebuilding a stored sentence for a viewer something is hidden from',
       title: 'leaves out, silently, a sentence that states a member count, and sends no coverage line',
-      failure: 'to deeply equal',
+      failure: "'Ana Silva is linked to Bo Chen.', 'The relationship shows 3 (exact) items.'",
     }],
   },
   {
@@ -6118,7 +6118,7 @@ export const mutants: readonly Mutant[] = [
       file: 'ee/ask/src/agent-run/agent-result-route.test.ts',
       suite: 'the result route (failure cases first)',
       title: 'sends no used figure, coverage or cost for a person a type is hidden from under the same access, and keeps the states, the outcomes and the leads',
-      failure: 'to deeply equal',
+      failure: 'expected { reads: { used: 7, limit: 40 } } to deeply equal { reads: { limit: 40 } }',
     }],
   },
   {
@@ -6133,7 +6133,7 @@ export const mutants: readonly Mutant[] = [
       file: 'ee/ask/src/agent-run/run-status.test.ts',
       suite: 'the status of a run when the access it was made under no longer holds',
       title: 'answers no figure for a person a type is hidden from, under the same version of the access',
-      failure: 'to deeply equal',
+      failure: 'usage: { reads: { used: 7',
     }],
   },
   {
@@ -6148,7 +6148,82 @@ export const mutants: readonly Mutant[] = [
       file: 'ee/ask/src/agent-run/saved-list-audience.test.ts',
       suite: "a saved list's figures, recomputed for each reader",
       title: 'answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan',
-      failure: 'to deeply equal',
+      failure: 'expected [ 12, 12, 12 ] to deeply equal [ 12, 11, 2 ]',
+    }],
+  },
+  {
+    id: 'a-saved-list-recounts-over-elements-the-reader-may-not-read',
+    edits: [{
+      file: 'ee/ask/src/agent-run/checked-list.ts',
+      find: 'readFiguresOf(keys.filter((key) => display.readable.has(key)), document.sourceId)',
+      replace: 'readFiguresOf(keys, document.sourceId)',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/saved-list-audience.test.ts',
+      suite: "a saved list's figures, recomputed for each reader",
+      title: 'recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored',
+      failure: "expected [ { kind: 'read', unit: 'entities', count: { quality: 'exact', value: 3 } } ]",
+    }],
+  },
+  {
+    id: 'a-run-checked-list-counts-elements-the-viewer-may-not-read',
+    edits: [{
+      file: 'ee/ask/src/agent-run/checked-list.ts',
+      find: 'keysOf(calls).filter((each) => display.bindings !== \'current\' || display.readable.has(each))',
+      replace: 'keysOf(calls)',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/checked-list-display.test.ts',
+      suite: 'a figure the viewer may no longer see is recomputed or withheld without a trace',
+      title: 'recomputes the read figures of a check with a reference withheld, withholds its work, source and finding figures, and keeps every state',
+      failure: "expected [ { kind: 'read', unit: 'entities', count: { quality: 'exact', value: 12 } }",
+    }],
+  },
+  {
+    id: 'a-run-checked-list-keeps-figures-worked-out-over-a-withheld-element',
+    edits: [{
+      file: 'ee/ask/src/agent-run/checked-list.ts',
+      find: 'const whole = keysOf(calls).every((each) => display.readable.has(each));',
+      replace: 'const whole = true;',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/checked-list-display.test.ts',
+      suite: 'a figure the viewer may no longer see is recomputed or withheld without a trace',
+      title: 'recomputes the read figures of a check with a reference withheld, withholds its work, source and finding figures, and keeps every state',
+      failure: "value: 11 } }, { kind: 'work'",
+    }],
+  },
+  {
+    id: 'a-run-result-counts-a-step-that-holds-a-withheld-element',
+    edits: [{
+      file: 'ee/ask/src/agent-run/result.ts',
+      find: 'placed && own.every((each) => each.references.every((reference) => readable.has(reference)))',
+      replace: 'placed',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/agent-result-route.test.ts',
+      suite: 'the result route (failure cases first)',
+      title: 'never shows a count whose counted scope holds a withheld reference: the step and its outcomes are unknown, other steps keep their figure',
+      failure: "expected { quality: 'exact', value: 2 } to deeply equal { quality: 'unknown' }",
+    }],
+  },
+  {
+    id: 'a-run-result-counts-a-lead-over-elements-the-viewer-may-not-read',
+    edits: [{
+      file: 'ee/ask/src/agent-run/result.ts',
+      find: 'const references = lead.references.filter((reference) => readable.has(reference)).sort();',
+      replace: 'const references = [...lead.references].sort();',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/agent-result-route.test.ts',
+      suite: 'the result route (failure cases first)',
+      title: 'drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld',
+      failure: "expected [ [ 1, 'repeated-structure',",
     }],
   },
 ];

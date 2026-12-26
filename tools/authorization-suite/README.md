@@ -542,6 +542,10 @@ that are there.
 | agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/agent-result-route.test.ts` | sends no used figure, coverage or cost for a person a type is hidden from under the same access, and keeps the states, the outcomes and the leads |
 | agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/run-status.test.ts` | answers no figure for a person a type is hidden from, under the same version of the access |
 | agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/saved-list-audience.test.ts` | answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/saved-list-audience.test.ts` | recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/checked-list-display.test.ts` | recomputes the read figures of a check with a reference withheld, withholds its work, source and finding figures, and keeps every state |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/agent-result-route.test.ts` | never shows a count whose counted scope holds a withheld reference: the step and its outcomes are unknown, other steps keep their figure |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/agent-result-route.test.ts` | drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld |
 | agent-runs-lists-and-notes | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | agent-runs-lists-and-notes | masked values | `services/api/src/profile/agent-start.test.ts` | reads with the bound actor, investigation, source and mask and the run's trace after the request's signal was aborted and its answer sent |
 | agent-runs-lists-and-notes | masked values | `services/api/src/profile/ee-ai-reveal.test.ts` | is not copied without mask=false, or by a person who may no longer reveal |
