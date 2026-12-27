@@ -24,7 +24,7 @@ export async function checkTurns(request: ExtensionRequest, scope: { readonly id
     .map((turn) => ({ id: turn.id, holds: elementsOfTurn(turn), told: turn.stored?.answer !== undefined || turn.heldUnreadable === true }))
     .filter(({ holds, told }) => told || holds.entities.length + holds.relationships.length > 0);
   const { restricted, sourceChanged, copies } = await request.checkStored({ investigationId: scope.id, sourceId: scope.sourceId, madeUnder: sourceVersion }, candidates.map((candidate) => candidate.holds));
-  return { restricted, sourceChanged, of: new Map(candidates.flatMap(({ id }, at) => (copies[at] === undefined ? [] : [[id, copies[at]] as const]))) };
+  return { restricted, sourceChanged, of: new Map(candidates.map(({ id }, at) => [id, copies[at] ?? 'unchecked'] as const)) };
 }
 
 export interface ThreadRouteOptions {

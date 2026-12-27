@@ -236,6 +236,14 @@ describe('a stored answer that cannot be checked', () => {
     expect(thread?.turns.map((each) => [each.unchecked, each.retry])).toEqual([[true, undefined], [true, true], [true, undefined]]);
   });
 
+  it.each([
+    ['something is hidden from the person', true],
+    ['nothing is hidden', false],
+  ])('draws no turn the application answered nothing about, where %s', async (_name, restricted) => {
+    const { thread } = await readWith([held(), held()], () => ({ restricted, sourceChanged: false, copies: ['checked'] }));
+    expect(thread?.turns.map((each) => [each.unchecked, each.answer !== undefined])).toEqual([[undefined, true], [true, false]]);
+  });
+
   it('sends no turn of a source since removed or re-pointed, one of other access among them, with no offer to check again', async () => {
     const { thread } = await readWith([held(), held({ policyVersion: 'investigator.g2.s1.m0' })], () => ({ restricted: false, sourceChanged: true, copies: ['unchecked'] }));
     expect(thread?.turns.map((each) => [each.unchecked, each.accessChanged, each.retry, each.answer])).toEqual([[true, undefined, undefined, undefined], [true, undefined, undefined, undefined]]);
