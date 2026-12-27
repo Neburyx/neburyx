@@ -123,7 +123,9 @@ export function pagedClient(all: readonly InvestigationListItem[], views: readon
 
 /** `pagedClient` for a person who signed in, whose answers count every investigation of theirs too. */
 export function signedInClient(all: readonly InvestigationListItem[], overrides: Partial<ApiClient> = {}, role: 'administrator' | 'investigator' | 'viewer' = 'investigator'): { readonly client: ApiClient; readonly recorded: Recorded } {
-  const person = me({ identityMode: 'user_based', edition: 'enterprise', ...(role === 'viewer' ? { capabilities: ['explore'] } : {}) });
+  // the rows are of these two sources, so the person holds a grant on both, as the server would list none otherwise
+  const sources = ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true }));
+  const person = me({ identityMode: 'user_based', edition: 'enterprise', sources, ...(role === 'viewer' ? { capabilities: ['explore'] } : {}) });
   return pagedClient(
     all,
     [],

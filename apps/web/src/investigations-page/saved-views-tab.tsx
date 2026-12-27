@@ -17,10 +17,17 @@ import { TableShape, WaitingLine } from '../waiting.js';
 import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 
 /** The named views of all the caller's investigations, newest first, each with an Open that leads to the investigation and asks before the view replaces the draft. */
-export function SavedViewsTab({ onViewDeleted }: { /** A view was deleted from this tab: the count in the tab's name goes down by one. */ readonly onViewDeleted?: (() => void) | undefined } = {}) {
+export function SavedViewsTab({ onCount, onInvalidated }: {
+  /** The count this tab holds changed, by an answer of the server or a view deleted from here; none while nothing read before stands. */
+  readonly onCount?: ((count: number | undefined) => void) | undefined;
+  readonly onInvalidated?: (() => void) | undefined;
+} = {}) {
   const client = useApiClient();
   const navigate = useNavigate();
-  const { state, showMore, retry, focusTaken, removeRow, setNote } = useOwnedViews(client);
+  const { state, showMore, retry, focusTaken, removeRow, setNote } = useOwnedViews(client, onInvalidated);
+  useEffect(() => {
+    if (state.count !== undefined || state.invalidated === true) onCount?.(state.count);
+  }, [state.count, state.answer, state.invalidated, onCount]);
   const table = useRef<HTMLTableElement>(null);
   const caption = useRef<HTMLTableCaptionElement>(null);
   const viewOnly = useViewOnlyWhenProvided();
@@ -159,7 +166,6 @@ export function SavedViewsTab({ onViewDeleted }: { /** A view was deleted from t
           send={(note) => remove(deleting, note)}
           onDeleted={() => {
             removeRow(deleting.id, VIEW_DELETED);
-            onViewDeleted?.();
           }}
           onChangedElsewhere={() => setNote(RENAME_CONFLICT)}
           onGone={() => setNote(VIEW_ALREADY_DELETED)}

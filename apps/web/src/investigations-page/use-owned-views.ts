@@ -16,11 +16,16 @@ interface OwnedViewsState {
   readonly note: string | undefined;
   /** The note belongs to the read that follows it (a view changed or deleted elsewhere), so that read keeps it. */
   readonly keepNote?: boolean;
+  /** How many first pages have been answered, so that a count answered again is told from the one held before. */
+  readonly answer: number;
+  /** The server said the pages were no longer good: nothing read before stands. */
+  readonly invalidated?: boolean;
 }
 
 type Action =
   | { readonly type: 'first-started' }
   | { readonly type: 'first-answered'; readonly items: readonly OwnedView[]; readonly count: number; readonly nextCursor: string | null }
+  | { readonly type: 'invalidated' }
   | { readonly type: 'more-started' }
   | { readonly type: 'more-answered'; readonly items: readonly OwnedView[]; readonly count: number; readonly nextCursor: string | null }
   | { readonly type: 'failed'; readonly where: 'first' | 'more'; readonly failure: ApiFailure }
@@ -28,7 +33,7 @@ type Action =
   | { readonly type: 'note'; readonly note: string }
   | { readonly type: 'focus-taken' };
 
-const INITIAL: OwnedViewsState = { items: undefined, count: undefined, nextCursor: null, loading: true, loadingMore: false, failure: undefined, focusId: undefined, note: undefined };
+const INITIAL: OwnedViewsState = { items: undefined, count: undefined, nextCursor: null, loading: true, loadingMore: false, failure: undefined, focusId: undefined, note: undefined, answer: 0 };
 
 /** `focusId` when the view that left was the last one: the caption of the table takes the focus. */
 export const NO_VIEW_LEFT = '';
@@ -38,7 +43,9 @@ function reduceViews(state: OwnedViewsState, action: Action): OwnedViewsState {
     case 'first-started':
       return { ...state, loading: true, loadingMore: false, failure: undefined };
     case 'first-answered':
-      return { items: action.items, count: action.count, nextCursor: action.nextCursor, loading: false, loadingMore: false, failure: undefined, focusId: undefined, note: state.keepNote === true ? state.note : undefined };
+      return { items: action.items, count: action.count, nextCursor: action.nextCursor, loading: false, loadingMore: false, failure: undefined, focusId: state.invalidated === true ? action.items[0]?.id : undefined, note: state.keepNote === true ? state.note : undefined, answer: state.answer + 1 };
+    case 'invalidated':
+      return { ...INITIAL, answer: state.answer, invalidated: true };
     case 'more-started':
       return { ...state, loadingMore: true, failure: undefined };
     case 'more-answered':
@@ -73,7 +80,7 @@ export interface OwnedViews {
 }
 
 /** The pages of the caller's named views across their investigations, newest first. */
-export function useOwnedViews(client: ApiClient): OwnedViews {
+export function useOwnedViews(client: ApiClient, onInvalidated?: () => void): OwnedViews {
   const [state, dispatch] = useReducer(reduceViews, INITIAL);
   const generation = useRef(0);
   const moreInFlight = useRef(false);
@@ -110,10 +117,14 @@ export function useOwnedViews(client: ApiClient): OwnedViews {
       if (generation.current !== mine) return;
       moreInFlight.current = false;
       if (result.ok) dispatch({ type: 'more-answered', items: result.value.items, count: result.value.count.value, nextCursor: result.value.nextCursor });
-      else if (result.failure.code === 'CURSOR_INVALIDATED') loadFirst();
+      else if (result.failure.code === 'CURSOR_INVALIDATED') {
+        dispatch({ type: 'invalidated' });
+        onInvalidated?.();
+        loadFirst();
+      }
       else dispatch({ type: 'failed', where: 'more', failure: result.failure });
     });
-  }, [client, loadFirst]);
+  }, [client, loadFirst, onInvalidated]);
 
   return {
     state,

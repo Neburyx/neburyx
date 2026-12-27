@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiFailure } from '../api/client.js';
 import { offersRetry, FailureNotice } from '../failure-notice.js';
+import { boundedRead } from '../api/read-wait.js';
 import { messageOf } from '../lifecycle/status-flow.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { PageHeading } from '../shell/page-heading.js';
@@ -114,20 +115,31 @@ export function InvestigationsPage() {
   const drawerPack = openPack === undefined ? undefined : packs.state.items?.find((item) => item.packId === openPack.packId);
   const packsCount = packs.state.count === undefined ? undefined : `${packs.state.count.value}${packs.state.count.quality === 'exact' ? '' : '+'}`;
   const shell = useShellData();
-  const sources = answeredData(shell.sources)?.items ?? [];
   const person = answeredData(shell.me);
+  const listedSources = answeredData(shell.sources)?.items ?? [];
+  // the sources read earlier can still name one whose grant has since been removed
+  const sources = signedIn && person !== undefined ? listedSources.filter((source) => person.sources.some((grant) => grant.sourceId === source.id)) : listedSources;
   const role = person?.principal.role;
   const administrator = signedIn && role === 'administrator';
   const asked = useMemo(() => filtersOf(params), [params]);
   // the switch of the address counts for an Administrator only; until who is asking is known, nothing is listed
   const filters = useMemo(() => (asked.oversight === true && !administrator ? { ...asked, oversight: undefined } : asked), [asked, administrator]);
   const awaitingPerson = asked.oversight === true && person === undefined;
-  const list = useInvestigationList(client, filters, awaitingPerson);
+  const { reloadMe, reloadSources } = shell;
+  const readGrantsAgain = useCallback(() => {
+    setCounted(undefined);
+    reloadMe();
+    reloadSources();
+  }, [reloadMe, reloadSources]);
+  const list = useInvestigationList(client, filters, awaitingPerson, readGrantsAgain);
   // the list of everyone is held until who is asking is known; where that read failed, the page says so instead of waiting
   const unidentified = awaitingPerson ? retainedFailure(shell.me) : undefined;
   const [onlySource, ...otherSources] = sources;
   const location = useLocation();
-  const [viewsDeleted, setViewsDeleted] = useState(0);
+  // a count of saved views read since the list's answer numbered `answer`, which it stands in front of until the list answers again
+  const [counted, setCounted] = useState<{ readonly answer: number; readonly count: number | undefined } | undefined>(undefined);
+  const listAnswer = useRef(0);
+  const countViews = useCallback((count: number | undefined) => setCounted({ answer: listAnswer.current, count }), []);
   const navigate = useNavigate();
   const [arrival, setArrival] = useState<string | undefined>(() => arrivalNoteOf(location.state));
   // said once: a reload or Back must not announce it again
@@ -136,14 +148,18 @@ export function InvestigationsPage() {
   }, [location.pathname, location.search, location.state, navigate]);
   const [notice, setNotice] = useState<ApiFailure | undefined>(undefined);
   const { state } = list;
-  const { reloadMe } = shell;
   // an Administrator who is one no longer is refused the list: the person's record, read again, says what they may see now
   const refusedOversight = filters.oversight === true && state.failure?.failure.code === 'ACCESS_DENIED';
   useEffect(() => {
     if (refusedOversight) reloadMe();
   }, [refusedOversight, reloadMe]);
-  // the count of the Saved views tab is the list's last answer less the views deleted since
-  useEffect(() => setViewsDeleted(0), [state.savedViews]);
+  listAnswer.current = state.answer;
+  // the Saved views tab counts what the server answered last, to this list or to its own
+  const savedViews = counted?.answer === state.answer ? counted.count : state.savedViews;
+  // a deleted investigation takes its views with it, and a restored one brings them back
+  const countViewsAgain = useCallback(() => {
+    void boundedRead((signal) => client.listOwnedViews({ limit: 1 }, signal)).then((result) => countViews(result.ok ? result.value.count.value : undefined));
+  }, [client, countViews]);
   const profiles = useSourceProfiles(client, state.items);
   // a deleted investigation is not read from its source, so its row carries no label
   const labels = useRowLabels(client, filters.deleted === true ? undefined : state.items, JSON.stringify([filters.status, filters.sourceId, filters.text, filters.oversight]));
@@ -181,6 +197,12 @@ export function InvestigationsPage() {
     );
   };
 
+  // a filter on a source the person is no longer granted is let go; with no grant at all there is no filter to show
+  const lostFilter = signedIn && person !== undefined && person.sources.length > 0 && filters.sourceId !== undefined && !person.sources.some((grant) => grant.sourceId === filters.sourceId);
+  useEffect(() => {
+    if (lostFilter) changeFilters({ ...filters, sourceId: undefined });
+  }, [lostFilter, filters, changeFilters]);
+
   const items = state.items;
   // an empty oversight list says nothing about the grants of a person who has investigations of their own
   const grants = useGrantCheck(signedIn && (state.all === 0 || (filters.oversight === true && state.items?.length === 0)) ? state.answer : undefined);
@@ -192,8 +214,10 @@ export function InvestigationsPage() {
     emptyMessage.current?.focus();
     focusTaken();
   }, [focusId, items, focusTaken, state.refocusFirst]);
-  const statusText =
-    state.note ?? arrival ?? (items === undefined || grants.status === 'reading' ? (state.failure === undefined && unidentified === undefined ? LOADING : '') : items.length === 0 || state.matching === undefined ? '' : showing(items.length, state.matching));
+  // with no grant left, what was said of a row names work the person may no longer read
+  const statusText = notGranted
+    ? ''
+    : (state.note ?? arrival ?? (items === undefined || grants.status === 'reading' ? (state.failure === undefined && unidentified === undefined ? LOADING : '') : items.length === 0 || state.matching === undefined ? '' : showing(items.length, state.matching)));
 
   // a signed-in person with nothing at all, on the list they arrive at
   const nothingYet = signedIn && isDefault(filters) && grants.status === 'read' && !notGranted && items?.length === 0 && !state.loading && !state.refocusFirst && state.failure === undefined;
@@ -311,7 +335,10 @@ export function InvestigationsPage() {
               focusId={state.focusId}
               onFocusTaken={list.focusTaken}
               client={client}
-              onRestored={(item) => list.removeRow(item.id, RESTORED)}
+              onRestored={(item) => {
+                list.removeRow(item.id, RESTORED);
+                countViewsAgain();
+              }}
               onGone={(item) => list.removeRow(item.id, CANNOT_RESTORE)}
               onStale={list.retry}
               onNotice={setNotice}
@@ -330,7 +357,10 @@ export function InvestigationsPage() {
             onChanged={list.replaceRow}
             onLeft={(item, note) => list.removeRow(item.id, note)}
             onNotice={setNotice}
-            onDeleted={(item, note) => list.removeRow(item.id, note)}
+            onDeleted={(item, note) => {
+              list.removeRow(item.id, note);
+              countViewsAgain();
+            }}
             onGone={(item) => {
               list.removeRow(item.id, '');
               list.retry();
@@ -359,7 +389,7 @@ export function InvestigationsPage() {
           onSelect={selectTab}
           tabs={[
             { id: TABS.investigations, label: tabWithCount(TAB_INVESTIGATIONS, notGranted ? 0 : items === undefined || filters.deleted === true ? undefined : state.matching), panel: investigationsPanel },
-            { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, state.savedViews === undefined ? undefined : Math.max(0, state.savedViews - viewsDeleted)), panel: <SavedViewsTab onViewDeleted={() => setViewsDeleted((held) => held + 1)} /> },
+            { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, notGranted ? 0 : savedViews), panel: <SavedViewsTab onCount={countViews} onInvalidated={readGrantsAgain} /> },
             viewOnly
               ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, panel: <EvidencePacksRolePanel /> }
               : packs.state.status?.available === false
