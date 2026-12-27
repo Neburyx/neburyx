@@ -67,7 +67,7 @@ interface State {
 /** Headers that would say something of an answer that is not released. */
 const HEADERS_OF_AN_ANSWER = ['content-disposition', 'location', 'etag', 'idempotent-replay'];
 /** Details of an error that say something stored or read, so that the error is released like an answer. */
-const DETAILS_OF_WHAT_IS_STORED = ['runId', 'savedListId', 'savedAt', 'status', 'sourceState', 'retained', 'requested', 'property'];
+const DETAILS_OF_WHAT_IS_STORED = ['runId', 'savedAt', 'status', 'sourceState', 'retained', 'requested', 'property'];
 
 export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseCheck {
   const states = new WeakMap<FastifyRequest, State>();
