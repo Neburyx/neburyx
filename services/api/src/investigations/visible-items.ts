@@ -6,7 +6,7 @@ import { READ_REFS_AUDIT_ACTION, type ReadRefsService } from '../graph/read-refs
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { restrictionKeyOf, type Restriction } from '../mapping/narrow.js';
 import type { Principal } from '../seams/seams.js';
-import { renumbered, type RestrictedView } from './restricted-view.js';
+import type { RestrictedView } from './restricted-view.js';
 import type { SourceAccess } from './source-access.js';
 import type { StoredReferences } from './stored-references.js';
 
@@ -273,12 +273,12 @@ export function onlySeen(documents: Documents, seen: StillSeen): Documents {
   });
   const live = new Set(groups.map((group) => group.id));
   return {
-    layout: renumbered(layout, {
+    layout: {
       ...layout,
       nodes: layout.nodes.filter(kept).map((node) => (node.groupId === null || live.has(node.groupId) ? node : { ...node, groupId: null })),
       edges: layout.edges.filter((edge) => seen.edge(edge)),
       groups,
-    }),
+    },
     queryContext: {
       ...queryContext,
       loaded: { nodes: queryContext.loaded.nodes.filter(kept), edges: queryContext.loaded.edges.filter((edge) => seen.edge(edge)) },

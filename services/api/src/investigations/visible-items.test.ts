@@ -4,7 +4,7 @@ import { AppError, RequestCancelled } from '../errors.js';
 import type { ReadRefsCall, ReadRefsService } from '../graph/read-refs-service.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
-import { checkCostOf, createReferenceCheck, createVisibleItems, onlySeen, ranOutOfTime, type SeenCall, type StoredItems, type VisibleItemsDeps } from './visible-items.js';
+import { checkCostOf, createReferenceCheck, createVisibleItems, ranOutOfTime, type SeenCall, type StoredItems, type VisibleItemsDeps } from './visible-items.js';
 
 const restriction: Restriction = { entityTypes: ['vault'], relationshipTypes: [] };
 const NOTHING_MISSING: ReadRefsResponse['missing'] = { entities: [], edges: [] };
@@ -79,17 +79,6 @@ describe('the stored items read again for a person something is hidden from', ()
     if (seen === undefined || seen === 'withheld') throw new Error('the source answered');
     expect(reads.flatMap((call) => call.request.entities.map((ref) => ref.stableId))).toEqual(['P-0', 'P-1']);
     expect(seen.edge({ t: 'KNOWS', id: 'k0', from: node('P-0'), to: node('P-1') })).toBe(false);
-  });
-
-  it('numbers the groups left as though no other had been there', () => {
-    const group = (id: string, member: string) => ({ id, by: 'component', label: 'component', members: [node(member)] });
-    const documents = {
-      layout: { schemaVersion: 1 as const, layout: 'force', nodes: [{ ...node('P-0'), pinned: false, hidden: false, groupId: 'component:1' }, { ...node('P-1'), pinned: false, hidden: false, groupId: 'component:2' }], edges: [], groups: [group('component:1', 'P-0'), group('component:2', 'P-1')] },
-      queryContext: contextOf(nodesOf(2)),
-    };
-    const { layout } = onlySeen(documents, { entity: (_type, id) => id !== 'P-0', edge: () => true });
-    expect(layout.groups.map((held) => held.id)).toEqual(['component:1']);
-    expect(layout.nodes.map((held) => held.groupId)).toEqual(['component:1']);
   });
 
   it('reads several sets as one request, each item once', async () => {

@@ -69,67 +69,6 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     return { work, ...(await on(work, words, restriction, options)) };
   }
 
-  /** The stored draft, grouped by component as given; a node in none of them is ungrouped. */
-  function groupedByComponent(work: Awaited<ReturnType<typeof saved>>, groups: readonly { readonly members: readonly { readonly t: string; readonly id: string }[]; readonly label?: string }[]) {
-    const layout = work.store.drafts[0]?.layout as Draft['layout'];
-    layout.groups = groups.map(({ members, label = 'component' }, index) => ({ id: `component:${String(index + 1)}`, label, by: 'component', members: [...members], collapsed: false }));
-    layout.nodes = layout.nodes.map((node) => ({ ...node, groupId: layout.groups.find((group) => group.members.some((member) => member.t === node.t && member.id === node.id))?.id ?? null }));
-  }
-
-  const [p1, p2, i1, secret] = documentsOf(words).queryContext.loaded.nodes;
-  if (p1 === undefined || p2 === undefined || i1 === undefined || secret === undefined) throw new Error('the draft under test loads four nodes');
-  const componentsOf = (draft: Pick<Draft, 'layout'>) => sortedBy(draft.layout.groups.map((group) => ({ id: group.id, members: group.members.map((member) => member.id).sort() })));
-  const groupsOfNodes = (draft: Pick<Draft, 'layout'>) => Object.fromEntries(draft.layout.nodes.map((node) => [node.id, node.groupId]));
-
-  it('keeps a group they were not shown apart from the one that was shown under its number', async () => {
-    const { work, app, read, save } = await restricted();
-    groupedByComponent(work, [{ members: [secret] }, { members: [p1, p2] }, { members: [i1] }]);
-    const before = await whole(work, words);
-    const from = await read();
-    expect(componentsOf(from.draft).map((group) => group.id)).toEqual(['component:1', 'component:2']);
-    expect((await save(from, ({ layout }) => ({ layout: { ...layout, viewport: { x: 1, y: 2, zoom: 3 } } }))).statusCode).toBe(200);
-    const after = await whole(work, words);
-    expect(componentsOf(after)).toEqual(componentsOf(before));
-    expect(groupsOfNodes(after)).toEqual(groupsOfNodes(before));
-    await app.close();
-  });
-
-  it('puts each hidden member back in its own group where a group before it was left out by its label', async () => {
-    const { work, app, read, save } = await restricted();
-    groupedByComponent(work, [{ members: [i1], label: words.hidden }, { members: [p1, secret] }, { members: [p2] }]);
-    const before = await whole(work, words);
-    expect((await save(await read())).statusCode).toBe(200);
-    const after = await whole(work, words);
-    expect(componentsOf(after)).toEqual(componentsOf(before));
-    expect(groupsOfNodes(after)).toEqual(groupsOfNodes(before));
-    await app.close();
-  });
-
-  it('keeps a hidden member with the ones it was grouped with, whatever numbers the page holds for them', async () => {
-    const { work, app, read, save } = await restricted();
-    groupedByComponent(work, [{ members: [i1], label: words.hidden }, { members: [p1, secret] }, { members: [p2] }]);
-    const from = await read();
-    const held = from.draft.layout.groups.map((group) => ({ ...group, id: `component:${String(Number(group.id.slice('component:'.length)) + 1)}` }));
-    const change = ({ layout }: Draft) => ({ layout: { ...layout, groups: held, nodes: layout.nodes.map((node) => ({ ...node, groupId: held.find((group) => group.members.some((member) => member.id === node.id))?.id ?? null })) } });
-    expect((await save(from, change)).statusCode).toBe(200);
-    expect((await save(await read(), change)).statusCode).toBe(200);
-    const stored = await whole(work, words);
-    expect(sortedBy(stored.layout.groups.map((group) => group.members.map((member) => member.id).sort()))).toEqual(sortedBy([['I-1'], ['P-1', secret.id].sort(), ['P-2']]));
-    expect(new Set(stored.layout.groups.map((group) => group.id)).size).toBe(3);
-    await app.close();
-  });
-
-  it('gives groups they make anew the numbers no kept group has, in their order', async () => {
-    const { work, app, read, save } = await restricted();
-    groupedByComponent(work, [{ members: [secret] }, { members: [p1, p2, i1] }]);
-    const regrouped = [p1, p2, i1].map((member, index) => ({ id: `component:${String(index + 1)}`, label: 'component', by: 'component', members: [member], collapsed: false }));
-    const answer = await save(await read(), ({ layout }) => ({ layout: { ...layout, groups: regrouped, nodes: layout.nodes.map((node) => ({ ...node, groupId: regrouped.find((group) => group.members[0]?.id === node.id)?.id ?? null })) } }));
-    expect(answer.statusCode).toBe(200);
-    expect(componentsOf(await whole(work, words))).toEqual(sortedBy([{ id: 'component:1', members: [secret.id] }, { id: 'component:2', members: ['P-1'] }, { id: 'component:3', members: ['P-2'] }, { id: 'component:4', members: ['I-1'] }]));
-    expect(groupsOfNodes((await read()).draft)).toEqual({ 'P-1': 'component:1', 'P-2': 'component:2', 'I-1': 'component:3' });
-    await app.close();
-  });
-
   it('keeps everything they were not shown, as it was, and lets two saves in a row through', async () => {
     const { work, app, read, save } = await restricted();
     const first = await read();

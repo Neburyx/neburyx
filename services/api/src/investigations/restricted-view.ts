@@ -13,42 +13,6 @@ const BY_ENTITY_TYPE = 'entityType';
 const BY_COMPONENT = 'component';
 const BY_PROPERTY = 'property:';
 
-const NUMBERED_ID = /^(.*:)(\d+)$/;
-
-export const numberingOf = (id: string): { readonly kind: string; readonly number: number } | undefined => {
-  const [, kind, number] = NUMBERED_ID.exec(id) ?? [];
-  return kind === undefined ? undefined : { kind, number: Number(number) };
-};
-
-/** New ids for the numbered ones of `kinds`: each kind takes the numbers from 1 up that no id of `taken` holds, in the order of the numbers it had. Any other id stays. */
-export function renumbering(ids: readonly string[], kinds: ReadonlySet<string | undefined>, taken: ReadonlySet<string> = new Set()): (id: string) => string {
-  const numbered = ids.flatMap((id) => {
-    const numbering = numberingOf(id);
-    return numbering !== undefined && kinds.has(numbering.kind) ? [{ id, ...numbering }] : [];
-  });
-  const next = new Map<string, string>();
-  const last = new Map<string, number>();
-  for (const { id, kind } of numbered.sort((a, b) => a.number - b.number)) {
-    let number = (last.get(kind) ?? 0) + 1;
-    while (taken.has(`${kind}${number}`)) number += 1;
-    last.set(kind, number);
-    next.set(id, `${kind}${number}`);
-  }
-  return (id) => next.get(id) ?? id;
-}
-
-/** A number in a group's id counts the groups before it: where one was taken out, those of its kind are numbered again, so that no number tells of it. */
-export function renumbered(stored: LayoutDocument, shown: LayoutDocument): LayoutDocument {
-  const kept = new Set(shown.groups.map((group) => group.id));
-  const lost = new Set(stored.groups.flatMap((group) => (kept.has(group.id) ? [] : [numberingOf(group.id)?.kind])));
-  const now = renumbering(shown.groups.map((group) => group.id), lost);
-  return {
-    ...shown,
-    nodes: shown.nodes.map((node) => (node.groupId === null ? node : { ...node, groupId: now(node.groupId) })),
-    groups: shown.groups.map((group) => ({ ...group, id: now(group.id) })),
-  };
-}
-
 /** Stored work as a person with a restriction is shown it. Nothing stored changes. */
 export interface RestrictedView {
   /** The mapping of the source without what the person does not see. */
@@ -120,7 +84,7 @@ function restrictedViewOf(full: SourceModel, restriction: Restriction): Restrict
       });
       const live = new Set(groups.map((group) => group.id));
       const nodes = document.nodes.filter((node) => entityTypes.has(node.t)).map((node) => (node.groupId === null || live.has(node.groupId) ? node : { ...node, groupId: null }));
-      return renumbered(document, { ...document, nodes, edges: document.edges.filter(seesEdge), groups });
+      return { ...document, nodes, edges: document.edges.filter(seesEdge), groups };
     },
     queryContext(document) {
       const { filters } = document;

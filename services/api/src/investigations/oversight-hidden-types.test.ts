@@ -43,39 +43,4 @@ describe('an oversight open by a person a type is hidden from', () => {
     expect(open.layout.edges.flatMap((edge) => (edge.ruleId === undefined ? [] : [edge.ruleId]))).toEqual([]);
   });
 
-  it.each(VOCABULARIES)('numbers the groups it answers as though no other had been there, where $hidden is hidden', async (words: Words) => {
-    const p1 = { t: words.plain, id: 'P-1' };
-    const p2 = { t: words.plain, id: 'P-2' };
-    const i1 = { t: words.item, id: 'I-1' };
-    const secret = { t: words.hidden, id: 'HIDDEN-1' };
-    const group = (id: string, by: string, label: string, ...members: { t: string; id: string }[]) => ({ id, by, label, members });
-    const work = await saved(words);
-    // the newest saved view is what the open reads
-    const view = work.store.namedViews.find((held) => held.id === work.viewId);
-    if (view === undefined) throw new Error('the work has a saved view');
-    const node = (ref: { t: string; id: string }, groupId: string) => ({ ...ref, pinned: false, hidden: false, groupId });
-    Object.assign(view, { layout: {
-      schemaVersion: 1,
-      layout: 'force',
-      edges: [],
-      nodes: [node(secret, 'component:1'), node(p1, 'component:2'), node(p2, 'component:3'), node(i1, `property:tier:2`)],
-      groups: [
-        group('component:1', 'component', 'component', secret),
-        group('component:2', 'component', 'component', p1),
-        group('component:3', 'component', 'component', p2),
-        group(`property:tier:1`, `property:tier`, 'tier', secret),
-        group(`property:tier:2`, `property:tier`, 'tier', i1),
-      ],
-    } });
-    const { app } = await started(words, {}, work.store, { person: administrator, policy: () => hiding(words.hidden) });
-    const answer = await app.inject({ method: 'GET', url: `/v1/investigations/${work.id}/oversight` });
-    await app.close();
-    const { layout } = oversightOpenResponseSchema.parse(answer.json());
-    expect(layout.groups.map(({ id, members }) => [id, members])).toEqual([
-      ['component:1', [p1]],
-      ['component:2', [p2]],
-      [`property:tier:1`, [i1]],
-    ]);
-    expect(layout.nodes.map(({ id, groupId }) => [id, groupId])).toEqual([['P-1', 'component:1'], ['P-2', 'component:2'], ['I-1', `property:tier:1`]]);
-  });
 });

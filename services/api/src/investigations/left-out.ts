@@ -1,5 +1,4 @@
 import { canonicalText } from '../mapping/hash.js';
-import { numberingOf, renumbering } from './restricted-view.js';
 import type { Documents } from './visible-items.js';
 
 type Layout = Documents['layout'];
@@ -26,25 +25,14 @@ const beside = <T>(sent: readonly T[], kept: readonly T[], key: (item: T) => str
   return [...sent.filter((item) => !taken.has(key(item))), ...kept];
 };
 
-/** The group that holds any of these members, of the same grouping. */
-const groupWith = (groups: readonly Group[], by: string, members: readonly Node[]): Group | undefined => {
-  const wanted = new Set(members.map(nodeKey));
-  return groups.find((group) => group.by === by && group.members.some((member) => wanted.has(nodeKey(member))));
-};
-
-/**
- * The groups as sent, with what the person was not shown of the stored ones: a whole group, or the members of one. The number in a group's id is the one the person was shown, so a group is told by its
- * members. What goes to no group they sent keeps its stored id, and the groups they sent take the numbers left, in their order. A shown node that was in a group they were not shown returns to it while
- * it is still in none.
- */
+/** The groups as sent, with what the person was not shown of the stored ones: a whole group, or the members of one. A shown node that was in a group they were not shown returns to it while it is still in none. */
 function keptGroups(whole: Layout, seen: Layout, sent: Layout): Pick<Layout, 'nodes' | 'groups'> {
   const hidden = new Set(leftOut(whole.nodes, seen.nodes, nodeKey).map(nodeKey));
   const ungrouped = new Set(sent.nodes.filter((node) => node.groupId === null).map(nodeKey));
-  const beneath = new Map<string, readonly Node[]>();
-  const apart: Group[] = [];
+  const groups = [...sent.groups];
   const rejoined = new Map<string, string>();
   for (const group of whole.groups) {
-    const shown = groupWith(seen.groups, group.by, group.members);
+    const shown = seen.groups.find((candidate) => candidate.id === group.id);
     let members: readonly Node[];
     if (shown === undefined) {
       members = group.members.filter((member) => hidden.has(nodeKey(member)) || ungrouped.has(nodeKey(member)));
@@ -53,16 +41,12 @@ function keptGroups(whole: Layout, seen: Layout, sent: Layout): Pick<Layout, 'no
       members = leftOut(group.members, shown.members, nodeKey);
     }
     if (members.length === 0) continue;
-    // a group with no number is one thing under its id, whether or not it was shown
-    const under = (shown === undefined ? undefined : groupWith(sent.groups, group.by, shown.members)) ?? (numberingOf(group.id) === undefined ? sent.groups.find((candidate) => candidate.id === group.id) : undefined);
-    if (under === undefined) apart.push({ ...group, members: [...members] });
-    else beneath.set(under.id, [...(beneath.get(under.id) ?? []), ...members]);
+    const at = groups.findIndex((candidate) => groupKey(candidate) === group.id);
+    const held = groups[at];
+    if (held === undefined) groups.push({ ...group, members: [...members] });
+    else groups[at] = { ...held, members: beside(held.members, members, nodeKey) };
   }
-  const now = renumbering(sent.groups.map(groupKey), new Set(apart.map((group) => numberingOf(group.id)?.kind)), new Set(apart.map(groupKey)));
-  return {
-    nodes: sent.nodes.map((node) => ({ ...node, groupId: rejoined.get(nodeKey(node)) ?? (node.groupId === null ? null : now(node.groupId)) })),
-    groups: [...sent.groups.map((group) => ({ ...group, id: now(group.id), members: beside(group.members, beneath.get(group.id) ?? [], nodeKey) })), ...apart],
-  };
+  return { nodes: sent.nodes.map((node) => ({ ...node, groupId: rejoined.get(nodeKey(node)) ?? node.groupId })), groups };
 }
 
 /**
