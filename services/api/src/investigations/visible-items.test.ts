@@ -242,6 +242,15 @@ describe('copies that hold references, read again for a person something is hidd
     expect([reads, views]).toEqual([[], []]);
   });
 
+  it('are unchecked and never read where an end of an edge is of another source, the same element of this one beside it or not', async () => {
+    const { of, reads, views } = checker();
+    const other = { ...entity('P-9'), sourceId: 'other' };
+    const aggregate: EdgeRef = { sourceId: 'demo', aggregate: { type: 'KNOWS', from: entity('P-1'), to: other } };
+    const ruled: EdgeRef = { sourceId: 'demo', derived: { ruleId: 'rule-1', from: other, to: entity('P-1') } };
+    expect(await of([copy([], [aggregate]), copy([entity('P-9')], [aggregate]), copy([], [ruled])])).toEqual(['unchecked', 'unchecked', 'unchecked']);
+    expect([reads, views]).toEqual([[], []]);
+  });
+
   it.each([
     ['SOURCE_UNAVAILABLE', 'unreachable'],
     ['SOURCE_BUSY', 'unreachable'],

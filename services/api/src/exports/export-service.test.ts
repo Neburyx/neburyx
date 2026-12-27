@@ -34,7 +34,7 @@ async function service(read: ShownReader['read'], audit: { record(event: { actio
     files: rig.files,
     reader: { read },
     mapping: rig.mapping,
-    references: { toStored: (_source, _type, id) => id, entityId: (_source, _type, id) => id },
+    references: { toStored: (_source, _type, id) => id, entityId: (_source, _type, id) => id, rawValue: () => undefined },
       readRefs: { read: () => Promise.reject(new Error('nothing is downloaded here')) },
     access: { require: () => Promise.resolve('none'), requireView: maskingViewsOf(rig.mapping, masks, restriction), refuseNotOwner: () => Promise.reject(new Error('nothing of another person is changed here')), refuseUnreadable: () => Promise.reject(new Error('every source is readable here')), refuseType: () => Promise.reject(new Error('every type is there here')), hides: () => false, noteHidden: () => undefined, requireGrant: () => Promise.reject(new Error('no saved work is asked for here')), refuseHidden: () => Promise.reject(new Error('nothing is hidden here')), admit: () => undefined, readable: () => Promise.resolve([]), list: () => Promise.resolve({ version: 'none', sourceIds: [], restrictedOn: () => false, versionOf: () => 'none' }), sourceVersion: () => Promise.resolve('none') },
     policy: { authorizeSource: () => Promise.resolve({ allowed: true }) },
@@ -55,7 +55,7 @@ describe('an export whose policy version cannot be resolved', () => {
       files: rig.files,
       reader: { read: (call) => (reads.push(call), Promise.resolve(EMPTY)) },
       mapping: rig.mapping,
-      references: { toStored: (_source, _type, id) => id, entityId: (_source, _type, id) => id },
+      references: { toStored: (_source, _type, id) => id, entityId: (_source, _type, id) => id, rawValue: () => undefined },
       readRefs: { read: () => Promise.reject(new Error('nothing is downloaded here')) },
       // the version comes with the decision the export is planned from, so a decision that cannot be had refuses before any read
       access: createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) }, audit: communitySeams().audit }, logger: { warn: () => undefined } }),

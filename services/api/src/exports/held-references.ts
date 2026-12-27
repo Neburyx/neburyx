@@ -1,9 +1,10 @@
-import { edgeRefSchema, elementRefSchema, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type StoredElements } from '@neburyx/contracts';
+import { edgeRefSchema, elementRefSchema, MAX_REFERENCE_VALUE_CHARACTERS, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type StoredElements } from '@neburyx/contracts';
 import { z } from 'zod';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
-import { checkLimitPassed } from '../investigations/visible-items.js';
+import { checkLimitPassed, endsOf } from '../investigations/visible-items.js';
 import { decodeStored, encodeStored } from '../reference/stored-text.js';
+import { looksLikeToken } from '../reference/token.js';
 
 interface Conversion {
   readonly element: (ref: ElementRef) => ElementRef;
@@ -49,11 +50,22 @@ function apiReferencesOf(references: Pick<StoredReferences, 'entityId'>, held: S
 
 const storedElementsSchema = z.strictObject({ entities: z.array(elementRefSchema), relationships: z.array(edgeRefSchema) });
 
+const fitsARead = (value: string): boolean => value.length <= MAX_REFERENCE_VALUE_CHARACTERS;
+
+/** Whether the source can be asked about a stored entity ID: its value is no longer than a read takes, and for a keyed type it is not a token that this deployment cannot read. */
+function askable(references: Pick<StoredReferences, 'entityId' | 'rawValue'>, { sourceId, entityType, stableId }: ElementRef): boolean {
+  const keyed = references.rawValue(sourceId, entityType, stableId);
+  return keyed === undefined ? fitsARead(references.entityId(sourceId, entityType, stableId)) : !looksLikeToken(keyed) && fitsARead(keyed);
+}
+
 /** A row's references for a check of all of them; `undefined` when the row does not say what its file holds in a form that one check can read. */
-export function checkableReferencesOf(references: Pick<StoredReferences, 'entityId'>, held: unknown, sourceId: string): StoredElements | undefined {
+export function checkableReferencesOf(references: Pick<StoredReferences, 'entityId' | 'rawValue'>, held: unknown, sourceId: string): StoredElements | undefined {
   const parsed = storedElementsSchema.safeParse(held);
   if (!parsed.success) return undefined;
+  const { entities, relationships } = parsed.data;
+  const elements = [...entities, ...relationships.flatMap(endsOf)];
+  if ([...elements, ...relationships].some((ref) => ref.sourceId !== sourceId)) return undefined;
+  if (!elements.every((ref) => askable(references, ref)) || !relationships.every((ref) => !('stableId' in ref) || fitsARead(decodeStored(ref.stableId)))) return undefined;
   const all = apiReferencesOf(references, parsed.data);
-  if ([...all.entities, ...all.relationships].some((ref) => ref.sourceId !== sourceId) || checkLimitPassed(all) !== undefined) return undefined;
-  return all;
+  return checkLimitPassed(all) === undefined ? all : undefined;
 }

@@ -294,13 +294,16 @@ export function onlySeen(documents: Documents, seen: StillSeen): Documents {
 const limitPassedBy = ({ entities, stored, aggregates, derived }: References) =>
   entities.length > MAX_EXPORT_ENTITIES ? 'entities' : stored.length > MAX_EXPORT_RELATIONSHIPS ? 'relationships' : aggregates.length + derived.length > MAX_EXPORT_AGGREGATES ? 'aggregates' : undefined;
 
+/** The elements an aggregated or derived edge is of; a stored edge is named by its own ID. */
+export function endsOf(ref: EdgeRef): readonly ElementRef[] {
+  if ('stableId' in ref) return [];
+  const { from, to } = 'derived' in ref ? ref.derived : ref.aggregate;
+  return [from, to];
+}
+
 /** The references of a set given as the API returned them, each once; an aggregated or derived edge needs both its ends too. */
 function referencesIn({ entities, relationships }: StoredElements): References {
-  const ends = relationships.flatMap((ref) => {
-    if ('stableId' in ref) return [];
-    const { from, to } = 'derived' in ref ? ref.derived : ref.aggregate;
-    return [from, to];
-  });
+  const ends = relationships.flatMap(endsOf);
   const listed = (ref: EdgeRef): References => ({
     entities: [],
     stored: 'stableId' in ref ? [ref] : [],
@@ -322,7 +325,8 @@ const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
  */
 export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & Omit<ReferenceReads, 'unreadableIsNoAnswer'> & { readonly copies: readonly StoredElements[]; readonly oneRecord?: boolean; readonly onRead?: (nodes: readonly GraphNode[]) => void }) => Promise<readonly StoredCheckResult[]> {
   return async (call) => {
-    const held = call.copies.map((copy) => ([...copy.entities, ...copy.relationships].some((ref) => ref.sourceId !== call.sourceId) ? undefined : referencesIn(copy)));
+    // before the references are made distinct: the same element of another source would be lost in one of this source
+    const held = call.copies.map((copy) => ([...copy.entities, ...copy.relationships, ...copy.relationships.flatMap(endsOf)].some((ref) => ref.sourceId !== call.sourceId) ? undefined : referencesIn(copy)));
     if (call.oneRecord === true && limitPassedBy(together(held.filter((set) => set !== undefined))) !== undefined) throw new AppError('CONFLICT', { reason: 'record-no-longer-valid' });
     const sets = held.map((set) => (set !== undefined && limitPassedBy(set) === undefined ? set : undefined));
     const read = await readAgain(deps, { ...call, unreadableIsNoAnswer: true }, together(sets.filter((set) => set !== undefined)));

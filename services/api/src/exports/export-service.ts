@@ -45,7 +45,7 @@ interface Deps {
   readonly mapping: MappingModel;
   readonly access: SourceAccess;
   /** Puts a reference into the form a row keeps, and a row's back into the form it is read by. */
-  readonly references: Pick<StoredReferences, 'toStored' | 'entityId'>;
+  readonly references: Pick<StoredReferences, 'toStored' | 'entityId' | 'rawValue'>;
   /** Reads what a file holds again, for a download by a person a type is hidden from. */
   readonly readRefs: ReadRefsService;
   readonly policy: PolicyProvider;

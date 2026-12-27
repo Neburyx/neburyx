@@ -245,7 +245,7 @@ describe('the summary of an export is never less masked than the file', () => {
     const service = createExportService({
       store: rig.store,
       files: rig.files,
-      references: { toStored: (_source, _type, id) => id, entityId: (_source, _type, id) => id },
+      references: { toStored: (_source, _type, id) => id, entityId: (_source, _type, id) => id, rawValue: () => undefined },
       readRefs: { read: () => Promise.reject(new Error('nothing is downloaded here')) },
       reader: { read: (call) => (asked.push(call), Promise.resolve(served)) },
       mapping: rig.mapping,

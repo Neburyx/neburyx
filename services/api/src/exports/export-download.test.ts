@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { MEMORY_TRANSACTION } from '../testing/memory-transaction.js';
 import { rmSync } from 'node:fs';
-import { exportSchema } from '@neburyx/contracts';
+import { exportSchema, type ElementRef } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { expireExports, purgeDeletedInvestigations, removePurgedFiles, type MaintenanceDeps } from '../jobs/maintenance.js';
@@ -951,6 +951,44 @@ describe('the download of a file for a person a type is hidden from', () => {
       expect((await repeat()).headers['idempotent-replay']).toBe('true');
       await rig.stop();
     });
+  });
+
+  const elsewhere = { ...el('gadget', 'GT-1'), sourceId: 'elsewhere' };
+  const long = 'W'.repeat(100_001);
+  const aggregateOf = (from: ElementRef, to: ElementRef) => ({ entities: [], relationships: [{ sourceId: 'demo', aggregate: { type: 'MADE_FROM', from, to } }] });
+
+  it.each([
+    ['an aggregate with an end of another source', aggregateOf(el('widget', 'W-1'), elsewhere)],
+    ['an aggregate with an end of another source beside the same element of this one', { ...aggregateOf(el('widget', 'W-1'), elsewhere), entities: [el('gadget', 'GT-1')] }],
+    ['a derived relationship with an end of another source', { entities: [], relationships: [{ sourceId: 'demo', derived: { ruleId: 'same-gadget', from: el('widget', 'W-1'), to: elsewhere } }] }],
+    ['an ID longer than a read takes', { entities: [el('widget', long)], relationships: [] }],
+    ['an end ID longer than a read takes', aggregateOf(el('widget', long), el('gadget', 'GT-1'))],
+    ['a relationship ID longer than a read takes', { entities: [], relationships: [{ ...linkRef('L-1'), stableId: long }] }],
+    ['an ID of a keyed type that is too long', { entities: [el('gadget', long)], relationships: [] }],
+    ['a token of a keyed type that cannot be read', { entities: [el('gadget', 'p1.AAAAAAAAAAAAAAAAAAAAAAAAAAAA')], relationships: [] }],
+  ])('refuses the download, the details and the repeat of a file whose row names %s, with no read, and keeps it', async (_name, held) => {
+    const rig = await startExportRig({ policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }), declaredTypesOf, gadgetMapping: { pii: [{ property: 'gadgetId', class: 'text' }] } });
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    const made = await rig.create(investigation.id, body(), key);
+    expect(made.statusCode, made.body).toBe(201);
+    const record = exportSchema.parse(made.json());
+    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: held as never };
+    const before = rig.executor.calls.length;
+    const asked = [await rig.download(record.id), await rig.get(record.id)];
+    for (const response of asked) {
+      expect(response.statusCode, response.body).toBe(403);
+      expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+      expect(response.body).not.toContain(record.filename);
+    }
+    expect(rig.events.filter((event) => event.action === 'export.download').map((event) => event.result)).toEqual(['refused', 'refused']);
+    const repeat = await rig.create(investigation.id, body(), key);
+    expect({ status: repeat.statusCode, body: repeat.json() }).toMatchObject({ status: 409, body: { error: { code: 'CONFLICT' } } });
+    expect(repeat.body).not.toContain(record.filename);
+    expect(rig.executor.calls.length).toBe(before);
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+    expect(await rig.files.list()).toHaveLength(1);
+    await rig.stop();
   });
 
   it('reads no source for a person nothing is hidden from, and serves a file whose row says nothing of what it holds', async () => {
