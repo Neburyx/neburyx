@@ -6,15 +6,18 @@ import { createAgentRunStatusRoute } from './status.js';
 
 const LABEL_A = 'First pattern of pack A';
 const LABEL_B = 'Second pattern of pack A';
-const BOTH: PackPatternList = { version: LIST, patterns: [...PACK_A.patterns, { id: 'p1', label: LABEL_B, anchorType: 'Vault', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } }] };
+const BOTH: PackPatternList = {
+  version: LIST,
+  patterns: [...PACK_A.patterns, ...['p1', 'p2'].map((id) => ({ id, label: LABEL_B, anchorType: 'Vault', form: { kind: 'preset' as const, template: 'shared-attribute' as const, parameters: {} } }))],
+};
 /** The list of a reader from whom the second pattern's type is hidden. */
 const NARROWED: PackPatternList = { version: 'list.narrowed', patterns: PACK_A.patterns };
 
-/** A run that considered two patterns, could not run one, and left three past the plan's limit. */
+/** A run of a list of three patterns under a limit of two: it called one, could not run one and left one past the limit. */
 const runOfTwo = () =>
   finishedRun({
     patternsConsidered: 2,
-    summary: [step('read-selection', 'done'), step('widen', 'done'), step('run-patterns', 'done', [{ code: 'pattern-called', position: 0, stepId: 'p0' }, { code: 'over-allowance', position: 1 }, { code: 'over-plan-limit', count: { quality: 'exact', value: 3 } }])],
+    summary: [step('read-selection', 'done'), step('widen', 'done'), step('run-patterns', 'done', [{ code: 'pattern-called', position: 0, stepId: 'p0' }, { code: 'over-allowance', position: 1 }, { code: 'over-plan-limit', count: { quality: 'exact', value: 1 } }])],
     entries: [call('s1', 'read-selection'), call('w1', 'widen'), call('p0', 'run-patterns', 'ok', { kind: 'pattern', tool: 'pack_pattern_0' })],
   });
 
@@ -50,16 +53,23 @@ describe('a saved checked list and a type hidden since', () => {
     expect(ofPatterns(shown.list.items)).toEqual(['run-patterns:0', 'run-patterns:1', AGENT_CHECK_PAST_LIMIT]);
   });
 
+  it('lists no pattern where the source\'s mapping changed since, though the pack lists the same IDs', async () => {
+    const document = await storedList();
+    const shown = await showRig({ stored: { document, saverName: 'One' }, restricted: true, patterns: BOTH, mappingVersion: 'm2' }).show();
+    expect(ofPatterns(shown.list.items)).toEqual([]);
+    expect(JSON.stringify(shown)).not.toContain(LABEL_A);
+  });
+
   it('keeps every pattern for a reader nothing is hidden from, whatever the pack lists now', async () => {
     const document = await storedList();
     const shown = await showTo(document, { patterns: NARROWED });
     expect(ofPatterns(shown.list.items)).toEqual(['run-patterns:0', 'run-patterns:1', AGENT_CHECK_PAST_LIMIT]);
   });
 
-  it('lists no pattern of a list stored with no pattern list version to a reader something is hidden from', async () => {
+  it('lists no pattern of a list whose checks name no pattern list version to a reader something is hidden from', async () => {
     const document = await storedList();
-    const { patternListVersion: _, ...bindings } = document.bindings;
-    const shown = await showTo({ ...document, bindings }, { restricted: true, patterns: BOTH });
+    const items = document.items.map((item) => ({ ...item, check: { ...item.check, version: { plan: document.bindings.planVersion } } }));
+    const shown = await showTo({ ...document, items }, { restricted: true, patterns: BOTH });
     expect(ofPatterns(shown.list.items)).toEqual([]);
   });
 });
@@ -80,12 +90,25 @@ describe('the checked list of a run and a type hidden since', () => {
     expect(ofPatterns(list.items)).toEqual([]);
   });
 
-  it('names no position of a pattern that did not run in its status', async () => {
-    const row = runOfTwo();
-    const route = createAgentRunStatusRoute({ store: storeWith(row), currentBinding: async () => ({ policyVersion: 'p2', mappingVersion: 'm1', mask: false }) });
-    const request = { ...accessOf({ restricted: true }), principalId: PERSON, principalRole: 'investigator', traceId: 'trace-1', policyMasks: async () => false, packPatterns: () => NARROWED, params: { id: INVESTIGATION, runId: RUN }, investigation: { id: INVESTIGATION, sourceId: row.sourceId }, audit: { record: async () => undefined } } as unknown as ExtensionRequest;
-    const status = agentRunStatusResponseSchema.parse(await route.handler(request));
-    expect(status.steps.map((entry) => entry.key)).toContain('run-patterns');
-    for (const entry of status.steps) expect(entry).not.toHaveProperty('notRun');
+  const statusOfRun = async (row: ReturnType<typeof runOfTwo>, patterns: PackPatternList, mappingNow = 'm1') => {
+    const route = createAgentRunStatusRoute({ store: storeWith(row), currentBinding: async () => ({ policyVersion: 'p2', mappingVersion: mappingNow, mask: false }) });
+    const request = { ...accessOf({ restricted: true, mappingNow }), principalId: PERSON, principalRole: 'investigator', traceId: 'trace-1', policyMasks: async () => false, packPatterns: () => patterns, params: { id: INVESTIGATION, runId: RUN }, investigation: { id: INVESTIGATION, sourceId: row.sourceId }, audit: { record: async () => undefined } } as unknown as ExtensionRequest;
+    return agentRunStatusResponseSchema.parse(await route.handler(request));
+  };
+  /** A run whose only incomplete step is its patterns. */
+  const partialByPatterns = () => finishedRun({ ...runOfTwo(), summary: runOfTwo().summary.map((entry) => (entry.key === 'run-patterns' ? { ...entry, state: 'partial' as const } : entry)) });
+
+  it('says nothing of the pattern step in its status, and is not partial for it', async () => {
+    for (const [patterns, mappingNow] of [[NARROWED, 'm1'], [BOTH, 'm2']] as const) {
+      const status = await statusOfRun(partialByPatterns(), patterns, mappingNow);
+      expect(status.steps.map((entry) => entry.key)).toEqual(['read-selection', 'widen']);
+      expect(status.partial).toBe(false);
+    }
+  });
+
+  it('keeps the pattern step and what did not run where the reader\'s patterns are the run\'s', async () => {
+    const status = await statusOfRun(partialByPatterns(), BOTH);
+    expect(status.steps.find((entry) => entry.key === 'run-patterns')?.notRun).toEqual([expect.objectContaining({ position: 1, reason: 'over-allowance' })]);
+    expect(status.partial).toBe(true);
   });
 });

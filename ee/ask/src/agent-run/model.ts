@@ -162,6 +162,9 @@ export function descriptorFault(descriptor: PlanDescriptor, maxSteps: number): D
   return undefined;
 }
 
+/** The plan step that runs the pack's patterns. */
+export const RUN_PATTERNS = 'run-patterns';
+
 /** The states of a step that gave no usable answer: a run that holds one never found nothing, since that step checked nothing. */
 export const FAILED_STEP_STATES: ReadonlySet<SummaryEntry['state']> = new Set(['failed', 'refused', 'stopped']);
 /** The states of a step that did not complete its check: those that gave no usable answer, and one that answered for part of what it checked. A run that holds one is partial. */

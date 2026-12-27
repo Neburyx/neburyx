@@ -27,7 +27,7 @@ import {
   type AuditSink,
 } from '@neburyx/contracts';
 import { storeThreadDelivery } from '../assistant/thread-delivery.js';
-import { hasResultOf, stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry } from './model.js';
+import { hasResultOf, stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry, RUN_PATTERNS } from './model.js';
 import type { StartRequest } from './lifecycle.js';
 import { foundCountsOf, isAuditComplete, type RunEvents, type RunEventsReader } from './audit-reader.js';
 import { AGENT_PLAN_DESCRIPTOR, packPatternToolName, PLAN_CONSTANTS } from '../agent/plan.js';
@@ -39,7 +39,6 @@ import { asShownToOthers, isLimitShownToOthers, isShownToOthers, type SavedListA
 import { recordLostAccess, requireRunGrant } from './lost-access.js';
 
 /** The plan step whose calls are the pack's patterns: it is not a check itself, each pattern is one. */
-const RUN_PATTERNS = 'run-patterns';
 /** The position a pattern's tool name gives back. */
 const PATTERN_TOOL = /^pack_pattern_(\d{1,3})$/;
 const positionOfTool = (tool: string): number | undefined => {
@@ -527,7 +526,7 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
       const sourceId = row.sourceId;
       const released = async (built: AgentCheckedListResponse): Promise<AgentCheckedListResponse> => {
-        const shown = seesRunPatterns(request, sourceId, row.patternListVersion) ? built : withoutPatternChecks(built);
+        const shown = seesRunPatterns(request, sourceId, row) ? built : withoutPatternChecks(built);
         await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id, sourceId }, { resourceType: 'agent-run', resourceRef: runId, detail: { delivered: { items: shown.items.length } } });
         return shown;
       };

@@ -137,7 +137,7 @@ function documentOf(built: ReturnType<typeof listOf>, row: RunRow, held: HeldInv
     runId: row.id,
     runShortId: runShortIdOf(row.id),
     sourceId: row.sourceId,
-    bindings: { policyVersion: row.policyVersion, mask: row.mask, mappingVersion: row.mappingVersion, planVersion: row.planVersion, sourceIdentity: held.sourceIdentity, ...(row.patternListVersion === '' ? {} : { patternListVersion: row.patternListVersion }) },
+    bindings: { policyVersion: row.policyVersion, mask: row.mask, mappingVersion: row.mappingVersion, planVersion: row.planVersion, sourceIdentity: held.sourceIdentity },
     runState,
     ...(list.resultKind === undefined || list.limit === undefined ? {} : { resultKind: list.resultKind, limit: list.limit }),
     references,
@@ -336,7 +336,9 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       // with a sign-in the grant is held, and a source removed or re-pointed is not a lost one; with none, a stale list of a source that can no longer be read is recorded
       if (display.bindings === 'stale' && (await sourceVersionNow(request, bound.sourceId)) === COMMUNITY_POLICY_VERSION) await recordLostAccess(request, bound.sourceId, lost, { stillShown: true });
       const built = savedListOf(document, display, document.bindings.planVersion !== options.planVersion(), audience);
-      const list = seesRunPatterns(request, bound.sourceId, document.bindings.patternListVersion) ? built : withoutPatternChecks(built);
+      // the pattern checks name the list that numbered them
+      const patternListVersion = document.items.map(({ check }) => check.version.patternList).find((version) => version !== undefined);
+      const list = seesRunPatterns(request, bound.sourceId, { patternListVersion, mappingVersion: document.bindings.mappingVersion }) ? built : withoutPatternChecks(built);
       await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id: bound.id, sourceId: bound.sourceId }, { resourceType: 'checked-list', resourceRef: stored.id, detail: { delivered: { items: list.items.length } } });
       return { savedAt: document.savedAt, ...(stored.saverName === '' ? {} : { saverName: stored.saverName }), runShortId: document.runShortId, list };
     },

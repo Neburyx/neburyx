@@ -92,6 +92,8 @@ export const storeWith = (...rows: RunRow[]): MemoryAgentRunStore => {
 
 /** How the person stands on the source now, for the members a host gives a route about their access. */
 export interface AccessOptions {
+  /** The mapping version of the source now; the run was made under `m1`. */
+  readonly mappingNow?: string;
   /** Whether the person holds the grant of the source; they do when absent. */
   readonly granted?: boolean;
   /** Whether a type of the source is hidden from the person. */
@@ -105,11 +107,12 @@ export interface AccessOptions {
 const HIDDEN = { entityTypes: ['Vault'], relationshipTypes: [], names: ['Vault'], shown: { entityTypes: ['Item'], relationshipTypes: [], derivedRules: [] } };
 
 /** The grant, the hidden types and the check of stored copies as a host answers them: with a type hidden, a copy that holds a key of `hidden` does not come back. `checks` keeps what each check was asked to read. */
-export function accessOf(options: AccessOptions & { readonly hidden?: ReadonlySet<string> }, checks: (readonly StoredElements[])[] = []): Pick<ExtensionRequest, 'sourceGranted' | 'hiddenTypes' | 'checkStored'> {
+export function accessOf(options: AccessOptions & { readonly hidden?: ReadonlySet<string> }, checks: (readonly StoredElements[])[] = []): Pick<ExtensionRequest, 'sourceGranted' | 'hiddenTypes' | 'checkStored' | 'mappingVersion'> {
   const gone = ({ entities, relationships }: StoredElements): boolean => viewKeysOf({ entities: [...entities], edges: relationships.filter((ref) => 'stableId' in ref), aggregates: [], derived: [] }).some((each) => options.hidden?.has(each));
   return {
     sourceGranted: async () => options.granted !== false,
     hiddenTypes: () => (options.restricted === true ? HIDDEN : undefined),
+    mappingVersion: () => options.mappingNow ?? 'm1',
     checkStored: async (_scope, copies) => {
       if (options.sourceChanged === true) return { restricted: false, sourceChanged: true, copies: copies.map(() => 'unchecked') };
       if (copies.length === 0) return { restricted: false, sourceChanged: false, copies: [] };
