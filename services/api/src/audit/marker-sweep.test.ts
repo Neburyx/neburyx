@@ -41,6 +41,7 @@ import { parseMapping } from '../mapping/load.js';
 import { createNeo4jExecutor } from '../sources/executor.js';
 import { runSourceRebindCommand } from '../source-rebind/command.js';
 import { runTestSourceCommand } from '../source-test/command.js';
+import { runTypeRulesCommand, type TypeRulesIo } from '../type-rules/command.js';
 import { createSourceTester } from '../source-test/tester.js';
 import { SCHEMA_INDEXES_ID } from '../gate/templates/schema-indexes.js';
 import { communitySeams } from '../seams/community-seams.js';
@@ -103,6 +104,7 @@ const NO_SCENARIO: Readonly<Record<string, string>> = {
   'verify-audit': NEEDS_DATABASE,
   link: NO_WRITER,
   'verify-pack': NO_WRITER,
+  'type-rules': NO_WRITER,
 };
 
 const because = (reason: string, rule: string, ...events: readonly string[]) => Object.fromEntries(events.map((event) => [`${rule} > ${event}`, reason]));
@@ -421,7 +423,7 @@ async function sweepScreening(): Promise<void> {
 async function sweepInvestigations(): Promise<void> {
   const rig = await startExportRig({
     policy: restrictingPolicy({ [person.id]: { entityTypes: ['gadget'] } }),
-    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) }),
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: () => '0123456789abcdef' }),
     principals,
     auditMember: log.sink,
     widgets: () => true,
@@ -482,7 +484,7 @@ async function sweepOversight(): Promise<void> {
   };
   const rig = await startExportRig({
     policy,
-    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) }),
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: () => '0123456789abcdef' }),
     principals: { resolve: () => Promise.resolve(signedIn), current: () => Promise.resolve(signedIn), again: () => Promise.resolve(signedIn) },
     auditMember: log.sink,
     widgets: () => true,
@@ -737,7 +739,7 @@ async function sweepSourceTest(): Promise<void> {
   await scenario('test-source', () => tester.run({ traceId: 'command', principal: person, sourceId: 'demo' }));
 }
 
-// each of these two commands writes an event of its own; the address, the database and both logins it is given hold the marker
+// each of these three commands writes an event of its own; the address, the database and both logins it is given hold the marker
 async function sweepCommands(): Promise<void> {
   const folder = mkdtempSync(join(tmpdir(), 'nbx-marker-commands-'));
   const file = join(folder, 'neburyx.yaml');
@@ -765,6 +767,12 @@ async function sweepCommands(): Promise<void> {
     const change = { investigations: 1, oldIdentityHashes: ['0'.repeat(64)], oldIdentityHashCount: 1 };
     const openStore = () => ({ rebindSource: (_sourceId: string, _identityHash: string, beforeCommit: Parameters<typeof store.rebindSource>[2]) => beforeCommit(change, MEMORY_TRANSACTION).then(() => ({ outcome: 'rebound' as const, count: 1 })), close: () => Promise.resolve() });
     expect(await runSourceRebindCommand(['rebind', 'demo', '--confirm', 'demo'], env, { ...io, openStore }), said).toBe(0);
+  });
+  await scenario('type-rules record', async () => {
+    const hidden = { entities: ['widget'], labels: ['Widget'], relationships: [] };
+    const changes = [{ sourceId: 'demo', after: undefined, roles: [{ role: 'viewer' as const, hidden, shown: { entities: [], labels: [], relationships: [] } }] }];
+    const openRecorder: TypeRulesIo['openRecorder'] = () => ({ recordRules: (_file, _sourceIds, beforeCommit) => beforeCommit(changes, MEMORY_TRANSACTION).then(() => changes), close: () => Promise.resolve() });
+    expect(await runTypeRulesCommand(['record'], env, { ...io, openRecorder }), said).toBe(0);
   });
   rmSync(folder, { recursive: true, force: true });
 }
