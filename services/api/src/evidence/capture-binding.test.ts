@@ -67,11 +67,24 @@ describe('a capture whose policy version changes while the view is read, also wh
 describe('a capture by a person whose access changed while the view was read', () => {
   const started: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
 
+  const roleChanged = ['their role', { ...started, role: 'viewer' } as const, 409, { code: 'CONFLICT', details: { reason: 'pack-binding-changed' } }] as const;
+  const disabled = ['their being disabled', undefined, 401, { code: 'UNAUTHENTICATED' }] as const;
+  // as the source answers the change comes before the pack is made; as the store takes it, while the write of the pack and its record is under way
   it.each([
-    ['their role', { ...started, role: 'viewer' } as const, 409, { code: 'CONFLICT', details: { reason: 'pack-binding-changed' } }],
-    ['their being disabled', undefined, 401, { code: 'UNAUTHENTICATED' }],
-  ])('answers as a new request would be and keeps no pack or capture event, for %s', async (_change, changed, status, error) => {
-    const store = createStubEvidencePackStore();
+    ['the source answers', ...roleChanged],
+    ['the source answers', ...disabled],
+    ['the store takes the pack', ...roleChanged],
+    ['the store takes the pack', ...disabled],
+  ])('answers as a new request would be and keeps no pack or capture event, for a change as %s: %s', async (when, _change, changed, status, error) => {
+    const kept = createStubEvidencePackStore();
+    const writing: { onAppend: () => void } = { onAppend: () => undefined };
+    const store: typeof kept = {
+      ...kept,
+      append: (input, chunks, inTransaction) => {
+        writing.onAppend();
+        return kept.append(input, chunks, inTransaction);
+      },
+    };
     const successes: string[] = [];
     const person: { now: Principal | undefined } = { now: started };
     const extension: ProfileExtension = {
@@ -85,12 +98,13 @@ describe('a capture by a person whose access changed while the view was read', (
       principals: { resolve: () => Promise.resolve(started), current: () => Promise.resolve(person.now), again: () => Promise.resolve(person.now) },
       // the person changes as the source answers, so after the request began and before anything is kept
       answer: () => {
-        if (armed) person.now = changed;
+        if (armed && when === 'the source answers') person.now = changed;
         return undefined;
       },
     });
     const investigation = await rig.open();
     armed = true;
+    if (when === 'the store takes the pack') writing.onAppend = () => void (person.now = changed);
     const response = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': 'capture-person-000001-abc' }, payload: JSON.stringify(view) });
     expect(response.statusCode, response.body).toBe(status);
     expect(response.json()).toMatchObject({ error });
@@ -98,6 +112,7 @@ describe('a capture by a person whose access changed while the view was read', (
     expect(successes).toEqual([]);
     // the refusal is not kept under the key, so the same request makes the pack once nothing changes
     armed = false;
+    writing.onAppend = () => undefined;
     person.now = started;
     const retried = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': 'capture-person-000001-abc' }, payload: JSON.stringify(view) });
     expect(retried.statusCode, retried.body).toBe(201);

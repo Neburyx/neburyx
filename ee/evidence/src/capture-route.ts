@@ -160,13 +160,13 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
       );
       const writer = deps.audit();
       if (writer === undefined) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
-      // looked at before the pack is kept, so that the answer which says no pack was kept is true
-      await request.confirmBeforeKeeping?.('pack-binding-changed');
       try {
         const record = await held.store.append(
           { packId, investigationId: investigation.id, sourceId: investigation.sourceId, createdBy: request.principalId, createdAtUtc: createdAt.toISOString(), sha256: built.sha256, sourceIdentityHash: view.sourceIdentityHash, policyVersion: view.policyVersion },
           built.chunks,
           async (stored, transaction) => {
+            // looked at with the file written and the row inserted, so that a refusal keeps neither and the answer which says no pack was kept is true
+            await request.confirmBeforeKeeping?.('pack-binding-changed');
             // the event is written in the transaction of the record: it commits with it or the record is rolled back
             try {
               await writer.record(
