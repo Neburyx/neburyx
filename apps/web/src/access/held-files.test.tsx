@@ -726,6 +726,48 @@ describe('the list of investigations, when access changes', () => {
     expect(await screen.findAllByText('Label E-1')).not.toHaveLength(0);
   });
 
+  it('keeps the label read under the access of now when an older reading answers after it', async () => {
+    const state = createClientState();
+    let access = ACCESS;
+    let release = (): void => undefined;
+    const first = new Promise<void>((resolve) => (release = resolve));
+    const labelled = pagedClient(rows()).client.readRefs;
+    let calls = 0;
+    const readRefs = vi.fn(async (request: Parameters<ApiClient['readRefs']>[0]) => {
+      const under = access;
+      calls += 1;
+      // a reading after the two that count does not answer
+      if (calls > 2) return { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' as const } };
+      if (calls === 1) await first;
+      const answered = await labelled(request);
+      return answered.ok ? { ok: true as const, value: { ...answered.value, access: under } } : answered;
+    });
+    renderApp('/investigations', list(() => TAGS, () => ({ readRefs })).client, state);
+    const record = heldRecord(state, { restricted: true });
+    await record.readAgain();
+    await screen.findByRole('link', { name: 'Case 1' });
+    access = 'y'.repeat(43);
+    record.moveAccess(access);
+    await record.readAgain();
+    expect(await screen.findAllByText('Label E-1')).not.toHaveLength(0);
+    await act(async () => release());
+    await settle();
+    expect(screen.getAllByText('Label E-1')).not.toHaveLength(0);
+  });
+
+  it('takes no more typing while a rename is out', async () => {
+    const state = createClientState();
+    renderApp('/investigations', list(() => TAGS, () => ({ renameInvestigation: () => new Promise<never>(() => undefined) })).client, state);
+    await screen.findByRole('link', { name: 'Case 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Case 1' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const name = () => within(screen.getByRole('dialog')).getByRole('textbox') as HTMLInputElement;
+    await userEvent.clear(name());
+    await userEvent.type(name(), 'Sent first{Enter}');
+    await userEvent.type(name(), ' and more');
+    expect(name().value).toBe('Sent first');
+  });
+
   it('keeps a title typed after a rename that was still out, when that one lands', async () => {
     const state = createClientState();
     const answer = deferred<Awaited<ReturnType<ApiClient['renameInvestigation']>>>();

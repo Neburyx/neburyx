@@ -163,6 +163,7 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
             id={`${headingId}-name`}
             type="text"
             value={title}
+            readOnly={sending}
             aria-describedby={`${hintId}${shownProblem === undefined ? '' : ` ${problemId}`}`}
             aria-invalid={shownProblem === undefined ? undefined : true}
             onChange={(event) => {
