@@ -14,7 +14,7 @@ import { useAssistantSession } from '../assistant-session.js';
 import { groupChats } from './chat-groups.js';
 import { CHAT_LIST_COPY } from './copy.js';
 import { useChatList, type ChatRow } from './use-chat-list.js';
-import { useOffers } from '../../access/held-access.js';
+import { heldAccessOf } from '../../access/held-access.js';
 
 /** The window in which a second sign that the window was shown does not read the list again. */
 const SHOWN_COALESCE_MS = 400;
@@ -112,7 +112,10 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
   const body = useRef<HTMLDivElement | null>(null);
   const { state: chats, hidden, held, reload, turnAnswered, refreshIfOld, loadMore, listed } = useChatList(query, epoch);
   const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
-  const { offerable } = useOffers();
+  // the row made up here is drawn from the investigation's record: only while its source is confirmed to the person
+  const access = heldAccessOf(state);
+  useStoreSelector(access.record, (value) => value);
+  const confirmed = !access.watched() || (sourceId !== null && access.offerable(sourceId) && access.tagsOf(sourceId) !== undefined);
   const [tip, setTip] = useState<RowTip | undefined>(undefined);
   const added = useRef<{ readonly before: ReadonlySet<string>; readonly byKeyboard: boolean } | undefined>(undefined);
   // a turn this page sent that goes from pending to settled: the chat has a new question the list must show (a thread that is opened or loaded settles no turn of its own)
@@ -213,7 +216,7 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
     else if (noChatYet) startedEmpty.current = shownId;
     else if (startedEmpty.current !== shownId) startedEmpty.current = null;
   }, [shownId, noChatYet]);
-  const showCurrent = shownId !== null && record !== null && record.status === 'open' && !isSourceChanged(record.sourceState) && chats.first === 'ready' && (noChatYet || (asking && startedEmpty.current === shownId)) && !listed(shownId) && (sourceId === null || offerable(sourceId)) && (needle === undefined || record.title.toLowerCase().includes(needle));
+  const showCurrent = shownId !== null && record !== null && record.status === 'open' && !isSourceChanged(record.sourceState) && chats.first === 'ready' && (noChatYet || (asking && startedEmpty.current === shownId)) && !listed(shownId) && confirmed && (needle === undefined || record.title.toLowerCase().includes(needle));
   const grouped = groupChats(chats.rows, now());
   const current: ChatRow | undefined =
     showCurrent && shownId !== null && record !== null
@@ -261,7 +264,7 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
         />
       </label>
       <div ref={body} className="chat-list-body" onKeyDown={arrows}>
-        {chats.first === 'loading' && chats.rows.length === 0 ? (
+        {chats.first === 'loading' && chats.rows.length === 0 && !hidden ? (
           <p role="status" className="chat-list-note">
             {CHAT_LIST_COPY.loading}
           </p>

@@ -687,6 +687,14 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     expect(download).toHaveBeenCalledTimes(2);
   });
 
+  it('has nothing left to clear once another format is picked', async () => {
+    const h = await made();
+    await userEvent.click(h.box().getByRole('radio', { name: 'JSON' }));
+    await h.record.change(OTHER_ALLOWANCE);
+    expect(h.box().queryByText(CLEARED_LINE)).toBeNull();
+    expect(h.box().queryByText(clearedFileLine('changed', 'pack'))).toBeNull();
+  });
+
   it('saves no pack where the dialog is left while the record is read after it arrived', async () => {
     const answer = deferred<ApiResult<DownloadedFile>>();
     const h = await made({ downloadEvidencePack: () => answer.promise });

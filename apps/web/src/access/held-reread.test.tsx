@@ -1,4 +1,4 @@
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { useMemo, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRunSessions } from '../agent-run/run-sessions.js';
@@ -235,6 +235,26 @@ describe('results the server keeps, when access changes', () => {
     expect(list.current.state.rows).toHaveLength(0);
     expect(list.current.held?.sources).toEqual([{ sourceId: 'a', name: 'First' }]);
     expect(list.current.listed('inv-1')).toBe(true);
+  });
+
+  it('says the rows are left out once a read after a change has lasted, where all of them are', async () => {
+    const { state, record } = shown();
+    await record.readAgain();
+    let slow = false;
+    const row = under({ investigationId: 'inv-1', title: 'Chat of a', caseRef: null, sourceId: 'a', sourceAlias: 'First', sourceState: 'available' as const, lastQuestionAt: new Date().toISOString(), turns: 1 }, TAGS);
+    const client = fakeClient({ listAssistantThreads: async () => (slow ? new Promise(() => undefined) : { ok: true, value: { items: [row as never], nextCursor: null } }) });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <ApiClientProvider client={client}>
+        <ClientStateProvider state={state}>{record.within(children)}</ClientStateProvider>
+      </ApiClientProvider>
+    );
+    const { result: list } = renderHook(() => useChatList(undefined, 0), { wrapper });
+    await settle();
+    slow = true;
+    await record.change(OTHER_ALLOWANCE);
+    expect(list.current.state.rows).toHaveLength(0);
+    expect(list.current.held).toBeUndefined();
+    await waitFor(() => expect(list.current.held?.sources).toEqual([{ sourceId: 'a', name: 'First' }]), { timeout: 2_000 });
   });
 
   it('draws no chat row while its source has no tag or the record cannot be read, and draws it again when the tag returns', async () => {

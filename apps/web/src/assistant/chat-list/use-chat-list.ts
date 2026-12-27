@@ -182,9 +182,9 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
     }
   }, [state.rows]);
   // a read that is out says nothing of the rows left out until it has lasted; rows left out by a read that failed are said at once
-  const slow = hidden && state.first === 'loading' && shown.rows.length > 0;
+  const slow = hidden && state.first === 'loading';
   const quiet = useQuiet(slow);
-  const stuck = hidden && (state.first === 'loading' ? slow && !quiet : state.first === 'failed' || readOnce.current || state.rows.some((row) => standingOf(row) === 'unchecked'));
+  const stuck = hidden && (state.first === 'loading' ? !quiet : state.first === 'failed' || readOnce.current || state.rows.some((row) => standingOf(row) === 'unchecked'));
   const retryHeld = useCallback(() => {
     readOnce.current = false;
     access.reread();

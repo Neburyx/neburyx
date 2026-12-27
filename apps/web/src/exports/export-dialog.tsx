@@ -201,6 +201,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
 
   const pickChoice = (next: Choice): void => {
     dropDownload();
+    // the made pack's card does not come back, so nothing of it is left to watch
+    setStored(undefined);
     key.current = newExportKey();
     setOutcome({ kind: 'none' });
     setChoice(next);
