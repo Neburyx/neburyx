@@ -128,7 +128,7 @@ describe(`the visibility rule of a derived relationship on ${NEO4J_SERIES}`, () 
 });
 
 describe(`a derived relationship for a person a type is hidden from on ${NEO4J_SERIES}`, () => {
-  it('shows only the pairs whose every support can be seen, and a count that claims no more', async () => {
+  it('answers the derived routes and a saved derived link as a graph without the hidden records is answered', async () => {
     const query: Run = (cypher, parameters) => runAdmin(server, cypher, parameters);
     for (const index of DERIVED_CASE_INDEXES) await query(index);
     await seedSupports(query);
@@ -148,7 +148,7 @@ describe(`a derived relationship for a person a type is hidden from on ${NEO4J_S
       };
       try {
         const parts = assembleGate({ mapping, seams, executor, logger: { warn: () => undefined }, declaredTypesOf });
-        const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams });
+        const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: opening.store, mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams });
         return {
           app,
           close: async () => {

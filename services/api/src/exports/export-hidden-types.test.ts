@@ -182,7 +182,16 @@ const KEPT = derivedRef('same-gadget', 'W-1', 'W-2');
 const LEFT_OUT = derivedRef('same-gadget', 'W-1', 'W-3');
 const ENDS = [el('widget', 'W-1'), el('widget', 'W-2'), el('widget', 'W-3')];
 
-const ruledRig = (person: string) => startExportRig({ policy: restrictingPolicy({ [person]: { entityTypes: ['secret'] } }), declaredTypesOf: withSecret, derived: [SAME_GADGET_RULE], answer: leftOutForW3, widgets: ['W-1', 'W-2', 'W-3'], links: ['W-1-GT-1', 'W-2-GT-1'] });
+/** The type a person is not shown, mapped to a label so that a statement has something to refuse. */
+const SECRET = { type: 'secret', label: 'Secret', stable_id: 'secretId' };
+const ruledRig = (person: string) => startExportRig({ policy: restrictingPolicy({ [person]: { entityTypes: ['secret'] } }), declaredTypesOf: withSecret, derived: [SAME_GADGET_RULE], entities: [SECRET], answer: leftOutForW3, widgets: ['W-1', 'W-2', 'W-3'], links: ['W-1-GT-1', 'W-2-GT-1'] });
+
+/** Every read of the supports keeps the hidden label off the middle of the chain and off its far end. */
+function expectHiddenRefused(calls: readonly ExecuteCall[]): void {
+  const statements = calls.filter((call) => call.templateId === 'derived-edge-support').map((call) => call.cypher);
+  expect(statements.length).toBeGreaterThan(0);
+  for (const statement of statements) expect(statement).toContain('AND NOT m1:`Secret` AND NOT b:`Secret`');
+}
 
 describe('exports of a derived reference that its read leaves out', () => {
   it.each(['json', 'csv'] as const)('leave it out of a %s export of a view and keep the other', async (format) => {
@@ -198,22 +207,34 @@ describe('exports of a derived reference that its read leaves out', () => {
     // the file is the one without it, and the one of a pair that was never there: no line, count or name of what was left out
     expect(both).toBe(one);
     expect(both).toBe(neverThere);
+    expectHiddenRefused(rig.executor.calls);
     await rig.stop();
   });
 
-  it('capture a derived link only from supports judged for what is hidden from the person', async () => {
-    const rig = await ruledRig(principalFixture.id);
-    const policy = restrictingPolicy({ [principalFixture.id]: { entityTypes: ['secret'] } });
-    const logger = { warn: () => undefined };
-    const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: withSecret, logger });
-    const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
-    const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
-    const { id } = await rig.open();
-    const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
-    const capture = createCaptureReader({ shownReader: createShownReader({ access, readRefs, coverage }), investigations: { stored: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
-    await capture({ investigationId: id, sourceId: 'demo', mask: false }, { entities: ENDS, edges: [], aggregates: [], derived: [KEPT] });
-    expect(rig.executor.calls.find((call) => call.templateId === 'derived-edge-support')?.cypher).toContain('AND none(p IN paths WHERE');
-    await rig.stop();
+  it('capture a derived link past the cap as anyone’s capture does, for a person something is hidden from', async () => {
+    const pastTheCap = (call: ExecuteCall): ExecuteOutcome | undefined => {
+      if (call.templateId !== 'derived-edge-support') return undefined;
+      const [from = '', to = ''] = endIdsOf(call);
+      return { status: 'rows', rows: Array.from({ length: 26 }, (_unused, index) => sameGadgetChain(from, to, `GT-${index + 1}`)) };
+    };
+    const captured = async (hidden: Hidden) => {
+      const rig = await startExportRig({ policy: restrictingPolicy({ [principalFixture.id]: hidden }), declaredTypesOf: withSecret, derived: [SAME_GADGET_RULE], entities: [SECRET], answer: pastTheCap, widgets: ['W-1', 'W-2'] });
+      const policy = restrictingPolicy({ [principalFixture.id]: hidden });
+      const logger = { warn: () => undefined };
+      const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: withSecret, logger });
+      const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
+      const coverage = { coverage: () => Promise.resolve({ notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) };
+      const { id } = await rig.open();
+      const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
+      const capture = createCaptureReader({ shownReader: createShownReader({ access, readRefs, coverage }), investigations: { stored: () => Promise.resolve(stored) }, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), principal: principalFixture, traceId: 't', signal: new AbortController().signal });
+      const pack = await capture({ investigationId: id, sourceId: 'demo', mask: false }, { entities: ENDS.slice(0, 2), edges: [], aggregates: [], derived: [KEPT] });
+      if (hidden.entityTypes !== undefined) expectHiddenRefused(rig.executor.calls);
+      await rig.stop();
+      return { edges: pack.reading.edges, reads: pack.reads.map((read) => [read.templateId, read.partial]) };
+    };
+    const [restricted, free] = [await captured({ entityTypes: ['secret'] }), await captured({})];
+    expect(restricted).toEqual(free);
+    expect(restricted.reads).toContainEqual(['derived-edge-support', true]);
   });
 
   it.each([

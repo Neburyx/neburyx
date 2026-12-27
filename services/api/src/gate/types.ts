@@ -354,8 +354,6 @@ export interface GateContext {
   readonly refused?: boolean;
   /** What the normalize stage needs of the source's mapping. */
   readonly model: NormalizeModel;
-  /** Set for the redact stage: the statement of this read kept a derived pair only when every support of it can be seen. */
-  readonly supportsChecked?: boolean;
   readonly deadlineAt: number;
   /** The request's abort signal, passed on to the read; the gate never closes a session itself. */
   readonly signal?: AbortSignal;

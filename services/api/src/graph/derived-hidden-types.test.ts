@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { createReadLog } from '../gate/read-log.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
-import { account, chain, DERIVED_ENTITIES, DERIVED_RULE, DERIVED_STORED } from '../testing/derived-fixtures.js';
+import { account, chain, DERIVED_ENTITIES, DERIVED_RULE, DERIVED_STORED, pathOf, uses } from '../testing/derived-fixtures.js';
 import { gateRequest } from '../testing/gate.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { baseSource } from '../testing/mapping.js';
 import { mappingOf } from '../testing/gate-fixtures.js';
+import { plainNode } from '../testing/normalize-fixtures.js';
 import { startSearchApp } from '../testing/search-app.js';
 
 const mapping = hiddenMapping();
@@ -65,10 +66,10 @@ describe('derived rules for a person a type is hidden from', () => {
     await restricted.edge('through-item');
     const [[run], [support]] = [restricted.statements('derived-rule-run'), restricted.statements('derived-edge-support')];
     expect(run).toContain('AND NOT a:`Vault` WITH a ORDER BY');
-    expect(run?.match(/WHERE b <> a AND NOT m1:`Vault` AND NOT b:`Vault`/g)).toHaveLength(1);
+    expect(run?.match(/WHERE b <> a AND NOT m1:`Vault` AND NOT b:`Vault`/g)).toHaveLength(2);
     expect(support).toContain('AND NOT a:`Vault` WITH a ORDER BY');
     expect(support).toContain('AND NOT b:`Vault` WITH a, b ORDER BY');
-    expect(support).toContain('any(n IN nodes(p) WHERE n:`Vault`)');
+    expect(support?.match(/WHERE b <> a AND NOT m1:`Vault` AND NOT b:`Vault`/g)).toHaveLength(1);
     await restricted.app.close();
   });
 
@@ -106,26 +107,27 @@ async function checkedRig(hidden: Hidden, respond: (call: ExecuteCall) => Promis
 
 const withoutTrace = (body: string): string => body.replace(/"traceId":"[^"]*"/, '');
 const rowsOf = (count: number) => (): Promise<ExecuteOutcome> => Promise.resolve<ExecuteOutcome>({ status: 'rows', rows: Array.from({ length: count }, (_unused, index) => chain('A-1', 'A-2', `D-${index + 1}`)) });
-const CHAIN = '(a)-[:`USES_TOOL`]-(m1:`Tool`)-[:`USES_TOOL`]-(b:`Maker`)';
-const SUPPORTS = `CALL { WITH a, b CALL { WITH a, b MATCH ${CHAIN} WHERE b <> a AND coalesce(coalesce(m1.\`isCommon\`), false) <> true RETURN DISTINCT m1 LIMIT $limit + 1 } CALL { WITH a, b, m1 OPTIONAL MATCH p = ${CHAIN} RETURN p LIMIT 1 } RETURN count(*) AS tuples, collect(p) AS paths }`;
-const JUDGED = 'WITH paths WHERE tuples <= $limit AND size(paths) = tuples AND none(p IN paths WHERE any(n IN nodes(p) WHERE n:';
+const withoutSecret = (statement: readonly string[]): string => statement.join('\n').replace(/ AND NOT \w+:`Secret`/g, '');
 
 describe('the supports of a derived relationship for a person something is hidden from', () => {
-  it('are read without the hidden labels, at most one over the cap, and answer only when all can be seen', async () => {
-    const restricted = await checkedRig({ entityTypes: ['secret'] });
+  it('are read by the statement of anyone, with the hidden label refused on every node', async () => {
+    const [restricted, free] = [await checkedRig({ entityTypes: ['secret'] }), await checkedRig({})];
     await restricted.edge();
-    expect(restricted.statement().slice(2)).toEqual([SUPPORTS, `${JUDGED}\`Secret\`))`, 'UNWIND paths AS p', 'RETURN p']);
-    await restricted.app.close();
+    await free.edge();
+    expect(restricted.statement().join('\n').match(/NOT (a|b|m1):`Secret`/g)).toEqual(['NOT a:`Secret`', 'NOT b:`Secret`', 'NOT m1:`Secret`', 'NOT b:`Secret`']);
+    expect(withoutSecret(restricted.statement())).toBe(free.statement().join('\n'));
+    for (const rig of [restricted, free]) await rig.app.close();
   });
 
-  it('are still bounded by the cap when only a relationship type is hidden', async () => {
-    const restricted = await checkedRig({ relationshipTypes: ['OTHER'] });
+  it('are read by the statement of anyone when only a relationship type the rule does not go through is hidden', async () => {
+    const [restricted, free] = [await checkedRig({ relationshipTypes: ['OTHER'] }), await checkedRig({})];
     await restricted.edge();
-    expect(restricted.statement().slice(2, 4)).toEqual([SUPPORTS, `${JUDGED.slice(0, -2)}false))`]);
-    await restricted.app.close();
+    await free.edge();
+    expect(restricted.statement()).toEqual(free.statement());
+    for (const rig of [restricted, free]) await rig.app.close();
   });
 
-  it('give the answer of a person nothing is hidden from when the check passes, and the body of every NOT_FOUND when it gives no row', async () => {
+  it('give the answer of a person nothing is hidden from for the same rows, and the body of every NOT_FOUND when there is no row', async () => {
     const [restricted, free] = [await checkedRig({ entityTypes: ['secret'] }, rowsOf(3)), await checkedRig({}, rowsOf(3))];
     const [seen, whole] = [await restricted.edge(), await free.edge()];
     expect(derivedEdgeDetailSchema.parse(seen.json())).toEqual(derivedEdgeDetailSchema.parse(whole.json()));
@@ -138,16 +140,36 @@ describe('the supports of a derived relationship for a person something is hidde
     for (const rig of [restricted, free, hidden, missing]) await rig.app.close();
   });
 
-  it('refuse a read that gives more rows than the cap, before a row is used or the read is logged', async () => {
+  it('answer past the cap as anyone is answered: the chains of the cap, a lower bound and a read logged as cut', async () => {
     const [restricted, free] = [await checkedRig({ entityTypes: ['secret'] }, rowsOf(26)), await checkedRig({}, rowsOf(26))];
-    expect(answerOf(await restricted.edge())).toEqual([500, 'INTERNAL_ERROR']);
+    const [seen, whole] = [await restricted.edge(), await free.edge()];
+    expect(derivedEdgeDetailSchema.parse(seen.json())).toEqual(derivedEdgeDetailSchema.parse(whole.json()));
+    expect(derivedEdgeDetailSchema.parse(seen.json()).supports.count).toMatchObject({ value: 25, quality: 'lowerBound' });
     const end = (stableId: string) => ({ sourceId: 'demo', entityType: 'maker', stableId });
-    const readLog = createReadLog();
-    await expect(restricted.gate.run(gateRequest({ sourceId: 'demo', templateId: 'derived-edge-support', params: { ruleId: 'shared-tool', ends: [end('A-1'), end('A-2')] }, limit: 25, readLog }))).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
-    expect(readLog.entries()).toEqual([]);
-    // a person nothing is hidden from reads one over the cap to learn that the read was cut
-    expect(derivedEdgeDetailSchema.parse((await free.edge()).json()).supports.count).toMatchObject({ value: 25, quality: 'lowerBound' });
+    const logged = async (rig: typeof restricted) => {
+      const readLog = createReadLog();
+      const page = await rig.gate.run(gateRequest({ sourceId: 'demo', templateId: 'derived-edge-support', params: { ruleId: 'shared-tool', ends: [end('A-1'), end('A-2')] }, limit: 25, readLog }));
+      return [page.hasMore, readLog.entries().map((entry) => entry.partial)];
+    };
+    expect(await logged(restricted)).toEqual([true, [true]]);
+    expect(await logged(free)).toEqual([true, [true]]);
     for (const rig of [restricted, free]) await rig.app.close();
+  });
+
+  it('are not found for anyone when no chain within the cap can be described, though one past it could be', async () => {
+    const unnamed = (index: number) => {
+      const [a, tool, b] = [account('A-1'), plainNode(['Tool'], {}), account('A-2')];
+      return pathOf(a, [
+        { relationship: uses(a, tool, `A-1-${index}`), end: tool },
+        { relationship: uses(b, tool, `A-2-${index}`), end: b },
+      ]);
+    };
+    const rows = () => Promise.resolve<ExecuteOutcome>({ status: 'rows', rows: [...Array.from({ length: 25 }, (_unused, index) => unnamed(index)), chain('A-1', 'A-2', 'D-1')] });
+    const [restricted, free, none] = [await checkedRig({ entityTypes: ['secret'] }, rows), await checkedRig({}, rows), await checkedRig({})];
+    const [seen, whole, gone] = [await restricted.edge(), await free.edge(), await none.edge()];
+    expect([seen.statusCode, withoutTrace(seen.body)]).toEqual([404, withoutTrace(gone.body)]);
+    expect([whole.statusCode, withoutTrace(whole.body)]).toEqual([404, withoutTrace(gone.body)]);
+    for (const rig of [restricted, free, none]) await rig.app.close();
   });
 
   it('fail as any read does', async () => {
@@ -160,22 +182,16 @@ describe('the supports of a derived relationship for a person something is hidde
 });
 
 describe('the ends of a derived rule for a person something is hidden from', () => {
-  it('are listed from the supports judged, each once those can all be seen, with no limit before that', async () => {
-    const restricted = await checkedRig({ entityTypes: ['secret'] });
+  it('are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see', async () => {
+    const [restricted, free] = [await checkedRig({ entityTypes: ['secret'] }), await checkedRig({})];
     await restricted.derive();
-    expect(restricted.statement('derived-rule-run').slice(1)).toEqual([
-      `CALL { WITH a CALL { WITH a MATCH ${CHAIN} WHERE b <> a AND NOT m1:\`Secret\` AND NOT b:\`Secret\` AND coalesce(coalesce(m1.\`isCommon\`), false) <> true RETURN DISTINCT b }`,
-      'CALL { WITH b MATCH (c:`Maker`) USING INDEX SEEK c:`Maker`(`makerId`) WHERE c.`makerId` IN [toStringOrNull(b.`makerId`), CASE WHEN toStringOrNull(toIntegerOrNull(toStringOrNull(b.`makerId`))) = toStringOrNull(b.`makerId`) THEN toIntegerOrNull(toStringOrNull(b.`makerId`)) END] AND NOT c:`Secret` RETURN c ORDER BY elementId(c) LIMIT 1 }',
-      'WITH a, b, c WHERE c = b',
-      SUPPORTS,
-      `${JUDGED}\`Secret\`)) AND size(paths) > 0`,
-      'RETURN head(paths) AS p LIMIT $limit + 1 }',
-      'RETURN p',
-    ]);
-    await restricted.app.close();
+    await free.derive();
+    expect(restricted.statement('derived-rule-run').join('\n').match(/NOT (a|b|m1):`Secret`/g)).toEqual(['NOT a:`Secret`', 'NOT m1:`Secret`', 'NOT b:`Secret`', 'NOT m1:`Secret`', 'NOT b:`Secret`']);
+    expect(withoutSecret(restricted.statement('derived-rule-run'))).toBe(free.statement('derived-rule-run').join('\n'));
+    for (const rig of [restricted, free]) await rig.app.close();
   });
 
-  it('refuse a decision that changed after the request was planned, so a narrowed list is never called exact', async () => {
+  it('refuse a decision that changed after the request was planned, so no answer is of a view it was not planned for', async () => {
     let decisions = 0;
     const policy = restrictingPolicy({});
     const decide = policy.decideSource;
@@ -188,7 +204,7 @@ describe('the ends of a derived rule for a person something is hidden from', () 
     await app.app.close();
   });
 
-  it('keep the derived edge of an end the statement established', async () => {
+  it('keep the derived edge of an end the statement lists', async () => {
     const [restricted, free] = [await checkedRig({ entityTypes: ['secret'] }, rowsOf(1)), await checkedRig({}, rowsOf(1))];
     const [seen, whole] = [await restricted.derive(), await free.derive()];
     const [first] = derivedNeighborsResponseSchema.parse(seen.json()).results;
@@ -208,23 +224,27 @@ describe('the ends of a derived rule for a person something is hidden from', () 
 });
 
 describe('the count of a derived rule for a person something is hidden from', () => {
-  const countsOf = async (hidden: Hidden, rows: () => Promise<ExecuteOutcome>) => {
-    const app = await checkedRig(hidden, rows);
+  const countsOf = async (hidden: Hidden, respond: (call: ExecuteCall) => Promise<ExecuteOutcome>) => {
+    const app = await checkedRig(hidden, respond);
     const answer = derivedNeighborsResponseSchema.parse((await app.derive()).json());
     await app.app.close();
     return answer;
   };
 
-  it('is a lower bound of the ends listed, and never exact', async () => {
-    expect((await countsOf({ entityTypes: ['secret'] }, rowsOf(1))).results[0]?.count).toEqual({ value: 1, quality: 'lowerBound', scope: 'derived:neighbors' });
-    expect((await countsOf({}, rowsOf(1))).results[0]?.count).toEqual({ value: 1, quality: 'exact', scope: 'derived:neighbors' });
+  it('is labelled as anyone’s: exact when the read was not cut, a lower bound of the cap when it was', async () => {
+    const ends = (count: number) => (): Promise<ExecuteOutcome> => Promise.resolve<ExecuteOutcome>({ status: 'rows', rows: Array.from({ length: count }, (_unused, index) => chain('A-1', `B-${index + 1}`, `D-${index + 1}`)) });
+    for (const hidden of [{ entityTypes: ['secret'] }, {}]) {
+      expect((await countsOf(hidden, ends(25))).results[0]?.count).toEqual({ value: 25, quality: 'exact', scope: 'derived:neighbors' });
+      expect((await countsOf(hidden, ends(26))).results[0]?.count).toEqual({ value: 25, quality: 'lowerBound', scope: 'derived:neighbors' });
+    }
   });
 
-  it('has no number when no end is listed', async () => {
+  it('is an exact 0 when no end is listed, as for anyone', async () => {
     const none = () => Promise.resolve<ExecuteOutcome>({ status: 'rows', rows: [] });
     // an entity with no listed end is read, so that one that is not there is not found; the scripted source holds none
     const rows = (call: ExecuteCall): Promise<ExecuteOutcome> => (call.templateId === 'entity-load' ? Promise.resolve({ status: 'rows', rows: [{ n: account('A-1') }] }) : none());
-    expect((await countsOf({ entityTypes: ['secret'] }, rows as () => Promise<ExecuteOutcome>)).results[0]?.count).toEqual({ quality: 'unknown', scope: 'derived:neighbors' });
-    expect((await countsOf({}, rows as () => Promise<ExecuteOutcome>)).results[0]?.count).toEqual({ value: 0, quality: 'exact', scope: 'derived:neighbors' });
+    for (const hidden of [{ entityTypes: ['secret'] }, {}]) {
+      expect((await countsOf(hidden, rows)).results[0]?.count).toEqual({ value: 0, quality: 'exact', scope: 'derived:neighbors' });
+    }
   });
 });

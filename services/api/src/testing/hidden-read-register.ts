@@ -89,10 +89,10 @@ const searched: Proof = { file: 'search/search-hidden-types.test.ts', title: 'an
 const nextPage: Proof = { file: 'search/search-hidden-types.test.ts', title: 'answers the next page of %s as the source without the hidden records would' };
 const expanded: Proof = { file: 'graph/expand-hidden-types.test.ts', title: 'refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit' };
 const derivedAnswer: Proof = { file: 'graph/derived-hidden-types.test.ts', title: 'answer as if the mapping did not declare a rule that goes through a restricted type' };
-const judgedRun: Proof = { file: 'graph/derived-hidden-types.test.ts', title: 'are listed from the supports judged, each once those can all be seen, with no limit before that' };
-const judgedSupport: Proof = { file: 'graph/derived-hidden-types.test.ts', title: 'are read without the hidden labels, at most one over the cap, and answer only when all can be seen' };
-const judgedOnServer: Proof = { file: 'gate/hidden-types.container.test.ts', title: 'keep a derived pair only when every support of it can be seen, below, at and past the cap, whatever the order the server finds them in' };
-const routesOnServer: Proof = { file: 'gate/hidden-types.container.test.ts', title: 'answer the two derived routes of a restricted person with only the pairs whose every support can be seen, and a count that claims no more' };
+const listedAsAnyone: Proof = { file: 'graph/derived-hidden-types.test.ts', title: 'are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see' };
+const readAsAnyone: Proof = { file: 'graph/derived-hidden-types.test.ts', title: 'are read by the statement of anyone, with the hidden label refused on every node' };
+const chainsOnServer: Proof = { file: 'gate/hidden-types.container.test.ts', title: 'read a derived pair from the chains that can be seen alone, below, at and past the cap, whatever the order the server finds them in' };
+const routesOnServer: Proof = { file: 'gate/hidden-types.container.test.ts', title: 'answer the derived routes and a saved derived link of a restricted person as a graph without the hidden records is answered' };
 const edgeAnswer: Proof = { file: 'edges/edge-hidden-types.test.ts', title: 'answers %s with NOT_FOUND, records the refusal and reads nothing' };
 const linkedAnswer: Proof = { file: 'graph/template-hidden-types.test.ts', title: 'refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included' };
 const sharedAnswer: Proof = { file: 'graph/template-hidden-types.test.ts', title: 'refuses a hidden label on every node of a shared-attribute run and its count, the stop-list check included' };
@@ -156,8 +156,8 @@ export const HIDDEN_READ_REGISTER: Readonly<Record<string, ReadRow>> = {
   }),
   'expand-count': user([expanded], { 'filters': [counted('item', { filters: [code] }), 2], 'a window': [counted('person', window), 3], 'a window over an untimed type': [counted('item', window), 2] }),
 
-  'derived-rule-run': user([failsClosed, derivedAnswer, judgedRun, judgedOnServer, routesOnServer], { 'a stop-listed middle': [{ ...anchor, ruleId: 'through-item' }, 4], 'two middles': [{ ...anchor, ruleId: 'through-vault' }, 5] }),
-  'derived-edge-support': user([failsClosed, derivedAnswer, judgedSupport, judgedOnServer, routesOnServer], { 'a stop-listed middle': [{ ruleId: 'through-item', ends }, 2], 'two middles': [{ ruleId: 'through-vault', ends }, 2] }),
+  'derived-rule-run': user([failsClosed, derivedAnswer, listedAsAnyone, chainsOnServer, routesOnServer], { 'a stop-listed middle': [{ ...anchor, ruleId: 'through-item' }, 5], 'two middles': [{ ...anchor, ruleId: 'through-vault' }, 7] }),
+  'derived-edge-support': user([failsClosed, derivedAnswer, readAsAnyone, chainsOnServer, routesOnServer], { 'a stop-listed middle': [{ ruleId: 'through-item', ends }, 4], 'two middles': [{ ruleId: 'through-vault', ends }, 5] }),
   'shared-attribute': user([failsClosed, sharedAnswer], { 'no stop list': [shares('OWNS'), 3], 'a stop list': [shares('OPENS'), 4], 'a window': [shares('OPENS', window), 4] }),
   'shared-attribute-count': user([sharedAnswer], { 'no stop list': [shares('OWNS'), 4], 'a stop list': [shares('OPENS'), 5], 'a window': [shares('OPENS', window), 5] }),
   'linked-entities': user([failsClosed, linkedAnswer], { 'one hop': [linked({}), 2], 'two hops past a stop list': [linked({ maxHops: 2 }), 7], 'both directions': [linked({ direction: 'both', maxHops: 2 }), 7], 'a window': [linked({ maxHops: 2, ...window }), 7] }),
@@ -186,7 +186,7 @@ export const MATCH_SITES: Readonly<Record<string, number>> = {
   'render.ts': 4,
   'templates/aggregate-statement.ts': 5,
   'templates/degree-probe.ts': 1,
-  'templates/derived-rule-statement.ts': 10,
+  'templates/derived-rule-statement.ts': 7,
   'templates/entity-load-many.ts': 1,
   'templates/entity-load.ts': 1,
   'templates/expand-statement.ts': 7,

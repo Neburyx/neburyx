@@ -211,20 +211,21 @@ that are there.
 | derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | answer no rules and no error, and run nothing, when every rule goes through a restricted type |
 | derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a hidden label on every node of the chain, in the run and in the support read |
 | derived-links | hidden types | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with one body, for an unknown source, an unknown entity type and a source the person may not read, and audits the denial |
-| derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | are listed from the supports judged, each once those can all be seen, with no limit before that |
+| derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see |
 | derived-links | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | answer no rules and no error, and run nothing, when every rule goes through a restricted type |
-| derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are listed from the supports judged, each once those can all be seen, with no limit before that |
+| derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see |
 | derived-links | derived links | `services/api/src/graph/derived-neighbors-route.test.ts` | neither counts nor returns a derived edge whose end the person cannot see, nor its other end, middle entity or supporting edges, and says nothing of it: no warning, no count of what was left out |
-| derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | keep the derived edge of an end the statement established |
-| derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | has no number when no end is listed |
-| derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | is a lower bound of the ends listed, and never exact |
+| derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | keep the derived edge of an end the statement lists |
+| derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see |
+| derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | is an exact 0 when no end is listed, as for anyone |
+| derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | is labelled as anyone’s: exact when the read was not cut, a lower bound of the cap when it was |
 | derived-links | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | derived-links | masked values | `services/api/src/graph/derived-neighbors-route.test.ts` | masks the personal properties of the nodes when masking is asked |
 | derived-links | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
 | derived-links | conditions on a masked property | `services/api/src/graph/derived-neighbors-route.test.ts` | answers INVALID_REQUEST, reading nothing, when masking is asked and the stop list of the rule is personal data |
 | derived-links | access changed since | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with nothing read, when access to the source ends after the check in front |
-| derived-links | access changed since | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a decision that changed after the request was planned, so a narrowed list is never called exact |
+| derived-links | access changed since | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a decision that changed after the request was planned, so no answer is of a view it was not planned for |
 | derived-links | access changed since | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed |
 | entity-and-edge-reads | source grant | `services/api/src/investigations/source-access.test.ts` | answers an entity read as an unconfigured source and as a missing entity, whatever the type and ID |
 | entity-and-edge-reads | source grant | `services/api/src/investigations/source-access.test.ts` | answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial |
@@ -243,8 +244,8 @@ that are there.
 | entity-and-edge-reads | hidden types | `services/api/src/graph/read-refs.test.ts` | lists as missing an aggregate that the gate takes one end out of after the read |
 | entity-and-edge-reads | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | entity-and-edge-reads | derived links | `services/api/src/graph/read-refs-hidden-types.test.ts` | asks nothing about a restricted reference and answers it as missing, in its place |
-| entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are read without the hidden labels, at most one over the cap, and answer only when all can be seen |
-| entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a read that gives more rows than the cap, before a row is used or the read is logged |
+| entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are read by the statement of anyone, with the hidden label refused on every node |
+| entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | answer past the cap as anyone is answered: the chains of the cap, a lower bound and a read logged as cut |
 | entity-and-edge-reads | derived links | `services/api/src/gate/derived-edge-support.test.ts` | drops the derived edge when an end is hidden |
 | entity-and-edge-reads | counts | `services/api/src/graph/entity-degree-hidden-types.test.ts` | holds no precomputed degree or its date when the record is read as %s |
 | entity-and-edge-reads | counts | `services/api/src/edges/edge-hidden-types.test.ts` | refuses a hidden label on both ends of an aggregate before its sample and its count |
@@ -424,7 +425,7 @@ that are there.
 | evidence-packs | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers an evidence capture of a hidden type as one of a type the source never declared |
 | evidence-packs | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |
 | evidence-packs | hidden types | `services/api/src/evidence/pack-read-route.test.ts` | refuses the %s of a pack that names an element the source no longer answers, and serves it once it does again |
-| evidence-packs | derived links | `services/api/src/exports/export-hidden-types.test.ts` | capture a derived link only from supports judged for what is hidden from the person |
+| evidence-packs | derived links | `services/api/src/exports/export-hidden-types.test.ts` | capture a derived link past the cap as anyone’s capture does, for a person something is hidden from |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence, whatever preview is kept |
 | evidence-packs | counts | `services/api/src/graph/capture-reader.test.ts` | states no number of what the pack does not list, a zero among them |

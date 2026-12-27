@@ -184,11 +184,6 @@ export async function executeRead(
     deps.logger.warn({ event: 'gate.hidden_record', templateId: template.id }, 'gate read returned a record its statement should have left out');
     throw new AppError('INTERNAL_ERROR');
   }
-  // the judged supports of a pair are at most the limit, so more rows mean the statement lost its bound: nothing is made of them and the read is not logged
-  if (rendered.supportsChecked === true && template.derivedSupport !== undefined && outcome.status === 'rows' && outcome.rows.length > limit) {
-    deps.logger.warn({ event: 'gate.read_cut', templateId: template.id }, 'gate read of judged supports returned more rows than its limit');
-    throw new AppError('INTERNAL_ERROR', undefined, 'read-cut');
-  }
   switch (outcome.status) {
     case 'timeout':
       if (template.partialOnTimeout === true && outcome.rows !== undefined && outcome.rows.length > 0) {

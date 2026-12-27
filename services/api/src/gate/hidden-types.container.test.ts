@@ -18,6 +18,8 @@ import { makeWebRoot } from '../testing/web-root.js';
 import { assembleGate, defaultCatalog } from './assemble.js';
 import type { CursorPosition } from './cursor/codec.js';
 import { renderTemplate } from './render.js';
+import { DERIVED_EDGE_SUPPORT_ID } from './templates/derived-edge-support.js';
+import { DERIVED_RULE_RUN_ID } from './templates/derived-rule-run.js';
 import type { SourceAllowlist } from './types.js';
 
 // Every case of the register against a real server. It starts one Community container from a local image with `docker run`, makes a small graph in it in which hidden records stand beside
@@ -128,9 +130,6 @@ const INDEXES = [
 
 const cases = Object.entries(HIDDEN_READ_REGISTER).flatMap(([id, row]) => (row.kind === 'user' ? Object.entries(row.cases).map(([name, [params]]) => ({ id, name: `${id}: ${name}`, params })) : []));
 
-/** The two derived statements keep a pair only when all of its supports can be seen, which is not what is left once the hidden records are gone: they have a case of their own. */
-const DERIVED: ReadonlySet<string> = new Set(['derived-rule-run', 'derived-edge-support']);
-
 interface PathNode {
   readonly labels: readonly string[];
   readonly properties: { readonly id: string };
@@ -165,8 +164,14 @@ async function recordsOf(session: Session, id: string, params: object, allowlist
   return result.records.map((record) => plainRow(record.toObject()));
 }
 
-/** Each row as text, so that two reads can be compared whole. */
-const rowsOf = async (...read: Parameters<typeof recordsOf>): Promise<readonly string[]> => (await recordsOf(...read)).map((row) => JSON.stringify(row));
+/** The statements that are not paged and state no order, so the server may give their rows in any. */
+const UNORDERED: ReadonlySet<string> = new Set([DERIVED_RULE_RUN_ID, DERIVED_EDGE_SUPPORT_ID]);
+
+/** Each row as text, so that two reads can be cases whole. */
+const rowsOf = async (...read: Parameters<typeof recordsOf>): Promise<readonly string[]> => {
+  const rows = (await recordsOf(...read)).map((row) => JSON.stringify(row));
+  return UNORDERED.has(read[1]) ? [...rows].sort() : rows;
+};
 
 /** The position a page of one row of the case leaves, for a template that is read page by page. */
 async function positionAfterOne(session: Session, id: string, params: object, allowlist: SourceAllowlist): Promise<CursorPosition | undefined> {
@@ -276,40 +281,41 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
     expect(seeking).toBeGreaterThan(0);
   }, READS_LIMIT_MS);
 
-  it('keep a derived pair only when every support of it can be seen, below, at and past the cap, whatever the order the server finds them in', async () => {
+  it('read a derived pair from the chains that can be seen alone, below, at and past the cap, whatever the order the server finds them in', async () => {
     await seedSupports((cypher, parameters) => session().run(cypher, parameters));
     const restricted = restrictedAllowlist();
     const { hidden: _hidden, ...today } = restricted;
     const ref = (stableId: string) => ({ sourceId: 'demo', entityType: 'person', stableId });
     const rules = [
-      { ruleId: 'through-item', ends: Object.fromEntries(Object.entries(THROUGH_ITEM).map(([end, kinds]) => [end, { hidden: kinds.includes('h'), tuples: kinds.filter((kind) => kind === '.' || kind === '-').length }])) },
-      { ruleId: 'through-vault', ends: Object.fromEntries(Object.entries(THROUGH_VAULT).map(([end, tuples]) => [end, { hidden: tuples.some((tuple) => tuple.includes('h')), tuples: tuples.length }])) },
+      { ruleId: 'through-item', ends: Object.fromEntries(Object.entries(THROUGH_ITEM).map(([end, kinds]) => [end, kinds.filter((kind) => kind === '.' || kind === '-').length])) },
+      { ruleId: 'through-vault', ends: Object.fromEntries(Object.entries(THROUGH_VAULT).map(([end, tuples]) => [end, tuples.filter((tuple) => !tuple.includes('h')).length])) },
     ];
+    const supportsOf = async (ruleId: string, end: string, allowlist: SourceAllowlist, limit: number) => pathsOfRows(await recordsOf(session(), 'derived-edge-support', { ruleId, ends: [ref('da'), ref(end)] }, allowlist, limit));
+    const endsOfRun = async (ruleId: string, allowlist: SourceAllowlist, limit: number) => pathsOfRows(await recordsOf(session(), 'derived-rule-run', { entityType: 'person', stableId: 'da', ruleId }, allowlist, limit));
+    const hiddenIn = (paths: Awaited<ReturnType<typeof supportsOf>>) => paths.flatMap((path) => path.nodes).filter((found) => found.labels.includes(HIDDEN_LABEL));
     for (const limit of [1, 2, 25]) {
       for (const { ruleId, ends } of rules) {
-        const established = Object.entries(ends).filter(([, pair]) => !pair.hidden && pair.tuples <= limit);
-        for (const [end, pair] of Object.entries(ends)) {
-          const paths = pathsOfRows(await recordsOf(session(), 'derived-edge-support', { ruleId, ends: [ref('da'), ref(end)] }, restricted, limit));
-          expect(paths.length, `${ruleId} ${end} at ${limit}`).toBe(pair.hidden || pair.tuples > limit ? 0 : pair.tuples);
-          expect(paths.flatMap((path) => path.nodes).filter((found) => found.labels.includes(HIDDEN_LABEL))).toEqual([]);
+        for (const [end, chains] of Object.entries(ends)) {
+          const paths = await supportsOf(ruleId, end, restricted, limit);
+          expect(paths.length, `${ruleId} ${end} at ${limit}`).toBe(Math.min(chains, limit + 1));
+          expect(hiddenIn(paths)).toEqual([]);
         }
-        const listed = pathsOfRows(await recordsOf(session(), 'derived-rule-run', { entityType: 'person', stableId: 'da', ruleId }, restricted, limit));
-        // the ends that are left out take no place: as many as the limit and one more are read of the established ones alone
-        expect(listed.length, `${ruleId} at ${limit}`).toBe(Math.min(established.length, limit + 1));
-        expect(established.map(([end]) => end)).toEqual(expect.arrayContaining(listed.map((path) => path.end)));
+        const seen = Object.keys(ends).filter((end) => (ends[end] ?? 0) > 0);
+        const listed = await endsOfRun(ruleId, restricted, limit);
+        // an end with no chain that can be seen takes no place: as many as the limit and one more are read of the others alone
+        expect(listed.length, `${ruleId} at ${limit}`).toBe(Math.min(seen.length, limit + 1));
+        expect(seen).toEqual(expect.arrayContaining(listed.map((path) => path.end)));
         expect(new Set(listed.map((path) => path.end)).size).toBe(listed.length);
-        expect(listed.flatMap((path) => path.nodes).filter((found) => found.labels.includes(HIDDEN_LABEL))).toEqual([]);
+        expect(hiddenIn(listed)).toEqual([]);
       }
     }
-    // without the check the same graph shows the pairs, so the equal answers above are the check's
-    for (const { ruleId, ends } of rules) {
-      const unguarded = pathsOfRows(await recordsOf(session(), 'derived-rule-run', { entityType: 'person', stableId: 'da', ruleId }, today, 25));
-      expect(unguarded.map((path) => path.end).sort()).toEqual(Object.keys(ends).sort());
-    }
+    // with nothing hidden the same graph gives the other chains and ends, so what is missing above is missing for the label
+    for (const { ruleId, ends } of rules) expect((await endsOfRun(ruleId, today, 25)).map((path) => path.end).sort()).toEqual(Object.keys(ends).sort());
+    expect(await supportsOf('through-item', 'e1h', today, 25)).toHaveLength(2);
     await session().run('MATCH (n) WHERE n.derivedCase DETACH DELETE n');
   }, READS_LIMIT_MS);
 
-  it('answer the two derived routes of a restricted person with only the pairs whose every support can be seen, and a count that claims no more', async () => {
+  it('answer the derived routes and a saved derived link of a restricted person as a graph without the hidden records is answered', async () => {
     const query: Run = (cypher, parameters) => session().run(cypher, parameters);
     for (const index of DERIVED_CASE_INDEXES) await query(index);
     await seedSupports(query);
@@ -325,7 +331,7 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
       const close = () => executor.close();
       try {
         const parts = assembleGate({ mapping, seams, executor, logger, clock: () => Date.now(), declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS });
-        const app = await buildApp({ webRoot, logger, store: memoryAppStore(), mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
+        const app = await buildApp({ webRoot, logger, store: opening.store, mapping, declaredTypesOf, gate: parts.gate, indexes: parts.indexes, catalog: parts.catalog, seams, referenceKeys: TEST_REFERENCE_KEYS });
         return {
           app,
           close: async () => {
@@ -351,8 +357,7 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
     const shown = new Map<string, readonly string[]>();
     const unguarded = new Map<string, readonly string[]>();
     const later = new Map<string, { readonly position: CursorPosition; readonly shown: readonly string[]; readonly unguarded: readonly string[] }>();
-    const compared = cases.filter(({ id }) => !DERIVED.has(id));
-    for (const { id, name, params } of compared) {
+    for (const { id, name, params } of cases) {
       shown.set(name, await rowsOf(session(), id, params, restricted));
       unguarded.set(name, await rowsOf(session(), id, params, today));
       const position = await positionAfterOne(session(), id, params, restricted);
@@ -362,7 +367,7 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
     const empty: string[] = [];
     const unmoved: string[] = [];
     const movedLater = new Set<string>();
-    for (const { id, name, params } of compared) {
+    for (const { id, name, params } of cases) {
       const without = await rowsOf(session(), id, params, today);
       expect(shown.get(name), name).toEqual(without);
       if (without.length === 0) empty.push(name);
@@ -375,7 +380,7 @@ describe.skipIf(IMAGE === undefined)('the statements of a restricted person on a
       if (next.length > 0 && JSON.stringify(page.unguarded) !== JSON.stringify(next)) movedLater.add(id);
     }
     const paged = [...new Set(cases.filter(({ id }) => templateOf(id).paged && templateOf(id).nextPosition !== undefined).map(({ id }) => id))];
-    process.stderr.write(`hidden reads: ${compared.length} cases, ${empty.length} with no row, ${unmoved.length} that the hidden records did not move; ${later.size} later pages, ${movedLater.size} of ${paged.length} paged templates with a later page the hidden records moved\n`);
+    process.stderr.write(`hidden reads: ${cases.length} cases, ${empty.length} with no row, ${unmoved.length} that the hidden records did not move; ${later.size} later pages, ${movedLater.size} of ${paged.length} paged templates with a later page the hidden records moved\n`);
     // each case reads something, and the hidden records would have changed it: without both, equal answers would prove nothing
     expect({ empty, unmoved }).toEqual({ empty: [], unmoved: [] });
     expect(paged.filter((id) => !movedLater.has(id))).toEqual([]);
