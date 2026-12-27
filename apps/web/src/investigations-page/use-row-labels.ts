@@ -29,7 +29,7 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
   const [labels, setLabels] = useState<ReadonlyMap<string, ReadLabel & { readonly sourceId: string }>>(new Map());
   const [dropped, setDropped] = useState(0);
   /** What was asked for, and under which access. */
-  const asked = useRef(new Map<string, string | undefined>());
+  const asked = useRef(new Map<string, { under: string | undefined }>());
   const abort = useRef(new AbortController());
   const current = useRef(listKey);
   current.current = listKey;
@@ -57,32 +57,41 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
       if (start === null || item.sourceState !== 'available') continue;
       const key = keyOf(item);
       // asked under another access, it is asked again: what was not there then may be now
-      if (asked.current.has(key) && under.current.moved(item.sourceId, asked.current.get(key))) asked.current.delete(key);
+      const before = asked.current.get(key);
+      if (before !== undefined && under.current.moved(item.sourceId, before.under)) asked.current.delete(key);
       if (asked.current.has(key) || !admitted.current(item)) continue;
-      asked.current.set(key, under.current.now(item.sourceId));
       bySource.set(item.sourceId, [...(bySource.get(item.sourceId) ?? []), item]);
     }
     for (const [sourceId, rows] of bySource) {
       const entities = rows.flatMap((item) => (item.startingEntity === null || item.startingEntity.stableId === undefined ? [] : [{ sourceId, entityType: item.startingEntity.entityType, stableId: item.startingEntity.stableId }]));
+      // only the latest asking about a row says anything about it
+      const asking = { under: under.current.now(sourceId) };
+      for (const item of rows) asked.current.set(keyOf(item), asking);
       // one read of the source: 10 s at most
       const { signal: held } = abort.current;
       void boundedRead((signal) => client.readRefs({ sourceId, mask: true, entities, edges: [], aggregates: [], derived: [] }, signal), held).then((result) => {
         if (held.aborted) return;
+        const mine = rows.filter((item) => asked.current.get(keyOf(item)) === asking);
+        if (mine.length === 0) return;
         if (current.current !== listKey) {
-          for (const item of rows) asked.current.delete(keyOf(item));
+          for (const item of mine) asked.current.delete(keyOf(item));
           setDropped((count) => count + 1);
           return;
         }
         if (!result.ok) {
           // asked again at the next read of the list
-          for (const item of rows) asked.current.delete(keyOf(item));
+          for (const item of mine) asked.current.delete(keyOf(item));
           return;
         }
-        for (const item of rows) asked.current.set(keyOf(item), result.value.access);
+        asking.under = result.value.access;
+        const answeredRows = new Set(mine.map(keyOf));
         setLabels((held) => {
           const next = new Map(held);
-          for (const item of rows) next.delete(keyOf(item));
-          for (const node of result.value.nodes) next.set(`${node.ref.sourceId}\u0000${node.ref.entityType}\u0000${node.ref.stableId}`, { title: shownTitle(node.display), access: result.value.access, sourceId: node.ref.sourceId });
+          for (const key of answeredRows) next.delete(key);
+          for (const node of result.value.nodes) {
+            const key = `${node.ref.sourceId}\u0000${node.ref.entityType}\u0000${node.ref.stableId}`;
+            if (answeredRows.has(key)) next.set(key, { title: shownTitle(node.display), access: result.value.access, sourceId: node.ref.sourceId });
+          }
           return next;
         });
         // the record is behind the answer
