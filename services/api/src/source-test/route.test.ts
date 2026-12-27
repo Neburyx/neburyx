@@ -1,13 +1,17 @@
 import { rmSync } from 'node:fs';
 import pino from 'pino';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildOpenApiDocument, sourceTestReportSchema } from '@neburyx/contracts';
 import { buildApp } from '../app.js';
 import { communitySeams } from '../seams/community-seams.js';
+import type { Principal } from '../seams/seams.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 import { memoryAppStore } from '../testing/app-store.js';
-import { TestExecutor } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
+import { testSourceGate } from '../testing/source-gate.js';
 import { fakeSourceTester, SERVER_ROW, serverExecutor } from '../testing/source-tester.js';
+import { createSourceTester } from './tester.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const webRoot = makeWebRoot();
@@ -29,6 +33,33 @@ describe('POST /v1/sources/{id}/test', () => {
     const response = await app.inject({ method: 'POST', url: '/v1/sources/alpha/test' });
     expect(response.statusCode).toBe(404);
     expect(parts.executor.calls).toEqual([]);
+    await app.close();
+  });
+
+  const STARTED: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'alpha', viewSensitive: false }] };
+
+  it.each([
+    ['the role changed', { ...STARTED, role: 'administrator' as const }, 409, 'CONFLICT'],
+    ['the grant withdrawn', { ...STARTED, grantsVersion: 2, grants: [] }, 404, 'NOT_FOUND'],
+    ['the person disabled', undefined, 401, 'UNAUTHENTICATED'],
+    ['nothing changed', STARTED, 200, undefined],
+  ])('stores the report only for the person who asked for it, as they still are: %s while the source was read', async (_change, now, status, code) => {
+    const person: { now: Principal | undefined } = { now: STARTED };
+    const executor = serverExecutor();
+    const answered = executor.execute.bind(executor);
+    executor.execute = (call) => {
+      person.now = now;
+      return answered(call);
+    };
+    const store = memoryAppStore();
+    const audit = { record: () => Promise.resolve() };
+    const seams = { ...communitySeams(), audit, readAudit: audit, policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(STARTED), again: () => Promise.resolve(person.now) } };
+    const sourceTester = createSourceTester({ gate: testSourceGate(mapping, { executor, seams: { policy: seams.policy, coordinator: seams.coordinator, audit, readAudit: audit } }).gate, mapping, store });
+    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store, mapping, sourceTester, seams });
+    const response = await app.inject({ method: 'POST', url: '/v1/sources/alpha/test' });
+    expect(response.statusCode, response.body).toBe(status);
+    expect(response.json().error?.code).toBe(code);
+    expect(store.checks).toHaveLength(code === undefined ? 1 : 0);
     await app.close();
   });
 

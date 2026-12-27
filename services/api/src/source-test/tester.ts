@@ -10,6 +10,8 @@ interface SourceTestRequest {
   readonly traceId: string;
   readonly principal: Principal;
   readonly sourceId: string;
+  /** The look at the person of a request, right before the report is stored; the command line has nobody to look at. */
+  readonly beforeKeeping?: () => Promise<void>;
 }
 
 /** Runs the capabilities check for a configured source as the principal it is given. */
@@ -34,7 +36,7 @@ export function createSourceTester(deps: SourceTesterDeps): SourceTester {
       const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
       if (source === undefined) throw new AppError('NOT_FOUND');
       const run = (gateRequest: CheckRequest) => deps.gate.run({ ...gateRequest, principal: request.principal });
-      return checkSource({ store: deps.store, clock, ...(deps.probe === undefined ? {} : { probe: deps.probe }), ...(deps.logger === undefined ? {} : { logger: deps.logger }) }, source, run, request.traceId, request.principal.id);
+      return checkSource({ store: deps.store, clock, ...(deps.probe === undefined ? {} : { probe: deps.probe }), ...(deps.logger === undefined ? {} : { logger: deps.logger }) }, source, run, request.traceId, request.principal.id, request.beforeKeeping);
     },
   };
 }

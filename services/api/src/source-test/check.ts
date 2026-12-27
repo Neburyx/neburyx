@@ -111,9 +111,11 @@ async function verdictFor(source: SourceModel, run: CheckRun, traceId: string, d
 }
 
 /** Tests one source, stores the verdict and returns it; anything that is not a verdict about the source is thrown and stores nothing. */
-export async function checkSource(deps: CheckDeps, source: SourceModel, run: CheckRun, traceId: string, triggeredBy: string | null): Promise<SourceTestReport> {
+/** `beforeKeeping` is taken right before the report is stored: a rejection stores nothing and is what the check rejects with. */
+export async function checkSource(deps: CheckDeps, source: SourceModel, run: CheckRun, traceId: string, triggeredBy: string | null, beforeKeeping?: () => Promise<void>): Promise<SourceTestReport> {
   if (!(await deps.store.hasActiveSource(source.id))) throw new AppError('NOT_FOUND');
   const report = await verdictFor(source, run, traceId, deps);
+  await beforeKeeping?.();
   await deps.store.recordSourceCheck({ id: uuidv7(), report, triggeredBy, identityHash: identityHashOf(source), configHash: source.configHash });
   return report;
 }

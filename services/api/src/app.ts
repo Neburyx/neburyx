@@ -751,7 +751,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const { view } = await access.requireView({ traceId: request.id, principal: principal, sourceId: params.data.id, auditAction: SOURCE_TEST_AUDIT_ACTION, rate: 'count' });
     const whole = mapping.sources.find((candidate) => candidate.id === params.data.id);
     if (whole === undefined) throw new AppError('NOT_FOUND');
-    const report = await options.sourceTester.run({ traceId: request.id, principal: principal, sourceId: params.data.id });
+    const report = await options.sourceTester.run({ traceId: request.id, principal: principal, sourceId: params.data.id, beforeKeeping: beforeWriteOf(request) });
     return sourceTestReportSchema.parse(reportInView(report, whole, view));
   });
 
