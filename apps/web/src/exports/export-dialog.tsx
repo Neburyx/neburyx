@@ -25,7 +25,7 @@ import { useSummaryOption } from './summary-option.js';
 import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
 import { madeUnderReply, releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
-import { judge, type Held } from '../access/gate.js';
+import { judge, type Held, pressedHere } from '../access/gate.js';
 import { useRows } from '../access/list-held.js';
 import { readPackSummary } from '../access/packs-held.js';
 import { askedOnce, heldAccessOf, isOutOfDate, tagsKeyOf, useHeld } from '../access/held-access.js';
@@ -131,6 +131,21 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   useEffect(() => {
     setOutcome((held) => (held.kind === 'withheld' && held.settings !== settings ? { kind: 'none' } : held));
   }, [settings]);
+  const open = useRef(true);
+  const latest = useRef(settings);
+  latest.current = settings;
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  /** Whether a file that is to be saved is still waited for once the record has been read: the dialog is open, and its settings and the workspace are as they are now. */
+  const stillWanted = (): (() => boolean) => {
+    const at = latest.current;
+    const here = pressedHere(state);
+    return () => open.current && latest.current === at && here();
+  };
 
   useEffect(() => {
     const behind = document.querySelectorAll(`[${KEY_SCOPE_ATTRIBUTE}="workspace"], [${DIALOG_BEHIND_ATTRIBUTE}]`);
@@ -196,10 +211,11 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     if (released.saved) return true;
     if (released.why === 'unchecked') stopSending(releasesKept(state, sourceId) ? { kind: 'withheld', file: released.kept, settings } : { kind: 'unsent' });
     else if (released.why !== 'not-wanted') clear(released.why);
+    else stopSending({ kind: 'none' });
     return false;
   };
 
-  const release = async (file: DownloadedFile): Promise<boolean> => settle(await saveArrived(state, asked.current ?? askedOnce(state, sourceId), file));
+  const release = async (file: DownloadedFile): Promise<boolean> => settle(await saveArrived(state, asked.current ?? askedOnce(state, sourceId), file, stillWanted()));
 
   /** Takes what the reply that made it says as what the file or pack was made under; false, with its line, where that is not what it was asked under. */
   const stampedBy = (reply: object): boolean => {
@@ -344,21 +360,29 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       if (released.saved) onDone?.();
       // one that may not be offered now is left to the watch of what is held: the button goes, or the pack is dropped
     };
-    if (keptPack.current !== undefined && releasesKept(state, made.sourceId)) {
-      settlePack(await saveKept(state, keptPack.current));
-      return;
-    }
     const controller = new AbortController();
     downloadAbort.current = controller;
+    // the attempt is given up by cancelling, closing the dialog or changing what it is set to, up to the moment the file is saved
+    const waited = stillWanted();
+    const wanted = (): boolean => !controller.signal.aborted && waited();
+    const ended = (): void => {
+      if (downloadAbort.current === controller) downloadAbort.current = undefined;
+    };
+    if (keptPack.current !== undefined && releasesKept(state, made.sourceId)) {
+      settlePack(await saveKept(state, keptPack.current, wanted));
+      ended();
+      return;
+    }
     setDownload({ kind: 'busy' });
     const result = await client.downloadEvidencePack(stored.packId, controller.signal, stored.sourceId);
     if (controller.signal.aborted) return;
-    downloadAbort.current = undefined;
     if (result.ok) {
       setDownload({ kind: 'idle' });
-      settlePack(await saveArrived(state, made, result.value, () => !controller.signal.aborted));
+      settlePack(await saveArrived(state, made, result.value, wanted));
+      ended();
       return;
     }
+    ended();
     setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, retry: true });
   };
 
@@ -530,7 +554,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
               type="button"
               className="secondary"
               onClick={() => {
-                void saveKept(state, outcome.file).then((released) => {
+                void saveKept(state, outcome.file, stillWanted()).then((released) => {
                   if (!settle(released)) return;
                   onDone?.();
                   onClose();

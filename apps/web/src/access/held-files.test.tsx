@@ -141,6 +141,22 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     expect(h.downloads).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['a setting is changed', () => userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mask critical fields' }))],
+    ['the dialog is left', async () => cleanup()],
+  ])('saves no kept file where %s while the record is read', async (_name, leave) => {
+    const h = await dialog();
+    await h.record.change(undefined);
+    await h.arrive();
+    await h.record.change(TAGS);
+    const release = h.record.hold();
+    await userEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: /^Download/ })[0] as HTMLElement);
+    await act(async () => void (await leave()));
+    await act(async () => release());
+    await settle();
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
   it('offers nothing while the record cannot be read', async () => {
     const h = await dialog();
     h.record.fail();
@@ -411,6 +427,18 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
     expect(download).toHaveBeenCalledTimes(1);
     expect(clicks).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves no pack where the dialog is left while the record is read after it arrived', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const h = await made({ downloadEvidencePack: () => answer.promise });
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    const release = h.record.hold();
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    await act(async () => cleanup());
+    await act(async () => release());
+    await settle();
+    expect(clicks).not.toHaveBeenCalled();
   });
 
   it.each([

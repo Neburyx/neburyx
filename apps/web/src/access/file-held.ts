@@ -44,5 +44,6 @@ export async function saveKept(state: ClientState, kept: Held<DownloadedFile>, w
     return still;
   });
   if (used.done) return used.value ? { saved: true } : { saved: false, why: 'not-wanted' };
+  if (!wanted()) return { saved: false, why: 'not-wanted' };
   return used.withheld === 'unchecked' ? { saved: false, why: 'unchecked', kept } : { saved: false, why: used.withheld };
 }
