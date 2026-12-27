@@ -41,7 +41,7 @@ interface Dropped {
 }
 
 /** Reads the person again. A change runs it with the person's lock held and before anything is written: its refusal is the change's, as it is. */
-export type PendingLook = () => Promise<void> | undefined;
+type PendingLook = () => Promise<void> | undefined;
 
 /** What a turn that is not let through gives back: the row it added goes, and the one it dropped or claimed waits again. */
 export interface PendingUndo {
