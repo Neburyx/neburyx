@@ -31,6 +31,24 @@ export async function readRecordedTypeRulesIfMade(db: pg.Pool, sourceId?: string
   }
 }
 
+/** Throws where the record, read inside the transaction of a write, does not let the process make that write; it is given `undefined` where the database has no table of the record. */
+export type RecordCondition = (recorded: EffectiveRules | undefined) => void;
+
+/**
+ * Asks `condition` of the record inside a write's transaction and keeps the record as it was asked until that transaction ends: a record that is being made is waited for, and one that comes
+ * later waits. It is called before the transaction locks anything else, so neither side can wait for the other in a circle.
+ */
+export async function holdRecord(client: pg.PoolClient, condition: RecordCondition | undefined, sourceId?: string): Promise<void> {
+  if (condition === undefined) return;
+  if ((await client.query(RECORD_TABLE)).rows.length === 0) {
+    condition(undefined);
+    return;
+  }
+  // the weakest lock that the one of a record conflicts with: writes of this kind do not hold each other up
+  await client.query('LOCK TABLE public.recorded_type_rules IN ROW SHARE MODE');
+  condition(await readRecordedTypeRules(client, sourceId));
+}
+
 /** Called inside the transaction of a record that changes something; when it rejects, nothing is recorded. */
 export type BeforeRecordCommit = (changes: readonly RuleChange[], transaction: AuditTransaction) => Promise<void>;
 

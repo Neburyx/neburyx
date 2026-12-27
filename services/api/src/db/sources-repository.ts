@@ -3,6 +3,7 @@ import type { SourceState } from '@neburyx/contracts';
 import type pg from 'pg';
 import type { SourceModel } from '../mapping/model.js';
 import { identityHashOf, SOURCE_CONNECTOR } from '../registry/identity-hash.js';
+import { holdRecord, type RecordCondition } from './type-rules-repository.js';
 
 export const SYNC_LOCK_KEY = 4_810_212_001;
 
@@ -32,11 +33,12 @@ function secretRefOf(source: SourceModel): string {
 }
 
 /** Writes the mapping's sources into `sources` in one transaction and returns the IDs whose connection changed. */
-export async function syncSources(pool: pg.Pool, sources: readonly SourceModel[]): Promise<readonly string[]> {
+export async function syncSources(pool: pg.Pool, sources: readonly SourceModel[], condition?: RecordCondition): Promise<readonly string[]> {
   const client = await pool.connect();
   const ids = sources.map((source) => source.id);
   try {
     await client.query('BEGIN');
+    await holdRecord(client, condition);
     await client.query('SELECT pg_advisory_xact_lock($1)', [SYNC_LOCK_KEY]);
     const existing = await client.query<{ id: string; identity_hash: string }>('SELECT id, identity_hash FROM sources WHERE id = ANY($1::text[])', [ids]);
     const previous = new Map(existing.rows.map((row) => [row.id, row.identity_hash]));

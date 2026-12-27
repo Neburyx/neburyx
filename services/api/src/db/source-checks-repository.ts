@@ -4,6 +4,7 @@ import { readStoredReport } from '../source-test/stored-report.js';
 import { decideSourceState, type SourceHashes, type StoredCheck } from '../source-state/decide.js';
 import type pg from 'pg';
 import { AppError } from '../errors.js';
+import { holdRecord, type RecordCondition } from './type-rules-repository.js';
 
 export const KEPT_CHECKS = 50;
 
@@ -32,11 +33,12 @@ export async function hasActiveSource(db: pg.Pool, sourceId: string): Promise<bo
  * in one transaction under a lock on the source row, so concurrent runs end with the state of the newest row.
  * `beforeWrite` is asked once the connection and the lock are held, right before the writes; one that rejects keeps nothing.
  */
-export async function recordSourceCheck(db: pg.Pool, check: SourceCheck, beforeWrite?: () => Promise<void>): Promise<void> {
+export async function recordSourceCheck(db: pg.Pool, check: SourceCheck, beforeWrite?: () => Promise<void>, condition?: RecordCondition): Promise<void> {
   const report = sourceTestReportSchema.parse(check.report);
   const client = await db.connect();
   try {
     await client.query('BEGIN');
+    await holdRecord(client, condition, report.sourceId);
     const locked = await client.query('SELECT 1 FROM sources WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [report.sourceId]);
     if ((locked.rowCount ?? 0) === 0) throw new AppError('NOT_FOUND');
     await beforeWrite?.();
@@ -80,10 +82,11 @@ async function storedChecksOf(client: pg.PoolClient, sourceId: string): Promise<
  * Marks a source as not checked since the start (state `unknown` with the reason) after a start that did not settle, and stores no check row.
  * It writes only when no check of any copy qualifies for the connection and the mapping this process runs (see `decideSourceState`): a state another copy decided stays.
  */
-export async function markSourceUnchecked(db: pg.Pool, sourceId: string, reason: string, source: SourceHashes): Promise<void> {
+export async function markSourceUnchecked(db: pg.Pool, sourceId: string, reason: string, source: SourceHashes, condition?: RecordCondition): Promise<void> {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
+    await holdRecord(client, condition, sourceId);
     const locked = await client.query('SELECT 1 FROM sources WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [sourceId]);
     if ((locked.rowCount ?? 0) > 0 && decideSourceState(await storedChecksOf(client, sourceId), source).decidedBy === null) {
       await client.query(`UPDATE sources SET state = 'unknown', state_reason = $2 WHERE id = $1 AND (state <> 'unknown' OR state_reason IS DISTINCT FROM $2)`, [sourceId, reason]);
@@ -183,10 +186,11 @@ export interface PingStateChange {
  * when it succeeded, the state of the newest check of any copy that reached the source for the connection and the mapping this process runs (see `decideSourceState`), or `unknown` with the reason that the source has not been checked since the start.
  * Writes only when the state would change, and leaves `updated_at` alone. Returns whether a row was changed.
  */
-export async function applyPingState(db: pg.Pool, change: PingStateChange): Promise<boolean> {
+export async function applyPingState(db: pg.Pool, change: PingStateChange, condition?: RecordCondition): Promise<boolean> {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
+    await holdRecord(client, condition, change.sourceId);
     const locked = await client.query('SELECT 1 FROM sources WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [change.sourceId]);
     const source = locked.rows[0];
     if (source === undefined) {

@@ -7,7 +7,8 @@ import type { LiveMapping } from './live.js';
 import type { MappingModel, SourceModel } from './model.js';
 import { reloadStep } from './reload.js';
 import type { EffectiveRules } from './type-rules.js';
-import { whyNotServed } from '../type-rules/against-record.js';
+import type { RecordCondition } from '../db/type-rules-repository.js';
+import { NotServedError, servedBesideRecord, whyNotServed } from '../type-rules/against-record.js';
 
 const DEFAULT_DEBOUNCE_MS = 300;
 
@@ -26,7 +27,7 @@ export interface DevReloadDeps {
   readonly openGate: (mapping: MappingModel) => GateParts;
   /** The type rules last recorded, `undefined` where the database has no table of them. */
   readonly recordedRules: () => Promise<EffectiveRules | undefined>;
-  readonly syncSources: (sources: readonly SourceModel[]) => Promise<readonly string[]>;
+  readonly syncSources: (sources: readonly SourceModel[], condition: RecordCondition) => Promise<readonly string[]>;
   readonly reachability: ReachabilityCache;
   /** Ends the source ping and the first-contact check, and waits for them. */
   readonly pause: () => Promise<void>;
@@ -87,10 +88,10 @@ export function createDevReloader(deps: DevReloadDeps): DevReloader {
       return refuse(error instanceof SourceGateError ? `the gate refused the mapping: ${error.message}` : 'the gate could not be built from the mapping');
     }
     try {
-      await deps.syncSources(step.mapping.sources);
-    } catch {
+      await deps.syncSources(step.mapping.sources, servedBesideRecord(step.mapping));
+    } catch (error) {
       await opened.close().catch(() => undefined);
-      return refuse('the sources could not be recorded; the mapping that is served stays');
+      return refuse(error instanceof NotServedError ? error.message : 'the sources could not be recorded; the mapping that is served stays');
     }
     await deps.pause();
     deps.live.replace(step.mapping);

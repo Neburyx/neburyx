@@ -13,6 +13,7 @@ import { answeredSave, type ShownAlike } from '../investigations/shown-save.js';
 import type { ViewDeleteResult, ViewListResult, ViewRenameResult, ViewRestoreResult, ViewSaveResult } from '../db/views-repository.js';
 import type { SourceModel } from '../mapping/model.js';
 import type { EffectiveRules } from '../mapping/type-rules.js';
+import type { RecordCondition } from '../db/type-rules-repository.js';
 import { memoryExports, type MemoryExports } from './memory-exports.js';
 import { MAX_REPORTED_OLD_HASHES } from '../db/source-rebind-repository.js';
 import { MEMORY_TRANSACTION } from './memory-transaction.js';
@@ -140,6 +141,10 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
   const { patternRows, patternEvents, deletedPatterns, ...patternStore } = memoryPatterns(options.failPatternEvent === undefined ? {} : { failPatternEvent: options.failPatternEvent });
   const preferences = new Map<string, Preferences>();
   const approvals = new Map<string, LookupApprovalEntry & { status: 'waiting' | 'used'; createdAtMs: number }>();
+  // a store that is given a record asks it at each write, as the Postgres store does in the write's transaction; one that is given none makes every write
+  const asked = (condition: RecordCondition | undefined): void => {
+    if (options.recordedRules !== undefined) condition?.(options.recordedRules);
+  };
   return {
     async addLookupApproval(entry, now, limit, beforeWrite) {
       await beforeWrite?.();
@@ -182,17 +187,19 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     namedViews,
     investigations,
     drafts,
-    initialize: () => Promise.resolve(),
+    initialize: async (_identityMode, condition) => asked(condition),
     deployment: () => Promise.resolve({ edition: LOCAL_IDENTITY.edition, identityMode: LOCAL_IDENTITY.identityMode }),
     localPrincipal: () => Promise.resolve(LOCAL_IDENTITY.principal),
-    syncSources: (sources: readonly SourceModel[]) => {
-      if (options.failSources === true) return Promise.reject(new Error('the sources could not be written'));
+    syncSources: async (sources: readonly SourceModel[], condition?: RecordCondition) => {
+      asked(condition);
+      if (options.failSources === true) throw new Error('the sources could not be written');
       rows = sources.map((source) => rows.find((row) => row.id === source.id) ?? { id: source.id, alias: source.id, state: 'unknown', stateReason: null, synthetic: source.synthetic, lastTestAt: null });
-      return Promise.resolve([]);
+      return [];
     },
     listSources: (ids) => (options.failSources === true ? Promise.reject(new Error('the sources could not be read')) : Promise.resolve(ids === undefined ? rows : rows.filter((row) => ids.includes(row.id)))),
     hasActiveSource: (sourceId) => Promise.resolve(!(options.inactiveSources ?? []).includes(sourceId)),
-    recordSourceCheck: async (check, beforeWrite) => {
+    recordSourceCheck: async (check, beforeWrite, condition) => {
+      asked(condition);
       if (options.failRecording === true) throw new Error('the check could not be written');
       // with no look the check is held at once, as for a caller that does not wait
       if (beforeWrite !== undefined) await beforeWrite();
@@ -232,23 +239,24 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       }
       return { outcome: 'rebound', count: stale.length };
     },
-    markSourceUnchecked: (sourceId, reason, source) => {
+    markSourceUnchecked: async (sourceId, reason, source, condition) => {
+      asked(condition);
       // the rule of the Postgres store: only when no check of any copy qualifies
       if (decideSourceState(storedChecksOf(sourceId), source).decidedBy === null) {
         rows = rows.map((row) => (row.id === sourceId ? { ...row, state: 'unknown', stateReason: reason } : row));
       }
-      return Promise.resolve();
     },
     // Only the Postgres suite proves the rule that a fresher test wins over a ping; this double decides a reachable ping by the same rule as the Postgres store (the newest qualifying check) and an unreachable one by its sentence.
-    applyPingState: (change: PingStateChange) => {
-      if (options.failPingState === true) return Promise.reject(new Error('the state could not be written'));
+    applyPingState: async (change: PingStateChange, condition?: RecordCondition) => {
+      asked(condition);
+      if (options.failPingState === true) throw new Error('the state could not be written');
       const row = rows.find((candidate) => candidate.id === change.sourceId);
-      if (row === undefined) return Promise.resolve(false);
+      if (row === undefined) return false;
       const shown = decideSourceState(storedChecksOf(change.sourceId), { identityHash: change.identityHash, configHash: change.configHash });
       const next = change.reachable ? { state: shown.state as SourceRow['state'], stateReason: shown.stateReason } : { state: 'unavailable' as const, stateReason: change.reason };
       const changed = row.state !== next.state || row.stateReason !== next.stateReason;
       rows = rows.map((candidate) => (candidate.id === change.sourceId ? { ...candidate, ...next } : candidate));
-      return Promise.resolve(changed);
+      return changed;
     },
     createInvestigation: async (input: NewInvestigation): Promise<CreatedInvestigation> => {
       if (options.failInvestigations === true) return Promise.reject(new Error('the investigation could not be written'));

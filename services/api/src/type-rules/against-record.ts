@@ -1,3 +1,4 @@
+import type { RecordCondition } from '../db/type-rules-repository.js';
 import { UnrecordedRules, UnreadTypeRules } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
 import { effectiveRulesOf, type EffectiveRules } from '../mapping/type-rules.js';
@@ -23,6 +24,17 @@ export function whyNotServed(mapping: MappingModel, recorded: EffectiveRules | u
   return lines.join('\n');
 }
 
+/** A file that may not be served beside the record; the message is what `whyNotServed` says. */
+export class NotServedError extends Error {}
+
+/** `whyNotServed` as the condition of a write made for a file that is about to be served. */
+export function servedBesideRecord(mapping: MappingModel): RecordCondition {
+  return (recorded) => {
+    const why = whyNotServed(mapping, recorded);
+    if (why !== undefined) throw new NotServedError(why);
+  };
+}
+
 /** Reads what the record holds of a source as it is now; `undefined` where the database has no table of it yet. */
 export type ReadRecordedRules = (sourceId: string) => Promise<EffectiveRules | undefined>;
 
@@ -34,7 +46,14 @@ export async function confirmRecorded(mapping: MappingModel, sourceId: string, r
   } catch {
     throw new UnreadTypeRules();
   }
-  if (ruleChangesOf(recorded ?? {}, effectiveRulesOf(mapping, sourceId), [sourceId]).length > 0) throw new UnrecordedRules();
+  heldAsRecorded(mapping, sourceId)(recorded);
+}
+
+/** What `confirmRecorded` asks, of a record that is already read: the condition of a write a running process makes about a source. */
+export function heldAsRecorded(mapping: MappingModel, sourceId: string): RecordCondition {
+  return (recorded) => {
+    if (ruleChangesOf(recorded ?? {}, effectiveRulesOf(mapping, sourceId), [sourceId]).length > 0) throw new UnrecordedRules();
+  };
 }
 
 /** Says once for each source, however often it is refused, that the recorded rules are not those of this process. */

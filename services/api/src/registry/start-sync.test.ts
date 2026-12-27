@@ -50,7 +50,7 @@ describe('the start-up sync', () => {
     const store = memoryStoreWith({});
     const sync = vi.spyOn(store, 'syncSources');
     const result = await start({ ...ENV }, io(store).io);
-    expect(sync).toHaveBeenCalledWith([]);
+    expect(sync).toHaveBeenCalledWith([], expect.any(Function));
     if (result.exitCode === 0) await result.app.close();
   });
 

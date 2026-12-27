@@ -151,6 +151,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/start.ts': operator(7, 'composes the application from the whole configuration'),
   'services/api/src/type-rules/against-record.ts': operator(1, 'names the sources of the file whose rules are not the recorded ones, for the start and the dev reload'),
   'services/api/src/type-rules/command.ts': operator(4, 'the type-rules command, which prints the rules of the file on the host'),
+  'services/api/src/type-rules/guarded-store.ts': identity(0, 'finds the source a write is of, to compare its rules with the recorded ones'),
   'services/api/src/type-rules/record.ts': operator(5, 'the record of the type rules, which names the sources of the file on the host'),
   'ee/ai-runtime/src/gate-client.ts': view(3, CATALOGS),
   'ee/ask/src/agent-run/checked-list.ts': stored(1, STORED_RUN),

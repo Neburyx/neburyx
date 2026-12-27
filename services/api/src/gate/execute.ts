@@ -46,9 +46,9 @@ const cancelled = (context: GateContext): boolean => context.signal?.aborted ===
 const timedOut = (context: GateContext, byDeadline = false): AppError =>
   new AppError('QUERY_TIMEOUT', { timeoutMs: byDeadline ? context.budgets.requestTimeoutMs : context.budgets.timeoutMs }, byDeadline ? 'request-deadline' : undefined);
 
-/** Asked for every read a person asks for, and for no read of the system's own: a ping and a check at the start give nothing of a source to anyone. */
+/** Asked for every read, the system's own included: what a check or a ping finds is written to the state every process shows. */
 async function confirmRules(deps: Pick<ExecuteDeps, 'confirmRules'>, context: GateContext): Promise<void> {
-  if (context.role !== 'background') await deps.confirmRules?.(context.sourceId);
+  await deps.confirmRules?.(context.sourceId);
 }
 
 /**

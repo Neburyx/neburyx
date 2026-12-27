@@ -1,4 +1,4 @@
-import { AppError } from '../errors.js';
+import { AppError, RulesRefusal } from '../errors.js';
 import type { Clock, SystemRunner } from '../gate/types.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { MappingFinding } from '@neburyx/contracts';
@@ -73,7 +73,7 @@ export function createStartupChecker(deps: StartupCheckerDeps): StartupChecker {
       findings = report.mappingChecks.findings;
     } catch (error) {
       // a failure of the gate says nothing about the source; a failure of the database is not caught here and stops the start
-      if (!(error instanceof AppError)) throw error;
+      if (!(error instanceof AppError) || error instanceof RulesRefusal) throw error;
       outcome = 'error';
       auditUnavailable = error.code === 'AUDIT_UNAVAILABLE';
       // nothing was stored: mark the source as not checked unless a check of any copy qualifies, so a state another copy decided stays
@@ -86,5 +86,11 @@ export function createStartupChecker(deps: StartupCheckerDeps): StartupChecker {
     }
     return { sourceId, outcome, answered, findings, ...(auditUnavailable ? { auditUnavailable: true as const } : {}) };
   }
-  return { run: () => Promise.all(deps.mapping.sources.map((source) => checkOne(source.id))) };
+  // a process whose rules for a source are not the recorded ones writes and says nothing of it; the start compares again before it listens
+  const checkUnlessRefused = (sourceId: string): Promise<StartupResult> =>
+    checkOne(sourceId).catch((error: unknown) => {
+      if (!(error instanceof RulesRefusal)) throw error;
+      return { sourceId, outcome: 'error', answered: false, findings: [] };
+    });
+  return { run: () => Promise.all(deps.mapping.sources.map((source) => checkUnlessRefused(source.id))) };
 }

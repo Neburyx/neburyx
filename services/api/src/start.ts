@@ -25,7 +25,8 @@ import { loadMappingFile } from './mapping/load.js';
 import { createDevReloader, type DevReloader } from './mapping/dev-reload.js';
 import { createLiveMapping } from './mapping/live.js';
 import { typeRestrictionsIn } from './mapping/type-rules.js';
-import { createUnrecordedNote, whyNotServed } from './type-rules/against-record.js';
+import { createUnrecordedNote, NotServedError, servedBesideRecord } from './type-rules/against-record.js';
+import { guardedStoreOf } from './type-rules/guarded-store.js';
 import { declaredTypesIn } from './identity/source-decision.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
@@ -455,14 +456,17 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     );
     // the checks that count for this process are the ones stored from here on
     const startedAt = new Date().toISOString();
-    const unrecorded = whyNotServed(mapping, await store.recordedTypeRules());
-    if (unrecorded !== undefined) throw new StartupStop(unrecorded);
-    await store.initialize(identityMode);
+    // compared first, so that a start that is refused makes no write, and again inside each write of the start, so that rules recorded meanwhile are not written over
+    const recordedAsTheFile = servedBesideRecord(mapping);
+    recordedAsTheFile(await store.recordedTypeRules());
+    await store.initialize(identityMode, recordedAsTheFile);
     const openedStore = store;
     const exportFiles = createExportFileStore(config.exportDirectory);
     const usability = createUsabilityRecord();
-    const observingStore = observingStoreOf(openedStore, usability);
-    for (const sourceId of await store.syncSources(mapping.sources)) {
+    // where someone signs in, a source's checks and state are written only while its recorded rules are those of this process
+    const writingStore = identity === undefined ? openedStore : guardedStoreOf(openedStore, served);
+    const observingStore = observingStoreOf(writingStore, usability);
+    for (const sourceId of await store.syncSources(mapping.sources, recordedAsTheFile)) {
       io.logger.warn({ event: 'source.identity_changed', sourceId }, 'source now points to a different database');
     }
     // a key that is not configured is made for this process only, so a page opened before a restart, or on another copy, says "Start again"
@@ -612,6 +616,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
         await auditStore?.close(AUDIT_STOP_LIMIT_MS);
       },
     });
+    // the checks of the sources take a while, and a process whose rules were replaced meanwhile serves no one
+    recordedAsTheFile(await store.recordedTypeRules());
     await app.listen({ host: config.host, port: io.portOverride ?? config.port });
     const pingIntervalMs = io.pingIntervalMs ?? PING_INTERVAL_MS;
     const logPingOutcomes = createPingOutcomeLog(io.logger);
@@ -624,7 +630,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
         intervalMs: pingIntervalMs,
         onResults: async (results) => {
           logPingOutcomes(results);
-          await applyPingResults(openedStore, io.logger, results, { mapping: served });
+          await applyPingResults(writingStore, io.logger, results, { mapping: served });
           await refreshUsability(openedStore, usability, served, startedAt, io.logger);
           contact.afterTick(results);
         },
@@ -642,7 +648,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           gate: switchable,
           openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesFor(next), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
           recordedRules: () => openedStore.recordedTypeRules(),
-          syncSources: (sources) => openedStore.syncSources(sources),
+          syncSources: (sources, condition) => openedStore.syncSources(sources, condition),
           reachability,
           pause: async () => {
             pingSchedule?.stop();
@@ -661,7 +667,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     }
     return { exitCode: 0, app, closeAdmission: () => auditStore?.closeAdmission() };
   } catch (error) {
-    io.stderr.write(`${error instanceof IdentityStartError || error instanceof IdentityModeMismatchError || error instanceof SourceGateError || error instanceof StartupStop ? error.message : describeStartFailure(error)}\n`);
+    io.stderr.write(`${error instanceof IdentityStartError || error instanceof IdentityModeMismatchError || error instanceof SourceGateError || error instanceof StartupStop || error instanceof NotServedError ? error.message : describeStartFailure(error)}\n`);
     if (app) await app.close();
     else {
       await jobs?.stop();

@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { IdentityModeMismatchError } from '../identity/errors.js';
 import type { Identity } from '../identity/identity.js';
 import { uuidv7 } from '../identity/uuid.js';
+import { holdRecord, type RecordCondition } from './type-rules-repository.js';
 
 const LOCAL = 'local';
 const LOCAL_DISPLAY_NAME = 'Local workspace';
@@ -38,10 +39,11 @@ export async function readStoredIdentityMode(db: pg.Pool): Promise<IdentityMode 
 }
 
 /** Writes the first rows if no one has, and refuses a database that holds another mode than the one asked for. The row of the winner of two first starts is the one both compare with. */
-export async function seedFirstStart(pool: pg.Pool, identityMode: IdentityMode = 'none'): Promise<void> {
+export async function seedFirstStart(pool: pg.Pool, identityMode: IdentityMode = 'none', condition?: RecordCondition): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await holdRecord(client, condition);
     await client.query(`INSERT INTO deployment (edition, identity_mode) VALUES ('community', $1) ON CONFLICT DO NOTHING`, [identityMode]);
     await client.query(
       `INSERT INTO users (id, issuer, subject, display_name, role, status) VALUES ($1, $2, $2, $3, 'administrator', 'active')

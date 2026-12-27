@@ -10,7 +10,7 @@ import { checkMigrations, pingDatabase, probeAuditRetention, probeAuditStoreStat
 import { migrationFileNames } from './migrate/provider.js';
 import { probeStepMs, READINESS_LIMIT_MS, runReadiness, type ReadinessReport } from './health/readiness.js';
 import { readIdentity, seedFirstStart } from './db/identity-repository.js';
-import { readRecordedTypeRulesIfMade } from './db/type-rules-repository.js';
+import { readRecordedTypeRulesIfMade, type RecordCondition } from './db/type-rules-repository.js';
 import { createExportStore, type ExportStore } from './db/exports-repository.js';
 import { changeInvestigationStatus, createInvestigation, deleteInvestigation, purgeExpiredInvestigations, restoreInvestigation, findReusableInvestigation, readDeletedInvestigation, readForOversight, readInvestigation, readOversightTarget, readInvestigationSourceId, readLibrary, renameInvestigation, saveDraft, appendAiNotes, readAiNotes, readSaveBasis, type InvestigationStore } from './db/investigations-repository.js';
 import { listOwnedViews, type OwnedViewStore } from './db/views-list-repository.js';
@@ -28,22 +28,25 @@ import type { Deployment } from './identity/identity.js';
 import type { Principal } from './seams/seams.js';
 
 export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore, ExportStore, PatternStore, PreferenceStore, LookupApprovalStore {
-  /** Writes the first rows with this identity mode, and refuses a database that stores another one. */
-  initialize(identityMode?: IdentityMode): Promise<void>;
+  /**
+   * Writes the first rows with this identity mode, and refuses a database that stores another one. This write and the ones below that take a `condition` ask it of the recorded type rules
+   * in their own transaction, and write nothing where it throws.
+   */
+  initialize(identityMode?: IdentityMode, condition?: RecordCondition): Promise<void>;
   deployment(): Promise<Deployment>;
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */
   localPrincipal(): Promise<Principal>;
   /** The type rules last recorded, by source, of one source where it is named, or `undefined` where the database has no table of them yet; it writes nothing. */
   recordedTypeRules(sourceId?: string): Promise<EffectiveRules | undefined>;
-  syncSources(sources: readonly SourceModel[]): Promise<readonly string[]>;
+  syncSources(sources: readonly SourceModel[], condition?: RecordCondition): Promise<readonly string[]>;
   /** The sources in the mapping; `ids` reads those only, their stored checks included. */
   listSources(ids?: readonly string[]): Promise<readonly SourceRow[]>;
   hasActiveSource(sourceId: string): Promise<boolean>;
-  recordSourceCheck(check: SourceCheck, beforeWrite?: () => Promise<void>): Promise<void>;
-  markSourceUnchecked(sourceId: string, reason: string, source: SourceHashes): Promise<void>;
+  recordSourceCheck(check: SourceCheck, beforeWrite?: () => Promise<void>, condition?: RecordCondition): Promise<void>;
+  markSourceUnchecked(sourceId: string, reason: string, source: SourceHashes, condition?: RecordCondition): Promise<void>;
   latestQualifyingChecks(sources: readonly CheckedSource[], since: string, onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<QualifyingCheck[]>;
   latestChecksFor(sources: readonly CheckedSource[], onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<LatestCheck[]>;
-  applyPingState(change: PingStateChange): Promise<boolean>;
+  applyPingState(change: PingStateChange, condition?: RecordCondition): Promise<boolean>;
   /** Confirms a source that was re-pointed on purpose: its investigations take the identity hash it has now (`neburyx source rebind`). */
   rebindSource(sourceId: string, identityHash: string, beforeCommit: BeforeRebindCommit): Promise<RebindOutcome>;
   /** `retention: false` where no month is ever removed, so the state is not read. */
@@ -125,9 +128,9 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
   }
 
   return {
-    async initialize(identityMode = 'none'): Promise<void> {
+    async initialize(identityMode = 'none', condition): Promise<void> {
       try {
-        await seedFirstStart(pool, identityMode);
+        await seedFirstStart(pool, identityMode, condition);
         await localPrincipal();
       } catch (error) {
         throw toStartError(error);
@@ -146,15 +149,15 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
         throw isConnectionError(error) ? toStartError(error) : error;
       }
     },
-    syncSources: (sources) => syncSources(pool, sources),
+    syncSources: (sources, condition) => syncSources(pool, sources, condition),
     listSources: (ids) => listSourceRows(pool, ids),
     hasActiveSource: (sourceId) => hasActiveSource(pool, sourceId),
-    recordSourceCheck: (check, beforeWrite) => recordSourceCheck(pool, check, beforeWrite),
-    markSourceUnchecked: (sourceId, reason, source) => markSourceUnchecked(pool, sourceId, reason, source),
+    recordSourceCheck: (check, beforeWrite, condition) => recordSourceCheck(pool, check, beforeWrite, condition),
+    markSourceUnchecked: (sourceId, reason, source, condition) => markSourceUnchecked(pool, sourceId, reason, source, condition),
     latestQualifyingChecks: (sources, since, onUnreadable) => latestQualifyingChecks(pool, sources, since, onUnreadable),
     latestChecksFor: (sources, onUnreadable) => latestChecksFor(pool, sources, onUnreadable),
     referenceKey: () => referenceKeyOf(pool),
-    applyPingState: (change) => applyPingState(pool, change),
+    applyPingState: (change, condition) => applyPingState(pool, change, condition),
     rebindSource: (sourceId, identityHash, beforeCommit) => rebindSource(pool, sourceId, identityHash, beforeCommit),
     createInvestigation: (input) => createInvestigation(pool, input),
     findReusableInvestigation: (query) => findReusableInvestigation(pool, query),
