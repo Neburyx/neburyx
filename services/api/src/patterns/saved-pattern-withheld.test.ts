@@ -113,9 +113,18 @@ describe('the list for a person with a hidden type', () => {
     const { whole, narrowed } = await rig();
     const pattern = await save(whole, 'Old property', { definition: { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker', conditions: [{ on: 'neighbor', property: 'tier', op: 'eq', value: { kind: 'text', value: 'x' } }] }] } });
     const row = whole.store.patternRows.find((candidate) => candidate.id === pattern.id);
+    Object.assign(row as object, { definition: { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker', conditions: [{ on: 'neighbor', property: 'makerId', op: 'eq', value: { kind: 'text', value: 'x' } }] }] } });
+    const [item] = (await list(narrowed)).items;
+    expect(listedPatternSchema.parse(item)).toMatchObject({ kind: 'definition', availability: { status: 'unavailable', reasons: [{ code: 'not-filterable' }] } });
+  });
+
+  it('withholds a pattern that names a property the source does not declare, as it does one that names such a type', async () => {
+    const { whole, narrowed } = await rig();
+    const pattern = await save(whole, 'Old property', { definition: { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker', conditions: [{ on: 'neighbor', property: 'tier', op: 'eq', value: { kind: 'text', value: 'x' } }] }] } });
+    const row = whole.store.patternRows.find((candidate) => candidate.id === pattern.id);
     Object.assign(row as object, { definition: { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker', conditions: [{ on: 'neighbor', property: 'gone', op: 'eq', value: { kind: 'text', value: 'x' } }] }] } });
     const [item] = (await list(narrowed)).items;
-    expect(listedPatternSchema.parse(item)).toMatchObject({ kind: 'definition', availability: { status: 'unavailable', reasons: [{ code: 'unknown-property' }] } });
+    expect(listedPatternSchema.parse(item)).toMatchObject({ kind: 'withheld', availability: { status: 'unavailable', reasons: [{ code: 'unknown-property' }] } });
   });
 });
 

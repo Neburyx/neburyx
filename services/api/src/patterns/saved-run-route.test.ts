@@ -1,6 +1,7 @@
-import { savedPatternRunResponseSchema } from '@neburyx/contracts';
+import { patternListResponseSchema, savedPatternRunResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
+import type { AuditEvent } from '../seams/seams.js';
 import { linkedRow } from '../testing/linked-entities-fixtures.js';
 import { oneStepRow } from '../testing/pattern-fixtures.js';
 import { parseMapping } from '../mapping/load.js';
@@ -206,6 +207,34 @@ describe('a saved run by a person a type is hidden from, with a condition on a p
     expect((await post(before, id, { anchor: ANCHOR }, 'another-key-of-the-free-run')).json()).toMatchObject({ status: 'ok' });
     await before.app.close();
     await after.app.close();
+  });
+
+  it('keeps the pattern’s property and value from that person: their own is listed withheld, and another’s shared one is not listed, renamed or copied', async () => {
+    const whole = await started({ mapping });
+    const own = await saved(whole, { kind: 'definition', name: 'Their own', definition });
+    const author = await started({ sharing: whole.store, mapping, identity: OTHER_IDENTITY });
+    const theirs = await saved(author, { kind: 'definition', name: 'Shared', definition });
+    const shared = await author.app.inject({ method: 'PUT', url: `/v1/patterns/${theirs}`, payload: { expectedVersion: 1, visibility: 'shared' } });
+    expect(shared.statusCode, shared.body).toBe(200);
+    const owner = (await whole.store.localPrincipal()).id;
+    const reads: AuditEvent[] = [];
+    const narrowed = await started({ sharing: whole.store, mapping, declaredTypesOf, policy: restrictingPolicy({ [owner]: { entityTypes: ['handle'] } }), readAudit: { record: (event) => Promise.resolve(void reads.push(event)) } });
+    const ask = (method: 'GET' | 'PUT' | 'POST', url: string, payload?: object) => narrowed.app.inject({ method, url, ...(payload === undefined ? {} : { payload }) });
+
+    const listed = await ask('GET', '/v1/patterns?sourceId=demo&limit=1');
+    expect(patternListResponseSchema.parse(listed.json())).toMatchObject({ items: [{ id: own, kind: 'withheld' }], nextCursor: null });
+    expect(reads.map((event) => event.detail)).toEqual([{ delivered: { items: 1 } }]);
+    const answers = [
+      await ask('PUT', `/v1/patterns/${own}`, { expectedVersion: 1, name: 'Renamed' }),
+      await ask('POST', `/v1/patterns/${own}/copy`),
+      await ask('POST', `/v1/patterns/${theirs}/copy`),
+      await ask('PUT', `/v1/patterns/${theirs}`, { expectedVersion: 2, name: 'Mine now' }),
+    ];
+    expect(answers.map(codeOf)).toEqual(['NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND']);
+    for (const response of [listed, ...answers]) expect(response.body).not.toMatch(/"tier"|4182/);
+    // the value is there to be found: the author is answered it
+    expect((await author.app.inject({ url: '/v1/patterns?sourceId=demo' })).body).toMatch(/4182/);
+    await Promise.all([whole, author, narrowed].map((context) => context.app.close()));
   });
 });
 

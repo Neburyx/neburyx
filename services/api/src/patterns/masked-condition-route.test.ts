@@ -263,6 +263,21 @@ describe('POST /v1/patterns/run with a condition on a masked property', () => {
     await context.app.close();
   });
 
+  // with no sign-in the policy version stays one value, so the masking itself has to be compared: asked by the repeat guard, the run that plans, then the gate
+  it.each([
+    ['before the estimate', 2, []],
+    ['between the estimate and the run', 3, ['pattern-count']],
+  ])('refuses the run as changed where masking of the source begins %s, under one policy version', async (_when, unmaskedQuestions, readBefore) => {
+    let asked = 0;
+    const context = await started({ policy: maskingPolicy(() => false, () => (asked += 1) > unmaskedQuestions), answer: answerRows });
+    const response = await runDefinition(context, PHONE_DEFINITION);
+    expect(response.statusCode, response.body).toBe(409);
+    expect(errorOf(response)).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(context.executor.calls.map((call) => call.templateId).filter((id) => id.startsWith('pattern'))).toEqual(readBefore);
+    expect(written(context)).not.toContain(CANARY);
+    await context.app.close();
+  });
+
   it('refuses a grant holder who does not ask for values, and runs for one who does', async () => {
     const context = await started({ identity: signedIn('investigator', 'demo'), policy: revealingPolicy(), answer: answerRows });
     for (const over of [{}, { mask: true }]) expect(errorOf(await runDefinition(context, PHONE_DEFINITION, over))).toMatchObject(refusal('maker.phoneNum'));

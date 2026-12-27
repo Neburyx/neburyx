@@ -4,12 +4,12 @@ import type { SourceView } from '../gate/source-view.js';
 import { availabilityOf } from './availability.js';
 import { validatePattern } from './validate.js';
 
-/** The problems that say a definition names a type, or a row, the source does not have. */
-const NAMING_CODES: readonly PatternProblem['code'][] = ['unknown-entity-type', 'unknown-relationship-type', 'relationship-does-not-join'];
+/** The problems that say a definition names a type, a row or a property the source does not have. */
+const NAMING_CODES: readonly PatternProblem['code'][] = ['unknown-entity-type', 'unknown-relationship-type', 'relationship-does-not-join', 'unknown-property'];
 
 /**
- * Whether a stored pattern is withheld from a person with a narrowed view: it names an entity type, a relationship type or row, or a preset that the view does not declare. What was never declared is judged like what is left out, so the
- * answer tells the two apart for nobody. A definition that no longer reads as one is withheld too, since what it names cannot be told. A person who sees the whole source has no withheld pattern.
+ * Whether a stored pattern is withheld from a person with a narrowed view: it names an entity type, a relationship type or row, a property, or a preset that the view does not declare. A view leaves out a property of a type it keeps where the
+ * property holds a precomputed degree. What was never declared is judged like what is left out, so the answer tells the two apart for nobody. A definition that no longer reads as one is withheld too, since what it names cannot be told. A person who sees the whole source has no withheld pattern.
  */
 export function isWithheld(row: PatternRow, view: SourceView): boolean {
   if (view.restriction === undefined) return false;
