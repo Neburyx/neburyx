@@ -40,6 +40,16 @@ async function saved(context: PatternApp, body: Record<string, unknown> = { kind
 }
 const lastRun = async (context: PatternApp, id: string) => (await context.store.readPattern(id, (await context.store.localPrincipal()).id))?.lastRunAt;
 
+describe('what a saved run says of its source to a signed-in person', () => {
+  it.each([['a definition', { kind: 'definition', definition: DEFINITION }], ['a saved preset run', { kind: 'preset-run', presetId: 'linked-makers', params: { maxHops: 1 } }]])('is both texts and that it may be kept, on the answer of %s', async (_, body) => {
+    const context = await started({ grantsVersion: () => 1 });
+    const response = await post(context, await saved(context, body), { anchor: ANCHOR });
+    const tag = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
+    expect([response.statusCode, response.json()]).toMatchObject([200, { allowanceTag: tag, sourceTag: tag, reusable: true }]);
+    await context.app.close();
+  });
+});
+
 describe('a saved run whose access changes between the checks made before it reads', () => {
   const definition = { kind: 'definition', definition: DEFINITION };
   const preset = { kind: 'preset-run', presetId: 'linked-makers', params: { maxHops: 1 } };

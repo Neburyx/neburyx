@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { referenceTextSchema } from './entities.js';
 import { countSchema, edgeSchema, elementRefSchema, nodeSchema } from './graph.js';
 import { HEAVY_CONTINUE_LIMIT, templateRunNoticeSchema } from './template-run.js';
@@ -44,6 +45,7 @@ export const patternMatchSchema = z
   .refine((entry) => entry.through.length === entry.hops - 1 && entry.relationships.length === entry.hops, { message: 'a path has one entity between each two hops and one relationship for each hop', path: ['hops'] });
 
 export const patternRunOkSchema = z.strictObject({
+  ...answerTagFields,
   status: z.literal('ok'),
   templateVersion: text,
   count: countSchema,
@@ -59,6 +61,7 @@ export const patternRunOkSchema = z.strictObject({
 /** A run that would match more than the source's threshold stops with the estimate and no rows, as a template run does: the estimate is a lower bound at the threshold, and `continueLimit` is the page a continue would use. */
 export const patternRunHeavySchema = z
   .strictObject({
+    ...answerTagFields,
     status: z.literal('heavy'),
     templateVersion: text,
     estimate: countSchema,

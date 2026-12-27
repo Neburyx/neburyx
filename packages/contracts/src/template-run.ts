@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { referenceTextSchema } from './entities.js';
 import { countSchema, edgeSchema, elementRefSchema, nodeSchema } from './graph.js';
 
@@ -80,6 +81,7 @@ export const linkedMatchSchema = z.strictObject({ match: elementRefSchema, hops:
 export const HEAVY_CONTINUE_LIMIT = 25;
 
 export const templateRunOkSchema = z.strictObject({
+  ...answerTagFields,
   status: z.literal('ok'),
   templateId: text,
   templateVersion: text,
@@ -100,6 +102,7 @@ export const templateRunOkSchema = z.strictObject({
  */
 export const templateRunHeavySchema = z
   .strictObject({
+    ...answerTagFields,
     status: z.literal('heavy'),
     templateId: text,
     templateVersion: text,

@@ -295,6 +295,13 @@ describe('an idempotent run', () => {
     await changed.app.close();
   });
 
+  it('says of its source, to a signed-in person, both texts and that the answer may be kept', async () => {
+    const { app } = await started({ rows: [sharedRow({ match: 'O-1' })], grantsVersion: () => 1 });
+    const tag = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
+    expect((await post(app, SHARED_PRESET.id, preset())).json()).toMatchObject({ allowanceTag: tag, sourceTag: tag, reusable: true });
+    await app.close();
+  });
+
   it('does not keep a first call that ended in a server error, so a retry runs again', async () => {
     let calls = 0;
     const { app, executor } = await started({ answer: (call) => Promise.resolve(call.templateId === SHARED_ATTRIBUTE_COUNT_ID ? (++calls === 1 ? { status: 'unavailable' as const, reason: 'unreachable' as const } : { status: 'rows' as const, rows: [{ matches: 0, anchorBounded: false, skipped: false }] }) : { status: 'rows' as const, rows: [sharedRow({ match: 'O-1' })] }) });

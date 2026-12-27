@@ -158,6 +158,18 @@ describe('an outside lookup of a person the policy masks', () => {
   });
 });
 
+describe('what a lookup’s answers say of their source to a signed-in person', () => {
+  it('is both texts and that it may be kept, on what was prepared and on what was sent', async () => {
+    reset();
+    const rig = await started({ policy: revealingPolicy(), person: () => ({ ...LOCAL_IDENTITY.principal, ...grantedOn(true) }) });
+    const prepared = await prepare(rig);
+    const sent = await sendOf(rig, prepared.approvalToken, { mask: false });
+    const tags = { allowanceTag: prepared.allowanceTag, sourceTag: prepared.sourceTag, reusable: true };
+    expect(tags).toEqual({ allowanceTag: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), sourceTag: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), reusable: true });
+    expect(sent.json()).toMatchObject(tags);
+  });
+});
+
 describe('an outside lookup of a person who may reveal on the source', () => {
   const holding = (viewSensitive: boolean): Principal => ({ ...LOCAL_IDENTITY.principal, ...grantedOn(viewSensitive) });
   const withheldIn = (events: readonly AuditEvent[]) => events.filter((event) => event.action === 'request.withheld');

@@ -50,6 +50,7 @@ function listOf(url: string, deps: ListDeps, scoped: boolean): ExtensionRoute {
     ...(scoped ? { params: evidencePackCaptureParamsSchema, investigation: { param: 'id', missing: 'NOT_FOUND' as const } } : {}),
     query: evidencePackListQuerySchema,
     responseSchema: evidencePackListSchema,
+    answerTags: 'items',
     async handler(request: ExtensionRequest): Promise<EvidencePackList> {
       const query = evidencePackListQuerySchema.parse(request.query ?? {});
       const limit = limitOf(query.limit);

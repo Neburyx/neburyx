@@ -12491,6 +12491,17 @@
       "EvidencePackCreated": {
         "type": "object",
         "properties": {
+          "allowanceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "sourceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "reusable": {
+            "type": "boolean"
+          },
           "packId": {
             "type": "string",
             "minLength": 1
@@ -12525,6 +12536,17 @@
             "items": {
               "type": "object",
               "properties": {
+                "allowanceTag": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "sourceTag": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "reusable": {
+                  "type": "boolean"
+                },
                 "packId": {
                   "type": "string",
                   "minLength": 1
@@ -12633,6 +12655,17 @@
       "EvidencePackSummary": {
         "type": "object",
         "properties": {
+          "allowanceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "sourceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "reusable": {
+            "type": "boolean"
+          },
           "status": {
             "type": "string",
             "const": "stored"
@@ -13299,6 +13332,17 @@
               ],
               "additionalProperties": false
             }
+          },
+          "allowanceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "sourceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "reusable": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -13530,6 +13574,17 @@
               ],
               "additionalProperties": false
             }
+          },
+          "allowanceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "sourceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "reusable": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -27478,6 +27533,17 @@
           {
             "type": "object",
             "properties": {
+              "allowanceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "sourceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string",
                 "const": "unavailable"
@@ -27596,6 +27662,17 @@
           {
             "type": "object",
             "properties": {
+              "allowanceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "sourceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string",
                 "const": "ok"
@@ -28577,6 +28654,17 @@
           {
             "type": "object",
             "properties": {
+              "allowanceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "sourceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string",
                 "const": "heavy"
@@ -32141,6 +32229,17 @@
           {
             "type": "object",
             "properties": {
+              "allowanceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "sourceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string",
                 "const": "ok"
@@ -33059,6 +33158,17 @@
           {
             "type": "object",
             "properties": {
+              "allowanceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "sourceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string",
                 "const": "heavy"
@@ -38673,6 +38783,17 @@
           "expiresAt": {
             "type": "string",
             "minLength": 1
+          },
+          "allowanceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "sourceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "reusable": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -38805,6 +38926,17 @@
               "lines"
             ],
             "additionalProperties": false
+          },
+          "allowanceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "sourceTag": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "reusable": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -42758,6 +42890,17 @@
                     "name"
                   ],
                   "additionalProperties": false
+                },
+                "allowanceTag": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "sourceTag": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "reusable": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -44537,6 +44680,17 @@
                         }
                       ]
                     },
+                    "allowanceTag": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "sourceTag": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "reusable": {
+                      "type": "boolean"
+                    },
                     "owner": {
                       "type": "object",
                       "properties": {
@@ -44654,6 +44808,17 @@
                     "sourceAlias": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "allowanceTag": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "sourceTag": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "reusable": {
+                      "type": "boolean"
                     },
                     "owner": {
                       "type": "object",

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
 import { exportSummarySchema } from './summary.js';
 import { TABLE_TABS } from './table-csv.js';
@@ -88,6 +89,7 @@ export const exportSchema = z.strictObject({
   sizeBytes: z.number().int().nonnegative().nullable(),
   createdAt: z.string().min(1),
   expiresAt: z.string().min(1),
+  ...answerTagFields,
 });
 
 /** What the header says about masking: `off` (not asked for and nothing masked), or how many distinct fields in the file are masked, which is zero when masking was asked for and nothing needed it. */
@@ -108,6 +110,7 @@ export const pngExportSchema = z.strictObject({
   format: z.literal('png'),
   filename: z.string().min(1),
   header: exportHeaderSchema,
+  ...answerTagFields,
 });
 
 /** The answer of `POST /v1/investigations/{id}/exports`: a stored file's record, or a picture's header. */

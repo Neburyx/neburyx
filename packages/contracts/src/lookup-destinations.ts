@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { referenceTextSchema } from './entities.js';
 
 /** What the operator's lookup file lets a user see of one destination: never its URL path, query, credential or the property names behind its fields. */
@@ -50,6 +51,7 @@ export const lookupPrepareResponseSchema = z.strictObject({
   subject: z.strictObject({ label: z.string() }),
   payload: z.array(z.strictObject({ parameter: z.string().min(1), value: z.string() })).min(1),
   notSent: z.array(z.strictObject({ parameter: z.string().min(1), reason: z.literal(LOOKUP_NOT_SENT_REASON) })),
+  ...answerTagFields,
 });
 
 export type LookupPrepareRequest = z.infer<typeof lookupPrepareRequestSchema>;
@@ -114,6 +116,7 @@ export const lookupSendResponseSchema = z
     /** The destination's configured size cap in bytes, exactly; only with `too-large`. */
     maxResultBytes: z.number().int().positive().optional(),
     items: z.array(lookupItemShownSchema).optional(),
+    ...answerTagFields,
   })
   .refine((answer) => (answer.outcome === 'unavailable') === (answer.code !== undefined), { message: 'only an unavailable lookup carries a code' })
   .refine((answer) => (answer.outcome === 'timed-out') === (answer.timeoutSeconds !== undefined), { message: 'only a timed-out lookup carries the timeout' })

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { patternRunResponseSchema } from './pattern-run.js';
 import { referenceTextSchema } from './entities.js';
 import { patternUnavailableReasonSchema } from './saved-pattern.js';
@@ -19,7 +20,7 @@ export const savedPatternRunRequestSchema = z.strictObject({
 });
 
 /** The answer of a run of a pattern that can no longer run against the current mapping: no source was read. */
-export const patternUnavailableSchema = z.strictObject({ status: z.literal('unavailable'), reasons: z.array(patternUnavailableReasonSchema).min(1).max(MAX_PATTERN_PROBLEMS) });
+export const patternUnavailableSchema = z.strictObject({ ...answerTagFields, status: z.literal('unavailable'), reasons: z.array(patternUnavailableReasonSchema).min(1).max(MAX_PATTERN_PROBLEMS) });
 
 /**
  * The answer of a saved run: what the same run returns through its own route (a pattern answer, with `matches`, for a pattern built in the app; a template answer, with `matchIds`, for a saved run of a preset), or that the

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { PACK_FORMAT_VERSIONS, type PackManifest } from './evidence-pack.js';
 import { isSafePackId } from './evidence-store.js';
 import { evidencePackDetailSchema } from './evidence-pack-detail.js';
@@ -18,6 +19,7 @@ const wholeCount = z.number().int().nonnegative();
 
 /** What a person is told of a stored pack: the record, and the part of its verified manifest that describes the capture. Never who made it, the policy version, the read context, the bookmarks or the list of files. */
 export const evidencePackSummarySchema = z.strictObject({
+  ...answerTagFields,
   /** The only value: a pack that is stored, whole and readable by the caller. Every other state is an error answer. */
   status: z.literal('stored'),
   packId: text,

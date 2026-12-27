@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { countSchema } from './graph.js';
 
 /** How many packs one page of the list holds when no limit is asked for, and the most it may hold (TAS §12.1). */
@@ -16,6 +17,7 @@ export const EVIDENCE_PACK_SIGNATURE_STATES = ['signed', 'stored-copy-changed'] 
 
 /** One row of the list: what the record and the person's own investigation say, never a value of the pack. */
 export const evidencePackListItemSchema = z.strictObject({
+  ...answerTagFields,
   packId: z.string().min(1),
   investigationId: z.string().min(1),
   title: z.string(),

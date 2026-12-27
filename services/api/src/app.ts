@@ -3,7 +3,7 @@ import type { Socket } from 'node:net';
 import { basename } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import { entryPageOf } from './identity/entry-page.js';
-import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsQuerySchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, oversightListResponseSchema, investigationResponseSchema, meResponseSchema, entityReadResponseSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema } from '@neburyx/contracts';
+import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsQuerySchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, oversightListResponseSchema, investigationResponseSchema, meResponseSchema, entityReadResponseSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema, type AnswerTags, type ResolvedPrincipal } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
   type FastifyBaseLogger,
@@ -25,7 +25,7 @@ import { canonicalLookup, canonicalOpen } from './reference/resolve.js';
 import { createCoverageService } from './graph/coverage-service.js';
 import { createReadRefsService } from './graph/read-refs-service.js';
 import { createExportService } from './exports/export-service.js';
-import { decisionMadeFor, sourceDecisionOf } from './identity/source-decision.js';
+import { decisionMadeFor, keepingDecisions, sourceDecisionOf } from './identity/source-decision.js';
 import { lookupCapabilities } from './lookup/capability.js';
 import { openApproval } from './lookup/approval.js';
 import { createLookupPreparer } from './lookup/prepare.js';
@@ -498,6 +498,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const referenceKeys = options.referenceKeys ?? deriveReferenceKeys(randomBytes(32));
   const accessTags = createAccessTags(referenceKeys.accessTag);
   const access = createSourceAccess({ mapping, tags: accessTags, seams: options.seams ?? communitySeams(), durableAudit: readAuditOf(options.seams ?? communitySeams()), declaredTypesOf: options.declaredTypesOf, logger: options.logger, limiter });
+  const sourceIdentity = (sourceId: string): string => {
+    const source = mapping.sources.find((candidate) => candidate.id === sourceId);
+    return source === undefined ? '' : identityHashOf(source);
+  };
+  /** What an answer about one source says of it, from the decisions of the request that made it: see `answerTagFields`. Asked inside `keepingDecisions`. */
+  const answerTagsFor = (principal: Pick<ResolvedPrincipal, 'id' | 'grantsVersion'>, sourceId: string): AnswerTags => accessTags.tagsOf(principal, sourceId, decisionMadeFor(principal.id, sourceId), sourceIdentity(sourceId));
+  /** An answer run once under one record of its decisions: an answer given adds what they say of the source, after it is stored, so a replay says it of its own request. */
+  const answeredOnce = (principal: Pick<ResolvedPrincipal, 'id' | 'grantsVersion'>, sourceId: string, run: () => ReturnType<typeof runOnce>): ReturnType<typeof runOnce> =>
+    keepingDecisions(async () => {
+      const answer = await run();
+      const given = answer.statusCode < 300 && typeof answer.body === 'object' && answer.body !== null;
+      return given ? { ...answer, body: { ...answer.body, ...answerTagsFor(principal, sourceId) } } : answer;
+    });
 
   app.get('/v1/auth/sign-in', { exposeHeadRoute: false, config: { permission: 'public', signIn: true } }, async (request, reply) => {
     void reply.header('Cache-Control', 'no-store');
@@ -622,10 +635,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   if (options.identity !== undefined) mountSignInRoutes(app, options.identity, clientAddressFor, signalOf);
   if (options.extension !== undefined) {
     mountSignInRoutes(app, options.extension, clientAddressFor, signalOf);
-    const sourceIdentity = (sourceId: string): string => {
-      const source = mapping.sources.find((candidate) => candidate.id === sourceId);
-      return source === undefined ? '' : identityHashOf(source);
-    };
     mountExtensionRoutes(app, options.extension, {
       previewOn: options.previewOn === true,
       audit: options.extensionAudit ?? (options.seams ?? communitySeams()).audit,
@@ -651,7 +660,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       // a source that is no longer in the mapping has no version, so nothing bound to one matches it
       mappingVersion: (sourceId) => mapping.sources.find((source) => source.id === sourceId)?.configHash ?? '',
       sourceIdentity,
-      answerTagsFor: (principal, sourceId) => accessTags.tagsOf(principal, sourceId, decisionMadeFor(principal.id, sourceId), sourceIdentity(sourceId)),
+      answerTagsFor,
       watchlistsFor: ({ signal }) => createWatchlistsCapability(options.watchlists ?? EMPTY_WATCHLISTS, signal),
       ...(options.schemaReads === undefined ? {} : { schemaReadsFor: options.schemaReads.track }),
       revealValuesFor: (request) => revealValuesOf(floorPolicy, revealRecorder, request),
@@ -753,13 +762,14 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       running: lookupRunning,
       sign: signApproval,
       refusalAudit: (options.seams ?? communitySeams()).audit,
+      answerTagsFor,
     });
     const outside = lookupCapabilities({ registry: options.lookup ?? EMPTY_LOOKUP, store: options.store, sign: signApproval });
     app.post('/v1/lookup/prepare', { config: { permission: 'principal', capability: outside.prepare } }, async (request, reply) => {
       const body = lookupPrepareRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const prepared = await lookupPreparer.prepare({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) });
+      const prepared = await keepingDecisions(() => lookupPreparer.prepare({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) }));
       void reply.header('Cache-Control', 'no-store');
       return lookupPrepareResponseSchema.parse(prepared);
     });
@@ -778,13 +788,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       durable: readAuditOf(options.seams ?? communitySeams()),
       refusalAudit: (options.seams ?? communitySeams()).audit,
       logger: options.logger,
+      answerTagsFor,
     });
     app.post('/v1/lookup/send', { config: { permission: 'principal', capability: outside.send } }, async (request, reply) => {
       const body = lookupSendRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       void reply.header('Cache-Control', 'no-store');
-      return lookupSendResponseSchema.parse(await lookupSender.send({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) }));
+      const sent = await keepingDecisions(() => lookupSender.send({ traceId: request.id, principal: principal, request: body.data, signal: signalOf(request) }));
+      return lookupSendResponseSchema.parse(sent);
     });
     app.post('/v1/lookup/deny', { config: { permission: 'principal' } }, async (request, reply) => {
       const body = lookupDenyRequestSchema.safeParse(request.body);
@@ -903,7 +915,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       const sourceId = body.data.sourceId;
-      const answer = await runOnce(
+      const answer = await answeredOnce(principal, sourceId, () => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
         async () => {
@@ -911,7 +923,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           return { statusCode: 200, body: templateRunResponseSchema.parse(made), replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
-      );
+      ));
       if (answer.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
       return reply.code(answer.statusCode).send(answer.body);
     });
@@ -923,7 +935,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (!noQuerySchema.safeParse(request.query).success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       const sourceId = body.data.sourceId;
-      const answer = await runOnce(
+      const answer = await answeredOnce(principal, sourceId, () => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
         async () => {
@@ -931,7 +943,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           return { statusCode: 200, body: patternRunResponseSchema.parse(made), replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
-      );
+      ));
       if (answer.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
       return reply.code(answer.statusCode).send(answer.body);
     });
@@ -1017,7 +1029,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const principal = principalOf(request);
         const stored = await options.store.readInvestigation(params.data.id, principal.id);
         if (stored === undefined) throw new AppError('NOT_FOUND');
-        const answer = await runOnce(
+        const answer = await answeredOnce(principal, stored.investigation.sourceId, () => runOnce(
           { store: options.store, policy: seams.policy, declaredTypesOf: options.declaredTypesOf },
           { principal, sourceId: stored.investigation.sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === stored.investigation.sourceId)), stillReadable: async () => {
             // a replay never reaches the work, so what a role may not make is asked here too, under the refusal the route gives it
@@ -1029,7 +1041,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             return { statusCode: 201, body: createExportResponseSchema.parse(made), replayed: false };
           },
           (error) => (error instanceof AppError ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
-        );
+        ));
         if (answer.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
         return reply.code(answer.statusCode).send(answer.body);
       });
@@ -1149,7 +1161,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const { limit, cursor, status, deleted, oversight, source, q } = query.data;
       const asked = { principal: principal, limit, cursor, status, deleted: deleted === 'true', sourceId: source, text: q };
       if (oversight === 'true') return oversightListResponseSchema.parse(await listOversight({ ...asked, traceId: request.id }));
-      return investigationListResponseSchema.parse(await investigations.list(asked));
+      const listed = await keepingDecisions(async () => {
+        const found = await investigations.list(asked);
+        return { ...found, items: found.items.map((item) => ({ ...item, ...answerTagsFor(principal, item.sourceId) })) };
+      });
+      return investigationListResponseSchema.parse(listed);
     });
 
     app.put('/v1/investigations/:id/draft', { bodyLimit: DRAFT_BODY_LIMIT, config: { permission: 'principal', capability: savingInvestigation } }, async (request, reply) => {
@@ -1266,7 +1282,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const principal = principalOf(request);
       const pattern = await savedRuns.find({ principal, id: params.data.id });
       const sourceId = pattern.sourceId;
-      const answer = await runOnce(
+      const answer = await answeredOnce(principal, sourceId, () => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
         async () => {
@@ -1274,7 +1290,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           return { statusCode: 200, body: savedPatternRunResponseSchema.parse(made), replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
-      );
+      ));
       if (answer.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
       return reply.code(answer.statusCode).send(answer.body);
     });

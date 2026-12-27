@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { referenceTextSchema, referenceValueSchema } from './entities.js';
 import { FILTER_KINDS, MAX_FILTER_TEXT, MAX_FILTER_VALUES } from './expand.js';
 import { accessTagSchema, draftBasisSchema, elementRefSchema, nodeSchema } from './graph.js';
@@ -83,7 +84,7 @@ export const investigationSaveSchema = z.discriminatedUnion('state', [z.strictOb
 /** The starting entity of a list row; a deleted row holds its type only, since nothing is read for it and its identifier is not shown. */
 const listStartingEntitySchema = z.strictObject({ entityType: text, stableId: text.optional() });
 
-export const investigationListItemSchema = investigationSchema.omit({ startingEntity: true }).extend({ startingEntity: listStartingEntitySchema.nullable(), sourceAlias: text, save: investigationSaveSchema, nodeCount: z.number().int().nonnegative().nullable(), edgeCount: z.number().int().nonnegative().nullable(), deletedAt: z.iso.datetime().optional(), purgeAfter: z.iso.datetime().optional(), owner: z.strictObject({ name: text }).optional() });
+export const investigationListItemSchema = investigationSchema.omit({ startingEntity: true }).extend({ startingEntity: listStartingEntitySchema.nullable(), sourceAlias: text, save: investigationSaveSchema, nodeCount: z.number().int().nonnegative().nullable(), edgeCount: z.number().int().nonnegative().nullable(), deletedAt: z.iso.datetime().optional(), purgeAfter: z.iso.datetime().optional(), owner: z.strictObject({ name: text }).optional(), ...answerTagFields });
 
 /** The most investigations one call of `chatInvestigations` names: the chunk a list of chats asks the application about. */
 export const CHAT_INVESTIGATION_IDS_MAX = 200;

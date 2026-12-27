@@ -279,6 +279,19 @@ describe('an idempotent pattern run', () => {
   });
 });
 
+describe('what a run says of its source to a signed-in person', () => {
+  it('is both texts and that it may be kept, and a replay says the same', async () => {
+    const { app } = await started({ rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => 1 });
+    const first = patternRunResponseSchema.parse((await post(app, request())).json());
+    const tag = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
+    expect({ allowanceTag: first.allowanceTag, sourceTag: first.sourceTag, reusable: first.reusable }).toEqual({ allowanceTag: tag, sourceTag: tag, reusable: true });
+    const replay = await post(app, request());
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect(replay.json()).toEqual(first);
+    await app.close();
+  });
+});
+
 describe('a pattern run whose estimate cannot be read', () => {
   it.each([
     ['times out', { status: 'timeout' as const }, 504],

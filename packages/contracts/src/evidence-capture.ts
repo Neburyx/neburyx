@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { aggregateEdgeRefSchema, derivedEdgeRefSchema } from './edge-detail.js';
 import { elementRefSchema, storedEdgeRefSchema, type StoredEdgeRef } from './graph.js';
 import type { SummaryReading } from './summary.js';
@@ -76,6 +77,7 @@ export const evidencePackCaptureParamsSchema = z.strictObject({ id: z.string().m
 
 /** What a capture answers: the pack's id, its hash (the hash of its checksum list), its size and when it was made. */
 export const evidencePackCreatedSchema = z.strictObject({
+  ...answerTagFields,
   packId: z.string().min(1),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   sizeBytes: z.number().int().nonnegative(),

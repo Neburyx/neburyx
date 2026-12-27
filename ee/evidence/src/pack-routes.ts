@@ -211,6 +211,7 @@ export function createPackReadRoute(deps: PackRoutesDeps): ExtensionRoute {
     params: evidencePackReadParamsSchema,
     query: evidencePackReadQuerySchema,
     responseSchema: evidencePackSummarySchema,
+    answerTags: 'answer',
     lostAccessReason: 'pack-access-changed',
     async handler(request): Promise<EvidencePackSummary> {
       const opened = await openFor(request, deps, READ_AUDIT_ACTION);

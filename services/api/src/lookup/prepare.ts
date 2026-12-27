@@ -1,4 +1,4 @@
-import { LOOKUP_APPROVAL_MINUTES, LOOKUP_NOT_SENT_REASON, type GraphNode, type LookupPrepareRequest, type LookupPrepareResponse } from '@neburyx/contracts';
+import { LOOKUP_APPROVAL_MINUTES, LOOKUP_NOT_SENT_REASON, type AnswerTags, type GraphNode, type LookupPrepareRequest, type LookupPrepareResponse } from '@neburyx/contracts';
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { SourceAccess } from '../investigations/source-access.js';
@@ -34,6 +34,8 @@ interface Deps {
   readonly store: Pick<InvestigationStore, 'readInvestigation'> & LookupApprovalStore;
   readonly entities: EntityReader;
   readonly access: SourceAccess;
+  /** What the answer says of its source, from the decisions of this request. */
+  readonly answerTagsFor?: (principal: Principal, sourceId: string) => AnswerTags;
   readonly running: LookupRunning;
   readonly sign: (text: string) => string;
   readonly refusalAudit: AuditSink;
@@ -83,6 +85,7 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
         subject: { label: node.display.title },
         payload: built.entries.map((entry) => ({ parameter: entry.parameter, value: entry.value })),
         notSent: built.notSent.map((parameter) => ({ parameter, reason: LOOKUP_NOT_SENT_REASON })),
+        ...deps.answerTagsFor?.(principal, sourceId),
       };
     },
   };

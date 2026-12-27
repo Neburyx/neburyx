@@ -123,7 +123,8 @@ function withAnswerTags(reply: unknown, of: NonNullable<ExtensionRoute['answerTa
     return listed.success ? { ...listed.data, items: listed.data.items.map((item) => ({ ...item, ...tagsOf(item.sourceId) })) } : reply;
   }
   const answer = answerObjectSchema.safeParse(reply);
-  return answer.success && sourceId !== undefined ? { ...answer.data, ...tagsOf(sourceId) } : reply;
+  const named = of === 'answer' ? namesSourceSchema.safeParse(reply).data?.sourceId : sourceId;
+  return answer.success && named !== undefined ? { ...answer.data, ...tagsOf(named) } : reply;
 }
 
 export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExtension, mount: ExtensionMount): void {

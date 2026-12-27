@@ -1,4 +1,4 @@
-import { COMMUNITY_POLICY_VERSION, LOOKUP_APPROVAL_MINUTES, type AuditEvent, type LookupDispatchState, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, LOOKUP_APPROVAL_MINUTES, type AnswerTags, type AuditEvent, type LookupDispatchState, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
@@ -42,6 +42,8 @@ interface Deps {
   readonly store: Pick<InvestigationStore, 'readInvestigation'> & LookupApprovalStore;
   readonly entities: EntityReader;
   readonly access: Pick<SourceAccess, 'require'>;
+  /** What the answer says of its source, from the decisions of this request. */
+  readonly answerTagsFor?: (principal: Principal, sourceId: string) => AnswerTags;
   readonly running: LookupRunning;
   readonly transport: LookupTransport;
   /** Refuses a person whose role or grants are no longer those of the request; absent where no person can be read again. */
@@ -232,6 +234,7 @@ export function createLookupSender(deps: Deps): LookupSender {
           ...(outcome === 'timed-out' ? { timeoutMs: destination.timeoutMs } : {}),
           ...(outcome === 'too-large' ? { maxResultBytes: destination.maxResultBytes } : {}),
           ...(shown === undefined ? {} : { items: shown }),
+          ...deps.answerTagsFor?.(principal, approval.sourceId),
         };
       } finally {
         end();

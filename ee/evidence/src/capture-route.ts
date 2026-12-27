@@ -93,6 +93,7 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
     bodyLimit: EVIDENCE_PACK_CAPTURE_BODY_LIMIT,
     responseSchema: evidencePackCreatedSchema,
     successStatus: 201,
+    answerTags: 'investigation',
     idempotent: {
       sourceOf: (_body, investigation) => {
         if (investigation === undefined) throw new Error('the capture route has no investigation');
