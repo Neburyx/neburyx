@@ -53,6 +53,7 @@ type Action =
   | { readonly type: 'first-started'; readonly oversight: boolean }
   | { readonly type: 'first-answered'; readonly items: readonly ListRow[]; readonly matching: number; readonly savedViews: number; readonly all: number | undefined; readonly nextCursor: string | null; readonly retentionDays: number }
   | { readonly type: 'invalidated'; readonly refocus: boolean }
+  | { readonly type: 'rows-dropped' }
   | { readonly type: 'more-started' }
   | { readonly type: 'more-answered'; readonly items: readonly ListRow[]; readonly matching: number; readonly nextCursor: string | null }
   | { readonly type: 'failed'; readonly where: 'first' | 'more'; readonly failure: ApiFailure }
@@ -77,6 +78,8 @@ function reduceList(state: ListState, action: Action): ListState {
     case 'invalidated':
       // what may be read has changed: nothing read before stands; where the person was in the list, the first row of what comes in its place takes the focus
       return { ...INITIAL, oversight: state.oversight, answer: state.answer, retentionDays: state.retentionDays, refocusFirst: action.refocus };
+    case 'rows-dropped':
+      return { ...state, items: state.items === undefined ? undefined : [], matching: undefined, nextCursor: null, loadingMore: false, failure: undefined, focusId: undefined, note: undefined, refocusFirst: false };
     case 'more-started':
       return { ...state, loadingMore: true, failure: undefined };
     case 'more-answered':
@@ -113,6 +116,8 @@ export interface InvestigationList {
   readonly focusTaken: () => void;
   /** Drops what is held and reads the first page again, for another list's answer that what may be read has changed. */
   readonly invalidate: () => void;
+  /** Drops the rows held for a person left with no grant, who is listed none; a first page on its way is asked for again instead. */
+  readonly dropRows: () => void;
 }
 
 /** The pages of the caller's investigations for the filters given. A change of the filters reads the first page again and ignores what an earlier read answers late; the rows on screen stay until the new ones come, unless the server says the pages are no longer good, which `onInvalidated` is told of too. */
@@ -175,6 +180,17 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
   startOverNow.current = startOver;
   const invalidate = useCallback(() => startOverNow.current(false), []);
 
+  const dropRows = useCallback(() => {
+    if (latest.current.loading) {
+      startOverNow.current(false);
+      return;
+    }
+    generation.current += 1;
+    moreInFlight.current = false;
+    controller.current?.abort();
+    dispatch({ type: 'rows-dropped' });
+  }, []);
+
   const showMore = useCallback(() => {
     const shown = latest.current;
     if (moreInFlight.current || shown.loadingMore || shown.loading || shown.nextCursor === null) return;
@@ -200,6 +216,7 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
     showMore,
     retry: loadFirst,
     invalidate,
+    dropRows,
     replaceRow: useCallback((item) => dispatch({ type: 'replace-row', item }), []),
     removeRow: useCallback((id, note) => dispatch({ type: 'remove-row', id, note }), []),
     focusTaken: useCallback(() => dispatch({ type: 'focus-taken' }), []),

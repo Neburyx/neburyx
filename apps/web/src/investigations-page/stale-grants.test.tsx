@@ -1,10 +1,12 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { OversightListResponse } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
+import { testProfile } from '../dev/test-profile.js';
 import { me, renderApp, source } from '../test-utils.js';
 import { rowsOf, signedInClient, viewsOf } from './page-fixtures.js';
+import { useInvestigationList } from './use-investigation-list.js';
 
 const bodyRows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.investigations-table tbody tr')];
 const status = (): string => document.querySelector('.investigations-status')?.textContent ?? '';
@@ -479,6 +481,146 @@ describe('a record that names fewer sources than the one before, beside other pe
     await waitFor(() => expect(lists).toBe(2));
     expect(screen.queryByText('Theirs')).toBeNull();
     expect(screen.queryByText('Maya Chen')).toBeNull();
+  });
+});
+
+describe('a record that loses the last grant', () => {
+  it('has the list drop the rows, the count and the further page it holds, and read nothing for them', async () => {
+    let lists = 0;
+    const parts = signedInClient(rowsOf(60));
+    const client: ApiClient = { ...parts.client, listInvestigationPage: (query, signal) => ((lists += 1), parts.client.listInvestigationPage(query, signal)) };
+    const filters = { status: 'open' as const, sourceId: undefined, text: undefined };
+    const { result } = renderHook(() => useInvestigationList(client, filters));
+    await waitFor(() => expect(result.current.state.items).toHaveLength(25));
+    act(() => result.current.dropRows());
+    expect(result.current.state).toMatchObject({ items: [], matching: undefined, nextCursor: null, loading: false });
+    expect(lists).toBe(1);
+  });
+
+  it('has a first page that is on its way asked for again, so that the one read before is not listed', async () => {
+    const answers: (() => void)[] = [];
+    const parts = signedInClient(rowsOf(1));
+    const client: ApiClient = {
+      ...parts.client,
+      listInvestigationPage: async (query, signal) => {
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        return new Promise((resolve) => answers.push(() => resolve(answer)));
+      },
+    };
+    const filters = { status: 'open' as const, sourceId: undefined, text: undefined };
+    const { result } = renderHook(() => useInvestigationList(client, filters));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    act(() => result.current.dropRows());
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[0]?.());
+    expect(result.current.state.items).toBeUndefined();
+  });
+
+  it('has the page give up the list it is reading when the record says so, and ask for it again', async () => {
+    let reads = 0;
+    const signals: (AbortSignal | undefined)[] = [];
+    const parts = signedInClient(rowsOf(1));
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async () => {
+        reads += 1;
+        if (reads === 1) return personOf('source-a');
+        // the read that checks the grants is still on its way when other filters are asked for, so it is given up and asked again
+        return reads === 2 ? new Promise(() => undefined) : personOf();
+      },
+      listInvestigationPage: async (query, signal) => {
+        signals.push(signal);
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        if (query.status === 'closed') return new Promise(() => undefined);
+        return answer.ok ? { ok: true, value: { ...answer.value, counts: { ...answer.value.counts, all: { value: 0, quality: 'exact', scope: 'all-investigations' } } } } : answer;
+      },
+    };
+    const view = renderApp('/investigations', client);
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => void (await view.router.navigate('/investigations?status=closed')));
+    await waitFor(() => expect(signals).toHaveLength(3));
+    expect(signals[1]?.aborted).toBe(true);
+  });
+
+  it('has the list read again once a grant is given back', async () => {
+    let granted = ['source-a'];
+    let lists = 0;
+    const parts = signedInClient(rowsOf(1));
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async () => personOf(...granted),
+      getSources: async () => ({ ok: true, value: { items: granted.map((id) => source(id)), nextCursor: null } }),
+      listInvestigationPage: async (query, signal) => {
+        lists += 1;
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        return answer.ok ? { ok: true, value: { ...answer.value, items: [], counts: { ...answer.value.counts, all: { value: 0, quality: 'exact', scope: 'all-investigations' } } } } : answer;
+      },
+    };
+    const view = renderApp('/investigations', client);
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));
+    granted = [];
+    await act(async () => void (await view.router.navigate('/investigations?status=closed')));
+    await screen.findByText('No source is granted to you');
+    granted = ['source-b'];
+    const before = lists;
+    await act(async () => void (await view.router.navigate('/investigations?status=archived')));
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-b']));
+    await waitFor(() => expect(lists).toBe(before + 2));
+  });
+});
+
+describe('what was read for the rows of a source whose grant was lost and given back', () => {
+  const rowOf = (title: string): string => screen.getByRole('link', { name: title }).closest('tr')?.textContent ?? '';
+
+  it.each(['had been answered', 'was still on its way'])('is read anew where it %s when the grant went', async (when) => {
+    let granted = ['source-a', 'source-b'];
+    let reads = 0;
+    let profiles = 0;
+    let late: () => void = () => undefined;
+    const rows = rowsOf(60);
+    const parts = signedInClient(rows);
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async () => personOf(...granted),
+      getSources: async () => ({ ok: true, value: { items: granted.map((id) => source(id)), nextCursor: null } }),
+      getProfile: async (sourceId) => {
+        const base = testProfile(sourceId);
+        if (sourceId !== 'source-b') return { ok: true, value: base };
+        const name = (profiles += 1) === 1 ? 'Old type' : 'New type';
+        return { ok: true, value: { ...base, entityTypes: base.entityTypes.map((entry) => ({ ...entry, displayName: name })) } };
+      },
+      readRefs: async (request, signal) => {
+        const answer = await parts.client.readRefs(request, signal);
+        if (request.sourceId !== 'source-b' || !answer.ok) return answer;
+        const name = (reads += 1) === 1 ? 'Old label' : 'New label';
+        const value = { ...answer, value: { ...answer.value, nodes: answer.value.nodes.map((node) => ({ ...node, display: { ...node.display, title: name } })) } };
+        if (reads > 1 || when === 'had been answered') return value;
+        return new Promise((resolve) => (late = () => resolve(value)));
+      },
+      listInvestigationPage: async (query, signal) => {
+        if (query.cursor !== undefined) {
+          granted = granted.length === 2 ? ['source-a'] : ['source-a', 'source-b'];
+          return invalidated;
+        }
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        return answer.ok ? { ok: true, value: { ...answer.value, items: answer.value.items.filter((item) => granted.includes(item.sourceId)) } } : answer;
+      },
+    };
+    const user = userEvent.setup();
+    renderApp('/investigations', client);
+    await screen.findByRole('link', { name: 'Case 2' });
+    if (when === 'had been answered') await waitFor(() => expect(rowOf('Case 2')).toContain('Old label'));
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Case 2' })).toBeNull());
+    await screen.findByRole('link', { name: 'Case 3' });
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));
+    await act(async () => late());
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await screen.findByRole('link', { name: 'Case 2' });
+    await waitFor(() => expect(rowOf('Case 2')).toContain('New label'));
+    await waitFor(() => expect(rowOf('Case 2')).toContain('New type'));
+    expect(document.body.textContent).not.toContain('Old label');
+    expect(document.body.textContent).not.toContain('Old type');
   });
 });
 

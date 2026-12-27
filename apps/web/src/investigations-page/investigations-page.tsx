@@ -139,7 +139,7 @@ export function InvestigationsPage() {
     setViewsReadOver((held) => held + 1);
   }, [readGrantsAgain]);
   const list = useInvestigationList(client, filters, awaitingPerson, listInvalidated);
-  const { invalidate } = list;
+  const { invalidate, dropRows } = list;
   // what the saved views are told holds for the investigations read earlier too
   const viewsInvalidated = useCallback(
     (left: boolean) => {
@@ -188,9 +188,11 @@ export function InvestigationsPage() {
       if (countRequest.current === mine) countViews(result.ok ? result.value.count.value : undefined, answer);
     });
   }, [client, countViews]);
-  const profiles = useSourceProfiles(client, state.items);
+  // how often a grant has been lost: what was read of a source for the rows before is not shown after
+  const [grantsLost, setGrantsLost] = useState(0);
+  const profiles = useSourceProfiles(client, state.items, grantsLost);
   // a deleted investigation is not read from its source, so its row carries no label
-  const labels = useRowLabels(client, filters.deleted === true ? undefined : state.items, JSON.stringify([filters.status, filters.sourceId, filters.text, filters.oversight]));
+  const labels = useRowLabels(client, filters.deleted === true ? undefined : state.items, JSON.stringify([filters.status, filters.sourceId, filters.text, filters.oversight]), grantsLost);
 
   const changeFilters = useCallback(
     (next: ListFilters): void => {
@@ -225,20 +227,25 @@ export function InvestigationsPage() {
     );
   };
 
-  // what was listed before a grant was removed can hold rows of that source, other people's among them: all of it is dropped and read again. With no grant left the page shows none of it anyway
+  // what was listed before a grant was removed can hold rows of that source, other people's among them: all of it is dropped, and read again while a grant is left or once one is given back
   const namedSources = useRef<ReadonlySet<string>>(new Set());
+  const leftWithNone = useRef(false);
   useEffect(() => {
     if (!signedIn || person === undefined) return;
     const listed = new Set(person.sources.map((grant) => grant.sourceId));
     const lost = [...namedSources.current].some((sourceId) => !listed.has(sourceId));
     namedSources.current = listed;
-    if (!lost || listed.size === 0) return;
+    const givenBack = leftWithNone.current && listed.size > 0;
+    if (!lost && !givenBack) return;
+    leftWithNone.current = listed.size === 0;
+    if (lost) setGrantsLost((held) => held + 1);
     countRequest.current += 1;
     setCounted(undefined);
     reloadSources();
     setViewsReadOver((held) => held + 1);
-    invalidate();
-  }, [signedIn, person, reloadSources, invalidate]);
+    if (listed.size === 0) dropRows();
+    else invalidate();
+  }, [signedIn, person, reloadSources, invalidate, dropRows]);
 
   // a filter on a source the person is no longer granted is let go; with no grant at all there is no filter to show
   const lostFilter = signedIn && person !== undefined && person.sources.length > 0 && filters.sourceId !== undefined && !person.sources.some((grant) => grant.sourceId === filters.sourceId);
