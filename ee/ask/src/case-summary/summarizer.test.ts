@@ -1,4 +1,4 @@
-import { ExtensionRefusal, type AuditEvent, type CaseSummaryInput, type ExtensionRequest, type GraphNode } from '@neburyx/contracts';
+import { ExtensionRefusal, type AuditEvent, type CaseSummaryInput, type ExtensionRequest, type GraphNode, type RecordQueue } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AuditUnavailableError, createAuditedModelCall } from '@neburyx/ee-ai-runtime';
 import { promptRecordOf, type ModelProvider, type ModelRequest } from '@neburyx/ee-ai-runtime';
@@ -782,5 +782,108 @@ describe('a summary drafted in an assistant turn', () => {
     expect(error).toBeInstanceOf(SummaryHandled);
     expect((error as SummaryHandled).handled).toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
     expect(requests).toEqual([]);
+  });
+});
+
+describe('a change of access during a click', () => {
+  const changedAccess = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+  const unreadable = new Error('the person could not be read');
+  // one sentence is kept and one, which cites nothing, is removed
+  const PARTLY = JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }, { text: 'An unsupported sentence.', cites: ['n9'] }] });
+
+  /** A click whose person is as they were until the look numbered `from`, or until `change`; every later look rejects with `refusal`. */
+  const click = (options: { readonly refusal?: Error; readonly from?: number; readonly whileAnswering?: boolean; readonly queued?: boolean } = {}) => {
+    const refusal = options.refusal ?? changedAccess;
+    let lost = false;
+    let looks = 0;
+    const confirmPerson = (): Promise<void> => {
+      looks += 1;
+      return lost || looks >= (options.from ?? Number.POSITIVE_INFINITY) ? Promise.reject(refusal) : Promise.resolve();
+    };
+    const store = createMemorySummaryRunStore();
+    const waiting: Parameters<RecordQueue['enqueue']>[0][] = [];
+    const events: AuditEvent[] = [];
+    let sent = 0;
+    const provider: ModelProvider = {
+      complete: async (request) => {
+        sent += 1;
+        if (options.whileAnswering === true) lost = true;
+        return { status: 'ok', text: PARTLY, usage: { kind: 'unknown' }, model: 'm', prompt: promptRecordOf(request) };
+      },
+    };
+    const model = createAuditedModelCall({ provider, configuration: { model: 'm' }, sink: { record: async (event) => void events.push(event) } });
+    const runs = options.queued === true ? queuedSummaryRunStore(store, () => ({ enqueue: (job) => void waiting.push(job) })) : store;
+    const summarizer = createCaseSummarizer({ checks: inlineChecks(), settings, instructions, model: () => model, audit: () => ({ record: async (event) => void events.push(event) }), tokenKeys: () => KEYS, runs: () => runs, availability: () => ({ available: true }) });
+    const made = summarizer.summarize({ ...input(), confirmPerson }, new AbortController().signal);
+    const outcome = made.then(
+      (answer) => ({ answer, thrown: undefined }),
+      (error: unknown) => ({ answer: undefined, thrown: error instanceof SummaryHandled ? error.handled : error }),
+    );
+    const drain = async (): Promise<void> => {
+      for (const job of waiting.splice(0)) await job.write(new AbortController().signal);
+    };
+    const closed = () => events.filter((event) => event.action === 'ai.case-summary.closed').map((event) => [event.result, event.detail !== undefined && 'summary' in event.detail ? event.detail.summary?.outcome : undefined]);
+    return { outcome, store, drain, closed, sent: () => sent, change: () => void (lost = true) };
+  };
+  const textsOf = (store: ReturnType<typeof createMemorySummaryRunStore>) => store.runs[0]?.callEnds.filter((end) => end.replyText !== undefined).length;
+
+  it('keeps the reply, the removed sentences and the run while the person stays as they were', async () => {
+    const made = click();
+    expect((await made.outcome).answer).toMatchObject({ status: 'partial' });
+    expect(textsOf(made.store)).toBe(1);
+    expect(made.store.runs[0]?.removals).toHaveLength(1);
+    expect(made.store.runs[0]?.outcome).toBe('partial');
+  });
+
+  it('stores no reply and no draft where access changed while the model was answering, and records the click as refused', async () => {
+    const made = click({ whileAnswering: true });
+    expect((await made.outcome).thrown).toBe(changedAccess);
+    expect(textsOf(made.store)).toBe(0);
+    expect(made.store.runs[0]?.callEnds).toEqual([expect.objectContaining({ status: 'answered', failureKind: 'access-changed' })]);
+    expect(made.store.runs[0]?.removals).toEqual([]);
+    expect(made.store.runs[0]?.outcome).toBe('access-changed');
+    expect(made.closed()).toEqual([['refused', 'access-changed']]);
+  });
+
+  it('stores no reply where the person cannot be read once the model has answered', async () => {
+    const made = click({ whileAnswering: true, refusal: unreadable });
+    expect((await made.outcome).thrown).toBe(unreadable);
+    expect(textsOf(made.store)).toBe(0);
+    expect(made.store.runs[0]?.removals).toEqual([]);
+    expect(made.store.runs[0]?.outcome).toBe('error');
+    expect(made.closed()).toEqual([['failed', 'error']]);
+  });
+
+  it('stores no removed sentence where access changed while the checks ran', async () => {
+    // the looks: before the call, on its reply, and before the removed sentences are kept
+    const made = click({ from: 3 });
+    expect((await made.outcome).thrown).toBe(changedAccess);
+    expect(made.store.runs[0]?.removals).toEqual([]);
+    expect(made.closed()).toEqual([['refused', 'access-changed']]);
+  });
+
+  it('closes no run as answered where access changed after the checks', async () => {
+    const made = click({ from: 4 });
+    expect((await made.outcome).thrown).toBe(changedAccess);
+    expect(made.store.runs[0]?.outcome).toBe('access-changed');
+    expect(made.closed()).toEqual([['refused', 'access-changed']]);
+  });
+
+  it('writes no reply and no removed sentence where access changed while the writes waited in the queue', async () => {
+    const made = click({ queued: true });
+    expect((await made.outcome).answer).toMatchObject({ status: 'partial' });
+    made.change();
+    await made.drain();
+    expect(made.store.runs[0]?.callEnds).toHaveLength(1);
+    expect(textsOf(made.store)).toBe(0);
+    expect(made.store.runs[0]?.removals).toEqual([]);
+  });
+
+  it('sends nothing and keeps none of the values of the call where access changed before it was sent', async () => {
+    const made = click({ from: 1 });
+    expect((await made.outcome).thrown).toBe(changedAccess);
+    expect(made.sent()).toBe(0);
+    expect(made.store.runs[0]?.callStarts).toEqual([expect.objectContaining({ valuesText: '' })]);
+    expect(made.store.runs[0]?.callEnds).toEqual([expect.objectContaining({ status: 'cancelled', failureKind: 'access-changed' })]);
   });
 });

@@ -277,6 +277,9 @@ describe('the summary_runs and summary_run_calls tables of the preview', () => {
       await store.finish(id, 'failed', 1, new Date());
       expect(await rows(database.ownerUrl, 'SELECT outcome, calls FROM summary_runs WHERE id = $1', [id])).toEqual([{ outcome: 'failed', calls: 1 }]);
       expect(await rows(database.ownerUrl, 'SELECT status, reply_text, tokens_in, duration_ms FROM summary_run_calls WHERE run_id = $1', [id])).toEqual([{ status: 'refused', reply_text: 'REPLY', tokens_in: 5, duration_ms: 40 }]);
+      await store.beginCall(call(id, 2));
+      await store.endCall({ runId: id, number: 2, status: 'cancelled', durationMs: 1, unsent: true });
+      expect(await rows(database.ownerUrl, `SELECT call_number, values_text = '' AS blank FROM summary_run_calls WHERE run_id = $1 ORDER BY call_number`, [id])).toEqual([{ call_number: 1, blank: false }, { call_number: 2, blank: true }]);
       expect(await store.removeStartedBefore(new Date(startedAt.getTime()))).toBe(0);
       expect(await store.removeStartedBefore(new Date(startedAt.getTime() + 1))).toBe(1);
       expect(await rows(database.ownerUrl, 'SELECT 1 FROM summary_run_calls')).toEqual([]);

@@ -407,6 +407,8 @@ The API checks that the file exists, is a regular file, is not empty, has no gro
 
 The summary needs a provider key (see [The key file](#the-key-file)) and a token key. The token key seals the token that holds a drafted summary between the draft and **Copy to notes**: a token is valid for 30 minutes, and only a server that holds the key can open it. The summary is available only when `NEBURYX_SUMMARY_TOKEN_KEY_FILE` names a readable key file; without it `GET /v1/ai/status` says `summary.available` is `false` and **Summarize** is dimmed.
 
+The person is looked at again before each model call of a click, once the model has answered, and before the draft is given. Where their access has changed, or they cannot be read, the click is refused: the run record keeps no reply and no removed sentence of that call, and nothing at all of the values of a call that was not sent. The record's writes are queued, so the person is looked at again as each of those texts is written.
+
 **Make the token key.** It is 256 bits as 64 lowercase hexadecimal characters, with at most one line break after them, in a regular file that only its owner can read (mode 0600; the path must be absolute and not a link):
 
 ```bash

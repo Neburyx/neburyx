@@ -182,6 +182,8 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
       const run = await openRun(input);
       const { runId, runs, stored, finalize, publish, write } = run;
       const prepared = prepareSummary(input.reading, instructions.text, settings.maxInputTokens);
+      const { confirmPerson } = input;
+      const mayKeepText = confirmPerson === undefined ? undefined : () => confirmPerson().then(() => true, () => false);
       /** Whether the turn this draft is part of was stopped because a delivery of it was refused for the person's access. */
       const stoppedByRefusal = (): boolean => signal.reason instanceof ExtensionRefusal;
       const record = async (outcome: CaseSummaryOutcome, checked?: Checked): Promise<CaseSummaryOutcome> => {
@@ -210,7 +212,11 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
             if (outcome.status === 'refused') return { refused: outcome.reason };
             const judged = outcome.value;
             lastChecked = { kept: judged.kept.length, removed: judged.removed };
-            if (judged.rejected.length > 0) await stored(() => runs.recordRemovals({ runId, number: callsMade, rejected: judged.rejected }));
+            if (judged.rejected.length > 0) {
+              // the removed sentences are text made from what was read, as the reply is
+              await input.confirmPerson?.();
+              await stored(() => runs.recordRemovals({ runId, number: callsMade, rejected: judged.rejected, ...(mayKeepText === undefined ? {} : { mayKeepText }) }));
+            }
             observeReply(sentences, judged);
             return judged;
           },
@@ -230,6 +236,8 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
         if (drafted.status === 'tooLarge') throw new Error('the draft of a summary was stopped for size');
         const coverage = { retrieval: retrievalLine(input.reading), summary: summaryLine(drafted.sentences, input.reading) };
         const checked = { kept: drafted.sentences.length, removed: drafted.removed };
+        // the checks take time: a draft is given, and its run ends as answered, only for the person as they are after them
+        await confirmPerson?.();
         if (drafted.sentences.length === 0) return record({ status: 'unsupported', removedCount: drafted.removed, coverage, sent: prepared.assembled.text, model: settings.model, calls: drafted.calls }, checked);
         const keys = options.tokenKeys();
         if (keys === undefined) throw new Error('the case summarizer was asked without a sealing key');

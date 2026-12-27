@@ -237,6 +237,57 @@ describe('a later model call of one request', () => {
   });
 });
 
+describe('a case summary of a person whose access changed while the model was answering', () => {
+  const change = CHANGES[1]?.[1];
+  /** What the records hold of each draft once the queue of records has been written. */
+  const draftsOf = (held: Held) => held.rig.summaryRuns.map((run) => ({ outcome: run.outcome, replies: run.callEnds.filter((end) => end.replyText !== undefined).length, removals: run.removals.length }));
+  const repliesOfTurns = (held: Held): number => held.rig.turnRuns.flatMap((run) => run.callEnds).filter((end) => end.replyText !== undefined).length;
+  const closedOf = (held: Held) => held.of('ai.case-summary.closed');
+  const refused = [expect.objectContaining({ result: 'refused', detail: { summary: expect.objectContaining({ calls: 1, outcome: 'access-changed' }) } })];
+  const inView = { viewElementKeys: [entityViewKey(el('widget', 'W-1')), entityViewKey(el('widget', 'W-2'))] };
+  const summaryStep = (held: Held) => {
+    held.rig.stub.script(ROUTE_TO_W1, '{"tool":"view","values":{}}', '{"tool":"ai-summary","values":{}}', SUMMARY, DONE, ANSWER);
+    return held.rig.turn('Which accounts are shown?', inView);
+  };
+
+  it('keeps no reply and no draft, and records the draft as refused', async () => {
+    const held = await started();
+    // the event of the call is stored once the provider has answered and before the draft reads the answer
+    held.changeAfter('ai.case-summary', change);
+    const answer = await summary(held);
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect(answer.body).not.toContain('summaryToken');
+    expect(closedOf(held)).toEqual(refused);
+    await held.rig.stop();
+    expect(draftsOf(held)).toEqual([{ outcome: 'access-changed', replies: 0, removals: 0 }]);
+  });
+
+  it('keeps neither of the draft nor of the turn where the draft is a step of it', async () => {
+    const held = await started();
+    held.changeAfter('ai.case-summary', change);
+    const answer = await summaryStep(held);
+    expect(answer.statusCode, answer.body).toBe(409);
+    // the draft's own call is the last one made: the route and three calls of the loop before it
+    expect(held.sent()).toBe(5);
+    expect(closedOf(held)).toEqual(refused);
+    await held.rig.stop();
+    expect(draftsOf(held)).toEqual([{ outcome: 'access-changed', replies: 0, removals: 0 }]);
+    expect(repliesOfTurns(held)).toBe(0);
+    expect(held.rig.threadsKept()).not.toContain('Which accounts are shown?');
+  });
+
+  it('keeps the replies of the draft and of the turn while nothing changed, those written after the answer was sent included', async () => {
+    const held = await started();
+    const answer = await summaryStep(held);
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(held.sent()).toBeGreaterThan(5);
+    await held.rig.stop();
+    expect(draftsOf(held)).toEqual([{ outcome: 'ok', replies: 1, removals: 0 }]);
+    expect(repliesOfTurns(held)).toBeGreaterThan(0);
+    expect(held.rig.threadsKept()).toContain('Which accounts are shown?');
+  });
+});
+
 describe('what the AI features keep of an investigation, for a person whose access changed while the request ran', () => {
   const change = CHANGES[1]?.[1];
 

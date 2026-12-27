@@ -64,9 +64,21 @@ describe('the pg summary run store', () => {
     await store.finish(NEW_ID, 'ok', 1, AT);
     expect(calls.map((call) => call.text.split(' ').slice(0, 3).join(' '))).toEqual(['INSERT INTO summary_run_calls', 'UPDATE summary_run_calls SET', 'UPDATE summary_run_calls SET', 'UPDATE summary_runs SET']);
     expect(calls[0]?.values).toEqual([NEW_ID, 1, AT, 'abc', 'INSTR', 'VALUES']);
-    expect(calls[1]?.values).toEqual([NEW_ID, 1, 'answered', null, 'REPLY', 10, 4, 120]);
-    expect(calls[2]?.values).toEqual([NEW_ID, 2, 'failed', 'timeout', null, null, null, 5]);
+    expect(calls[1]?.values).toEqual([NEW_ID, 1, 'answered', null, 'REPLY', 10, 4, 120, false]);
+    expect(calls[2]?.values).toEqual([NEW_ID, 2, 'failed', 'timeout', null, null, null, 5, false]);
     expect(calls[3]?.values).toEqual([NEW_ID, 'ok', 1, AT]);
+  });
+
+  it('leaves out a reply text and removed sentences that may no longer be kept when the write is made, and blanks the values of a call never sent', async () => {
+    const { store, calls } = rig();
+    const mayKeepText = () => Promise.resolve(false);
+    await store.endCall({ runId: NEW_ID, number: 1, status: 'answered', replyText: 'REPLY', durationMs: 1, mayKeepText });
+    await store.recordRemovals({ runId: NEW_ID, number: 1, rejected: [{ text: 'Removed.', reason: 'name' }], mayKeepText });
+    await store.endCall({ runId: NEW_ID, number: 2, status: 'cancelled', durationMs: 1, unsent: true });
+    expect(calls.map((call) => call.values)).toEqual([
+      [NEW_ID, 1, 'answered', null, null, null, null, 1, false],
+      [NEW_ID, 2, 'cancelled', null, null, null, null, 1, true],
+    ]);
   });
 
   it('writes the sentences a reply lost, each with its reason, in one statement, and nothing for a reply that lost none', async () => {

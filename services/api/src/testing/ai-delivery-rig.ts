@@ -243,6 +243,8 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const assistantRuns = createMemoryAssistantRunStore();
   const pending = createMemoryAssistantPendingStore();
   const summaryRuns = createMemorySummaryRunStore();
+  const turnRunsKept: readonly { readonly callEnds: readonly { readonly replyText?: string }[] }[] = assistantRuns.runs;
+  const summaryRunsKept: readonly { readonly outcome?: string | undefined; readonly callEnds: readonly { readonly replyText?: string }[]; readonly removals: readonly unknown[] }[] = summaryRuns.runs;
   const agentRuns: AgentRunStore & { readonly rows: ReadonlyMap<string, unknown>; readonly drop: (id: string) => void } = createMemoryAgentRunStore();
   const savedListCalls: string[] = [];
   let savedList: Awaited<ReturnType<SavedListStore['readShown']>>;
@@ -361,6 +363,9 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     executor: rig.executor,
     askRuns,
     agentRuns,
+    /** The records of the assistant's turns and of the case summaries as stored; what the queue of records still holds is in them once the rig has stopped. */
+    turnRuns: turnRunsKept,
+    summaryRuns: summaryRunsKept,
     savedListCalls,
     /** The checked list as stored. */
     savedList: (): unknown => savedList,

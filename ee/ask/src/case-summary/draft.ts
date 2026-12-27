@@ -151,6 +151,20 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
   let calls = 0;
   let values = options.values;
   let checked: Checked | undefined;
+  /**
+   * Records how a call ended. A reply is a text made from what was read, so it is kept only for the person as they are then, and asked about again where its write waits. What a refusing look threw is given back, and
+   * the call then ends without its reply.
+   */
+  const ended = async (end: Omit<SummaryCallEnd, 'runId'>): Promise<{ readonly error: unknown } | undefined> => {
+    const { record, confirmPerson } = options;
+    if (record === undefined) return undefined;
+    const { replyText, ...without } = end;
+    if (replyText === undefined || confirmPerson === undefined) return void (await record.afterCall(end));
+    const refused = await confirmPerson().then(() => undefined, (error: unknown) => ({ error }));
+    if (refused === undefined) await record.afterCall({ ...end, mayKeepText: () => confirmPerson().then(() => true, () => false) });
+    else await record.afterCall({ ...without, failureKind: refused.error instanceof ExtensionRefusal ? 'access-changed' : 'error' });
+    return refused;
+  };
   const so = (): { readonly checked?: Checked } => (checked === undefined ? {} : { checked });
   const callLimit = Math.min(options.maxCalls, (options.repeats ?? Number.POSITIVE_INFINITY) + 1);
   while (calls < callLimit) {
@@ -170,7 +184,7 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
         await options.confirmPerson?.();
       } catch (error) {
         // the refusal stays the answer, also where the record cannot be closed
-        await options.record?.afterCall({ number, status: 'cancelled', failureKind: error instanceof ExtensionRefusal ? 'access-changed' : 'error', durationMs: now() - sentAt }).catch(() => undefined);
+        await options.record?.afterCall({ number, status: 'cancelled', failureKind: error instanceof ExtensionRefusal ? 'access-changed' : 'error', durationMs: now() - sentAt, unsent: true }).catch(() => undefined);
         throw error;
       }
       if (options.signal.aborted) {
@@ -199,16 +213,18 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
             : endOf(calls, received, now() - sentAt, options.signal.aborted ? 'client' : limit.signal.aborted ? 'limit' : undefined);
         const first = endNow();
         // a record that cannot be written ends the click as unavailable, whatever the failure was
-        await options.record?.afterCall(first);
+        let refused = await ended(first);
         // a cancel that arrived while the record was written still marks the call
-        if (first.status !== 'cancelled' && options.signal.aborted) await options.record?.afterCall(endNow());
-        throw error;
+        if (first.status !== 'cancelled' && options.signal.aborted) refused = (await ended(endNow())) ?? refused;
+        // access that has changed is the answer, also where an event of the call could not be stored
+        throw refused?.error instanceof ExtensionRefusal ? refused.error : error;
       }
       trace?.end({ aborted: options.signal.aborted });
       const clientGaveUp = options.signal.aborted;
-      await options.record?.afterCall(endOf(calls, answer, now() - sentAt, clientGaveUp ? 'client' : limit.signal.aborted ? 'limit' : undefined));
+      let refused = await ended(endOf(calls, answer, now() - sentAt, clientGaveUp ? 'client' : limit.signal.aborted ? 'limit' : undefined));
       // a cancel that arrived while the record was written still marks the call
-      if (!clientGaveUp && options.signal.aborted) await options.record?.afterCall(endOf(calls, answer, now() - sentAt, 'client'));
+      if (!clientGaveUp && options.signal.aborted) refused = (await ended(endOf(calls, answer, now() - sentAt, 'client'))) ?? refused;
+      if (refused !== undefined) throw refused.error;
       if (options.signal.aborted) throw new Error('the request was cancelled');
       if (limit.signal.aborted) return { status: 'timeLimit', calls, ...so() };
       if (answer.status === 'refused') return { status: 'failed', kind: 'refused', calls, ...so() };

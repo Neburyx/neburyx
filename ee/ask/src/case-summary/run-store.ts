@@ -42,6 +42,8 @@ interface SummaryRemovals {
   readonly runId: string;
   readonly number: number;
   readonly rejected: readonly RejectedSentence[];
+  /** Asked just before the sentences are written: false writes none. It never rejects. */
+  readonly mayKeepText?: () => Promise<boolean>;
 }
 
 type SummaryCallStatus = 'answered' | 'refused' | 'failed' | 'cancelled';
@@ -53,6 +55,10 @@ export interface SummaryCallEnd {
   readonly failureKind?: string;
   /** The text the provider returned, where it returned any. */
   readonly replyText?: string;
+  /** Asked just before the reply text is written: false leaves it out. It never rejects. */
+  readonly mayKeepText?: () => Promise<boolean>;
+  /** A call that was never sent: the values it would have held are not kept. */
+  readonly unsent?: true;
   readonly tokensIn?: number;
   readonly tokensOut?: number;
   readonly durationMs: number;
@@ -88,7 +94,7 @@ const INSERT_RUN = 'INSERT INTO summary_runs (id, actor_id, investigation_id, so
 const INSERT_CALL =
   'INSERT INTO summary_run_calls (run_id, call_number, started_at, instructions_sha256, instructions_text, values_text) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (run_id, call_number) DO NOTHING';
 const UPDATE_CALL =
-  'UPDATE summary_run_calls SET status = $3, failure_kind = $4, reply_text = $5, tokens_in = $6, tokens_out = $7, duration_ms = $8 WHERE run_id = $1 AND call_number = $2';
+  "UPDATE summary_run_calls SET status = $3, failure_kind = $4, reply_text = $5, tokens_in = $6, tokens_out = $7, duration_ms = $8, values_text = CASE WHEN $9 THEN '' ELSE values_text END WHERE run_id = $1 AND call_number = $2";
 const INSERT_REMOVALS = 'INSERT INTO summary_run_removals (run_id, call_number, position, text, reason) VALUES ';
 const ON_REMOVAL_CONFLICT = ' ON CONFLICT (run_id, call_number, position) DO NOTHING';
 const UPDATE_RUN = 'UPDATE summary_runs SET outcome = $2, calls = $3, finished_at = $4 WHERE id = $1';
@@ -130,10 +136,12 @@ export function createPgSummaryRunStore(context: StoreContext, deps: Deps = defa
       await write(INSERT_CALL, [call.runId, call.number, call.startedAt, call.instructionsSha256, call.instructionsText, call.valuesText]);
     },
     async endCall(call) {
-      await write(UPDATE_CALL, [call.runId, call.number, call.status, call.failureKind ?? null, call.replyText ?? null, call.tokensIn ?? null, call.tokensOut ?? null, call.durationMs], 1);
+      const replyText = call.mayKeepText === undefined || (await call.mayKeepText()) ? (call.replyText ?? null) : null;
+      await write(UPDATE_CALL, [call.runId, call.number, call.status, call.failureKind ?? null, replyText, call.tokensIn ?? null, call.tokensOut ?? null, call.durationMs, call.unsent === true], 1);
     },
     async recordRemovals(removals) {
       if (removals.rejected.length === 0) return;
+      if (removals.mayKeepText !== undefined && !(await removals.mayKeepText())) return;
       const rows = removals.rejected.map((each, position) => [removals.runId, removals.number, position, each.text, each.reason]);
       const places = rows.map((_, row) => '(' + [1, 2, 3, 4, 5].map((column) => '$' + String(row * 5 + column)).join(', ') + ')').join(', ');
       await write(INSERT_REMOVALS + places + ON_REMOVAL_CONFLICT, rows.flat());
@@ -178,16 +186,19 @@ export function createMemorySummaryRunStore(options: { readonly failOn?: 'begin'
       check('beginCall');
       find(call.runId).callStarts.push(call);
     },
-    async endCall(call) {
+    async endCall({ mayKeepText, unsent, ...call }) {
       check('endCall');
-      const ends = find(call.runId).callEnds;
-      const held = ends.findIndex((end) => end.number === call.number);
-      if (held < 0) ends.push(call);
-      else ends[held] = call;
+      const { callStarts, callEnds: ends } = find(call.runId);
+      const end = mayKeepText === undefined || (await mayKeepText()) ? call : (({ replyText: _text, ...rest }) => rest)(call);
+      const held = ends.findIndex((other) => other.number === call.number);
+      if (held < 0) ends.push(end);
+      else ends[held] = end;
+      if (unsent === true) callStarts.splice(0, callStarts.length, ...callStarts.map((start) => (start.number === call.number ? { ...start, valuesText: '' } : start)));
     },
-    async recordRemovals(removals) {
+    async recordRemovals({ mayKeepText, ...removals }) {
       check('recordRemovals');
-      if (removals.rejected.length > 0) find(removals.runId).removals.push(removals);
+      if (removals.rejected.length === 0 || (mayKeepText !== undefined && !(await mayKeepText()))) return;
+      find(removals.runId).removals.push(removals);
     },
     async finish(runId, outcome, calls, finishedAt) {
       check('finish');
