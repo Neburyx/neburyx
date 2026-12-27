@@ -51,6 +51,9 @@ const written = (context: Started): string => JSON.stringify([context.logLines, 
 
 const MASKS = [undefined, false, true] as const;
 
+/** An answer without what it says of the person's access, which only a preview for a signed-in person carries. */
+const untagged = (answer: object): unknown => Object.fromEntries(Object.entries(answer).filter(([key]) => !['allowanceTag', 'sourceTag', 'reusable'].includes(key)));
+
 describe.each(ROUTES)('POST /v1/patterns/%s with a condition on a masked property', (route, schema) => {
   it.each([
     ['an Investigator without the grant', signedIn('investigator')],
@@ -61,7 +64,7 @@ describe.each(ROUTES)('POST /v1/patterns/%s with a condition on a masked propert
     for (const mask of MASKS) {
       const response = await send(context, route, { definition: PHONE_DEFINITION, ...(mask === undefined ? {} : { mask }) });
       expect(response.statusCode, response.body).toBe(200);
-      expect(schema.parse(response.json())).toEqual({ status: 'invalid', problems: [masked(0)] });
+      expect(untagged(schema.parse(response.json()))).toEqual({ status: 'invalid', problems: [masked(0)] });
       expect(response.body).not.toContain(CANARY);
     }
     expect(context.executor.calls).toEqual([]);
@@ -73,7 +76,7 @@ describe.each(ROUTES)('POST /v1/patterns/%s with a condition on a masked propert
     const context = await started({ identity: signedIn('investigator', 'demo'), policy: revealingPolicy() });
     for (const mask of [undefined, true] as const) {
       const response = await send(context, route, { definition: PHONE_DEFINITION, ...(mask === undefined ? {} : { mask }) });
-      expect(schema.parse(response.json())).toEqual({ status: 'invalid', problems: [masked(0)] });
+      expect(untagged(schema.parse(response.json()))).toEqual({ status: 'invalid', problems: [masked(0)] });
     }
     expect(context.events.filter((event) => event.action === 'sensitive.access')).toEqual([]);
     const revealed = await send(context, route, { definition: PHONE_DEFINITION, mask: false });
@@ -103,7 +106,7 @@ describe.each(ROUTES)('POST /v1/patterns/%s with a condition on a masked propert
     const tier = { on: 'neighbor', property: 'tier', op: 'eq', value: text('gold') };
     const definition = { anchorType: 'maker', steps: [step([tier, onPhone({ op: 'eq', value: text(CANARY) }), unknown]), step([onPhone({ op: 'eq', value: text(CANARY) })])] };
     const response = await send(context, route, { definition });
-    expect(schema.parse(response.json())).toEqual({ status: 'invalid', problems: [masked(1), { path: ['steps', 0, 'conditions', 2, 'property'], code: 'unknown-property' }, masked(0, 1)] });
+    expect(untagged(schema.parse(response.json()))).toEqual({ status: 'invalid', problems: [masked(1), { path: ['steps', 0, 'conditions', 2, 'property'], code: 'unknown-property' }, masked(0, 1)] });
     await context.app.close();
   });
 
@@ -111,7 +114,7 @@ describe.each(ROUTES)('POST /v1/patterns/%s with a condition on a masked propert
     const context = await started({ identity: signedIn('investigator'), policy: maskingPolicy(), mapping: markedMapping(['phoneNum']) });
     const tier = { on: 'neighbor', property: 'tier', op: 'eq', value: text(CANARY) };
     const response = await send(context, route, { definition: definitionOf(tier, onPhone({ op: 'eq', value: text(CANARY) })) });
-    expect(schema.parse(response.json())).toEqual({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'not-filterable' }, masked(1)] });
+    expect(untagged(schema.parse(response.json()))).toEqual({ status: 'invalid', problems: [{ path: ['steps', 0, 'conditions', 0, 'property'], code: 'not-filterable' }, masked(1)] });
     expect(response.body).not.toContain(CANARY);
     await context.app.close();
   });
@@ -151,7 +154,7 @@ describe('the masking the policy puts on the source alone, at a validation and a
     const context = await started({ identity: signedIn('investigator'), policy: maskingPolicy(() => false, () => true) });
     for (const mask of MASKS) {
       const response = await send(context, route, { definition: PHONE_DEFINITION, ...(mask === undefined ? {} : { mask }) });
-      expect(schema.parse(response.json())).toEqual({ status: 'invalid', problems: [masked(0)] });
+      expect(untagged(schema.parse(response.json()))).toEqual({ status: 'invalid', problems: [masked(0)] });
     }
     expect(context.executor.calls).toEqual([]);
     expect(written(context)).not.toContain(CANARY);

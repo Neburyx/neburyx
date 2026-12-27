@@ -277,7 +277,9 @@ describe('the owner of each row', () => {
     store.investigations.push(row('retired', 1), row('open', 2));
     const [available, removed] = await rows();
     expect(removed).toMatchObject({ sourceState: 'removed', title: 'Investigation', startingEntity: null, nodeCount: null, edgeCount: null, owner: { name: 'Avery Quinn' } });
-    expect(Object.keys(removed ?? {}).sort()).toEqual(Object.keys(available ?? {}).sort());
+    // a row whose source cannot be asked about carries no tag of an access, and says it may not be kept
+    expect(removed).toMatchObject({ reusable: false });
+    expect(Object.keys(removed ?? {}).sort()).toEqual(Object.keys(available ?? {}).filter((key) => key !== 'allowanceTag' && key !== 'sourceTag').sort());
     await app.close();
   });
 

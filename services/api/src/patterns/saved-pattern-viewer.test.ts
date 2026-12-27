@@ -242,7 +242,8 @@ describe('a Viewer running a pattern', () => {
       const next = pageOf(await run(context, SHARED, { anchor: ANCHOR, limit: 1, cursor: first.cursor }, 'another-key-of-sixteen'));
       const preset = pageOf(await run(context, SHARED_RUN, { anchor: ANCHOR }, 'a-preset-key-of-sixteen'));
       await context.app.close();
-      return { listed, first: first.rest, next: next.rest, preset: preset.rest };
+      // the tag of what a source allows is made for one person, so two people never hold the same text
+      return { listed, ...Object.fromEntries(Object.entries({ first: first.rest, next: next.rest, preset: preset.rest }).map(([name, rest]) => [name, Object.fromEntries(Object.entries(rest).filter(([key]) => key !== 'allowanceTag' && key !== 'sourceTag'))])) };
     };
     const viewer = await answers('viewer');
     expect(viewer).toEqual(await answers('investigator'));
