@@ -471,9 +471,11 @@ describe('choosing a candidate', () => {
   });
 
   it('takes a choice offered before only the count of the person’s grants moved', async () => {
-    const at = (grants: number) => ({ policyVersion: () => Promise.resolve(`investigator.g${String(grants)}.s0.m0`) });
+    // a signed-in person's earlier turns are checked before a later one draws on them
+    const at = (grants: number): Partial<ExtensionRequest> => ({ policyVersion: () => Promise.resolve(`investigator.g${String(grants)}.s0.m0`), checkStored: (_scope, copies) => Promise.resolve({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked') }) });
     const t = await follow(() => clarifying(['c1', 'c2']), { readNodes: everyone });
-    await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2')] }));
+    // the earlier turn was made under this person's access too, or a later turn could not draw on it
+    await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2')], policyVersion: 'investigator.g0.s0.m0' }));
     const clarification = await t.send(FOLLOW_UP, at(1));
     if (clarification.status !== 'clarification') throw new Error('not a clarification');
     expect(await pick(t, clarification.candidates[1]?.choice as AssistantChoice, {}, PERSON, at(2))).toMatchObject({ status: 'answered', route: 'ask' });
