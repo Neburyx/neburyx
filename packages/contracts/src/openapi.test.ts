@@ -106,6 +106,26 @@ describe('buildOpenApiDocument', () => {
     expect(paths['/v1/exports/{id}/download']).toMatchObject({ get: { responses: { '403': expect.anything(), '404': expect.anything() } } });
   });
 
+  it('describes what a repeat and an export do for a caller a type is hidden from', () => {
+    const { paths } = buildOpenApiDocument();
+    const text = (path: string, method: 'get' | 'post', status?: string): string => {
+      const operation = (paths as unknown as Record<string, Record<string, { description: string; responses: Record<string, { description: string }> }>>)[path]![method]!;
+      return status === undefined ? operation.description : operation.responses[status]!.description;
+    };
+    expect(text('/v1/summary', 'post', '409')).toContain('not everything the request names can be checked');
+    for (const path of ['/v1/patterns/run', '/v1/patterns/{id}/run', '/v1/templates/{id}/run']) expect(text(path, 'post', '409')).toContain('a figure over elements it does not list');
+    expect(text('/v1/investigations/{id}/exports', 'post', '409')).toContain('not everything the file names can be checked');
+    for (const path of ['/v1/exports/{id}', '/v1/exports/{id}/download']) {
+      expect(text(path, 'get')).toContain('refused');
+      expect(text(path, 'get', '409')).toContain('read-access-changed');
+      expect(text(path, 'get', '429')).toContain('RATE_LIMITED');
+      expect(text(path, 'get', '503')).toContain('AUDIT_UNAVAILABLE');
+      expect(text(path, 'get', '504')).toContain('QUERY_TIMEOUT');
+    }
+    expect(text('/v1/exports/{id}/download', 'get')).toContain('the file is kept until it expires and export.download is recorded refused');
+    expect(text('/v1/exports/{id}', 'get')).toContain('no name and no size');
+  });
+
   it('describes the body of the open request from its schema, with the limits it enforces', () => {
     const document = buildOpenApiDocument();
     expect(document.paths['/v1/investigations']).toMatchObject({ post: { requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/OpenInvestigationRequest' } } } } } });

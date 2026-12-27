@@ -3704,7 +3704,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or a caller a type is hidden from repeats the call (CONFLICT); or the source was re-pointed or removed since the investigation was made (CONFLICT with the reason source-changed)",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or a caller a type is hidden from repeats the call and not everything the request names can be checked to still come back to them (CONFLICT); or the source was re-pointed or removed since the investigation was made (CONFLICT with the reason source-changed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5696,7 +5696,7 @@
             }
           },
           "409": {
-            "description": "CONFLICT: the same key with another request or while the first call runs, the policy changed, or a repeated picture request of a caller a type is hidden from; or the source changed (reason source-changed); or what the person may see on the source changed while the file was read (reason read-access-changed)",
+            "description": "CONFLICT: the same key with another request or while the first call runs, the policy changed, or, for a caller a type is hidden from, a repeated picture request, or a repeated file request when not everything the file names can be checked to still come back to them; or the source changed (reason source-changed); or what the person may see on the source changed while the file was read (reason read-access-changed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6362,7 +6362,7 @@
       "get": {
         "operationId": "getExport",
         "summary": "The state of an export the caller requested",
-        "description": "Answers the export whatever its status (pending, ready, failed, expired), without its storage key or hash. Another person's export, an unknown ID and an export of a deleted investigation are one answer: NOT_FOUND. An export whose file the caller would be refused at download (without mask=false) is refused the same way, with no name and no size; nothing is deleted or expired, and the refusal is recorded as export.download denied.",
+        "description": "Answers the export whatever its status (pending, ready, failed, expired), without its storage key or hash. Another person's export, an unknown ID and an export of a deleted investigation are one answer: NOT_FOUND. An export that is not ready (pending, failed, expired) has no file to download and is answered with no name and no size. A ready export whose file the caller would be refused at download (without mask=false) is refused the same way, with no name and no size; nothing is deleted or expired, and the refusal is recorded as export.download denied, or refused where what the file holds could not be checked. A check that ends without an answer is that check's own error, recorded as export.download refused.",
         "parameters": [
           {
             "name": "id",
@@ -6414,8 +6414,66 @@
               }
             }
           },
+          "409": {
+            "description": "CONFLICT with details.reason read-access-changed: what the caller may see changed while the file was being checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: the check of a caller a type is hidden from is one request against their rate on the source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
           "500": {
             "description": "INTERNAL_ERROR: what the person may do could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AUDIT_UNAVAILABLE: an event could not be stored; or, for the check, SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "QUERY_TIMEOUT: the check did not finish in time",
             "content": {
               "application/json": {
                 "schema": {
@@ -6431,7 +6489,7 @@
       "get": {
         "operationId": "downloadExport",
         "summary": "The file of an export the caller requested",
-        "description": "Re-checks, at this moment, that the caller still owns the investigation, may still read its source, may still export and is under the policy version the file was made under. If any of that changed, the answer is ACCESS_DENIED with details.reason access-changed, or export-not-allowed for a caller who may no longer export, the file is deleted and the export is expired. The same answer, with details.reason export-source-changed, is given when the source of the export is no longer configured or no longer has the identity it had when the export was made, and for every export made before the identity was recorded. Under a policy that masks, a file made with values is handed out only to a request with mask=false from a person who may still read without the mask, after a sensitive.access event stored for that download alone. Without mask=false such a person gets ACCESS_DENIED with details.reason access-changed, and the export and its file are kept. For a caller a type is hidden from, everything the file names is read again first: an element that no longer comes back, or a file made before its references were kept, is ACCESS_DENIED access-changed and the file is deleted; a source that gives no answer is that read's own retryable error and the file is kept. An export at or after its expiry, or whose file is gone, is NOT_FOUND. The file is sent as an attachment with Cache-Control no-store.",
+        "description": "Re-checks, at this moment, that the caller still owns the investigation, may still read its source, may still export and is under the policy version the file was made under. If any of that changed, the answer is ACCESS_DENIED with details.reason access-changed, or export-not-allowed for a caller who may no longer export, the file is deleted and the export is expired. The same answer, with details.reason export-source-changed, is given when the source of the export is no longer configured or no longer has the identity it had when the export was made, and for every export made before the identity was recorded. Under a policy that masks, a file made with values is handed out only to a request with mask=false from a person who may still read without the mask, after a sensitive.access event stored for that download alone. Without mask=false such a person gets ACCESS_DENIED with details.reason access-changed, and the export and its file are kept. For a caller a type is hidden from, everything the file names is read again first: an element that no longer comes back is ACCESS_DENIED access-changed and the file is deleted. Where what the file holds cannot be checked (a file made before its references were kept, references that cannot be read or name another source, or more of them than one check reads) the answer is the same ACCESS_DENIED, but the file is kept until it expires and export.download is recorded refused, not denied. A source that gives no answer is that read's own retryable error and the file is kept. An export at or after its expiry, or whose file is gone, is NOT_FOUND. The file is sent as an attachment with Cache-Control no-store.",
         "parameters": [
           {
             "name": "id",
@@ -9248,7 +9306,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer stated a count. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer states a figure over elements it does not list (a count of the matches it lists is not one) or names something that cannot be checked to still come back to them. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9425,7 +9483,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer stated a count. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer states a figure over elements it does not list (a count of the matches it lists is not one) or names something that cannot be checked to still come back to them. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
@@ -9682,7 +9740,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer stated a count. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or the caller, a type being hidden from them, repeats a run whose answer states a figure over elements it does not list (a count of the matches it lists is not one) or names something that cannot be checked to still come back to them. Or CONFLICT, reason read-access-changed: what the person may see on this source changed while the answer was being made, so nothing is answered; send the request again",
             "content": {
               "application/json": {
                 "schema": {
