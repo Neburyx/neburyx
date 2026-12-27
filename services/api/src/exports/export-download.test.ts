@@ -42,6 +42,35 @@ async function ready(rig: ExportRig, format: 'json' | 'csv' = 'json') {
 }
 
 describe('GET /v1/exports/{id}', () => {
+  it.each([
+    ['is past its expiry and the task has not run', false],
+    ['was expired by the task', true],
+  ])('tells neither the name nor the size of a file that %s, and changes nothing', async (_name, ran) => {
+    const rig = await startExportRig({ retention: { exports_days: 2 } });
+    const { record } = await ready(rig);
+    rig.store.exports.clock.now += 2 * DAY;
+    if (ran) await expireExports(maintenance(rig));
+    const kept = { ...firstRow(rig) };
+    const files = await rig.files.list();
+    const events = rig.events.length;
+    const response = await rig.get(record.id);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(exportSchema.parse(response.json())).toEqual({ ...record, status: 'expired', filename: null, sizeBytes: null });
+    expect(response.body).not.toContain(record.filename);
+    expect(firstRow(rig)).toEqual(kept);
+    expect(await rig.files.list()).toEqual(files);
+    expect(rig.events.slice(events)).toEqual([]);
+    await rig.stop();
+  });
+
+  it('tells neither the name nor the size of a failed export', async () => {
+    const rig = await startExportRig();
+    const { record } = await ready(rig);
+    rig.store.exports.rows[0] = { ...firstRow(rig), status: 'failed', errorCode: 'EXPORT_FAILED' };
+    expect((await rig.get(record.id)).json()).toEqual({ ...record, status: 'failed', filename: null, sizeBytes: null });
+    await rig.stop();
+  });
+
   it('gives the row of the requester without its key or hash, whatever its status', async () => {
     const rig = await startExportRig();
     const { record } = await ready(rig);

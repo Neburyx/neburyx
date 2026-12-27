@@ -466,6 +466,8 @@ export function createExportService(deps: Deps): ExportService {
       if (found === undefined || found.investigation === undefined || found.investigation.deleted) throw new AppError('NOT_FOUND');
       const { row, investigation } = found;
       const record = exportRecordOf(row);
+      // a download of anything but a ready, unexpired file is NOT_FOUND, so its record names no file
+      if (row.status !== 'ready' || found.expiredNow) return { ...record, status: row.status === 'ready' ? 'expired' : record.status, filename: null, sizeBytes: null };
       // its name and size are not told to a person its download would be refused; only a download deletes or expires
       const refusal = await downloadRefusal(call, { ...row, format: record.format }, investigation);
       if (refusal === undefined) return record;
