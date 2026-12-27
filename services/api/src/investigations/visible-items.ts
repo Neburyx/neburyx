@@ -6,7 +6,7 @@ import { READ_REFS_AUDIT_ACTION, type ReadRefsService } from '../graph/read-refs
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { restrictionKeyOf, type Restriction } from '../mapping/narrow.js';
 import type { Principal } from '../seams/seams.js';
-import type { RestrictedView } from './restricted-view.js';
+import { renumbered, type RestrictedView } from './restricted-view.js';
 import type { SourceAccess } from './source-access.js';
 import type { StoredReferences } from './stored-references.js';
 
@@ -106,8 +106,8 @@ function referencesOf(sourceId: string, { start, layout, queryContext }: StoredI
 
   const edges = new Map<string, EdgeRef>();
   for (const edge of [...(layout?.edges ?? []), ...(queryContext?.loaded.edges ?? [])]) {
-    const from = { sourceId, entityType: edge.from.t, stableId: edge.from.id };
-    const to = { sourceId, entityType: edge.to.t, stableId: edge.to.id };
+    const from = add(edge.from.t, edge.from.id);
+    const to = add(edge.to.t, edge.to.id);
     if (edge.id !== undefined) edges.set(storedEdgeKey(edge), { sourceId, type: edge.t, from: edge.from.t, to: edge.to.t, stableId: edge.id });
     else edges.set(storedEdgeKey(edge), edge.ruleId === undefined ? { sourceId, aggregate: { type: edge.t, from, to } } : { sourceId, derived: { ruleId: edge.ruleId, from, to } });
   }
@@ -273,12 +273,12 @@ export function onlySeen(documents: Documents, seen: StillSeen): Documents {
   });
   const live = new Set(groups.map((group) => group.id));
   return {
-    layout: {
+    layout: renumbered(layout, {
       ...layout,
       nodes: layout.nodes.filter(kept).map((node) => (node.groupId === null || live.has(node.groupId) ? node : { ...node, groupId: null })),
       edges: layout.edges.filter((edge) => seen.edge(edge)),
       groups,
-    },
+    }),
     queryContext: {
       ...queryContext,
       loaded: { nodes: queryContext.loaded.nodes.filter(kept), edges: queryContext.loaded.edges.filter((edge) => seen.edge(edge)) },

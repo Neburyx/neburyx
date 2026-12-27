@@ -13,6 +13,36 @@ const BY_ENTITY_TYPE = 'entityType';
 const BY_COMPONENT = 'component';
 const BY_PROPERTY = 'property:';
 
+const NUMBERED_ID = /^(.*:)(\d+)$/;
+
+const numberingOf = (id: string): { readonly kind: string; readonly number: number } | undefined => {
+  const [, kind, number] = NUMBERED_ID.exec(id) ?? [];
+  return kind === undefined ? undefined : { kind, number: Number(number) };
+};
+
+/** A number in a group's id counts the groups before it: where one was taken out, those of its kind are numbered again, so that no number tells of it. */
+export function renumbered(stored: LayoutDocument, shown: LayoutDocument): LayoutDocument {
+  const kept = new Set(shown.groups.map((group) => group.id));
+  const lost = new Set(stored.groups.flatMap((group) => (kept.has(group.id) ? [] : [numberingOf(group.id)?.kind])));
+  const ids = new Map<string, string>();
+  const counts = new Map<string, number>();
+  const numbered = shown.groups.flatMap((group) => {
+    const numbering = numberingOf(group.id);
+    return numbering !== undefined && lost.has(numbering.kind) ? [{ id: group.id, ...numbering }] : [];
+  });
+  for (const { id, kind } of numbered.sort((a, b) => a.number - b.number)) {
+    const next = (counts.get(kind) ?? 0) + 1;
+    counts.set(kind, next);
+    ids.set(id, `${kind}${next}`);
+  }
+  const now = (id: string): string => ids.get(id) ?? id;
+  return {
+    ...shown,
+    nodes: shown.nodes.map((node) => (node.groupId === null ? node : { ...node, groupId: now(node.groupId) })),
+    groups: shown.groups.map((group) => ({ ...group, id: now(group.id) })),
+  };
+}
+
 /** Stored work as a person with a restriction is shown it. Nothing stored changes. */
 export interface RestrictedView {
   /** The mapping of the source without what the person does not see. */
@@ -84,7 +114,7 @@ function restrictedViewOf(full: SourceModel, restriction: Restriction): Restrict
       });
       const live = new Set(groups.map((group) => group.id));
       const nodes = document.nodes.filter((node) => entityTypes.has(node.t)).map((node) => (node.groupId === null || live.has(node.groupId) ? node : { ...node, groupId: null }));
-      return { ...document, nodes, edges: document.edges.filter(seesEdge), groups };
+      return renumbered(document, { ...document, nodes, edges: document.edges.filter(seesEdge), groups });
     },
     queryContext(document) {
       const { filters } = document;
