@@ -186,6 +186,16 @@ describe('the other clearings of a summary attached to the thread', () => {
     h.stop();
   });
 
+  it('keeps what is typed and not sent when the source of the investigation changes', async () => {
+    const h = bound();
+    render(h.tree());
+    act(() => h.session.store.setState({ ...h.session.store.getState(), input: 'half a question' }));
+    act(() => h.state.describeInvestigation({ ...RECORD, sourceState: 'removed' }));
+    expect(h.session.store.getState().summary).toBeUndefined();
+    expect(h.session.store.getState().input).toBe('half a question');
+    h.stop();
+  });
+
   it.each([[true], [false]])('clears the block and shows the existing source-changed notice when the source changes (turns sent: %s)', async (turns) => {
     const h = bound();
     render(h.tree());

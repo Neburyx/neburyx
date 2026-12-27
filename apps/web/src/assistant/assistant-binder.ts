@@ -7,7 +7,7 @@ import { isSourceChanged } from '../state/investigation-state.js';
 import type { ClientState } from '../state/client-state.js';
 import type { PanelRegistry } from '../workspace/panel-registry.js';
 import { AssistantPanel } from './assistant-panel.js';
-import { AssistantSessionProvider, createAssistantSession, holdsNothingOfSource, registerAssistantSession, type AssistantSession } from './assistant-session.js';
+import { AssistantSessionProvider, createAssistantSession, holdsNothingOfSource, registerAssistantSession, type AssistantSession, type AssistantSessionState } from './assistant-session.js';
 import { ASSISTANT_COPY } from './copy.js';
 import { NO_STORED_THREAD } from './stored-thread-state.js';
 import { readChatAgain } from './use-shown-again.js';
@@ -63,6 +63,11 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
       remove = undefined;
     }
   };
+  /** What the field holds once the chat of the same investigation is dropped: what is in it, or else what the person typed and sent and was not answered. */
+  const typed = (held: AssistantSessionState): string => {
+    const sent = held.turns.find((turn) => turn.chip !== true && turn.outcome.kind === 'pending' && turn.outcome.call === 'message');
+    return held.input.trim() === '' && sent !== undefined ? sent.message : held.input;
+  };
   let status = state.investigation.getState().record?.status;
   // an answer that named no access was taken while the record gave none: once it gives one, the server is asked to judge it
   let unjudged = false;
@@ -92,7 +97,7 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
       session.clear({ mask, input: held.input, notice: held.summary !== undefined ? { kind: 'masking-cleared', summary: true } : held.turns.length === 0 ? undefined : { kind: 'masking-cleared' } });
       return;
     }
-    if (isSourceChanged(investigation.record?.sourceState) && (held.turns.length > 0 || held.summary !== undefined || session.stored.getState().kind !== 'idle')) session.clear(held.turns.length > 0 || held.summary !== undefined ? { notice: { kind: 'source-changed' } } : {});
+    if (isSourceChanged(investigation.record?.sourceState) && (held.turns.length > 0 || held.summary !== undefined || session.stored.getState().kind !== 'idle')) session.clear({ input: typed(held), ...(held.turns.length > 0 || held.summary !== undefined ? { notice: { kind: 'source-changed' } } : {}) });
   };
   const access = heldAccessOf(state);
   /** Whether the record, as it stands, says what the source allows now. */
@@ -102,9 +107,7 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
   const drop = (why: 'changed' | 'repointed' | 'unresolved'): void => {
     unjudged = false;
     const held = session.store.getState();
-    // what the person typed and sent, and was not yet answered, goes back to the field
-    const sent = held.turns.find((turn) => turn.chip !== true && turn.outcome.kind === 'pending' && turn.outcome.call === 'message');
-    session.clear({ input: held.input.trim() === '' && sent !== undefined ? sent.message : held.input, ...(held.summary !== undefined ? { notice: { kind: 'access-changed', why } } : {}) });
+    session.clear({ input: typed(held), ...(held.summary !== undefined ? { notice: { kind: 'access-changed', why } } : {}) });
   };
   session.admit = (answer) => {
     const held = session.store.getState();
