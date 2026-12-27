@@ -1,5 +1,5 @@
 import type { Count, GraphEdge, GraphNode, SummaryReading } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderForExport } from './export-render.js';
 import { sealToken, type SealInput } from './token.js';
 import type { TokenKeys } from './token-keys.js';
@@ -119,6 +119,20 @@ describe('the summary section of an export', () => {
     const outcome = render(token, view, { restricted: true });
     expect(outcome).toMatchObject({ status: 'ok', kept: 1, dropped: 1, section: { sentences: [{ text: 'Ana Silva is linked to Bo Chen.' }] } });
     if (outcome.status === 'ok') expect(outcome.section).not.toHaveProperty('coverage');
+  });
+
+  it('gives a person something is hidden from the same section whether a sentence was left out or was never drafted', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-05-01T12:00:00.000Z') });
+    try {
+      const kept = { text: 'Ana Silva is listed.', cites: ['n1'] };
+      const both = render(sealed([kept, { text: 'Bo Chen is listed.', cites: ['n2'] }]), reading([ANA]), { restricted: true });
+      const alone = render(sealed([kept]), reading([ANA]), { restricted: true });
+      expect(both).toMatchObject({ status: 'ok', kept: 1, dropped: 1 });
+      expect(alone).toMatchObject({ status: 'ok', kept: 1, dropped: 0 });
+      if (both.status === 'ok' && alone.status === 'ok') expect(both.section).toEqual(alone.section);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('returns the section with no sentence and its coverage when every sentence is dropped', () => {
