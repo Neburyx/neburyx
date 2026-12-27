@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { holdsNothingOfSource, type AssistantSession, type AttachedSummary } from './assistant-session.js';
+import { holdsNothingOfSource, type AssistantSession, type AttachedSummary, type Outcome } from './assistant-session.js';
 import { NO_STORED_THREAD } from './stored-thread-state.js';
 
 /** The attached summaries that have been drawn, by their sentences, which a change of status keeps. */
@@ -34,15 +34,27 @@ export function useChatReadAgain(session: AssistantSession, { restricted, hidden
   });
 }
 
+/** A turn that asked the person something and has no answer. */
+const isOpen = ({ kind }: Outcome): boolean => kind === 'pending' || kind === 'waiting' || kind === 'clarification' || kind === 'heavy';
+
+/** The server keeps no words of a turn that waited for a confirmation or for a choice. */
+const isUnkept = (outcome: Outcome): boolean => outcome.kind === 'waiting' || outcome.kind === 'clarification' || (outcome.kind === 'pending' && (outcome.call === 'decide' || outcome.call === 'choice'));
+
 /**
  * Ends what the chat shows of the source and reads the thread again, so that the server judges each turn: a message still out, or one that failed, stays. A turn that waited for the person goes with its
- * buttons, and the thread read may fail: their question is back in the field, to be asked again.
+ * buttons, and the thread read may fail: where it was the last one, its question is back in the field, to be asked again, above what was typed since if the server keeps no words of it.
  */
 export function readChatAgain(session: AssistantSession): void {
   const held = session.store.getState();
   const turns = held.turns.filter(holdsNothingOfSource);
   for (const turn of held.turns) if (!turns.includes(turn)) session.requests.get(turn.id)?.abort();
-  const left = [...held.turns].reverse().find((turn) => turn.chip !== true && !turns.includes(turn) && ['pending', 'waiting', 'clarification', 'heavy'].includes(turn.outcome.kind));
-  if (turns.length !== held.turns.length) session.store.setState({ ...held, turns, input: held.input.trim() === '' ? (left?.message ?? held.input) : held.input });
+  if (turns.length !== held.turns.length) {
+    const last = held.turns.at(-1);
+    const left = last !== undefined && last.chip !== true && !turns.includes(last) && isOpen(last.outcome) ? last : undefined;
+    let { input } = held;
+    if (left !== undefined && input.trim() === '') input = left.message;
+    else if (left !== undefined && isUnkept(left.outcome)) input = `${left.message}\n${input}`;
+    session.store.setState({ ...held, turns, input });
+  }
   if (session.stored.getState().kind === 'ready') session.stored.setState(NO_STORED_THREAD);
 }

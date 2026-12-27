@@ -504,7 +504,7 @@ describe('a summary attached to the chat of a person for whom a type is restrict
     const out = new AbortController();
     await act(async () => {
       h.session.requests.set(7, out);
-      h.session.store.setState({ ...h.session.store.getState(), turns: [{ id: 7, text: 'which one', outcome: { kind: 'pending', call: 'choice', question: 'which one', candidates: [] } } as unknown as Turn] });
+      h.session.store.setState({ ...h.session.store.getState(), turns: [{ id: 7, message: 'which one', outcome: { kind: 'pending', call: 'choice', question: 'which one', candidates: [] } } as unknown as Turn] });
     });
     await h.close();
     await h.reopen();
@@ -586,12 +586,32 @@ describe('a chat shown again to a person for whom a type is restricted', () => {
     expect(h.reads()).toBeGreaterThan(before);
   });
 
-  it.each(['waiting', 'clarification', 'heavy'] as const)('puts the question of a turn that stood %s back in the field, which a failed read then leaves to ask again', async (kind) => {
+  const openTurn = (kind: string, id = 7): Turn => ({ id, message: 'how many are linked', outcome: { kind } }) as unknown as Turn;
+  async function readAgainOver(turns: readonly Turn[], input: string) {
     const h = harness(stored({ question: STORED_QUESTION }), { restricted: true });
-    await act(async () => h.session.store.setState({ ...h.session.store.getState(), turns: [{ id: 7, message: 'how many are linked', outcome: { kind } } as unknown as Turn] }));
+    await act(async () => h.session.store.setState({ ...h.session.store.getState(), turns, input }));
     await act(async () => readChatAgain(h.session));
-    expect(h.session.store.getState().turns).toEqual([]);
-    expect(h.session.store.getState().input).toBe('how many are linked');
+    return h.session.store.getState();
+  }
+
+  it.each(['waiting', 'clarification', 'heavy'])('puts the question of a turn that stood %s back in the field, which a failed read then leaves to ask again', async (kind) => {
+    const after = await readAgainOver([openTurn(kind)], '');
+    expect(after.turns).toEqual([]);
+    expect(after.input).toBe('how many are linked');
+  });
+
+  it.each([
+    ['waiting', 'how many are linked\nand who owns it'],
+    ['clarification', 'how many are linked\nand who owns it'],
+    ['heavy', 'and who owns it'],
+  ])('keeps what was typed since a turn stood %s, with the question above it only where the server keeps no words of it', async (kind, input) => {
+    expect((await readAgainOver([openTurn(kind)], 'and who owns it')).input).toBe(input);
+  });
+
+  it('brings back no question the person has moved on from', async () => {
+    const after = await readAgainOver([openTurn('clarification'), { id: 8, message: 'something else', outcome: { kind: 'not-answered', sentence: 'nothing' } } as Turn], '');
+    expect(after.turns).toEqual([]);
+    expect(after.input).toBe('');
   });
 
   async function reopened(restricted: boolean) {
