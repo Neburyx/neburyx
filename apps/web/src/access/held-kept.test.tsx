@@ -21,7 +21,7 @@ async function harness({ restricted = true } = {}) {
     record.restore();
     await act(() => record.readAgain());
   };
-  return { record, readAgain, hook, lose, recover };
+  return { state, record, readAgain, hook, held: first, lose, recover };
 }
 
 describe('a reply the server keeps, covered for a time', () => {
@@ -43,6 +43,44 @@ describe('a reply the server keeps, covered for a time', () => {
     await h.lose();
     await h.recover();
     expect(h.hook.result.current.content).toEqual(under({ text: 'first' }, TAGS));
+    expect(h.readAgain).not.toHaveBeenCalled();
+  });
+});
+
+describe('a reply the server keeps, left and shown again', () => {
+  const other = () => keepReply('a', under({ text: 'other' }, TAGS));
+
+  it('is read again where a type is restricted, though nothing was ever covered', async () => {
+    const h = await harness();
+    expect(h.hook.result.current.content).toBeDefined();
+    h.hook.unmount();
+    const readAgain = vi.fn();
+    const again = renderHook(() => useKept(h.state, h.held, readAgain));
+    expect(again.result.current.content).toBeUndefined();
+    expect(readAgain).toHaveBeenCalled();
+  });
+
+  it('is read again when another place is given it after the first stopped showing it', async () => {
+    const h = await harness();
+    h.hook.rerender({ held: other() });
+    h.hook.rerender({ held: h.held });
+    expect(h.hook.result.current.content).toBeUndefined();
+    expect(h.readAgain).toHaveBeenCalled();
+  });
+
+  it('is shown by two places at once without being read again', async () => {
+    const h = await harness();
+    const second = renderHook(() => useKept(h.state, h.held, h.readAgain));
+    expect(second.result.current.content).toBeDefined();
+    expect(h.hook.result.current.content).toBeDefined();
+    expect(h.readAgain).not.toHaveBeenCalled();
+  });
+
+  it('is drawn again as it was where no type is restricted', async () => {
+    const h = await harness({ restricted: false });
+    h.hook.unmount();
+    const again = renderHook(() => useKept(h.state, h.held, h.readAgain));
+    expect(again.result.current.content).toBeDefined();
     expect(h.readAgain).not.toHaveBeenCalled();
   });
 });

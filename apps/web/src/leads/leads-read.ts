@@ -1,5 +1,6 @@
 import { MAX_READ_REFS, readViewKeys, type AgentRunResultResponse, type ElementRef, type ElementRefs, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import type { Held } from '../access/gate.js';
+import type { Made } from '../access/held-made.js';
 import { readKeptResult } from '../access/kept-reads.js';
 import { recordedRefs } from '../access/refs-held.js';
 import type { ClientState } from '../state/client-state.js';
@@ -14,6 +15,8 @@ export interface LeadsTarget {
   readonly runId: string;
   readonly sourceId: string;
   readonly mask: boolean;
+  /** What the result on screen was made under: its citations are read only while it stands. Where a record is watched, nothing is read without it. */
+  readonly made?: Made;
 }
 
 /** The answers of the result route, told apart; each is one state of the view, and none is a raw error. `sourceId` and `mask` are the ones the display was read for. */
@@ -157,8 +160,9 @@ export interface CitedRead {
 
 /** Reads the cited elements for an add, every chunk or nothing: undefined when any chunk could not be read, so that nothing partial reaches the canvas. A reference the source no longer returns is left out. */
 export async function readCited(state: ClientState, client: ApiClient, request: LeadsTarget, keys: readonly string[]): Promise<CitedRead | undefined> {
-  const { owned, read, whole } = await readKeys(recordedRefs(state, client), request, keys);
-  if (!whole) return undefined;
+  const refs = recordedRefs(state, client, () => request.made);
+  const { owned, read, whole } = await readKeys(refs, request, keys);
+  if (!whole || !(await refs.stands())) return undefined;
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   for (const own of new Set(owned.values())) {
@@ -175,7 +179,9 @@ export async function readCited(state: ClientState, client: ApiClient, request: 
 export type ElementAnswer = { readonly kind: 'ready'; readonly entry: DisplayEntry } | { readonly kind: 'gone' } | { readonly kind: 'failed' };
 
 export async function readElement(state: ClientState, client: ApiClient, request: LeadsTarget, key: string): Promise<ElementAnswer> {
-  const { owned, read, whole } = await readKeys(recordedRefs(state, client), request, [key]);
+  const refs = recordedRefs(state, client, () => request.made);
+  const { owned, read, whole } = await readKeys(refs, request, [key]);
+  if (!(await refs.stands())) return { kind: 'failed' };
   const own = owned.get(key);
   const entry = own === undefined ? undefined : entryOf(own, read);
   if (entry !== undefined) return { kind: 'ready', entry };
@@ -184,7 +190,7 @@ export async function readElement(state: ClientState, client: ApiClient, request
 
 /** Asks the result route, then reads the display of what it cites under the viewer's mask. Nothing of it is kept anywhere: each display asks again. */
 export async function readLeads(state: ClientState, client: ApiClient, request: LeadsTarget): Promise<LeadsAnswer> {
-  const answer = await readKeptResult<LeadsDisplay>(state, client, request.sourceId, request.investigationId, request.runId, (result) => readLeadsDisplay(recordedRefs(state, client), request, result.leads.flatMap((lead) => [lead.subject, ...lead.references])), new Map());
+  const answer = await readKeptResult<LeadsDisplay>(state, client, request.sourceId, request.investigationId, request.runId, (result, refs) => readLeadsDisplay(refs, request, result.leads.flatMap((lead) => [lead.subject, ...lead.references])), new Map());
   if (!answer.ok) return answerOfFailure(answer.failure);
   return { kind: 'ready', sourceId: request.sourceId, mask: request.mask, held: answer.value };
 }

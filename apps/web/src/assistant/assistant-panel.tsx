@@ -180,7 +180,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const { withheld, holdsSend, summary, stored: shownStored, turns: drawnTurns } = shown;
   // only what is drawn is read for by reference
   const bound = useMemo(() => boundElementsOf(shownStored.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [shownStored]);
-  const reads = useRefReads(bound, stored.kind === 'ready' && !off);
+  const reads = useRefReads(bound, stored.kind === 'ready' && !off && !collapsed);
   useOpenAtEnd(body, stored.kind === 'ready' && !off && storedTurns.length > 0 && investigationId !== null ? `${investigationId}:${storedTurns[0]?.id ?? ''}` : undefined, turns.length);
   // turns held back while the record is read take the place with them, as a collapsed panel does
   useKeepPlaceWhileCollapsed(body, collapsed || withheld !== undefined, storedTurns.length + turns.length);

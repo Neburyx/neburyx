@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { useRestricted } from '../access/held-access.js';
 import { HeldNotice } from '../access/held-notice.js';
+import { citedUnder } from '../access/refs-held.js';
 import { AGENT_COPY, FOUND_NOTHING_WORDS } from '../agent-run/copy.js';
 import type { RunViewEntryProps } from '../agent-run/run-view-entries.js';
 import { useClientState, useVisibleGraph } from '../state/context.js';
@@ -85,12 +87,16 @@ function FoundNothing({ offered, open }: Pick<RunViewEntryProps, 'offered' | 'op
   );
 }
 
-function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<LeadsDrawn, { kind: 'ready' }>; readonly target: LeadsTarget; readonly retry: () => void; readonly adds: LeadAdd }) {
+function LeadsList({ answer, target: asked, retry, adds }: { readonly answer: Extract<LeadsDrawn, { kind: 'ready' }>; readonly target: LeadsTarget; readonly retry: () => void; readonly adds: LeadAdd }) {
   const state = useClientState();
+  // what the citations are read and added under: what this result was made under
+  const made = useMemo(() => citedUnder(answer.sourceId, answer.result), [answer.sourceId, answer.result]);
+  const target = useMemo(() => ({ ...asked, made }), [asked, made]);
   const record = useStoreSelector(state.investigation, (investigation) => investigation.record);
   const visible = useVisibleGraph();
   const drawn = useMemo(() => drawnKeys(visible), [visible]);
   const { states, add } = adds;
+  const restricted = useRestricted(state, answer.sourceId);
   const [expanded, setExpanded] = useState(false);
   const [open, setOpenState] = useState<Open | undefined>(undefined);
   const opened = useRef<Open | undefined>(undefined);
@@ -173,7 +179,7 @@ function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<L
           drawn={drawn}
           addState={states.get(id)}
           block={block}
-          onAdd={() => add(id, [open.reference])}
+          onAdd={() => add(id, [open.reference], target.made)}
           onSelect={() => select([open.canvasKey])}
           onClose={close}
         />
@@ -194,6 +200,7 @@ function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<L
           add(
             id,
             rows.filter((row) => !drawn.has(row.canvasKey)).map((row) => row.citation.reference),
+            target.made,
           )
         }
         onOpen={(row) => setOpen({ kind: 'element', rank: card.rank, reference: row.citation.reference, canvasKey: row.canvasKey, marker: open.marker })}
@@ -202,8 +209,9 @@ function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<L
     );
   };
 
-  const shown = expanded ? cards : cards.slice(0, SHOWN_FIRST);
-  const hidden = cards.length - SHOWN_FIRST;
+  // where a type is restricted no figure of the result is said: every lead is listed, with nothing about how many
+  const shown = expanded || restricted ? cards : cards.slice(0, SHOWN_FIRST);
+  const hidden = restricted ? 0 : cards.length - SHOWN_FIRST;
   const notShown = answer.result.leadsNotShown !== undefined;
   return (
     <div className="leads">
@@ -219,6 +227,7 @@ function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<L
             <li key={card.rank}>
               <LeadCardView
                 card={card}
+                counted={!restricted}
                 canvas={{ available: unique.length, drawn: unique.filter((key) => drawn.has(key)).length }}
                 labelOf={labelsOf(card)}
                 addState={states.get(id)}
@@ -227,6 +236,7 @@ function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<L
                   add(
                     id,
                     card.citations.filter((citation) => citation.available).map((citation) => citation.reference),
+                    target.made,
                   )
                 }
                 onMarker={(group, marker) => pressMarker(card, group, marker)}

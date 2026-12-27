@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
 import { contentOf, hold, madeBy, madeOf, type Held } from './gate.js';
@@ -8,8 +8,12 @@ import { markUntagged } from './held-record.js';
 /** How often a reply that does not stand is read again before the person is asked to. */
 const READS_AGAIN = 2;
 
-/** The replies that could not be drawn at some time since they arrived. */
+/** The replies that could not be drawn at some time since they arrived, and those shown again where a type is restricted. */
 const COVERED = new WeakSet<object>();
+
+/** How many places show each reply now, and the replies a place has drawn. */
+const SHOWING = new WeakMap<object, number>();
+const DRAWN = new WeakSet<object>();
 
 /** A reply of what the server keeps, held under the access it names. One that names none is never given the access of a later reading. */
 export const keepReply = <T extends object>(sourceId: string | null, reply: T): Held<T> => hold(markUntagged(madeBy(sourceId, reply)), reply);
@@ -38,6 +42,28 @@ export function useKept<T>(state: ClientState, held: Held<T> | undefined, readAg
   const stale = held !== undefined && restricted && standing.standing === 'current' && COVERED.has(held);
   const behind = held !== undefined && (isOutOfDate(standing.standing) || (standing.standing === 'unchecked' && made?.under === undefined && tagged));
   const reads = useRef(0);
+  const shown = useRef<object | undefined>(undefined);
+  const [, showAgain] = useReducer((count: number) => count + 1, 0);
+  // where a type is restricted, a reply that was drawn and then left is not drawn again: every display of it asks the server
+  useLayoutEffect(() => {
+    if (held === undefined) {
+      shown.current = undefined;
+      return undefined;
+    }
+    const others = SHOWING.get(held) ?? 0;
+    if (others === 0 && DRAWN.has(held) && shown.current !== held && access.restricted(made?.sourceId ?? null)) {
+      COVERED.add(held);
+      showAgain();
+    }
+    shown.current = held;
+    SHOWING.set(held, others + 1);
+    return () => {
+      SHOWING.set(held, (SHOWING.get(held) ?? 1) - 1);
+    };
+  }, [held]);
+  useLayoutEffect(() => {
+    if (held !== undefined && standing.standing === 'current') DRAWN.add(held);
+  }, [held, standing.standing]);
   useEffect(() => {
     if (held !== undefined && standing.standing === 'current' && !stale) reads.current = 0;
     if (!behind || reads.current >= READS_AGAIN) return;

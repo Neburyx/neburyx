@@ -5,6 +5,7 @@ import type { ClientState } from '../state/client-state.js';
 import { dropContent, hold, judge, madeBy, type Held } from './gate.js';
 import { heldAccessOf, markUntagged } from './held-record.js';
 import { keepReply } from './kept.js';
+import { recordedRefs, type RecordedRefs } from './refs-held.js';
 
 /** The reads of what the server keeps about a source: each answer comes back held, so it is drawn only through the gate. */
 
@@ -75,13 +76,26 @@ export async function readKeptLeadCount(client: ApiClient, sourceId: string | nu
 }
 
 /** The result of a run with what `displayOf` reads of what it cites, held together under what the result names. What it cites is read only while the result itself stands. */
-export async function readKeptResult<D>(state: ClientState, client: ApiClient, sourceId: string | null, investigationId: string, runId: string, displayOf: (result: AgentRunResultResponse) => Promise<D>, unread: D) {
+export async function readKeptResult<D>(state: ClientState, client: ApiClient, sourceId: string | null, investigationId: string, runId: string, displayOf: (result: AgentRunResultResponse, refs: RecordedRefs) => Promise<D>, unread: D) {
   const answer = await client.getAgentRunResult(investigationId, runId);
   if (!answer.ok) return answer;
+  const failed = { ok: false as const, failure: { code: 'UNEXPECTED_FAILURE' as const } };
   const made = markUntagged(madeBy(sourceId, answer.value));
-  const why = heldAccessOf(state).watched() ? (await judge(state, client, made, undefined, { arrived: true })).withheld : undefined;
-  if (why === 'unchecked') return { ok: false as const, failure: { code: 'UNEXPECTED_FAILURE' as const } };
-  const held = hold(made, { result: answer.value, display: why === undefined ? await displayOf(answer.value) : unread });
+  let why = heldAccessOf(state).watched() ? (await judge(state, client, made, undefined, { arrived: true })).withheld : undefined;
+  if (why === 'unchecked') return failed;
+  let display = unread;
+  if (why === undefined) {
+    const refs = recordedRefs(state, client, () => made);
+    display = await displayOf(answer.value, refs);
+    // what it cites comes in several answers: every one of them has to be of what the result was made under
+    if (!(await refs.stands())) {
+      const since = heldAccessOf(state).standing(made);
+      if (since === 'current' || since === 'unchecked') return failed;
+      why = since;
+      display = unread;
+    }
+  }
+  const held = hold(made, { result: answer.value, display });
   if (why !== undefined) dropContent(held, why);
   return { ok: true as const, value: held };
 }

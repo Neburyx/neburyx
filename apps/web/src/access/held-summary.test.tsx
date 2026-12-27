@@ -323,6 +323,7 @@ describe('a drafted summary shown again to a person for whom a type is restricte
     expect(document.querySelector('.summary-coverage')).toBeNull();
     expect(document.querySelector('.summary-sent')).toBeNull();
     expect(screen.queryByText(/removed/i, { selector: 'p.summary-note' })).toBeNull();
+    expect(document.querySelector('.summary-panel [role="status"]')?.textContent).toBe(SUMMARY_COPY.drafted);
   });
 
   const action = (name: string) => screen.getByRole('button', { name }).hasAttribute('disabled');

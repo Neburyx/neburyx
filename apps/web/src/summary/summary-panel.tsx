@@ -1,6 +1,7 @@
 import { useSummaryShown } from '../access/use-summary-shown.js';
 import { leftOutOf, partialOf, summarySessionCleared, useSummarySession, heldOutcomeOf, summarySessionWithoutOutcome, type DraftContent, type DrawnDraft, type StoredOutcome, type TooLargeResponse, type UnsupportedResponse } from './summary-session.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
+import { useRestricted } from '../access/held-access.js';
 import { useClientState } from '../state/context.js';
 import { useEffect, useRef, useMemo } from 'react';
 import { MENU_BUTTON_LABEL } from '../lifecycle/copy.js';
@@ -51,6 +52,8 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
   const outcome = attempt.kind === 'outcome' ? attempt.outcome : undefined;
   const session = useSummarySession();
   const clientState = useClientState();
+  // where a type is restricted, how many sentences there are is not said
+  const restricted = useRestricted(clientState, model.sourceId);
   const shown = useSummaryShown<DraftContent, UnsupportedResponse | TooLargeResponse>(clientState, draft?.held, heldOutcomeOf(model.state), {
     draft: (why) => session.setState(summarySessionCleared(session.getState(), why)),
     outcome: (why) => session.setState(summarySessionWithoutOutcome(session.getState(), why)),
@@ -83,7 +86,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
     const target = model.focus.target;
     if (target !== undefined) body.current?.querySelector<HTMLElement>(`[data-summary-focus="${target}"]`)?.focus();
   }, [model.focus]);
-  const announced = generating ? SUMMARY_COPY.generating : outcome !== undefined ? '' : unchecked ? heldLine('unchecked') : drawn !== undefined ? `${SUMMARY_COPY.drafted}, ${sentencesText(drawn.response.sentences.length - (leftOut?.size ?? 0))}` : '';
+  const announced = generating ? SUMMARY_COPY.generating : outcome !== undefined ? '' : unchecked ? heldLine('unchecked') : drawn !== undefined ? (restricted ? SUMMARY_COPY.drafted : `${SUMMARY_COPY.drafted}, ${sentencesText(drawn.response.sentences.length - (leftOut?.size ?? 0))}`) : '';
 
   return (
     <div

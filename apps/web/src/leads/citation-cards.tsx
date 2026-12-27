@@ -193,11 +193,11 @@ export function ElementCard({
   const state = useClientState();
   const typeNameOf = useTypeNameOf();
   const [answer, setAnswer] = useState<ElementAnswer | undefined>(undefined);
-  const { investigationId, runId, sourceId, mask } = target;
+  const { investigationId, runId, sourceId, mask, made } = target;
   useEffect(() => {
     let current = true;
     setAnswer(undefined);
-    void readElement(state, client, { investigationId, runId, sourceId, mask }, reference).then(
+    void readElement(state, client, { investigationId, runId, sourceId, mask, ...(made === undefined ? {} : { made }) }, reference).then(
       (read) => {
         if (current) setAnswer(read);
       },
@@ -208,7 +208,7 @@ export function ElementCard({
     return () => {
       current = false;
     };
-  }, [client, state, investigationId, runId, sourceId, mask, reference]);
+  }, [client, state, investigationId, runId, sourceId, mask, made, reference]);
 
   if (answer?.kind === 'gone' || answer?.kind === 'failed') return <GoneCard onClose={onClose} anchor={anchor} />;
   if (answer === undefined)

@@ -59,6 +59,8 @@ function chunksOf(refs: readonly Ref[]): Chunk[] {
 
 interface Held {
   readonly epoch: number;
+  /** Where a type is restricted, the thread the elements were read for. */
+  readonly thread: object | undefined;
   /** The access of the source the elements were read under. */
   readonly under: string | undefined;
   readonly nodes: Map<string, GraphNode>;
@@ -69,7 +71,7 @@ interface Held {
   readonly controllers: Set<AbortController>;
 }
 
-const freshAt = (epoch: number, under: string | undefined): Held => ({ epoch, under, nodes: new Map(), edges: new Map(), missing: new Set(), chunks: new Map(), controllers: new Set() });
+const freshAt = (epoch: number, under: string | undefined, thread: object | undefined): Held => ({ epoch, under, thread, nodes: new Map(), edges: new Map(), missing: new Set(), chunks: new Map(), controllers: new Set() });
 
 /** Ends the requests of a holder and empties it, so that nothing it held can be read again from anywhere that still refers to it. */
 function retire(held: Held): void {
@@ -109,16 +111,20 @@ export function useRefReads(refs: readonly Ref[], enabled = true): RefReads {
   const access = heldAccessOf(state);
   // what was read belongs to the access of the source too: another one empties it
   const under = useStoreSelector(access.record, () => access.accessOf(sourceId));
+  // where a type is restricted, what was read lasts as long as the thread it was read for, and no longer than it is shown
+  const restricted = useStoreSelector(access.record, () => access.restricted(sourceId));
+  const threadNow = useStoreSelector(stored, (kept) => (kept.kind === 'ready' ? kept.thread : undefined));
+  const thread = restricted ? threadNow : undefined;
   const [tick, bump] = useReducer((count: number) => count + 1, 0);
-  const held = useRef<Held>(freshAt(epoch, under));
-  if (held.current.epoch !== epoch || held.current.under !== under) {
+  const held = useRef<Held>(freshAt(epoch, under, thread));
+  if (held.current.epoch !== epoch || held.current.under !== under || held.current.thread !== thread || (restricted && !enabled && held.current.chunks.size > 0)) {
     retire(held.current);
-    held.current = freshAt(epoch, under);
+    held.current = freshAt(epoch, under, thread);
   }
   const keyList = refs.map(refKeyOf).join('\u0001');
   const [own, foreign] = useMemo(() => [refs.filter((ref) => ref.sourceId === sourceId), refs.filter((ref) => ref.sourceId !== sourceId).map(refKeyOf)] as const, [keyList, sourceId]);
   const asked = useMemo(() => new Set(own.map(refKeyOf)), [own]);
-  const readable = useMemo(() => chunksOf([...own, ...endsToRead(held.current, asked)]), [own, asked, tick, epoch, under]);
+  const readable = useMemo(() => chunksOf([...own, ...endsToRead(held.current, asked)]), [own, asked, tick, epoch, under, thread]);
 
   useEffect(() => {
     if (!enabled || sourceId === null) return;
@@ -130,7 +136,7 @@ export function useRefReads(refs: readonly Ref[], enabled = true): RefReads {
       mine.controllers.add(controller);
       // a chunk holds one kind of reference: one read of the source (10 s at most), or two for aggregates
       const wait = chunk.request.aggregates.length > 0 ? AGGREGATE_REFS_WAIT_MS : READ_WAIT_MS;
-      void boundedRead((signal) => recordedRefs(state, client).readRefs({ sourceId, ...(mask ? { mask: true } : {}), ...chunk.request }, signal), controller.signal, wait).then((result) => {
+      void boundedRead((signal) => recordedRefs(state, client, () => store.getState().made).readRefs({ sourceId, ...(mask ? { mask: true } : {}), ...chunk.request }, signal), controller.signal, wait).then((result) => {
         mine.controllers.delete(controller);
         // a response of another holder (another epoch, or a list read anew) is dropped
         if (held.current !== mine || controller.signal.aborted) return;
@@ -150,7 +156,7 @@ export function useRefReads(refs: readonly Ref[], enabled = true): RefReads {
         bump();
       });
     }
-  }, [client, enabled, epoch, mask, readable, session, sourceId, state, stored, tick]);
+  }, [client, enabled, epoch, mask, readable, session, sourceId, state, store, stored, thread, tick]);
 
   // closing the panel ends the requests of this holder and empties it
   useEffect(
@@ -174,7 +180,7 @@ export function useRefReads(refs: readonly Ref[], enabled = true): RefReads {
     },
     reset: () => {
       retire(held.current);
-      held.current = freshAt(epoch, under);
+      held.current = freshAt(epoch, under, thread);
       bump();
     },
   };

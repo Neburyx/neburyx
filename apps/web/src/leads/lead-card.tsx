@@ -19,6 +19,7 @@ export interface CardCanvas {
 export function LeadCardView({
   card,
   canvas,
+  counted,
   labelOf,
   addState,
   block,
@@ -29,6 +30,8 @@ export function LeadCardView({
 }: {
   readonly card: LeadCard;
   readonly canvas: CardCanvas;
+  /** Whether the card says how many elements it cites: not where a type is restricted. */
+  readonly counted: boolean;
   readonly labelOf: (number: number) => MarkerLabel;
   readonly addState: AddState | undefined;
   readonly block: AddBlock | undefined;
@@ -92,10 +95,12 @@ export function LeadCardView({
           ))}
         </p>
       </div>
-      <div className="lead-counts">
-        <p>{citedElementsText(card.listed, card.unavailable)}</p>
-        {partly ? <p>{onCanvasText(canvas.drawn, canvas.available)}</p> : null}
-      </div>
+      {counted ? (
+        <div className="lead-counts">
+          <p>{citedElementsText(card.listed, card.unavailable)}</p>
+          {partly ? <p>{onCanvasText(canvas.drawn, canvas.available)}</p> : null}
+        </div>
+      ) : null}
       <AddLine state={addState} />
       {block === 'out-of-date' && !noneAvailable && !allDrawn ? (
         <p className="lead-quiet">

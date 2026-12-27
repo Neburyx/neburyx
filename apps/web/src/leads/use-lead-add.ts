@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Made } from '../access/held-made.js';
 import { useApiClient } from '../api/client-context.js';
 import { addResultToGraph } from '../patterns/add-to-graph.js';
 import { addedText } from '../patterns/copy.js';
@@ -17,8 +18,8 @@ export interface LeadAdd {
   readonly states: ReadonlyMap<string, AddState>;
   /** What the last add did, in the product's words for an add, for assistive technology. */
   readonly announcement: LiveMessage;
-  /** Reads the cited references and merges them into the loaded graph, once per id while it works. */
-  readonly add: (id: string, keys: readonly string[]) => void;
+  /** Reads the cited references and merges them into the loaded graph, once per id while it works. `made` is what the result that cites them was made under. */
+  readonly add: (id: string, keys: readonly string[], made: Made | undefined) => void;
 }
 
 /**
@@ -46,7 +47,7 @@ export function useLeadAdd({ investigationId, runId }: { readonly investigationI
   }, []);
 
   const add = useCallback(
-    (id: string, keys: readonly string[]) => {
+    (id: string, keys: readonly string[], made: Made | undefined) => {
       if (working.current.has(id)) return;
       const before = state.investigation.getState();
       const mask = state.mask.getState();
@@ -63,7 +64,7 @@ export function useLeadAdd({ investigationId, runId }: { readonly investigationI
         set(id, next);
         if (text !== undefined && mounted.current) setAnnouncement((current) => ({ text, serial: current.serial + 1 }));
       };
-      void readCited(state, client, { investigationId, runId, sourceId, mask }, keys).then(
+      void readCited(state, client, { investigationId, runId, sourceId, mask, ...(made === undefined ? {} : { made }) }, keys).then(
         (read) => {
           const now = state.investigation.getState();
           const changed =
