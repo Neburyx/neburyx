@@ -131,6 +131,8 @@ interface Starting {
   readonly database?: ReturnType<typeof database>;
   /** From the request after this many, every read of data is answered by `answer` in place of the source. */
   readonly failing?: { readonly after: number; readonly answer: (call: ExecuteCall) => Promise<ExecuteOutcome> };
+  /** What the source holds; absent, the hidden elements too. */
+  readonly holding?: 'everything' | 'nothing hidden';
   /** From the request after this many, the client closes the connection once the request reads data. */
   readonly cancelling?: { readonly after: number; readonly reading: (call: ExecuteCall) => void };
 }
@@ -163,7 +165,7 @@ async function application(options: Starting = {}) {
     requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: () => Promise.resolve(), sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),
     policyProvider: createPolicyExtension().policyProvider,
   });
-  const world = ruledWorld(source);
+  const world = ruledWorld(source, options.holding);
   let sent = 0;
   let abandon = (): void => undefined;
   const isData = (call: ExecuteCall): boolean => !SYSTEM_READS.has(call.templateId) && call.templateId !== SCHEMA_READ;
@@ -667,6 +669,35 @@ describe('a role with no rule, and a file with no rule', () => {
   });
 });
 
+/** The questions of `SHOWN` that are answered from the mapping and the checks of the source, with no read of its data. */
+const NO_DATA_READ = new Set(['the source list', 'the source profile', 'the source test', 'the template catalog', 'the lookup destinations']);
+
+/** A derived relationship is shown only when every support of its pair can be seen, so this one question tells the two sources apart. */
+const BY_SUPPORT = 'derived neighbors';
+
+describe('a restricted person over a source that holds what the rule hides, and over one that holds nothing of it', () => {
+  it.each(SHOWN.filter(({ name }) => name !== BY_SUPPORT))('is answered $name alike, its counts and pages included', async ({ name, ask, paged: small }) => {
+    const rules = small === undefined ? ruled : paged;
+    const held = await answered('investigator', ask, { rules });
+    const absent = await answered('investigator', ask, { rules, holding: 'nothing hidden' });
+
+    expect(comparable(held)).toEqual(comparable(absent));
+    expect(sentBy(held.statements)).toEqual(sentBy(absent.statements));
+    // the two sources do differ for a person nothing is hidden from, wherever data is read
+    const free = await answered('administrator', ask, { rules });
+    const freeOfLess = await answered('administrator', ask, { rules, holding: 'nothing hidden' });
+    expect(comparable(free).body === comparable(freeOfLess).body).toBe(NO_DATA_READ.has(name));
+  });
+
+  it('is told of a pair with a hidden support exactly what is told of no pair: no node, no number and no warning', async () => {
+    const ask = SHOWN.find(({ name }) => name === BY_SUPPORT)?.ask ?? get('/absent');
+    const result = z.object({ results: z.array(z.object({ count: z.object({ quality: z.string(), value: z.number().optional() }), nodes: z.array(z.unknown()), edges: z.array(z.unknown()), warnings: z.array(z.unknown()) })) });
+    const held = await answered('investigator', ask, {});
+
+    expect(result.parse(JSON.parse(held.body)).results).toEqual([{ count: { quality: 'unknown' }, nodes: [], edges: [], warnings: [] }]);
+  });
+});
+
 const FAILURES: readonly (readonly [string, (call: ExecuteCall) => Promise<ExecuteOutcome>])[] = [
   ['cannot be reached', () => Promise.resolve({ status: 'unavailable', reason: 'unreachable' })],
   ['times out', () => Promise.resolve({ status: 'timeout' })],
@@ -674,37 +705,46 @@ const FAILURES: readonly (readonly [string, (call: ExecuteCall) => Promise<Execu
 ];
 
 describe('a source that fails a read of a restricted person', () => {
-  it.each(FAILURES)('leaves no hidden name in an answer or a log when it %s', async (_name, fail) => {
+  it.each(FAILURES)('answers alike whatever it holds, and leaves no hidden name in an answer or a log when it %s', async (_name, fail) => {
     const failed: string[] = [];
-    const logged: string[] = [];
-    let refused = 0;
     for (const { name, ask, paged: small, setUp = 0 } of SHOWN) {
-      const reply = await answered('investigator', ask, {
-        rules: small === undefined ? ruled : paged,
-        failing: { after: setUp, answer: (call) => (failed.push(call.cypher), fail(call)) },
-      });
-      expect(reply.body, name).not.toMatch(HIDDEN);
-      expect(reply.lines.join(''), name).not.toMatch(HIDDEN);
-      logged.push(...reply.lines);
-      if (reply.status >= 400) refused += 1;
+      let failures = 0;
+      const under = (holding: Starting['holding']) =>
+        answered('investigator', ask, {
+          rules: small === undefined ? ruled : paged,
+          ...(holding === undefined ? {} : { holding }),
+          failing: { after: setUp, answer: (call) => ((failures += 1), failed.push(call.cypher), fail(call)) },
+        });
+      const held = await under('everything');
+      const failuresOfHeld = failures;
+      const absent = await under('nothing hidden');
+
+      const reads = !NO_DATA_READ.has(name);
+      expect([failuresOfHeld > 0, failures > failuresOfHeld], name).toEqual([reads, reads]);
+      // a search says of one group what failed instead of refusing
+      expect(held.status >= 400 || held.body.includes('"failure":'), name).toBe(reads);
+      expect(comparable(held), name).toEqual(comparable(absent));
+      expect(held.body, name).not.toMatch(HIDDEN);
+      expect(held.lines.join(''), name).not.toMatch(HIDDEN);
     }
     // the statements that failed refuse the vault by its label, so a quote of one would have shown it
     expect(failed.join('\n')).toContain('Vault');
-    expect([refused > 0, logged.length > 0]).toEqual([true, true]);
   }, 60_000);
 });
 
 describe('a read of a restricted person that is cancelled', () => {
-  it('leaves no hidden name in an answer or a log', async () => {
+  it('is cancelled for each question that reads data, and leaves no hidden name in an answer or a log', async () => {
     const cancelled: string[] = [];
-    let completed = 0;
     for (const { name, ask, paged: small, setUp = 0 } of SHOWN) {
+      const before = cancelled.length;
       const reply = await answered('investigator', ask, { rules: small === undefined ? ruled : paged, cancelling: { after: setUp, reading: (call) => void cancelled.push(call.cypher) } });
+
+      // a closed connection has no answer
+      expect([cancelled.length > before, reply.status === 0], name).toEqual([!NO_DATA_READ.has(name), !NO_DATA_READ.has(name)]);
+      expect(reply.lines.filter((line) => line.includes('request.completed')).length, name).toBeGreaterThan(0);
       expect(reply.body, name).not.toMatch(HIDDEN);
       expect(reply.lines.join(''), name).not.toMatch(HIDDEN);
-      completed += reply.lines.filter((line) => line.includes('request.completed')).length;
     }
     expect(cancelled.join('\n')).toContain('Vault');
-    expect(completed).toBeGreaterThan(0);
   }, 60_000);
 });

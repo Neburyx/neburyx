@@ -1,16 +1,18 @@
 import { rmSync } from 'node:fs';
 import { sourcesResponseSchema, sourceTestReportSchema, type MappingFinding, type SourceTestReport } from '@neburyx/contracts';
 import pino from 'pino';
+import { stringify } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { SourceRow } from '../db/sources-repository.js';
 import { UnrecordedRules } from '../errors.js';
+import { parseMapping } from '../mapping/load.js';
 import { SCHEMA_TOKENS_ID } from '../gate/templates/schema-tokens.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { reportFromServer } from '../source-test/report.js';
 import { FAILURE_SENTENCES, NOT_CHECKED_SINCE_START, RULES_DIFFER_REASON } from '../source-test/reasons.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
-import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
+import { DECLARED, hiddenMapping, hiddenSource, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { fakeSourceTester, fittingSchemaAnswer, serverExecutor } from '../testing/source-tester.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { identityHashOf } from './identity-hash.js';
@@ -111,6 +113,20 @@ describe('the source list of a person with a hidden type', () => {
     for (const each of [hiddenOnly, unreported]) expect(each.body).not.toMatch(NAMES_A_VAULT);
   });
 
+  it.each([
+    ['findings on what is hidden among others', [VAULT_FAILS, PERSON_FAILS, KEPT_FAILS], [PERSON_FAILS], DEGREES, DEGREES],
+    ['findings on what is hidden and no other', [VAULT_FAILS, KEPT_FAILS], [], DEGREES, DEGREES],
+    ['degree verdicts of what is hidden', [], [], degreesOf([['person', 'cheap', ['KNOWS', 'OWNS']], ['person', 'not-cheap', ['OPENS']], ['vault', 'not-cheap', ['OWNS']]]), degreesOf([['person', 'cheap', ['KNOWS', 'OWNS']]])],
+  ] as const)('answers for a source with %s as for one without it: the same state, reason, counts and warnings', async (_what, findings, visible, degrees, visibleDegrees) => {
+    const held = await listed({ hidden: VAULT, reports: [reportWith(findings, degrees)] });
+    const absent = await listed({ hidden: VAULT, reports: [reportWith(visible, visibleDegrees)] });
+
+    expect(held.item).toEqual(absent.item);
+    expect(held.body).toBe(absent.body);
+    // the two do differ for a person nothing is hidden from
+    expect((await listed({ reports: [reportWith(findings, degrees)] })).body).not.toBe((await listed({ reports: [reportWith(visible, visibleDegrees)] })).body);
+  });
+
   it.each([FAILURE_SENTENCES.unreachable, RULES_DIFFER_REASON])('serves a sentence the product fixed as it is: %s', async (sentence) => {
     const { item } = await listed({ hidden: VAULT, row: { state: 'unavailable', stateReason: sentence } });
     expect(item.stateReason).toBe(sentence);
@@ -129,9 +145,12 @@ describe('the source list of a person with a hidden type', () => {
 describe('the answer of a source test for a person with a hidden type', () => {
   const emptySchema = serverExecutor(undefined, undefined, (call) => (call.templateId === SCHEMA_TOKENS_ID ? { status: 'rows', rows: [{ labels: [], types: [] }] } : fittingSchemaAnswer(call)));
 
-  async function tested(hidden: Hidden | undefined, executor = emptySchema) {
-    const parts = fakeSourceTester(mapping, executor);
-    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: parts.store, mapping, declaredTypesOf: DECLARED, sourceTester: parts.tester, seams: { ...communitySeams(), policy: restrictingPolicy(hidden === undefined ? {} : { [ME]: hidden }) } });
+  /** The mapping with the rule of the file that the test of a source reads each role's view from. */
+  const ruled = parseMapping(stringify({ auth: { mode: 'user_based' }, sources: [hiddenSource({ hidden_types: { viewer: { entities: ['vault'] } } })] }, { aliasDuplicateObjects: false }), 'neburyx.yaml');
+
+  async function tested(hidden: Hidden | undefined, executor = emptySchema, of = mapping) {
+    const parts = fakeSourceTester(of, executor);
+    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store: parts.store, mapping: of, declaredTypesOf: DECLARED, sourceTester: parts.tester, seams: { ...communitySeams(), policy: restrictingPolicy(hidden === undefined ? {} : { [ME]: hidden }) } });
     const response = await app.inject({ method: 'POST', url: '/v1/sources/demo/test' });
     expect(response.statusCode).toBe(200);
     return { report: sourceTestReportSchema.parse(response.json()), body: response.body, stored: parts.store.checks[0]?.report };
@@ -147,6 +166,27 @@ describe('the answer of a source test for a person with a hidden type', () => {
     expect(report.mappingSummary).toEqual({ entityTypes: 3, relationshipTypes: 2, derivedRules: 1 });
     expect(JSON.stringify(stored)).toMatch(NAMES_A_VAULT);
     expect(stored?.mappingSummary.entityTypes).toBe(4);
+  });
+
+  /** A server with every name the mapping asks for but those left out. */
+  const serverWithout = (labels: readonly string[], types: readonly string[]) =>
+    serverExecutor(undefined, undefined, (call) => {
+      const whole = fittingSchemaAnswer(call);
+      if (call.templateId !== SCHEMA_TOKENS_ID || whole.status !== 'rows') return whole;
+      const [row] = whole.rows as readonly { readonly labels: readonly string[]; readonly types: readonly string[] }[];
+      return { status: 'rows', rows: [{ labels: (row?.labels ?? []).filter((label) => !labels.includes(label)), types: (row?.types ?? []).filter((type) => !types.includes(type)) }] };
+    });
+  const withoutTimes = (body: string): string => body.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, 'TIME').replace(/"(elapsedMs|latencyMs|durationMs)":\d+/g, '"$1":0');
+
+  it('answers over a server that lacks only what is hidden as over one that lacks nothing', async () => {
+    const lacking = serverWithout(['Vault'], ['KEPT_IN', 'OPENS']);
+    const held = await tested(VAULT, lacking, ruled);
+    const absent = await tested(VAULT, serverWithout([], []), ruled);
+
+    expect(withoutTimes(held.body)).toBe(withoutTimes(absent.body));
+    // the two do differ for a person nothing is hidden from
+    expect((await tested(undefined, lacking, ruled)).report.outcome).toBe('fail');
+    expect((await tested(undefined, serverWithout([], []), ruled)).report.outcome).not.toBe('fail');
   });
 
   it('is the whole report when nothing is hidden', async () => {
