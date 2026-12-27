@@ -140,11 +140,51 @@ export function documentedEvents(guide: string): readonly { readonly action: str
   return [...table, ...listed];
 }
 
+/** What the AI route gate, the opening of an investigation and a request for unmasked values record a refusal under, on the routes that have them. */
+const AI_REFUSED = 'ai.route_refused';
+const OPENED = 'investigation.open';
+const UNMASKED = 'sensitive.access';
+
+const under = (action: string, rows: readonly string[]) => Object.fromEntries(rows.map((row) => [row, [action]]));
+
+/** The actions a refusal of a row is recorded under beside the actions of its events. A request that names nobody, or lacks what the role needs, is `access.denied` on every row. */
+const REFUSED_UNDER: Readonly<Record<string, readonly string[]>> = {
+  ...under(AI_REFUSED, ['POST /v1/ask', 'POST /v1/ask/continue', 'POST /v1/assistant/turns', 'GET /v1/assistant/investigations/:id/thread', 'GET /v1/assistant/threads', 'POST /v1/assistant/threads/lookup', 'POST /v1/assistant/investigations/:id/thread/clear', 'GET /v1/investigations/:id/screenings/:screeningId', 'POST /v1/investigations/:id/draft/ai-notes']),
+  ...under(OPENED, ['PUT /v1/investigations/:id', 'DELETE /v1/investigations/:id', 'POST /v1/investigations/:id/status', 'POST /v1/investigations/:id/restore', 'PUT /v1/investigations/:id/draft', 'GET /v1/investigations/:id/views', 'POST /v1/investigations/:id/views', 'PUT /v1/investigations/:id/views/:viewId', 'POST /v1/investigations/:id/views/:viewId/delete', 'POST /v1/investigations/:id/views/:viewId/restore']),
+  ...under(UNMASKED, ['GET /v1/entities/:sourceId/:entityType/:stableId', 'POST /v1/entities/lookup', 'GET /v1/edges/:ref', 'GET /v1/source-links/:ref', 'POST /v1/search/entities', 'POST /v1/search/entities/more', 'POST /v1/graph/expand', 'POST /v1/graph/preview-expansion', 'POST /v1/graph/derived-neighbors', 'POST /v1/graph/coverage', 'POST /v1/graph/paths', 'POST /v1/graph/read-refs', 'POST /v1/lookup/send', 'POST /v1/patterns/run', 'POST /v1/patterns/:id/run']),
+  'POST /v1/summary': ['ai.case-summary.read', AI_REFUSED],
+  'GET /v1/investigations/:id/draft/ai-notes': [OPENED, AI_REFUSED],
+  'POST /v1/agent/investigations/:id/runs': ['agent.run.refused'],
+  'GET /v1/agent/investigations/:id/runs/:runId': ['agent.run.status.read'],
+  'POST /v1/agent/investigations/:id/runs/:runId/cancel': ['agent.run.cancel'],
+  'GET /v1/agent/investigations/:id/runs/:runId/continuation': ['agent.run.continuation.read'],
+  'POST /v1/agent/investigations/:id/runs/:runId/continuation': ['agent.run.decision-refused', 'agent.run.closed'],
+  'POST /v1/investigations/:id/checked-lists': ['checked-list.save.refused'],
+  'GET /v1/sources/:id/profile': ['source.profile'],
+  'POST /v1/sources/:id/test': ['source.test'],
+  'GET /v1/templates': ['template.list'],
+  'POST /v1/templates/:id/run': ['entity.template_run', UNMASKED],
+  'GET /v1/lookup/destinations': ['lookup.destinations'],
+  'POST /v1/lookup/prepare': ['lookup.prepare', UNMASKED],
+  'POST /v1/patterns/validate': ['pattern.validate'],
+  'POST /v1/patterns/preview': ['pattern.preview'],
+};
+
+/** The rows that write an event when they do what they are for and whose refusals write none of their own, with the reason. */
+const REFUSED_FOR_THE_CALLER_ONLY: Readonly<Record<string, string>> = {
+  'POST /v1/auth/local/links/redeem': 'a link that does not work names no account',
+  'POST /v1/auth/logout': 'the only refusal is of a request with no session',
+  'POST /v1/me/password': 'a wrong current password is counted towards the lockout, whose own event is written when the account is locked',
+  'POST /v1/lookup/deny': 'a token that was not issued names no request to turn down',
+};
+
+const ANY_ROW = 'access.denied';
+
 /**
- * Where the calls of a group and the events table disagree, the calls that are refused included: an expected event with no row of its action, result and path, and a row of the group with no call that
- * is refused and no reason given for that.
+ * Where the calls of a group, the events table and the rule table disagree on refusals: an expected event with no row of its action, result and path; a refusal under an action that is not one of
+ * its row; a row with events of its own and no refusal that writes one, or with no refused call at all, unless a reason is given; and a reason given that is not so.
  */
-export function documentProblems(rows: readonly string[], calls: Readonly<Record<string, RowExpectations>>, guide: string, notRefused: Readonly<Record<string, string>> = {}): readonly string[] {
+export function documentProblems(rows: readonly string[], calls: Readonly<Record<string, RowExpectations>>, guide: string, rules: Readonly<Record<string, AuditRule>>, notRefused: Readonly<Record<string, string>> = {}, refusedUnder = REFUSED_UNDER, callerOnly = REFUSED_FOR_THE_CALLER_ONLY): readonly string[] {
   const table = documentedEvents(guide);
   return rows.flatMap((row) => {
     const found = calls[row];
@@ -153,8 +193,13 @@ export function documentProblems(rows: readonly string[], calls: Readonly<Record
       .flatMap(allOf)
       .filter((event) => !table.some((listed) => listed.action === event.action && listed.path === event.path && (listed.result === event.result || listed.result === 'any')))
       .map((event) => `${row}: expects ${event.action} ${event.result} ${event.path}, which the events table does not say`);
+    const own = [...namesOf(rules[row]), ...(refusedUnder[row] ?? [])];
+    const refused = refusals.flatMap(allOf).filter((event) => event.result !== 'success' && event.action !== ANY_ROW);
+    const foreign = refused.filter((event) => !own.includes(event.action)).map((event) => `${row}: refuses with ${event.action}, which is not an action of this route`);
     const missing = refusals.length === 0 && notRefused[row] === undefined ? [`${row}: no call that is refused`] : [];
     const excused = refusals.length > 0 && notRefused[row] !== undefined ? [`${row}: is said to have no refusal, and has a call that is refused`] : [];
-    return [...new Set(unsaid), ...missing, ...excused];
+    const silent = refusals.length > 0 && own.length > 0 && refused.length === 0 && callerOnly[row] === undefined ? [`${row}: no refusal writes an event of this route`] : [];
+    const spoken = refused.length > 0 && callerOnly[row] !== undefined ? [`${row}: is said to refuse the caller only, and a refusal writes an event of its own`] : [];
+    return [...new Set(unsaid), ...new Set(foreign), ...missing, ...excused, ...silent, ...spoken];
   });
 }

@@ -65,7 +65,6 @@ describe('the scheduled jobs', () => {
     expect(jobProblems(names, JOBS)).toEqual([]);
   });
 
-  /** What each marked job without a test of its own needs before it has something to remove. */
   const DUE: Readonly<Record<string, (app: Installation, session: Session) => Promise<void>>> = {
     'purge-deleted-investigations': async (app, session) => {
       const id = await openInvestigation({ app, session });

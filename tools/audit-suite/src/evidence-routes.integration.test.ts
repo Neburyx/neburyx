@@ -104,7 +104,7 @@ describe('the evidence pack routes', () => {
   });
 
   it('expect, refusals included, only what the events table says, and are refused at each row', () => {
-    expect(documentProblems(ROUTE_GROUPS.evidence.rows, CALLS, GUIDE)).toEqual([]);
+    expect(documentProblems(ROUTE_GROUPS.evidence.rows, CALLS, GUIDE, ROUTE_RULES)).toEqual([]);
   });
 
   it.each(callsOf(ROUTE_GROUPS.evidence.rows, CALLS))('$row adds the rows expected: $what', async ({ call: one }) => {

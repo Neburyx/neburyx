@@ -305,7 +305,7 @@ describe('the sign-in, account and status routes', () => {
   });
 
   it('expect, refusals included, only what the events table says, and are refused at each row', () => {
-    expect(documentProblems(ROUTE_GROUPS.account.rows, CALLS, GUIDE, NOT_REFUSED)).toEqual([]);
+    expect(documentProblems(ROUTE_GROUPS.account.rows, CALLS, GUIDE, ROUTE_RULES, NOT_REFUSED)).toEqual([]);
   });
 
   it.each(callsOf(ROUTE_GROUPS.account.rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {

@@ -161,7 +161,7 @@ const listed = (url: string, events: readonly Expected[] = []): { readonly succe
 const CALLS: Calls = {
   'POST /v1/investigations': {
     success: [own('of an entity', 201, [durable('entity.load'), durable('source.schema_indexes')], async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR })), own('of a case whose source points elsewhere', 200, [durable('investigation.open')], reopening)],
-    refusal: [unsigned('POST', '/v1/investigations', { sourceId: 'demo', entity: ANCHOR })],
+    refusal: [unsigned('POST', '/v1/investigations', { sourceId: 'demo', entity: ANCHOR }), lost(async () => post('/v1/investigations', { sourceId: 'demo', entity: ANCHOR }), [queued('entity.load', 'denied')])],
   },
   'GET /v1/investigations': {
     success: [
@@ -229,7 +229,7 @@ const CALLS: Calls = {
 
   'GET /v1/patterns': {
     success: [own('of the source', 200, [durable('pattern.list')], async (world) => (await savedPattern(world), { method: 'GET', url: '/v1/patterns?sourceId=demo' }), holds(marked('widgets and their gizmos')))],
-    refusal: [unsigned('GET', '/v1/patterns?sourceId=demo')],
+    refusal: [unsigned('GET', '/v1/patterns?sourceId=demo'), lost(async () => ({ method: 'GET', url: '/v1/patterns?sourceId=demo' }), [queued('pattern.list', 'denied')])],
   },
   'POST /v1/patterns': {
     success: [own('of a definition', 201, [queued('pattern.save')], newPattern)],
@@ -311,7 +311,7 @@ describe('the saved work, pattern and export routes', () => {
   });
 
   it('expect, refusals included, only what the events table says, and are refused at each row', () => {
-    expect(documentProblems(ROUTE_GROUPS['saved work'].rows, CALLS, GUIDE)).toEqual([]);
+    expect(documentProblems(ROUTE_GROUPS['saved work'].rows, CALLS, GUIDE, ROUTE_RULES)).toEqual([]);
   });
 
   it.each(callsOf(ROUTE_GROUPS['saved work'].rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {

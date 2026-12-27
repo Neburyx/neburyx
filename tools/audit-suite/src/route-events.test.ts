@@ -122,23 +122,42 @@ describe('the check of the calls against the events table', () => {
   const calls = (refusal: readonly Expected[]) => ({ 'POST /a': { success: [{ events: [done] }], refusal: [{ events: refusal }] } });
   const unsaid = (event: Expected) => [`POST /a: expects ${event.action} ${event.result} ${event.path}, which the events table does not say`];
 
-  it('accepts refusals the table says, a row of any result included', () => {
-    expect(documentProblems(['POST /a'], calls([refused, { action: 'a.read', result: 'failed', path: 'durable' }]), guide)).toEqual([]);
+  const rules: Readonly<Record<string, AuditRule>> = {
+    'POST /a': { releases: 'application', events: [{ name: 'a.done', path: 'privileged' }] },
+    'GET /a': { releases: 'application', none: 'nothing of note' },
+  };
+  const problemsOf = (found: Parameters<typeof documentProblems>[1], notRefused: Readonly<Record<string, string>> = {}, refusedUnder: Readonly<Record<string, readonly string[]>> = { 'POST /a': ['a.refused', 'a.read'] }, callerOnly: Readonly<Record<string, string>> = {}) =>
+    documentProblems(['POST /a'], found, guide, rules, notRefused, refusedUnder, callerOnly);
+
+  it('accepts refusals the table says under an action of the route, a row of any result included', () => {
+    expect(problemsOf(calls([refused, { action: 'a.read', result: 'failed', path: 'durable' }]))).toEqual([]);
   });
 
   it.each([
     ['a refusal on another path', { ...refused, path: 'durable' as const }],
     ['a refusal of another result', { ...refused, result: 'refused' as const }],
-    ['a refusal of another action', { ...refused, action: 'a.other' }],
   ])('names %s', (_what, event) => {
-    expect(documentProblems(['POST /a'], calls([event]), guide)).toEqual(unsaid(event));
+    expect(problemsOf(calls([event]))).toEqual(unsaid(event));
+  });
+
+  it('names another action of the table put in the place of a refusal of the route', () => {
+    const other: Expected = { action: 'a.refused', result: 'denied', path: 'queued' };
+    expect(problemsOf(calls([other]), {}, {})).toEqual(['POST /a: refuses with a.refused, which is not an action of this route']);
+  });
+
+  it('names a route whose refusals are all of a request that names nobody, unless the route is said to refuse the caller only', () => {
+    const nobody = calls([{ action: 'access.denied', result: 'denied', path: 'queued' }]);
+    const table = `${guide}\n| \`access.denied\` | denied | queued | \`a.ts\` | Why. |`;
+    expect(documentProblems(['POST /a'], nobody, table, rules)).toEqual(['POST /a: no refusal writes an event of this route']);
+    expect(documentProblems(['POST /a'], nobody, table, rules, {}, {}, { 'POST /a': 'why' })).toEqual([]);
+    expect(problemsOf(calls([refused]), {}, undefined, { 'POST /a': 'why' })).toEqual(['POST /a: is said to refuse the caller only, and a refusal writes an event of its own']);
   });
 
   it('names a row with no refusal, unless a reason is given, and a reason given for a row that has one', () => {
     const successOnly = { 'POST /a': { success: [{ events: [done] }] } };
-    expect(documentProblems(['POST /a'], successOnly, guide)).toEqual(['POST /a: no call that is refused']);
-    expect(documentProblems(['POST /a'], successOnly, guide, { 'POST /a': 'why' })).toEqual([]);
-    expect(documentProblems(['POST /a'], calls([]), guide, { 'POST /a': 'why' })).toEqual(['POST /a: is said to have no refusal, and has a call that is refused']);
+    expect(problemsOf(successOnly)).toEqual(['POST /a: no call that is refused']);
+    expect(problemsOf(successOnly, { 'POST /a': 'why' })).toEqual([]);
+    expect(problemsOf(calls([refused]), { 'POST /a': 'why' })).toEqual(['POST /a: is said to have no refusal, and has a call that is refused']);
   });
 
   it('takes the refusals a paragraph keeps outside the table as queued and denied, and no name of another paragraph', () => {

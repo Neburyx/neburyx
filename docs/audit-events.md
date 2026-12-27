@@ -229,7 +229,7 @@ For a person a type is hidden from, these figures of an AI feature count what th
 
 ## A source refused to a route that reads it
 
-A request that reads a source, refused because the person may not read the source or because it is not configured, reads nothing and answers `NOT_FOUND`. Its event is `denied` under the action of the route that asked, with the source where it is configured: `entity.load`, `edge.load`, `entity.search`, `graph.expand`, `graph.read_refs`, `graph.shortest_paths_run`, `entity.degree_preview`, `entity.derived_rule_run`, `entity.shared_attribute_run`, `entity.linked_entities_run` and `pattern.run`. These refusals are queued and carry no detail, and are listed here and not in the table above.
+A request that reads a source, refused because the person may not read the source or because it is not configured, reads nothing and answers `NOT_FOUND`. Its event is `denied` under the action of the route that asked, with the source where it is configured: `entity.load`, `edge.load`, `entity.search`, `graph.expand`, `graph.read_refs`, `graph.shortest_paths_run`, `entity.degree_preview`, `entity.derived_rule_run`, `entity.shared_attribute_run`, `entity.linked_entities_run`, `pattern.run` and `pattern.list`. These refusals are queued and carry no detail, and are listed here and not in the table above.
 
 ## A refused read of an AI route
 

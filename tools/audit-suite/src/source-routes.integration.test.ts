@@ -535,7 +535,7 @@ describe('the source read routes', () => {
   });
 
   it('expect, refusals included, only what the events table says, and are refused at each row', () => {
-    expect(documentProblems(ROUTE_GROUPS['source reads'].rows, CALLS, GUIDE)).toEqual([]);
+    expect(documentProblems(ROUTE_GROUPS['source reads'].rows, CALLS, GUIDE, ROUTE_RULES)).toEqual([]);
   });
 
   it.each([...callsOf(ROUTE_GROUPS['source reads'].rows, CALLS), ...callsOf(Object.keys(BESIDE_THE_TABLE), BESIDE_THE_TABLE)])('$row adds the rows expected: $what', async ({ row: route, call }) => {

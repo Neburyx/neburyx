@@ -31,7 +31,7 @@ const postgresTests = ['services/api/src', 'tools/audit-suite/src'].flatMap(file
 const trail = postgresTests.filter((file) => RUN_BY_THE_COMMAND.some((pattern) => pattern.test(file)));
 
 describe('the register of the audit trail', () => {
-  it('holds every claim, each proved by a test the command runs or marked pending', () => {
+  it('holds every claim, each proved by a test the command runs', () => {
     expect(problems(readRegister(), { cases: CLAIMS, ciRuns: Object.values(jobs).flat(), read })).toEqual([]);
   });
 
@@ -94,6 +94,7 @@ describe('the check of the register', () => {
     ['a file the command does not run', { ...sound, proved: [{ ...entry, file: 'services/api/src/app.test.ts' }] }, {}, '"A" names a file the command does not run'],
     ['a command no CI job runs', sound, { ciRuns: ['pnpm test:integration'] }, 'no CI job'],
     ['a pending row that names nothing', { proved: [], oncePerEpic: [], pending: [{ name: 'A', missing: '' }] }, {}, '"A" is pending with nothing named'],
+    ['a claim left pending with what is missing named', { proved: [], oncePerEpic: [], pending: [{ name: 'A', missing: 'a test' }] }, {}, '"A" is pending: every claim has its proof'],
   ])('reports %s', (_case, register, changed, words) => {
     expect(found(register, changed)).toEqual(expect.arrayContaining([expect.stringContaining(words)]));
   });

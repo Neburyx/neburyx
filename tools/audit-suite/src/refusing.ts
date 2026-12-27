@@ -32,6 +32,18 @@ export async function refuseEvents(database: TestDatabase, actions: readonly str
 const HELD = 7_301_944;
 const REACHED = 7_301_945;
 
+/** How many statements of the test's database are running now, apart from the writers held, what waits on a lock and this question. */
+export async function runningBesideHeld(database: TestDatabase): Promise<number> {
+  const [found] = await rows(
+    database.ownerUrl,
+    `SELECT count(*)::int AS running FROM pg_stat_activity
+     WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'active' AND wait_event_type IS DISTINCT FROM 'Lock'
+       AND pid NOT IN (SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`,
+    [REACHED],
+  );
+  return Number(found?.['running']);
+}
+
 export interface Held {
   /** Whether a writer is now waiting to store one of the rows held. */
   readonly reached: () => Promise<boolean>;
@@ -57,6 +69,7 @@ export async function holdRows(database: TestDatabase, held: readonly string[]):
       await asOwner(database, `CREATE TRIGGER hold_these BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION hold_these(${held.map((row) => `'${row}'`).join(', ')})`);
     } catch (error) {
       keeper.release(true);
+      await drop();
       throw error;
     }
     return {

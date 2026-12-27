@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentRunContinuationResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, askAnswerSchema, assistantTurnAnswerSchema, copyToNotesResponseSchema, entityViewKey, HEAVY_STEP_PERCENT_VARIABLE, summaryResponseSchema } from '@neburyx/contracts';
+import { agentRunContinuationResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, askAnswerSchema, assistantTurnAnswerSchema, copyToNotesResponseSchema, entityViewKey, HEAVY_STEP_PERCENT_VARIABLE, summaryResponseSchema, savedCheckedListResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
@@ -16,7 +16,7 @@ import type { Sent } from '../../../services/api/src/testing/installation.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import { fixtureList, makeWatchlistsFolder, NAMES_OF_THE_FIXTURE, removeWatchlistsFolders } from '../../../services/api/src/testing/watchlists.js';
 import { MARKED_PROPERTY, useMarkedInstallations } from './marked-installations.js';
-import { callsOf, DENIED, durable, privileged, proveCall, waitedOn, queued, settled, unsigned, type Call, type Calls, type Request, proveWaits } from './route-calls.js';
+import { callsOf, DENIED, durable, privileged, proveCall, waitedOn, queued, settled, unsigned, type Call, type Calls, type Request, proveWaits, type Answer } from './route-calls.js';
 import { documentProblems, eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
@@ -344,6 +344,11 @@ const saveOf = async (world: World): Promise<Sent> => {
   const run = await finished(world);
   return post(`${listUrl(run.id)}s`, { runId: run.url.slice(run.url.lastIndexOf('/') + 1) });
 };
+
+let held: readonly string[] = [];
+
+/** The kinds of the figures a saved checked list shows, each once. */
+const figureKinds = (answer: Answer): readonly string[] => [...new Set(savedCheckedListResponseSchema.parse(answer.json()).list.items.flatMap((item) => item.figures.map((figure) => figure.kind)))].sort();
 
 /** A route of one run, called on a finished one, and the calls it refuses. */
 const ofRun = (part: string, events: readonly Expected[], refused: string): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
@@ -740,9 +745,16 @@ const CALLS: Calls = {
         ...lost(200, [queued('checked-list.read', 'denied'), durable('checked-list.read')], async (world) => {
           const save = await saveOf(world);
           await ok(world, save);
-          return get(save.url.slice(0, -1));
+          const shown = get(save.url.slice(0, -1));
+          held = figureKinds(await ok(world, shown));
+          return shown;
         }),
-        answered: (answer) => expect(answer.body).not.toContain(MARKED_PROPERTY),
+        // the list had figures read from the source, and only those of the run's own settings are still shown
+        answered: (answer) => {
+          expect(held.filter((kind) => kind !== 'fixed')).not.toEqual([]);
+          expect(figureKinds(answer)).toEqual(held.filter((kind) => kind === 'fixed'));
+          expect(answer.body).not.toContain(MARKED_PROPERTY);
+        },
       },
       signed('of an investigation with no list', 404, [], sending(async (world) => get(listUrl(await openInvestigation(world))))),
       unsigned('GET', listUrl(NO_ID)),
@@ -758,7 +770,7 @@ describe('the AI routes', () => {
   });
 
   it('expect, refusals included, only what the events table says, and are refused at each row', () => {
-    expect(documentProblems(ROUTE_GROUPS.ai.rows, CALLS, GUIDE)).toEqual([]);
+    expect(documentProblems(ROUTE_GROUPS.ai.rows, CALLS, GUIDE, ROUTE_RULES)).toEqual([]);
   });
 
   it.each(callsOf(ROUTE_GROUPS.ai.rows, CALLS))('$row adds the rows expected: $what', async ({ row: route, call }) => {

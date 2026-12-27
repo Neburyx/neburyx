@@ -19,7 +19,8 @@ export function parseRegister(text: string): Entries {
 
 export function problems(register: Entries, surroundings: Surroundings): string[] {
   const hidden = register.proved.filter(({ file }) => MAY_NOT_RUN.test(surroundings.read(file) ?? '')).map(({ name, file }) => `"${name}" names a file where a test may not run: ${file}`);
-  return [...registerProblems(register, surroundings, { ciCommand: CI_COMMAND, runs: RUN_BY_THE_COMMAND }), ...hidden];
+  const open = register.pending.map(({ name }) => `"${name}" is pending: every claim has its proof`);
+  return [...registerProblems(register, surroundings, { ciCommand: CI_COMMAND, runs: RUN_BY_THE_COMMAND }), ...open, ...hidden];
 }
 
 export function readRegister(): Entries {

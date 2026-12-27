@@ -3,7 +3,7 @@ import { expect, vi } from 'vitest';
 import { rows } from '../../../services/api/src/testing/database.js';
 import type { Installation, Mode } from '../../../services/api/src/testing/installation.js';
 import { expectNothingMarked, loggedCount, loggedSince } from './marked-events.js';
-import { holdRows } from './refusing.js';
+import { holdRows, runningBesideHeld } from './refusing.js';
 import type { Expected } from './route-events.js';
 
 export type Answer = Awaited<ReturnType<Installation['call']>>;
@@ -44,7 +44,6 @@ export const unsigned = (method: 'GET' | 'PUT' | 'POST' | 'DELETE', url: string,
   events: [DENIED],
 });
 
-/** Every call of the rows, for one test each. */
 export const callsOf = (group: readonly string[], calls: Calls) => group.flatMap((row) => [...(calls[row]?.success ?? []), ...(calls[row]?.refusal ?? [])].map((call) => ({ row, call, what: call.what })));
 
 /** Waits until the application, whose readiness `ready` reads, has no event left in its queue. */
@@ -57,8 +56,6 @@ const named = (events: readonly { readonly action: unknown; readonly result: unk
 
 /** How long an answer that waits on no held row is given: under the write timeout, after which a waited write fails and the answer comes anyway. */
 const ANSWERS_WITHIN_MS = 4_000;
-/** How long an answer is watched once a writer of a held row is waiting. */
-const WATCHED_MS = 500;
 
 async function within<T>(promise: Promise<T>, ms: number, otherwise: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -69,7 +66,6 @@ async function within<T>(promise: Promise<T>, ms: number, otherwise: string): Pr
   }
 }
 
-/** The ids of the rows stored now. */
 const storedIds = async (app: Installation): Promise<readonly unknown[]> => (await rows(app.database.ownerUrl, 'SELECT id FROM audit_events')).map((row) => row['id']);
 
 async function addedSince(app: Installation, before: readonly unknown[]): Promise<readonly string[]> {
@@ -135,6 +131,15 @@ export function waitedOn(group: readonly string[], calls: Calls) {
   );
 }
 
+/**
+ * Resolves once the database runs nothing but the writers held and whatever waits on their locks, and the application has answered a request made after that: an answer that was not waiting for a
+ * held row has arrived by then.
+ */
+async function quiet(app: Installation): Promise<void> {
+  await vi.waitFor(async () => expect(await runningBesideHeld(app.database), 'the database stays busy').toBe(0), { timeout: 30_000, interval: 25 });
+  await app.call(undefined, { method: 'GET', url: '/readyz' });
+}
+
 /** Makes the call while the database keeps one row waiting that is written before the answer: the answer does not arrive until the row is let go. */
 export async function proveWaits(app: Installation, call: Call, written: string): Promise<void> {
   const request = await call.arrange(app);
@@ -147,13 +152,14 @@ export async function proveWaits(app: Installation, call: Call, written: string)
   asked.catch(() => undefined);
   try {
     await vi.waitFor(async () => expect(answered || (await hold.reached()), `no writer of ${written} was seen`).toBe(true), { timeout: 30_000, interval: 25 });
-    await new Promise((resolve) => setTimeout(resolve, WATCHED_MS));
+    await quiet(app);
     expect(answered, `answered before ${written} was stored`).toBe(false);
   } finally {
     await hold.release();
+    // an answer that was waiting ends before the installation does; whether it came is judged below
     await within(asked, 30_000, 'no answer').catch(() => undefined);
   }
-  const answer = await asked;
+  const answer = await within(asked, 1_000, 'no answer');
   expect(answer.statusCode, answer.body).toBe(call.status);
   await call.ran?.(answer);
   await settled(app);

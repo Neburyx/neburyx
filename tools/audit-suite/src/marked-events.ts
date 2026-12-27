@@ -31,6 +31,7 @@ export function markedIn(event: Event, secrets: readonly string[] = []): readonl
 
 const signInSecrets: string[] = [];
 const lines: string[] = [];
+let unfinished = '';
 let looked = 0;
 
 function findings(where: string, event: unknown): readonly string[] {
@@ -52,22 +53,31 @@ export async function storedMarked(database: TestDatabase): Promise<readonly str
   return held.flat();
 }
 
-function unreadMarked(): readonly string[] {
-  const unread = lines.slice(looked);
+/** The event a written line holds, and none for a line that is not a JSON object with an action. */
+function eventOf(line: string): Event | undefined {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return isRecord(parsed) && typeof parsed['action'] === 'string' ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the lines written since the last look hold that is marked: an event is searched field by field, and any other line, or the start of one, as text. */
+export function loggedMarked(): readonly string[] {
+  const unread = [...lines.slice(looked), ...(unfinished === '' ? [] : [unfinished])];
   looked = lines.length;
-  return unread.flatMap((line) => findings('log', JSON.parse(line)));
+  return unread.flatMap((line) => {
+    const event = eventOf(line);
+    return event === undefined ? markedIn({ line }, signInSecrets).map(() => `log: ${line}`) : findings('log', event);
+  });
 }
 
 export const loggedCount = (): number => lines.length;
 
-/** The actions of the lines the log sink wrote after the first `from` of them. */
-export const loggedSince = (from: number): readonly string[] =>
-  lines.slice(from).map((line) => {
-    const event: unknown = JSON.parse(line);
-    return isRecord(event) ? String(event['action']) : line;
-  });
+export const loggedSince = (from: number): readonly string[] => lines.slice(from).map((line) => String(eventOf(line)?.['action'] ?? line));
 
-/** Takes the lines of the log sink as the application writes them, for the tests of one file; whatever else is written goes out as before. */
+/** Takes every byte written to standard output, for the tests of one file, and keeps it line by line; a write that holds nothing but whole events is not printed. */
 export function useLogSink(secrets: readonly string[]): void {
   let restore: (() => void) | undefined;
   beforeAll(() => {
@@ -75,8 +85,13 @@ export function useLogSink(secrets: readonly string[]): void {
     const write = process.stdout.write.bind(process.stdout);
     const spy = vi.spyOn(process.stdout, 'write').mockImplementation((...args: unknown[]) => {
       const [chunk] = args;
-      if (typeof chunk !== 'string' || !chunk.startsWith('{"at":"')) return Reflect.apply(write, process.stdout, args) === true;
-      lines.push(chunk);
+      const text = typeof chunk === 'string' ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : '';
+      const whole = (unfinished + text).split('\n');
+      const rest = whole.pop() ?? '';
+      const eventsOnly = unfinished === '' && rest === '' && whole.length > 0 && whole.every((line) => eventOf(line) !== undefined);
+      unfinished = rest;
+      lines.push(...whole);
+      if (!eventsOnly) return Reflect.apply(write, process.stdout, args) === true;
       args.find((each): each is () => void => typeof each === 'function')?.();
       return true;
     });
@@ -85,13 +100,13 @@ export function useLogSink(secrets: readonly string[]): void {
   // the lines written after the last look of the file are read here
   afterAll(() => {
     restore?.();
-    expect(unreadMarked(), 'marked values logged').toEqual([]);
+    expect(loggedMarked(), 'marked values logged').toEqual([]);
   });
 }
 
 /** No row of either table of the trail, and no line the log sink wrote since the last look, holds anything marked. */
 export async function expectNothingMarked(database: TestDatabase): Promise<void> {
-  const logged = unreadMarked();
+  const logged = loggedMarked();
   expect(await storedMarked(database), 'marked values stored').toEqual([]);
   expect(logged, 'marked values logged').toEqual([]);
 }

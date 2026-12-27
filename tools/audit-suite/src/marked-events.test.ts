@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStdoutSink } from '../../../services/api/src/audit/stdout-sink.js';
 import { marked } from '../../../services/api/src/testing/audit-markers.js';
-import { CLIENT_ADDRESS, loggedCount, loggedSince, markedIn, useLogSink } from './marked-events.js';
+import { CLIENT_ADDRESS, loggedCount, loggedMarked, loggedSince, markedIn, useLogSink } from './marked-events.js';
 
 const signIn = (action: string, result: string, detail: object) => ({ action, result, resource_ref: null, detail });
 
@@ -34,5 +34,19 @@ describe('the lines of the log sink', () => {
     const before = loggedCount();
     await createStdoutSink().record({ actorId: '00000000-0000-4000-8000-000000000001', actorRole: null, action: 'auth.signout', result: 'success', traceId: 'trace' });
     expect(loggedSince(before)).toEqual(['auth.signout']);
+    expect(loggedMarked()).toEqual([]);
+  });
+
+  it.each<[string, readonly (string | Buffer)[]]>([
+    ['in bytes, after a clean line of the same write', [Buffer.from(`{"at":"x","action":"a.read"}\n{"action":"b.read","detail":{"value":"${marked('second')}"},"at":"x"}\n`)]],
+    ['in an event written in two parts', ['{"action":"b.read","detail":{"value":"', `${marked('split')}"}}\n`]],
+    ['on a line that is no event', ['{"at":"x","action":"a.read"}\n', `${marked('plain')}\n`]],
+    ['on a line with no end', [marked('unended')]],
+  ])('are searched %s', (_case, writes) => {
+    for (const written of writes) process.stdout.write(written);
+    expect(loggedMarked()).toHaveLength(1);
+    // ends a line left open, so the next case starts on its own
+    process.stdout.write('\n');
+    loggedMarked();
   });
 });
