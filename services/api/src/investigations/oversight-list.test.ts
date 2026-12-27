@@ -66,12 +66,14 @@ async function started(rows: readonly InvestigationRow[] = [], options: Options 
   const counted = { ...store, readLibrary: ((read) => ((reads += 1), store.readLibrary(read))) as typeof store.readLibrary };
   const events: AuditEvent[] = [];
   const refusals: AuditEvent[] = [];
+  /** Every event the answer asked the writer to store, stored or not. */
+  const asked: AuditEvent[] = [];
   let person = options.person ?? administrator;
   const seams: Seams = {
     ...communitySeams(),
     ...(options.signedIn === false ? {} : { policy: options.policy ?? createRolePolicy(), principals: { resolve: () => Promise.resolve(person) } }),
     audit: { record: async (event) => void refusals.push(event) },
-    readAudit: { record: async (event) => (options.failAudit === true ? Promise.reject(new Error('the store is down')) : void events.push(event)) },
+    readAudit: { record: async (event) => (asked.push(event), options.failAudit === true ? Promise.reject(new Error('the store is down')) : void events.push(event)) },
   };
   const executor = new TestExecutor();
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: counted, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate, ...(options.declares === true ? { declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKS']) }) } : {}) });
@@ -85,7 +87,7 @@ async function started(rows: readonly InvestigationRow[] = [], options: Options 
     return oversightListResponseSchema.parse(answer.body);
   };
   const own = async (query: string) => (await app.inject({ method: 'GET', url: `/v1/investigations${query}` })).json() as { nextCursor: string };
-  return { app, store, events, refusals, executor, get, list, own, reads: () => reads, signIn: (next: Principal) => void (person = next) };
+  return { app, store, events, refusals, asked, executor, get, list, own, reads: () => reads, signIn: (next: Principal) => void (person = next) };
 }
 
 const refused = async (answer: Promise<{ status: number; body: { error?: { code: string } } }>) => {
@@ -219,5 +221,12 @@ describe('the record of a page of the oversight list', () => {
     const answer = await get();
     expect([answer.status, answer.body.error?.code, Object.keys(answer.body)]).toEqual([503, 'AUDIT_UNAVAILABLE', ['error']]);
     expect(answer.text).not.toContain('Held back');
+  });
+
+  it('asks for the event of a HEAD too, and says nothing of it when the event cannot be stored', async () => {
+    const { app, asked } = await started([row('open', 1)], { failAudit: true });
+    const answer = await app.inject({ method: 'HEAD', url: '/v1/investigations?oversight=true' });
+    expect([answer.statusCode, answer.body]).toEqual([503, '']);
+    expect(asked.map((event) => event.action)).toEqual(['investigation.list.oversight']);
   });
 });

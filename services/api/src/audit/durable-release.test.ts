@@ -170,7 +170,7 @@ const ELSEWHERE: Readonly<Record<string, { readonly file: string; readonly title
   'POST /v1/investigations/:id/restore': { file: '../investigations/hidden-types-reopen.test.ts', title: 'restores no deleted investigation when the event of its read cannot be stored' },
   'POST /v1/investigations/:id/views/:viewId/restore': { file: '../investigations/hidden-types-reopen.test.ts', title: 'sends nothing and writes nothing when a read cannot be recorded' },
   'GET /v1/investigations': { file: '../investigations/oversight-list.test.ts', title: 'answers no row and no count when the event cannot be stored' },
-  'HEAD /v1/investigations': { file: '../investigations/oversight-list.test.ts', title: 'answers no row and no count when the event cannot be stored' },
+  'HEAD /v1/investigations': { file: '../investigations/oversight-list.test.ts', title: 'asks for the event of a HEAD too, and says nothing of it when the event cannot be stored' },
   'GET /v1/investigations/:id/oversight': { file: '../investigations/oversight-open.test.ts', title: 'answers nothing of the investigation when the open cannot be recorded' },
   'GET /v1/source-links/:ref': { file: '../source-links/source-link-route.test.ts', title: 'refuses with AUDIT_UNAVAILABLE, and sends no Location header, when the success event cannot be stored' },
   'POST /v1/investigations/:id/exports': { file: '../exports/export-durable.test.ts', title: 'is refused whole with AUDIT_UNAVAILABLE when the store refuses the event of the %s export read: no row, no file, and no event of the export' },
