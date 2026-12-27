@@ -58,6 +58,26 @@ describe('the pending confirmations', () => {
     expect(await store.claim(held.id, WHO, NOW + 3)).toBe('dropped');
   });
 
+  it.each(['dropped', 'claimed'] as const)('never puts a %s confirmation back once the person has sent a newer message, which found nothing waiting', async (how) => {
+    const store = createMemoryAssistantPendingStore();
+    const held = entry();
+    await store.add(held, NOW);
+    if (how === 'claimed') expect(await store.claim(held.id, WHO, NOW + 1)).toBe('claimed');
+    else await store.drop('u-1', NOW + 1);
+    expect(await store.drop('u-1', NOW + 2)).toBeUndefined();
+    // the earlier turn is refused only now, on a clock that may be behind the one of the newer message
+    expect(await store.restore('u-1', { taken: held.id }, NOW + 1)).toEqual({ restored: false });
+    expect(await store.claim(held.id, WHO, NOW + 3)).toBe(how === 'claimed' ? 'used' : 'dropped');
+  });
+
+  it('still puts back what the newer message itself dropped', async () => {
+    const store = createMemoryAssistantPendingStore();
+    const held = entry();
+    await store.add(held, NOW);
+    expect(await store.drop('u-1', NOW + 1)).toMatchObject({ id: held.id });
+    expect(await store.restore('u-1', { taken: held.id }, NOW + 2)).toEqual({ restored: true });
+  });
+
   it('deletes the expired rows of a person when that person adds, claims or drops, and never by a timer', async () => {
     const store = createMemoryAssistantPendingStore();
     const old = entry();

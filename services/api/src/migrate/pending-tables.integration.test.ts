@@ -237,6 +237,25 @@ describe('the table of the pending confirmations of the assistant', () => {
     });
   });
 
+  it('never puts back what an earlier turn dropped or claimed once a newer message of the person has passed, while what that message dropped still returns', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      for (const how of ['dropped', 'claimed'] as const) {
+        const held = entry();
+        await store.add(held, Date.now());
+        if (how === 'claimed') expect(await store.claim(held.id, WHO, Date.now())).toBe('claimed');
+        else await store.drop(OWNER, Date.now());
+        expect(await store.drop(OWNER, Date.now())).toBeUndefined();
+        expect(await store.restore(OWNER, { taken: held.id }, Date.now() - 1_000)).toEqual({ restored: false });
+        expect(await store.claim(held.id, WHO, Date.now())).toBe(how === 'claimed' ? 'used' : 'dropped');
+      }
+      const last = entry();
+      await store.add(last, Date.now());
+      await store.drop(OWNER, Date.now());
+      expect(await store.restore(OWNER, { taken: last.id }, Date.now())).toEqual({ restored: true });
+    });
+  });
+
   it('fails closed with the fixed error when the database cannot be reached', async () => {
     const database = await seeded();
     const store = createPgAssistantPendingStore({ ...contextOf(database), databaseUrl: 'postgres://nobody@127.0.0.1:1/none', connectionTimeoutMs: 300 });

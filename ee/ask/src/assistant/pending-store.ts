@@ -54,7 +54,7 @@ export interface AssistantPendingStore {
   add(entry: PendingEntry, now: number, look?: PendingLook): Promise<{ readonly replaced: Dropped | undefined }>;
   /** Claims a waiting confirmation for the person it is bound to: exactly one claim of an id succeeds. An expired row is deleted when it is found. */
   claim(id: string, binding: PendingBinding, now: number, look?: PendingLook): Promise<ClaimResult>;
-  /** Drops the person's waiting confirmation, for a new message or a cancel; where it was waiting, or nothing when none was. */
+  /** Drops the person's waiting confirmation, for a new message or a cancel; where it was waiting, or nothing when none was. What an earlier turn had dropped or claimed can no longer be put back. */
   drop(userId: string, now: number, look?: PendingLook): Promise<Dropped | undefined>;
   /** Puts back what a turn changed. A dropped or claimed row waits again only while it has not expired and no other of the person waits; `restored` says whether one does. */
   restore(userId: string, undo: PendingUndo, now: number): Promise<{ readonly restored: boolean }>;
@@ -63,6 +63,8 @@ export interface AssistantPendingStore {
 
 const DELETE_EXPIRED = 'DELETE FROM assistant_pending_confirmations WHERE user_id = $1 AND expires_at <= $2 AND id <> $3';
 const DROP_WAITING = "UPDATE assistant_pending_confirmations SET status = 'dropped' WHERE user_id = $1 AND status = 'waiting' RETURNING id, investigation_id, source_id";
+/** A newer message of the person replaces whatever an earlier turn set aside: those rows are expired, on no clock of this process, so no restore brings one back. */
+const SUPERSEDE_SET_ASIDE = "UPDATE assistant_pending_confirmations SET expires_at = 'epoch' WHERE user_id = $1 AND status <> 'waiting'";
 const DELETE_ADDED = 'DELETE FROM assistant_pending_confirmations WHERE id = $1 AND user_id = $2';
 const RESTORE =
   "UPDATE assistant_pending_confirmations SET status = 'waiting' WHERE id = $1 AND user_id = $2 AND status <> 'waiting' AND expires_at > $3 AND NOT EXISTS (SELECT 1 FROM assistant_pending_confirmations WHERE user_id = $2 AND status = 'waiting') RETURNING id";
@@ -169,6 +171,7 @@ export function createPgAssistantPendingStore(context: StoreContext, deps: Deps 
     drop: (userId, now, look) =>
       locked(userId, look, async (client) => {
         await client.query(DELETE_EXPIRED, [userId, at(now), randomUUID()]);
+        await client.query(SUPERSEDE_SET_ASIDE, [userId]);
         return droppedOf((await client.query(DROP_WAITING, [userId])).rows);
       }),
     restore: (userId, { added, taken }, now) =>
@@ -238,7 +241,11 @@ export function createMemoryAssistantPendingStore(): MemoryAssistantPendingStore
     },
     drop: async (userId, now, look) => {
       await reachable(look);
-      for (const [id, held] of rows) if (held.userId === userId && held.expiresAtMs <= now) rows.delete(id);
+      for (const [id, held] of rows) {
+        if (held.userId !== userId) continue;
+        if (held.expiresAtMs <= now) rows.delete(id);
+        else if (held.status !== 'waiting') rows.set(id, { ...held, expiresAtMs: 0 });
+      }
       return dropWaiting(userId);
     },
     restore: async (userId, { added, taken }, now) => {
