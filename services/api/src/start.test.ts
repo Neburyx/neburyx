@@ -306,7 +306,8 @@ describe('a mode in a build with sign-in code', () => {
 
   it('takes the resolver once, after configuration and before the store is opened, and gives exactly that one to the application', async () => {
     const cookies: (string | undefined)[] = [];
-    const given = { resolve: async ({ cookie }: { readonly cookie: string | undefined }) => (cookies.push(cookie), { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: null }), current: async () => undefined, again: async () => undefined };
+    const one = { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: null };
+    const given = { resolve: async ({ cookie }: { readonly cookie: string | undefined }) => (cookies.push(cookie), one), current: async () => undefined, again: async () => one };
     let takes = 0;
     const started = run('user_based', identityWith({ configure: async () => (started.steps.push('configured'), { ok: true }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), principalResolver: () => (started.steps.push('taken'), (takes += 1), takes === 1 ? given : undefined) }));
     const result = await start(started.env, started.io);

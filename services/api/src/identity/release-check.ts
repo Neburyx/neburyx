@@ -1,7 +1,7 @@
 import type { AccessDeniedReason, AuditEvent, PrincipalResolver } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { noteWithheld } from '../audit/delivery.js';
-import { AppError } from '../errors.js';
+import { AppError, detailsOf } from '../errors.js';
 import type { AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { unchangedPerson, type PersonNow } from '../seams/work-person.js';
 import { resolvedPrincipalOf } from './request-principal.js';
@@ -181,7 +181,7 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
       },
       refused: () => states.get(request)?.refusal !== undefined,
       async refusedInPlaceOf(error) {
-        const details = error instanceof AppError ? error.details : undefined;
+        const details = detailsOf(error);
         if (typeof details !== 'object' || details === null || !DETAILS_OF_WHAT_IS_STORED.some((key) => key in details)) return error;
         return confirm(request).then(
           () => error,

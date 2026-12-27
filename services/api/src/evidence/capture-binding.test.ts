@@ -68,9 +68,9 @@ describe('a capture by a person whose access changed while the view was read', (
   const started: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
 
   it.each([
-    ['their role', { ...started, role: 'viewer' } as const],
-    ['their being disabled', undefined],
-  ])('answers pack-binding-changed and keeps no pack or capture event, for %s', async (_change, changed) => {
+    ['their role', { ...started, role: 'viewer' } as const, 409, { code: 'CONFLICT', details: { reason: 'pack-binding-changed' } }],
+    ['their being disabled', undefined, 401, { code: 'UNAUTHENTICATED' }],
+  ])('answers as a new request would be and keeps no pack or capture event, for %s', async (_change, changed, status, error) => {
     const store = createStubEvidencePackStore();
     const successes: string[] = [];
     const person: { now: Principal | undefined } = { now: started };
@@ -92,8 +92,8 @@ describe('a capture by a person whose access changed while the view was read', (
     const investigation = await rig.open();
     armed = true;
     const response = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': 'capture-person-000001-abc' }, payload: JSON.stringify(view) });
-    expect(response.statusCode, response.body).toBe(409);
-    expect(response.json()).toMatchObject({ error: { code: 'CONFLICT', details: { reason: 'pack-binding-changed' } } });
+    expect(response.statusCode, response.body).toBe(status);
+    expect(response.json()).toMatchObject({ error });
     expect((await store.list({ investigationId: investigation.id, limit: 10 })).packs).toEqual([]);
     expect(successes).toEqual([]);
     // the refusal is not kept under the key, so the same request makes the pack once nothing changes
