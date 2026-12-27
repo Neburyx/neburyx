@@ -86,20 +86,28 @@ const programOf = (all: readonly string[]) => all.findIndex((word) => !ASSIGNMEN
 
 const PIECE = /(&&)|(\n)|([ \t\r]+)|"([^"$`\\]*)"|'([^']*)'|([^\s"'$`\\;&|<>(){}]+)/y;
 
-/** The words of each step of a text that is nothing but programs and their words joined by `&&`, or by new lines where they are allowed; nothing for any other syntax of the shell, a comment included. */
+/**
+ * The words of each step of a text that is nothing but programs and their words joined by `&&`, or by new lines where they are allowed; nothing for any other syntax of the shell, a comment included. A text that
+ * holds both `&&` and a new line is other syntax too: a shell goes on to the next line past a chain that failed, so what the chain skipped would pass.
+ */
 function plainSteps(text: string, lines: boolean): string[][] | undefined {
   const steps: string[][] = [[]];
+  const joins = new Set<'and' | 'line'>();
   let word: string | undefined;
   const end = () => {
     if (word !== undefined) steps.at(-1)?.push(word);
     word = undefined;
   };
+  const trimmed = text.trim();
   PIECE.lastIndex = 0;
-  while (PIECE.lastIndex < text.length) {
-    const piece = PIECE.exec(text);
+  while (PIECE.lastIndex < trimmed.length) {
+    const piece = PIECE.exec(trimmed);
     if (piece === null) return undefined;
     const [, and, line, space, double, single, bare] = piece;
     if (line !== undefined && !lines) return undefined;
+    if (and !== undefined) joins.add('and');
+    if (line !== undefined) joins.add('line');
+    if (joins.size > 1) return undefined;
     if (word === undefined && bare?.startsWith('#') === true) return undefined;
     if (and !== undefined || line !== undefined || space !== undefined) {
       end();
@@ -132,8 +140,9 @@ function runsOfScript(script: string, added: readonly string[]): Omit<Invocation
   });
 }
 
-function runsOfCommand(command: string, scripts: Scripts, added: readonly string[] = []): Omit<Invocation, 'job'>[] {
-  const plain = plainSteps(command, true);
+/** A step of a workflow may hold lines, as its shell leaves at the first that fails; a script of a package is run by a shell that does not. */
+function runsOfCommand(command: string, scripts: Scripts, added: readonly string[] = [], lines = true): Omit<Invocation, 'job'>[] {
+  const plain = plainSteps(command, lines);
   // a command of other syntax is still read roughly, to tell whether there is a run in it to refuse
   const steps = plain ?? command.split(/&&|\n/).map(words).filter((step) => step.length > 0);
   const found = steps.flatMap((all, place) => {
@@ -155,7 +164,7 @@ function runsOfCommand(command: string, scripts: Scripts, added: readonly string
     // flags of pnpm may also follow the name of a script of the root, as `--if-present` does
     const after = [...all.slice(at + 1), ...(place === steps.length - 1 ? added : [])];
     // with no filter and not run in every package, it is a script of the root
-    if (filters.length === 0 && !everywhere) return runsOfCommand(scripts.root[script] ?? '', scripts, after);
+    if (filters.length === 0 && !everywhere) return runsOfCommand(scripts.root[script] ?? '', scripts, after, false);
     // a filter with dots selects by dependency, which this does not work out: a build may, a test run may not
     if (filters.some((filter) => filter.includes('...')) && scripts.packages.some((each) => each.scripts[script]?.includes('vitest run') === true)) unknown('a filter by dependency', step);
     const named = (filter: string) => filter.replace(/\^?\.\.\.$/, '');

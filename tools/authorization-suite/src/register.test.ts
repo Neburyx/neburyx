@@ -157,6 +157,7 @@ describe('which CI job runs a file', () => {
     'false && pnpm test:unit:api',
     'false && pnpm test:unit:api\npnpm build',
     'node --version # && pnpm test:unit:api',
+    'node -e "process.exit(1)" && pnpm test:unit:api\nnode --version',
     'echo "&& pnpm test:unit:api"',
     'pnpm test:unit:api & pnpm build',
     'pnpm test:unit:api # && pnpm build',
@@ -167,6 +168,11 @@ describe('which CI job runs a file', () => {
   it.each(['exit 0 && vitest run', 'echo vitest run', 'exit 0\nvitest run', 'true && vitest run', 'vitest run & exit 0', 'node skip.mjs vitest run', 'X=$(exit) vitest run', 'pnpm exec vitest run', 'node --version # && vitest run', '# node build.mjs && vitest run', 'node say.mjs "&& vitest run', "node say.mjs '' || vitest run", 'false && vitest run', 'node a.mjs $(node b.mjs) && vitest run'])('credits no job with the package script %j', (script) => {
     const running = () => jobsRunning(unit, invocationsOf(jobs, changedApi({ 'test:except-identity': script })), configOf);
     expect(running).toThrow('cannot tell which files this runs');
+  });
+
+  it('refuses to guess what a script of the root with lines runs', () => {
+    const lines: Scripts = { ...scripts, root: { ...scripts.root, 'test:unit:api': 'pnpm --filter @neburyx/api test:except-identity\nnode --version' } };
+    expect(() => invocationsOf({ only: ['pnpm test:unit:api'] }, lines)).toThrow('cannot tell which files this runs');
   });
 
   it('reads no command of its own in words in quotes', () => {
