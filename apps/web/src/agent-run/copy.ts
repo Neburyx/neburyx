@@ -104,6 +104,7 @@ const REACHED_LEAD_STEP = 'had finished and the plan had reached its lead step. 
 export const CAUSE_WORDS: { readonly [C in Cause]: (limits: LimitFigures) => EndWords } = {
   'cancelled-by-user': () => ({ headline: 'You stopped this run', sentence: 'Nothing was added to the canvas.' }),
   'access-lost': () => ({ headline: 'What you may see changed', sentence: 'Your access, the masking or the investigation changed during the run, so it ended. Nothing was added to the canvas.' }),
+  'access-unchecked': () => ({ headline: 'Your access could not be checked', sentence: 'Whether you may still see this could not be checked, so the run stopped. Nothing was added to the canvas.' }),
   'plan-error': () => ({ headline: 'The run could not follow its plan', sentence: 'The plan did not run as written. Nothing was added to the canvas. The Checked list shows what ran.' }),
   'dispatch-error': () => ({ headline: 'A check could not be started', sentence: 'The run stopped before the check began. Nothing was added to the canvas.' }),
   audit: () => ({ headline: 'The run stopped because it could not be recorded', sentence: 'A run goes on only while it can be recorded. Nothing was added to the canvas.' }),

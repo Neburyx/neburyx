@@ -10319,6 +10319,7 @@
             "enum": [
               "cancelled-by-user",
               "access-lost",
+              "access-unchecked",
               "plan-error",
               "dispatch-error",
               "audit",

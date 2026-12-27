@@ -24,7 +24,7 @@ interface World {
 }
 const world = (): World => ({ store: createMemoryAgentRunStore(), durable: [], queued: [], down: false, closed: false });
 
-function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0]['removalHook']; ownerId?: string } = {}) {
+function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0]['removalHook']; ownerId?: string; resolveScope?: Parameters<typeof createAgentRuns>[0]['resolveScope'] } = {}) {
   const sink = { record: async (event: AuditEvent) => { if (w.down || w.failing === event.action) throw new Error('down'); w.durable.push(event); } } as unknown as AuditSink;
   let steps = 0;
   return createAgentRuns({
@@ -32,7 +32,7 @@ function agentOf(w: World, over: { hook?: Parameters<typeof createAgentRuns>[0][
     runEvents: rowEvidence(w.store),
     durable: () => sink,
     queue: (event) => void w.queued.push(event),
-    resolveScope: () => Promise.resolve(w.closed ? { status: 'closed' as const } : { status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }),
+    resolveScope: over.resolveScope ?? (() => Promise.resolve(w.closed ? { status: 'closed' as const } : { status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } })),
     createDispatch: () => ({
       run: async () => {
         steps += 1;
@@ -270,6 +270,17 @@ describe('a run whose investigation is closed, archived or deleted', () => {
     const events = closed(w);
     expect(events).toHaveLength(1);
     expect(agentRunAuditDetailSchema.parse((events[0]?.detail as { run: unknown }).run)).toMatchObject({ state: 'cancelled', cause: 'access-lost' });
+  });
+
+  it('records no lost access for a row that went while the check cannot be made', async () => {
+    const w = world();
+    let faulted = false;
+    const a = agentOf(w, { resolveScope: async () => (faulted ? { status: 'not-available', fault: true } : { status: 'ok', scope: { sourceId: 'src-1', mask: false, policyVersion: 'p1', mappingVersion: 'm1' } }) });
+    const id = await startOn(a, cancelled);
+    faulted = true;
+    w.store.rows.delete(id);
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 3);
+    expect(closed(w)).toEqual([]);
   });
 
   it('writes no closing event when the row still exists and another copy won the end', async () => {

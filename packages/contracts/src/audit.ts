@@ -301,14 +301,14 @@ type LookupAuditDetail = z.infer<typeof lookupAuditDetailSchema>;
 
 /** How an agent run ended, as its closing event states it: the one closed list of states and of the causes each can carry. */
 export const AGENT_RUN_ENDED_STATES = ['finished', 'found-nothing', 'cancelled', 'failed', 'limit-reached'] as const;
-export const AGENT_RUN_CAUSES = ['cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size'] as const;
+export const AGENT_RUN_CAUSES = ['cancelled-by-user', 'access-lost', 'access-unchecked', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size'] as const;
 /** Why a run's record went: the way the run ended (a cleared record), or the retention of a record that was kept for a result. */
 /** The causes each ended state can carry: a run with a result has none, every other ended state names one of its own. */
 const AGENT_RUN_CAUSES_OF: Readonly<Record<(typeof AGENT_RUN_ENDED_STATES)[number], readonly (typeof AGENT_RUN_CAUSES)[number][]>> = {
   finished: [],
   'found-nothing': [],
   cancelled: ['cancelled-by-user', 'access-lost'],
-  failed: ['plan-error', 'dispatch-error', 'audit', 'store', 'restart'],
+  failed: ['access-unchecked', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart'],
   'limit-reached': ['reads', 'time', 'steps', 'rows', 'record-size'],
 };
 

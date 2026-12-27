@@ -482,8 +482,14 @@ describe('a run whose person changes while it works', () => {
   const scope = (policyVersion: string) => ({ status: 'ok' as const, scope: { sourceId: 'src-1', mask: false, policyVersion, mappingVersion: 'm1' } });
   /** A run whose person's version is `held.version` at whatever moment it is asked. */
   const changing = () => {
-    const held = { version: 'p1', unreadable: false };
-    const r = rig({ resolveScope: () => (held.unreadable ? Promise.reject(new Error('the person cannot be read')) : Promise.resolve(scope(held.version))) });
+    const held: { version: string; unreadable: boolean | 'answered' | 'revoked' } = { version: 'p1', unreadable: false };
+    const r = rig({
+      resolveScope: () => {
+        if (held.unreadable === 'revoked') return Promise.resolve({ status: 'not-available' });
+        if (held.unreadable === 'answered') return Promise.resolve({ status: 'not-available', fault: true });
+        return held.unreadable ? Promise.reject(new Error('the person cannot be read')) : Promise.resolve(scope(held.version));
+      },
+    });
     return { ...r, held };
   };
   const ran = async (r: ReturnType<typeof changing>, plan: RunPlan, over: Partial<StartInput> = {}) => {
@@ -525,18 +531,118 @@ describe('a run whose person changes while it works', () => {
     expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.closed', 'agent.run.expired']);
   });
 
-  it('does not read and does not release when the person cannot be read', async () => {
+  const unchecked = { state: 'failed', cause: 'access-unchecked' };
+  const closing = (r: ReturnType<typeof changing>) => closedEvents(r.durable).map((event) => [event.result, event.detail]);
+
+  it.each([
+    ['the check threw', true as const],
+    ['the check could not be made', 'answered' as const],
+  ])('does not read and does not release when %s before a step, and fails the run', async (_, fault) => {
     const r = changing();
     const answers: unknown[] = [];
     const row = await ran(r, async (run) => {
-      r.held.unreadable = true;
+      r.held.unreadable = fault;
       answers.push(await run.step('look', call).catch(() => 'stopped'));
       return 'finished';
     });
     expect(answers).toEqual(['stopped']);
-    expect(row).toMatchObject(lost);
+    expect(row).toMatchObject(unchecked);
     expect(row?.entries).toEqual([]);
     expect(row?.usage.reads).toBe(0);
+    expect(closing(r)).toMatchObject([['failed', { run: unchecked }]]);
+  });
+
+  it('fails the run and releases nothing when the check at a heartbeat cannot be made', async () => {
+    const r = changing();
+    const gate = deferred<'finished'>();
+    const started = await createAgentRuns(r.deps).start(input(async (run) => {
+      await run.step('look', call);
+      return gate.promise;
+    }));
+    if (!started.ok) throw new Error('start');
+    await vi.advanceTimersByTimeAsync(0);
+    r.held.unreadable = true;
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    gate.resolve('finished');
+    await started.settled;
+    expect(r.store.rows.get(started.runId)).toMatchObject({ ...unchecked, recordCleared: true, entries: [] });
+    expect(closing(r)).toMatchObject([['failed', { run: unchecked }]]);
+  });
+
+  it('releases no result and fails the run when the check at its end cannot be made', async () => {
+    const r = changing();
+    const row = await ran(r, async (run) => {
+      await run.step('look', call);
+      r.held.unreadable = true;
+      return 'finished';
+    });
+    expect(row).toMatchObject({ ...unchecked, recordCleared: true, entries: [] });
+    expect(closing(r)).toMatchObject([['failed', { run: unchecked }]]);
+  });
+
+  it.each([
+    ['the step answered', undefined],
+    ['the read was refused', new Error('refused')],
+  ])('stores nothing of a step the check could not be made after, when %s, and fails the run', async (_, thrown) => {
+    const r = changing();
+    const create = r.deps.createDispatch;
+    r.dispatch.throws = thrown;
+    const deps: AgentRunDeps = { ...r.deps, createDispatch: (context) => {
+      const dispatch = create(context);
+      return { ...dispatch, run: (...given) => { r.held.unreadable = true; return dispatch.run(...given); } };
+    } };
+    const row = await ran({ ...r, deps }, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(row).toMatchObject(unchecked);
+    expect(row?.entries).toEqual([]);
+    expect(closing(r)).toMatchObject([['failed', { run: unchecked }]]);
+  });
+
+  it('stores no leads once the check cannot be made, and fails the run', async () => {
+    const r = changing();
+    const answers: unknown[] = [];
+    const row = await ran(r, async (run) => {
+      await run.step('look', call);
+      r.held.unreadable = true;
+      answers.push(await run.setLeads([{ reason: 'partly-read', references: ['ref-1'] }]));
+      return 'finished';
+    });
+    expect(answers).toEqual([{ ok: false, code: 'run-stopped' }]);
+    expect(row).toMatchObject(unchecked);
+    expect(row?.leads ?? []).toEqual([]);
+  });
+
+  it('still ends for lost access, at a heartbeat too, when the source is no longer the person\'s', async () => {
+    const r = changing();
+    const gate = deferred<'finished'>();
+    const started = await createAgentRuns(r.deps).start(input(async () => gate.promise));
+    if (!started.ok) throw new Error('start');
+    await vi.advanceTimersByTimeAsync(0);
+    r.held.unreadable = 'revoked';
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    gate.resolve('finished');
+    await started.settled;
+    expect(r.store.rows.get(started.runId)).toMatchObject(lost);
+    expect(closing(r)).toMatchObject([['partial', { run: lost }]]);
+  });
+
+  it('releases no result when the check after the closing event cannot be made', async () => {
+    const r = changing();
+    const sinkOf = r.deps.durable;
+    const deps: AgentRunDeps = { ...r.deps, durable: () => {
+      const sink = sinkOf();
+      return sink && ({ record: (...given: Parameters<AuditSink['record']>) => {
+        if (given[0].action === 'agent.run.closed') r.held.unreadable = true;
+        return sink.record(...given);
+      } } as AuditSink);
+    } };
+    const row = await ran({ ...r, deps }, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(row).toMatchObject({ ...unchecked, recordCleared: true, entries: [] });
   });
 
   it('releases no result when the person changes while the closing event is written', async () => {
