@@ -19,6 +19,8 @@ import { EvidencePackDrawer } from './evidence-pack-drawer.js';
 import { EvidencePacksRolePanel, EvidencePacksTab } from './evidence-packs-tab.js';
 import { useRows } from '../access/list-held.js';
 import { downloadListedPack } from '../access/packs-held.js';
+import { ClearedLine } from '../access/held-notice.js';
+import { clearedFileLine } from '../exports/copy.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { SavedViewsTab } from './saved-views-tab.js';
 import { useEvidencePacks } from './use-evidence-packs.js';
@@ -64,6 +66,8 @@ export function InvestigationsPage() {
   const packs = useEvidencePacks(client, tab === TABS.evidence && !viewOnly);
   const [openPack, setOpenPack] = useState<{ readonly packId: string; readonly opener: HTMLElement | undefined } | undefined>(undefined);
   const [downloadFailure, setDownloadFailure] = useState<ApiFailure | undefined>(undefined);
+  // the line of a pack that arrived and was not saved, as access changed or could not be checked
+  const [downloadRefused, setDownloadRefused] = useState<string | undefined>(undefined);
   const { markChanged } = packs;
   const clientState = useClientStateWhenProvided();
   const access = useRows(clientState);
@@ -81,13 +85,18 @@ export function InvestigationsPage() {
       const controller = new AbortController();
       downloadAbort.current = controller;
       setDownloadFailure(undefined);
+      setDownloadRefused(undefined);
       setDownloading(packId);
       const sourceId = packs.state.rows?.find((row) => row.id === packId)?.held.sourceId ?? undefined;
       void downloadListedPack(clientState, client, packId, sourceId, controller.signal).then((result) => {
         if (controller.signal.aborted) return;
         downloadAbort.current = undefined;
         setDownloading(undefined);
-        if (result.ok) return;
+        if (result.ok) {
+          const released = result.value;
+          if (!released.saved && released.why !== 'not-wanted') setDownloadRefused(clearedFileLine(released.why === 'unchecked' ? 'unresolved' : released.why));
+          return;
+        }
         if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') markChanged(packId);
         else if (result.failure.code === 'NOT_FOUND') packGone();
         else setDownloadFailure(result.failure);
@@ -99,6 +108,7 @@ export function InvestigationsPage() {
   const closePack = useCallback(() => {
     setOpenPack(undefined);
     setDownloadFailure(undefined);
+    setDownloadRefused(undefined);
   }, []);
   // the page is inert while the drawer is open: the focus goes back to the row once the drawer has gone
   const lastOpener = useRef<HTMLElement | undefined>(undefined);
@@ -472,7 +482,8 @@ export function InvestigationsPage() {
           <FailureNotice failure={downloadFailure} />
         </div>
       ) : null}
-      {drawerRow === undefined ? null : <EvidencePackDrawer client={client} row={drawerRow} found={packs.state.changed.has(drawerRow.id)} onClose={closePack} onChanged={markChanged} onGone={packGone} onDownload={downloadPack} downloading={downloading} downloadFailure={downloadFailure} />}
+      {drawerRow === undefined && downloadRefused !== undefined ? <ClearedLine text={downloadRefused} /> : null}
+      {drawerRow === undefined ? null : <EvidencePackDrawer client={client} row={drawerRow} found={packs.state.changed.has(drawerRow.id)} onClose={closePack} onChanged={markChanged} onGone={packGone} onDownload={downloadPack} downloading={downloading} downloadFailure={downloadFailure} downloadRefused={downloadRefused} />}
     </section>
   );
 }

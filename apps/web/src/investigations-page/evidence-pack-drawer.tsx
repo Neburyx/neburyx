@@ -41,7 +41,7 @@ import type { Held } from '../access/gate.js';
 import { useRows } from '../access/list-held.js';
 import { readPackSummary, type PackRow } from '../access/packs-held.js';
 import { useClientStateWhenProvided } from '../state/context.js';
-import { HeldUnavailable } from '../access/held-notice.js';
+import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
 
 const FOCUSABLE = 'button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
 
@@ -70,10 +70,12 @@ export interface EvidencePackDrawerProps {
   /** The pack whose download is out, if any. */
   readonly downloading: string | undefined;
   readonly downloadFailure: ApiFailure | undefined;
+  /** The line of a download that arrived and was not saved. */
+  readonly downloadRefused?: string | undefined;
 }
 
 /** The detail of one pack in a drawer from the right: what it captured, what it does not hold and how to check it; a pack whose stored copy changed shows the record only. */
-export function EvidencePackDrawer({ client, row, found, onClose, onChanged, onGone, onDownload, downloading, downloadFailure }: EvidencePackDrawerProps) {
+export function EvidencePackDrawer({ client, row, found, onClose, onChanged, onGone, onDownload, downloading, downloadFailure, downloadRefused }: EvidencePackDrawerProps) {
   const drawer = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const [read, setRead] = useState<Read>({ state: 'loading' });
@@ -225,6 +227,7 @@ export function EvidencePackDrawer({ client, row, found, onClose, onChanged, onG
               <FailureNotice failure={downloadFailure} />
             </div>
           )}
+          {downloadRefused === undefined ? null : <ClearedLine text={downloadRefused} />}
           <div className="evidence-drawer-actions">
             <button type="button" className="secondary" onClick={onClose}>
               {EVIDENCE_DRAWER_CLOSE}

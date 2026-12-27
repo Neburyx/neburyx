@@ -1,7 +1,7 @@
 import type { EvidencePackListItem, EvidencePackSummary } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
-import { saveArrived } from './file-held.js';
+import { saveArrived, type Released } from './file-held.js';
 import { hold, madeBy, type Held } from './gate.js';
 import { askedOnce } from './held-access.js';
 
@@ -23,10 +23,9 @@ export async function readPackSummary(client: ApiClient, packId: string, signal:
 }
 
 /** A listed pack's row says only who could list it, so its download is asked for again at each press and nothing of it is kept. */
-export async function downloadListedPack(state: ClientState | undefined, client: ApiClient, packId: string, sourceId: string | undefined, signal: AbortSignal): Promise<ApiResult<void>> {
+export async function downloadListedPack(state: ClientState | undefined, client: ApiClient, packId: string, sourceId: string | undefined, signal: AbortSignal): Promise<ApiResult<Released>> {
   const made = state === undefined || sourceId === undefined ? undefined : askedOnce(state, sourceId);
   const result = await client.downloadEvidencePack(packId, signal, sourceId);
   if (!result.ok) return result;
-  await saveArrived(state, made, result.value, () => !signal.aborted);
-  return { ok: true, value: undefined };
+  return { ok: true, value: await saveArrived(state, made, result.value, () => !signal.aborted) };
 }

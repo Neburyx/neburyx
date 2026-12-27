@@ -325,13 +325,33 @@ describe('the evidence packs listed, when access changes', () => {
     return { record, lists, press };
   }
 
-  it('save nothing of a pack before the record is read again, when it changed without the page knowing', async () => {
+  it('save nothing of a pack before the record is read again, when it changed without the page knowing, and say so', async () => {
     const download = vi.fn(() => ok(file));
     const h = await page({ download });
     h.record.changeQuietly(OTHER_ALLOWANCE);
     await h.press();
     await settle();
     expect(clicks).not.toHaveBeenCalled();
+    expect(screen.getByText(CLEARED_LINE)).toBeTruthy();
+  });
+
+  it('say a pack that could not be checked was not saved, and ask for it anew at the next press', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const download = vi.fn(() => answer.promise);
+    const h = await page({ download });
+    await h.press();
+    h.record.fail();
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    await settle();
+    expect(clicks).not.toHaveBeenCalled();
+    expect(screen.getByText(NOT_SAVED_LINE)).toBeTruthy();
+    h.record.restore();
+    await h.record.readAgain();
+    await h.press();
+    await settle();
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(NOT_SAVED_LINE)).toBeNull();
   });
 
   it('stay, and are not read again, when another source changes', async () => {
