@@ -2,7 +2,7 @@ import { readyResponseSchema } from '@neburyx/contracts';
 import { expect, vi } from 'vitest';
 import { rows } from '../../../services/api/src/testing/database.js';
 import type { Installation, Mode } from '../../../services/api/src/testing/installation.js';
-import { expectNothingMarked, loggedCount, loggedSince } from './marked-events.js';
+import { expectNothingMarked, loggedCount, loggedSince, markedIn } from './marked-events.js';
 import { holdRows } from './refusing.js';
 import type { Expected } from './route-events.js';
 
@@ -26,6 +26,8 @@ export interface Call {
   readonly ran?: (answer: Answer) => Promise<void>;
   /** What else the answer has to be. */
   readonly answered?: (answer: Answer) => void;
+  /** What the answer has to be when a row it waits for is not stored, on a route that does not answer that it could not be recorded. */
+  readonly unrecorded?: (answer: Answer) => void;
 }
 
 /** The calls of a group, by the row of the rule table each calls. */
@@ -131,6 +133,15 @@ export function waitedOn(group: readonly string[], calls: Calls) {
   );
 }
 
+/** The answer that says the event could not be recorded: the code, that the call may be made again, and nothing else. */
+export function expectUnrecorded(answer: Pick<Answer, 'statusCode' | 'body'>, row = 'the event'): void {
+  expect(answer.statusCode, `answered without ${row} stored: ${answer.body}`).toBe(503);
+  const body: unknown = JSON.parse(answer.body);
+  const text: unknown = expect.any(String);
+  expect(body).toStrictEqual({ error: { code: 'AUDIT_UNAVAILABLE', message: text, retryable: true, traceId: text } });
+  expect(markedIn({ body: answer.body })).toEqual([]);
+}
+
 /**
  * Makes the call while the database keeps one row, written before the answer, from being stored until the answer is in. An answer that waits for the row can then only say that it was not recorded,
  * once the writer has given up; the call's own answer means it did not wait, however long it took to come.
@@ -143,8 +154,8 @@ export async function proveWaits(app: Installation, call: Call, written: string)
   asked.catch(() => undefined);
   try {
     const answer = await within(asked, 30_000, 'no answer');
-    expect(answer.statusCode, `answered without ${written} stored: ${answer.body}`).toBe(503);
-    expect(answer.body).toContain('AUDIT_UNAVAILABLE');
+    if (call.unrecorded === undefined) expectUnrecorded(answer, written);
+    else call.unrecorded(answer);
     expect(await hold.reached(), `no writer of ${written} was seen`).toBe(true);
   } finally {
     await hold.release();

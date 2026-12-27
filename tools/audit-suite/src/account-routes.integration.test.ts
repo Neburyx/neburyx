@@ -113,6 +113,12 @@ const passwordChange = (what: string, currentPassword: string, status: number, e
   events,
 });
 
+/** A sign-in from the identity provider answers a redirect either way: one that was not recorded leads back to the sign-in page as failed, with no session. */
+const refusedSignIn = (answer: Answer): void => {
+  expect(answer.headers['location']).toMatch(/^\/sign-in\?outcome=failed&traceId=/);
+  expect(String(answer.headers['set-cookie'] ?? '')).not.toContain('nbx_session');
+};
+
 const CALLS: Calls = {
   'GET /healthz': { success: [asked('/healthz')] },
   'GET /readyz': { success: [asked('/readyz')] },
@@ -208,6 +214,7 @@ const CALLS: Calls = {
       {
         what: 'a first sign-in',
         mode: 'sso',
+        unrecorded: refusedSignIn,
         arrange: async (app) => (await app.returnedFromProvider(app.people.first)).present,
         status: 303,
         // a new person's role is given by the groups, so the first sign-in records it beside the teams
@@ -216,6 +223,7 @@ const CALLS: Calls = {
       {
         what: 'a sign-in that gives another role',
         mode: 'sso',
+        unrecorded: refusedSignIn,
         arrange: async (app) => {
           await app.signIn(app.people.first);
           await app.sql(`UPDATE users SET role = 'viewer' WHERE subject = $1`, [app.people.first]);

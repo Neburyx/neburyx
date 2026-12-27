@@ -30,10 +30,9 @@ export async function refuseEvents(database: TestDatabase, actions: readonly str
 }
 
 const HELD = 7_301_944;
-const REACHED = 7_301_945;
 
 export interface Held {
-  /** Whether a writer is now waiting to store one of the rows held. */
+  /** Whether a writer came to store one of the rows held, one that has given up since included. */
   readonly reached: () => Promise<boolean>;
   readonly release: () => Promise<void>;
 }
@@ -48,12 +47,15 @@ export async function holdRows(database: TestDatabase, held: readonly string[]):
   const drop = async () => {
     await asOwner(database, 'DROP TRIGGER IF EXISTS hold_these ON audit_events');
     await asOwner(database, 'DROP FUNCTION IF EXISTS hold_these()');
+    await asOwner(database, 'DROP SEQUENCE IF EXISTS hold_reached');
   };
   try {
     const keeper = await pool.connect();
     try {
       await keeper.query('SELECT pg_advisory_lock($1)', [HELD]);
-      await asOwner(database, `CREATE FUNCTION hold_these() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action || ' ' || NEW.result = ANY (TG_ARGV) THEN PERFORM pg_advisory_xact_lock_shared(${REACHED}); WHILE NOT pg_try_advisory_xact_lock_shared(${HELD}) LOOP PERFORM pg_sleep(0.02); END LOOP; END IF; RETURN NEW; END $$`);
+      // a step of a sequence stays when the writer gives up and its transaction is rolled back, and the function takes it as the owner of the sequence
+      await asOwner(database, 'CREATE SEQUENCE hold_reached');
+      await asOwner(database, `CREATE FUNCTION hold_these() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$ BEGIN IF NEW.action || ' ' || NEW.result = ANY (TG_ARGV) THEN PERFORM nextval('hold_reached'); WHILE NOT pg_try_advisory_xact_lock_shared(${HELD}) LOOP PERFORM pg_sleep(0.02); END LOOP; END IF; RETURN NEW; END $$`);
       await asOwner(database, `CREATE TRIGGER hold_these BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION hold_these(${held.map((row) => `'${row}'`).join(', ')})`);
     } catch (error) {
       keeper.release(true);
@@ -62,8 +64,8 @@ export async function holdRows(database: TestDatabase, held: readonly string[]):
     }
     return {
       reached: async () => {
-        const [found] = await rows(database.ownerUrl, `SELECT count(*)::int AS waiting FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`, [REACHED]);
-        return Number(found?.['waiting']) > 0;
+        const [found] = await rows(database.ownerUrl, 'SELECT is_called AS reached FROM public.hold_reached');
+        return found?.['reached'] === true;
       },
       release: async () => {
         try {

@@ -93,8 +93,8 @@ export const PROVED_BY_A_UNIT_TEST = {
 
 /**
  * Where the calls of a group and the rule table disagree: a row with no call that succeeds, a call with no row, a success
- * that expects, with any result, another event or another path than its row says, an event of the row that no success expects and that is not one no call reaches, and an event said to be reached by no call that the row does not list or a success expects. The calls that are refused are not compared: the table lists no
- * refusal events.
+ * that expects, with any result, another event or another path than its row says, an event of the row that no success expects and that is not one no call reaches, and an event said to be reached by no call that the row does not list or a success expects. What a refused call records as done is judged as a success is;
+ * its refusal events are not compared, because the table lists none.
  */
 export function eventProblems(rows: readonly string[], calls: Readonly<Record<string, RowExpectations>>, rules: Readonly<Record<string, AuditRule>>, unreached: Readonly<Record<string, readonly string[]>> = {}): readonly string[] {
   const uncalled = rows.filter((row) => (calls[row]?.success.length ?? 0) === 0).map((row) => `${row}: no call`);
@@ -108,7 +108,6 @@ export function eventProblems(rows: readonly string[], calls: Readonly<Record<st
     const listed = 'events' in rule ? rule.events.map((event) => `${event.name} ${event.path}`) : [];
     const expected = found.success.flatMap(allOf);
     const follows = rules[FOLLOWS[row] ?? ''];
-    // what a refused call records as done is the route's own too
     const done = [...found.success.map((call) => ({ call, events: allOf(call) })), ...(found.refusal ?? []).map((call) => ({ call, events: allOf(call).filter((event) => event.result === 'success') }))];
     const unsaid = done.flatMap(({ call, events }) =>
       events.filter((event) => !says(event, allOf(call), rule, rules) && !(follows !== undefined && !STARTS_ONLY.includes(event.action) && says(event, allOf(call), follows, rules))),
