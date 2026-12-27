@@ -16,7 +16,7 @@ import { remainderLine } from '../workspace/scope-text.js';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
 import { COULD_NOT_DOWNLOAD_PACK, EVIDENCE_ABSENT_INTRO, EVIDENCE_CANNOT_DOWNLOAD, EVIDENCE_CANNOT_DOWNLOAD_WHY, EVIDENCE_NOTHING_ABSENT, EVIDENCE_REASON_SENTENCES } from '../investigations-page/copy.js';
 import { INVESTIGATIONS_PATH } from '../shell/navigation.js';
-import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, policyMaskedLine, tooLargeText, type PictureFormat, clearedFileLine } from './copy.js';
+import { CANCEL, CLOSE, PACK_DOWNLOAD, PACK_DOWNLOAD_BUSY, PACK_OPEN, PACK_UNAVAILABLE_KEY, packFiguresLine, packSignatureLine, PACK_CAPTURED_LINE, PACK_FOOTNOTE, PACK_PREVIEW_HEADING, PACK_SIGNATURE_LINE, CREATE_PACK, CREATING, EXPORT_BUSY, PACK_CREATED, PACK_FORMAT, FILE_MASKED_LINE, INCLUDE_SUMMARY, SUMMARY_REFUSED, EXPORT_TITLE, FOOTNOTE, FORMAT_LABEL, FORMAT_NAMES, NETWORK_FAILURE, PICTURE_FAILURE, PICTURE_MASKED_LINE, PREPARING, PREVIEW_HEADING, SCHEMA_FAILURE, TRY_AGAIN, downloadLabel, policyMaskedLine, tooLargeText, type PictureFormat, clearedFileLine, type Unsaved } from './copy.js';
 import { exportRequestOf, keyAfter, newExportKey, packRequestOf, viewCountsOf } from './export-attempt.js';
 import { packFailureNotice } from './pack-failure.js';
 import { CREATING_NOTICE, PackNotice, type PackNoticeContent } from './pack-notice.js';
@@ -52,7 +52,7 @@ type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readon
 const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
 const lockSentence = (reason: keyof typeof EVIDENCE_REASON_SENTENCES): string => (reason === 'key-not-configured' ? PACK_UNAVAILABLE_KEY : EVIDENCE_REASON_SENTENCES[reason]);
 
-type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: OutOfDate } | { readonly kind: 'unsent' } | { readonly kind: 'withheld'; readonly file: Held<DownloadedFile>; readonly settings: string };
+type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: OutOfDate; readonly unsaved: Unsaved | undefined } | { readonly kind: 'unsent' } | { readonly kind: 'withheld'; readonly file: Held<DownloadedFile>; readonly settings: string };
 
 function failureText(failure: ApiFailure): string {
   if (!('message' in failure)) return failure.code === 'SCHEMA_MISMATCH' ? SCHEMA_FAILURE : NETWORK_FAILURE;
@@ -189,9 +189,10 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
 
   useEffect(() => {
     if (!isOutOfDate(held)) return;
+    const unsaved = pressed();
     dropDownload();
     setStored(undefined);
-    clear(held);
+    clear(held, unsaved);
   }, [held]);
 
   const pickChoice = (next: Choice): void => {
@@ -213,16 +214,19 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     setOutcome(next);
   };
 
-  const clear = (why: OutOfDate): void => {
+  const clear = (why: OutOfDate, unsaved: Unsaved | undefined): void => {
     key.current = newExportKey();
-    stopSending({ kind: 'cleared', why });
+    stopSending({ kind: 'cleared', why, unsaved });
   };
+
+  /** What a press that is out stands to lose. */
+  const pressed = (): Unsaved | undefined => (sendingNow.current || downloadAbort.current !== undefined ? (isPack ? 'pack' : 'file') : undefined);
 
   /** Says what became of a file that was to be saved: one made under other access is dropped, one that cannot be judged now is kept or asked for again. */
   const settle = (released: Released): boolean => {
     if (released.saved) return true;
     if (released.why === 'unchecked') stopSending(releasesKept(state, sourceId) ? { kind: 'withheld', file: released.kept, settings } : { kind: 'unsent' });
-    else if (released.why !== 'not-wanted') clear(released.why);
+    else if (released.why !== 'not-wanted') clear(released.why, pressed());
     else stopSending({ kind: 'none' });
     return false;
   };
@@ -251,7 +255,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const stampedBy = (reply: object): boolean => {
     const made = madeUnderReply(state, asked.current ?? askedOnce(state, sourceId), reply);
     if (typeof made === 'string') {
-      clear(made);
+      // a pack is stored by the server before it can be judged, so it is not said as unsaved
+      clear(made, isPack ? undefined : pressed());
       return false;
     }
     asked.current = made;
@@ -351,7 +356,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       return;
     }
     if (withheld !== undefined) {
-      clear(withheld);
+      clear(withheld, pressed());
       return;
     }
     const created = await client.createEvidencePack(id, image === undefined ? request : { ...request, viewImage: image }, key.current);
@@ -371,7 +376,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     if (!stampedBy(created.value)) return;
     const standing = access.standing(asked.current);
     if (isOutOfDate(standing)) {
-      clear(standing);
+      clear(standing, undefined);
       return;
     }
     key.current = newExportKey();
@@ -393,8 +398,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       if (downloadAbort.current !== controller) return;
       keptPack.current = !released.saved && released.why === 'unchecked' ? released.kept : undefined;
       if (released.saved) onDone?.();
-      // said until a press saves it or is cancelled; a pack that may not be offered at all is left to the watch of what is held
-      else if (released.why === 'unchecked') setDownload({ kind: 'refused', line: clearedFileLine('unresolved') });
+      // said until a press saves it or is cancelled; where the record has changed too, the watch of what is held clears the pack as well
+      else if (released.why !== 'not-wanted') setDownload({ kind: 'refused', line: clearedFileLine(released.why === 'unchecked' ? 'unresolved' : released.why, 'pack') });
     };
     downloadAbort.current = controller;
     // the attempt is given up by cancelling, closing the dialog or changing what it is set to, up to the moment the file is saved
@@ -468,7 +473,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     if (!stampedBy(created.value)) return;
     const before = access.standing(asked.current);
     if (isOutOfDate(before)) {
-      clear(before);
+      clear(before, pressed());
       return;
     }
     const downloaded = await client.downloadExport(created.value.id, undefined, state.sourceOfInvestigation(investigationId));
@@ -590,7 +595,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           <p role="status" className="export-problem">
             {problem}
           </p>
-          {outcome.kind === 'cleared' ? <ClearedLine text={clearedFileLine(outcome.why)} /> : null}
+          {outcome.kind === 'cleared' ? <ClearedLine text={clearedFileLine(outcome.why, outcome.unsaved)} /> : null}
           {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
           {outcome.kind === 'unsent' ? <HeldUnavailable onRetry={() => void send()} /> : null}
           {outcome.kind === 'withheld' && held === 'current' && outcome.settings === settings ? (

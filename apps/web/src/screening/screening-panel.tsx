@@ -12,6 +12,7 @@ import { SCREENING_COPY, capLabel, capNote, entitiesText, reasonPhrase, entriesT
 import { isSourceChanged } from '../state/investigation-state.js';
 import { listsLine, screeningViewOf, shortDate, type ScreeningEntry, type ScreeningMatch, type ScreeningSubject, type ScreeningView } from './screening-model.js';
 import { useScreening } from './use-screening.js';
+import { AfterQuiet, WaitingLine } from '../waiting.js';
 
 function Magnifier() {
   return (
@@ -292,7 +293,7 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
   const data = judged.content;
   const expired = failure?.code === 'NOT_FOUND';
   const view = data === undefined ? undefined : screeningViewOf(data, subjectOf, mask);
-  const announced = expired ? `${SCREENING_COPY.expiredTitle}. ${SCREENING_COPY.expiredBody}` : request.state.phase === 'loading' || request.state.phase === 'idle' || judged.withheld === 'checking' ? SCREENING_COPY.loading : '';
+  const announced = expired ? `${SCREENING_COPY.expiredTitle}. ${SCREENING_COPY.expiredBody}` : request.state.phase === 'loading' || request.state.phase === 'idle' ? SCREENING_COPY.loading : '';
 
   return (
     <div
@@ -328,6 +329,11 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
           </section>
         ) : null}
         {failure !== undefined && !expired ? <FailureBox failure={failure} retry={{ name: SCREENING_COPY.readAgain, run: request.reload }} /> : null}
+        {judged.withheld === 'checking' && request.state.phase === 'ready' ? (
+          <AfterQuiet>
+            <WaitingLine word={SCREENING_COPY.loading} />
+          </AfterQuiet>
+        ) : null}
         {judged.withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={judged.retry} announced /> : null}
         {view === undefined ? null : <Results view={view} onSelect={select} />}
       </div>

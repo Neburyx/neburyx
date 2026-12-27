@@ -9,7 +9,8 @@ import { REMOVED_CHIP, REPOINTED_CHIP } from '../lifecycle/copy.js';
 import { COLUMN_ACTIONS, COLUMN_COUNTS, COLUMN_COUNTS_LOADED, COLUMN_EDITED, COLUMN_ENTITY, COLUMN_OWNER, COLUMN_SOURCE, COLUMN_TITLE, COUNTS_NOT_AVAILABLE, OPEN, OPEN_READ_ONLY, TABLE_CAPTION } from './copy.js';
 import { labelOf, type Labels } from './use-row-labels.js';
 import { isOversightRow, NO_ROW_LEFT, type InvestigationList, type ListRow } from './use-investigation-list.js';
-import { HeldUnavailable } from '../access/held-notice.js';
+import { HeldSource } from '../access/held-notice.js';
+import { bySource } from '../access/list-held.js';
 import { handOverRow } from '../investigations/oversight-row.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
@@ -37,12 +38,12 @@ function Entity({ item, profile, labels }: { readonly item: ListRow; readonly pr
   );
 }
 
-/** A row that may not be drawn now: it says only that. */
-export function CoveredRow({ columns, onRetry }: { readonly columns: number; readonly onRetry: () => void }) {
+/** Stands where the rows of one source that may not be drawn now stood. */
+export function CoveredRow({ columns, name, onRetry }: { readonly columns: number; readonly name: string | undefined; readonly onRetry: () => void }) {
   return (
     <tr>
       <td colSpan={columns}>
-        <HeldUnavailable onRetry={onRetry} />
+        <HeldSource name={name} onRetry={onRetry} />
       </td>
     </tr>
   );
@@ -117,9 +118,9 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, held
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => {
+          {bySource(items, (item) => item.sourceId, held.mayDraw).map(({ row: item, covered }) => {
+            if (covered !== undefined) return <CoveredRow key={`covered:${covered.sourceId}`} columns={5 + (owned ? 1 : 0) + (oversight ? 0 : 1)} name={covered.rows[0]?.sourceAlias} onRetry={held.reread} />;
             const profile = profiles.get(item.sourceId);
-            if (!held.mayDraw(item)) return <CoveredRow key={item.id} columns={5 + (owned ? 1 : 0) + (oversight ? 0 : 1)} onRetry={held.reread} />;
             return (
               <tr key={item.id}>
                 <td>

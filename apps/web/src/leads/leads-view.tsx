@@ -19,6 +19,7 @@ import { useLeadAdd, type LeadAdd } from './use-lead-add.js';
 import { useTypeNameOf } from './use-type-name.js';
 import { LiveStatus, NO_MESSAGE, type LiveMessage } from './live-status.js';
 import { useLeads } from './use-leads.js';
+import { useQuiet } from '../waiting.js';
 
 const SHOWN_FIRST = 3;
 
@@ -272,12 +273,13 @@ export function LeadsBody(props: RunViewEntryProps) {
 }
 
 function LeadsOfRun({ investigationId, runId, mask, offered, open }: RunViewEntryProps) {
-  const { state: leads, retry, held } = useLeads({ investigationId, runId, mask });
+  const { state: leads, retry, held, checking } = useLeads({ investigationId, runId, mask });
+  const quiet = useQuiet(checking);
   const adds = useLeadAdd({ investigationId, runId });
   const content =
     held !== undefined ? (
       <HeldNotice why="unchecked" onRetry={held} announced />
-    ) : leads.kind === 'loading' ? (
+    ) : quiet ? null : leads.kind === 'loading' ? (
       <LeadsLoading />
     ) : leads.kind !== 'ready' ? (
       <LeadsFailure kind={leads.kind} retry={retry} />

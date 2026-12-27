@@ -14,6 +14,7 @@ import { CheckedListItems } from './checked-list-view.js';
 import { AGENT_COPY } from './copy.js';
 import { savedListPresenceOf } from '../investigations/saved-list-presence.js';
 import { useOversightShown } from '../workspace/oversight-lock.js';
+import { useQuiet } from '../waiting.js';
 
 type SavedListClient = Pick<ApiClient, 'getSavedCheckedList'>;
 
@@ -84,11 +85,12 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
   const now = binding.now();
   const judged = useKept(state, shown.kind === 'shown' ? shown.saved : undefined, () => setAttempt((count) => count + 1));
   const saved = judged.content;
-  const loading = shown.kind === 'loading' || judged.withheld === 'checking';
+  const quiet = useQuiet(judged.withheld === 'checking');
+  const loading = shown.kind === 'loading' || (judged.withheld === 'checking' && !quiet);
   return (
     <>
       <div className="agent-body">
-        <div className="checked-list saved-list" aria-busy={loading}>
+        <div className="checked-list saved-list" aria-busy={loading || quiet}>
           <p className="visually-hidden" aria-live="polite">
             {judged.withheld === undefined ? announcementOf(shown) : loading ? SAVE_COPY.loadingSaved : ''}
           </p>

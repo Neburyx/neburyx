@@ -28,6 +28,8 @@ export interface RunOnScreen<R, H> {
   readonly cleared: OutOfDate | undefined;
   /** The record does not give what it was made under. */
   readonly unchecked: boolean;
+  /** It is here and access is being checked before it is drawn. */
+  readonly checking: boolean;
   /** What it names could not be read. */
   readonly failed: boolean;
   retry(): void;
@@ -69,6 +71,7 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
     cleared,
     unchecked: !failed && ((!other && shown.why === 'unchecked') || stop.why === 'unchecked'),
     failed,
+    checking: (!other && result !== undefined && shown.why === 'checking') || (heavy !== undefined && stop.why === 'checking'),
     retry: () => {
       shown.retry();
       stop.retry();

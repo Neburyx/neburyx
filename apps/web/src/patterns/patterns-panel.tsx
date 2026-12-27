@@ -53,7 +53,7 @@ import { boundedRead } from '../api/read-wait.js';
 import { askedOnce, heldAccessOf } from '../access/held-access.js';
 import { useRunOnScreen } from '../access/use-run-on-screen.js';
 import { OnScreenProvider } from '../access/on-screen.js';
-import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../access/held-notice.js';
+import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice, HeldChecking } from '../access/held-notice.js';
 
 type Reason = Extract<ListedPattern['availability'], { status: 'unavailable' }>['reasons'][number];
 
@@ -904,7 +904,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
         </p>
       ) : null}
       {kept.cleared === undefined ? null : <ClearedLine text={clearedLine(kept.cleared)} />}
-      {kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : null}
+      {kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : kept.checking ? <HeldChecking /> : null}
       {result === undefined ? null : (
         <PatternResult
           result={result}

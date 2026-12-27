@@ -37,6 +37,8 @@ export interface NotesModel {
   reload(): void;
   /** Set where what was read cannot be drawn now; it asks again. */
   readonly held: (() => void) | undefined;
+  /** Access is being checked before what was read is drawn. */
+  readonly checking: boolean;
 }
 
 /**
@@ -125,6 +127,7 @@ export function useNotes(copies: number, request: number): NotesModel {
     // what may not be drawn is read again, or waits for the person
     stage: judged.withheld === undefined ? drawnStage(stage, judged.content) : { kind: 'loading', entries: undefined },
     held: judged.withheld === 'unchecked' ? judged.retry : undefined,
+    checking: judged.withheld === 'checking',
     open,
     toggle: (next) => {
       setOpen(next);

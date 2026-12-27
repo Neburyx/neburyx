@@ -85,8 +85,15 @@ export const SOURCE_REFUSED_HEADLINE = 'The source of this export changed since 
 export const SOURCE_REFUSED_TEXT = 'The file is no longer available.';
 const FILE_UNCHECKED_LINE = 'This file could not be checked, so it is not saved.';
 
-/** A file dropped for a change of access, one dropped because its source is another, and one whose access cannot be checked. */
-export const clearedFileLine = (why: OutOfDate): string => (why === 'repointed' ? `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}` : why === 'changed' ? CLEARED_LINE : FILE_UNCHECKED_LINE);
+export type Unsaved = 'file' | 'pack';
+const NOT_SAVED_LINES: Readonly<Record<Unsaved, string>> = { file: 'Your access changed, so the file was not saved.', pack: 'Your access changed, so the pack was not saved.' };
+
+/**
+ * A file dropped for a change of access, one dropped because its source is another, and one whose access cannot be checked. `unsaved` is what a press asked to save and did not get: nothing prepared was on the screen to be
+ * cleared, or the press is what the person is waiting on.
+ */
+export const clearedFileLine = (why: OutOfDate, unsaved?: Unsaved): string =>
+  why === 'repointed' ? `${SOURCE_REFUSED_HEADLINE} ${SOURCE_REFUSED_TEXT}` : why === 'changed' ? (unsaved === undefined ? CLEARED_LINE : NOT_SAVED_LINES[unsaved]) : FILE_UNCHECKED_LINE;
 export const EXPORT_AGAIN = 'Export again';
 
 export const PACK_OPEN = 'Open in Evidence packs';

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 /** The accent line of a wait over rows that stay on screen and stay usable: a spinner and the word, announced politely once. */
 export function WaitingLine({ word }: { readonly word: string }) {
@@ -8,6 +8,28 @@ export function WaitingLine({ word }: { readonly word: string }) {
       {word}
     </p>
   );
+}
+
+/** How long a check of access says nothing, so that one that answers at once does not flash. */
+export const QUIET_MS = 500;
+
+/** True while a check of access is too young to be spoken of. */
+export function useQuiet(checking: boolean): boolean {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!checking) {
+      setOver(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setOver(true), QUIET_MS);
+    return () => clearTimeout(timer);
+  }, [checking]);
+  return checking && !over;
+}
+
+/** Draws what says that access is being checked, once the check has lasted. */
+export function AfterQuiet({ children }: { readonly children: ReactNode }) {
+  return useQuiet(true) ? null : children;
 }
 
 /** The widths the frames give the bars, in their own pixels; the stylesheet holds one rule for each. */

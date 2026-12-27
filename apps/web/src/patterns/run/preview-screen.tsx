@@ -8,6 +8,7 @@ import { RUN_COPY, boundsLine } from './run-copy.js';
 import { accentPhrases } from '../accent-phrases.js';
 import { SAVED_COPY } from '../saved/saved-copy.js';
 import { StartChoice } from './start-choice.js';
+import { AfterQuiet } from '../../waiting.js';
 
 interface Props {
   readonly client: ApiClient;
@@ -71,7 +72,7 @@ export function PreviewScreen({ client, sourceId, sourceName, mask, maskLocked, 
         </button>
         {blocked ? (
           <span id={REASON_ID} className="visually-hidden">
-            {refusal !== undefined ? maskedRemedy(refusal, maskLocked) : ready || valueHidden ? RUN_COPY.pickOne : preview.kind === 'loading' || preview.kind === 'none' ? RUN_COPY.loadingPreview : RUN_COPY.previewFailed}
+            {refusal !== undefined ? maskedRemedy(refusal, maskLocked) : ready || valueHidden ? RUN_COPY.pickOne : preview.kind === 'loading' || preview.kind === 'checking' || preview.kind === 'none' ? RUN_COPY.loadingPreview : RUN_COPY.previewFailed}
           </span>
         ) : null}
       </div>
@@ -82,12 +83,13 @@ export function PreviewScreen({ client, sourceId, sourceName, mask, maskLocked, 
 function PreviewText({ state, sourceName, retry, locked }: { readonly state: PreviewState; readonly sourceName: string; readonly retry: () => void; readonly locked: boolean }) {
   if (state.kind === 'none') return null;
   if (state.kind === 'covered') return <HeldUnavailable onRetry={retry} />;
-  if (state.kind === 'loading') {
-    return (
+  if (state.kind === 'loading' || state.kind === 'checking') {
+    const loading = (
       <p className="search-panel-note" role="status">
         {RUN_COPY.loadingPreview}
       </p>
     );
+    return state.kind === 'loading' ? loading : <AfterQuiet>{loading}</AfterQuiet>;
   }
   const masked = state.kind === 'invalid' ? maskedPropertiesOf(state.problems) : undefined;
   if (masked !== undefined) {

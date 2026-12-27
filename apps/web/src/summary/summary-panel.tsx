@@ -1,6 +1,6 @@
 import { useSummaryShown } from '../access/use-summary-shown.js';
 import { leftOutOf, partialOf, summarySessionCleared, useSummarySession, heldOutcomeOf, summarySessionWithoutOutcome, type DraftContent, type DrawnDraft, type StoredOutcome, type TooLargeResponse, type UnsupportedResponse } from './summary-session.js';
-import { heldLine, HeldNotice } from '../access/held-notice.js';
+import { heldLine, HeldNotice, HeldChecking } from '../access/held-notice.js';
 import { useRestricted } from '../access/held-access.js';
 import { useClientState } from '../state/context.js';
 import { useEffect, useRef, useMemo } from 'react';
@@ -61,6 +61,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
   // a held draft is not drawn before the record is read again and, under a restricted type, what it cites with it, nor while either cannot be checked
   const unchecked = shown.draft.why === 'unchecked' || shown.outcome.why === 'unchecked';
   const content = shown.draft.content;
+  const checking = (draft !== undefined && shown.draft.why === 'checking') || shown.outcome.why === 'checking';
   const drawn: DrawnDraft | undefined = draft === undefined || content === undefined ? undefined : { ...content, edits: draft.edits, arrivedAt: draft.arrivedAt };
   const drawnAttempt = drawnOutcome(outcome, shown.outcome.content);
   // judged when the check passes: what is typed after that is the person's own
@@ -112,6 +113,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
         {announced}
       </p>
       <div className="summary-body" ref={body}>
+        {checking && !unchecked ? <HeldChecking /> : null}
         {draft === undefined ? (
           <div className="summary-tags">
             <span className="summary-tag summary-tag-accent">{SUMMARY_COPY.drafted}</span>

@@ -210,7 +210,7 @@ describe('results the server keeps, when access changes', () => {
     expect(reads).toBe(2);
     expect(list.current.state.rows).toHaveLength(0);
     expect(list.current.held).toBeDefined();
-    await act(async () => list.current.held?.());
+    await act(async () => list.current.held?.again());
     await settle();
     expect(reads).toBeGreaterThan(2);
   });

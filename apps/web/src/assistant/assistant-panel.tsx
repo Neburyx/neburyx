@@ -35,7 +35,7 @@ import { useInspectorOpen, useNarrowWhenInspectorOpens } from './yield-to-inspec
 import { useQuietTipsAfterLayoutChange } from './use-quiet-tips.js';
 import { popOut } from '../windows/pop-out.js';
 import { useOtherWindowRoles, useWindowChannelAvailable } from '../windows/use-window-channel.js';
-import { LoadingBlock, ThreadShape } from '../waiting.js';
+import { LoadingBlock, ThreadShape, useQuiet } from '../waiting.js';
 import { IconLabel } from '../shell/ui-icon.js';
 
 function Chat() {
@@ -281,6 +281,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   };
   // what is drawn right above the notice of a dropped summary
   const lineAbove = withheld === 'unchecked' ? heldLine(withheld) : withheld === undefined && !unavailable && turns.length === 0 ? lastLineOf(storedTurns) : undefined;
+  // nothing of the source is drawn while access is checked; a check that lasts reads as the thread's own loading
+  const quiet = useQuiet(withheld === 'checking');
   const tooLongNotice = notice?.kind === 'too-long' ? notice : model.tooLong && limit !== undefined ? { kind: 'too-long' as const, words: model.words, limit } : undefined;
   const actions = {
     sourceId: model.sourceId ?? '',
@@ -346,7 +348,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
       }} onFocusLost={noteLostFocus} /> : null}
       <div className="ask-body assistant-body" ref={body} hidden={collapsed}>
         {unavailable ? <NotAvailable /> : showNewThread ? <NewThreadCard /> : null}
-        {!unavailable && stored.kind === 'loading' ? (
+        {!unavailable && (stored.kind === 'loading' || (withheld === 'checking' && !quiet)) ? (
           <LoadingBlock sentence={ASSISTANT_COPY.storedLoading}>
             <ThreadShape />
           </LoadingBlock>

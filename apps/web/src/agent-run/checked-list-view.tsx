@@ -25,6 +25,7 @@ import {
 } from './checked-list-copy.js';
 import { SaveFoot, type SaveClient } from './checked-list-save.js';
 import type { RunViewEntryProps } from './run-view-entries.js';
+import { useQuiet } from '../waiting.js';
 
 type Client = Pick<ApiClient, 'getAgentRunCheckedList'> & SaveClient;
 
@@ -204,9 +205,10 @@ export function createCheckedList(client: Client, now: () => Date = () => new Da
       current.setState(list === undefined ? undefined : { runId, list });
       return () => current.setState(undefined);
     }, [runId, list]);
-    const loading = shown.kind === 'loading' || judged.withheld === 'checking';
+    const quiet = useQuiet(judged.withheld === 'checking');
+    const loading = shown.kind === 'loading' || (judged.withheld === 'checking' && !quiet);
     return (
-      <div className="checked-list" aria-busy={loading}>
+      <div className="checked-list" aria-busy={loading || quiet}>
         <p className="visually-hidden" role="status" aria-live="polite">
           {judged.withheld === undefined ? announcementOf(shown, list) : loading ? CHECKED_LIST_COPY.loading : ''}
         </p>

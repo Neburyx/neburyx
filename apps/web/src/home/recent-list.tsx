@@ -4,7 +4,8 @@ import type { RequestState } from '../api/use-request.js';
 import { offersRetry, FailureNotice } from '../failure-notice.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useListedRows } from '../access/held-access.js';
-import { HeldUnavailable } from '../access/held-notice.js';
+import { HeldSource } from '../access/held-notice.js';
+import { bySource } from '../access/list-held.js';
 import { HOME_COPY, MORE_THAN_SHOWN } from './copy.js';
 import { useRecent, useRecentState } from './recent-context.js';
 import { HomeEmptyState } from './home-empty-state.js';
@@ -65,21 +66,24 @@ export function RecentList() {
           ) : (
             <>
               <ul className="recent-rows">
-                {data.items.map((item) =>
-                  // the row's words are the source's: while it may not be offered the row says only that
-                  rows.mayDraw(item, state.phase === 'ready' && failure === undefined) ? (
-                    <RecentRow key={item.id} item={item} now={now} source={sources?.find((candidate) => candidate.id === item.sourceId)} profile={usableProfile(profiles.get(item.sourceId))} />
-                  ) : (
-                    <li key={item.id} className="recent-row">
-                      <HeldUnavailable
-                        onRetry={() => {
-                          rows.reread();
-                          recent.reload();
-                        }}
-                      />
-                    </li>
-                  ),
-                )}
+                {
+                  // a row's words are its source's: while they may not be offered the source says only that, once
+                  bySource(data.items, (item) => item.sourceId, (item) => rows.mayDraw(item, state.phase === 'ready' && failure === undefined)).map(({ row: item, covered }) =>
+                    covered === undefined ? (
+                      <RecentRow key={item.id} item={item} now={now} source={sources?.find((candidate) => candidate.id === item.sourceId)} profile={usableProfile(profiles.get(item.sourceId))} />
+                    ) : (
+                      <li key={`covered:${covered.sourceId}`} className="recent-row">
+                        <HeldSource
+                          name={covered.rows[0]?.sourceAlias}
+                          onRetry={() => {
+                            rows.reread();
+                            recent.reload();
+                          }}
+                        />
+                      </li>
+                    ),
+                  )
+                }
               </ul>
             </>
           )}

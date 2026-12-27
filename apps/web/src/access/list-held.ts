@@ -14,6 +14,26 @@ export interface Rows {
   reread(): void;
 }
 
+/** One entry of a list: a row that may be drawn, or the place of every row of one source that may not. */
+export type ListEntry<R> = { readonly row: R; readonly covered?: undefined } | { readonly row?: undefined; readonly covered: { readonly sourceId: string; readonly rows: readonly R[] } };
+
+/** The rows of a list with one entry for each source's covered rows, where the first of them stood. */
+export function bySource<R>(rows: readonly R[], sourceOf: (row: R) => string, mayDraw: (row: R) => boolean): readonly ListEntry<R>[] {
+  const covered = new Map<string, R[]>();
+  return rows.flatMap((row): readonly ListEntry<R>[] => {
+    if (mayDraw(row)) return [{ row }];
+    const sourceId = sourceOf(row);
+    const earlier = covered.get(sourceId);
+    if (earlier !== undefined) {
+      earlier.push(row);
+      return [];
+    }
+    const found = [row];
+    covered.set(sourceId, found);
+    return [{ covered: { sourceId, rows: found } }];
+  });
+}
+
 /** Draws rows again as the record is read. A view drawn without the app's state draws everything. */
 export function useRows(state: ClientState | undefined): Rows {
   const access = state === undefined ? undefined : heldAccessOf(state);

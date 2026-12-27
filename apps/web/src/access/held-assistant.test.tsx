@@ -19,6 +19,7 @@ import { createPanelRegistry } from '../workspace/panel-registry.js';
 import { createToolRegistry, ToolsProvider } from '../workspace/tool-registry.js';
 import { ACCESS_CHANGED_LINE, UNCHECKED_LINE } from './copy.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
+import { QUIET_MS } from '../waiting.js';
 
 const unbind: (() => void)[] = [];
 afterEach(() => {
@@ -437,6 +438,22 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(body.scrollTop).toBe(300);
     other.close();
     restore();
+  });
+
+  it('shows nothing for the first moment of a check, then the thread as loading, until the record is read', async () => {
+    const h = harness();
+    await h.open();
+    await h.close();
+    const release = h.record.hold();
+    await h.reopen();
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    expect(screen.queryByText(ASSISTANT_COPY.storedLoading)).toBeNull();
+    const line = await screen.findByText(ASSISTANT_COPY.storedLoading, {}, { timeout: QUIET_MS * 3 });
+    expect(line.getAttribute('role')).toBe('status');
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    await act(async () => release());
+    expect(await screen.findByText(STORED_QUESTION)).toBeTruthy();
+    expect(screen.queryByText(ASSISTANT_COPY.storedLoading)).toBeNull();
   });
 
   it('stores nothing of an answer made under another allowance than the record says, and asks nothing again', async () => {

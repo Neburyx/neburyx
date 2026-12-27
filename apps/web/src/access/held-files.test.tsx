@@ -10,11 +10,14 @@ import { BannerProvider } from '../banner/banner-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { clearedFileLine, PACK_DOWNLOAD_BUSY } from '../exports/copy.js';
 import { renderExport, shownState } from '../exports/harness.js';
+import { showing } from '../investigations-page/copy.js';
 import { InvestigationsPage } from '../investigations-page/investigations-page.js';
 import { pagedClient, rowsOf, viewsOf } from '../investigations-page/page-fixtures.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
-import { renderApp } from '../test-utils.js';
+import { renderApp, source } from '../test-utils.js';
+import { matchingText } from '../assistant/new-chat/copy.js';
+import { NewChatPicker } from '../assistant/new-chat/new-chat-picker.js';
 import { shownColumns } from '../table/columns.js';
 import { entityRows } from '../table/row-model.js';
 import { packEdge, packNode, packOf, PACKS } from '../table/table-kit.js';
@@ -23,6 +26,7 @@ import { TableCsvAnnouncer, TableCsvSection } from '../table/table-csv-section.j
 import { CLEARED_LINE, HELD_RETRY, UNCHECKED_LINE } from './copy.js';
 import { ACCESS, heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 import { refReads } from './held-restricted-kit.js';
+import { EVIDENCE_FOOTNOTE } from '../investigations-page/copy.js';
 
 vi.mock('../exports/picture.js', async (original) => ({ ...(await original<typeof import('../exports/picture.js')>()), composePicture: async () => new Blob(['final'], { type: 'image/png' }) }));
 
@@ -76,7 +80,7 @@ describe('a file the export dialog holds or waits for, when access changes', () 
   }
 
   it.each([
-    ['names another allowance than it was asked under', under(RECORD, OTHER_ALLOWANCE), CLEARED_LINE],
+    ['names another allowance than it was asked under', under(RECORD, OTHER_ALLOWANCE), clearedFileLine('changed', 'file')],
     ['names no access', RECORD, NOT_SAVED_LINE],
   ])('takes what a file was made under from the reply that made it: nothing is downloaded where it %s', async (_name, reply, line) => {
     savingSpy();
@@ -99,7 +103,7 @@ describe('a file the export dialog holds or waits for, when access changes', () 
   });
 
   it.each([
-    ['another allowance', OTHER_ALLOWANCE, CLEARED_LINE],
+    ['another allowance', OTHER_ALLOWANCE, clearedFileLine('changed', 'file')],
     ['another source', OTHER_IDENTITY, SOURCE_LINE],
   ])('discards a download that arrives under %s, says so and sends nothing again', async (_name, tags, line) => {
     const h = await dialog();
@@ -325,6 +329,33 @@ describe('the evidence packs listed, when access changes', () => {
     return { record, lists, press };
   }
 
+  it('stand one line for their source, by its name, where its rows may not be offered', async () => {
+    const state = createClientState();
+    const items = [item, { ...item, packId: 'pack-2', title: 'Another case about a source value' }].map((row) => under(row, TAGS));
+    const lists = () => ok<EvidencePackList>({ items, nextCursor: null, count: { value: 2, quality: 'exact', scope: 'evidence-packs' } });
+    const client = { ...pagedClient(rowsOf(1), viewsOf(1)).client, evidencePackStatus: () => ok({ available: true as const }), listEvidencePacks: lists };
+    const record = heldRecord(state, { client: { getSources: () => ok({ items: [source('a', { alias: 'First' })], nextCursor: null }) } });
+    await settle();
+    render(
+      <ClientStateProvider state={state}>
+        <ApiClientProvider client={client}>
+          {record.within(
+            <MemoryRouter initialEntries={['/investigations?tab=evidence']}>
+              <InvestigationsPage />
+            </MemoryRouter>,
+          )}
+        </ApiClientProvider>
+      </ClientStateProvider>,
+    );
+    await record.readAgain();
+    act(() => record.shell.getState().reloadSources());
+    await screen.findByText(item.title);
+    await record.change(undefined);
+    expect(screen.queryByText(item.title)).toBeNull();
+    expect(screen.getByText(`First · ${UNREACHABLE}`)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: HELD_RETRY })).toHaveLength(1);
+  });
+
   it('save nothing of a pack before the record is read again, when it changed without the page knowing, and say so', async () => {
     const download = vi.fn(() => ok(file));
     const h = await page({ download });
@@ -332,7 +363,12 @@ describe('the evidence packs listed, when access changes', () => {
     await h.press();
     await settle();
     expect(clicks).not.toHaveBeenCalled();
-    expect(screen.getByText(CLEARED_LINE)).toBeTruthy();
+    // nothing was cleared: the pack is still listed, and the line stands under the table it was pressed in
+    const line = screen.getByText(clearedFileLine('changed', 'pack'));
+    expect(screen.queryByText(CLEARED_LINE)).toBeNull();
+    const table = screen.getByRole('table');
+    expect(table.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(screen.getByText(EVIDENCE_FOOTNOTE)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('say a pack that could not be checked was not saved, and ask for it anew at the next press', async () => {
@@ -459,6 +495,39 @@ describe('the recent entries of Home, when access changes', () => {
     await record.change(OTHER_ALLOWANCE);
     expect(screen.queryByText(TITLE)).toBeNull();
     expect(screen.getByRole('button', { name: HELD_RETRY })).toBeTruthy();
+  });
+});
+
+describe('the picker of a new chat, when a source may not be drawn', () => {
+  it('says so once for each source, by its name, under the rows that stay, and announces no count then', async () => {
+    const state = createClientState();
+    const parts = pagedClient(rowsOf(4, (index) => ({ sourceId: index % 2 === 0 ? 'a' : 'b', sourceAlias: index % 2 === 0 ? 'First' : 'Second' })), []);
+    const page = parts.client.listInvestigationPage;
+    const listInvestigationPage: ApiClient['listInvestigationPage'] = async (query) => {
+      const answered = await page(query);
+      return answered.ok ? { ok: true, value: { ...answered.value, items: answered.value.items.map((row) => under(row, TAGS)) } } : answered;
+    };
+    const record = heldRecord(state, { second: 'b' });
+    await record.readAgain();
+    render(
+      <ClientStateProvider state={state}>
+        <ApiClientProvider client={{ ...parts.client, listInvestigationPage }}>
+          {record.within(
+            <MemoryRouter>
+              <NewChatPicker anchor={{ current: document.body }} onClose={() => undefined} />
+            </MemoryRouter>,
+          )}
+        </ApiClientProvider>
+      </ClientStateProvider>,
+    );
+    await screen.findByRole('option', { name: /Case 1/ });
+    expect(screen.getByText(matchingText(4, false))).toBeTruthy();
+    await record.change(undefined);
+    expect(screen.queryByRole('option', { name: /Case 1/ })).toBeNull();
+    expect(screen.getByRole('option', { name: /Case 2/ })).toBeTruthy();
+    expect(screen.getByText(`First · ${UNREACHABLE}`)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: HELD_RETRY })).toHaveLength(1);
+    expect(screen.queryByText(matchingText(4, false))).toBeNull();
   });
 });
 
@@ -628,9 +697,38 @@ describe('the list of investigations, when access changes', () => {
     expect(listInvestigationPage.mock.calls.length).toBe(asked + 1);
     await record.change(undefined);
     expect(screen.queryByRole('link', { name: 'Case 1' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: HELD_RETRY })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: HELD_RETRY })).toHaveLength(1);
+    expect(screen.getByText(`Source source-a · ${UNREACHABLE}`)).toBeTruthy();
     await record.change(OTHER_ALLOWANCE);
     expect(await screen.findByRole('link', { name: 'Case 1' })).toBeTruthy();
+  });
+
+  it.each([
+    ['the list', '/investigations'],
+    ['the deleted list', '/investigations?deleted=1'],
+  ])('stands one line for each source in %s where its covered rows stood, and counts no rows then', async (_name, path) => {
+    const state = createClientState();
+    const gone = path.includes('deleted') ? { deletedAt: '2026-11-01T10:00:00.000Z', purgeAfter: '2026-12-01T10:00:00.000Z' } : {};
+    const parts = pagedClient(rowsOf(4, (index) => ({ sourceId: index % 2 === 0 ? 'a' : 'b', sourceAlias: index % 2 === 0 ? 'First' : 'Second', ...gone })), []);
+    const page = parts.client.listInvestigationPage;
+    const listInvestigationPage: ApiClient['listInvestigationPage'] = async (query) => {
+      const answered = await page(query);
+      return answered.ok ? { ok: true, value: { ...answered.value, items: answered.value.items.map((item) => under(item, TAGS)) } } : answered;
+    };
+    renderApp(path, { ...parts.client, listInvestigationPage }, state);
+    const record = heldRecord(state, { second: 'b' });
+    await screen.findByText('Case 1');
+    expect(screen.getByText(showing(4, 4))).toBeTruthy();
+    await record.change(undefined);
+    expect(screen.queryByText('Case 1')).toBeNull();
+    expect(screen.queryByText('Case 3')).toBeNull();
+    expect(screen.getByText('Case 2')).toBeTruthy();
+    expect(screen.getByText(`First · ${UNREACHABLE}`)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: HELD_RETRY })).toHaveLength(1);
+    expect(screen.queryByText(showing(4, 4))).toBeNull();
+    await record.changeSecond(undefined);
+    expect(screen.getByText(`Second · ${UNREACHABLE}`)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: HELD_RETRY })).toHaveLength(2);
   });
 
   it('gives a label only under the access it was read under, and reads it again under another', async () => {

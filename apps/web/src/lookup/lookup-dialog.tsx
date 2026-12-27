@@ -13,6 +13,7 @@ import { elapsedText, namesFor, rowsOf, type PanelState, type Step } from './loo
 import type { DialogOpening } from './lookup-store.js';
 import { useLookupFlow } from './use-lookup-flow.js';
 import type { LookupDestination } from '@neburyx/contracts';
+import { AfterQuiet, WaitingLine } from '../waiting.js';
 
 /** A group of radios is one stop of Tab: the checked one. */
 const FOCUSABLE = 'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled):not([type="radio"]), input[type="radio"]:checked:not(:disabled)';
@@ -223,6 +224,11 @@ export function LookupDialog({ client, request, destinations, listedAs, access, 
             <p>{notice.text}</p>
           </div>
         )}
+        {flow.waiting ? (
+          <AfterQuiet>
+            <WaitingLine word={LOOKUP_COPY.reading} />
+          </AfterQuiet>
+        ) : null}
         {flow.unchecked ? <HeldUnavailable onRetry={flow.retry} /> : null}
         {someNotSent && !flow.unchecked ? <p className="lookup-note">{LOOKUP_COPY.someNotSent}</p> : null}
         {sending && !withdrawn ? <p className="lookup-note">{LOOKUP_COPY.cancelNote}</p> : bare ? null : LOOKUP_COPY.notes.map((note) => <p key={note} className="lookup-note">{note}</p>)}

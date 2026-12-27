@@ -367,8 +367,17 @@
 
 .assistant-stored-hidden p,
 .held-notice p,
+.held-source p,
 .held-cleared {
   margin: 0;
+}
+
+.held-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+  color: var(--color-text-muted);
 }
 
 .assistant-stored-list {

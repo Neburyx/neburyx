@@ -11,6 +11,7 @@ import { HeldUnavailable } from '../../access/held-notice.js';
 import { RowMenu } from './row-menu.js';
 import { SAVED_COPY } from './saved-copy.js';
 import { UiIcon } from '../../shell/ui-icon.js';
+import { AfterQuiet } from '../../waiting.js';
 
 export interface TypologyActions {
   readonly run: (item: BuiltInDefinition) => void;
@@ -89,12 +90,13 @@ function TypologyWords({ item, client, sourceId, sourceName, mask, onRefused }: 
     if (answered) onRefused(refused);
   }, [answered, refused, onRefused]);
   if (definition === undefined) return <p className="patterns-error">{SAVED_COPY.typologyFailed}</p>;
-  if (state.kind === 'none' || state.kind === 'loading') {
-    return (
+  if (state.kind === 'none' || state.kind === 'loading' || state.kind === 'checking') {
+    const loading = (
       <p className="search-panel-note" role="status">
         {SAVED_COPY.typologyLoading}
       </p>
     );
+    return state.kind === 'checking' ? <AfterQuiet>{loading}</AfterQuiet> : loading;
   }
   if (state.kind === 'covered') return <HeldUnavailable onRetry={preview.retry} />;
   const masked = state.kind === 'invalid' ? maskedPropertiesOf(state.problems) : undefined;

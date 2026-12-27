@@ -5,6 +5,7 @@ import { CASE_REFERENCE_LABEL } from '../home/copy.js';
 import { utcDateTime } from '../views/format.js';
 import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { COLUMN_ACTIONS, COLUMN_DELETED, COLUMN_ENTITY, COLUMN_PURGES, COLUMN_SOURCE, COLUMN_TITLE, DELETED_TABLE_CAPTION, RESTORE, restoreLabel } from './copy.js';
+import { bySource } from '../access/list-held.js';
 import { CoveredRow } from './investigations-table.js';
 import { NO_ROW_LEFT, type InvestigationList } from './use-investigation-list.js';
 
@@ -76,9 +77,9 @@ export function DeletedTable({ items, profiles, busy, held, focusId, onFocusTake
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => {
+          {bySource(items, (item) => item.sourceId, held.mayDraw).map(({ row: item, covered }) => {
+            if (covered !== undefined) return <CoveredRow key={`covered:${covered.sourceId}`} columns={6} name={covered.rows[0]?.sourceAlias} onRetry={held.reread} />;
             const profile = profiles.get(item.sourceId);
-            if (!held.mayDraw(item)) return <CoveredRow key={item.id} columns={6} onRetry={held.reread} />;
             const type = item.startingEntity === null ? undefined : profile?.entityTypes.find((candidate) => candidate.type === item.startingEntity?.entityType);
             return (
               <tr key={item.id}>

@@ -40,6 +40,8 @@ export interface TableCsvState {
   readonly copy: CopyState;
   readonly exporting: ExportState;
   readonly ready: ReadyFile | undefined;
+  /** A press to save the ready file is out: what it loses is said as not saved. */
+  readonly saving: boolean;
   /** The key the next try sends: a new one for each export the person starts, the same one after an answer that never came. */
   readonly key: string;
   /** The export in flight, counted so that an answer to one that was dropped or replaced is set aside. */
@@ -55,7 +57,7 @@ export interface TableCsvState {
 }
 
 const IDLE = { kind: 'idle' } as const;
-const initial = (investigationId: string | null, workspace: string | number): TableCsvState => ({ investigationId, workspace, copy: IDLE, exporting: IDLE, ready: undefined, key: newExportKey(), attempt: 0, sentMasked: false, lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
+const initial = (investigationId: string | null, workspace: string | number): TableCsvState => ({ investigationId, workspace, copy: IDLE, exporting: IDLE, ready: undefined, saving: false, key: newExportKey(), attempt: 0, sentMasked: false, lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
 
 const stores = new WeakMap<ClientState, Store<TableCsvState>>();
 
@@ -76,7 +78,10 @@ function update(store: Store<TableCsvState>, change: (state: TableCsvState) => P
 const say = (state: TableCsvState, text: string): Pick<TableCsvState, 'said'> => ({ said: { text, count: state.said.count + 1 } });
 
 function dropFile(store: Store<TableCsvState>, why: OutOfDate): void {
-  update(store, (held) => ({ exporting: { kind: 'cleared', why }, ready: undefined, attempt: held.attempt + 1, key: newExportKey(), ...say(held, clearedFileLine(why)) }));
+  update(store, (held) => {
+    const unsaved = held.saving || held.exporting.kind === 'exporting' ? ('file' as const) : undefined;
+    return { exporting: { kind: 'cleared', why, unsaved }, ready: undefined, attempt: held.attempt + 1, key: newExportKey(), ...say(held, clearedFileLine(why, unsaved)) };
+  });
 }
 
 /** Closing the menu ends every message but the ready file (without the line of a failed download), its expiry and the copy confirmation, which ends by itself (T8). */
@@ -171,7 +176,7 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     state.presentation.setTableColumnsOpen(true);
   }, [state, store]);
 
-  const download = useCallback(async () => {
+  const save = useCallback(async () => {
     const ready = store.getState().ready;
     if (ready === undefined) return;
     // a download starting ends the line of the last one that failed
@@ -212,6 +217,15 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     // any other failure leaves the file kept: the box stays with Download CSV, which tries again, and says so
     update(store, (held) => (held.ready === ready && held.exporting.kind === 'ready' ? { exporting: { ...held.exporting, downloadFailed: true }, ...say(held, CSV_WORDS.downloadFailed.join(' ')) } : {}));
   }, [state, store, client, banner, exportAgain]);
+
+  const download = useCallback(async () => {
+    update(store, () => ({ saving: true }));
+    try {
+      await save();
+    } finally {
+      update(store, () => ({ saving: false }));
+    }
+  }, [store, save]);
 
   // Export again opened the menu: export what is listed now, once, unless Export cannot be used now
   useEffect(() => {

@@ -6,7 +6,8 @@ import { useApiClient } from '../../api/client-context.js';
 import { offersRetry } from '../../failure-notice.js';
 import { ListFailure } from '../list-failure.js';
 import { ownRows, useInvestigationList } from '../../investigations-page/use-investigation-list.js';
-import { HeldUnavailable } from '../../access/held-notice.js';
+import { HeldSource } from '../../access/held-notice.js';
+import { bySource } from '../../access/list-held.js';
 import { SEARCH_DEBOUNCE_MS } from '../../patterns/start-entity.js';
 import { ASSISTANT_PATH } from '../../shell/navigation.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../../lifecycle/copy.js';
@@ -270,7 +271,7 @@ export function NewChatPicker({ anchor, onClose }: NewChatPickerProps) {
         </label>
       </div>
       <p className="visually-hidden" role="status" aria-live="polite">
-        {state.items === undefined || state.loading || state.matching === undefined ? '' : matchingText(state.matching, query !== undefined)}
+        {state.items === undefined || state.loading || state.matching === undefined || rows.length < listed.length ? '' : matchingText(state.matching, query !== undefined)}
       </p>
       <div className="new-chat-rows">
         {state.failure?.where === 'first' ? (
@@ -293,7 +294,7 @@ export function NewChatPicker({ anchor, onClose }: NewChatPickerProps) {
             ))}
           </ul>
         )}
-        {rows.length < listed.length ? <HeldUnavailable onRetry={list.reread} /> : null}
+        {bySource(listed, (row) => row.sourceId, list.mayDraw).map(({ covered }) => (covered === undefined ? null : <HeldSource key={covered.sourceId} name={covered.rows[0]?.sourceAlias} onRetry={list.reread} />))}
         {shown && state.nextCursor !== null ? (
           <div className="new-chat-more">
             {state.failure?.where === 'more' ? <p className="new-chat-note" role="alert">{NEW_CHAT_COPY.moreFailed}</p> : null}

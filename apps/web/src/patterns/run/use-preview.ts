@@ -10,13 +10,15 @@ import { useClientStateWhenProvided } from '../../state/context.js';
 export type PreviewState =
   | { readonly kind: 'none' }
   | { readonly kind: 'loading' }
+  /** The words are here and access is being checked before they are drawn. */
+  | { readonly kind: 'checking' }
   | { readonly kind: 'ready'; readonly preview: PatternPreview }
   | { readonly kind: 'invalid'; readonly problems: readonly PatternProblem[] }
   | { readonly kind: 'failed'; readonly failure: ApiFailure }
   /** The words arrived and may not be drawn under the access the record gives now. */
   | { readonly kind: 'covered' };
 
-type Answered = Exclude<PreviewState, { kind: 'ready' | 'covered' }> | { readonly kind: 'ready'; readonly held: Held<PatternPreview> };
+type Answered = Exclude<PreviewState, { kind: 'ready' | 'covered' | 'checking' }> | { readonly kind: 'ready'; readonly held: Held<PatternPreview> };
 
 export interface Preview {
   readonly state: PreviewState;
@@ -62,7 +64,7 @@ export function usePatternPreview(client: ApiClient, sourceId: string, mask: boo
   if (state.kind !== 'ready') return { state, retry: askAgain };
   if (shown.content !== undefined) return { state: { kind: 'ready', preview: shown.content }, retry: askAgain };
   return {
-    state: { kind: shown.why === 'checking' ? 'loading' : 'covered' },
+    state: { kind: shown.why === 'checking' ? 'checking' : 'covered' },
     // words that were dropped are asked for again; what could not be checked is judged again
     retry: shown.why === 'unchecked' ? shown.retry : askAgain,
   };

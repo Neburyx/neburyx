@@ -32,7 +32,7 @@ import { useStartEntity } from './use-start-entity.js';
 import { askedOnce } from '../../access/held-access.js';
 import { definitionRunRequest, savedRunRequest } from '../../access/runs-held.js';
 import { useRunOnScreen } from '../../access/use-run-on-screen.js';
-import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../../access/held-notice.js';
+import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice, HeldChecking } from '../../access/held-notice.js';
 
 /** What the panel writes under its own heading while a screen of the run shows. */
 export interface RunHeader {
@@ -298,7 +298,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
 
   let body: React.ReactNode;
   if ((screen === 'heavy' && kept.heavy === undefined) || (screen === 'result' && shown === undefined)) {
-    body = kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : null;
+    body = kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : kept.checking ? <HeldChecking /> : null;
   } else if (screen === 'outOfDate' && reasons !== undefined) {
     const own = saved?.item.ownedByYou === true;
     body = <OutOfDate reasons={reasons} offer={saved?.item.kind !== 'definition' ? undefined : own ? 'change' : 'copy'} onChange={() => saved?.onChangePattern()} onCopyAndChange={() => saved?.onCopyAndChange()} roleLine={viewerLine} editOff={editOff} />;

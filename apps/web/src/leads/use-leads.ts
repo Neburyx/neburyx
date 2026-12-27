@@ -21,6 +21,8 @@ export interface Leads {
   readonly retry: () => void;
   /** Set where what was read cannot be drawn now; it asks again. */
   readonly held: (() => void) | undefined;
+  /** The leads are here and access is being checked before they are drawn. */
+  readonly checking: boolean;
 }
 
 const inFlight = new WeakMap<ApiClient, Map<string, Promise<LeadsAnswer>>>();
@@ -67,5 +69,5 @@ export function useLeads({ investigationId, runId, mask }: { readonly investigat
   const judged = useKept(clientState, state.kind === 'ready' ? state.held : undefined, retry);
 
   // what may not be drawn is read again, or waits for the person
-  return { state: drawnOf(state, judged.content), held: judged.withheld === 'unchecked' ? judged.retry : undefined, retry };
+  return { state: drawnOf(state, judged.content), held: judged.withheld === 'unchecked' ? judged.retry : undefined, checking: judged.withheld === 'checking', retry };
 }

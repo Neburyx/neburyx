@@ -1,5 +1,5 @@
 import { heldAccessOf, type HeldAccess } from '../access/held-access.js';
-import { ClearedLine, HeldNotice, HeldUnavailable, clearedLine } from '../access/held-notice.js';
+import { ClearedLine, HeldNotice, HeldUnavailable, clearedLine, HeldChecking } from '../access/held-notice.js';
 import { clearedOf, useResult } from '../access/lookup-held.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -12,9 +12,10 @@ export function LookupPanelContent({ store }: { readonly store: LookupStore }) {
   return held === undefined ? null : <Result held={held} onClose={store.closePanel} />;
 }
 
-/** While it is read nothing stands there; a source that gives no tag is unavailable, and anything else that cannot be compared says so. */
+/** A check that lasts says so; a source that gives no tag is unavailable, and anything else that cannot be compared says so. */
 function insteadOf(why: ReturnType<typeof useResult>['why'], access: HeldAccess | undefined, sourceId: string | null, retry: () => void) {
-  if (why === undefined || why === 'checking') return null;
+  if (why === undefined) return null;
+  if (why === 'checking') return <HeldChecking />;
   if (why !== 'unchecked') return <ClearedLine text={clearedLine(why)} />;
   return access?.untagged(sourceId) === true ? <HeldUnavailable onRetry={retry} /> : <HeldNotice why="unchecked" onRetry={retry} />;
 }

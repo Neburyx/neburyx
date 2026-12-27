@@ -32,7 +32,7 @@ const START: ChatListState = { rows: [], nextCursor: null, first: 'loading', fir
  * The caller's chats for a search text (none for no search), read again whenever `trigger` changes or `reload` is called. Only the answer of the newest read is applied: a stale one is dropped. A cursor the server no longer accepts
  * (`CURSOR_INVALIDATED`) starts again from the first page, keeping the rows on screen until it answers.
  */
-export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly hidden: boolean; /** Set where rows are left out and nothing more is read by itself; it asks again. */ readonly held: (() => void) | undefined; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void } {
+export function useChatList(query: string | undefined, trigger: unknown): { readonly state: ChatListState; readonly hidden: boolean; /** Set where rows are left out and nothing more is read by itself: their sources, and what asks again. */ readonly held: { readonly sources: readonly { readonly sourceId: string; readonly name: string }[]; readonly again: () => void } | undefined; readonly reload: () => void; readonly turnAnswered: (investigationId: string | null) => void; readonly refreshIfOld: () => void; readonly loadMore: () => void } {
   const client = useApiClient();
   const access = heldAccessOf(useClientState());
   const personRecord = useStoreSelector(access.record, (value) => value);
@@ -187,5 +187,8 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
     setReloads((count) => count + 1);
   }, [access]);
 
-  return { state: shown, hidden, held: stuck ? retryHeld : undefined, reload, turnAnswered, refreshIfOld, loadMore };
+  const out = new Map(state.rows.filter((row) => standingOf(row) !== 'current').map((row) => [row.sourceId, row.sourceAlias]));
+  const leftOut = stuck ? { sources: [...out].map(([sourceId, name]) => ({ sourceId, name })), again: retryHeld } : undefined;
+
+  return { state: shown, hidden, held: leftOut, reload, turnAnswered, refreshIfOld, loadMore };
 }

@@ -22,7 +22,7 @@ import { labelOf } from '../form-model.js';
 import { definitionStartType, type ReadablePattern } from './saved-model.js';
 import type { SavedAsk, SavedRunStore, SavedRunView, SavedStop } from './saved-run-store.js';
 import { useRunOnScreen } from '../../access/use-run-on-screen.js';
-import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../../access/held-notice.js';
+import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice, HeldChecking } from '../../access/held-notice.js';
 import { useClientStateWhenProvided } from '../../state/context.js';
 
 /** The type of entity a saved pattern starts from: its definition's start type, or the type its built-in pattern is bound to. */
@@ -102,7 +102,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
         </button>
       </div>
       {kept.cleared === undefined ? null : <ClearedLine text={clearedLine(kept.cleared)} />}
-      {kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : null}
+      {kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : kept.checking ? <HeldChecking /> : null}
       {reasons !== undefined ? <OutOfDate reasons={reasons} offer={undefined} onChange={onBack} onCopyAndChange={onBack} /> : null}
       {asks && startType !== undefined && reasons === undefined ? (
         <>

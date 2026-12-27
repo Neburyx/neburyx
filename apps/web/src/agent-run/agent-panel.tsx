@@ -1,5 +1,5 @@
 import { useRestricted } from '../access/held-access.js';
-import { HeldNotice } from '../access/held-notice.js';
+import { HeldNotice, HeldChecking } from '../access/held-notice.js';
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { AgentRunContinuationResponse, AgentRunStatusResponse } from '@neburyx/contracts';
 import { useClientState } from '../state/context.js';
@@ -136,7 +136,7 @@ function runViewOf(session: RunSession | undefined, held: RunSessionState, repli
       if (replies.withheld !== undefined)
         return (
           <>
-            <div className="agent-body">{replies.withheld === 'checking' ? null : <HeldNotice why={replies.withheld} onRetry={replies.retry} announced />}</div>
+            <div className="agent-body">{replies.withheld === 'checking' ? <HeldChecking /> : <HeldNotice why={replies.withheld} onRetry={replies.retry} announced />}</div>
             <AgentFoot />
           </>
         );

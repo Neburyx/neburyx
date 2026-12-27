@@ -19,7 +19,6 @@ import { EvidencePackDrawer } from './evidence-pack-drawer.js';
 import { EvidencePacksRolePanel, EvidencePacksTab } from './evidence-packs-tab.js';
 import { useRows } from '../access/list-held.js';
 import { downloadListedPack } from '../access/packs-held.js';
-import { ClearedLine } from '../access/held-notice.js';
 import { clearedFileLine } from '../exports/copy.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { SavedViewsTab } from './saved-views-tab.js';
@@ -94,7 +93,7 @@ export function InvestigationsPage() {
         setDownloading(undefined);
         if (result.ok) {
           const released = result.value;
-          if (!released.saved && released.why !== 'not-wanted') setDownloadRefused(clearedFileLine(released.why === 'unchecked' ? 'unresolved' : released.why));
+          if (!released.saved && released.why !== 'not-wanted') setDownloadRefused(clearedFileLine(released.why === 'unchecked' ? 'unresolved' : released.why, 'pack'));
           return;
         }
         if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') markChanged(packId);
@@ -294,10 +293,12 @@ export function InvestigationsPage() {
     emptyMessage.current?.focus();
     focusTaken();
   }, [focusId, items, focusTaken, state.refocusFirst]);
+  // a count must not stand over rows that are not there
+  const covered = items?.some((item) => !list.mayDraw(item)) === true;
   // with no grant left, what was said of a row names work the person may no longer read
   const statusText = notGranted
     ? ''
-    : (state.note ?? arrival ?? (items === undefined || grants.status === 'reading' ? (state.failure === undefined && unidentified === undefined ? LOADING : '') : items.length === 0 || state.matching === undefined ? '' : showing(items.length, state.matching)));
+    : (state.note ?? arrival ?? (items === undefined || grants.status === 'reading' ? (state.failure === undefined && unidentified === undefined ? LOADING : '') : items.length === 0 || state.matching === undefined || covered ? '' : showing(items.length, state.matching)));
 
   // a signed-in person with nothing at all, on the list they arrive at
   const nothingYet = signedIn && isDefault(filters) && grants.status === 'read' && !notGranted && items?.length === 0 && !state.loading && !state.refocusFirst && state.failure === undefined;
@@ -476,8 +477,8 @@ export function InvestigationsPage() {
             viewOnly
               ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, panel: <EvidencePacksRolePanel /> }
               : packs.state.status?.available === false
-              ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, unavailable: EVIDENCE_TAB_WHY, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} downloading={downloading} /> }
-              : { id: TABS.evidence, label: packsCount === undefined ? TAB_EVIDENCE_PACKS : `${TAB_EVIDENCE_PACKS} (${packsCount})`, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} downloading={downloading} /> },
+              ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, unavailable: EVIDENCE_TAB_WHY, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} downloading={downloading} sources={sources} refused={drawerRow === undefined ? downloadRefused : undefined} /> }
+              : { id: TABS.evidence, label: packsCount === undefined ? TAB_EVIDENCE_PACKS : `${TAB_EVIDENCE_PACKS} (${packsCount})`, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} downloading={downloading} sources={sources} refused={drawerRow === undefined ? downloadRefused : undefined} /> },
           ]}
         />
       {drawerRow === undefined && downloadFailure !== undefined ? (
@@ -486,7 +487,6 @@ export function InvestigationsPage() {
           <FailureNotice failure={downloadFailure} />
         </div>
       ) : null}
-      {drawerRow === undefined && downloadRefused !== undefined ? <ClearedLine text={downloadRefused} /> : null}
       {drawerRow === undefined ? null : <EvidencePackDrawer client={client} row={drawerRow} found={packs.state.changed.has(drawerRow.id)} onClose={closePack} onChanged={markChanged} onGone={packGone} onDownload={downloadPack} downloading={downloading} downloadFailure={downloadFailure} downloadRefused={downloadRefused} />}
     </section>
   );

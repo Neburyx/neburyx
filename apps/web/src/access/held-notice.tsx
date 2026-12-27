@@ -1,7 +1,9 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useId, useRef, type RefObject } from 'react';
 import { SOURCE_UNAVAILABLE_ENTRIES } from '@neburyx/contracts';
 import type { Standing } from './held-access.js';
-import { ACCESS_CHANGED_LINE, CLEARED_LINE, HELD_RETRY, HELD_TRY_AGAIN, UNCHECKED_LINE } from './copy.js';
+import { ACCESS_CHANGED_LINE, CLEARED_LINE, HELD_RETRY, HELD_TRY_AGAIN, heldSourceLine, UNCHECKED_LINE } from './copy.js';
+import { AfterQuiet, WaitingLine } from '../waiting.js';
+import { READING_AGAIN } from '../waiting-copy.js';
 
 /** `unresolved` also says that something it names is no longer there for this person. */
 export type HeldWhy = Exclude<Standing, 'current'>;
@@ -51,6 +53,28 @@ export function HeldUnavailable({ onRetry }: { readonly onRetry: () => void }) {
     <div className="held-notice">
       <p>{SOURCE_UNAVAILABLE_ENTRIES.unreachable.message}</p>
       <button type="button" className="ask-continue" onClick={onRetry}>
+        {HELD_RETRY}
+      </button>
+    </div>
+  );
+}
+
+/** Stands where something kept is being checked, in a panel that has no loading state of its own. */
+export function HeldChecking() {
+  return (
+    <AfterQuiet>
+      <WaitingLine word={READING_AGAIN} />
+    </AfterQuiet>
+  );
+}
+
+/** Stands once in a list for the rows of one source that may not be drawn now. */
+export function HeldSource({ name, onRetry }: { readonly name: string | undefined; readonly onRetry: () => void }) {
+  const line = useId();
+  return (
+    <div className="held-source">
+      <p id={line}>{heldSourceLine(name, SOURCE_UNAVAILABLE_ENTRIES.unreachable.message)}</p>
+      <button type="button" className="link" aria-describedby={line} onClick={onRetry}>
         {HELD_RETRY}
       </button>
     </div>

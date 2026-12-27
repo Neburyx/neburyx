@@ -38,9 +38,9 @@ import {
   evidenceRetentionUntil,
 } from './copy.js';
 import { madeOf } from '../access/gate.js';
-import { useRows } from '../access/list-held.js';
+import { bySource, useRows } from '../access/list-held.js';
 import { useClientStateWhenProvided } from '../state/context.js';
-import { HeldUnavailable } from '../access/held-notice.js';
+import { ClearedLine, HeldSource } from '../access/held-notice.js';
 import { packSize, utcDate } from './evidence-format.js';
 import type { EvidencePacks } from './use-evidence-packs.js';
 
@@ -95,7 +95,7 @@ function UnavailablePanel({ reason }: { readonly reason: string }) {
 }
 
 /** The evidence packs of the caller, newest first, with the state of the capability: not available, empty, paged. */
-export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { readonly downloading?: string | undefined; readonly packs: EvidencePacks; readonly onOpen?: ((packId: string, opener: HTMLElement) => void) | undefined; readonly onDownload?: ((packId: string) => void) | undefined }) {
+export function EvidencePacksTab({ packs, onOpen, onDownload, downloading, sources = [], refused }: { /** Why the last press saved nothing, said under the table it was pressed in. */ readonly refused?: string | undefined; readonly sources?: readonly { readonly id: string; readonly alias: string }[] | undefined; readonly downloading?: string | undefined; readonly packs: EvidencePacks; readonly onOpen?: ((packId: string, opener: HTMLElement) => void) | undefined; readonly onDownload?: ((packId: string) => void) | undefined }) {
   const { state, showMore, retry, retryStatus, focusTaken } = packs;
   const table = useRef<HTMLTableElement>(null);
   const access = useRows(useClientStateWhenProvided());
@@ -180,24 +180,30 @@ export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { r
                     </td>
                   </tr>
                 ) : (
-                  items.map((row) => {
-                    const pack = access.content(row.held);
-                    // the row's words are the source's: while it may not be offered the row says only that
-                    if (pack === undefined) {
+                  // a row's words are its source's: while they may not be offered the source says only that, once
+                  bySource(
+                    items,
+                    (row) => madeOf(row.held).sourceId ?? '',
+                    (row) => access.content(row.held) !== undefined,
+                  ).map(({ row, covered }) => {
+                    if (covered !== undefined) {
                       return (
-                        <tr key={row.id}>
+                        <tr key={`covered:${covered.sourceId}`}>
                           <td colSpan={7}>
-                            <HeldUnavailable
+                            <HeldSource
+                              name={sources.find((source) => source.id === covered.sourceId)?.alias}
                               onRetry={() => {
                                 access.reread();
                                 // a row that came without tags can only be read again
-                                if (madeOf(row.held).under === undefined) retry();
+                                if (covered.rows.some((hidden) => madeOf(hidden.held).under === undefined)) retry();
                               }}
                             />
                           </td>
                         </tr>
                       );
                     }
+                    const pack = access.content(row.held);
+                    if (pack === undefined) return null;
                     const changed = pack.signature === 'stored-copy-changed' || state.changed.has(row.id);
                     return (
                       <tr key={pack.packId}>
@@ -232,6 +238,7 @@ export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { r
               </tbody>
             </table>
           </div>
+          {refused === undefined ? null : <ClearedLine text={refused} />}
           {state.nextCursor === null ? null : (
             <button type="button" className="secondary investigations-more" aria-busy={state.loadingMore ? true : undefined} onClick={showMore}>
               {state.loadingMore ? LOADING_MORE : SHOW_MORE}

@@ -8,7 +8,7 @@ import { ASSISTANT_PATH } from '../../shell/navigation.js';
 import { useClientState } from '../../state/context.js';
 import { useStoreSelector } from '../../state/store.js';
 import { cuts } from '../../cut/cut-text.js';
-import { HeldUnavailable } from '../../access/held-notice.js';
+import { HeldSource } from '../../access/held-notice.js';
 import { ListFailure } from '../list-failure.js';
 import { useAssistantSession } from '../assistant-session.js';
 import { groupChats } from './chat-groups.js';
@@ -263,7 +263,7 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
             {CHAT_LIST_COPY.loading}
           </p>
         ) : null}
-        {held === undefined ? null : <HeldUnavailable onRetry={held} />}
+        {held?.sources.map((source) => <HeldSource key={source.sourceId} name={source.name} onRetry={held.again} />)}
         {chats.first === 'failed' ? <ListFailure failure={chats.firstFailure ?? { code: 'UNEXPECTED_FAILURE' }} onRetry={reload} /> : null}
         {groups.map((grouped) => (
           <div key={grouped.group} className="chat-list-group">

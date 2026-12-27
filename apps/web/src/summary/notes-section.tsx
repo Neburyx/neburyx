@@ -10,7 +10,7 @@ import { failureWords } from '../failure-words.js';
 import { HeldNotice } from '../access/held-notice.js';
 import { SUMMARY_COPY } from './copy.js';
 import { useNotes, type NotesStage } from './use-notes.js';
-import { LoadingBlock, NotesShape } from '../waiting.js';
+import { LoadingBlock, NotesShape, useQuiet } from '../waiting.js';
 
 type Entry = AiNotesResponse['entries'][number];
 type Citation = Entry['sentences'][number]['citations'][number];
@@ -38,6 +38,7 @@ export function NotesSection({ copies, sourceId, request }: { readonly copies: n
   const drawn = drawnKeys(graph);
   const held = new Set([...investigation.nodeRefs.map(elementKey), ...investigation.edgeRefs.map(edgeKey)]);
   const entries = entriesOf(model.stage);
+  const quiet = useQuiet(model.checking);
   const press = (citation: Citation): void => {
     if (drawn.has(keyOf(citation))) state.presentation.select([keyOf(citation)]);
   };
@@ -46,7 +47,7 @@ export function NotesSection({ copies, sourceId, request }: { readonly copies: n
       <summary ref={heading}>{SUMMARY_COPY.notesTitle}</summary>
       <p className="summary-note">{SUMMARY_COPY.notesRebuilt}</p>
       {model.held === undefined ? null : <HeldNotice why="unchecked" onRetry={model.held} announced />}
-      {model.held === undefined && model.stage.kind === 'loading' && entries === undefined ? (
+      {model.held === undefined && model.stage.kind === 'loading' && entries === undefined && !quiet ? (
         <LoadingBlock sentence={SUMMARY_COPY.notesLoading}>
           <NotesShape />
         </LoadingBlock>
