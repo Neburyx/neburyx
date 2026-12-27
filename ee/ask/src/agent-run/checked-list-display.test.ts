@@ -120,6 +120,9 @@ describe('every display reads again through the gate and stores nothing', () => 
     expect(await rig(store, { failure: new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' }) }).refusal()).toEqual({ code: 'AUDIT_UNAVAILABLE', reason: undefined });
     expect(await rig(store, { failure: new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' }) }).refusal()).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
     expect(await rig(store, { failure: new Error('timed out') }).refusal()).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
+    // the host's gate answers with its own error, not the extension's: its code is kept
+    const unrecorded = Object.assign(new Error('not recorded'), { code: 'AUDIT_UNAVAILABLE' });
+    await expect(rig(store, { failure: unrecorded }).list()).rejects.toBe(unrecorded);
     expect(JSON.stringify([...store.rows.values()])).toBe(before);
   });
 

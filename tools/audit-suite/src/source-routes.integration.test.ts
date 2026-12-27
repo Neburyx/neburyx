@@ -25,7 +25,7 @@ import { facetRowOf } from '../../../services/api/src/testing/search-fixtures.js
 import { SERVER_ROW } from '../../../services/api/src/testing/source-tester.js';
 import { expectNothingMarked } from './marked-events.js';
 import { RECORDS_HOST, useMarkedInstallations } from './marked-installations.js';
-import { callsOf, DENIED, durable, proveCall, waitedOn, proveWaits, queued, settled, unsigned, type Call, type Calls } from './route-calls.js';
+import { callsOf, DENIED, durable, expectUnrecorded, proveCall, waitedOn, proveWaits, queued, settled, unsigned, type Call, type Calls } from './route-calls.js';
 import { documentProblems, eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
@@ -259,6 +259,12 @@ const masked = (what: string, status: number, events: readonly Expected[], ask: 
   refusal: [...others.refusal, notRevealing(status, events, ask, others.holdsValues && hidesOwner)],
 });
 
+/** The group whose first call, for these rows, answers as the route documents. */
+const firstAnswers = (group: { readonly success: readonly Call[]; readonly refusal: readonly Call[] }, unrecorded: Call['unrecorded']) => ({
+  ...group,
+  success: group.success.map((call, at) => (at === 0 && unrecorded !== undefined ? { ...call, unrecorded } : call)),
+});
+
 /** The same request sent a second time, under the key of the first. */
 const repeated = (ask: Ask): Call =>
   signed('repeated under its key', 200, [durable('request.replay')], async (world, mask) => {
@@ -331,6 +337,11 @@ const approval = async (world: World, mask: false | undefined): Promise<string> 
 };
 const sends: Ask = async (world, mask) => post('/v1/lookup/send', { approvalToken: await approval(world, mask) });
 const SEND_EVENTS = [durable('entity.load'), durable('lookup.send'), durable('lookup.outcome')];
+/** A lookup that was not recorded says whether it left, and is not offered again. */
+const SEND_UNRECORDED: Call['unrecorded'] = {
+  'lookup.send success': (answer) => expectUnrecorded(answer, 'lookup.send success', { sent: false, dispatched: 'no' }),
+  'lookup.outcome success': (answer) => expectUnrecorded(answer, 'lookup.outcome success', { sent: true, dispatched: 'yes' }),
+};
 
 const INDEXES = durable('source.schema_indexes');
 const times = (count: number, event: Expected): readonly Expected[] => Array.from({ length: count }, () => event);
@@ -362,16 +373,17 @@ const CALLS: Calls = {
   },
   'POST /v1/sources/:id/test': {
     success: [
-      needing(
-        'tested source',
-        signed(
+      needing('tested source', {
+        ...signed(
           'of a source that fits its mapping',
           200,
           // the duplicates are looked for once for each entity type, and the degree is probed once for each end of each relationship type
           [durable('source.capabilities'), durable('source.privileges', 'failed'), durable('source.schema_tokens'), INDEXES, ...times(4, durable('source.stable_id_duplicates')), ...times(4, durable('source.degree_probe'))],
           async () => ({ method: 'POST', url: '/v1/sources/demo/test' }),
         ),
-      ),
+        // a check of the login's privileges that failed keeps its own answer: the report, with nothing verified
+        unrecorded: { 'source.privileges failed': (answer) => expect(answer.json()).toMatchObject({ outcome: 'warn', readOnlyCheck: 'not-verified', loginCanWrite: null }) },
+      }),
     ],
     refusal: [unsigned('POST', '/v1/sources/demo/test'), unknownSource('source.test', async () => ({ method: 'POST', url: `/v1/sources/${OTHER}/test` }))],
   },
@@ -479,7 +491,7 @@ const CALLS: Calls = {
       signed('after the grant on the source was lost', 404, [queued('lookup.prepare', 'denied')], withoutGrant(prepares)),
     ],
   }),
-  'POST /v1/lookup/send': masked('of what was approved', 200, [INDEXES, ...SEND_EVENTS], sends, {
+  'POST /v1/lookup/send': firstAnswers(masked('of what was approved', 200, [INDEXES, ...SEND_EVENTS], sends, {
     success: [signed('to a destination whose address holds the marker', 200, [INDEXES, ...SEND_EVENTS], sends, sentMarked)],
     refusal: [
       unsigned('POST', '/v1/lookup/send', { approvalToken: 'not-a-token' }),
@@ -491,7 +503,7 @@ const CALLS: Calls = {
       }),
       signed('by a Viewer', 403, [queued('lookup.send', 'denied')], asViewer(sends)),
     ],
-  }),
+  }), SEND_UNRECORDED),
   'POST /v1/lookup/deny': {
     success: [signed('of what was prepared', 200, [queued('lookup.approval', 'refused')], async (world) => post('/v1/lookup/deny', { approvalToken: await approval(world, undefined) }))],
     refusal: [unsigned('POST', '/v1/lookup/deny', { approvalToken: 'not-a-token' }), signed('with a token that was not issued', 400, [], async () => post('/v1/lookup/deny', { approvalToken: 'not-a-token' }))],

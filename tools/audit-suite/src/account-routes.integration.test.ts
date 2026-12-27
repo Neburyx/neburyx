@@ -115,9 +115,12 @@ const passwordChange = (what: string, currentPassword: string, status: number, e
 
 /** A sign-in from the identity provider answers a redirect either way: one that was not recorded leads back to the sign-in page as failed, with no session. */
 const refusedSignIn = (answer: Answer): void => {
-  expect(answer.headers['location']).toMatch(/^\/sign-in\?outcome=failed&traceId=/);
-  expect(String(answer.headers['set-cookie'] ?? '')).not.toContain('nbx_session');
+  const trace = String(answer.headers['x-trace-id']);
+  expect([answer.statusCode, answer.headers['location']], answer.body).toEqual([303, `/signin?outcome=failed&traceId=${trace}`]);
+  expect([answer.headers['set-cookie']].flat().filter((line) => /nbx_session=[^;]/u.test(String(line)))).toEqual([]);
 };
+
+const SIGN_IN_UNRECORDED = { 'auth.signin success': refusedSignIn, 'user.role.changed success': refusedSignIn };
 
 const CALLS: Calls = {
   'GET /healthz': { success: [asked('/healthz')] },
@@ -214,7 +217,7 @@ const CALLS: Calls = {
       {
         what: 'a first sign-in',
         mode: 'sso',
-        unrecorded: refusedSignIn,
+        unrecorded: SIGN_IN_UNRECORDED,
         arrange: async (app) => (await app.returnedFromProvider(app.people.first)).present,
         status: 303,
         // a new person's role is given by the groups, so the first sign-in records it beside the teams
@@ -223,7 +226,7 @@ const CALLS: Calls = {
       {
         what: 'a sign-in that gives another role',
         mode: 'sso',
-        unrecorded: refusedSignIn,
+        unrecorded: SIGN_IN_UNRECORDED,
         arrange: async (app) => {
           await app.signIn(app.people.first);
           await app.sql(`UPDATE users SET role = 'viewer' WHERE subject = $1`, [app.people.first]);
@@ -354,6 +357,10 @@ describe('the check of when a row is written', () => {
     });
     const app = await install('user_based', INSTALL);
     await expect(proveWaits(app, { ...doesNotWait, status: 200 }, 'auth.signout success')).rejects.toThrow('answered without auth.signout success stored');
+    await behind;
+    // nor does an answer of its own stand in for the wait
+    const excused = { ...doesNotWait, status: 200, unrecorded: { 'auth.signout success': () => undefined } };
+    await expect(proveWaits(app, excused, 'auth.signout success')).rejects.toThrow('auth.signout success was not waited for');
     await behind;
   });
 });

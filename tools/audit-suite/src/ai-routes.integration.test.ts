@@ -3,9 +3,10 @@ import type { AddressInfo } from 'node:net';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentRunContinuationResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, askAnswerSchema, assistantTurnAnswerSchema, copyToNotesResponseSchema, entityViewKey, HEAVY_STEP_PERCENT_VARIABLE, summaryResponseSchema, savedCheckedListResponseSchema } from '@neburyx/contracts';
+import { agentRunContinuationResponseSchema, ERROR_TABLE, agentRunStartResponseSchema, agentRunStatusResponseSchema, askAnswerSchema, assistantTurnAnswerSchema, copyToNotesResponseSchema, entityViewKey, HEAVY_STEP_PERCENT_VARIABLE, summaryResponseSchema, savedCheckedListResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
+import { rows } from '../../../services/api/src/testing/database.js';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import { CLASSIFY_ONE, DONE, ROUTE_TO_W1 } from '../../../services/api/src/testing/ai-delivery-paths.js';
 import { startModelStub } from '../../../services/api/src/testing/ai-delivery-rig.js';
@@ -201,6 +202,26 @@ const sending =
     return () => world.app.call(world.session, sent);
   };
 
+/** The answer that is still given when its event cannot be stored: exactly this. */
+const released = (status: number, body: object) => (answer: Answer): void => {
+  expect(answer.statusCode, answer.body).toBe(status);
+  expect(JSON.parse(answer.body)).toStrictEqual(body);
+};
+
+const TRACE_ID: unknown = expect.stringMatching(/./u);
+
+/** A continue that is refused before any source is read. */
+const CONTINUE_REFUSED = { error: { code: 'INVALID_REQUEST', message: 'This continue is no longer valid. Ask the question again.', retryable: false, traceId: TRACE_ID, details: { reason: 'continue-invalid' } } };
+
+/** A stream that had begun says it in its last line, after a step line that carries nothing but its number and phase. */
+const cutStream = (answer: Answer): void => {
+  expect(answer.statusCode, answer.body).toBe(200);
+  expect(answer.body.trimEnd().split('\n').map((line): unknown => JSON.parse(line))).toStrictEqual([
+    { event: 'step', n: 1, phase: 'routing' },
+    { event: 'error', code: 'AUDIT_UNAVAILABLE', message: ERROR_TABLE.AUDIT_UNAVAILABLE.message, retryable: true, traceId: TRACE_ID },
+  ]);
+};
+
 /** A continue token of the right shape that this application signed for no question. */
 const UNISSUED_TOKEN = `9999999999999.${'0'.repeat(64)}`;
 
@@ -350,6 +371,37 @@ let held: readonly string[] = [];
 /** The kinds of the figures a saved checked list shows, each once. */
 const figureKinds = (answer: Answer): readonly string[] => [...new Set(savedCheckedListResponseSchema.parse(answer.json()).list.items.flatMap((item) => item.figures.map((figure) => figure.kind)))].sort();
 
+/** A cancel of a run that waits, and what it answers when the end of the run, or the expiry of its record, cannot be stored. */
+function cancelOfAWaitingRun(): Call {
+  let left: { readonly world: World; readonly runId: string } | undefined;
+  const run = (): { readonly world: World; readonly runId: string } => {
+    if (left === undefined) throw new Error('no run was made to wait');
+    return left;
+  };
+  return {
+    ...running('of a run that waits', 200, [durable('agent.run.closed', 'partial'), durable('agent.run.expired')], [], async (world) => {
+      const made = await waiting(world);
+      left = { world, runId: made.runId };
+      return {
+        request: () => world.app.call(world.session, post(`${made.url}/cancel`, {})),
+        ran: () => reaches(world, made.id, made.runId, /^cancelled$/u),
+      };
+    }),
+    unrecorded: {
+      // the run ends failed, and gives no result
+      'agent.run.closed partial': (answer) => released(200, { runId: run().runId, outcome: 'already-ended', state: 'failed' })(answer),
+      // the record stays, unmarked, for the next start, end or read of a run to try again
+      'agent.run.expired success': async (answer) => {
+        const { world, runId } = run();
+        released(200, { runId, outcome: 'cancelled', state: 'cancelled' })(answer);
+        const stored = await rows(world.app.database.ownerUrl, "SELECT expiry_logged, steps <> '[]'::jsonb AS kept FROM agent_runs WHERE id = $1", [runId]);
+        expect(stored).toStrictEqual([{ expiry_logged: false, kept: true }]);
+      },
+    },
+  };
+}
+
+
 /** A route of one run, called on a finished one, and the calls it refuses. */
 const ofRun = (part: string, events: readonly Expected[], refused: string): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
   success: [signed('of a finished run', 200, events, sending(async (world) => get(`${(await finished(world)).url}${part}`)))],
@@ -380,13 +432,13 @@ const CALLS: Calls = {
         await world.app.sql(`UPDATE users SET role = 'viewer' WHERE id = $1`, [world.session.userId]);
         return ask;
       })),
-      needing('model down', signed('with the model failing', 200, [durable('ask.classify', 'failed'), durable('ask.question', 'refused')], sending(async () => ask), (answer) => expect(answer.json()).toMatchObject({ refused: { cause: 'model-failed' } }))),
+      needing('model down', { ...signed('with the model failing', 200, [durable('ask.classify', 'failed'), durable('ask.question', 'refused')], sending(async () => ask), (answer) => expect(answer.json()).toMatchObject({ refused: { cause: 'model-failed' } })), unrecorded: { 'ask.question refused': released(200, { refused: { cause: 'model-failed', sentence: 'The model could not process this question. Nothing was run.' } }) } }),
     ],
   },
   'POST /v1/ask/continue': {
     success: [needing('heavy read', signed('a question that stopped', 200, [durable('source.schema_indexes'), durable('entity.shared_attribute_run'), durable('ask.continue')], sending(async (world) => continued(await continueToken(world))), (answer) => expect(answer.json()).toMatchObject({ answered: { intent: 'sharedGizmo' } })))],
     refusal: [
-      signed('with a token that was not issued', 400, [durable('ask.continue', 'refused')], sending(async () => continued(UNISSUED_TOKEN))),
+      { ...signed('with a token that was not issued', 400, [durable('ask.continue', 'refused')], sending(async () => continued(UNISSUED_TOKEN))), unrecorded: { 'ask.continue refused': released(400, CONTINUE_REFUSED) } },
       unsigned('POST', '/v1/ask/continue', { sourceId: 'demo', intent: 'sharedGizmo', entities: { id: 'W-1' }, continueToken: 'not-a-token' }),
       off('ask off', async () => continued('not-a-token')),
     ],
@@ -448,7 +500,8 @@ const CALLS: Calls = {
           expect(answer.body).toContain(`listed ${MARKER}`);
         },
       ),
-      signed(
+      {
+        ...signed(
         'a streamed turn that follows another',
         200,
         [durable('assistant.route'), durable('assistant.thread.context'), durable('assistant.agent'), durable('assistant.turn.part'), ...FIRST_READ, ...READ_AGAIN, durable('entity.load'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.turn.part'), durable('assistant.agent'), durable('assistant.turn.closed')],
@@ -458,6 +511,8 @@ const CALLS: Calls = {
           return turnOf(id, {}, { accept: 'application/x-ndjson' });
         }),
       ),
+        unrecorded: { 'assistant.thread.context success': cutStream, 'assistant.turn.part success': cutStream },
+      },
       signed(
         'a turn about the view with a summary attached',
         200,
@@ -650,16 +705,7 @@ const CALLS: Calls = {
   [`POST ${AGENT_RUN}/cancel`]: {
     success: [
       signed('of a finished run', 200, [], sending(async (world) => post(`${(await finished(world)).url}/cancel`, {})), (answer) => expect(answer.json()).toMatchObject({ outcome: 'already-ended' })),
-      needing(
-        'heavy step',
-        running('of a run that waits', 200, [durable('agent.run.closed', 'partial'), durable('agent.run.expired')], [], async (world) => {
-          const run = await waiting(world);
-          return {
-            request: () => world.app.call(world.session, post(`${run.url}/cancel`, {})),
-            ran: () => reaches(world, run.id, run.runId, /^cancelled$/u),
-          };
-        }),
-      ),
+      needing('heavy step', cancelOfAWaitingRun()),
     ],
     refusal: [
       lost(404, [queued('agent.run.cancel', 'denied')], async (world) => post(`${(await finished(world)).url}/cancel`, {})),
