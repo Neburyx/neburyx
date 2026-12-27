@@ -269,7 +269,13 @@ export function useAssistant(): AssistantModel {
           if (may === 'yes' && (token === undefined || (attached?.status === 'attached' && attached.token === token))) return leave();
           open.delete(controller);
           requests.delete(turnId);
-          store.setState({ ...store.getState(), turns: before });
+          // only what this send did is taken back: a turn the chat has dropped since the press stays dropped
+          const turns = store.getState().turns.flatMap((turn) => {
+            const was = before.find((held) => held.id === turn.id);
+            if (turn.id === turnId) return was === undefined ? [] : [was];
+            return [was?.outcome.kind === 'waiting' && turn.outcome.kind === 'waiting-closed' ? was : turn];
+          });
+          store.setState({ ...store.getState(), turns });
           if (retry.kind === 'message') restoreInput(retry.text);
           setFocus('input');
         });

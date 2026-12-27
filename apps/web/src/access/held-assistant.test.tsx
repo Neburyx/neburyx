@@ -557,6 +557,21 @@ describe('a message sent with an attached summary', () => {
   });
 });
 
+describe('a send refused after the chat was read again', () => {
+  it('takes back its own message and nothing the chat has since dropped', async () => {
+    const h = harness(stored({ question: STORED_QUESTION }), { restricted: true });
+    await h.open();
+    await act(async () => h.session.store.setState({ ...h.session.store.getState(), made: { sourceId: 'a', under: TAGS }, summary: SUMMARY, turns: [{ id: 7, message: 'answered before', outcome: { kind: 'not-answered', sentence: 'nothing' } }], nextId: 8 }));
+    const release = h.record.hold();
+    await h.type('and then{Enter}');
+    await act(async () => readChatAgain(h.session));
+    h.record.fail();
+    await act(async () => release());
+    expect(h.session.store.getState().turns).toEqual([]);
+    expect(field().value).toBe('and then');
+  });
+});
+
 describe('a chat shown again to a person for whom a type is restricted', () => {
   it('is read from the server again after its source had no tag for a time', async () => {
     const h = harness(stored({ question: STORED_QUESTION }), { restricted: true });
