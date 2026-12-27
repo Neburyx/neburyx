@@ -43,6 +43,20 @@ const HELD: Readonly<Record<string, readonly string[]>> = {
   listOversightPage: ['investigations-page/use-investigation-list.ts'],
 };
 
+/** How many places of a file make a call, where it is more than one: another place is another answer, so it fails the test until it is held too and counted here. */
+const PLACES: Readonly<Record<string, number>> = {
+  'access/runs-held.ts runTemplate': 2,
+  'access/runs-held.ts runSavedPattern': 3,
+  'access/runs-held.ts previewPattern': 3,
+  'access/packs-held.ts listEvidencePacks': 2,
+  'assistant/use-assistant.ts assistantTurn': 2,
+  'assistant/stored-thread.ts assistantThread': 4,
+  'assistant/chat-list/use-chat-list.ts listAssistantThreads': 3,
+  'access/kept-reads.ts getAgentRunResult': 2,
+  'access/kept-reads.ts getSavedCheckedList': 2,
+  'exports/export-dialog.tsx createExport': 2,
+};
+
 /** For a caller outside this folder that draws what it asked for, the module here it is drawn through: the caller imports it itself, and a file beside it that does says nothing of it. */
 const DRAWN_THROUGH: Readonly<Record<string, string>> = {
   'assistant/use-assistant.ts': 'chat-held',
@@ -50,6 +64,7 @@ const DRAWN_THROUGH: Readonly<Record<string, string>> = {
   'summary/use-summary.ts': 'summary-held',
   'exports/export-dialog.tsx': 'file-held',
   'table/use-table-csv.ts': 'file-held',
+  'investigations-page/use-investigation-list.ts': 'list-held',
 };
 
 /** A caller that only hands the answer to a store: what reads it back, and each file that does with the module here it draws through, or `counts` for one that says only how many there are. */
@@ -60,9 +75,6 @@ const HANDED_ON: readonly { readonly by: readonly string[]; readonly reads: RegE
 
 /** Callers that keep no row of a source: the preview's words for the builder are of the person's own definition. */
 const WORDS_ONLY = ['patterns/builder/use-words.ts'];
-
-/** The list of investigations and its picker: rows drawn as the server answers each request, not held by this folder. */
-const AS_ANSWERED = ['investigations-page/use-investigation-list.ts'];
 
 /** Reads that fill the canvas and the panels beside it: they are not held by this folder. */
 const CANVAS = ['getEntity', 'getEdge', 'lookupEntity', 'openInvestigation', 'getInvestigation', 'readOversight', 'readRefs', 'searchEntities', 'searchMore', 'previewExpansion', 'graphCoverage', 'expandNeighbors', 'derivedNeighbors', 'findPaths'];
@@ -158,23 +170,29 @@ function readOf(text: string): { readonly code: string; readonly client: string 
   return known;
 }
 
-/** Whether the code makes the call: on any receiver, handed on without being called, or taken out of the client by name. */
-function names(text: string, method: string): boolean {
+/** How many places of the code make the call: on any receiver, handed on without being called, or taken out of the client by name. */
+function places(text: string, method: string): number {
   const { code, client } = readOf(text);
-  if (!code.includes(method)) return false;
-  return [
-    new RegExp(`\\.\\s*${method}\\s*(?:\\?\\.)?\\(`, 'u'),
-    new RegExp(`${client}\\s*\\??\\.\\s*${method}\\b`, 'u'),
-    new RegExp(`\\{[^{}]*\\b${method}\\b[^{}]*\\}\\s*(?:=\\s*(?:[\\w.]*\\.)?\\w*${client}(?![\\w.])|:\\s*(?:Pick<\\s*)?ApiClient\\b)`, 'u'),
-    new RegExp(`${client}\\s*(?:\\?\\.)?\\[\\s*['"]${method}['"]`, 'u'),
-  ].some((form) => form.test(code));
+  if (!code.includes(method)) return 0;
+  const found = [
+    new RegExp(`\\.\\s*${method}\\s*(?:\\?\\.)?\\(`, 'gu'),
+    new RegExp(`${client}\\s*\\??\\.\\s*${method}\\b`, 'gu'),
+    new RegExp(`\\{[^{}]*\\b${method}\\b[^{}]*\\}\\s*(?:=\\s*(?:[\\w.]*\\.)?\\w*${client}(?![\\w.])|:\\s*(?:Pick<\\s*)?ApiClient\\b)`, 'gu'),
+    new RegExp(`${client}\\s*(?:\\?\\.)?\\[\\s*['"]${method}['"]`, 'gu'),
+  ].flatMap((form) => [...code.matchAll(form)].map((match) => match.index + match[0].lastIndexOf(method)));
+  return new Set(found).size;
 }
 
+const names = (text: string, method: string): boolean => places(text, method) > 0;
+
 /** What a set of files does that the register does not allow, and what the register says that no file does. */
-function strays(files: Readonly<Record<string, string>>, held: Readonly<Record<string, readonly string[]>>): string[] {
+function strays(files: Readonly<Record<string, string>>, held: Readonly<Record<string, readonly string[]>>, counted: Readonly<Record<string, number>> = {}): string[] {
   return Object.entries(held).flatMap(([method, allowed]) => {
     const callers = Object.keys(files).filter((file) => names(files[file] ?? '', method));
-    return [...callers.filter((file) => !allowed.includes(file)).map((file) => `${file} calls ${method}`), ...allowed.filter((file) => !callers.includes(file)).map((file) => `${file} no longer calls ${method}`)];
+    const recounted = callers
+      .filter((file) => allowed.includes(file) && places(files[file] ?? '', method) !== (counted[`${file} ${method}`] ?? 1))
+      .map((file) => `${file} calls ${method} in ${places(files[file] ?? '', method)} places`);
+    return [...callers.filter((file) => !allowed.includes(file)).map((file) => `${file} calls ${method}`), ...allowed.filter((file) => !callers.includes(file)).map((file) => `${file} no longer calls ${method}`), ...recounted];
   });
 }
 
@@ -234,11 +252,11 @@ describe('what a source answered', () => {
   });
 
   it('is asked for only where the register says', () => {
-    expect(strays(app, HELD)).toEqual([]);
+    expect(strays(app, HELD, PLACES)).toEqual([]);
   });
 
   it('is drawn through this folder wherever a file outside it asks', () => {
-    const callers = [...new Set(Object.values(HELD).flat())].filter((file) => !file.startsWith('access/') && !WORDS_ONLY.includes(file) && !AS_ANSWERED.includes(file));
+    const callers = [...new Set(Object.values(HELD).flat())].filter((file) => !file.startsWith('access/') && !WORDS_ONLY.includes(file));
     expect(callers.sort()).toEqual([...Object.keys(DRAWN_THROUGH), ...HANDED_ON.flatMap((handed) => handed.by)].sort());
     expect(undrawn(app, DRAWN_THROUGH)).toEqual([]);
     expect(HANDED_ON.flatMap((handed) => misread(app, handed))).toEqual([]);
@@ -298,6 +316,8 @@ describe('what a source answered', () => {
       'const { ask } = useApiClient; const { ask: send } = apiClient;',
       "const send = client['ask'];",
       'const { ask } = api;',
+      'const { ask } = useApiClient();',
+      'const {\n    ask,\n  } = useApiClient();',
       'const send = api.ask;',
       'const source = useApiClient(); const { ask: send } = source;',
       'const run = ({ ask }: ApiClient) => ask;',
@@ -307,5 +327,9 @@ describe('what a source answered', () => {
     }
     for (const text of ['submit(run.ask)', 'const ask = run.ask;', '// client.ask(request)', 'if (presetRun.ask?.id !== id) return;']) expect(strays({ ...gate, 'new/panel.tsx': text }, held), text).toEqual([]);
     expect(strays({}, held)).toEqual(['access/ask-held.ts no longer calls ask']);
+    // a caller that is registered, and draws through this folder, asking once more for a copy of its own
+    const twice = { 'access/ask-held.ts': 'await client.ask(request); const raw = await client.ask(request)' };
+    expect(strays(twice, held)).toEqual(['access/ask-held.ts calls ask in 2 places']);
+    expect(strays(twice, held, { 'access/ask-held.ts ask': 2 })).toEqual([]);
   });
 });

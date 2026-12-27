@@ -414,6 +414,7 @@ export function InvestigationsPage() {
               focusId={state.focusId}
               onFocusTaken={list.focusTaken}
               client={client}
+              held={list}
               onRestored={(item) => {
                 list.removeRow(item.id, RESTORED);
                 countViewsAgain();
@@ -429,6 +430,7 @@ export function InvestigationsPage() {
             labels={labels}
             busy={state.loading}
             owned={signedIn}
+            held={list}
             focusId={state.focusId}
             onFocusTaken={list.focusTaken}
             client={client}

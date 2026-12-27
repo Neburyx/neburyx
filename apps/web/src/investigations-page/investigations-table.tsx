@@ -8,7 +8,8 @@ import { utcDateTime } from '../views/format.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../lifecycle/copy.js';
 import { COLUMN_ACTIONS, COLUMN_COUNTS, COLUMN_COUNTS_LOADED, COLUMN_EDITED, COLUMN_ENTITY, COLUMN_OWNER, COLUMN_SOURCE, COLUMN_TITLE, COUNTS_NOT_AVAILABLE, OPEN, OPEN_READ_ONLY, TABLE_CAPTION } from './copy.js';
 import { labelOf, type Labels } from './use-row-labels.js';
-import { isOversightRow, NO_ROW_LEFT, type ListRow } from './use-investigation-list.js';
+import { isOversightRow, NO_ROW_LEFT, type InvestigationList, type ListRow } from './use-investigation-list.js';
+import { HeldUnavailable } from '../access/held-notice.js';
 import { handOverRow } from '../investigations/oversight-row.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
@@ -36,6 +37,17 @@ function Entity({ item, profile, labels }: { readonly item: ListRow; readonly pr
   );
 }
 
+/** A row that may not be drawn now: it says only that. */
+export function CoveredRow({ columns, onRetry }: { readonly columns: number; readonly onRetry: () => void }) {
+  return (
+    <tr>
+      <td colSpan={columns}>
+        <HeldUnavailable onRetry={onRetry} />
+      </td>
+    </tr>
+  );
+}
+
 export interface InvestigationsTableProps extends Pick<RowMenuProps, 'onChanged' | 'onLeft' | 'onNotice' | 'client' | 'statusFilter' | 'onDeleted' | 'onGone' | 'onStale'> {
   readonly items: readonly ListRow[];
   readonly profiles: ReadonlyMap<string, SourceProfile>;
@@ -43,12 +55,14 @@ export interface InvestigationsTableProps extends Pick<RowMenuProps, 'onChanged'
   readonly busy: boolean;
   /** Whether people sign in, so that each row says whose it is. */
   readonly owned: boolean;
+  /** The rows whose words may be drawn now; the others are covered. */
+  readonly held: Pick<InvestigationList, 'mayDraw' | 'reread'>;
   /** The row whose title link takes the focus, or `NO_ROW_LEFT` for the caption; cleared once taken. */
   readonly focusId: string | undefined;
   readonly onFocusTaken: () => void;
 }
 
-export function InvestigationsTable({ items, profiles, labels, busy, owned, focusId, onFocusTaken, ...menu }: InvestigationsTableProps) {
+export function InvestigationsTable({ items, profiles, labels, busy, owned, held, focusId, onFocusTaken, ...menu }: InvestigationsTableProps) {
   const caption = useRef<HTMLTableCaptionElement>(null);
   const table = useRef<HTMLTableElement>(null);
 
@@ -105,6 +119,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
         <tbody>
           {items.map((item) => {
             const profile = profiles.get(item.sourceId);
+            if (!held.mayDraw(item)) return <CoveredRow key={item.id} columns={5 + (owned ? 1 : 0) + (oversight ? 0 : 1)} onRetry={held.reread} />;
             return (
               <tr key={item.id}>
                 <td>

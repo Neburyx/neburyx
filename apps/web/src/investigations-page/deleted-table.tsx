@@ -5,12 +5,14 @@ import { CASE_REFERENCE_LABEL } from '../home/copy.js';
 import { utcDateTime } from '../views/format.js';
 import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 import { COLUMN_ACTIONS, COLUMN_DELETED, COLUMN_ENTITY, COLUMN_PURGES, COLUMN_SOURCE, COLUMN_TITLE, DELETED_TABLE_CAPTION, RESTORE, restoreLabel } from './copy.js';
-import { NO_ROW_LEFT } from './use-investigation-list.js';
+import { CoveredRow } from './investigations-table.js';
+import { NO_ROW_LEFT, type InvestigationList } from './use-investigation-list.js';
 
 export interface DeletedTableProps {
   readonly items: readonly InvestigationListItem[];
   readonly profiles: ReadonlyMap<string, SourceProfile>;
   readonly busy: boolean;
+  readonly held: Pick<InvestigationList, 'mayDraw' | 'reread'>;
   /** The row whose Restore button takes the focus, or `NO_ROW_LEFT` for the caption; cleared once taken. */
   readonly focusId: string | undefined;
   readonly onFocusTaken: () => void;
@@ -24,7 +26,7 @@ export interface DeletedTableProps {
 }
 
 /** Deleted investigations: the title is plain text and there is nothing to open, since a deleted investigation is reachable by Restore only. The starting entity shows its type, never a label, because nothing is read from a source for a deleted row. */
-export function DeletedTable({ items, profiles, busy, focusId, onFocusTaken, client, onRestored, onGone, onStale, onNotice }: DeletedTableProps) {
+export function DeletedTable({ items, profiles, busy, held, focusId, onFocusTaken, client, onRestored, onGone, onStale, onNotice }: DeletedTableProps) {
   const caption = useRef<HTMLTableCaptionElement>(null);
   const table = useRef<HTMLTableElement>(null);
   const sending = useRef(new Set<string>());
@@ -76,6 +78,7 @@ export function DeletedTable({ items, profiles, busy, focusId, onFocusTaken, cli
         <tbody>
           {items.map((item) => {
             const profile = profiles.get(item.sourceId);
+            if (!held.mayDraw(item)) return <CoveredRow key={item.id} columns={6} onRetry={held.reread} />;
             const type = item.startingEntity === null ? undefined : profile?.entityTypes.find((candidate) => candidate.type === item.startingEntity?.entityType);
             return (
               <tr key={item.id}>

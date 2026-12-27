@@ -565,3 +565,59 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     expect(h.create).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the list of investigations, when access changes', () => {
+  const rows = () => rowsOf(2, () => ({ sourceId: 'a' }));
+  const list = (tags: () => typeof TAGS | undefined, reads: () => Partial<ApiClient> = () => ({})) => {
+    const parts = pagedClient(rows(), [], reads());
+    const page = parts.client.listInvestigationPage;
+    const listInvestigationPage = vi.fn(async (query: Parameters<ApiClient['listInvestigationPage']>[0]) => {
+      const answered = await page(query);
+      return answered.ok ? { ok: true as const, value: { ...answered.value, items: answered.value.items.map((item) => under(item, tags())) } } : answered;
+    });
+    return { client: { ...parts.client, listInvestigationPage }, listInvestigationPage };
+  };
+
+  it('is asked for again on a change, and covers its rows while their source has no tag', async () => {
+    const state = createClientState();
+    let tags: typeof TAGS | undefined = TAGS;
+    const { client, listInvestigationPage } = list(() => tags);
+    renderApp('/investigations', client, state);
+    const record = heldRecord(state);
+    await screen.findByRole('link', { name: 'Case 1' });
+    const asked = listInvestigationPage.mock.calls.length;
+    tags = OTHER_ALLOWANCE;
+    await record.change(OTHER_ALLOWANCE);
+    expect(listInvestigationPage.mock.calls.length).toBe(asked + 1);
+    await record.change(undefined);
+    expect(screen.queryByRole('link', { name: 'Case 1' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: HELD_RETRY })).toHaveLength(2);
+    await record.change(OTHER_ALLOWANCE);
+    expect(await screen.findByRole('link', { name: 'Case 1' })).toBeTruthy();
+  });
+
+  it('gives a label only under the access it was read under, and reads it again under another', async () => {
+    const state = createClientState();
+    let access = ACCESS;
+    let waiting: Promise<void> | undefined;
+    const labelled = pagedClient(rows()).client.readRefs;
+    const readRefs = vi.fn(async (request: Parameters<ApiClient['readRefs']>[0]) => {
+      const under = access;
+      await waiting;
+      const answered = await labelled(request);
+      return answered.ok ? { ok: true as const, value: { ...answered.value, access: under } } : answered;
+    });
+    renderApp('/investigations', list(() => TAGS, () => ({ readRefs })).client, state);
+    const record = heldRecord(state, { restricted: true });
+    await record.readAgain();
+    await screen.findAllByText('Label E-1');
+    let release = (): void => undefined;
+    waiting = new Promise((resolve) => (release = resolve));
+    access = 'y'.repeat(43);
+    record.moveAccess(access);
+    await record.readAgain();
+    expect(screen.queryByText('Label E-1')).toBeNull();
+    await act(async () => release());
+    expect(await screen.findAllByText('Label E-1')).not.toHaveLength(0);
+  });
+});

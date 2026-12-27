@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { useSavedRows } from '../access/list-held.js';
 import type { InvestigationListItem, InvestigationListResponse, OversightListItem, OversightListResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult, InvestigationPageQuery } from '../api/client.js';
 import { boundedRead } from '../api/read-wait.js';
@@ -118,6 +119,9 @@ export interface InvestigationList {
   readonly invalidate: () => void;
   /** Drops the rows held for a person left with no grant, who is listed none; a first page on its way is asked for again instead. */
   readonly dropRows: () => void;
+  /** Whether a row's words may be drawn under the access the person has now; a row that may not is covered until the list is read again. */
+  readonly mayDraw: (row: ListRow) => boolean;
+  readonly reread: () => void;
 }
 
 /** The pages of the caller's investigations for the filters given. A change of the filters reads the first page again and ignores what an earlier read answers late; the rows on screen stay until the new ones come, unless the server says the pages are no longer good, which `onInvalidated` is told of too. */
@@ -210,7 +214,11 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
     });
   }, [readPage, startOver, onInvalidated]);
 
+  const { mayDraw, reread } = useSavedRows(state.items, loadFirst);
+
   return {
+    mayDraw,
+    reread,
     // the rows of the other list are never drawn, not even before the new read starts
     state: switchedTo(state, oversight),
     showMore,

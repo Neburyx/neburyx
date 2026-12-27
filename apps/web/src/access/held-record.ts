@@ -20,7 +20,7 @@ export type Standing = 'current' | 'changed' | 'repointed' | 'unresolved' | 'unc
 export const isOutOfDate = (standing: Standing | 'checking'): standing is 'changed' | 'repointed' | 'unresolved' => standing === 'changed' || standing === 'repointed' || standing === 'unresolved';
 
 /** The person's record as read last: `me` is `undefined` before the first answer and where none is bound, `failed` says that the newest read of it did not answer. */
-interface HeldRecord {
+export interface HeldRecord {
   readonly me: MeResponse | undefined;
   readonly failed: boolean;
 }

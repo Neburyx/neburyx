@@ -4,7 +4,7 @@ import { answeredData, readMeNow, retainedFailure, useReadMeWhenProvided, type S
 import type { ClientState } from '../state/client-state.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector, type ReadableStore } from '../state/store.js';
-import { askedNow, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type Bound, type Standing } from './held-record.js';
+import { askedNow, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type Bound, type HeldRecord, type Standing } from './held-record.js';
 import type { HeldUnder, Made } from './held-made.js';
 
 export { askedOnce, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type HeldAccess, type Standing } from './held-record.js';
@@ -88,6 +88,19 @@ export function useOffers(): { readonly offerable: (sourceId: string) => boolean
   const access = state === undefined ? undefined : heldAccessOf(state);
   useStoreSelector(access?.record ?? UNREAD, (record) => record);
   return { offerable: (sourceId) => access?.offerable(sourceId) ?? true, reread: () => access?.reread() };
+}
+
+/** Whether something read by reference under an access may still be drawn: the record still gives its source that access. Current wherever nobody's record is read. */
+export function useReadUnder(): { readonly given: (sourceId: string, access: string | undefined) => boolean; readonly moved: (sourceId: string, access: string | undefined) => boolean; readonly reread: () => void; readonly record: HeldRecord } {
+  const state = useClientStateWhenProvided();
+  const held = state === undefined ? undefined : heldAccessOf(state);
+  const record = useStoreSelector(held?.record ?? UNREAD, (value) => value);
+  return {
+    given: (sourceId, access) => held === undefined || !held.watched() || (held.offerable(sourceId) && held.accessOf(sourceId) === access),
+    moved: (sourceId, access) => held !== undefined && held.watched() && record.me !== undefined && held.accessOf(sourceId) !== access,
+    reread: () => held?.reread(),
+    record,
+  };
 }
 
 /** Whether a type is restricted for the person on the source; a source that gives no tag for now is not judged. */

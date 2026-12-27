@@ -1,6 +1,7 @@
 import { shownTitle } from '../cut/cut-label.js';
 import { useEffect, useRef, useState } from 'react';
 import type { InvestigationListItem } from '@neburyx/contracts';
+import { useReadUnder } from '../access/held-access.js';
 import type { ApiClient } from '../api/client.js';
 import { boundedRead } from '../api/read-wait.js';
 
@@ -13,17 +14,31 @@ export type Labels = ReadonlyMap<string, string>;
 
 export const labelOf = (labels: Labels, item: Labelled): string | undefined => labels.get(keyOf(item));
 
+/** A label as it was read, and the access it was read under. */
+interface ReadLabel {
+  readonly title: string;
+  readonly access: string | undefined;
+}
+
 /**
  * Reads the labels of the starting entities of the rows shown, one call for each source, after the rows are drawn. Only rows not asked for before are read, a row of a source that is removed or
- * re-pointed is not, and an answer that comes after the filters changed is dropped, its rows being asked for again if they are still shown. Nothing is written back, and a failure leaves the row as it is until the list is read again.
+ * re-pointed is not, and an answer that comes after the filters changed is dropped, its rows being asked for again if they are still shown. A label is given only while the record gives its source the
+ * access it was read under, and is read again under another. Nothing is written back, and a failure leaves the row as it is until the list is read again.
  */
 export function useRowLabels(client: ApiClient, items: readonly Labelled[] | undefined, listKey: string, grantsLost: number): Labels {
-  const [labels, setLabels] = useState<Labels>(new Map());
+  const [labels, setLabels] = useState<ReadonlyMap<string, ReadLabel & { readonly sourceId: string }>>(new Map());
   const [dropped, setDropped] = useState(0);
   const asked = useRef(new Set<string>());
   const abort = useRef(new AbortController());
   const current = useRef(listKey);
   current.current = listKey;
+  const readUnder = useReadUnder();
+  const under = useRef(readUnder);
+  under.current = readUnder;
+  const known = useRef(labels);
+  known.current = labels;
+  /** The answers the record was read again for, each once: a server that goes on answering otherwise is not asked about for ever. */
+  const behind = useRef(new Set<string>());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -40,6 +55,9 @@ export function useRowLabels(client: ApiClient, items: readonly Labelled[] | und
       const start = item.startingEntity;
       if (start === null || item.sourceState !== 'available') continue;
       const key = keyOf(item);
+      const read = known.current.get(key);
+      // a label read under another access is asked for again
+      if (read !== undefined && under.current.moved(read.sourceId, read.access)) asked.current.delete(key);
       if (asked.current.has(key)) continue;
       asked.current.add(key);
       bySource.set(item.sourceId, [...(bySource.get(item.sourceId) ?? []), item]);
@@ -62,12 +80,18 @@ export function useRowLabels(client: ApiClient, items: readonly Labelled[] | und
         }
         setLabels((held) => {
           const next = new Map(held);
-          for (const node of result.value.nodes) next.set(`${node.ref.sourceId}\u0000${node.ref.entityType}\u0000${node.ref.stableId}`, shownTitle(node.display));
+          for (const node of result.value.nodes) next.set(`${node.ref.sourceId}\u0000${node.ref.entityType}\u0000${node.ref.stableId}`, { title: shownTitle(node.display), access: result.value.access, sourceId: node.ref.sourceId });
           return next;
         });
+        // the record is behind the answer
+        const answered = `${sourceId}\u0000${result.value.access ?? ''}`;
+        if (!behind.current.has(answered) && under.current.moved(sourceId, result.value.access)) {
+          behind.current.add(answered);
+          under.current.reread();
+        }
       });
     }
-  }, [client, items, listKey, dropped, grantsLost]);
+  }, [client, items, listKey, dropped, grantsLost, readUnder.record]);
 
-  return labels;
+  return new Map([...labels].flatMap(([key, label]) => (readUnder.given(label.sourceId, label.access) ? [[key, label.title] as const] : [])));
 }

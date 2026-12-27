@@ -6,6 +6,7 @@ import { useApiClient } from '../../api/client-context.js';
 import { offersRetry } from '../../failure-notice.js';
 import { ListFailure } from '../list-failure.js';
 import { ownRows, useInvestigationList } from '../../investigations-page/use-investigation-list.js';
+import { HeldUnavailable } from '../../access/held-notice.js';
 import { SEARCH_DEBOUNCE_MS } from '../../patterns/start-entity.js';
 import { ASSISTANT_PATH } from '../../shell/navigation.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../../lifecycle/copy.js';
@@ -114,7 +115,9 @@ export function NewChatPicker({ anchor, onClose }: NewChatPickerProps) {
   const waiting = state.items === undefined || state.loading;
   // a failed read of the list takes the earlier rows off the screen too: they cannot be highlighted, picked, asked about or followed by Show more
   const shown = !waiting && state.failure?.where !== 'first';
-  const rows = !shown ? [] : ownRows(state.items ?? []).filter((row) => row.status === 'open');
+  const listed = !shown ? [] : ownRows(state.items ?? []).filter((row) => row.status === 'open');
+  // a row whose words may not be drawn now is left out, and said once under the list
+  const rows = listed.filter(list.mayDraw);
   const { chatOf, failed: lookupFailed, retry: retryLookup } = useChatsOf(rows.map((row) => row.id));
   const optionOf = (id: string): string => `${listId}-${id}`;
   /** The rows the highlight can stop on: those that can be picked. */
@@ -281,7 +284,7 @@ export function NewChatPicker({ anchor, onClose }: NewChatPickerProps) {
           </div>
         ) : state.items === undefined || state.loading ? (
           <p className="new-chat-note">{NEW_CHAT_COPY.loading}</p>
-        ) : rows.length === 0 && state.nextCursor === null ? (
+        ) : listed.length === 0 && state.nextCursor === null ? (
           <p className="new-chat-note">{query === undefined ? NEW_CHAT_COPY.empty : NEW_CHAT_COPY.noMatch}</p>
         ) : (
           <ul id={listId} role="listbox" aria-label={NEW_CHAT_COPY.listLabel} className="new-chat-list">
@@ -290,6 +293,7 @@ export function NewChatPicker({ anchor, onClose }: NewChatPickerProps) {
             ))}
           </ul>
         )}
+        {rows.length < listed.length ? <HeldUnavailable onRetry={list.reread} /> : null}
         {shown && state.nextCursor !== null ? (
           <div className="new-chat-more">
             {state.failure?.where === 'more' ? <p className="new-chat-note" role="alert">{NEW_CHAT_COPY.moreFailed}</p> : null}
