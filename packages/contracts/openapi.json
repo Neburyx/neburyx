@@ -3704,7 +3704,7 @@
             }
           },
           "409": {
-            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or a caller a type is hidden from repeats the call and not everything the request names can be checked to still come back to them (CONFLICT); or the source was re-pointed or removed since the investigation was made (CONFLICT with the reason source-changed)",
+            "description": "The idempotency key was used with another request, the first call is still running, the policy changed since the first call, or a caller a type is hidden from repeats the call and not everything the request names can be checked to still come back to them (CONFLICT; a summary refused for the number of references alone read nothing and is sent again without a read); or the source was re-pointed or removed since the investigation was made (CONFLICT with the reason source-changed)",
             "content": {
               "application/json": {
                 "schema": {

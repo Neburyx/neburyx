@@ -285,12 +285,13 @@ A retried create must not run twice.
   it also is while a feature the answer needs is off. If the policy has changed since the first response, the stored
   response is not returned; the call is `CONFLICT` (send a new key) and the operation is not run again. A loss of access
   is recorded `denied`.
-- For a person a type is hidden from, a stored success is sent again only where it holds IDs and facts alone (a captured
-  pack, the start of an agent run), or once everything it was made from has been read again and still comes back to them:
-  the references of the request for a case summary, the references kept with the export for the record of a file, and what
-  the answer names for a template, pattern or saved-pattern run that states no figure over elements it does not list (a
-  count of the matches it lists is not one). Otherwise, as for the header of a picture, which states how many items are
-  shown, the repeat is `CONFLICT`, nothing runs, and a new key runs it. When the source gives no answer to that check, the
+- For a person a type is hidden from, a stored success is sent again only where it holds IDs and facts alone (a
+  captured pack, the start of an agent run, a case summary refused for the number of references alone, which read
+  nothing), or once everything it was made from has been read again and still comes back to them: the references of
+  the request for a case summary, the references kept with the export for the record of a file, and what the answer
+  names for a template, pattern or saved-pattern run that states no figure over elements it does not list (a count of
+  the matches it lists is not one). Otherwise, as for the header of a picture, which states how many items are shown,
+  the repeat is `CONFLICT`, nothing runs, and a new key runs it. When the source gives no answer to that check, the
   answer is the read's own retryable error and the key is kept.
 - After an upgrade, a repeat of a request whose key was stored by the version before answers `CONFLICT` until the key
   expires (24 hours); the request with a new key runs.

@@ -113,6 +113,7 @@ describe('buildOpenApiDocument', () => {
       return (status === undefined ? operation?.description : operation?.responses[status]?.description) ?? '';
     };
     expect(text('/v1/summary', 'post', '409')).toContain('not everything the request names can be checked');
+    expect(text('/v1/summary', 'post', '409')).toContain('refused for the number of references alone read nothing');
     for (const path of ['/v1/patterns/run', '/v1/patterns/{id}/run', '/v1/templates/{id}/run']) expect(text(path, 'post', '409')).toContain('a figure over elements it does not list');
     expect(text('/v1/investigations/{id}/exports', 'post', '409')).toContain('not everything the file names can be checked');
     for (const path of ['/v1/exports/{id}', '/v1/exports/{id}/download']) {
