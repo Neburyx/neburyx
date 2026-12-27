@@ -1,3 +1,4 @@
+import { useChatUse } from '../access/chat-held.js';
 import type { TurnStep } from '../api/turn-stream.js';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ASSISTANT_VIEW_KEYS_MAX, type AssistantTurnAnswer, type AssistantTurnRequest, type ScreeningNote } from '@neburyx/contracts';
@@ -122,6 +123,7 @@ export function useAssistant(): AssistantModel {
   const client = useApiClient();
   const state = useClientState();
   const session = useAssistantSession();
+  const judged = useChatUse();
   const { store, open, clear, requests, known } = session;
   const view = useStoreSelector(store, (held) => held);
   const mask = useSessionMask();
@@ -464,7 +466,12 @@ export function useAssistant(): AssistantModel {
       if (turn?.outcome.kind !== 'answered' || turn.outcome.added !== undefined || sourceId === null || principalId === undefined || sourceChanged) return;
       const addable = addableOf(turn.outcome.answer.result);
       if (addable === undefined) return;
-      setOutcome(turnId, { ...turn.outcome, added: addResultToGraph(state, addable, { sourceId, principalId, mask, expansions }) });
+      judged(addable, () => {
+        // judged a moment after the press: the turn has to be the one pressed, and not yet added
+        const now = turnOf(turnId);
+        if (now?.outcome.kind !== 'answered' || now.outcome !== turn.outcome) return;
+        setOutcome(turnId, { ...now.outcome, added: addResultToGraph(state, addable, { sourceId, principalId, mask, expansions }) });
+      });
     },
   };
 }

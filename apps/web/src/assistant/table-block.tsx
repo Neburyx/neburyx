@@ -1,3 +1,4 @@
+import { useChatCopy } from "../access/chat-held.js";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { AssistantTable } from "@neburyx/contracts";
@@ -21,6 +22,8 @@ type CopyState = "idle" | "copied" | "failed";
 
 export interface TableBlockProps {
   readonly table: AssistantTable;
+  /** What the answer cites, judged before the table is copied. */
+  readonly cited: object;
   /** The markers of the elements a row cites, as the card draws markers. */
   readonly markersOf: (cites: readonly string[]) => ReactNode;
   /** The text of those markers, as the card draws them. */
@@ -68,9 +71,10 @@ function rowTipOf(row: Element, columns: readonly string[]): CellTip | undefined
 }
 
 /** One table block of an answer: its caption row with Copy table, the header and rows with a Source cell, its notices and its note. Folds and copies on its own. */
-export function TableBlock({ table, markersOf, markerTextOf, firstEntryOf, onSelectRow, onShowSource }: TableBlockProps) {
+export function TableBlock({ table, cited, markersOf, markerTextOf, firstEntryOf, onSelectRow, onShowSource }: TableBlockProps) {
   const [unfolded, setUnfolded] = useState(false);
   const [copy, setCopy] = useState<CopyState>("idle");
+  const copyHeld = useChatCopy();
   const kinds = columnKinds(table.columns, table.rows);
   /** The first column of text gives way when the table is too wide; with no column of text the table scrolls. */
   const titleColumn = kinds.indexOf("text");
@@ -166,8 +170,7 @@ export function TableBlock({ table, markersOf, markerTextOf, firstEntryOf, onSel
   const foldedCount = table.rows.length - TABLE_FOLD_HEAD - 1;
   const copyTable = (): void => {
     const text = tableText(table.columns, visible.map(({ row }) => ({ cells: row.cells, source: markerTextOf(row.cites) })), ASSISTANT_COPY.citeColumn);
-    const written = typeof navigator === "undefined" || navigator.clipboard === undefined ? Promise.reject(new Error("no clipboard")) : navigator.clipboard.writeText(text);
-    written.then(
+    copyHeld(cited, text).then(
       () => setCopy("copied"),
       () => setCopy("failed"),
     );

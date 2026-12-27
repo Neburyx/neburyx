@@ -165,19 +165,9 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
     if (held.current.nextCursor !== null) fetchMore(true);
   }, [state.first, fetchMore]);
 
-  // a row is drawn only under the access it was read under; while its source has no tag, one already on screen stays
-  const onScreen = useRef<ReadonlySet<ChatRow>>(new Set());
+  // a row is drawn only under the access it was read under
   const standingOf = (row: ChatRow) => access.standing({ sourceId: row.sourceId, under: heldUnderOf(row) });
-  const shown = useMemo(() => ({
-    ...state,
-    rows: state.rows.filter((row) => {
-      const standing = standingOf(row);
-      return standing === 'current' || (standing === 'unchecked' && access.untagged(row.sourceId) && onScreen.current.has(row));
-    }),
-  }), [access, personRecord, state]);
-  useEffect(() => {
-    onScreen.current = new Set(shown.rows);
-  });
+  const shown = useMemo(() => ({ ...state, rows: state.rows.filter((row) => standingOf(row) === 'current') }), [access, personRecord, state]);
   // a list with rows left out is not an empty one: the record, which a row can be newer than, and the list are read once more, and after that the person asks
   const hidden = shown.rows.length < state.rows.length;
   const readOnce = useRef(false);

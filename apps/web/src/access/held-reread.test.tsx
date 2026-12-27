@@ -215,7 +215,7 @@ describe('results the server keeps, when access changes', () => {
     expect(reads).toBeGreaterThan(2);
   });
 
-  it('draws no chat row while the record cannot be read, and keeps one on screen while its source has no tag', async () => {
+  it('draws no chat row while its source has no tag or the record cannot be read, and draws it again when the tag returns', async () => {
     const { state, record } = shown();
     await record.readAgain();
     const row = under({ investigationId: 'inv-1', title: 'Chat of a', caseRef: null, sourceId: 'a', sourceAlias: 'a', sourceState: 'available' as const, lastQuestionAt: new Date().toISOString(), turns: 1 }, TAGS);
@@ -228,6 +228,10 @@ describe('results the server keeps, when access changes', () => {
     const { result: list } = renderHook(() => useChatList(undefined, 0), { wrapper });
     await settle();
     await record.change(undefined);
+    await settle();
+    expect(list.current.state.rows).toHaveLength(0);
+    expect(list.current.held).toBeDefined();
+    await record.change(TAGS);
     await settle();
     expect(list.current.state.rows).toHaveLength(1);
     record.fail();

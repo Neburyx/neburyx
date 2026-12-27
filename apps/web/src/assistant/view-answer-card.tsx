@@ -254,6 +254,7 @@ export function ViewAnswerCard({
       <TableBlock
         key={index}
         table={block.table}
+        cited={answer.citations}
         markersOf={rowMarkersOf}
         markerTextOf={markerTextOf}
         firstEntryOf={(cites) => entriesOf(cites)[0]}

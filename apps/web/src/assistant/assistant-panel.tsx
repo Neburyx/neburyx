@@ -1,4 +1,4 @@
-import { useStanding, heldAccessOf, useOffers, useRestricted } from '../access/held-access.js';
+import { useChatShown } from '../access/chat-held.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { useApiClient } from '../api/client-context.js';
@@ -13,7 +13,7 @@ import { isStoppedRead } from './failure-kinds.js';
 import { READ_STOPPED_TITLE } from '../ask/copy.js';
 import { MaskingCard, NewThreadCard, StandingNote } from './thread-notices.js';
 import { lastLineOf, StoredTurns } from './stored-turns.js';
-import { useAssistantSession, holdsNothingOfSource, type Turn } from './assistant-session.js';
+import { useAssistantSession } from './assistant-session.js';
 import { loseAccess } from './thread-reconcile.js';
 import { useThreadSync } from './use-thread-sync.js';
 import { PoppedOutNote } from './popped-out-note.js';
@@ -24,7 +24,6 @@ import { useKeepPlaceWhileCollapsed } from './use-keep-place.js';
 import { useRefReads } from './stored-reads.js';
 import { useCheckAgain, useRereadWhenShown, useStoredThread } from './stored-thread.js';
 import { SummaryContext } from './summary-context.js';
-import { useChatReadAgain, useSummaryShownAgain } from './use-shown-again.js';
 import { TurnView, stepSentenceOf } from './turn-cards.js';
 import { useSuggestions } from './suggestions.js';
 import { EmptyThread, PageHeader } from './page-parts.js';
@@ -138,8 +137,6 @@ function NotAvailable() {
 
 export type AssistantVariant = 'panel' | 'page';
 
-const NONE_STORED: readonly never[] = [];
-
 export function AssistantPanel({ onClose }: { readonly onClose: () => void }) {
   return <AssistantSurface variant="panel" onClose={onClose} />;
 }
@@ -176,42 +173,13 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const field = useRef<HTMLTextAreaElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const { turns, notice, input, summary: attached, made } = model.state;
+  const { turns, notice, input } = model.state;
   const sync = useThreadSync(collapsed, turns);
   const storedTurns = stored.kind === 'ready' ? stored.thread.turns : [];
-  const holds = made !== undefined && (turns.length > 0 || storedTurns.length > 0 || attached !== undefined);
-  const held = useStanding(clientState, made, holds);
-  const judging = holds && held.standing !== 'current';
-  const sourced = (turn: Turn): boolean => turn.outcome.kind !== 'pending' && !holdsNothingOfSource(turn);
-  // nothing held is drawn before the record is read again, nor while it cannot be checked
-  const withheld = judging ? held.standing : undefined;
-  const shownStored = judging ? [] : storedTurns;
-  const shownTurns = judging ? turns.filter((turn) => !sourced(turn)) : turns;
-  const summaryWaits = judging && attached !== undefined;
-  // a summary that is attached goes with the next message, so none is sent while it cannot be shown
-  const holdsSend = attached?.status === 'attached' && withheld !== undefined;
-  // a chat that was popped out and is shown here again is shown again as much as a panel that was closed
-  const wasPoppedOut = useRef(collapsed);
-  useLayoutEffect(() => {
-    if (wasPoppedOut.current && !collapsed && holds) held.again();
-    wasPoppedOut.current = collapsed;
-  }, [collapsed]);
-  const restricted = useRestricted(clientState, made?.sourceId);
-  useChatReadAgain(session, { restricted, hidden: off || collapsed || withheld !== undefined, unchecked: collapsed || withheld === 'unchecked' });
-  const summaryDropped = useSummaryShownAgain(attached, {
-    restricted,
-    hidden: off || collapsed || withheld !== undefined || availability === 'unavailable',
-    unchecked: collapsed || withheld === 'unchecked',
-    drop: () => session.store.setState({ ...session.store.getState(), summary: undefined, notice: { kind: 'access-changed', why: 'unresolved' } }),
-  });
-  const summary = summaryDropped ? undefined : attached;
+  const shown = useChatShown({ held: model.state, stored: stored.kind === 'ready' ? stored.thread.turns : undefined, sourceId: model.sourceId, off, collapsed, unavailable: availability === 'unavailable' });
+  const { withheld, holdsSend, summary, stored: shownStored, turns: drawnTurns } = shown;
   // only what is drawn is read for by reference
-  const readFor = withheld === undefined && shownStored.length > 0 ? storedTurns : NONE_STORED;
-  const bound = useMemo(() => boundElementsOf(readFor.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [readFor]);
-  // while the record cannot be compared with, what a turn still out reads is not shown
-  const { offerable } = useOffers();
-  const comparable = model.sourceId === null || offerable(model.sourceId);
-  const drawnTurns = comparable ? shownTurns : shownTurns.map((turn) => (turn.outcome.kind === 'pending' ? { ...turn, outcome: { ...turn.outcome, steps: [] } } : turn));
+  const bound = useMemo(() => boundElementsOf(shownStored.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [shownStored]);
   const reads = useRefReads(bound, stored.kind === 'ready' && !off);
   useOpenAtEnd(body, stored.kind === 'ready' && !off && storedTurns.length > 0 && investigationId !== null ? `${investigationId}:${storedTurns[0]?.id ?? ''}` : undefined, turns.length);
   useKeepPlaceWhileCollapsed(body, collapsed, storedTurns.length + turns.length);
@@ -298,7 +266,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const canSend = model.canSend && available && !holdsSend;
   const limit = model.limit;
   // the one live region of the panel says the step in progress when the server reports one, and the waiting sentence until then
-  const step = (comparable ? turns : []).flatMap((turn) => (turn.outcome.kind === 'pending' ? (turn.outcome.steps ?? []).slice(-1) : []))[0];
+  const step = drawnTurns.flatMap((turn) => (turn.outcome.kind === 'pending' ? (turn.outcome.steps ?? []).slice(-1) : []))[0];
   const announced = pending ? (step === undefined ? ASSISTANT_COPY.working : stepSentenceOf(step)) : '';
   const close = (): void => {
     onClose?.();
@@ -384,7 +352,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             </button>
           </p>
         ) : null}
-        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={held.again} /> : null}
+        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={shown.retry} /> : null}
         {!unavailable && withheld === undefined && shownStored.length > 0 ? <StoredTurns turns={shownStored} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
         {!unavailable && withheld === undefined && summary !== undefined ? <SummaryContext summary={summary} /> : null}
         {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged || holdsSend} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing ? null : <Intro limit={limit} />}
