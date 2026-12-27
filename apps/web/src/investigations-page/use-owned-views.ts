@@ -80,7 +80,7 @@ export interface OwnedViews {
 }
 
 /** The pages of the caller's named views across their investigations, newest first. */
-export function useOwnedViews(client: ApiClient, onInvalidated?: () => void): OwnedViews {
+export function useOwnedViews(client: ApiClient, onInvalidated?: (left: boolean) => void): OwnedViews {
   const [state, dispatch] = useReducer(reduceViews, INITIAL);
   const generation = useRef(0);
   const moreInFlight = useRef(false);
@@ -114,9 +114,10 @@ export function useOwnedViews(client: ApiClient, onInvalidated?: () => void): Ow
     dispatch({ type: 'more-started' });
     const cursor = held.nextCursor;
     void boundedRead((signal) => client.listOwnedViews({ cursor }, signal)).then((result) => {
+      const left = generation.current !== mine;
       // that what may be read has changed holds for the whole page, also once this tab was left
-      if (!result.ok && result.failure.code === 'CURSOR_INVALIDATED') onInvalidated?.();
-      if (generation.current !== mine) return;
+      if (!result.ok && result.failure.code === 'CURSOR_INVALIDATED') onInvalidated?.(left);
+      if (left) return;
       moreInFlight.current = false;
       if (result.ok) dispatch({ type: 'more-answered', items: result.value.items, count: result.value.count.value, nextCursor: result.value.nextCursor });
       else if (result.failure.code === 'CURSOR_INVALIDATED') {

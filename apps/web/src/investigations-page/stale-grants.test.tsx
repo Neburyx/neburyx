@@ -237,6 +237,40 @@ describe('the investigations when a tab that was left is told what a person may 
   });
 });
 
+describe('the saved views when a tab that was left and come back to is told what a person may read has changed', () => {
+  it('keeps none of the views read on coming back, also when the read in their place fails', async () => {
+    const parts = signedInClient(rowsOf(30));
+    let lost = false;
+    let settle: () => void = () => undefined;
+    const client: ApiClient = {
+      ...parts.client,
+      listInvestigationPage: async (query, signal) => (lost ? unreachable : parts.client.listInvestigationPage(query, signal)),
+      listOwnedViews: async (page) => {
+        if (lost) return unreachable;
+        if (page.cursor === undefined) return { ok: true, value: { items: viewsOf(40).slice(0, 25), nextCursor: '25', count: { value: 40, quality: 'exact', scope: 'named-views' } } };
+        return new Promise((resolve) => {
+          settle = () => {
+            lost = true;
+            resolve(invalidated);
+          };
+        });
+      },
+    };
+    renderApp('/investigations', client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(screen.getByRole('tab', { name: /^Saved views/ }));
+    await screen.findByRole('button', { name: /Open “View 1”/ });
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await user.click(screen.getByRole('tab', { name: /^Investigations/ }));
+    await user.click(screen.getByRole('tab', { name: /^Saved views/ }));
+    await screen.findByRole('button', { name: /Open “View 1”/ });
+    await act(async () => settle());
+    await screen.findByText('The saved views could not be read.');
+    expect(screen.queryByRole('button', { name: /Open “View 1”/ })).toBeNull();
+  });
+});
+
 describe('a recount of the saved views that is under way when what may be read changes', () => {
   it('is let go', async () => {
     const parts = signedInClient(rowsOf(30));
@@ -332,6 +366,67 @@ describe('a record asked for before the list that came after it', () => {
     await act(async () => settle());
     await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-b']));
     expect(view.router.state.location.search).toBe('?status=closed&source=source-b');
+  });
+});
+
+/** A person whose Open list counts nothing, so their record is read again, and who has one closed investigation. */
+function countingNothingOpen(record: (read: number) => Promise<ReturnType<typeof personOf>> | ReturnType<typeof personOf>, closed: () => Promise<void>): ApiClient {
+  const parts = signedInClient(rowsOf(1, () => ({ status: 'closed' })));
+  let reads = 0;
+  return {
+    ...parts.client,
+    getMe: async () => record((reads += 1)),
+    listInvestigationPage: async (query, signal) => {
+      const answer = await parts.client.listInvestigationPage(query, signal);
+      if (query.status === 'closed') await closed();
+      else if (answer.ok) return { ok: true, value: { ...answer.value, counts: { ...answer.value.counts, all: { value: 0, quality: 'exact', scope: 'all-investigations' } } } };
+      return answer;
+    },
+  };
+}
+
+describe('a record that names no source and a list that says otherwise', () => {
+  const sidebar = (): string | null => screen.getByRole('region', { name: 'Source' }).textContent;
+
+  it('is not told where it comes while the next list is being read', async () => {
+    let record: () => void = () => undefined;
+    let rows: () => void = () => undefined;
+    let reads = 0;
+    const client = countingNothingOpen(
+      (read) => {
+        reads = read;
+        if (read !== 2) return personOf('source-a');
+        return new Promise((resolve) => (record = () => resolve(personOf())));
+      },
+      () => new Promise((resolve) => (rows = resolve)),
+    );
+    const view = renderApp('/investigations', client);
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => void (await view.router.navigate('/investigations?status=closed')));
+    await act(async () => record());
+    await act(async () => rows());
+    await screen.findByRole('link', { name: 'Case 1' });
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));
+    expect(sidebar()).not.toContain('No source granted');
+  });
+
+  it('is read again where the list comes after it and shows work', async () => {
+    let granted: string[] = ['source-a'];
+    let reads = 0;
+    const client = countingNothingOpen(
+      (read) => {
+        reads = read;
+        return personOf(...(read === 1 ? ['source-a'] : granted));
+      },
+      async () => void (granted = ['source-a']),
+    );
+    granted = [];
+    const view = renderApp('/investigations', client);
+    await screen.findByText('No source is granted to you');
+    await act(async () => void (await view.router.navigate('/investigations?status=closed')));
+    await screen.findByRole('link', { name: 'Case 1' });
+    await waitFor(() => expect(sidebar()).not.toContain('No source granted'));
+    expect(reads).toBe(3);
   });
 });
 

@@ -20,7 +20,7 @@ import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
 export function SavedViewsTab({ onCount, onInvalidated }: {
   /** The count this tab holds changed, by an answer of the server or a view deleted from here; none while nothing read before stands. */
   readonly onCount?: ((count: number | undefined) => void) | undefined;
-  readonly onInvalidated?: (() => void) | undefined;
+  readonly onInvalidated?: ((left: boolean) => void) | undefined;
 } = {}) {
   const client = useApiClient();
   const navigate = useNavigate();

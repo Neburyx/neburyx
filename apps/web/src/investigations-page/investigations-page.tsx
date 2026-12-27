@@ -141,10 +141,15 @@ export function InvestigationsPage() {
   const list = useInvestigationList(client, filters, awaitingPerson, listInvalidated);
   const { invalidate } = list;
   // what the saved views are told holds for the investigations read earlier too
-  const viewsInvalidated = useCallback(() => {
-    readGrantsAgain();
-    invalidate();
-  }, [readGrantsAgain, invalidate]);
+  const viewsInvalidated = useCallback(
+    (left: boolean) => {
+      readGrantsAgain();
+      invalidate();
+      // the tab was left, so the one shown since holds views read before this was known
+      if (left) setViewsReadOver((held) => held + 1);
+    },
+    [readGrantsAgain, invalidate],
+  );
   // the list of everyone is held until who is asking is known; where that read failed, the page says so instead of waiting
   const unidentified = awaitingPerson ? retainedFailure(shell.me) : undefined;
   const [onlySource, ...otherSources] = sources;
@@ -228,7 +233,15 @@ export function InvestigationsPage() {
 
   const items = state.items;
   // an empty oversight list says nothing about the grants of a person who has investigations of their own
-  const grants = useGrantCheck(signedIn && (state.all === 0 || (filters.oversight === true && state.items?.length === 0)) ? state.answer : undefined);
+  const grants = useGrantCheck(signedIn && (state.all === 0 || (filters.oversight === true && state.items?.length === 0)) ? state.answer : undefined, state.loading);
+  // a record that names no source cannot stand beside work listed for the person: it is read again, once for each such answer
+  const contradicted = signedIn && person?.sources.length === 0 && !state.loading && (state.all ?? 0) > 0;
+  const askedAgain = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!contradicted || askedAgain.current === state.answer) return;
+    askedAgain.current = state.answer;
+    reloadMe();
+  }, [contradicted, state.answer, reloadMe]);
   const notGranted = grants.status === 'read' && person?.sources.length === 0;
   const emptyMessage = useRef<HTMLParagraphElement>(null);
   const { focusId, focusTaken } = { focusId: state.focusId, focusTaken: list.focusTaken };
