@@ -6107,7 +6107,7 @@ export const mutants: readonly Mutant[] = [
       title: 'does not reach the person: another value of a choice it asks for',
       declared: 'does not reach the person: %s',
       row: "'another value of a choice it asks for'",
-      failure: '"entities":{"to":"zzmarked"',
+      failure: "entities: { to: 'zzmarked'",
     }],
   },
 
