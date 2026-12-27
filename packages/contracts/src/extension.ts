@@ -3,7 +3,7 @@ import { z, type ZodType } from 'zod';
 import type { AiSettings, AiStatusResponse } from './ai.js';
 import type { AskFolder } from './ask-folder.js';
 import type { ReadRefsRequest } from './read-refs.js';
-import type { EdgeRef, ElementRef } from './graph.js';
+import type { EdgeRef, ElementRef, GraphNode } from './graph.js';
 import type { AiNotesCapability } from './ai-notes.js';
 import type { WatchlistsCapability } from './watchlists.js';
 import type { ChatInvestigation } from './investigations.js';
@@ -240,9 +240,10 @@ export interface ExtensionRequest {
    * Whether copies kept of the caller's investigation may still be served, one answer for each, in order. `sourceChanged`: the source was removed or re-pointed, so nothing made from it is served. `restricted`: the caller's access to the source
    * hides a type; then each copy's elements were read again through the gate, as one request. `madeUnder` is the caller's version the copies were judged to be of; a decision that allows other things by the time of the reads rejects with `CONFLICT`
    * `read-access-changed`. With no sign-in nothing is read. With `rejectUnfinished`, a check the source gave no answer to, or that ran out of time, rejects with that read's own error instead of answering its copies
-   * `unreachable` or `unchecked`, so that a copy that could not be checked is told from one that holds something no longer seen.
+   * `unreachable` or `unchecked`, so that a copy that could not be checked is told from one that holds something no longer seen. With `readNodes`, the answer of a restricted access also carries the
+   * entities that read gave back, masked as asked, so that a caller that needs their values reads them in no further request.
    */
-  readonly checkStored?: (scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined; readonly rejectUnfinished?: boolean }, copies: readonly StoredElements[]) => Promise<StoredCheck>;
+  readonly checkStored?: (scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined; readonly rejectUnfinished?: boolean; readonly readNodes?: { readonly mask: boolean } }, copies: readonly StoredElements[]) => Promise<StoredCheck>;
   /** Resolves when the investigation is the caller's and is for the source, and the source is as the investigation left it; rejects with `NOT_FOUND`, or the source-changed refusal, otherwise. */
   readonly investigationReadable?: (investigationId: string, sourceId: string) => Promise<void>;
   /** Resolves the identity of the source of the caller's investigation as the application holds it now, after the checks of `investigationReadable` (and rejecting as it does); what an evidence pack recorded is compared with. Absent, a route that compares it refuses. */
@@ -317,6 +318,8 @@ export interface StoredCheck {
   readonly restricted: boolean;
   readonly sourceChanged: boolean;
   readonly copies: readonly StoredCheckResult[];
+  /** The entities the check read that the person may export; only where `readNodes` asked and the access hides a type. */
+  readonly nodes?: readonly GraphNode[];
 }
 
 /** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */

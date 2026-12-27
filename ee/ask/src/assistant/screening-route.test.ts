@@ -331,7 +331,8 @@ const SKIPPED = { state: 'skipped', skipReason: 'nothing-to-compare' } as const;
 
 /** The real application and gate with the screening route alone, for a signed-in person whose type `gadget` is hidden once a case says so. A widget whose ID starts `widget-gained` has gained that type since. */
 async function applicationOf(run: ScreeningRun, binding: Partial<ScreeningBinding> = {}) {
-  const held = { granted: true, hidden: false, auditRefused: false, changeAfter: Number.POSITIVE_INFINITY, decisions: 0, changeOnRead: false, changed: false, failing: undefined as 'unavailable' | 'timeout' | undefined };
+  const held = { granted: true, hidden: false, auditRefused: false, changeAfter: Number.POSITIVE_INFINITY, decisions: 0, changeOnRead: false, changed: false, failing: undefined as 'unavailable' | 'timeout' | undefined, vanishing: false, loads: 0 };
+  const admitted: unknown[] = [];
   const policy: Seams['policy'] = {
     authorizeSource: () => Promise.resolve(held.granted ? { allowed: true } : { allowed: false, reason: 'no-grant' }),
     decidePerson: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1' }),
@@ -357,7 +358,7 @@ async function applicationOf(run: ScreeningRun, binding: Partial<ScreeningBindin
     held: ['widget/widget-first', 'widget/widget-second', 'widget/widget-gained', 'widget/widget-gained-too', 'gadget/gadget-first'],
     policy,
     declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }),
-    appOptions: { extension, previewOn: true, seams: { ...communitySeams(), audit, readAudit: audit, policy } },
+    appOptions: { extension, previewOn: true, seams: { ...communitySeams(), audit, readAudit: audit, policy }, limiter: { admit: (key) => void admitted.push(key), inspect: () => new Map(), close: () => undefined } },
   });
   const opened = await rig.app.inject({ method: 'POST', url: '/v1/investigations', payload: JSON.stringify({ sourceId: 'demo', entity: demoRef('widget-first') }), headers: { 'content-type': 'application/json' } });
   expect(opened.statusCode).toBeLessThan(300);
@@ -370,7 +371,10 @@ async function applicationOf(run: ScreeningRun, binding: Partial<ScreeningBindin
     if (held.changeOnRead) held.changed = true;
     if (held.failing === 'unavailable') return { status: 'unavailable', reason: 'unreachable' };
     if (held.failing === 'timeout') return { status: 'timeout' };
+    held.loads += 1;
     const answer = await execute(call);
+    // an element that is gone by any read after the first
+    if (held.vanishing && held.loads > 1 && answer.status === 'rows') return { ...answer, rows: answer.rows.filter((row) => !JSON.stringify(row).includes('widget-first')) };
     // as the source answers a statement that refuses the label of the hidden type
     const refused = /NOT \w+:`Gadget`/.test(call.cypher);
     return answer.status === 'rows' && refused ? { ...answer, rows: answer.rows.filter((row) => !JSON.stringify(row).includes('widget-gained')) } : answer;
@@ -378,12 +382,13 @@ async function applicationOf(run: ScreeningRun, binding: Partial<ScreeningBindin
   events.length = 0;
   rig.executor.calls.length = 0;
   held.decisions = 0;
+  admitted.length = 0;
   const read = async (query = '', id = screeningId) => {
     const answer = await rig.app.inject({ url: `/v1/investigations/${investigationId}/screenings/${id}${query}` });
     const body = answer.json<{ error?: { code: string; details?: { reason?: string } } }>();
     return { status: answer.statusCode, code: body.error?.code, reason: body.error?.details?.reason, text: answer.body.replace(/"traceId":"[^"]*"/, '"traceId":"-"'), shown: () => screeningResponseSchema.parse(body) };
   };
-  return { ...rig, held, read, events, screeningEvents: () => events.filter((event) => event.action === 'screening.read'), stop: () => rig.app.close() };
+  return { ...rig, held, read, events, admitted, screeningEvents: () => events.filter((event) => event.action === 'screening.read'), stop: () => rig.app.close() };
 }
 
 const RUN_OF_ONE = runOf([demoMatched('widget-first')]);
@@ -469,6 +474,22 @@ describe('a screening read by a person from whom a type is hidden', () => {
     expect(shown.coverage).toEqual({ complete: false });
     expect(answer.text).not.toMatch(/widget-gained|widget-gone|gadget-first|unresolved|stoppedIn/);
     expect(rig.screeningEvents().map((event) => event.detail)).toEqual([{ delivered: { items: 2 } }]);
+    await rig.stop();
+  });
+
+  it('reads the source once, as one counted request, for the elements it shows and the values it screened', async () => {
+    const rig = await applicationOf(runOf([demoMatched('widget-first'), demoElement('widget-second', SKIPPED)]));
+    rig.held.hidden = true;
+    expect((await rig.read()).shown().elements.map((item) => [item.state, item.matches.length])).toEqual([['screened', 1], ['skipped', 0]]);
+    expect([rig.admitted.length, rig.held.loads]).toEqual([1, 1]);
+    await rig.stop();
+  });
+
+  it('never shows as skipped an element that is gone by a later read', async () => {
+    const rig = await applicationOf(runOf([demoMatched('widget-first')]));
+    Object.assign(rig.held, { hidden: true, vanishing: true });
+    const shown = (await rig.read()).shown();
+    expect(shown.elements.map((item) => [item.state, item.skipReason])).not.toContainEqual(['skipped', 'unavailable']);
     await rig.stop();
   });
 

@@ -22,10 +22,10 @@ const RUN: ScreeningRun = {
 };
 
 /** The real application with the screening route alone, holding one screening made before the request. */
-async function readScreening(policy: PolicyProvider, query: string, held: Readonly<Record<string, unknown>> = {}, madeMasked = false) {
+async function readScreening(policy: PolicyProvider, query: string, held: Readonly<Record<string, unknown>> = {}, madeMasked = false, types?: readonly string[]) {
   const store = createScreeningStore();
   const extension: ProfileExtension = { name: 'screening', routeGroups: [{ routes: [createScreeningRoute({ store: () => store, durable: () => ({ record: () => Promise.resolve() }) })] }] };
-  const rig = await startExportRig({ extension, policy, principal: () => ({ id: PERSON, ...held }), widgetMapping: { screening: { names: ['ownerName'] } } });
+  const rig = await startExportRig({ extension, policy, principal: () => ({ id: PERSON, ...held }), widgetMapping: { screening: { names: ['ownerName'] } }, ...(types === undefined ? {} : { declaredTypesOf: () => ({ entityTypes: new Set(types), relationshipTypes: new Set<string>() }) }) });
   const investigation = await rig.open();
   const decision = await policy.decideSource?.({ principal: { id: PERSON, role: 'investigator', displayName: 'A person', ...held }, sourceId: 'demo' });
   const policyVersion = decision?.allowed === true ? decision.policyVersion : undefined;
@@ -44,6 +44,32 @@ describe('a screening read by a person the policy masks', () => {
 
   it('shows the match with the floor off, so this can fail', async () => {
     expect(await readScreening(maskingPolicy(() => false), '?mask=false')).toEqual([['screened', undefined, 1]]);
+  });
+});
+
+describe('a screening read by a person the policy masks, from whom a type is hidden', () => {
+  const hiding = (policy: PolicyProvider): PolicyProvider => ({
+    ...policy,
+    decideSource: async (request) => {
+      const decision = await policy.decideSource?.(request);
+      return decision?.allowed === true ? { ...decision, restrictedEntityTypes: ['gadget'] } : { allowed: false, reason: 'no-grant' };
+    },
+  });
+
+  const TYPES = ['widget', 'gadget'];
+
+  it('shows no match on a name the person may not see', async () => {
+    expect(await readScreening(hiding(maskingPolicy()), '', {}, false, TYPES)).toEqual([['skipped', 'masked', 0]]);
+  });
+
+  it('shows the match with the floor off, so this can fail', async () => {
+    expect(await readScreening(hiding(maskingPolicy(() => false)), '?mask=false', {}, false, TYPES)).toEqual([['screened', undefined, 1]]);
+  });
+
+  it('shows a holder of the grant the match only for an explicit request', async () => {
+    for (const [query, expected] of [['?mask=false', ['screened', undefined, 1]], ['', ['skipped', 'masked', 0]], ['?mask=true', ['skipped', 'masked', 0]]] as const) {
+      expect(await readScreening(hiding(revealingPolicy()), query, grantedOn(true), query !== '?mask=false', TYPES), query).toEqual([expected]);
+    }
   });
 });
 

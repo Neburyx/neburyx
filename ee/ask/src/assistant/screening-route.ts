@@ -29,13 +29,24 @@ const label = (value: number, scope: string, lowerBound = false): ScreenedLabel 
 /** An element is read again only when what the response says of it is a finding: screened, in part or whole. A skipped or not reached element says nothing of the element's values. */
 const needsReading = (element: Element): boolean => element.state === 'screened' || element.state === 'partly-screened';
 
-/**
- * Reads again, through the gate and for this viewer, every element whose result is a finding, in calls of at most the gate's limit of references. An element that no longer resolves, or whose compared properties are masked for the
- * viewer now, becomes a skipped element (unavailable or masked) and loses its matches: a stored result is never a match or a "no match" the viewer could not have got today.
- */
-async function recheck(request: ExtensionRequest, scope: { readonly investigationId: string; readonly sourceId: string; readonly mask: boolean }, elements: readonly Element[]): Promise<Element[]> {
+/** The entities as they read now, in calls of at most the gate's limit of references. */
+async function readNow(request: ExtensionRequest, scope: { readonly investigationId: string; readonly sourceId: string; readonly mask: boolean }, entities: ElementRefs['entities']): Promise<GraphNode[]> {
   const { readElements } = gateClientOf(request);
   if (readElements === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
+  const nodes: GraphNode[] = [];
+  for (let start = 0; start < entities.length; start += MAX_READ_REFS) {
+    const refs: ElementRefs = { entities: entities.slice(start, start + MAX_READ_REFS), edges: [], aggregates: [], derived: [] };
+    nodes.push(...(await readElements({ investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, signal: request.signal }, refs)).nodes);
+  }
+  return nodes;
+}
+
+/**
+ * Reads again, through the gate and for this viewer, every element whose result is a finding, in calls of at most the gate's limit of references. An element that no longer resolves, or whose compared properties are masked for the
+ * viewer now, becomes a skipped element (unavailable or masked) and loses its matches: a stored result is never a match or a "no match" the viewer could not have got today. Where `alreadyRead` holds the entities of this request's own
+ * check, nothing more is read: a second read could find fewer than the check did, and would name an element the person may no longer see.
+ */
+async function recheck(request: ExtensionRequest, scope: { readonly investigationId: string; readonly sourceId: string; readonly mask: boolean }, elements: readonly Element[], alreadyRead?: readonly GraphNode[]): Promise<Element[]> {
   const roles = request.screeningRoles?.(scope.sourceId);
   const refsOf = new Map<string, { readonly identity: string; readonly refs: ElementRefs }>();
   for (const element of elements) {
@@ -44,14 +55,8 @@ async function recheck(request: ExtensionRequest, scope: { readonly investigatio
     const [entity] = read.ok ? read.refs.entities : [];
     if (entity !== undefined && read.ok) refsOf.set(element.key, { identity: canonical(entity), refs: read.refs });
   }
-  const nodes = new Map<string, GraphNode>();
-  const keys = [...refsOf.keys()];
-  for (let start = 0; start < keys.length; start += MAX_READ_REFS) {
-    const slice = keys.slice(start, start + MAX_READ_REFS);
-    const refs: ElementRefs = { entities: slice.flatMap((key) => refsOf.get(key)?.refs.entities ?? []), edges: [], aggregates: [], derived: [] };
-    const reading = await readElements({ investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, signal: request.signal }, refs);
-    for (const node of reading.nodes) nodes.set(canonical(node.ref), node);
-  }
+  const read = alreadyRead ?? (await readNow(request, scope, [...refsOf.values()].flatMap(({ refs }) => refs.entities)));
+  const nodes = new Map(read.map((node) => [canonical(node.ref), node]));
   return elements.map((element) => {
     if (!needsReading(element)) return element;
     const held = refsOf.get(element.key);
@@ -72,14 +77,14 @@ const madeUnderThisAccess = (held: FoundScreening, sourceVersion: string | undef
  * The elements the person may still be told of. Nothing of a source since removed or re-pointed is served, and where their access hides a type every element the screening holds, screened or not, is read again: one that does not come back,
  * or that no reference names, is left out. A check that cannot finish rejects with why, so that an empty result is never mistaken for one with nothing found.
  */
-async function stillHeld(request: ExtensionRequest, scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined }, elements: readonly Element[]): Promise<{ readonly restricted: boolean; readonly elements: readonly Element[] }> {
+async function stillHeld(request: ExtensionRequest, scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined; readonly readNodes: { readonly mask: boolean } }, elements: readonly Element[]): Promise<{ readonly restricted: boolean; readonly elements: readonly Element[]; readonly read?: readonly GraphNode[] }> {
   if (request.checkStored === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
   const held = elements.map((element) => ({ element, copy: storedCopyOf(element.key, scope.sourceId) }));
-  const { restricted, sourceChanged, copies } = await request.checkStored({ ...scope, rejectUnfinished: true }, held.map(({ copy }) => copy));
+  const { restricted, sourceChanged, copies, nodes } = await request.checkStored({ ...scope, rejectUnfinished: true }, held.map(({ copy }) => copy));
   if (sourceChanged) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
   if (!restricted) return { restricted, elements };
   const named = ({ entities, relationships }: StoredElements): boolean => entities.length + relationships.length > 0;
-  return { restricted, elements: held.filter(({ copy }, at) => named(copy) && copies[at] === 'checked').map(({ element }) => element) };
+  return { restricted, elements: held.filter(({ copy }, at) => named(copy) && copies[at] === 'checked').map(({ element }) => element), ...(nodes === undefined ? {} : { read: nodes }) };
 }
 
 /** The size and coverage of what is shown: the counts of the elements as they read now, and the matches of the elements still shown as findings. The figures of the run itself (the cap, the comparisons, whether it finished) stand. */
@@ -152,9 +157,9 @@ export function createScreeningRoute(options: ScreeningRouteOptions): ExtensionR
       const sourceVersion = await sourceVersionNow(request, investigation.sourceId);
       if (found === undefined || !madeUnderThisAccess(found, sourceVersion, mask)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const { run } = found;
-      const held = await stillHeld(request, { investigationId: investigation.id, sourceId: investigation.sourceId, madeUnder: sourceVersion }, run.elements);
+      const held = await stillHeld(request, { investigationId: investigation.id, sourceId: investigation.sourceId, madeUnder: sourceVersion, readNodes: { mask } }, run.elements);
       // the run's cap is applied here, over the elements still readable: a match of an element this viewer can no longer see takes no room from one they can
-      const elements = capMatches(await recheck(request, { investigationId: investigation.id, sourceId: investigation.sourceId, mask }, held.elements), run.coverage.matchCap);
+      const elements = capMatches(await recheck(request, { investigationId: investigation.id, sourceId: investigation.sourceId, mask }, held.elements, held.read), run.coverage.matchCap);
       await storeThreadDelivery(options.durable, request, SCREENING_READ_ACTION, investigation, { resourceType: 'screening', resourceRef: screeningId, detail: { delivered: { items: elements.length } } });
       return {
         screeningId,
