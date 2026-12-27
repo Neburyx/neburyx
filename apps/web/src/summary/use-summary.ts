@@ -13,6 +13,7 @@ import { reasonOf as invalidReasonOf } from '../failure-words.js';
 import { citationEntries, editedOf, pressOf, storableCountOf, summaryRequestOf, type CitationEntry, type DraftResponse } from './summary-model.js';
 import { loadedLine } from '../workspace/scope-text.js';
 import { SUMMARY_COPY } from './copy.js';
+import { useStillShown } from '../access/use-still-shown.js';
 import { assistantSessionOf } from '../assistant/assistant-session.js';
 import { EMPTY_SUMMARY_SESSION, summarySessionAfterMaskChange, useSummarySession, type DrawnDraft, type SummarySessionState } from './summary-session.js';
 
@@ -53,6 +54,7 @@ export function useSummary(onClose: () => void): SummaryModel {
   const client = useApiClient();
   const state = useClientState();
   const session = useSummarySession();
+  const stillShown = useStillShown();
   const view = useStoreSelector(session, (held) => held);
   const mask = useSessionMask();
   const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
@@ -249,7 +251,7 @@ export function useSummary(onClose: () => void): SummaryModel {
       const assistant = assistantSessionOf(state);
       if (draft === undefined || assistant === undefined) return;
       useAtOnce(state, client, draft.held, ({ response }) => {
-        if (session.getState().draft?.token !== draft.token || !whole()) return;
+        if (!stillShown() || session.getState().draft?.token !== draft.token || !whole()) return;
         assistant.store.setState({ ...assistant.store.getState(), made: madeOf(draft.held), summary: { token: draft.token, sentences: response.sentences.map((sentence) => sentence.text), model: response.model, arrivedAt: draft.arrivedAt, status: 'attached' } });
         state.presentation.setAssistantOpen(true);
       }, refused);

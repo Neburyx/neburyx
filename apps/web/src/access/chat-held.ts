@@ -13,6 +13,7 @@ import { judge, pressedHere, type Withheld } from './gate.js';
 import { heldAccessOf, useOffers, useRestricted, useStanding, type Standing } from './held-access.js';
 import type { Made } from './held-made.js';
 import { askedNow } from './held-record.js';
+import { useStillShown } from './use-still-shown.js';
 
 type StoredTurns = AssistantThreadResponse['turns'];
 
@@ -137,13 +138,15 @@ export function useChatUse(): ChatUse {
   const session = useAssistantSession();
   const state = useClientState();
   const client = useApiClientWhenProvided();
+  const stillShown = useStillShown();
   return (content, effect, refused) => {
     if (!heldAccessOf(state).watched()) {
       effect();
       return;
     }
     void mayUse(state, client, session, content).then((may) => {
-      if (may === 'yes') effect();
+      // closed since the press, it does nothing
+      if (may === 'yes' && stillShown()) effect();
       else if (may === 'no') refused?.();
     });
   };
@@ -154,5 +157,6 @@ export function useChatCopy(): (content: object, text: string) => Promise<void> 
   const session = useAssistantSession();
   const state = useClientState();
   const client = useApiClientWhenProvided();
-  return (content, text) => writeAllowed(state, text, async () => (await mayUse(state, client, session, content)) === 'yes');
+  const stillShown = useStillShown();
+  return (content, text) => writeAllowed(state, text, async () => (await mayUse(state, client, session, content)) === 'yes' && stillShown());
 }

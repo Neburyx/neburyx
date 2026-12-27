@@ -6,6 +6,7 @@ import { contentOf, standingOf, useAtOnce, type Held } from './gate.js';
 import { heldAccessOf, isOutOfDate, UNREAD } from './held-record.js';
 import type { Made, OutOfDate } from './held-made.js';
 import { useDisplay } from './use-display.js';
+import { useStillShown } from './use-still-shown.js';
 
 export interface HeldRun<R, H> {
   /** The access the run on its way was asked for under. */
@@ -42,8 +43,9 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
   const asked = useStoreSelector(state === undefined ? UNREAD : heldAccessOf(state).record, () => (state === undefined || made === undefined ? undefined : standingOf(state, made)));
   const [cleared, setCleared] = useState<OutOfDate | undefined>(undefined);
   // a press waits for the record, and acts only on the result that is still the one of this view
-  const onScreen = useRef(result);
-  onScreen.current = result;
+  const onScreen = useRef<Held<R> | undefined>(undefined);
+  onScreen.current = other ? undefined : result;
+  const stillShown = useStillShown();
   useEffect(() => {
     if (made !== undefined) setCleared(undefined);
   }, [made]);
@@ -70,7 +72,7 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
     use: (effect) => {
       if (result === undefined) return;
       if (state !== undefined) {
-        useAtOnce(state, client, result, (content) => (onScreen.current === result ? effect(content) : undefined), shown.retry);
+        useAtOnce(state, client, result, (content) => (stillShown() && onScreen.current === result ? effect(content) : undefined), shown.retry);
         return;
       }
       const content = contentOf(result);

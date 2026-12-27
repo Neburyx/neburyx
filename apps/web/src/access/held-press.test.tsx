@@ -26,7 +26,7 @@ async function onScreen() {
     await act(async () => release());
     return used.mock.calls;
   };
-  return { press, replace: () => view.rerender({ result: hold(made, 'second') }) };
+  return { press, replace: () => view.rerender({ result: hold(made, 'second') }), close: () => view.unmount() };
 }
 
 describe('a press on a result, acted on once the record is read', () => {
@@ -37,5 +37,10 @@ describe('a press on a result, acted on once the record is read', () => {
   it('does nothing where another result has taken its place', async () => {
     const h = await onScreen();
     expect(await h.press(h.replace)).toEqual([]);
+  });
+
+  it('does nothing where what was pressed on is no longer drawn', async () => {
+    const h = await onScreen();
+    expect(await h.press(h.close)).toEqual([]);
   });
 });
