@@ -73,7 +73,7 @@ function notRunOf(entry: RunRow['summary'][number], labels: readonly string[] | 
   return notRun.length === 0 ? {} : { notRun };
 }
 
-/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match; with no `figures`, so is everything the run used, and its configured limits stay. The labels of the calls that did not run are given only by a caller that read them from the pack's list at the run's version. */
+/** The status of a run as its owner reads it: the shell and the step summary, nothing from the record. A count of a step is withheld, with no sign, when the versions it was bound to no longer match; with no `figures`, so is everything the run used and every call that did not run, and its configured limits stay. The labels of the calls that did not run are given only by a caller that read them from the pack's list at the run's version. */
 export function statusOf(row: RunRow, nowMs: number, matches: boolean, labels?: readonly string[], figures = true): AgentRunStatusResponse {
   const inProgress = IN_PROGRESS.has(row.state);
   const activeEnd = row.state === 'waiting' && row.waitStartedAtMs !== undefined ? row.waitStartedAtMs : (row.endedAtMs ?? nowMs);
@@ -101,7 +101,7 @@ export function statusOf(row: RunRow, nowMs: number, matches: boolean, labels?: 
       state: entry.state,
       ...(figures && matches && entry.count !== undefined ? { count: entry.count } : {}),
       ...(entry.reason === undefined ? {} : { reason: entry.reason }),
-      ...notRunOf(entry, labels),
+      ...(figures ? notRunOf(entry, labels) : {}),
     })),
   };
 }

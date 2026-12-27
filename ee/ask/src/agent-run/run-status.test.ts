@@ -241,7 +241,7 @@ describe('the status of a run when the access it was made under no longer holds'
     usage: { reads: { limit: limits.reads }, timeMs: { limit: limits.timeMs }, steps: { limit: limits.steps }, rows: { limit: limits.rows } },
     steps: [
       { key: 'look', producesLeads: false, state: 'done' },
-      { key: 'rank', producesLeads: true, state: 'not run', reason: 'over-allowance', notRun: [{ position: 0, reason: 'over-allowance' }] },
+      { key: 'rank', producesLeads: true, state: 'not run', reason: 'over-allowance' },
     ],
   });
 
