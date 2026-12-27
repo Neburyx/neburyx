@@ -3987,8 +3987,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-refused-source-is-listed',
     edits: [{
       file: 'services/api/src/registry/readable-sources.ts',
-      find: 'return decided.flatMap(({ source, decision }) => (decision.allowed ? [{ source, decision }] : []));',
-      replace: "return decided.map(({ source, decision }) => ({ source, decision: decision.allowed ? decision : ({ allowed: true, capabilities: [], sensitiveGrant: false, maskSensitive: true, restrictedEntityTypes: [], restrictedRelationshipTypes: [], policyVersion: 'none' } as ReadableDecision) }));",
+      find: "allowed: decided.flatMap(({ source, decision }) => (decision !== 'unrecorded' && decision.allowed ? [{ source, decision }] : [])),",
+      replace: "allowed: decided.flatMap(({ source, decision }) => (decision !== 'unrecorded' ? [{ source, decision: decision.allowed ? decision : ({ allowed: true, capabilities: [], sensitiveGrant: false, maskSensitive: true, restrictedEntityTypes: [], restrictedRelationshipTypes: [], policyVersion: 'none' } as ReadableDecision) }] : [])),",
     }],
     cases: [{
       path: 'listings',
