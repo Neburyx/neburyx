@@ -189,6 +189,8 @@ that are there.
 | counts | counts | `services/api/src/graph/degree-hidden-types.test.ts` | leaves the count of a neighbor type unknown where its pair has several permitted neighbor types |
 | counts | counts | `services/api/src/graph/degree-preview-cache.test.ts` | counts nothing from a preview kept before the restriction, and reads nothing, even when the next decision the request asks for is unrestricted |
 | counts | counts | `services/api/src/graph/degree-preview-cache.test.ts` | is neither stored nor served while the decision restricts a type, which only a test policy does |
+| counts | counts | `services/api/src/graph/degree-preview-cache.test.ts` | reads again after a newer check changed the degree verdict |
+| counts | counts | `services/api/src/graph/degree-preview-cache.test.ts` | returns but does not keep an answer read while a newer verdict arrived |
 | counts | counts | `services/api/src/count-register.test.ts` | has one row for every numeric field of the contract and every field that says more exists, and no row for a field that is gone |
 | counts | counts | `services/api/src/count-register.test.ts` | names for every count code and a test that are there |
 | counts | counts | `services/api/src/count-register.test.ts` | has a row for every number of a produced evidence capture and export file, and no row for one that is gone |

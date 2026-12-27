@@ -25,7 +25,7 @@ const REACHED = { product: 'Neo4j Kernel', version: '5.26.32', edition: 'communi
 const CHECK: VerdictCheck = { sourceId: 'alpha', checkedAt: '2026-11-02T10:00:00.000Z', server: REACHED, mappingChecks: { status: 'pass', findings: [] }, degreeChecks: { status: 'not-run', foundOn: null, types: [], warnings: [] } };
 const body = (mask = false) => ({ sourceId: 'alpha', ref: { entityType: 'person', stableId: 'P-1' }, mask });
 
-async function started(options: { readonly storeDown?: () => boolean; readonly deny?: () => boolean; readonly onRead?: (record: ReturnType<typeof createUsabilityRecord>) => void } = {}) {
+async function started(options: { readonly storeDown?: () => boolean; readonly deny?: () => boolean; readonly onRead?: (record: ReturnType<typeof createUsabilityRecord>) => unknown; readonly entries?: number } = {}) {
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has no source');
   const record = createUsabilityRecord();
@@ -40,13 +40,13 @@ async function started(options: { readonly storeDown?: () => boolean; readonly d
     readAudit: { record: (event) => (options.storeDown?.() === true ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },
   };
   const executor = new TestExecutor(
-    withOnlineIndexes(source, (): Promise<ExecuteOutcome> => {
-      options.onRead?.(record);
-      return Promise.resolve({ status: 'rows', rows: [{ c0: 1, c1: 2, c2: 3 }] });
+    withOnlineIndexes(source, async (): Promise<ExecuteOutcome> => {
+      await options.onRead?.(record);
+      return { status: 'rows', rows: [{ c0: 1, c1: 2, c2: 3 }] };
     }),
   );
   const parts = testSourceGate(mapping, { executor, seams });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, degreeVerdicts: record });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, degreeVerdicts: record, ...(options.entries === undefined ? {} : { degreeCache: { maxEntries: options.entries } }) });
   const reads = () => executor.calls.filter((call) => call.templateId.startsWith('degree-preview')).length;
   const previews = () => events.filter((event) => event.action === 'entity.degree_preview');
   return { app, record, reads, previews, executor, admissions: () => admissions };
@@ -173,24 +173,31 @@ describe('the degree preview cache in the endpoint', () => {
     await post(app, body());
     record.observe({ ...CHECK, checkedAt: '2026-11-02T10:00:10.000Z', degreeChecks: { status: 'pass', foundOn: 'x', types: [{ entityType: 'person', result: 'cheap', basis: 'degree-operator', relationshipTypes: ['KNOWS', 'HAS LINE'] }], warnings: [] } });
     await post(app, body());
-    expect(reads()).toBe(2);
+    expect(reads(), 'reads once a newer check changed the degree verdict').toBe(2);
     await app.close();
   });
 
   it('returns but does not keep an answer read while a newer verdict arrived', async () => {
-    let arrived = false;
+    const other = { ...body(), ref: { entityType: 'person', stableId: 'P-2' } };
+    let meanwhile: ((record: ReturnType<typeof createUsabilityRecord>) => Promise<unknown>) | undefined;
     const { app, reads } = await started({
+      entries: 1,
       onRead: (record) => {
-        if (arrived) return;
-        arrived = true;
-        record.observe({ ...CHECK, checkedAt: '2026-11-02T10:00:10.000Z', degreeChecks: { status: 'pass', foundOn: 'x', types: [{ entityType: 'person', result: 'cheap', basis: 'degree-operator', relationshipTypes: ['KNOWS', 'HAS LINE'] }], warnings: [] } });
+        const run = meanwhile;
+        meanwhile = undefined;
+        return run?.(record);
       },
     });
-    const first = await post(app, body());
-    expect(first.statusCode).toBe(200);
+    meanwhile = (record) => {
+      record.observe({ ...CHECK, checkedAt: '2026-11-02T10:00:10.000Z', degreeChecks: { status: 'pass', foundOn: 'x', types: [{ entityType: 'person', result: 'cheap', basis: 'degree-operator', relationshipTypes: ['KNOWS', 'HAS LINE'] }], warnings: [] } });
+      return post(app, other);
+    };
+    expect((await post(app, body())).statusCode).toBe(200);
+    await post(app, other);
+    expect(reads(), 'the answer kept under the newer verdict was not pushed out by the late one').toBe(2);
     await post(app, body());
     await post(app, body());
-    expect(reads()).toBe(2);
+    expect(reads()).toBe(3);
     await app.close();
   });
 

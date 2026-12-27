@@ -2741,6 +2741,36 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-kept-preview-outlives-the-degree-verdict',
+    edits: [{
+      file: 'services/api/src/graph/degree-cache.ts',
+      find: 'key.mask, key.verdictRevision',
+      replace: 'key.mask',
+    }],
+    cases: [{
+      path: 'counts',
+      file: 'services/api/src/graph/degree-preview-cache.test.ts',
+      suite: 'the degree preview cache in the endpoint',
+      title: 'reads again after a newer check changed the degree verdict',
+      failure: 'reads once a newer check changed the degree verdict: expected 1 to be 2',
+    }],
+  },
+  {
+    id: 'an-answer-of-an-older-verdict-is-kept',
+    edits: [{
+      file: 'services/api/src/graph/degree-preview-service.ts',
+      find: 'deps.verdicts.revisionOf(request.sourceId) === revision && ',
+      replace: '',
+    }],
+    cases: [{
+      path: 'counts',
+      file: 'services/api/src/graph/degree-preview-cache.test.ts',
+      suite: 'the degree preview cache in the endpoint',
+      title: 'returns but does not keep an answer read while a newer verdict arrived',
+      failure: 'the answer kept under the newer verdict was not pushed out by the late one: expected 3 to be 2',
+    }],
+  },
+  {
     id: 'a-kept-preview-serves-another-person',
     edits: [{
       file: 'services/api/src/graph/degree-cache.ts',
