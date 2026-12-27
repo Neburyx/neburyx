@@ -122,6 +122,10 @@ const NOT_WRITTEN: Readonly<Record<string, string>> = {
   ...because(`a heavy step of this turn waits for a decision, so it offers no continue; ${TURN_PROOF} proves it`, 'POST /v1/assistant/turns', 'assistant.continue'),
   ...because('a denial is recorded with the result refused', 'POST /v1/lookup/deny', 'lookup.approval'),
   ...because('only a person something is hidden from has stored elements read again; profile/ee-thread-check.test.ts pins the event', 'GET /v1/assistant/investigations/:id/thread', 'graph.read_refs'),
+  ...because('only a person something is hidden from has what a file holds read again; exports/export-download.test.ts pins the event', 'GET /v1/exports/:id', 'graph.read_refs'),
+  ...because('only a person something is hidden from has what a file holds read again; exports/export-download.test.ts pins the event', 'GET /v1/exports/:id/download', 'graph.read_refs'),
+  ...because('only a person something is hidden from has what a pack names read again; evidence/pack-read-route.test.ts pins the event', 'GET /v1/evidence-packs/:id', 'graph.read_refs'),
+  ...because('only a person something is hidden from has what a pack names read again; evidence/pack-read-route.test.ts pins the event', 'GET /v1/evidence-packs/:id/download', 'graph.read_refs'),
   ...because('only a stored investigation of a source that changed is answered with no read; investigations/resume-and-read.test.ts pins the event', 'POST /v1/investigations', 'investigation.open'),
 };
 

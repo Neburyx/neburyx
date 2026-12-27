@@ -672,10 +672,11 @@ describe('the pack of a person a type is hidden from, through the application', 
     await rig.stop();
   });
 
-  it('sends nothing when the read by references cannot be recorded', async () => {
-    const { rig, after, summary } = await restricted();
+  it.each(['summary', 'download'] as const)('sends nothing on the %s route when the read by references cannot be recorded', async (route) => {
+    const held = await restricted();
+    const { rig, after } = held;
     after.unrecorded = 'graph.read_refs';
-    const refused = await summary();
+    const refused = await held[route]();
     expect(refused.statusCode).toBe(503);
     expect(refused.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
     await rig.stop();
