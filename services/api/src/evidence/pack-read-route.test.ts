@@ -34,6 +34,8 @@ interface Setup {
   readonly holdRead?: { readonly begun: () => void; readonly wait: Promise<void> };
   readonly rig?: ExportRigOptions;
   readonly warned?: string[];
+  /** A picture of the view, sent with the capture. */
+  readonly viewImage?: string;
 }
 
 async function started(setup: Setup = {}) {
@@ -79,7 +81,7 @@ async function started(setup: Setup = {}) {
   };
   const rig = await startExportRig({ extension, ...setup.rig });
   const investigation = await rig.open();
-  const captured = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { ...json, 'idempotency-key': 'capture-key-00000001-abc' }, payload: JSON.stringify(view) });
+  const captured = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { ...json, 'idempotency-key': 'capture-key-00000001-abc' }, payload: JSON.stringify({ ...view, ...(setup.viewImage === undefined ? {} : { viewImage: setup.viewImage }) }) });
   expect(captured.statusCode, captured.body).toBe(201);
   const packId = (captured.json() as { packId: string }).packId;
   writer.capturing = false;
@@ -608,6 +610,28 @@ describe('the pack of a person a type is hidden from, through the application', 
     after.fails = undefined;
     expect((await download()).statusCode).toBe(200);
     await rig.stop();
+  });
+
+  const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+  describe.each(['summary', 'download'] as const)('the %s of a pack captured before anything was hidden', (route) => {
+    it('is refused for its picture the same whether the source answers or not, with no read', async () => {
+      const hidden = { on: false };
+      const fails: { outcome: ExecuteOutcome | undefined } = { outcome: undefined };
+      const policy: PolicyProvider = { ...signedIn, decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: hidden.on ? ['secret'] : [], sensitiveGrant: false, policyVersion: 'investigator.g1.s0.m0' }) };
+      const held = await started({ viewImage: PICTURE, rig: { policy, declaredTypesOf, answer: (call) => (call.templateId === 'entity-load-many' ? fails.outcome : undefined) } });
+      hidden.on = true;
+      const before = held.rig.executor.calls.length;
+      const answers = [];
+      for (const outcome of [undefined, { status: 'unavailable', reason: 'database' } as const]) {
+        fails.outcome = outcome;
+        const response = await held[route]();
+        answers.push({ status: response.statusCode, code: errorOf(response).code, details: errorOf(response).details });
+      }
+      expect(answers).toEqual([0, 1].map(() => ({ status: 403, code: 'ACCESS_DENIED', details: expect.objectContaining({ reason: 'pack-access-changed' }) })));
+      expect(held.rig.executor.calls.length).toBe(before);
+      await held.rig.stop();
+    });
   });
 
   it('gives a repeated capture the ID and facts of the pack it made, and captures nothing again', async () => {

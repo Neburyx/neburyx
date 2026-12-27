@@ -24,7 +24,7 @@ import {
 } from '@neburyx/contracts';
 import { REDACTION_PROFILE } from './assemble-pack.js';
 import { openStoredPack, type StoredPack } from './open-stored-pack.js';
-import { packDetailOf, packHeldOf } from './pack-detail.js';
+import { packContentsOf, packDetailOf, packHeldOf } from './pack-detail.js';
 import type { PackSigner } from './signer.js';
 
 /** The actions the events of a read and of a download of a stored pack are written under. */
@@ -161,20 +161,30 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
   // a pack that was not captured masked is not handed to a person the policy masks, unless this call asked for its values and may have them
   if (opened.manifest.policy.redactionProfile !== REDACTION_PROFILE.masked && (await policyMasks()) && !((await request.revealValues?.(record.sourceId)) ?? false)) return refuse('unmasked-record', record, false);
   // for a person a type is hidden from, what the pack names is read again, after it is proved whole: a pack that names something no longer seen is kept and not served
-  // a file with a line this reader does not know names nothing that can be checked: it is served as before only where nothing is to be checked
-  let named: ReturnType<typeof packHeldOf> | undefined;
-  try {
-    named = packHeldOf(opened.bytes, opened.manifest);
-  } catch {
-    named = undefined;
+  const scope = { investigationId: record.investigationId, sourceId: record.sourceId, madeUnder: record.policyVersion, rejectUnfinished: true };
+  // a check that names no element reads nothing and says whether anything is hidden, so a pack that cannot be checked is refused the same whatever the source would answer
+  const hidden = await checkStored(scope, [{ entities: [], relationships: [] }]);
+  if (hidden.sourceChanged) return refuse('source-changed', record);
+  // parsed once, and only where a check or the summary reads it
+  let parsed: ReturnType<typeof packContentsOf> | undefined;
+  const contents = (): ReturnType<typeof packContentsOf> => (parsed ??= packContentsOf(opened.bytes));
+  if (hidden.restricted) {
+    // a file with a line this reader does not know names nothing that can be checked
+    let named: ReturnType<typeof packHeldOf> | undefined;
+    try {
+      named = packHeldOf(opened.bytes, opened.manifest, contents());
+    } catch {
+      named = undefined;
+    }
+    if (named === undefined || named.statesUnlistedCount) return refuse('held-elements', record);
+    const answer = await checkStored(scope, [named.elements]);
+    if (answer.sourceChanged) return refuse('source-changed', record);
+    if (answer.restricted && answer.copies[0] !== 'checked') return refuse('held-elements', record);
   }
-  const answer = await checkStored({ investigationId: record.investigationId, sourceId: record.sourceId, madeUnder: record.policyVersion, rejectUnfinished: true }, [named?.elements ?? { entities: [], relationships: [] }]);
-  if (answer.sourceChanged) return refuse('source-changed', record);
-  if (answer.restricted && (named === undefined || answer.copies[0] !== 'checked' || named.statesUnlistedCount)) return refuse('held-elements', record);
   if (action !== READ_AUDIT_ACTION) return opened;
   // a file that passed its hashes but holds a line this reader does not know is refused the same way, and is not recorded as a changed copy
   try {
-    return { ...opened, detail: packDetailOf(opened.bytes, opened.manifest) };
+    return { ...opened, detail: packDetailOf(opened.bytes, opened.manifest, contents()) };
   } catch {
     return refuse('integrity', record, false);
   }

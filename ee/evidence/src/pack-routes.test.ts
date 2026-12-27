@@ -263,8 +263,10 @@ describe.each(['read', 'download'] as const)('the %s route for a person a type i
     const derivation = { ruleId: 'same', ruleVersion: 1, supportingEdgeRefs: [support] };
     const r = await rig({ hooks: answering('checked', asked), built: { elements: [{ kind: 'node', element: node('g-1') }, { kind: 'edge', element: { ...edge, ref: derivedRef, semantics: 'derived', evidenceRefs: [], derivation } }], evidence: [{ edgeRef: derivedRef, evidenceRefs: [], derivation }] } });
     await served(r);
-    expect(asked).toHaveLength(1);
-    const [scope, copies] = asked[0] ?? [];
+    // the first asks only whether anything is hidden
+    expect(asked.map(([, sets]) => sets.length)).toEqual([1, 1]);
+    expect(asked[0]?.[1]).toEqual([{ entities: [], relationships: [] }]);
+    const [scope, copies] = asked[1] ?? [];
     expect(scope).toEqual({ investigationId: 'inv-1', sourceId: 'alpha', madeUnder: '7', rejectUnfinished: true });
     expect(copies?.[0]?.entities.map((ref) => ref.stableId)).toEqual(['g-1', 'a', 'b']);
     expect(copies?.[0]?.relationships).toEqual(expect.arrayContaining([derivedRef, support]));
@@ -298,6 +300,13 @@ describe.each(['read', 'download'] as const)('the %s route for a person a type i
     expect(await r.store.readRecord('pack-1')).toEqual(before);
     await r[route].handler(r.request());
     expect(r.written).toHaveLength(1);
+  });
+
+  it.each([...stated, ['a picture', { viewImage: Buffer.from('a picture') }] as const, ['a line this reader does not know', undefined] as const])('asks of no element of a pack that states %s, so that no source is read before it is refused', async (_name, built) => {
+    const asked: Asked[] = [];
+    const r = await rig({ ...(built === undefined ? { laterLine: true } : { built }), hooks: answering('checked', asked) });
+    await refusalOf(served(r));
+    expect(asked.map(([, copies]) => copies)).toEqual([[{ entities: [], relationships: [] }]]);
   });
 
   it('serves a pack whose count of what was not retrieved is unknown', async () => {
