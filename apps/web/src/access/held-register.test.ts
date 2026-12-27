@@ -43,6 +43,26 @@ const HELD: Readonly<Record<string, readonly string[]>> = {
   listOversightPage: ['investigations-page/use-investigation-list.ts'],
 };
 
+/**
+ * The files that read by reference. Most fill the canvas or check what is held, but the answer names things in the source's words, so a new reader says here what it does with them: held, checked, or drawn
+ * only under the access it was read under.
+ */
+const REF_READERS: Readonly<Record<string, readonly string[]>> = {
+  readRefs: [
+    // the check of what is held, and the reads made under its record
+    'access/check-refs.ts',
+    'access/refs-held.ts',
+    'assistant/stored-reads.ts',
+    // what fills the canvas and the panels beside it
+    'draft/restore.ts',
+    'exports/masked-read.ts',
+    'leads/leads-read.ts',
+    'mask/mask-switch.ts',
+    // labels of listed rows, drawn only under the access they were read under
+    'investigations-page/use-row-labels.ts',
+  ],
+};
+
 /** How many places of a file make a call, where it is more than one: another place is another answer, so it fails the test until it is held too and counted here. */
 const PLACES: Readonly<Record<string, number>> = {
   'access/runs-held.ts runTemplate': 2,
@@ -55,6 +75,8 @@ const PLACES: Readonly<Record<string, number>> = {
   'access/kept-reads.ts getAgentRunResult': 2,
   'access/kept-reads.ts getSavedCheckedList': 2,
   'exports/export-dialog.tsx createExport': 2,
+  // both arms of the one call
+  'access/refs-held.ts readRefs': 2,
 };
 
 /** For a caller outside this folder that draws what it asked for, the module here it is drawn through: the caller imports it itself, and a file beside it that does says nothing of it. */
@@ -253,6 +275,11 @@ describe('what a source answered', () => {
 
   it('is asked for only where the register says', () => {
     expect(strays(app, HELD, PLACES)).toEqual([]);
+  });
+
+  it('is read by reference only where the register says', () => {
+    expect(strays(app, REF_READERS, PLACES)).toEqual([]);
+    expect(strays({ 'new/panel.tsx': 'const titles = await client.readRefs(request)' }, { readRefs: [] })).toEqual(['new/panel.tsx calls readRefs']);
   });
 
   it('is drawn through this folder wherever a file outside it asks', () => {
