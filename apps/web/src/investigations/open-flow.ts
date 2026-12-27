@@ -276,14 +276,23 @@ function closeAiPanels(state: ClientState): void {
   state.presentation.closeScreening();
 }
 
+/** Whether what is on screen is the person's own work, which nothing done for an oversight open may drop. */
+export function ownWorkShown(state: ClientState): boolean {
+  const { record } = state.investigation.getState();
+  return record !== null && record.oversight !== true;
+}
+
 /**
  * Another person's investigation, for an Administrator: read from the oversight route on every showing, which records it. Nothing the session holds under its ID is shown again, and nothing of it is
  * written. Where the access changed while it was read it is read once more, as an open by ID is.
  */
 export async function openOversight(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
   const reading = async (): Promise<OpenOutcome> => {
-    draftSyncOf(state, client).discard(id);
-    state.forget(id);
+    // an Administrator may follow this address for their own investigation: its changes are written, not dropped
+    if (!(ownWorkShown(state) && state.investigation.getState().id === id)) {
+      draftSyncOf(state, client).discard(id);
+      state.forget(id);
+    }
     if (!(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
     if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
     const answer = await client.readOversight(id, signal);

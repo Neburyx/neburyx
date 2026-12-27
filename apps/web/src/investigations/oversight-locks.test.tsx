@@ -12,8 +12,9 @@ import { aiStatus, renderApp, stubFactory } from '../test-utils.js';
 import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { createSlotRegistry } from '../workspace/slots.js';
-import { openingOver } from './messages.js';
-import { oversightClient, oversightOf, THEIRS } from './oversight-test-data.js';
+import { NOT_FOUND_TITLE, openingOver } from './messages.js';
+import { MINE, oversightClient, oversightOf, THEIRS } from './oversight-test-data.js';
+import { elementKey } from '../state/keys.js';
 import { INVESTIGATION_A, INVESTIGATION_B } from './test-data.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
@@ -81,6 +82,22 @@ describe('the controls of an oversight open', () => {
     }
     expect(control('Look for me').getAttribute('aria-disabled')).toBeNull();
     expect(screen.queryByText(WORDS.split('. ')[0] + '.')).toBeNull();
+  });
+
+  const refusedOpen = { readOversight: async () => ({ ok: false as const, failure: { code: 'NOT_FOUND' as const, message: 'Not found.', retryable: false, traceId: 'tr-1' } }) };
+
+  it.each([
+    ['their own, asked for as another\'s', INVESTIGATION_A],
+    ['another\'s', INVESTIGATION_B],
+  ])('writes what is unsaved of one\'s own and keeps it where an open of %s is refused', async (_name, asked) => {
+    const { router, state, made } = workspace(`/explore/${INVESTIGATION_A}`, refusedOpen);
+    await screen.findByRole('heading', { name: 'My own case', level: 1 });
+    act(() => state.presentation.setPosition(elementKey(MINE.node.ref), { x: 40, y: 2 }));
+    await act(async () => router.navigate(`/explore/oversight/${asked}`));
+    await screen.findByRole('heading', { name: NOT_FOUND_TITLE });
+    expect(made).toContain(`saveDraft ${INVESTIGATION_A}`);
+    await act(async () => router.navigate('/investigations'));
+    expect(state.investigation.getState().id).toBe(INVESTIGATION_A);
   });
 
   it('closes an AI panel left open over the person\'s own investigation', async () => {

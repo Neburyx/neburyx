@@ -19,6 +19,7 @@ import { AttemptedSource } from './attempted-source.js';
 import { InvestigationMessage } from './investigation-message.js';
 import { NOT_FOUND_TEXT, NOT_FOUND_TITLE, OPENING, openingOver, TRY_AGAIN } from './messages.js';
 import { forgetHandedRow, handedRow, type OversightRow } from './oversight-row.js';
+import { ownWorkShown } from './open-flow.js';
 import { dropOutsideReads } from './outside-reads.js';
 import { RefusedSource } from './refused-source.js';
 import { useOpenInvestigation } from './use-open-investigation.js';
@@ -29,6 +30,8 @@ function useLeftBehind(client: ApiClient, investigationId: string | undefined): 
   useLayoutEffect(() => {
     if (investigationId === undefined) return undefined;
     return () => {
+      // a refused open leaves the person's own work as it was: only what oversight showed is left behind
+      if (ownWorkShown(state)) return;
       draftSyncOf(state, client).discard(investigationId);
       state.forget(investigationId);
       dropOutsideReads(state);
