@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { AGENT_RUN_SELECTION_MAX, agentRunResultResponseSchema, agentRunStatusResponseSchema, assistantStepAuditDetailSchema, entityViewKey, openInvestigationResponseSchema, type AuditEvent } from '@neburyx/contracts';
 import { createEnterpriseExtension, createMemoryAgentRunStore, runTraceOf } from '@neburyx/ee-ask';
 import { describe, expect, it, vi } from 'vitest';
+import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { parseMapping } from '../mapping/load.js';
 import { plainNode } from '../testing/entity-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
-import { startSearchApp } from '../testing/search-app.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
+import { startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
 
 const SOURCE = 'demo';
 const TYPE = 'holder';
@@ -98,7 +100,7 @@ const respondOf = (pairs: readonly (readonly [string, string])[], timed = false)
 };
 
 /** The real application with the real enterprise extension and the agent alone on, over the real gate and the scripted source. */
-async function cycleRig(source = mapping, pairs = PAIRS, timed = false) {
+async function cycleRig(source = mapping, pairs = PAIRS, timed = false, over: Partial<SearchAppOptions> = {}) {
   const durable: AuditEvent[] = [];
   const store = createMemoryAgentRunStore();
   const extension = createEnterpriseExtension({
@@ -110,7 +112,7 @@ async function cycleRig(source = mapping, pairs = PAIRS, timed = false) {
   const sink = { record: async (event: AuditEvent) => void durable.push(event) };
   extension.attachAudit?.(sink);
   extension.attachDurableAudit?.(sink);
-  const app = await startSearchApp({ mapping: source, respond: respondOf(pairs, timed), appOptions: { extension, previewOn: true } });
+  const app = await startSearchApp({ mapping: source, respond: respondOf(pairs, timed), appOptions: { extension, previewOn: true }, ...over });
   const opened = await app.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: SOURCE, entity: ref('h-1') } });
   const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation;
   const url = `/v1/agent/investigations/${investigation.id}/runs`;
@@ -213,6 +215,21 @@ describe('a run of the fixed plan over cycles of aggregate relationships, with n
     expect(done.status.partial).toBe(false);
     for (const key of ['find-cycles', 'rank-and-group']) expect(done.result?.steps.find((step) => step.key === key)).toMatchObject({ state: 'done', count: { quality: 'exact', value: 0 } });
     expect(done.events.flatMap((step) => step.codes ?? [])).not.toContain('no-relationship-read');
+    await rig.stop();
+  });
+
+  it('counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other', async () => {
+    const rig = await cycleRig(mapping, PAIRS, false, {
+      element: (_type, id) => (id === 'z-2' ? undefined : holder(id)),
+      held: [`${TYPE}/z-1`, `${TYPE}/h-1`],
+      policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: ['vault'] } }),
+      declaredTypesOf: () => ({ entityTypes: new Set([TYPE, 'vault']), relationshipTypes: new Set([RELATIONSHIP]) }),
+    });
+    const [beside, without] = [await rig.run(['z-1', 'z-2'].map(entityKey)), await rig.run([entityKey('z-1')])];
+    for (const done of [beside, without]) {
+      expect(done.steps.find((step) => step.key === 'widen'), 'widened to none by the holders the read gave back').toEqual({ key: 'widen', state: 'done', codes: ['widened-to-none'] });
+      expect(done.status.state).toBe('found-nothing');
+    }
     await rig.stop();
   });
 

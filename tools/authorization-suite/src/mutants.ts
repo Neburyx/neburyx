@@ -2077,6 +2077,28 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-turn-step-counts-the-keys-it-was-asked-for',
+    edits: [{ file: 'ee/ask/src/assistant/starter-production.ts', find: 'countsReturned: scope.request.hiddenTypes?.(scope.sourceId) !== undefined', replace: 'countsReturned: false' }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/agent-turn.starter-elements.test.ts',
+      suite: 'get_elements in the live turn',
+      title: 'counts, for a person a type is hidden from, the elements the read returned, so one gone since its line leaves what a key never named leaves',
+      failure: 'counted the key the read did not give back',
+    }],
+  },
+  {
+    id: 'a-run-plan-is-not-told-that-something-is-hidden',
+    edits: [{ file: 'ee/ask/src/compose-agent.ts', find: 'heavyStepPercent, request.hiddenTypes?.(sourceId) !== undefined)', replace: 'heavyStepPercent, false)' }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'services/api/src/profile/agent-cycles.test.ts',
+      suite: 'a run of the fixed plan over cycles of aggregate relationships, with no analysis role and no pack pattern (failure cases first)',
+      title: 'counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other',
+      failure: 'widened to none by the holders the read gave back',
+    }],
+  },
+  {
     id: 'a-widening-counts-the-selection-as-it-was-sent',
     edits: [{ file: 'ee/ask/src/agent/plan.ts', find: 'const selected = countsReturned ? selection.entities.filter((entity) => returned.has(JSON.stringify(entity))).length : selection.entities.length;', replace: 'const selected = selection.entities.length;' }],
     cases: [{

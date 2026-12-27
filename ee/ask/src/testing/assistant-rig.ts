@@ -81,7 +81,7 @@ export const downRecorder = () => {
 export const ok = (text: string): FixtureReply => ({ kind: 'ok', text, usage: { kind: 'known', inputTokens: 20, outputTokens: 10 } });
 export const routeAsk = (intent: string, entities: Record<string, string>): FixtureReply => ok(JSON.stringify({ route: 'ask', intent, entities }));
 
-const node = (stableId: string, title = V.titleOf(stableId)): GraphNode => ({ ref: { sourceId: SOURCE, entityType: V.anchor, stableId }, display: { title, type: V.anchor }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
+export const node = (stableId: string, title = V.titleOf(stableId)): GraphNode => ({ ref: { sourceId: SOURCE, entityType: V.anchor, stableId }, display: { title, type: V.anchor }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
 export const okResult = (): AskRunResult =>
   askRunResultSchema.parse({ templateId: 'shared-attribute', result: { status: 'ok', templateId: 'shared-attribute', templateVersion: '1', count: { quality: 'exact', value: 1, scope: 'test' }, matchIds: [node('A-2').ref], nodes: [node('A-1'), node('A-2')], edges: [], notices: [], warnings: [] } });
 /** A read of the shared-attribute template that found no match: the anchor only, with an exact zero. */

@@ -557,6 +557,8 @@ that are there.
 | assistant-and-summary | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
 | assistant-and-summary | counts | `services/api/src/profile/ee-ai-withheld.test.ts` | leaves, for a person a type is hidden from, what the same request without them leaves: $name |
 | assistant-and-summary | counts | `ee/ask/src/agent/agent-widen.test.ts` | counts as selected, for a person a type is hidden from, the entities the read returned |
+| assistant-and-summary | counts | `ee/ask/src/assistant/agent-turn.starter-elements.test.ts` | counts, for a person a type is hidden from, the elements the read returned, so one gone since its line leaves what a key never named leaves |
+| assistant-and-summary | counts | `services/api/src/profile/agent-cycles.test.ts` | counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other |
 | assistant-and-summary | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets no marked value from the assistant, and none is sent to the model or stored |
 | assistant-and-summary | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary with no marked value in it or in what was sent for it |
 | assistant-and-summary | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |

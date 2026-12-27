@@ -2,8 +2,8 @@ import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import { STEP_ACTION } from '@neburyx/ee-assistant-agent';
 import { parseAuditDetail, type AuditEvent } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
-import { removeAskFolders } from '../testing/ask-folder.js';
-import { VIEW_BODY, V, answerOf, heavyResult, ok, okResult, rig, type RigOptions } from '../testing/assistant-rig.js';
+import { hiddenBeside, removeAskFolders } from '../testing/ask-folder.js';
+import { VIEW_BODY, V, answerOf, heavyResult, node, ok, okResult, rig, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
@@ -20,6 +20,7 @@ interface Script {
   readonly calls: readonly (readonly { name: string; args: Record<string, unknown> }[])[];
   readonly answer?: ReturnType<typeof answerOn>;
   readonly over?: RigOptions;
+  readonly request?: Record<string, unknown>;
 }
 
 /** One turn through the route over a scripted model, with the application's own offer of the starter tools; the texts the model was sent are kept. */
@@ -35,7 +36,7 @@ async function turnOf(script: Script) {
     agent: { model: final, maxCalls: 8, starter: productStarterOffer({ settings: () => settings, durable: () => ({ record: async () => undefined }), rowsAllowed: () => undefined }) },
     ...script.over,
   });
-  const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY))).then(
+  const outcome = await answerOf(r.route.handler(r.request(VIEW_BODY, script.request))).then(
     (value) => ({ value }),
     (error: unknown) => ({ error }),
   );
@@ -119,5 +120,21 @@ describe('get_elements in the live turn', () => {
     const after = await answerOf(r.route.handler(r.request({ ...VIEW_BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } })));
     expect(after.status).toBe('answered');
     expect(sentText(model)).toContain('get_elements, find_cycles, rank_and_group: not read again after the wait');
+  });
+
+  it('counts, for a person a type is hidden from, the elements the read returned, so one gone since its line leaves what a key never named leaves', async () => {
+    const hidden = { hiddenTypes: () => hiddenBeside({ entityTypes: ['Hidden'], relationshipTypes: [], names: [] }) };
+    const left = async (keys: readonly string[]) => {
+      let gone = false;
+      const { r } = await turnOf({
+        calls: [[view], [elements(keys)]],
+        request: hidden,
+        over: { readNodes: () => (gone ? [node('A-1')] : [node('A-1'), node('A-2')]), sinkHolds: (event) => { gone ||= event.action === STEP_ACTION; return undefined; } },
+      });
+      return stepsOf(r.events).map((step) => ({ tool: step?.tool, outcome: step?.outcome, counts: step?.counts }));
+    };
+    const [beside, without] = [await left(['n1', 'n2']), await left(['n1'])];
+    expect(without.map((step) => step.tool)).toEqual(['view', 'get_elements']);
+    expect(beside, 'counted the key the read did not give back').toEqual(without);
   });
 });
