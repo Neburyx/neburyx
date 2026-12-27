@@ -42,7 +42,7 @@ function endWordsOf(status: Status, checkedListShown: boolean, leads: DrawnLeads
   const ran = status.steps.filter((step) => isCompleted(step)).length;
   switch (status.state) {
     case 'finished':
-      return leads?.kind === 'shown' ? { headline: leadsHeadline(leads.shown, leads.moreNotShown), sentence: '' } : undefined;
+      return leads?.kind === 'shown' && leads.shown !== undefined ? { headline: leadsHeadline(leads.shown, leads.moreNotShown), sentence: '' } : undefined;
     case 'found-nothing':
       return FOUND_NOTHING_WORDS;
     case 'cancelled':
@@ -216,8 +216,8 @@ const ACTION_LABELS: { readonly [A in EndAction]: string } = {
   'run-again': AGENT_COPY.runAgain,
 };
 
-/** The Leads tab with the number of leads the result shows, a lower bound where it says more were found. */
-const leadsTabLabel = (leads: DrawnLeads | undefined): string => (leads?.kind === 'shown' ? `${AGENT_COPY.leads} · ${leads.moreNotShown ? '≥ ' : ''}${formatNumber(leads.shown)}` : AGENT_COPY.leads);
+/** The Leads tab with the number of leads the result shows, a lower bound where it says more were found; no number where none may be said. */
+const leadsTabLabel = (leads: DrawnLeads | undefined): string => (leads?.kind === 'shown' && leads.shown !== undefined ? `${AGENT_COPY.leads} · ${leads.moreNotShown ? '≥ ' : ''}${formatNumber(leads.shown)}` : AGENT_COPY.leads);
 
 /** How a run ended: the state, its elapsed time and the steps that ran, Run again, the words for its cause, and the tabs of what it left; every figure is the server's. */
 export function EndView({

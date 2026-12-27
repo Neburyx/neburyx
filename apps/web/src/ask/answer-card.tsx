@@ -157,7 +157,7 @@ function Answer({ summary, answer, cites, checked }: { readonly summary: AskSumm
       </section>
       <section className="ask-section" aria-label={ASK_COPY.sources}>
         <h4 className="ask-section-title">
-          {ASK_COPY.sources} · {summary.citations.length}
+          {checked ? ASK_COPY.sources : `${ASK_COPY.sources} · ${summary.citations.length}`}
         </h4>
         <ul className="ask-sources">
           {summary.citations.map((citation) => {

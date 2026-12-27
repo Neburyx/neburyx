@@ -833,3 +833,41 @@ describe('a run status that names no access, for a person who signs in', () => {
     expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
   });
 });
+
+describe('the leads of a finished run, for a person for whom a type is restricted', () => {
+  async function finished(restricted: boolean) {
+    const held = storage();
+    held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), RUN_ID);
+    const state = loadedState();
+    const record = heldRecord(state, { restricted, client: { getAiStatus: async () => ({ ok: true, value: { ...aiStatus({}), agent: { available: true } } }) } });
+    await settle();
+    const result = under({ runId: RUN_ID, state: 'finished', planVersion: 'plan-1', partial: false, usage: { reads: { used: 1, limit: 40 } }, bounds: { hops: 1, windowsDays: [] }, leads: [{}, {}, {}], leadsNotShown: { reason: 'limit' }, steps: [], patterns: [] }, TAGS);
+    const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
+    const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: async () => ok(under(statusOf({ state: 'finished' }), TAGS)), getAgentRunResult: async () => ({ ok: true, value: result }) as never };
+    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k', sourceOf: () => 'a' });
+    const entries = createRunViewEntryRegistry();
+    entries.register('leads', () => <p>the leads</p>);
+    render(
+      record.within(
+        <ClientStateProvider state={state}>
+          <AgentRunProvider value={{ sessions, entries }}>
+            <AgentPanel onClose={() => undefined} />
+          </AgentRunProvider>
+        </ClientStateProvider>,
+      ),
+    );
+    await settle();
+    await settle();
+  }
+
+  it('says their number where no type is restricted', async () => {
+    await finished(false);
+    expect(panel().textContent).toContain('≥ 3 leads, ranked');
+  });
+
+  it('says no number of them, in the headline or on their tab', async () => {
+    await finished(true);
+    expect((await within(panel()).findByRole('tab', { name: AGENT_COPY.leads })).textContent).toBe(AGENT_COPY.leads);
+    expect(panel().textContent).not.toMatch(/leads, ranked|≥/);
+  });
+});

@@ -7,6 +7,7 @@ import type { ApiResult } from '../api/client.js';
 import { ApiClientProvider } from '../api/client-context.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
+import { AnswerCard } from './answer-card.js';
 import { failure, heavyRun, okRun } from '../patterns/patterns-kit.js';
 import { createToolRegistry, ToolsProvider, type ToolRegistry } from '../workspace/tool-registry.js';
 import { AskPanel } from './ask-panel.js';
@@ -478,6 +479,18 @@ describe('the Ask panel: the answer card', () => {
     expect(await screen.findByText('Sources · 1')).toBeTruthy();
     expect(screen.getByText('Use Add to graph first', { selector: '.ask-source-blocked' })).toBeTruthy();
     expect(screen.getByText('Not named in the answer: none.')).toBeTruthy();
+  });
+
+  it('says no number of the sources where the answer is shown again to a person for whom a type is restricted', () => {
+    const answer = summarized();
+    if (!('answered' in answer)) throw new Error('not answered');
+    render(
+      <ClientStateProvider state={createClientState()}>
+        <AnswerCard answer={answer.answered} added={undefined} canAdd onAdd={() => undefined} checked />
+      </ClientStateProvider>,
+    );
+    expect(screen.getByRole('heading', { name: ASK_COPY.sources })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Sources ·');
   });
 
   it('shows the name of the person’s own saved pattern, with the note that others never see it', async () => {

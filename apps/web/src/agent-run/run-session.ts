@@ -32,7 +32,8 @@ export type StartRefusal =
 type LeadsOfRun = { readonly kind: 'shown'; readonly held: Held<ShownLeads> } | { readonly kind: 'no-longer-valid' } | { readonly kind: 'not-read' };
 
 /** The leads of a run as they are drawn, once they may be. */
-export type DrawnLeads = ({ readonly kind: 'shown' } & ShownLeads) | Exclude<LeadsOfRun, { readonly kind: 'shown' }>;
+/** `shown` is left out where a type is restricted for the person: no figure of the leads is drawn then. */
+export type DrawnLeads = { readonly kind: 'shown'; readonly shown?: number; readonly moreNotShown: boolean } | Exclude<LeadsOfRun, { readonly kind: 'shown' }>;
 
 /** Why a decision on the waiting step was not taken: the wait can no longer be decided, the decision could not be recorded, the server failed, or it could not be reached. */
 type DecisionRefusal = 'unavailable' | 'audit' | 'server-error' | 'no-contact';

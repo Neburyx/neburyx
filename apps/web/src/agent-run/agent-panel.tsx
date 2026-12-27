@@ -79,6 +79,8 @@ function useReplies(session: RunSession | undefined, stage: RunSessionState['sta
   const status = useKept(state, following?.status?.held, readAgain);
   const wait = useKept(state, following?.continuation?.description?.held, readAgain);
   const leads = useKept(state, leadsOfRun?.kind === 'shown' ? leadsOfRun.held : undefined, readAgain);
+  const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+  const restricted = useRestricted(state, sourceId);
   const all = [status, wait, leads];
   return {
     withheld: all.some((reply) => reply.withheld === 'unchecked') ? 'unchecked' : all.find((reply) => reply.withheld !== undefined)?.withheld,
@@ -87,7 +89,7 @@ function useReplies(session: RunSession | undefined, stage: RunSessionState['sta
     },
     status: status.content,
     wait: wait.content,
-    leads: leadsOfRun?.kind !== 'shown' ? leadsOfRun : leads.content === undefined ? undefined : { kind: 'shown', ...leads.content },
+    leads: leadsOfRun?.kind !== 'shown' ? leadsOfRun : leads.content === undefined ? undefined : { kind: 'shown', moreNotShown: leads.content.moreNotShown, ...(restricted ? {} : { shown: leads.content.shown }) },
   };
 }
 
