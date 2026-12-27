@@ -555,10 +555,10 @@ describe('a heavy read of the agent waits for the analyst', () => {
 
   it('offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person', async () => {
     const view = { ...BODY, viewElementKeys: [JSON.stringify(['node', 'demo', V.anchor, 'A-4'])] };
-    const still = { ref: { sourceId: 'demo', entityType: V.anchor, stableId: 'A-4' }, display: { title: 'A-4', type: V.anchor }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: 'allowed' as const };
+    const still = { ref: { sourceId: 'demo', entityType: V.anchor, stableId: 'A-4' }, display: { title: 'A-4', type: V.anchor }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
     let gone = false;
-    const summarize = vi.fn(async () => ({ status: 'failed' as const, kind: 'provider' as const, calls: 1 }));
-    const offering = { ...hidden, caseSummarizer: { availability: () => ({ available: true as const }), summarize } };
+    const summarize = vi.fn(async () => ({ status: 'failed' as const, kind: 'provider-error' as const, calls: 1 }));
+    const offering = { ...hidden, caseSummarizer: { maxElements: 500, availability: () => ({ available: true as const }), summarize } };
     const model = fakeModel()
       .respondWithTools([{ name: 'shared', args: { id: 'A-2' } }])
       .respondWithTools([{ name: 'shared', args: { id: heavyFor } }])
