@@ -188,9 +188,6 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return call.request.mask === true ? entity.display.title : (await deps.entities.read({ traceId: call.traceId, principal: call.principal, sourceId: call.request.sourceId, entityType: call.request.entity.entityType, stableId: call.request.entity.stableId, mask: true, plannedFrom: { restriction: plannedFrom.restriction, mask: true }, ...(call.signal === undefined ? {} : { signal: call.signal }) })).display.title;
   }
 
-  /** The version a draft save stores with its counts: the writer's version of the source, or a value no decision has for a writer who may not read it, whose counts are then never shown. */
-  const countsVersionOf = async (principal: Principal, sourceId: string): Promise<string> => (await deps.access.sourceVersion({ principal, sourceId })) ?? 'refused';
-
   async function draftOf(row: InvestigationRow, ownerId: string): Promise<OpenDraft> {
     const stored = await deps.store.readInvestigation(row.id, ownerId);
     if (stored === undefined) throw new Error('an investigation just written has no draft');
@@ -552,7 +549,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         mappingHash: source.configHash,
         nodeCount: documents.queryContext.loaded.nodes.length,
         edgeCount: documents.queryContext.loaded.edges.length,
-        countsPolicyVersion: await countsVersionOf(principal, sourceId),
+        countsPolicyVersion: held.policyVersion,
         access: mark?.record,
         contentHashOf: ({ aiNotes }) => contentHashOf(documents, draft.notes, aiNotes),
       });

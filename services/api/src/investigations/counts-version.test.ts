@@ -25,11 +25,11 @@ type Grants = NonNullable<Principal['grants']>;
 const grants = (viewSensitive: boolean): Grants => [{ sourceId: 'north', viewSensitive }];
 const person = (over: Partial<Principal> = {}): Principal => ({ ...LOCAL_PRINCIPAL, id: LOCAL_IDENTITY.principal.id, role: 'investigator', grantsVersion: 1, grants: grants(false), ...over });
 
-async function started() {
+async function started(policy: Seams['policy'] = createRolePolicy()) {
   const [configured] = mapping.sources;
   if (configured === undefined) throw new Error('the mapping has no source');
   const who = { person: person() };
-  const seams: Seams = { ...communitySeams(), policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(who.person) } };
+  const seams: Seams = { ...communitySeams(), policy, principals: { resolve: () => Promise.resolve(who.person) } };
   const store = memoryAppStore();
   const executor = new TestExecutor(withOnlineIndexes(configured, () => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1' })))));
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate });
@@ -42,9 +42,10 @@ async function started() {
     layout: { schemaVersion: 1, layout: 'force', nodes: ids.map((nodeId) => ({ t: 'widget', id: nodeId, pinned: false, hidden: false, groupId: null })), edges: [], groups: [] },
     queryContext: { schemaVersion: 1, loaded: { nodes: ids.map((nodeId) => ({ t: 'widget', id: nodeId })), edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } },
   });
-  const save = async (version: number, ids: readonly string[]) => {
+  const save = async (version: number, ids: readonly string[], afterRead: () => void = () => undefined) => {
     // a signed-in person's save says which read of the draft it was made from
     const { basis } = (await app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json<{ basis: string }>();
+    afterRead();
     const answer = await app.inject({ method: 'PUT', url: `/v1/investigations/${id}/draft`, headers: { 'if-match': `"${version}"` }, payload: { ...nodes(ids), basis } });
     expect(answer.statusCode).toBe(200);
   };
@@ -95,6 +96,26 @@ describe('the counts a list shows for a saved investigation', () => {
     expect(await shownCounts()).toEqual([null, null]);
     await save(2, ['W-1', 'W-2', 'W-3']);
     expect(await shownCounts()).toEqual([3, 0]);
+    await app.close();
+  });
+
+  it('stamps a save with the version of the decision its access was judged under, not of one asked for again', async () => {
+    const role = createRolePolicy();
+    const { decideSource } = role;
+    if (decideSource === undefined) throw new Error('the policy under test decides the source');
+    // counted from the save on: every decision after its first has the sensitive-properties grant
+    let asked: number | undefined;
+    const { app, store, save } = await started({
+      ...role,
+      decideSource: (request) => {
+        if (asked !== undefined) asked += 1;
+        return decideSource(asked !== undefined && asked > 1 ? { ...request, principal: { ...request.principal, grants: grants(true) } } : request);
+      },
+    });
+    await save(1, ['W-1', 'W-2'], () => {
+      asked = 0;
+    });
+    expect(store.drafts[0]?.counts?.countsPolicyVersion).toBe('investigator.g1.s0.m1');
     await app.close();
   });
 

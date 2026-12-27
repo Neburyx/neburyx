@@ -48,6 +48,7 @@ interface ListAccess {
 export interface GrantHeld {
   readonly mark: AccessMark | undefined;
   readonly restriction: Restriction | undefined;
+  readonly policyVersion: string;
 }
 
 /** What a request names of a source's mapping. */
@@ -181,7 +182,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
   async function heldGrant({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<GrantCheck['heldGrant']> {
     const decision = await decisionOn({ traceId, principal, sourceId });
     if (!decision.allowed) return undefined;
-    return { mark: deps.tags?.markOf(principal.id, decision, deps.mapping.sources.find((candidate) => candidate.id === sourceId)), restriction: restrictionOf(decision) };
+    return { mark: deps.tags?.markOf(principal.id, decision, deps.mapping.sources.find((candidate) => candidate.id === sourceId)), restriction: restrictionOf(decision), policyVersion: decision.policyVersion };
   }
 
   async function requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<SourceAccess['requireGrant']> {
