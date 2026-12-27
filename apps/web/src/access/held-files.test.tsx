@@ -517,6 +517,26 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     expect(h.box().queryByText(clearedFileLine('unresolved'))).toBeNull();
   });
 
+  it('saves nothing kept of one pack at the press for the next one', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const download = vi.fn(() => ok(file)).mockImplementationOnce(() => answer.promise);
+    const h = await made({ downloadEvidencePack: download });
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    h.record.fail();
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    await settle();
+    h.record.restore();
+    await h.record.change(TAGS);
+    await userEvent.click(h.box().getByRole('radio', { name: 'JSON' }));
+    await userEvent.click(h.box().getByRole('radio', { name: 'Evidence pack' }));
+    await userEvent.click(h.box().getByRole('button', { name: 'Create evidence pack' }));
+    await settle();
+    expect(h.box().queryByText(clearedFileLine('unresolved'))).toBeNull();
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    await settle();
+    expect(download).toHaveBeenCalledTimes(2);
+  });
+
   it('saves no pack where the dialog is left while the record is read after it arrived', async () => {
     const answer = deferred<ApiResult<DownloadedFile>>();
     const h = await made({ downloadEvidencePack: () => answer.promise });
@@ -648,7 +668,8 @@ describe('the list of investigations, when access changes', () => {
       () => tags,
       () => ({ readRefs }),
     );
-    const answer = listInvestigationPage.getMockImplementation()!;
+    const answer = listInvestigationPage.getMockImplementation();
+    if (answer === undefined) throw new Error('no page to hold back');
     listInvestigationPage.mockImplementationOnce(async (query) => {
       const old = await answer(query);
       await gate;
@@ -662,6 +683,68 @@ describe('the list of investigations, when access changes', () => {
     await act(async () => release());
     expect(await screen.findByRole('link', { name: 'Case 1' })).toBeTruthy();
     expect(listInvestigationPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks record and list once more, and no more, for a page read under access the record does not give', async () => {
+    const state = createClientState();
+    const { client, listInvestigationPage } = list(() => OTHER_ALLOWANCE);
+    const answer = listInvestigationPage.getMockImplementation();
+    if (answer === undefined) throw new Error('no page to hold back');
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    listInvestigationPage.mockImplementationOnce(async (query) => {
+      await gate;
+      return answer(query);
+    });
+    renderApp('/investigations', client, state);
+    const record = heldRecord(state);
+    await record.readAgain();
+    const before = record.reads();
+    await act(async () => release());
+    await settle();
+    expect(record.reads()).toBe(before + 1);
+    expect(listInvestigationPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again under another access about a row that was not there under the first', async () => {
+    const state = createClientState();
+    let access = ACCESS;
+    const labelled = pagedClient(rows()).client.readRefs;
+    const readRefs = vi.fn(async (request: Parameters<ApiClient['readRefs']>[0]) => {
+      const answered = await labelled(request);
+      return answered.ok ? { ok: true as const, value: { ...answered.value, nodes: access === ACCESS ? [] : answered.value.nodes, access } } : answered;
+    });
+    renderApp('/investigations', list(() => TAGS, () => ({ readRefs })).client, state);
+    const record = heldRecord(state, { restricted: true });
+    await record.readAgain();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await settle();
+    expect(screen.queryByText('Label E-1')).toBeNull();
+    access = 'y'.repeat(43);
+    record.moveAccess(access);
+    await record.readAgain();
+    expect(await screen.findAllByText('Label E-1')).not.toHaveLength(0);
+  });
+
+  it('keeps a title typed after a rename that was still out, when that one lands', async () => {
+    const state = createClientState();
+    const answer = deferred<Awaited<ReturnType<ApiClient['renameInvestigation']>>>();
+    renderApp('/investigations', list(() => TAGS, () => ({ renameInvestigation: () => answer.promise })).client, state);
+    const record = heldRecord(state);
+    await screen.findByRole('link', { name: 'Case 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Case 1' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const name = () => within(screen.getByRole('dialog')).getByRole('textbox');
+    await userEvent.clear(name());
+    await userEvent.type(name(), 'Sent first{Enter}');
+    await record.change(undefined);
+    await record.change(TAGS);
+    await userEvent.clear(name());
+    await userEvent.type(name(), 'Typed since');
+    await act(async () => answer.resolve({ ok: true, value: { investigation: { title: 'Sent first', version: 2 } } as never }));
+    await record.change(undefined);
+    await record.change(TAGS);
+    expect((name() as HTMLInputElement).value).toBe('Typed since');
   });
 
   it('keeps a title typed and not sent while its row is covered', async () => {

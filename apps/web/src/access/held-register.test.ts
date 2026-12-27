@@ -43,6 +43,9 @@ const HELD: Readonly<Record<string, readonly string[]>> = {
   listOversightPage: ['investigations-page/use-investigation-list.ts'],
 };
 
+/** The files that read the lists of saved work. A new one draws a row only where the list says it may, and asks about it only where it may ask. */
+const LIST_READERS: readonly string[] = ['assistant/new-chat/new-chat-picker.tsx', 'investigations-page/investigations-page.tsx', 'investigations-page/use-investigation-list.ts'];
+
 /**
  * The files that read by reference. Most fill the canvas or check what is held, but the answer names things in the source's words, so a new reader says here what it does with them: held, checked, or drawn
  * only under the access it was read under.
@@ -275,6 +278,12 @@ describe('what a source answered', () => {
 
   it('is asked for only where the register says', () => {
     expect(strays(app, HELD, PLACES)).toEqual([]);
+  });
+
+  it('lists saved work only where the register says, as a row of the list carries its title', () => {
+    const lists = (files: Readonly<Record<string, string>>): string[] => Object.keys(files).filter((file) => /\buseInvestigationList\b/u.test((files[file] ?? '').replace(COMMENTS, ''))).sort();
+    expect(lists(app)).toEqual([...LIST_READERS].sort());
+    expect(lists({ 'new/panel.tsx': 'const { state } = useInvestigationList(client, filters)' })).toEqual(['new/panel.tsx']);
   });
 
   it('is read by reference only where the register says', () => {
