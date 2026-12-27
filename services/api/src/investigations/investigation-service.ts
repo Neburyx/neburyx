@@ -124,17 +124,27 @@ export function sourceStateOf(mapping: MappingModel, row: InvestigationRow): Inv
   return identityHashOf(source) === row.sourceIdentityHash ? 'available' : 'repointed';
 }
 
-/** The investigation as it is answered: without its starting entity, and with a plain title where the generated one would name it, when the person does not get an answer for that entity; and with its type's plain name where the generated title holds something a person with a restriction is not given. */
+/**
+ * A generated title as a person with a restriction is given it. The stored one holds what the title of its type named when it was made, which may be a number of relationships, so it is made again from the
+ * type's name and, for a type that is not keyed, the stable ID. None for a person with no restriction, whose stored title stands.
+ */
+function remadeTitle(restricted: RestrictedView | undefined, start: NonNullable<Investigation['startingEntity']> | null): string | undefined {
+  const type = restricted?.source.entities.find((candidate) => candidate.type === start?.entityType);
+  if (type === undefined || start === null) return undefined;
+  const name = type.display.name ?? type.label;
+  return isKeyed(type) ? name : defaultTitle(storableOf(name), storableOf(start.stableId), MAX_TITLE_LENGTH);
+}
+
+/** The investigation as it is answered: without its starting entity, and with a plain title where the generated one would name it, when the person does not get an answer for that entity. */
 export function shown(mapping: MappingModel, references: StoredReferences, row: InvestigationRow, restricted?: RestrictedView, seen?: StillSeen): Investigation {
   const { startingEntityType: type, startingStableId: stored } = row;
   const start = type === null || stored === null ? null : { entityType: type, stableId: references.entityId(row.sourceId, type, stored) };
   const startHidden =
     start !== null && ((restricted !== undefined && !restricted.seesEntityType(start.entityType)) || (seen !== undefined && (seen === 'withheld' || !seen.entity(start.entityType, start.stableId))));
-  const plainName = type === null || row.titleSource === 'typed' ? undefined : restricted?.plainNameOf(type);
   return {
     id: row.id,
     sourceId: row.sourceId,
-    title: (startHidden || seen === 'withheld') && row.titleSource !== 'typed' ? WITHHELD_TITLE : (plainName ?? references.title(row)),
+    title: row.titleSource === 'typed' ? references.title(row) : startHidden || seen === 'withheld' ? WITHHELD_TITLE : (remadeTitle(restricted, start) ?? references.title(row)),
     caseRef: row.caseRef,
     status: row.status,
     startingEntity: startHidden ? null : start,
@@ -221,7 +231,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const answered = projected(row, documents, source.configHash, restrictedViewFor(deps.mapping, row.sourceId, held.plannedFrom.restriction)).documents;
       basis = deps.basis({ mark: held.mark, investigationId: row.id, stored: documents, answered });
     }
-    return { created, body: answerOf(shown(deps.mapping, deps.references, row), created, entity, await draftOf(row, call.principal.id), held.mark, basis) };
+    // a row made meanwhile holds a title of its own, which is answered as any stored one is
+    return { created, body: answerOf(shown(deps.mapping, deps.references, row, created ? undefined : restrictedViewFor(deps.mapping, row.sourceId, held.plannedFrom.restriction)), created, entity, await draftOf(row, call.principal.id), held.mark, basis) };
   }
 
   /** The event is inserted through the change's own transaction, so a sink that cannot take it rolls the change back and a rollback leaves no event. */
@@ -390,14 +401,14 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       throw new AppError('CONFLICT', { reason: 'read-access-changed' });
     }
     if (seen === undefined) return { documents: sent, basis: basisOf(sent, projected(row, sent, mappingHash, restricted).documents) };
-    // what they send of a type they do not see is not stored, so nothing they send adds to what is kept beside their work
-    const theirs = restricted === undefined ? sent : { layout: restricted.layout(sent.layout), queryContext: restricted.queryContext(sent.queryContext) };
-    const documents = keepLeftOut(whole, onlySeen(before.stored, storedSeen(row.sourceId, seen)), theirs, (filters) => deps.references.keptFilters(row.sourceId, filters));
-    const answered = projected(row, documents, mappingHash, restricted).documents;
-    const cost = checkCost(row, restricted, answered);
-    // removing and moving are never refused: only a draft made to cost more than it did
-    if (cost > SAVE_CHECK_BUDGET_MS && cost > checkCost(row, restricted, before.documents)) throw new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' });
-    return { documents, basis: basisOf(documents, onlySeen(answered, seen)) };
+    const found = storedSeen(row.sourceId, seen);
+    const shownBefore = onlySeen(before.stored, found);
+    // judged on what they sent and what they were shown: what is kept beside their work never changes the answer. Removing and moving are never refused, only a draft made to cost more than it did
+    const cost = checkCost(row, restricted, projected(row, sent, mappingHash, restricted).documents);
+    if (cost > SAVE_CHECK_BUDGET_MS && cost > checkCost(row, restricted, onlySeen(before.documents, seen))) throw new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' });
+    // only what they would be shown of what they send is stored, so nothing they send adds to what is kept beside their work
+    const documents = keepLeftOut(whole, shownBefore, onlySeen(sent, found), (filters) => deps.references.keptFilters(row.sourceId, filters));
+    return { documents, basis: basisOf(documents, onlySeen(projected(row, documents, mappingHash, restricted).documents, seen)) };
   }
 
   /** The source of the caller's investigation, a deleted one too, once the person's grant on it is asked for; `NOT_FOUND` for one that is not theirs, before the grant is asked. */
@@ -531,9 +542,13 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (source === undefined) throw sourceChangedError('removed');
       const state = sourceStateOf(deps.mapping, stored.investigation);
       if (state !== 'available') throw sourceChangedError(state);
-      let documents: Documents = { layout: deps.references.storedLayout(sourceId, draft.layout), queryContext: deps.references.storedQueryContext(sourceId, draft.queryContext) };
+      // what a person with a restriction sends of a type they do not see is taken out before the mapping is asked anything of it, so that it is answered as a type the source does not declare
+      const restricted = restrictedViewFor(deps.mapping, sourceId, held.restriction);
+      const given = restricted === undefined ? draft : { layout: restricted.layout(draft.layout), queryContext: restricted.queryContext(draft.queryContext) };
+      let documents: Documents = { layout: deps.references.storedLayout(sourceId, given.layout), queryContext: deps.references.storedQueryContext(sourceId, given.queryContext) };
       // judged on what was sent alone: what is kept beside it for a person something is hidden from has room of its own, and never changes the answer
-      if ([documents.layout, documents.queryContext].some((document) => Buffer.byteLength(JSON.stringify(document)) > MAX_DRAFT_DOCUMENT_BYTES)) throw new AppError('INVALID_REQUEST');
+      const judged = restricted === undefined ? [documents.layout, documents.queryContext] : [draft.layout, draft.queryContext, documents.layout, documents.queryContext];
+      if (judged.some((document) => Buffer.byteLength(JSON.stringify(document)) > MAX_DRAFT_DOCUMENT_BYTES)) throw new AppError('INVALID_REQUEST');
       let basis: string | undefined;
       if (mark !== undefined && draft.basis !== undefined) {
         // the version is judged first, so that a stale save reads nothing

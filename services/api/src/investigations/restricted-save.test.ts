@@ -281,7 +281,7 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     await app.app.close();
   });
 
-  const filled = (from: { t: string; id: string }, size: number) => ({ from, relTypes: [], neighborTypes: [], window: { note: 'x'.repeat(size) }, sort: 'default', pages: 1 });
+  const filled = (from: { t: string; id: string }, size: number) => ({ from, relTypes: [], neighborTypes: [], window: null, sort: 'x'.repeat(size), pages: 1 });
   const withExpansions = (...expansions: ReturnType<typeof filled>[]) => ({ queryContext }: Draft) => ({ queryContext: { ...queryContext, expansions } });
 
   it('judges the size of what they send alone, and answers the same whether or not something large is kept beside it', async () => {
@@ -318,6 +318,80 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     expect(answer.statusCode).toBe(200);
     expect(holds(await whole(work, words))).toEqual(holds(work.before.draft));
     await app.close();
+  });
+
+  it('answers what they save the same whether it names a hidden type or one the source does not declare', async () => {
+    const answers: object[] = [];
+    for (const name of [words.hidden, 'Nowhere']) {
+      const { app, read, save } = await restricted();
+      const answer = await save(await read(), ({ layout, queryContext }) => ({
+        layout: { ...layout, groups: [{ id: 'g1', label: name, by: 'component', collapsed: false, members: [{ t: words.plain, id: 'P-1' }] }] },
+        queryContext: { ...queryContext, expansions: [{ ...filled({ t: words.plain, id: 'P-1' }, 1), window: { on: name } }], filters: { ...queryContext.filters, time: { on: name } } },
+      }));
+      expect(answer.statusCode).toBe(200);
+      const { draft } = await read();
+      answers.push({ groups: draft.layout.groups, expansions: draft.queryContext.expansions, time: draft.queryContext.filters.time });
+      await app.close();
+    }
+    expect(answers[0]).toEqual(answers[1]);
+    expect(answers[0]).toMatchObject({ groups: [{ label: 'component' }], expansions: [], time: null });
+  });
+
+  it('names no filter of the older shape as dropped for them, so none says whether a hidden type declares its key', async () => {
+    const { work, app, read, save } = await restricted();
+    const answer = await save(await read(), ({ queryContext }) => ({
+      queryContext: { ...queryContext, filters: { ...queryContext.filters, properties: ['tier', 'id'].map((key) => ({ key, op: 'eq', values: ['a'] })) } },
+    }));
+    expect(answer.statusCode).toBe(200);
+    await app.close();
+    const after = await on(work, words, restriction, { mapping: mappingFor(words, ['tier'], ['id']) });
+    expect((await after.read()).mappingChange?.droppedFilters ?? []).toEqual([]);
+    await after.app.close();
+  });
+
+  /** Adds a node, its place in the draft and an expansion from it. */
+  const withNode = (t: string, id: string, note = 'n') => ({ layout, queryContext }: Draft) => ({
+    layout: { ...layout, nodes: [...layout.nodes, { t, id, pinned: false, hidden: false, groupId: null }] },
+    queryContext: { ...queryContext, loaded: { ...queryContext.loaded, nodes: [...queryContext.loaded.nodes, { t, id }] }, expansions: [...queryContext.expansions, { ...filled({ t, id }, 0), sort: note }] },
+  });
+
+  it('stores nothing they send that is not shown to them, so repeated saves do not add to what is kept beside their work', async () => {
+    const { work, app, read, save, stored } = await restricted();
+    for (const note of ['first', 'second', 'third']) expect((await save(await read(), withNode(words.plain, 'P-999', note))).statusCode).toBe(200);
+    expect(JSON.stringify(stored())).not.toContain('P-999');
+    expect(holds(await whole(work, words))).toEqual(holds(work.before.draft));
+    await app.close();
+  });
+
+  it('answers a save the same whether or not a record they are not shown was in the draft already', async () => {
+    const advanced: number[] = [];
+    for (const held of [true, false]) {
+      const work = await saved(words);
+      const unrestricted = await on(work, words, {});
+      if (held) expect((await unrestricted.save(await unrestricted.read(), withNode(words.plain, 'P-999'))).statusCode).toBe(200);
+      await unrestricted.app.close();
+      const app = await on(work, words, restriction);
+      // a first save puts what is kept beside their work in the order it stays in
+      expect((await app.save(await app.read())).statusCode).toBe(200);
+      const from = await app.read();
+      const answer = await app.save(from, withNode(words.plain, 'P-999'));
+      expect(answer.statusCode).toBe(200);
+      advanced.push(answer.json<{ version: number }>().version - from.draft.version);
+      await app.app.close();
+    }
+    expect(advanced[0]).toBe(advanced[1]);
+  });
+
+  it('answers a hidden type that is keyed as it answers a type the source does not declare', async () => {
+    const answers: unknown[] = [];
+    for (const type of [words.hidden, 'Nowhere']) {
+      const work = await saved(words);
+      const app = await on(work, words, restriction, { mapping: mappingFor(words, ['tier'], ['id']) });
+      const answer = await app.save(await app.read(), withNode(type, 'PLAIN-1'));
+      answers.push([answer.statusCode, errorOf(answer)?.code]);
+      await app.app.close();
+    }
+    expect(answers).toEqual([[200, undefined], [200, undefined]]);
   });
 
   const manyOf = (count: number) => Array.from({ length: count }, (_, at) => ({ t: words.plain, id: `P-${String(at + 100)}` }));

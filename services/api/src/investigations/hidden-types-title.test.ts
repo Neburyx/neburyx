@@ -12,13 +12,13 @@ import { graphOf, started, VOCABULARIES, type Words } from '../testing/reopen-ri
 const DEGREE = 9731;
 
 /** The plain type is keyed, and its display title holds the precomputed degree. */
-const titledByDegree = (words: Words): MappingModel =>
+const titledByDegree = (words: Words, title = '{id} ({linksOut})'): MappingModel =>
   mappingOf(
     baseSource({
       id: 'demo',
       synthetic: true,
       entities: [
-        { type: words.plain, label: words.Plain, stable_id: 'id', search: ['id'], pii: [{ property: 'id', class: 'name' }], degree: [{ type: words.knows, direction: 'out', property: 'linksOut' }], title: '{id} ({linksOut})' },
+        { type: words.plain, label: words.Plain, stable_id: 'id', search: ['id'], pii: [{ property: 'id', class: 'name' }], degree: [{ type: words.knows, direction: 'out', property: 'linksOut' }], title },
         { type: words.item, label: words.Item, stable_id: 'id', search: ['id'] },
         { type: words.hidden, label: words.Hidden, stable_id: 'id', search: ['id'] },
       ],
@@ -62,6 +62,26 @@ describe.each(VOCABULARIES)('a generated title that holds a number of relationsh
     const reopened = openInvestigationResponseSchema.parse(answer.json());
     expect(reopened.investigation.id).toBe(id);
     expect(reopened.investigation.title.startsWith(`${words.Plain} `)).toBe(true);
+    await restricted.app.close();
+  });
+
+  it('is not answered once the mapping no longer puts the number in a title', async () => {
+    const { store, id } = await openedWhole();
+    const restricted = await started(words, { entityTypes: [words.hidden] }, store, { ...options, mapping: titledByDegree(words, '{id}') });
+    const answer = await restricted.read(id);
+    expect(answer.statusCode).toBe(200);
+    expect(answer.body).not.toContain(String(DEGREE));
+    await restricted.app.close();
+  });
+
+  it('is not answered when an open that makes an investigation finds one made meanwhile', async () => {
+    const { store, id } = await openedWhole();
+    const missed = { ...store, findReusableInvestigation: () => Promise.resolve(undefined) };
+    const restricted = await started(words, { entityTypes: [words.hidden] }, missed, options);
+    const answer = await restricted.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', caseRef: 'CASE-1', entity } });
+    expect(answer.statusCode).toBe(200);
+    expect(openInvestigationResponseSchema.parse(answer.json()).investigation.id).toBe(id);
+    expect(answer.body).not.toContain(String(DEGREE));
     await restricted.app.close();
   });
 

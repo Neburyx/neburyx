@@ -1,6 +1,5 @@
-import type { LayoutDocument, QueryContextDocument } from '@neburyx/contracts';
+import { windowSchema, type LayoutDocument, type QueryContextDocument } from '@neburyx/contracts';
 import { sourceViewOf } from '../gate/source-view.js';
-import { isKeyed } from '../mapping/model.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { entityProjection, relationshipProjection } from '../mapping/projection.js';
@@ -19,8 +18,6 @@ export interface RestrictedView {
   /** The mapping of the source without what the person does not see. */
   readonly source: SourceModel;
   seesEntityType(type: string): boolean;
-  /** The plain name of a keyed type whose display title holds something the person is not given, such as a precomputed number of relationships: what stands for a title generated from it. None for any other type. */
-  plainNameOf(type: string): string | undefined;
   layout(document: LayoutDocument): LayoutDocument;
   queryContext(document: QueryContextDocument): QueryContextDocument;
 }
@@ -28,9 +25,8 @@ export interface RestrictedView {
 type StoredEdge = QueryContextDocument['loaded']['edges'][number];
 type PropertyFilter = QueryContextDocument['filters']['properties'][number];
 
-/** Whether a stored value of no fixed shape holds one of the names, as a text or a key at any depth. */
-const mentions = (value: unknown, names: ReadonlySet<string>): boolean =>
-  typeof value === 'string' ? names.has(value) : typeof value === 'object' && value !== null && Object.entries(value).some(([key, inner]) => names.has(key) || mentions(inner, names));
+/** A time window holds numbers and dates alone, so it names nothing; anything else is left out, whatever it says. */
+const isWindow = (value: unknown): boolean => value === null || value === undefined || windowSchema.safeParse(value).success;
 
 /** The properties a mapping gives the type a typed filter names. */
 const keysOn = (source: SourceModel, on: 'entity' | 'relationship', type: string): string[] =>
@@ -45,32 +41,22 @@ function restrictedViewOf(full: SourceModel, restriction: Restriction): Restrict
   const relationshipTypes = new Set(source.relationships.map((row) => row.type));
   const rules = new Set(source.derived.map((rule) => rule.id));
 
-  const hiddenEntities = full.entities.filter((entity) => !entityTypes.has(entity.type));
-  const shownRows = new Set(source.relationships);
-  const hiddenRows = full.relationships.filter((row) => !shownRows.has(row));
-  const hiddenNames = new Set([
-    ...restriction.entityTypes,
-    ...restriction.relationshipTypes,
-    ...hiddenEntities.map((entity) => entity.type),
-    ...hiddenRows.map((row) => row.type).filter((type) => !relationshipTypes.has(type)),
-    ...full.derived.map((rule) => rule.id).filter((id) => !rules.has(id)),
-  ]);
   const shownKeys = new Set([...source.entities.flatMap(entityProjection), ...source.relationships.flatMap(relationshipProjection)]);
-  const hiddenKeys = new Set([...hiddenEntities.flatMap(entityProjection), ...hiddenRows.flatMap(relationshipProjection)]);
 
   const seesEdge = (edge: StoredEdge): boolean =>
     entityTypes.has(edge.from.t) && entityTypes.has(edge.to.t) && (edge.ruleId === undefined ? relationshipTypes.has(edge.t) : rules.has(edge.ruleId));
 
-  function seesGroup(group: LayoutDocument['groups'][number]): boolean {
-    if (hiddenNames.has(group.label)) return false;
-    if (group.by === BY_ENTITY_TYPE) return entityTypes.has(group.label);
-    if (group.by.startsWith(BY_PROPERTY)) return shownKeys.has(group.by.slice(BY_PROPERTY.length));
-    return group.by === BY_COMPONENT;
+  /** The group as they may see it. The label of a grouping by property or by component is free text in the document, so it is answered as the grouping's own, whatever was written there. */
+  function seenGroup(group: LayoutDocument['groups'][number]): LayoutDocument['groups'][number] | undefined {
+    if (group.by === BY_ENTITY_TYPE) return entityTypes.has(group.label) ? group : undefined;
+    if (group.by === BY_COMPONENT) return { ...group, label: BY_COMPONENT };
+    const key = group.by.startsWith(BY_PROPERTY) ? group.by.slice(BY_PROPERTY.length) : undefined;
+    return key !== undefined && shownKeys.has(key) ? { ...group, label: key } : undefined;
   }
 
   function seesFilter(entry: PropertyFilter): boolean {
-    // the older shape names no type: it is kept only when no hidden type could have been meant
-    if (entry.on === undefined || entry.type === undefined) return shownKeys.has(entry.key) && !hiddenKeys.has(entry.key);
+    // the older shape names no type, so whether a hidden type was meant cannot be told: it is left out, whatever its key
+    if (entry.on === undefined || entry.type === undefined) return false;
     if (!(entry.on === 'entity' ? entityTypes : relationshipTypes).has(entry.type)) return false;
     // what the policy takes away from a type that stays is left out without a word; what the mapping itself dropped is still reported
     if (keysOn(full, entry.on, entry.type).includes(entry.key) && !keysOn(source, entry.on, entry.type).includes(entry.key)) return false;
@@ -80,15 +66,11 @@ function restrictedViewOf(full: SourceModel, restriction: Restriction): Restrict
   return {
     source,
     seesEntityType: (type) => entityTypes.has(type),
-    plainNameOf(type) {
-      const whole = full.entities.find((entity) => entity.type === type);
-      const narrowed = source.entities.find((entity) => entity.type === type);
-      return whole !== undefined && narrowed !== undefined && isKeyed(whole) && narrowed.title !== whole.title ? (whole.display.name ?? whole.label) : undefined;
-    },
     layout(document) {
       const groups = document.groups.flatMap((group) => {
         const members = group.members.filter((member) => entityTypes.has(member.t));
-        return members.length > 0 && seesGroup(group) ? [{ ...group, members }] : [];
+        const seen = members.length > 0 ? seenGroup(group) : undefined;
+        return seen === undefined ? [] : [{ ...seen, members }];
       });
       const live = new Set(groups.map((group) => group.id));
       const nodes = document.nodes.filter((node) => entityTypes.has(node.t)).map((node) => (node.groupId === null || live.has(node.groupId) ? node : { ...node, groupId: null }));
@@ -101,12 +83,12 @@ function restrictedViewOf(full: SourceModel, restriction: Restriction): Restrict
         loaded: { nodes: document.loaded.nodes.filter((node) => entityTypes.has(node.t)), edges: document.loaded.edges.filter(seesEdge) },
         expansions: document.expansions.filter(
           (expansion) =>
-            entityTypes.has(expansion.from.t) && expansion.relTypes.every((type) => relationshipTypes.has(type) || rules.has(type)) && expansion.neighborTypes.every((type) => entityTypes.has(type)) && !mentions(expansion.window, hiddenNames),
+            entityTypes.has(expansion.from.t) && expansion.relTypes.every((type) => relationshipTypes.has(type) || rules.has(type)) && expansion.neighborTypes.every((type) => entityTypes.has(type)) && isWindow(expansion.window),
         ),
         filters: {
           entityTypes: filters.entityTypes.filter((type) => entityTypes.has(type)),
           relTypes: filters.relTypes.filter((type) => relationshipTypes.has(type) || rules.has(type)),
-          time: mentions(filters.time, hiddenNames) ? null : filters.time,
+          time: isWindow(filters.time) ? filters.time : null,
           properties: filters.properties.filter(seesFilter),
         },
       };
