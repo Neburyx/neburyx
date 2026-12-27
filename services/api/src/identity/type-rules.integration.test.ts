@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditDetailSchema, isAuditDetailOf } from '@neburyx/contracts';
 import pg from 'pg';
@@ -317,6 +317,12 @@ describe('the largest rule a file may hold', () => {
   });
 });
 
+/** The migrate command as an operator runs it, with the migrations of `directory`. */
+async function migrate(database: TestDatabase, directory = SHIPPED): Promise<void> {
+  const result = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: written(fileText(undefined)) }, directory, BUILD);
+  expect([result.code, result.stderr]).toEqual([0, '']);
+}
+
 /** One start of the application over the file, closed at once, with what it opened towards a source and whether it started the jobs. */
 async function startOn(database: TestDatabase, text: string): Promise<{ readonly code: number; readonly stderr: string; readonly sourcesOpened: number; readonly jobsStarted: number }> {
   const file = written(text);
@@ -337,8 +343,7 @@ const refusedFor = (source: string) => ({
 
 async function installed(): Promise<TestDatabase> {
   const database = await postgres.newDatabase();
-  const result = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: written(fileText(undefined)) }, SHIPPED, BUILD);
-  expect([result.code, result.stderr]).toEqual([0, '']);
+  await migrate(database);
   return database;
 }
 
@@ -432,5 +437,57 @@ describe('a start compares the file with the record', () => {
 
     await record(database, fileText(RULE, OTHER));
     expect(await startOn(database, fileText(RULE, OTHER))).toEqual(STARTED);
+  });
+});
+
+describe('an upgrade of a database that migrate has not brought up to date', () => {
+  const NEEDS_MIGRATE = 'the mapping file has type rules and the database schema is behind this version: run neburyx migrate first\n';
+  const NO_AUDIT_STORE = 'the audit store cannot take a write (missing-function): the database must hold the audit_events table and the audit_append function (run neburyx migrate) and the application login must be allowed to run it\n';
+
+  /** A database as release 0.2.2 left it: its migrations end before the audit trail that is written through a function. */
+  async function ofRelease022(): Promise<TestDatabase> {
+    const directory = mkdtempSync(join(folder, 'release-'));
+    cpSync(SHIPPED, directory, { recursive: true, filter: (source) => !/^\d{4}-/u.test(basename(source)) || basename(source) < '0035' });
+    const database = await postgres.newDatabase();
+    await migrate(database, directory);
+    return database;
+  }
+
+  it('does not start on the database of release 0.2.2 without a rule, at the audit store, and starts once migrate has run', async () => {
+    const database = await ofRelease022();
+
+    expect(await startOn(database, fileText(undefined))).toEqual({ code: 1, stderr: NO_AUDIT_STORE, sourcesOpened: expect.any(Number), jobsStarted: 0 });
+
+    await migrate(database);
+    expect(await startOn(database, fileText(undefined))).toEqual(STARTED);
+  });
+
+  it('does not start on the database of release 0.2.2 with a rule, saying to migrate first, and starts once it has run and the rule is recorded', async () => {
+    const database = await ofRelease022();
+
+    expect(await startOn(database, fileText(RULE))).toEqual({ code: 1, stderr: NEEDS_MIGRATE, sourcesOpened: 0, jobsStarted: 0 });
+
+    await migrate(database);
+    expect((await record(database, fileText(RULE))).code).toBe(0);
+    expect(await startOn(database, fileText(RULE))).toEqual(STARTED);
+  });
+
+  it('starts without a rule where only the table of the record is missing, is not ready, and is ready once migrate has run, without a restart', async () => {
+    const database = await installed();
+    await rows(database.ownerUrl, 'DROP TABLE recorded_type_rules');
+    await rows(database.ownerUrl, "DELETE FROM kysely_migration WHERE name = '0045-recorded-type-rules'");
+    const file = written(fileText(undefined));
+    const openSourceGate = (_options: SourceGateOptions): SourceGate => ({ ...testSourceGate(loadMappingFile(file), { executor: serverExecutor() }), close: () => Promise.resolve() });
+    const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...START_ENV }, undefined, { ...BUILD, openSourceGate, startJobRunner: () => Promise.resolve(undefined), startupProblem: () => undefined });
+    if (result.exitCode !== 0) throw new Error(stderr);
+    const ready = async () => {
+      const response = await result.app.inject({ method: 'GET', url: '/readyz' });
+      return [response.statusCode, response.json<{ readonly checks: { readonly migrations: unknown } }>().checks.migrations];
+    };
+
+    expect(await ready()).toEqual([503, 'pending']);
+    await migrate(database);
+    expect(await ready()).toEqual([200, 'ok']);
+    await stopApi(result);
   });
 });
