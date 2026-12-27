@@ -43,6 +43,34 @@ describe('the classifier of Ask', () => {
     expect(await rig(ok('{"intent":"saved-pattern","entities":{"pattern":"pat_1"}}')).classifier.classify(input(), SIGNAL)).toEqual({ ok: false, cause: 'unknown-intent' });
   });
 
+  it('sends, to a person from whom a type the classification text names is hidden, none of that text: the product\'s own instructions with the questions the person may ask', async () => {
+    const written = 'QUOKKA: choose byId for a gizmo.';
+    const source = { classification: { text: written, sha256: 'x' }, intents: [{ name: 'byWidget', label: 'Widgets by id', parameters: ['id'], kind: 'template' as const, template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } }, { name: 'ofGizmo', parameters: ['id'], kind: 'template' as const, template: 'entity', settings: { ref: { entityType: 'gizmo', stableId: '$id' } } }] };
+    const hidden = { entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'], shown: { entityTypes: ['widget'], relationshipTypes: [], derivedRules: [] } };
+    const fixture = createFixtureProvider({ replies: { [replyKey(CLASSIFY_PROMPT_ID, CLASSIFY_PROMPT_VERSION)]: ok('{"intent":"byWidget","entities":{"id":"A-1"}}') } });
+    const model = createAuditedModelCall({ provider: fixture, configuration: { model: 'configured-model' }, sink: { record: () => Promise.resolve() } });
+    const classifier = createAskClassifier({ model, folder: () => ({ sourceIds: ['demo'], source: () => source, intent: () => undefined }) });
+    expect(await classifier.classify(input({ hidden }), SIGNAL)).toEqual({ ok: true, intent: 'byWidget', entities: { id: 'A-1' } });
+    const sent = fixture.calls[0];
+    expect(`${sent?.instructions}\n${sent?.values}`).not.toMatch(/QUOKKA|gizmo/iu);
+    expect(sent?.instructions).toContain('- `byWidget` (inputs: id): Widgets by id');
+    expect(sent?.instructions).toContain('{"intent": null, "entities": {}}');
+    await classifier.classify(input({ hidden: { ...hidden, names: ['contraption'] } }), SIGNAL);
+    expect(fixture.calls[1]?.instructions).toBe(written);
+  });
+
+  it('answers, to a person a type is hidden from, an intent that is not offered to them as it answers one the folder lacks', async () => {
+    const source = { classification: { text: 'Choose.', sha256: 'x' }, intents: [{ name: 'ofGizmo', parameters: ['id'], kind: 'template' as const, template: 'entity', settings: { ref: { entityType: 'gizmo', stableId: '$id' } } }] };
+    const hidden = { entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'], shown: { entityTypes: ['widget'], relationshipTypes: [], derivedRules: [] } };
+    const answerTo = (intent: string) => {
+      const fixture = createFixtureProvider({ replies: { [replyKey(CLASSIFY_PROMPT_ID, CLASSIFY_PROMPT_VERSION)]: ok(`{"intent":"${intent}","entities":{"id":"A-1"}}`) } });
+      const model = createAuditedModelCall({ provider: fixture, configuration: { model: 'configured-model' }, sink: { record: () => Promise.resolve() } });
+      return createAskClassifier({ model, folder: () => ({ sourceIds: ['demo'], source: () => source, intent: () => undefined }) }).classify(input({ hidden }), SIGNAL);
+    };
+    expect(await answerTo('ofGizmo')).toEqual({ ok: false, cause: 'unknown-intent' });
+    expect(await answerTo('ofGizmo')).toEqual(await answerTo('ofDoodad'));
+  });
+
   it('is available', () => {
     expect(rig(ok('{}')).classifier.availability()).toEqual({ available: true });
   });

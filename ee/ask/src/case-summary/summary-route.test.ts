@@ -97,7 +97,6 @@ describe('the case summary of a person with a hidden type', () => {
       await createSummaryRoute().handler(request);
     }
     expect(seen.map((input) => input.hiddenNames)).toEqual([['gizmo'], undefined]);
-    expect(seen.map((input) => input.typeDescriptions?.entityTypes)).toEqual(Array(2).fill([{ type: 'widget', label: 'demo', displayName: 'Shown widget' }]));
     expect(seen.map((input) => input.reading)).toEqual(readings);
   });
 });
@@ -179,12 +178,11 @@ describe('a case summary whose elements were read under other access than the re
       expect(held.summarized).toEqual([]);
     });
 
-    it('drafts with the catalogs of the read where nothing changed', async () => {
+    it('drafts where nothing changed', async () => {
       const held = await changedAfterTheCatalogs({});
 
       await held.run();
       expect(held.summarized).toHaveLength(1);
-      expect(held.summarized[0]?.typeDescriptions).toBeDefined();
     });
   });
 });

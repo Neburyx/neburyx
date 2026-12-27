@@ -6,7 +6,6 @@ import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
 import { BODY, VIEW_BODY, answerOf, degreeResult, expandEarlierResult, expandResult, heavyResult, lowerBoundResult, nodeOf, ok, okResult, rig, routeAsk, zeroResult, V, refusalOf, type Rig } from '../testing/assistant-rig.js';
 import { answerDescription } from './agent-turn.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
-import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { storedAnswerOf } from './thread-answer.js';
 import { toldValues } from './told.js';
@@ -623,102 +622,42 @@ describe('a role that may not use AI features, at the turn itself', () => {
   });
 });
 
-describe('the names of hidden types in what the agent drafts', () => {
+describe('what the agent drafts for a person a type is hidden from', () => {
   // the view holds the types of the pack the suite runs on, as a person's view declares them
-  const hidden = (name: string) => ({ hiddenTypes: () => (hiddenBeside({ entityTypes: [], relationshipTypes: [], names: [name] }, { entityTypes: [V.anchor, V.other], relationshipTypes: V.links })) });
+  const restricted = { hiddenTypes: () => hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['gizmo'] }, { entityTypes: [V.anchor, V.other], relationshipTypes: V.links }) };
   const kept = `${V.title} A-1 is in view.`;
-  const named = `${V.title} A-2 is also in view.`;
-  const answered = async (blocks: readonly unknown[], over: object, form = 'view', message = VIEW_BODY.message) => {
+  const answered = async (blocks: readonly unknown[], over: object, form = 'view') => {
     const model = fakeModel().respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'answer', args: { blocks } }]).respond(new AIMessage('Done.'));
     const store = createMemoryAssistantRunStore();
     const r = await rig({ reply: ok(form === 'table' ? '{"route":"view","form":"table"}' : '{"route":"view"}'), agent: { model, maxCalls: 8 }, runStore: store });
-    const answer = await answerOf(r.route.handler(r.request({ ...VIEW_BODY, message }, over)));
-    return { answer, told: (store.runs[0]?.callStarts ?? []).map((start) => start.valuesText).join('\n') };
+    const answer = await answerOf(r.route.handler(r.request(VIEW_BODY, over)));
+    return { answer, told: (store.runs[0]?.callStarts ?? []).map((start) => start.valuesText) };
   };
+  const sentenceBlock = (...texts: string[]) => ({ kind: 'sentences', sentences: texts.map((text, index) => ({ text, cites: [`n${index + 1}`] })) });
+  const tableBlock = (columns: readonly string[], ...cells: string[]) => ({ kind: 'table', columns, rows: cells.map((cell, index) => ({ cells: [cell], cites: [`n${index + 1}`] })) });
 
-  it('removes a sentence and a list item that name one, and tells the model neither the name nor which text held it', async () => {
-    const items = [{ text: kept, cites: ['n1'] }, { text: named, cites: ['n2'] }];
-    for (const block of [{ kind: 'sentences', sentences: items }, { kind: 'list', items }]) {
-      const without = await answered([block], {});
-      expect(JSON.stringify(without.answer)).toContain(named);
-      const restricted = await answered([block], hidden('also'));
-      expect(restricted.answer).toMatchObject({ status: 'answered' });
-      expect(JSON.stringify(restricted.answer)).toContain(kept);
-      expect(JSON.stringify(restricted.answer)).not.toContain(named);
-      expect(restricted.told).toContain('1 removed.');
-      expect(restricted.told).not.toContain('Removed: ');
-    }
-  });
-
-  it('keeps one that uses the name the catalog of the person shows for a type', async () => {
-    const answeredAs = async (displayName: string) => {
-      const typeDescriptions = () => ({ entityTypes: [{ type: 'widget', label: 'Widget', displayName }], relationshipTypes: [] });
-      return JSON.stringify((await answered([{ kind: 'sentences', sentences: [{ text: kept, cites: ['n1'] }, { text: named, cites: ['n2'] }] }], { ...hidden('also'), typeDescriptions })).answer);
+  it.each<[string, (name: string) => readonly unknown[], string]>([
+    ['a sentence', (name) => [sentenceBlock(kept, `${V.title} A-2 also has a ${name}.`)], 'view'],
+    ['a list item and its label', (name) => [{ kind: 'list', label: name, items: [{ text: kept, cites: ['n1'] }, { text: `${V.title} A-2 also has a ${name}.`, cites: ['n2'] }] }], 'view'],
+    ['a sentence the checks reject', (name) => [sentenceBlock(kept, `A ${name} holds 7311 rows.`)], 'view'],
+    ['a cell of a table', (name) => [tableBlock(['Element'], `${V.title} A-1`, `a ${name}`)], 'table'],
+    ['a column label of a table', (name) => [tableBlock([name], `${V.title} A-1`)], 'table'],
+  ])('gives the answer, and tells the model, exactly as for a name nothing declares, for %s', async (_name, blocksOf, form) => {
+    const draftedWith = async (name: string) => {
+      const { answer, told } = await answered(blocksOf(name), restricted, form);
+      return JSON.stringify({ answer, told }, (key, value: unknown) => (/^(traceId|turnId|runId|id|at|createdAt)$/u.test(key) ? '<id>' : value)).replaceAll(new RegExp(name, 'giu'), '<name>');
     };
-    expect(await answeredAs('Also known')).toContain(named);
-    expect(await answeredAs('Thing')).not.toContain(named);
-  });
-
-  it('repeats to the model no rejected sentence and no refused column label that names one', async () => {
-    const blocks = [{ kind: 'sentences', sentences: [{ text: kept, cites: ['n1'] }, { text: 'A gizmo holds 7311 rows.', cites: ['n2'] }] }];
-    // what the application tells the model of the checks: the model's own reply stands in its history as it wrote it
-    const checked = async (sent: readonly unknown[], over: object, form?: string): Promise<string> => {
-      const { told } = await answered(sent, over, form);
-      return told.slice(told.lastIndexOf('Checked:'));
-    };
-    expect(await checked(blocks, {})).toContain('A gizmo holds 7311 rows.');
-    expect(await checked(blocks, hidden('gizmo'))).not.toContain('gizmo');
-    const table = [{ kind: 'table', columns: ['Gizmo'], rows: [{ cells: [`${V.title} A-1`], cites: ['n1'] }] }];
-    expect(await checked(table, {}, 'table')).toContain('"Gizmo"');
-    expect(await checked(table, hidden('gizmo'), 'table')).not.toContain('Gizmo');
-  });
-
-  it('removes one that only the typology holds: text the server adds is no reason to keep it', async () => {
-    const model = fakeModel().respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'typology', args: {} }]).respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: kept, cites: ['n1'] }, { text: named, cites: ['n2'] }] }] } }]).respond(new AIMessage('Done.'));
-    const r = await rig({ reply: ok('{"route":"view"}'), agent: { model, maxCalls: 8 }, typology: ['Look at what else is also in view.'], loopSteps: 3 });
-    const answer = await answerOf(r.route.handler(r.request(VIEW_BODY, hidden('also'))));
-    expect(JSON.stringify(answer)).toContain(kept);
-    expect(JSON.stringify(answer)).not.toContain(named);
+    expect(await draftedWith('gizmo')).toBe(await draftedWith('doodad'));
   });
 
   it('asks for its instructions and the typology without what is hidden from the person', async () => {
     const asked: (readonly string[] | undefined)[] = [];
-    const model = fakeModel().respondWithTools([{ name: 'typology', args: {} }]).respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: kept, cites: ['n1'] }] }] } }]).respond(new AIMessage('Done.'));
+    const model = fakeModel().respondWithTools([{ name: 'typology', args: {} }]).respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'answer', args: { blocks: [sentenceBlock(kept)] } }]).respond(new AIMessage('Done.'));
     const r = await rig({ reply: ok('{"route":"view"}'), agent: { model, maxCalls: 8 }, typology: ['A shape.'], loopSteps: 3, instructionsAsked: (names) => asked.push(names) });
-    await answerOf(r.route.handler(r.request(VIEW_BODY, hidden('gizmo'))));
+    await answerOf(r.route.handler(r.request(VIEW_BODY, restricted)));
     // the loop's instructions, the offer of the typology and its read
     expect(asked.length).toBeGreaterThanOrEqual(3);
     expect(asked.every((names) => names?.join() === 'gizmo')).toBe(true);
-  });
-
-  it('keeps a name the person wrote in an earlier question of the thread', async () => {
-    const threadStore = createMemoryAssistantThreadStore();
-    const person = '0192f000-0000-7000-8000-000000000001';
-    const investigationId = '0192f000-0000-7000-8000-0000000000a1';
-    await threadStore.append({ id: crypto.randomUUID(), investigationId, userId: person, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 0, question: 'What is also shown?', maskOn: false, sensitivityVersion: 'sv1:a' }, 0);
-    const model = fakeModel().respondWithTools([{ name: 'view', args: {} }]).respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: named, cites: ['n2'] }] }] } }]).respond(new AIMessage('Done.'));
-    const r = await rig({ reply: ok('{"route":"view"}'), agent: { model, maxCalls: 8 }, threadStore, records: { enqueue: (job) => void job.write().catch(() => undefined) } });
-    const answer = await answerOf(r.route.handler(r.request({ ...VIEW_BODY, investigationId }, { ...hidden('also'), principalId: person })));
-    expect(JSON.stringify(answer)).toContain(named);
-    expect(JSON.stringify(model.calls[0]?.messages.map((message) => message.content))).toContain('What is also shown?');
-  });
-
-  it('keeps, in an answer from the view, a name the person wrote in an earlier question of the thread', async () => {
-    const investigationId = '0192f000-0000-7000-8000-0000000000a1';
-    const person = '0192f000-0000-7000-8000-000000000001';
-    for (const [asked, stays] of [['What is also shown?', true], ['What is shown?', false]] as const) {
-      const threadStore = createMemoryAssistantThreadStore();
-      await threadStore.append({ id: crypto.randomUUID(), investigationId, userId: person, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 0, question: asked, maskOn: false, sensitivityVersion: 'sv1:a' }, 0);
-      const r = await rig({ reply: ok('{"route":"view"}'), view: ok(JSON.stringify({ sentences: [{ text: kept, cites: ['n1'] }, { text: named, cites: ['n2'] }] })), threadStore, records: { enqueue: (job) => void job.write().catch(() => undefined) } });
-      const answer = JSON.stringify(await answerOf(r.route.handler(r.request({ ...VIEW_BODY, investigationId }, { ...hidden('also'), principalId: person }))));
-      expect(answer).toContain(kept);
-      expect(answer.includes(named), asked).toBe(stays);
-    }
-  });
-
-  it('keeps a name the person wrote', async () => {
-    const restricted = await answered([{ kind: 'sentences', sentences: [{ text: named, cites: ['n2'] }] }], hidden('also'), 'view', `Is ${V.title} A-2 also in view?`);
-    expect(JSON.stringify(restricted.answer)).toContain(named);
   });
 });
 

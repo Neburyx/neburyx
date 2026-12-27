@@ -54,7 +54,7 @@ import { OVERVIEW_AUDIT_ACTION, OVERVIEW_PROMPT_ID, OVERVIEW_PROMPT_VERSION } fr
 import { createAssistantTurnRoute } from './assistant/turn-route.js';
 import { textBudgetOf } from './assistant/thread-text-context.js';
 import { withheldDescriptionWarnings } from './assistant/description-warnings.js';
-import { folderTexts, hiddenNameWarnings, type SentText } from './hidden-name-warning.js';
+import { descriptionTexts, folderTexts, hiddenNameWarnings, type SentText } from './hidden-name-warning.js';
 import { overPermittedFolder } from './assistant/permitted-folder.js';
 
 /** @public Used by the audited-call integration test of `services/api`, which needs the real audit sink of the application and a real Postgres, so it cannot go through `createEnterpriseExtension()`. */
@@ -197,9 +197,9 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let assistantSettings: AssistantSettings | undefined;
   let agentRunSettings: RunSettings | undefined;
   let sourceBudgets: ConfigureContext['budgets'];
-  let assistantInstructions: AssistantInstructions | undefined;
+  let assistantInstructions: ((hiddenNames?: readonly string[]) => AssistantInstructions) | undefined;
   let viewInstructions: ((sourceId: string, hiddenNames?: readonly string[]) => ViewInstructions) | undefined;
-  let overviewInstructions: OverviewInstructions | undefined;
+  let overviewInstructions: ((hiddenNames?: readonly string[]) => OverviewInstructions) | undefined;
   let typologyLines: (sourceId: string, hiddenNames?: readonly string[]) => readonly string[] = () => [];
   let tokenKeys: TokenKeys | undefined;
   let summaryRuns: SummaryRunStore | undefined;
@@ -252,12 +252,12 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   const assistantOverview = (): ReturnType<typeof createViewAnswer> | undefined => {
     const model = assistantModelOf();
     const settings = assistantSettings;
-    return !features.assistant || model === undefined || settings === undefined || overviewInstructions === undefined ? undefined : createViewAnswer({ model, prompt: { id: OVERVIEW_PROMPT_ID, version: OVERVIEW_PROMPT_VERSION, action: OVERVIEW_AUDIT_ACTION, connectionsOnly: true }, instructions: () => overviewInstructions, checks, settings: () => ({ model: settings.model, maxInputTokens: settings.maxInputTokens, maxCalls: settings.maxCalls, timeoutMs: settings.timeoutMs, totalTimeoutMs: settings.totalTimeoutMs }), ...(options.now === undefined ? {} : { now: options.now }) });
+    return !features.assistant || model === undefined || settings === undefined || overviewInstructions === undefined ? undefined : createViewAnswer({ model, prompt: { id: OVERVIEW_PROMPT_ID, version: OVERVIEW_PROMPT_VERSION, action: OVERVIEW_AUDIT_ACTION, connectionsOnly: true }, instructions: (_sourceId, hiddenNames) => overviewInstructions?.(hiddenNames), checks, settings: () => ({ model: settings.model, maxInputTokens: settings.maxInputTokens, maxCalls: settings.maxCalls, timeoutMs: settings.timeoutMs, totalTimeoutMs: settings.totalTimeoutMs }), ...(options.now === undefined ? {} : { now: options.now }) });
   };
   const assistantRouter = (): ReturnType<typeof createAssistantRouter> | undefined => {
     const model = assistantModelOf();
     const settings = assistantSettings;
-    return !features.assistant || model === undefined || settings === undefined || assistantInstructions === undefined ? undefined : createAssistantRouter({ model, folder: () => folder, instructions: () => assistantInstructions, multiRead: () => settings.maxSteps >= 2, maxInputTokens: () => settings.maxInputTokens, maxCalls: () => settings.maxCalls });
+    return !features.assistant || model === undefined || settings === undefined || assistantInstructions === undefined ? undefined : createAssistantRouter({ model, folder: () => folder, instructions: (hiddenNames) => assistantInstructions?.(hiddenNames), multiRead: () => settings.maxSteps >= 2, maxInputTokens: () => settings.maxInputTokens, maxCalls: () => settings.maxCalls });
   };
   const assistantAgentTurn = (): ReturnType<typeof createAgentTurn> | undefined => {
     const settings = assistantSettings;
@@ -308,7 +308,7 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
     summarySettings: () => summarySettings,
     assistantSettings: () => assistantSettings,
     agentRunSettings: () => agentRunSettings,
-    assistantInstructions: () => assistantInstructions,
+    assistantInstructions: () => assistantInstructions?.(),
     summaryAvailability: () => summaryAvailability({ askConfigured: configuration !== undefined && instructions !== undefined, settings: summarySettings, tokenKeyConfigured: tokenKeys !== undefined }),
     askClassifier,
     caseSummarizer,
@@ -365,7 +365,8 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
       let readSettings: SummarySettings | undefined;
       let readKeys: TokenKeys | undefined;
       let readInstructions: ((sourceId: string, hiddenNames?: readonly string[]) => SummaryInstructions) | undefined;
-      let summaryText: SentText | undefined;
+      let summaryTexts: readonly (SentText | undefined)[] = [];
+      let sendsSourceTypology = false;
       if (features.summary) {
         const settings = readSummarySettings(env);
         if (!settings.ok) return refuse(settings.problems);
@@ -375,21 +376,26 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
         if (!summary.ok) return refuse(summary.problems);
         readSettings = settings.settings;
         readKeys = keys.keys;
-        summaryText = summary.operatorText;
+        summaryTexts = [summary.operatorText, summary.operatorTypology];
+        sendsSourceTypology = summary.operatorTypology === undefined;
         readInstructions = (sourceId, hiddenNames) => summary.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '', hiddenNames);
       }
       assistantSettings = assistant?.ok === true ? assistant.settings : undefined;
       agentRunSettings = runSettings?.ok === true ? runSettings.settings : undefined;
-      assistantInstructions = assistantPrompt?.ok === true ? assistantPrompt.instructions : undefined;
+      assistantInstructions = assistantPrompt?.ok === true ? assistantPrompt.instructionsFor : undefined;
       viewInstructions = viewPrompt?.ok === true ? (sourceId, hiddenNames) => viewPrompt.instructionsFor(loadedFolder?.source(sourceId)?.typology?.text ?? '', hiddenNames) : undefined;
-      overviewInstructions = overviewPrompt?.ok === true ? overviewPrompt.instructions : undefined;
+      overviewInstructions = overviewPrompt?.ok === true ? overviewPrompt.instructionsFor : undefined;
       typologyLines = viewPrompt?.ok === true ? (sourceId, hiddenNames) => viewPrompt.typologyFor(loadedFolder?.source(sourceId)?.typology?.text ?? '', hiddenNames) : () => [];
       folder = loadedFolder;
       instructions = readInstructions;
       summarySettings = readSettings;
       tokenKeys = readKeys;
-      const promptTexts = [summaryText, ...[assistantPrompt, viewPrompt, overviewPrompt].map((prompt) => (prompt?.ok === true ? prompt.operatorText : undefined))].filter((text) => text !== undefined);
-      warnings.push(...hiddenNameWarnings(context.hiddenTypesByRole, [...folderTexts(loadedFolder, features.assistant), ...promptTexts]));
+      const assistantTexts = [assistantPrompt, viewPrompt].map((prompt) => (prompt?.ok === true ? prompt.operatorText : undefined));
+      const viewTypology = viewPrompt?.ok === true ? viewPrompt.operatorTypology : undefined;
+      const promptTexts = [...summaryTexts, ...assistantTexts, viewTypology, overviewPrompt?.ok === true ? overviewPrompt.operatorText : undefined].filter((text) => text !== undefined);
+      sendsSourceTypology ||= features.assistant && viewTypology === undefined;
+      const sent = [...folderTexts(loadedFolder, { intents: features.assistant, typology: sendsSourceTypology }), ...(features.assistant ? descriptionTexts(context.typeDescriptions) : []), ...promptTexts];
+      warnings.push(...hiddenNameWarnings(context.hiddenTypesByRole, sent));
       const tracingNote = tracingOptIn === undefined ? undefined : tracingNotice(applyTracingSetting(tracingOptIn.optIn));
       if (tracingNote !== undefined) warnings.push({ event: 'assistant.tracing_variables', message: tracingNote });
       return warnings.length === 0 ? providerConfigured.outcome : { ok: true, warnings };

@@ -295,8 +295,8 @@ export interface ExtensionRequest {
   /** The entity types each relationship type of a source joins, as the mapping declares them: names only. Absent, nothing says which types a relationship joins, and a read that needs it is not made. */
   readonly relationshipEnds?: (sourceId: string) => readonly RelationshipEnds[];
   /**
-   * What of a source is hidden from the caller, or undefined when nothing is. A route offers nothing that names a hidden type, and a model's draft that names one is not delivered. When the application cannot tell what the caller may see,
-   * every type of the source is hidden. Never sent to a model. Absent, nothing is hidden.
+   * What of a source is hidden from the caller, or undefined when nothing is. A route offers nothing that names a hidden type, and no text of the operator's that names one is sent to a model for this caller. When the application cannot
+   * tell what the caller may see, every type of the source is hidden. Never sent to a model. Absent, nothing is hidden.
    */
   readonly hiddenTypes?: (sourceId: string) => HiddenTypes | undefined;
   /** `hiddenTypes` read anew, for work that outlives its request: the one above says what was hidden as the request began. Rejects when the policy cannot be asked. */
@@ -310,7 +310,7 @@ export interface ExtensionRequest {
   readonly schemaReadsFor?: (traceId: string) => SchemaReadCount;
 }
 
-/** The types of a source that are hidden from a person, by name, and every word the mapping calls one of them by: its type, its label and its display name. */
+/** The types of a source that are hidden from a person, by name, and every word the mapping calls them or their properties by: types, labels, display names and the names and labels of properties no shown type has. */
 export interface HiddenTypes {
   readonly entityTypes: readonly string[];
   readonly relationshipTypes: readonly string[];

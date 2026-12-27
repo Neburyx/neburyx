@@ -139,6 +139,8 @@ export interface AssistantAppOptions {
   readonly role?: RuledRole | (() => RuledRole);
   /** More questions of the Ask folder. */
   readonly moreIntents?: Json;
+  /** The `classification.md` of the source's folder, in place of the one line it holds otherwise. */
+  readonly classification?: string;
 }
 
 const INTENTS = {
@@ -179,9 +181,11 @@ export async function startAssistantApp(options: AssistantAppOptions) {
   const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: options.model.baseUrl, assistantRunStore: () => runStore, assistantThreadStore: () => threadStore, assistantPendingStore: () => createMemoryAssistantPendingStore(), summaryRunStore: () => createMemorySummaryRunStore(), ...(options.now === undefined ? {} : { now: options.now }) });
   const records = options.threads === true ? createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } }) : undefined;
   if (records !== undefined) extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
+  const folder = makeAskFolder(['demo'], { ...INTENTS, ...options.moreIntents });
+  if (options.classification !== undefined) writeFileSync(join(folder, 'demo', 'classification.md'), options.classification);
   const env = {
     NEBURYX_ASK_API_KEY: 'not-a-real-key',
-    NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], { ...INTENTS, ...options.moreIntents }),
+    NEBURYX_ASK_MAPPING_FOLDER: folder,
     NEBURYX_ASK_MAX_RETRIES: '0',
     NEBURYX_ASK_TIMEOUT_MS: '5000',
     NEBURYX_ASSISTANT_MAX_STEPS: String(options.maxSteps ?? 4),

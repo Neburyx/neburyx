@@ -239,7 +239,7 @@ describe('the overview step when the view path stops it', () => {
     }
   });
 
-  it('hands the view path the names hidden from the person on the source of the turn, so that a sentence that states one is not shown', async () => {
+  it('hands the view path the names hidden from the person on the source of the turn', async () => {
     const given: (readonly string[] | undefined)[] = [];
     const hidden = { entityTypes: ['sprocket'], relationshipTypes: [], names: ['sprocket'] };
     const asked = input(stopped('unsupported'));

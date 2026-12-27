@@ -1,6 +1,7 @@
 import type { AssistantDescriptionCitation, SummarySentence, TypeDescriptions } from '@neburyx/contracts';
 import { descriptionHoldsVerdict, type HostDescription } from '@neburyx-kit/grounded-answers';
 import type { AssembledText } from '../case-summary/assemble.js';
+import { namesHidden } from '../case-summary/withheld-names.js';
 
 /** The most meaning lines one call carries; the types of the elements come first, then the types the message names. */
 const TYPE_LINES_MAX = 40;
@@ -45,6 +46,16 @@ export function usableDescriptions(descriptions: TypeDescriptions): TypeDescript
   return {
     entityTypes: descriptions.entityTypes.map(({ description, ...rest }) => (description === undefined || descriptionHoldsVerdict(description, [rest.type, rest.label, rest.displayName]) ? rest : { ...rest, description })),
     relationshipTypes: descriptions.relationshipTypes.map(({ description, ...rest }) => (description === undefined || descriptionHoldsVerdict(description, [rest.type]) ? rest : { ...rest, description })),
+  };
+}
+
+/** The type catalog as the model may be told of it: a description that names what is hidden from the person is left out whole, and a type whose display name does is named by its identifier. */
+export function tellableDescriptions(descriptions: TypeDescriptions | undefined, hiddenNames: readonly string[] | undefined): TypeDescriptions | undefined {
+  if (descriptions === undefined || hiddenNames === undefined) return descriptions;
+  const told = <T extends { readonly description?: string }>({ description, ...rest }: T) => (description === undefined || namesHidden(description, hiddenNames) ? rest : { ...rest, description });
+  return {
+    entityTypes: descriptions.entityTypes.map((entity) => ({ ...told(entity), displayName: namesHidden(entity.displayName, hiddenNames) ? entity.type : entity.displayName })),
+    relationshipTypes: descriptions.relationshipTypes.map(told),
   };
 }
 

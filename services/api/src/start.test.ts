@@ -263,12 +263,13 @@ describe('a mode in a build with sign-in code', () => {
 
   const HIDES_B = { entities: ['node_b'] };
   const template = (entityType: string, via: string) => ({ label: 'Records beside a node b', parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType, stableId: '$id' }, attributeType: entityType, via } });
-  const sentTo = (from: string): string => `source "demo": ${from} names what is hidden from a role (investigator: "node_b", "NodeB") and is sent to the model as written, also for a person of that role; take the name out`;
-  const INTENTS = 'a name or label of a template intent in intents.json';
+  const sentTo = (from: string, instead: string): string => `source "demo": ${from} names what is hidden from a role (investigator: "node_b", "NodeB"), so ${instead}; take the name out`;
+  const CLASSIFICATION = sentTo('classification.md', 'it is not sent for a person of that role: the model is given the list of the questions they may ask in its place');
+  const INTENTS = sentTo('a name or label of a template intent in intents.json', 'the question is not offered to a person of that role');
 
   it.each([
-    ['warns of the classification text alone, for no viewer, where the intent that names the type is offered to nobody it is hidden from', { investigator: HIDES_B, viewer: HIDES_B }, template('node_b', 'LINKS'), [sentTo('classification.md')]],
-    ['warns of an intent that is offered to a role the type is hidden from', { investigator: HIDES_B }, template('node_a', 'KNOWS'), [sentTo('classification.md'), sentTo(INTENTS)]],
+    ['warns of the classification text alone, for no viewer, where the intent that names the type is offered to nobody it is hidden from', { investigator: HIDES_B, viewer: HIDES_B }, template('node_b', 'LINKS'), [CLASSIFICATION]],
+    ['warns of an intent that is offered to a role the type is hidden from', { investigator: HIDES_B }, template('node_a', 'KNOWS'), [CLASSIFICATION, INTENTS]],
     ['gives no warning when the type is hidden from viewers alone, who have no AI feature', { viewer: HIDES_B }, template('node_a', 'KNOWS'), []],
     ['gives no warning when the file hides nothing', undefined, template('node_a', 'KNOWS'), []],
   ])('%s, and starts', async (_what, rule, intent, warned) => {
@@ -285,7 +286,7 @@ describe('a mode in a build with sign-in code', () => {
     expect(started.errors.join('')).toBe('');
     expect(result.exitCode).toBe(0);
     if ('app' in result) await result.app.close();
-    const lines = started.lines.filter((line) => line.includes('ai.hidden_name_sent'));
+    const lines = started.lines.filter((line) => line.includes('ai.hidden_name_left_out'));
     expect(lines.map((line) => (JSON.parse(line) as { msg: string }).msg)).toEqual(warned);
     for (const text of [askFolder, 'Quokka', 'Records beside']) expect(lines.join('')).not.toContain(text);
   });

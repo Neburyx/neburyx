@@ -154,7 +154,24 @@ describe('what is hidden from the roles that may use the AI features', () => {
 
   it('names what the rule of each role hides, the type that shares a label with a named one among them', () => {
     const ruled = { ...declaring, typeRules: { demo: { investigator: rule, administrator: { entities: [], relationships: ['KNOWS'] } } } };
-    expect(namesByRole(hiddenTypesByAiRole(ruled))).toEqual({ investigator: ['person', 'Person', 'Shown name', 'member', 'KNOWS', 'OWNS', 'OPENS'], administrator: ['KNOWS'] });
+    expect(namesByRole(hiddenTypesByAiRole(ruled))).toEqual({ investigator: ['person', 'Person', 'Shown name', 'member', 'KNOWS', 'OWNS', 'OPENS', 'memberId', 'ownId'], administrator: ['KNOWS'] });
+  });
+
+  it('names the properties only what is hidden has, with their labels, and none that a shown type has too', () => {
+    const propertied = hiddenMapping({
+      entities: [
+        { type: 'person', label: 'Person', stable_id: 'id', search: ['id'] },
+        { type: 'member', label: 'Person', stable_id: 'memberId' },
+        { type: 'item', label: 'Item', stable_id: 'id', search: ['id', 'weight'] },
+        { type: 'vault', label: 'Vault', stable_id: 'vaultRef', search: ['vaultRef', 'weight', 'lockCode'], property_display: { lockCode: { label: 'Code of the lock' }, weight: { label: 'Load' } } },
+      ],
+      style_rules: [],
+    });
+    const ruled = { ...propertied, typeRules: { demo: { investigator: { entities: ['vault'], relationships: [] } } } };
+    const names = namesByRole(hiddenTypesByAiRole(ruled)).investigator;
+    expect(names).toEqual(expect.arrayContaining(['vault', 'Vault', 'vaultRef', 'lockCode', 'Code of the lock', 'Load']));
+    expect(names).not.toContain('weight');
+    expect(names).not.toContain('id');
   });
 
   it('is what a route is handed for a person of that role, the view included', async () => {

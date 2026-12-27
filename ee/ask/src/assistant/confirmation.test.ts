@@ -575,16 +575,15 @@ describe('the text a decision keeps in the thread', () => {
   }
   const decideIn = (r: Rig, first: Extract<AssistantTurnAnswer, { status: 'confirmation' }>, decision: 'confirm' | 'cancel') => answerOf(r.route.handler(r.request({ ...BASE, confirmation: { pendingId: first.pendingId, plan: first.plan, decision } }, { principalId: PERSON })));
 
-  it('keeps, in the resumed turn, a name of a hidden type that the person wrote in an earlier question of the thread, and removes one they did not', async () => {
-    for (const [asked, status] of [['What is listed?', true], ['What is linked?', false]] as const) {
+  it('keeps, in the resumed turn, a sentence that states a hidden name, as one that states a name nothing declares', async () => {
+    for (const name of ['listed', 'doodad']) {
       const threads = createMemoryAssistantThreadStore();
-      await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 0, question: asked, maskOn: false, sensitivityVersion: 'sv1:a' }, 0);
       // both intents are template intents: a file query is not offered to a person with anything hidden
       const template = { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } };
       const { r, first } = await waitingIn(threads, { intents: { shared: template, byId: template } });
-      const hiddenTypes = () => (hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['listed'] }));
+      const hiddenTypes = () => (hiddenBeside({ entityTypes: [], relationshipTypes: [], names: [name] }));
       const answer = await answerOf(r.route.handler(r.request({ ...BASE, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { principalId: PERSON, hiddenTypes })));
-      expect(JSON.stringify(answer).includes('A-2 are listed'), asked).toBe(status);
+      expect(JSON.stringify(answer), name).toContain('A-2 are listed');
     }
   });
 
@@ -603,15 +602,6 @@ describe('the text a decision keeps in the thread', () => {
     const checkStored = () => Promise.reject(new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' }));
     return { r, signedIn, confirm, calls, reads, refused: { ...signedIn, checkStored } };
   };
-
-  it('makes no further model call when the earlier questions of the thread are refused on the way to the resumed turn, and gives that refusal', async () => {
-    const { r, confirm, calls, reads, refused } = await waitingOverEarlierTurns();
-    // the questions are read only for a person something is hidden from
-    const hiddenTypes = () => hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['listed'] });
-    await expect(r.route.handler(r.request(confirm, { ...refused, hiddenTypes }))).rejects.toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
-    expect(agentCalls(r)).toBe(calls);
-    expect(r.runs).toHaveLength(reads);
-  });
 
   it('ends a confirmation as refused when the elements of the thread are refused, for a person nothing is hidden from', async () => {
     const { r, confirm, calls, reads, refused } = await waitingOverEarlierTurns();

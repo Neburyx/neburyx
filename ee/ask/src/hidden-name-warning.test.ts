@@ -13,7 +13,7 @@ afterAll(() => {
 });
 
 const CANARY = 'Quokka ledgers hum beneath the violet turbine.';
-const EVENT = 'ai.hidden_name_sent';
+const EVENT = 'ai.hidden_name_left_out';
 /** What is hidden from a role: the names looked for, and by default no type that a template intent of the test folders names, so that the role is offered them. */
 const hides = (names: readonly string[], entityTypes: readonly string[] = ['gizmo'], relationshipTypes: readonly string[] = []): HiddenTypes => hiddenBeside({ entityTypes, relationshipTypes, names });
 const CARDS = ['shape_card', 'ShapeCard'];
@@ -50,11 +50,12 @@ interface Start {
   readonly hidden?: ConfigureContext['hiddenTypesByRole'];
   readonly features?: ConfigureContext['features'];
   readonly sources?: readonly string[];
+  readonly typeDescriptions?: ConfigureContext['typeDescriptions'];
 }
 
 async function configure(start: Start): Promise<ConfigureOutcome> {
   const env = { NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: start.folder ?? folderOf(), ...start.env };
-  const context = { sourceIds: start.sources ?? ['demo'], hiddenTypesByRole: 'hidden' in start ? start.hidden : HIDDEN, ...(start.features === undefined ? {} : { features: start.features }) };
+  const context = { sourceIds: start.sources ?? ['demo'], hiddenTypesByRole: 'hidden' in start ? start.hidden : HIDDEN, ...(start.features === undefined ? {} : { features: start.features }), ...(start.typeDescriptions === undefined ? {} : { typeDescriptions: start.typeDescriptions }) };
   const outcome = await createEnterpriseExtension().configure?.({ preview: true }, env, context);
   if (outcome === undefined) throw new Error('the extension has no configure');
   return outcome;
@@ -66,8 +67,13 @@ async function warningsOf(start: Start): Promise<string[]> {
   return (outcome.warnings ?? []).filter((warning) => warning.event === EVENT).map((warning) => warning.message);
 }
 
-const warningFor = (from: string, roles = 'investigator: "shape_card", "ShapeCard"', sourceId = 'demo'): string =>
-  `source "${sourceId}": ${from} names what is hidden from a role (${roles}) and is sent to the model as written, also for a person of that role; take the name out`;
+/** What the product does for a person of the role in place of sending the text as written. */
+const afterwards = (from: string): string => {
+  if (from === 'classification.md') return 'it is not sent for a person of that role: the model is given the list of the questions they may ask in its place';
+  if (from === INTENTS) return 'the question is not offered to a person of that role';
+  return from.endsWith('_PROMPT_FILE') ? 'it is not sent for a person of that role: the shipped prompt is used in its place' : 'it is not sent for a person of that role';
+};
+const warningFor = (from: string, roles = 'investigator: "shape_card", "ShapeCard"', sourceId = 'demo'): string => `source "${sourceId}": ${from} names what is hidden from a role (${roles}), so ${afterwards(from)}; take the name out`;
 
 /** Every text the warning is about names the hidden type, and carries the canary. */
 const everywhere = (): Required<Pick<Start, 'folder' | 'env'>> => ({
@@ -141,15 +147,24 @@ describe('the warning for a text of the operator that names a hidden type', () =
     expect(await warningsOf({ folder: folderOf({ intents: { 'shape-cards-by-id': template() } }) })).toEqual([warningFor(INTENTS)]);
   });
 
-  it('does not join the name of one intent to the label of the next, nor one passage to another', async () => {
-    const folder = folderOf({ classification: '# About a shape\ncard games are not asked here', intents: { 'by-shape': template(), 'card-list': template() } });
+  it('does not join the name of one intent to the label of the next', async () => {
+    const folder = folderOf({ intents: { 'by-shape': template(), 'card-list': template() } });
     expect(await warningsOf({ folder })).toEqual([]);
   });
 
-  it('is not given when only the typology names it', async () => {
+  it('is given for the typology that is sent: the file the operator names, or else that of the source\'s folder', async () => {
+    expect(await warningsOf({ folder: folderOf({ typology: `- ${NAMED}` }) })).toEqual([warningFor('typologies.md')]);
     const env = Object.fromEntries(TYPOLOGY_SETTINGS.map((setting) => [setting, fileOf(`- ${NAMED}`)]));
-    expect(await warningsOf({ folder: folderOf({ typology: `- ${NAMED}` }) })).toEqual([]);
-    expect(await warningsOf({ env })).toEqual([]);
+    expect(await warningsOf({ folder: folderOf({ typology: `- ${NAMED}` }), env })).toEqual(TYPOLOGY_SETTINGS.map((setting) => warningFor(setting)));
+    expect(await warningsOf({ folder: folderOf({ typology: `- ${NAMED}` }), features: { ask: true, summary: false, assistant: false } })).toEqual([]);
+  });
+
+  it('is given for a description or display name of a type the role is shown, and not for one of a type hidden from it', async () => {
+    const described = (type: string, over: Partial<{ readonly description: string; readonly displayName: string }>) => ({ demo: { entityTypes: [{ type, label: type, displayName: type, ...over }], relationshipTypes: [] } });
+    const from = 'a description or display name of a type in the mapping file';
+    expect(await warningsOf({ typeDescriptions: described('widget', { description: NAMED }) })).toEqual([warningFor(from)]);
+    expect(await warningsOf({ typeDescriptions: described('widget', { displayName: 'Shape card holder' }) })).toEqual([warningFor(from)]);
+    expect(await warningsOf({ typeDescriptions: described('gizmo', { description: NAMED }) })).toEqual([]);
   });
 
   it('is not given with no rule, or when no text names what is hidden', async () => {

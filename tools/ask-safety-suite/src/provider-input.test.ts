@@ -177,11 +177,14 @@ describe('what the provider receives for a person the mapping file hides a type 
     await rig.close();
   });
 
-  it('holds the operator\'s instructions as written, a hidden name in them included', async () => {
+  it('holds no part of the operator\'s instructions where they name what is hidden, and lists the questions the person may ask in their place', async () => {
     const written = 'Choose the intent that answers the question. A widget is what a sprocket turns.';
     const rig = await ruledRig({ role: 'investigator', hidden: HIDES_SPROCKET, classification: written });
     await rig.ask(QUESTION, reply(null));
-    expectProviderInput(stub.requests, 0, expectedBody({ model: MODEL, instructions: written, values: QUESTION, cache: true }));
+    const sent = stub.requests.join('\n');
+    expect(sent).toContain('## Intents');
+    expect(sent).not.toContain('A widget is what');
+    expect(sent).not.toMatch(HIDDEN_WORDS);
     await rig.close();
   });
 
@@ -277,14 +280,16 @@ describe('what the model service receives from the assistant and the case summar
     expect(open.join('\n')).toContain('Sprocket ring');
 
     const restricted = await assistantRequests({ role: 'investigator', hiddenTypes: HIDES_SPROCKET });
-    expect(restricted.join('\n')).toContain('Hub: many widgets');
+    // one passage of the file names the hidden type, so none of it is sent
+    expect(restricted.join('\n')).not.toContain('Hub: many widgets');
     expect(restricted.filter((body) => HIDDEN_WORDS.test(body))).toEqual([]);
   });
 
-  it('holds the operator\'s description of a type the person sees as written, a hidden name in it included', async () => {
-    const written = 'A widget is what a sprocket turns.';
-    const requests = await assistantRequests({ role: 'investigator', hiddenTypes: HIDES_SPROCKET, descriptions: { widget: written } });
-    expect(requests.join('\n')).toContain(written);
+  it('holds the operator\'s description of a type the person sees only where it names nothing hidden', async () => {
+    const [naming, plain] = ['A widget is what a sprocket turns.', 'A widget is a part that is counted.'];
+    const sentWith = async (description: string): Promise<string> => (await assistantRequests({ role: 'investigator', hiddenTypes: HIDES_SPROCKET, descriptions: { widget: description } })).join('\n');
+    expect(await sentWith(plain)).toContain(plain);
+    expect(await sentWith(naming)).not.toContain(naming);
   });
 
   /** A turn that asks the folder's question over the sprocket, made as the first role, and the next turn of the thread made as the second: what the router and the steps of that next turn received. */

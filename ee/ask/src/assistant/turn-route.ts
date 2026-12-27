@@ -310,17 +310,6 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   }
 
   /**
-   * The questions of the person's earlier turns, read only when a type is hidden from them: a name they wrote there is no more a reason to remove it from a draft than one in this message. They are compared here and sent nowhere;
-   * a thread that cannot be read gives none, so more is removed and never less. A refusal of the read is the turn's own and ends it.
-   */
-  async function askedBeforeOf(request: ExtensionRequest, body: { readonly sourceId: string; readonly mask?: boolean | undefined }): Promise<{ readonly askedBefore?: readonly string[] }> {
-    const limit = options.contextTurns?.();
-    if (limit === undefined || (request.hiddenTypes?.(body.sourceId)?.names.length ?? 0) === 0) return {};
-    const thread = await readTurnText(limit, body.mask === true, () => request.sensitivityVersion?.(body.sourceId));
-    return { askedBefore: thread?.turns.flatMap((turn) => turn.question ?? []) ?? [] };
-  }
-
-  /**
    * The text of the person's last turns for the loop, unless the operator has turned it off: the thread as a read of it presents it under this message's mask, each bound value read again through the gate under that mask. Absent when it is off (nothing is read),
    * when there is none, or when the thread cannot be read; a failure of the gate's read is the caller's to answer.
    */
@@ -494,7 +483,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     try {
       const stored = await storedTextOf(request, body, AbortSignal.any([request.signal, run.deadline]));
       const context = run.context === undefined ? stored : stored === undefined ? contextForAgent(run.context) : `${contextForAgent(run.context)}\n\n${stored}`;
-      const looped = await agent({ scope: { ...scope, ...(await askedBeforeOf(request, body)) }, route: run.route, message: body.message, deadline: run.deadline, startedAt: run.startedAt, callsUsed: run.callsUsed, ...(context === undefined ? {} : { context }) });
+      const looped = await agent({ scope, route: run.route, message: body.message, deadline: run.deadline, startedAt: run.startedAt, callsUsed: run.callsUsed, ...(context === undefined ? {} : { context }) });
       if (looped === undefined) return undefined;
       const turn = await loopAnswer(looped, run.route, waitingOf(request, access, body, body.message, run.startedAt, run.form), options.screeningVariant);
       // an answer of the ask route that rests on a read of one of the folder's questions carries the follow-ups of Ask's own answer to that read
@@ -571,7 +560,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const view = viewed.ok ? await readBackView(request, body.sourceId, viewed.refs, read).catch(unread) : undefined;
       holdElements(request, [view ?? {}, ...(context?.keys.values() ?? [])]);
       const viewElementKeys = keysReadBack(request, body.sourceId, body.viewElementKeys, view ?? { entities: [], edges: [], aggregates: [], derived: [] });
-      const resumeScope = { ...scope, viewElementKeys, ...(plan.form === undefined ? {} : { form: plan.form }), ...(await askedBeforeOf(request, body)) };
+      const resumeScope = { ...scope, viewElementKeys, ...(plan.form === undefined ? {} : { form: plan.form }) };
       const resumed = { scope: resumeScope, route, message: body.message, deadline: AbortSignal.any([deadline, signal]), startedAt, callsUsed: plan.counters.calls, resume: decided.resume };
       const looped = await agent(resumed);
       if (looped === undefined) return { status: 'unavailable', kind: 'service', readStarted: true };
@@ -697,7 +686,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     holdElements(request, [...routed.keys.values()]);
     let outcome: RouterOutcome;
     try {
-      outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: viewKeys, confirmPerson: request.confirmPerson, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));
+      outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: viewKeys, confirmPerson: request.confirmPerson, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, hidden: request.hiddenTypes?.(body.sourceId), ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));
     } catch (error) {
       // the model returned a prompt other than the one sent, so nothing of the call is kept
       if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
@@ -769,8 +758,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             const capabilities = capabilitiesOf(request);
             const scope = { request, capabilities, options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask: body.mask === true, investigationId: body.investigationId, viewElementKeys: viewKeys, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }), ...(contextTypes === undefined ? {} : { contextTypes }), ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
             stepsOf(request).readingView();
-            const earlier = await askedBeforeOf(request, body);
-            const viewed = await answerView({ ...earlier, onAnswering: () => stepsOf(request).answering(), sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: viewKeys, confirmPerson: request.confirmPerson, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, readElements, signal: request.signal, deadline, callsUsed: outcome.calls, startedAt, progress, ...(summary === undefined ? {} : { summary }), ...(selectedKeys.length === 0 ? {} : { selection: selectedKeys }), ...(context === undefined ? {} : { context: context.text }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }), hiddenNames: request.hiddenTypes?.(body.sourceId)?.names, ...(askedTypes === undefined ? {} : { askedTypes }), ...(form === undefined ? {} : { form }), ...(contextTypes === undefined ? {} : { contextTypes }) });
+            const viewed = await answerView({ onAnswering: () => stepsOf(request).answering(), sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: viewKeys, confirmPerson: request.confirmPerson, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, readElements, signal: request.signal, deadline, callsUsed: outcome.calls, startedAt, progress, ...(summary === undefined ? {} : { summary }), ...(selectedKeys.length === 0 ? {} : { selection: selectedKeys }), ...(context === undefined ? {} : { context: context.text }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }), hiddenNames: request.hiddenTypes?.(body.sourceId)?.names, ...(askedTypes === undefined ? {} : { askedTypes }), ...(form === undefined ? {} : { form }), ...(contextTypes === undefined ? {} : { contextTypes }) });
             if (viewed.summary !== undefined) noteTurn({ summary: viewed.summary });
             return viewTurn(viewed);
           } catch (error) {

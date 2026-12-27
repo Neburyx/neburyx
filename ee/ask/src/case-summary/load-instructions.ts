@@ -1,9 +1,9 @@
 import { ASK_FOLDER_LIMITS } from '@neburyx/contracts';
 import { fileURLToPath } from 'node:url';
 import { readText } from '../folder/load.js';
-import type { SentText } from '../hidden-name-warning.js';
+import { NOT_SENT, type SentText } from '../hidden-name-warning.js';
 import { buildSummaryInstructions, type SummaryInstructions } from './instructions.js';
-import { withoutPassagesNaming } from './withheld-names.js';
+import { namesHidden } from './withheld-names.js';
 
 const SHIPPED_DIRECTORY = fileURLToPath(new URL('../../prompts/', import.meta.url));
 
@@ -21,6 +21,8 @@ export type InstructionsLoad =
       readonly instructionsFor: (sourceTypology: string, hiddenNames?: readonly string[]) => SummaryInstructions;
       /** The prompt, when it is of a file the operator named. */
       readonly operatorText?: SentText;
+      /** The typology, when it is of a file the operator named. */
+      readonly operatorTypology?: SentText;
     }
   | { readonly ok: false; readonly problems: readonly string[] };
 
@@ -42,11 +44,23 @@ export async function textOf(env: LoadOptions['env'], setting: string, shipped: 
   return read;
 }
 
-/** A text read by `textOf` as one of the operator's own, which it is when the setting names a file. */
-export function operatorTextOf(env: LoadOptions['env'], setting: string, text: string): { readonly operatorText?: SentText } {
-  const named = env?.[setting];
-  return named === undefined || named === '' ? {} : { operatorText: { from: setting, partsFor: () => [text] } };
+const isNamed = (env: LoadOptions['env'], setting: string): boolean => (env?.[setting] ?? '') !== '';
+
+/** The shipped prompt, read beside the operator's file when one is named: it is sent in that file's place to a person from whom the file names something hidden. */
+export async function shippedBesideOf(env: LoadOptions['env'], setting: string, shipped: { readonly path: string; readonly label: string }, inUse: TextRead): Promise<TextRead> {
+  return isNamed(env, setting) ? textOf({}, setting, shipped) : inUse;
 }
+
+/** A text read by `textOf` as one of the operator's own, which it is when the setting names a file. */
+export function operatorTextOf(env: LoadOptions['env'], setting: string, text: string, instead = `${NOT_SENT}: the shipped prompt is used in its place`): SentText | undefined {
+  return isNamed(env, setting) ? { from: setting, instead, partsFor: () => [text] } : undefined;
+}
+
+/** The members of a load that name the operator's own texts. */
+export const operatorTexts = (prompt: SentText | undefined, typology?: SentText): { readonly operatorText?: SentText; readonly operatorTypology?: SentText } => ({
+  ...(prompt === undefined ? {} : { operatorText: prompt }),
+  ...(typology === undefined ? {} : { operatorTypology: typology }),
+});
 
 /** The operator's typology file, read when its setting is set; undefined when it is not, so that the typology of the source's own folder is used. */
 export async function typologyOverrideOf(env: LoadOptions['env'], setting: string): Promise<TextRead | undefined> {
@@ -54,13 +68,19 @@ export async function typologyOverrideOf(env: LoadOptions['env'], setting: strin
   return named === undefined || named === '' ? undefined : textOf(env, setting, undefined, false);
 }
 
-/** The instructions of each typology text, built once: a source with no typology of its own shares the one with none. */
-export function instructionsBuilder(prompt: string, override: string | undefined): (sourceTypology: string, hiddenNames?: readonly string[]) => SummaryInstructions {
+/**
+ * The instructions of each typology text, built once: a source with no typology of its own shares the one with none. A prompt or a typology that names what is hidden from the person is left out in whole, the
+ * shipped prompt standing for the prompt.
+ */
+export function instructionsBuilder(prompt: string, shipped: string, override: string | undefined): (sourceTypology: string, hiddenNames?: readonly string[]) => SummaryInstructions {
   const built = new Map<string, SummaryInstructions>();
   return (sourceTypology, hiddenNames) => {
-    const typology = withoutPassagesNaming(override ?? sourceTypology, hiddenNames);
-    const found = built.get(typology) ?? buildSummaryInstructions(prompt, typology);
-    built.set(typology, found);
+    const sent = namesHidden(prompt, hiddenNames) ? shipped : prompt;
+    const held = override ?? sourceTypology;
+    const typology = namesHidden(held, hiddenNames) ? '' : held;
+    const key = JSON.stringify([sent, typology]);
+    const found = built.get(key) ?? buildSummaryInstructions(sent, typology);
+    built.set(key, found);
     return found;
   };
 }
@@ -71,10 +91,12 @@ export function instructionsBuilder(prompt: string, override: string | undefined
  */
 export async function loadSummaryInstructions(options: LoadOptions = {}): Promise<InstructionsLoad> {
   const directory = options.shippedDirectory ?? SHIPPED_DIRECTORY;
-  const prompt = await textOf(options.env, PROMPT_SETTING, { path: `${directory}${SHIPPED_PROMPT}`, label: `the shipped ${SHIPPED_PROMPT} (replace it with ${PROMPT_SETTING})` });
+  const file = { path: `${directory}${SHIPPED_PROMPT}`, label: `the shipped ${SHIPPED_PROMPT} (replace it with ${PROMPT_SETTING})` };
+  const prompt = await textOf(options.env, PROMPT_SETTING, file);
+  const shipped = await shippedBesideOf(options.env, PROMPT_SETTING, file, prompt);
   const typology = await typologyOverrideOf(options.env, TYPOLOGY_SETTING);
-  const problems = [prompt, typology].filter((found): found is string => typeof found === 'string');
-  if (typeof prompt === 'string' || typeof typology === 'string') return { ok: false, problems };
-  const instructionsFor = instructionsBuilder(prompt.text, typology?.text);
-  return { ok: true, instructions: instructionsFor(''), instructionsFor, ...operatorTextOf(options.env, PROMPT_SETTING, prompt.text) };
+  const problems = [...new Set([prompt, shipped, typology].filter((found): found is string => typeof found === 'string'))];
+  if (typeof prompt === 'string' || typeof shipped === 'string' || typeof typology === 'string') return { ok: false, problems };
+  const instructionsFor = instructionsBuilder(prompt.text, shipped.text, typology?.text);
+  return { ok: true, instructions: instructionsFor(''), instructionsFor, ...operatorTexts(operatorTextOf(options.env, PROMPT_SETTING, prompt.text), typology === undefined ? undefined : operatorTextOf(options.env, TYPOLOGY_SETTING, typology.text, NOT_SENT)) };
 }

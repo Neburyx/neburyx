@@ -61,27 +61,17 @@ describe('the case summarizer', () => {
     expect(requests[0]?.values).toContain('n1 | "widget" | title: "Ana Silva"');
   });
 
-  it('removes a sentence that names a hidden type, as it removes an unsupported one', async () => {
-    const reply = JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }, { text: 'A second fixed gizmo sentence.', cites: ['n1'] }] });
-    const drafted = (hiddenNames?: readonly string[]) => summarizerWith([reply]).summarizer.summarize({ ...input(), ...(hiddenNames === undefined ? {} : { hiddenNames }) }, new AbortController().signal);
-    expect(await drafted()).toMatchObject({ status: 'ok', sentences: [{ text: 'A fixed sentence.' }, { text: 'A second fixed gizmo sentence.' }], removedCount: 0 });
-    expect(await drafted(['Gizmo'])).toMatchObject({ status: 'partial', sentences: [{ text: 'A fixed sentence.' }], removedCount: 1 });
-    // a name the person sees, here as the type of an element, is no reason to remove anything
-    expect(await drafted(['widget'])).toMatchObject({ status: 'ok', removedCount: 0 });
-    // the instructions are text the product adds: a name only they hold is removed
-    const added = JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }, { text: 'A second fixed typology sentence.', cites: ['n1'] }] });
-    expect(await summarizerWith([added]).summarizer.summarize({ ...input(), hiddenNames: ['typology'] }, new AbortController().signal)).toMatchObject({ status: 'partial', removedCount: 1 });
-    // the names are for the check alone: no request to the model holds them
-    const { summarizer, requests } = summarizerWith([reply]);
-    await summarizer.summarize({ ...input(), hiddenNames: ['Contraption'] }, new AbortController().signal);
-    expect(JSON.stringify(requests)).not.toContain('Contraption');
-  });
-
-  it('keeps a sentence that uses the name the mapping shows for the type of an element it read', async () => {
-    const reply = JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }, { text: 'A second fixed gizmo sentence.', cites: ['n1'] }] });
-    const typeDescriptions = { entityTypes: [{ type: 'widget', label: 'Widget', displayName: 'Gizmo' }], relationshipTypes: [] };
-    const answer = await summarizerWith([reply]).summarizer.summarize({ ...input(), hiddenNames: ['gizmo'], typeDescriptions }, new AbortController().signal);
-    expect(answer).toMatchObject({ status: 'ok', removedCount: 0 });
+  it('drafts, for a name that is hidden from the person, exactly what it drafts for a name nothing declares', async () => {
+    const drafted = async (name: string) => {
+      const reply = JSON.stringify({ sentences: [{ text: 'A fixed sentence.', cites: ['n1'] }, { text: `A second fixed ${name} sentence.`, cites: ['n1'] }] });
+      const { summarizer, requests } = summarizerWith([reply]);
+      const answer = await summarizer.summarize({ ...input(), hiddenNames: ['gizmo'] }, new AbortController().signal);
+      const { summaryToken: _token, ...shown } = answer as typeof answer & { readonly summaryToken?: string };
+      return JSON.stringify({ shown, calls: requests.length }).replaceAll(name, '<name>');
+    };
+    const hidden = await drafted('gizmo');
+    expect(hidden).toContain('A second fixed <name> sentence.');
+    expect(hidden).toBe(await drafted('doodad'));
   });
 
   it('asks for the instructions of the source without what is hidden from the person', async () => {

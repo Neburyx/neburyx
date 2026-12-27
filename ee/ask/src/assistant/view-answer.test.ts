@@ -607,14 +607,29 @@ describe("the form of the view answer is the router's to choose", () => {
     expect(viewCall(formed)?.instructions).toBe(viewCall(plain)?.instructions);
   });
 
-  it('keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name', async () => {
-    const named = 'Account A-1 is also in view.';
-    const answered = async (displayName: string) => {
-      const t = await rig({ view: reply([{ text: named, cites: ['n1'] }]), types: ['widget'], displayNames: { widget: displayName } });
-      return JSON.stringify(await answerOf(t.route.handler(t.request(VIEW_BODY, { hiddenTypes: () => hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['also'] }) }))));
+  it.each<[string, (name: string) => ReturnType<typeof ok>, string]>([
+    ['a sentence', (name) => reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }, { text: `Account A-2 also has a ${name}.`, cites: ['n2'] }]), '{"route":"view"}'],
+    ['a table', (name) => ok(JSON.stringify({ table: { columns: ['Element'], rows: [{ cells: ['Account A-1'], cites: ['n1'] }, { cells: [`a ${name}`], cites: ['n2'] }] } })), '{"route":"view","form":"table"}'],
+  ])('gives, to a person a type is hidden from, the answer for %s that names it exactly as for one that names nothing declared', async (_name, viewOf, routed) => {
+    const draftedWith = async (name: string) => {
+      const t = await rig({ reply: ok(routed), view: viewOf(name), types: ['widget'] });
+      const answer = await answerOf(t.route.handler(t.request(VIEW_BODY, { hiddenTypes: () => hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['gizmo'] }) })));
+      return JSON.stringify(answer, (key, value: unknown) => (/^(traceId|turnId|runId|id|at|createdAt)$/u.test(key) ? '<id>' : value)).replaceAll(new RegExp(name, 'giu'), '<name>');
     };
-    expect(await answered('Also known')).toContain(named);
-    expect(await answered('Depot')).not.toContain(named);
+    expect(await draftedWith('gizmo')).toBe(await draftedWith('doodad'));
+  });
+
+  it('leaves a description that names what is hidden from the person out of the view call, and names by its identifier a type whose display name does', async () => {
+    const typeDescriptions = () => ({ entityTypes: [{ type: 'widget', label: 'Widget', displayName: 'Gizmo widget', description: 'MARKNAMING holds a gizmo.' }], relationshipTypes: [] });
+    const sentTo = async (over: object): Promise<string> => {
+      const t = await rig({ view: GOOD, types: ['widget'] });
+      await answerOf(t.route.handler(t.request({ ...VIEW_BODY, message: 'Which widget is in view?' }, { typeDescriptions, ...over })));
+      return `${viewCall(t)?.instructions ?? ''}\n${viewCall(t)?.values ?? ''}`;
+    };
+    expect(await sentTo({})).toContain('entity type Gizmo widget: "MARKNAMING holds a gizmo."');
+    const restricted = await sentTo({ hiddenTypes: () => hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['gizmo'] }) });
+    expect(restricted).not.toContain('MARKNAMING');
+    expect(restricted).not.toMatch(/gizmo/i);
   });
 
   it('keeps the form of the answer to sentences on the ask route', async () => {

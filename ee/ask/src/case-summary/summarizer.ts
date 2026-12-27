@@ -8,7 +8,6 @@ import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { canonicalText } from '../questions/canonical.js';
 import { citationsOf, retrievalLine, summaryLine } from './coverage.js';
 import { checkedTextOf, judgeCheck, judgedWithCuts, plainSentences } from './judge.js';
-import { dataOf, withheldNamesOf } from './withheld-names.js';
 import { draftSummary, type Checked } from './draft.js';
 import type { SummaryInstructions } from './instructions.js';
 import { storableMarkOf, templatesOf } from './notes-convert.js';
@@ -197,7 +196,7 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
       let lastChecked: Checked | undefined;
       try {
         // built inside the failure boundary: evidence the library refuses ends the request as any unexpected failure does
-        const checkedText = { ...checkedTextOf(prepared.assembled, instructions.text), withheld: withheldNamesOf(input.hiddenNames, dataOf(prepared.assembled, input.typeDescriptions)) };
+        const checkedText = checkedTextOf(prepared.assembled, instructions.text);
         const drafted = await draftSummary({
           call,
           context: { runId, action: SUMMARY_AUDIT_ACTION, actorId: input.actorId, actorRole: input.actorRole, traceId: input.traceId, ...auditInvestigationOf(input.request.investigationId), sourceId: input.request.sourceId },

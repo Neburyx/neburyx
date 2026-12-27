@@ -1,12 +1,11 @@
 import type { Listed } from '../summary/core.js';
-import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence, type EdgeRef, type ElementRef } from '@neburyx/contracts';
+import { tableTitle, ASSISTANT_CITATION_TITLE_MAX, ASSISTANT_READ_FINDING_MAX, ASSISTANT_TABLE_ROWS_MAX, type AssistantTable, type AskRunResult, type GraphEdge, type GraphNode, type GraphProperty, type SummaryReading, type AssistantFailureKind, type AssistantTurnAnswer, type SummarySentence, type EdgeRef, type ElementRef, type ExtensionRequest } from '@neburyx/contracts';
 import type { CheckedText, HostCount, HostTypology, RankedProperty, ReadPart } from '@neburyx-kit/grounded-answers';
 import { type AssembledText, type CutFacts, countLabelOf, cutMark, type TypedRemainder, edgeDetailOf, namesOfElement, propertiesOf, rankedOf, sentValuesOf, valueKeysOf, type SentValue } from '../case-summary/assemble.js';
 import { retrievalLine, viewCoverageOf } from '../case-summary/coverage.js';
 import type { DraftedOrAlternative } from '../case-summary/draft.js';
 import type { ShownEnds } from '../summary/core.js';
 import { checkedTextOf, type CutAwareText } from '../case-summary/judge.js';
-import { dataOf, withheldNamesOf } from '../case-summary/withheld-names.js';
 import { ASSISTANT_CHECKS } from './check-options.js';
 import { provenanceOf, type Provenance } from './sensitive-items.js';
 import { listedElements } from '../summary/index.js';
@@ -14,7 +13,7 @@ import { countOf, coverageOf, degreeCountsOf, figure, inexactCountOf, remainderO
 import { exactSetCount, rowsPhrase, subjectPluralOf, subjectTypeOf, tableFactsOf } from './table.js';
 import { noteOfTable, unitsOfTable } from './blocks.js';
 import type { NoteSentence, StepScope } from './tool-step.js';
-import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
+import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, tellableDescriptions, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
 import { refId } from '../summary/title.js';
 import { analysisFindingCounts, starterCounts, starterFinding, type StarterRead } from './starter-read.js';
 
@@ -394,8 +393,8 @@ export interface AnswerBasis {
 
 /** What an answer is checked against: the lines the reads returned, the coverage the server writes for them, the type descriptions in play and the text the checks read; undefined when the reads returned nothing to cite. */
 /** The display name of each entity type of the source, for the lines that name the type of the elements a count is of. */
-export const typeNamesOf = (request: { readonly typeDescriptions?: (sourceId: string) => { readonly entityTypes: readonly { readonly type: string; readonly displayName: string }[] } }, sourceId: string): ReadonlyMap<string, string> =>
-  new Map((request.typeDescriptions?.(sourceId).entityTypes ?? []).map((entity) => [entity.type, entity.displayName]));
+export const typeNamesOf = (request: Pick<ExtensionRequest, 'typeDescriptions' | 'hiddenTypes'>, sourceId: string): ReadonlyMap<string, string> =>
+  new Map((tellableDescriptions(request.typeDescriptions?.(sourceId), request.hiddenTypes?.(sourceId)?.names)?.entityTypes ?? []).map((entity) => [entity.type, entity.displayName]));
 
 export function answerBasisOf(input: Pick<ToolAnswerInput, 'reads' | 'view' | 'scope' | 'message'>): AnswerBasis | undefined {
   const names = typeNamesOf(input.scope.request, input.scope.sourceId);
@@ -403,9 +402,9 @@ export function answerBasisOf(input: Pick<ToolAnswerInput, 'reads' | 'view' | 's
   const { assembled, readKeys, noteLines, noteElements } = assembleResults(input.reads, input.view?.assembled, names, viewCoverage);
   if (assembled.keys.size === 0 && readKeys.length === 0) return undefined;
   const coverage = [...(input.view === undefined ? [] : [`view: ${retrievalLine(input.view.reading)}`]), ...input.reads.map((read, index) => `read ${index + 1}, ${read.tool}: ${findingOf(read, names)}`)].join('; ');
-  const typeLines = typeLinesOf(input.scope.request.typeDescriptions?.(input.scope.sourceId), assembled, input.message, input.scope.askedTypes, input.scope.contextTypes);
-  const hidden = input.scope.request.hiddenTypes?.(input.scope.sourceId);
-  const checkedText = { ...checkedTextOf(assembled, undefined, descriptionsOf(typeLines), ASSISTANT_CHECKS), withheld: hidden === undefined ? undefined : withheldNamesOf(hidden.names, [input.message, ...(input.scope.askedBefore ?? []), ...dataOf(assembled, input.scope.request.typeDescriptions?.(input.scope.sourceId))]) };
+  const described = tellableDescriptions(input.scope.request.typeDescriptions?.(input.scope.sourceId), input.scope.request.hiddenTypes?.(input.scope.sourceId)?.names);
+  const typeLines = typeLinesOf(described, assembled, input.message, input.scope.askedTypes, input.scope.contextTypes);
+  const checkedText = checkedTextOf(assembled, undefined, descriptionsOf(typeLines), ASSISTANT_CHECKS);
   return { assembled, readKeys, noteLines, noteElements, coverage, ...(viewCoverage === undefined ? {} : { viewCoverage: viewCoverage.text }), typeLines, checkedText };
 }
 

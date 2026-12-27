@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ASSISTANT_REFUSAL_SENTENCES } from '@neburyx/contracts';
 import { removeAskFolders } from '../../../services/api/src/testing/ask-folder.js';
 import type { RuledRole } from '../../../services/api/src/testing/file-rules.js';
 import { startAssistantRig, type AssistantRig, type AssistantRigOptions } from './assistant-rig.js';
-import { HIDDEN_WORDS, HIDES_SPROCKET, MESHES_WITH, SPROCKET, SPROCKET_INTENT, sprocketRead } from './hidden-type-fixtures.js';
+import { HIDES_SPROCKET, MESHES_WITH, SPROCKET, SPROCKET_INTENT, sprocketRead } from './hidden-type-fixtures.js';
 import { startModelStub, type ModelStub } from './stub.js';
 
 
@@ -84,53 +83,66 @@ describe('a canvas that still holds hidden elements', () => {
 });
 
 const sentences = (...texts: string[]): string => JSON.stringify({ sentences: texts.map((text) => ({ text, cites: ['n1'] })) });
+const blocks = (...shown: readonly unknown[]): string => JSON.stringify({ blocks: shown });
+/** A value with the name the reply gave written as one word, and the ids and times of its request taken out, so that what two names lead to can be compared. */
+const alike = (value: unknown, name: string): string =>
+  JSON.stringify(value, (key, held: unknown) => (/^(traceId|turnId|runId|id|at|createdAt|generatedAt|summaryToken|choiceToken)$/u.test(key) ? '<id>' : held))
+    .replaceAll(/toolu_\w+/g, 'toolu')
+    .replaceAll(new RegExp(name, 'giu'), '<name>');
 
-describe('a reply of the model that names a type hidden from the person', () => {
-  it.each<[string, Reply, string]>([
-    ['a sentence about the view', { message: 'What is in view?', replies: [VIEW_ROUTE, READ_VIEW, DONE, sentences('W-1 is in view.', 'W-1 turns a sprocket.')], view: [KEY('widget', 'W-1')] }, 'W-1 is in view.'],
-    ['an item of a list', { message: 'List what is in view.', replies: [VIEW_ROUTE, READ_VIEW, DONE, JSON.stringify({ blocks: [{ kind: 'list', items: [{ text: 'W-1 is a widget.', cites: ['n1'] }, { text: 'W-1 carries a flywheel.', cites: ['n1'] }] }] })], view: [KEY('widget', 'W-1')] }, 'W-1 is a widget.'],
-    ['a sentence after the tool steps of a question', { message: 'Show W-1.', replies: [ASK_ROUTE, DONE, JSON.stringify({ sentences: [{ text: 'W-1 is listed.', cites: ['r1'] }, { text: 'W-1 meshes with another part.', cites: ['r1'] }] })] }, 'W-1 is listed.'],
-    ['a sentence of the overview beside a verdict refusal', { message: 'Is this owner laundering money?', replies: [route({ route: 'refuse', cause: 'verdict' }), JSON.stringify({ sentences: [{ text: 'A widget is made from a gadget, not from a sprocket.', cites: ['e1'] }] })], view: VIEW }, ASSISTANT_REFUSAL_SENTENCES.verdict],
-  ])('does not show %s, which a person it is not hidden from is shown', async (_name, reply, kept) => {
-    const open = await answered('administrator', reply);
-    expect(open.answer.status).toBe(200);
-    expect(JSON.stringify(open.answer.body)).toMatch(HIDDEN_WORDS);
+/** The same person, the same message and the same draft of the model, once with each name: the answer, its status and every text the model was sent. */
+async function draftedWith(reply: (name: string) => Reply, name: string) {
+  const { answer } = await answered('investigator', reply(name));
+  // the stand-in starts its record anew with each application
+  expect(stub.requests.length).toBeGreaterThan(0);
+  return { status: answer.status, answer: alike(answer.body, name), sent: alike(stub.requests, name) };
+}
 
-    const restricted = await answered('investigator', reply);
-    expect(restricted.answer.status).toBe(200);
-    expect(JSON.stringify(restricted.answer.body)).not.toMatch(HIDDEN_WORDS);
-    expect(JSON.stringify(restricted.answer.body)).toContain(kept);
-    expect(restricted.answer.body).not.toHaveProperty('overview');
+describe('a reply of the model that names what is hidden from the person', () => {
+  it.each<[string, (name: string) => Reply]>([
+    ['a sentence about the view', (name) => ({ message: 'What is in view?', replies: [VIEW_ROUTE, READ_VIEW, DONE, sentences('W-1 is in view.', `W-1 turns a ${name}.`)], view: [KEY('widget', 'W-1')] })],
+    ['an item of a list and its label', (name) => ({ message: 'List what is in view.', replies: [VIEW_ROUTE, READ_VIEW, DONE, blocks({ kind: 'list', label: name, items: [{ text: 'W-1 is a widget.', cites: ['n1'] }, { text: `W-1 carries a ${name}.`, cites: ['n1'] }] })], view: [KEY('widget', 'W-1')] })],
+    ['a cell of a table', (name) => ({ message: 'What is in view, as a table?', replies: [route({ route: 'view', form: 'table' }), READ_VIEW, DONE, blocks({ kind: 'table', columns: ['Element'], rows: [{ cells: ['W-1'], cites: ['n1'] }, { cells: [`a ${name}`], cites: ['n1'] }] })], view: [KEY('widget', 'W-1')] })],
+    ['a column label of a table', (name) => ({ message: 'What is in view, as a table?', replies: [route({ route: 'view', form: 'table' }), READ_VIEW, DONE, blocks({ kind: 'table', columns: [name], rows: [{ cells: ['W-1'], cites: ['n1'] }] })], view: [KEY('widget', 'W-1')] })],
+    ['a sentence after the tool steps of a question', (name) => ({ message: 'Show W-1.', replies: [ASK_ROUTE, DONE, JSON.stringify({ sentences: [{ text: 'W-1 is listed.', cites: ['r1'] }, { text: `W-1 meshes with a ${name}.`, cites: ['r1'] }] })] })],
+    ['a sentence of the overview beside a verdict refusal', (name) => ({ message: 'Is this owner laundering money?', replies: [route({ route: 'refuse', cause: 'verdict' }), JSON.stringify({ sentences: [{ text: `A widget is made from a gadget, not from a ${name}.`, cites: ['e1'] }] })], view: VIEW })],
+  ])('gives the answer, and tells the model, exactly as one that names nothing declared does: %s', async (_name, reply) => {
+    const hidden = await draftedWith(reply, 'sprocket');
+    const undeclared = await draftedWith(reply, 'gasket');
+    expect(hidden.status).toBe(200);
+    expect(hidden).toEqual(undeclared);
   });
 
-  it('does not show a sentence of a case summary, which a person it is not hidden from is shown', async () => {
-    const drafted = async (role: RuledRole) => {
-      const rig = await rigOf(role, { summary: true, stores: true });
-      const reply = sentences('W-1 is a widget.', 'W-1 turns a sprocket.');
+  it('shows the sentence that names it, as a word of the draft like any other', async () => {
+    const { answer } = await answered('investigator', { message: 'What is in view?', replies: [VIEW_ROUTE, READ_VIEW, DONE, sentences('W-1 turns a sprocket.')], view: [KEY('widget', 'W-1')] });
+    expect(JSON.stringify(answer.body)).toContain('W-1 turns a sprocket.');
+  });
+
+  it('drafts a case summary exactly as for a name nothing declares', async () => {
+    const drafted = async (name: string) => {
+      const rig = await rigOf('investigator', { summary: true, stores: true });
+      const reply = sentences('W-1 is a widget.', `W-1 turns a ${name}.`);
       stub.replies.push(reply, reply, reply);
+      const before = stub.requests.length;
       const response = await rig.app.inject({
         method: 'POST',
         url: '/v1/summary',
-        headers: { 'content-type': 'application/json', 'idempotency-key': `summary-key-of-sixteen-${role}` },
+        headers: { 'content-type': 'application/json', 'idempotency-key': `summary-key-of-sixteen-${name}` },
         payload: JSON.stringify({ investigationId: rig.investigationId, sourceId: 'demo', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], mask: false }),
       });
+      const sent = alike(stub.requests.slice(before), name);
+      stub.replies.length = 0;
       await rig.close();
-      return { status: response.statusCode, body: response.body };
+      return { status: response.statusCode, body: alike(response.json(), name), sent };
     };
-    const open = await drafted('administrator');
-    expect(open.status).toBe(200);
-    expect(open.body).toMatch(HIDDEN_WORDS);
-    const restricted = await drafted('investigator');
-    expect(restricted.status).toBe(200);
-    expect(restricted.body).toContain('widget');
-    expect(restricted.body).not.toMatch(HIDDEN_WORDS);
+    const hidden = await drafted('sprocket');
+    expect(hidden.status).toBe(200);
+    expect(hidden.body).toContain('W-1 turns a <name>.');
+    expect(hidden).toEqual(await drafted('gasket'));
   });
 });
 
 const ask = (intent: string): string => route({ route: 'ask', intent, entities: { id: 'W-1' } });
-/** An answer with the name the reply gave written as one word and the ids of the request taken out, so that the answers for two names can be compared. */
-const alike = (body: Record<string, unknown>, name: string): string => JSON.stringify(body, (key, value: unknown) => (/^(traceId|turnId|runId|id|at|createdAt)$/u.test(key) ? '<id>' : value)).replaceAll(name, '<name>');
-
 describe('a plan or a tool call of the model that names a type hidden from the person', () => {
   it.each<[string, (name: string) => Reply, string, string]>([
     ['a plan of the router', (name) => ({ message: 'Who else holds what W-1 holds?', replies: [ask(name), ask(name)] }), 'sprocketHolders', 'gasketHolders'],

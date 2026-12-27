@@ -33,7 +33,7 @@ describe('loading the shipped summary files', () => {
     }
   });
 
-  it('leave out of the typology each item that names a hidden type, and hash what is left', async () => {
+  it('leave out the whole typology where it names a hidden type, and hash what is sent', async () => {
     const loaded = await loadSummaryInstructions();
     if (!loaded.ok) throw new Error('the shipped instructions did not load');
     const typology = readFileSync(PACK_TYPOLOGY, 'utf8');
@@ -41,8 +41,8 @@ describe('loading the shipped summary files', () => {
     const narrowed = loaded.instructionsFor(typology, ['shared device']);
     expect(whole.text).toContain('Shared device or address');
     expect(narrowed.text).not.toContain('Shared device or address');
-    expect(narrowed.text).toContain('Fan-in');
-    expect(narrowed.sha256).not.toBe(whole.sha256);
+    expect(narrowed.text).not.toContain('Fan-in');
+    expect(narrowed.sha256).toBe(loaded.instructions.sha256);
     expect(loaded.instructionsFor(typology, []).sha256).toBe(whole.sha256);
   });
 

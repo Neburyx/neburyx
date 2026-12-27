@@ -8,16 +8,21 @@ import { replyOf, startRig } from './testing/rig.js';
 import { node, reading } from './view.js';
 
 const view = reading([node('widget', 'W-1', 'Widget W-1')]);
-const reply = replyOf({ text: 'Widget W-1 is shown.', cites: ['n1'] }, { text: 'Widget W-1 is also a gizmo.', cites: ['n1'] });
+
+/** A draft that writes the name, and what a person with the hidden names is answered and sends the model, the name written as one word. */
+async function draftedWith(name: string, hiddenNames: readonly string[] | undefined) {
+  const rig = startRig({ replies: [replyOf({ text: 'Widget W-1 is shown.', cites: ['n1'] }, { text: `Widget W-1 is near a ${name}.`, cites: ['n1'] })], ...(hiddenNames === undefined ? {} : { hiddenNames }) });
+  const answer = await rig.summarize(view);
+  const { summaryToken: _token, ...shown } = answer as typeof answer & { readonly summaryToken?: string };
+  return { shown: JSON.stringify(shown).replaceAll(name, '<name>'), requests: JSON.stringify(rig.requests).replaceAll(name, '<name>') };
+}
 
 describe('the case summary of a person with a hidden type', () => {
-  it('keeps no sentence that names it, and sends its name in no request to the model', async () => {
-    const whole = await startRig({ replies: [reply] }).summarize(view);
-    expect(JSON.stringify(whole)).toContain('gizmo');
-    const rig = startRig({ replies: [reply], hiddenNames: ['gizmo', 'Contraption'] });
-    const cut = await rig.summarize(view);
-    expect(cut).toMatchObject({ status: 'partial', sentences: [{ text: 'Widget W-1 is shown.' }], removedCount: 1 });
-    expect(JSON.stringify(rig.requests)).not.toMatch(/gizmo|contraption/iu);
+  it('is, for a draft that names it, the summary of a draft that names nothing declared, and no request sends the model the hidden names', async () => {
+    const hidden = await draftedWith('gizmo', ['gizmo', 'Contraption']);
+    expect(hidden.shown).toContain('Widget W-1 is near a <name>.');
+    expect(hidden).toEqual(await draftedWith('doodad', ['gizmo', 'Contraption']));
+    expect(hidden.requests).not.toMatch(/gizmo|contraption/iu);
   });
 });
 
@@ -43,16 +48,12 @@ async function namesFor(role: RuledRole): Promise<readonly string[] | undefined>
 }
 
 describe('the case summary under a type rule of the mapping file', () => {
-  const naming = ['sprocket', 'cogwheel', 'flywheel', 'meshes with'];
-  const drafted = replyOf({ text: 'Widget W-1 is shown.', cites: ['n1'] }, ...naming.map((name) => ({ text: `Widget W-1 is near a ${name}.`, cites: ['n1'] })));
-
-  it('keeps no sentence that names the hidden type, its label, its display name or the hidden relationship type, each of which a role with no rule is shown', async () => {
-    const open = await startRig({ replies: [drafted], hiddenNames: await namesFor('administrator') }).summarize(view);
-    for (const name of naming) expect(JSON.stringify(open)).toContain(name);
-
-    const rig = startRig({ replies: [drafted], hiddenNames: await namesFor('investigator') });
-    const cut = await rig.summarize(view);
-    expect(cut).toMatchObject({ status: 'partial', sentences: [{ text: 'Widget W-1 is shown.' }], removedCount: naming.length });
-    expect(JSON.stringify(rig.requests[0])).not.toMatch(/sprocket|cogwheel|flywheel|meshes/iu);
+  it.each(['sprocket', 'cogwheel', 'flywheel', 'meshes with'])('treats a draft that writes "%s", a name of what the rule hides, as one that writes a name nothing declares', async (name) => {
+    const names = await namesFor('investigator');
+    expect(names?.length).toBeGreaterThan(0);
+    const hidden = await draftedWith(name, names);
+    expect(hidden.shown).toContain('Widget W-1 is near a <name>.');
+    expect(hidden).toEqual(await draftedWith('doodad', names));
+    expect(hidden.requests).not.toMatch(/sprocket|cogwheel|flywheel|meshes/iu);
   });
 });

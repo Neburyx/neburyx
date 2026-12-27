@@ -333,6 +333,13 @@ describe('the one access of a question', () => {
 });
 
 describe('what comes before a question is classified', () => {
+  it('gives the classifier what is hidden from the person on the source, so that no text of the operator that names it is sent', async () => {
+    const hidden = hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] });
+    const { route, request, classified } = await rig();
+    await route.handler(request(ASK, { hiddenTypes: (sourceId) => (sourceId === SOURCE ? hidden : undefined) }));
+    expect(classified).toEqual([expect.objectContaining({ hidden })]);
+  });
+
   it('refuses a source the person may not read before the classifier is asked', async () => {
     const { route, request, classified, events } = await rig({ readable: false });
     const refused = await refusalOf(route.handler(request(ASK)));

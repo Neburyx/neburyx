@@ -1,7 +1,8 @@
-import { ASK_SAVED_PATTERN_NOTE, type AskFolder, type AssistantRouterReply } from '@neburyx/contracts';
+import { ASK_SAVED_PATTERN_NOTE, type AskFolder, type AssistantRouterReply, type HiddenTypes } from '@neburyx/contracts';
 import { type AuditedModelCall, type FailureCode, type ModelAnswer } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { estimateTokens } from '../case-summary/assemble.js';
+import { questionsOf } from '../offered-questions.js';
 import { checkTurnAccess, noteModelAnswer, startModelCall } from './turn-audit.js';
 import { buildAssistantInstructions, type AssistantInstructions } from './instructions.js';
 import { readRouterReply } from './router-reply.js';
@@ -17,7 +18,7 @@ const REPEATS = 1;
 export interface RouterOptions {
   readonly model: AuditedModelCall;
   readonly folder: () => AskFolder | undefined;
-  readonly instructions: () => AssistantInstructions | undefined;
+  readonly instructions: (hiddenNames?: readonly string[]) => AssistantInstructions | undefined;
   readonly maxInputTokens: () => number;
   /** The calls of a whole turn; the router repeats a reply that is not a route only when it leaves room for the answer too. */
   readonly maxCalls?: () => number;
@@ -36,6 +37,8 @@ export interface RouterInput {
   readonly actorRole: Parameters<AuditedModelCall['call']>[1]['actorRole'];
   readonly traceId: string;
   readonly patternCatalog?: string;
+  /** What of the source is hidden from the person: no text of the operator's that names it is sent. */
+  readonly hidden?: HiddenTypes | undefined;
   /** The earlier turns of this person's thread as the router is shown them, with the elements they name by key; absent when there is none. */
   readonly context?: string;
   /** Whether a reply that was read fits this turn; one that does not is treated as a reply that is not a route. */
@@ -55,16 +58,17 @@ const valuesOf = (input: RouterInput): string =>
   [`Message:\n${input.message}`, ...(input.context === undefined ? [] : [input.context]), input.viewText === undefined ? `Keys of the elements in view:\n${input.viewElementKeys.length === 0 ? NO_KEYS : input.viewElementKeys.join('\n')}` : `In view:\n${input.viewText}`, ...(input.patternCatalog === undefined ? [] : [`${ASK_SAVED_PATTERN_NOTE}\n${input.patternCatalog}`])].join('\n\n');
 
 /**
- * One audited call of the router, with the router's prompt and the source's `classification.md` as the instructions (so the audit's instructions hash covers both) and the message as typed in the values.
+ * One audited call of the router, with the router's prompt and the source's questions (`questionsOf`) as the instructions (so the audit's instructions hash covers both) and the message as typed in the values.
  * The route is read strictly, alone or on the last line after the model's reasoning; a reply that is not one is asked for once more with a fixed note, and a second one is `unplaced`.
  */
 export function createAssistantRouter(options: RouterOptions): (input: RouterInput, signal: AbortSignal) => Promise<RouterOutcome> {
   return async (input, signal) => {
-    const base = options.instructions();
+    const base = options.instructions(input.hidden?.names);
     if (base === undefined) return { status: 'failed', code: 'rejected' };
     const source = options.folder()?.source(input.sourceId);
     const multiRead = options.multiRead?.() === true;
-    const instructions = buildAssistantInstructions(source === undefined ? base.prompt : `${base.prompt}\n\n# This source's questions\n\n${source.classification.text}`, multiRead);
+    const questions = source === undefined ? undefined : questionsOf(source, input.hidden).text;
+    const instructions = buildAssistantInstructions(questions === undefined ? base.prompt : `${base.prompt}\n\n# This source's questions\n\n${questions}`, multiRead);
     const asked = valuesOf(input);
     const allowed = Math.min(REPEATS + 1, Math.max(1, (options.maxCalls?.() ?? REPEATS + 1) - 1));
     for (let call = 1; call <= allowed; call += 1) {

@@ -20,7 +20,7 @@ type Answered = Extract<AskAnswer, { answered: unknown }>['answered'];
 type Refused = Extract<AskAnswer, { refused: unknown }>['refused'];
 
 /** What one step of the loop is run against: the request, the gate's capabilities and the options of Ask's routes, and the view the person had on screen. */
-export type StepScope = Omit<Pick<Execution, 'request' | 'capabilities' | 'options' | 'sourceId' | 'mask' | 'investigationId' | 'patterns' | 'action'>, 'options'> & { readonly options: Execution['options'] & { readonly typology?: (sourceId: string, hiddenNames?: readonly string[]) => readonly string[] | undefined; readonly notesMaxRefs?: () => number | undefined }; readonly viewElementKeys: readonly string[]; readonly form?: 'table'; readonly askedTypes?: readonly string[]; readonly contextTypes?: readonly string[]; readonly askedBefore?: readonly string[] };
+export type StepScope = Omit<Pick<Execution, 'request' | 'capabilities' | 'options' | 'sourceId' | 'mask' | 'investigationId' | 'patterns' | 'action'>, 'options'> & { readonly options: Execution['options'] & { readonly typology?: (sourceId: string, hiddenNames?: readonly string[]) => readonly string[] | undefined; readonly notesMaxRefs?: () => number | undefined }; readonly viewElementKeys: readonly string[]; readonly form?: 'table'; readonly askedTypes?: readonly string[]; readonly contextTypes?: readonly string[] };
 
 export type StepResult =
   | { readonly status: 'answered'; readonly answer: Answered; readonly rows: number }
@@ -141,7 +141,7 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
   noteStep();
   let outcome;
   try {
-    outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion, request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, hiddenNames: scope.request.hiddenTypes?.(scope.sourceId)?.names, typeDescriptions: scope.request.typeDescriptions?.(scope.sourceId), maxCalls: budget, confirmPerson: scope.request.confirmPerson, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
+    outcome = await summarizer.summarize({ actorId: scope.request.principalId, actorRole: role, traceId: scope.request.traceId, policyVersion, request: { investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, entities: [...entities], edges: [...edges], aggregates: [...aggregates], derived: [...derived] }, reading, hiddenNames: scope.request.hiddenTypes?.(scope.sourceId)?.names, maxCalls: budget, confirmPerson: scope.request.confirmPerson, ...(options.deadline === undefined ? {} : { deadline: options.deadline }) }, scope.request.signal);
   } catch (error) {
     if (isAuditUnavailableError(error)) throw error;
     if (error instanceof SummaryHandled) {

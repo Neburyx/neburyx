@@ -40,7 +40,7 @@ const SEARCH = api('search/search-hidden-types.test.ts', 'leaves a restricted re
 /** The catalogs a route of an extension is handed: what every reader of them in `ee/` sees. */
 const CATALOGS = api('registry/route-catalogs.test.ts', 'name no hidden type and no relationship that joins one');
 const AGENT_RUN = api('profile/agent-start.test.ts', 'completes on the visible types with no model, and its status, checked list, result and record name nothing hidden');
-const DRAFTS = ee('assistant/agent-turn.test.ts', 'removes a sentence and a list item that name one, and tells the model neither the name nor which text held it');
+const DRAFTS = ee('assistant/agent-turn.test.ts', 'gives the answer, and tells the model, exactly as for a name nothing declares, for %s');
 const REGISTRY = ee('assistant/restricted-registry.test.ts', 'name no intent, label, parameter or type that is hidden, in any request to a model');
 
 /** What the file serves was stored before; the catalog it reads to show it is the one of the person's view (`CATALOGS`), and the stored records are judged where stored surfaces are. */
@@ -123,7 +123,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/registry/profile.ts': view(8, PROFILE, CATALOGS),
   'services/api/src/registry/readable-sources.ts': view(2, SWEEP),
   'services/api/src/registry/report-view.ts': view(8, SOURCE_TEST),
-  'services/api/src/registry/route-catalogs.ts': view(10, CATALOGS),
+  'services/api/src/registry/route-catalogs.ts': view(13, CATALOGS),
   'services/api/src/registry/summary.ts': view(2, SOURCE_LIST),
   'services/api/src/search/context-group.ts': view(2, SEARCH),
   'services/api/src/search/evidence-group.ts': view(5, SEARCH),
@@ -160,18 +160,18 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'ee/ask/src/agent-run/saved-list.ts': stored(8, STORED_RUN),
   'ee/ask/src/agent-run/start.ts': identity(1, 'whether any entity type is in view at all, which tells a view that was not had from a selection that names nothing'),
   'ee/ask/src/agent-run/status.ts': stored(4, STORED_RUN),
-  'ee/ask/src/assistant/agent-turn.ts': view(1, CATALOGS, TYPOLOGY),
+  'ee/ask/src/assistant/agent-turn.ts': view(2, CATALOGS, TYPOLOGY, REGISTRY),
   'ee/ask/src/assistant/permitted-folder.ts': view(1, CATALOGS, REGISTRY, ee('assistant/permitted-folder.test.ts', 'leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike')),
   'ee/ask/src/assistant/screening-offer.ts': view(1, api('registry/route-catalogs.test.ts', 'offer screening for the types the person may see and for no other')),
   'ee/ask/src/assistant/screening-route.ts': stored(1, STORED_SCREENING),
   'ee/ask/src/assistant/starter-production.ts': view(2, CATALOGS, ee('assistant/agent-turn.starter-elements.test.ts', 'counts, for a person a type is hidden from, the elements the read returned, so one gone since its line leaves what a key never named leaves')),
   'ee/ask/src/assistant/told.ts': view(5, CATALOGS, PROGRESS, ee('assistant/follow-up.test.ts', 'offers no choice that names a type hidden from the person'), ee('assistant/told.test.ts', 'keeps only what a read returns'), ee('assistant/agent-turn.test.ts', 'offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person')),
   'ee/ask/src/assistant/tool-answer.ts': view(7, CATALOGS, DRAFTS),
-  'ee/ask/src/assistant/tool-step.ts': view(5, CATALOGS, TYPOLOGY, PROGRESS, ee('assistant/summary-tool.test.ts', 'gives the summarizer the names of the hidden types of the person, and no name when nothing is hidden')),
+  'ee/ask/src/assistant/tool-step.ts': view(4, CATALOGS, TYPOLOGY, PROGRESS, ee('assistant/summary-tool.test.ts', 'gives the summarizer the names of the hidden types of the person, and no name when nothing is hidden')),
   'ee/ask/src/assistant/turn-outcome.ts': view(1, CATALOGS, TYPOLOGY),
-  'ee/ask/src/assistant/verdict-overview.ts': view(1, CATALOGS, ee('assistant/verdict-overview.test.ts', 'tells no name of a type hidden from the person that the model writes into the overview'), ee('assistant/verdict-overview.test.ts', 'hands the view path the names hidden from the person on the source of the turn, so that a sentence that states one is not shown')),
+  'ee/ask/src/assistant/verdict-overview.ts': view(1, CATALOGS, ee('assistant/verdict-overview.test.ts', 'tells no name of a type hidden from the person that the model writes into the overview'), ee('assistant/verdict-overview.test.ts', 'hands the view path the names hidden from the person on the source of the turn')),
   'ee/ask/src/assistant/turn-route.ts': view(12, CATALOGS, REGISTRY, PROGRESS, ee('assistant/written-value-check.test.ts', 'is not checked when its role needs a hidden type: nothing is read and nothing is named')),
   'ee/ask/src/case-summary/summary-route.ts': view(3, CATALOGS, ee('case-summary/summary-route.test.ts', 'gives the summarizer the names of the hidden types beside what the gate returned, and no name when nothing is hidden')),
   'ee/ask/src/compose-agent.ts': view(11, AGENT_RUN, CATALOGS, api('profile/agent-cycles.test.ts', 'counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other'), api('profile/ee-ai-withheld.test.ts', 'leaves, for a person a type is hidden from, what the same request without them leaves: $name'), ee('agent-start-hidden-types.test.ts', 'plans over the selected elements that are in view for the person, and over every one when nothing is hidden')),
-  'ee/ask/src/questions/question-routes.ts': view(4, CATALOGS),
+  'ee/ask/src/questions/question-routes.ts': view(5, CATALOGS, ee('questions/question-routes.test.ts', 'gives the classifier what is hidden from the person on the source, so that no text of the operator that names it is sent')),
 };

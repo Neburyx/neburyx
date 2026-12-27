@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { type SummaryInstructions } from '../case-summary/instructions.js';
-import { instructionsBuilder, operatorTextOf, textOf, typologyOverrideOf } from '../case-summary/load-instructions.js';
-import { withoutPassagesNaming } from '../case-summary/withheld-names.js';
-import type { SentText } from '../hidden-name-warning.js';
+import { instructionsBuilder, operatorTextOf, operatorTexts, shippedBesideOf, textOf, typologyOverrideOf } from '../case-summary/load-instructions.js';
+import { namesHidden } from '../case-summary/withheld-names.js';
+import { NOT_SENT, type SentText } from '../hidden-name-warning.js';
 
 const SHIPPED_DIRECTORY = fileURLToPath(new URL('../../prompts/', import.meta.url));
 
@@ -28,6 +28,8 @@ export type ViewInstructionsLoad =
       readonly typologyFor: (sourceTypology: string, hiddenNames?: readonly string[]) => readonly string[];
       /** The prompt, when it is of a file the operator named. */
       readonly operatorText?: SentText;
+      /** The typology, when it is of a file the operator named. */
+      readonly operatorTypology?: SentText;
     }
   | { readonly ok: false; readonly problems: readonly string[] };
 
@@ -40,11 +42,16 @@ interface LoadOptions {
 /** Reads the prompt from the file the operator names or else the one shipped with the product, and the typology text from the file the operator names (none shipped: with no file there is no typology section). A problem names the setting or the shipped file with the setting that replaces it, never a path or any text. */
 export async function loadViewInstructions(options: LoadOptions = {}): Promise<ViewInstructionsLoad> {
   const directory = options.shippedDirectory ?? SHIPPED_DIRECTORY;
-  const prompt = await textOf(options.env, PROMPT_SETTING, { path: `${directory}${SHIPPED_PROMPT}`, label: `the shipped ${SHIPPED_PROMPT} (replace it with ${PROMPT_SETTING})` }, true);
+  const file = { path: `${directory}${SHIPPED_PROMPT}`, label: `the shipped ${SHIPPED_PROMPT} (replace it with ${PROMPT_SETTING})` };
+  const prompt = await textOf(options.env, PROMPT_SETTING, file, true);
+  const shipped = await shippedBesideOf(options.env, PROMPT_SETTING, file, prompt);
   const typology = await typologyOverrideOf(options.env, TYPOLOGY_SETTING);
-  const problems = [prompt, typology].filter((found): found is string => typeof found === 'string');
-  if (typeof prompt === 'string' || typeof typology === 'string') return { ok: false, problems };
-  const instructionsFor = instructionsBuilder(prompt.text, typology?.text);
-  const typologyFor = (sourceTypology: string, hiddenNames?: readonly string[]): readonly string[] => typologyLinesOf(withoutPassagesNaming(typology?.text ?? sourceTypology, hiddenNames));
-  return { ok: true, instructions: instructionsFor(''), typology: typologyFor(''), instructionsFor, typologyFor, ...operatorTextOf(options.env, PROMPT_SETTING, prompt.text) };
+  const problems = [...new Set([prompt, shipped, typology].filter((found): found is string => typeof found === 'string'))];
+  if (typeof prompt === 'string' || typeof shipped === 'string' || typeof typology === 'string') return { ok: false, problems };
+  const instructionsFor = instructionsBuilder(prompt.text, shipped.text, typology?.text);
+  const typologyFor = (sourceTypology: string, hiddenNames?: readonly string[]): readonly string[] => {
+    const held = typology?.text ?? sourceTypology;
+    return namesHidden(held, hiddenNames) ? [] : typologyLinesOf(held);
+  };
+  return { ok: true, instructions: instructionsFor(''), typology: typologyFor(''), instructionsFor, typologyFor, ...operatorTexts(operatorTextOf(options.env, PROMPT_SETTING, prompt.text), typology === undefined ? undefined : operatorTextOf(options.env, TYPOLOGY_SETTING, typology.text, NOT_SENT)) };
 }

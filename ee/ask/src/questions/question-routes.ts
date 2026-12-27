@@ -520,7 +520,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
       await look();
       let classified;
       try {
-        classified = await classifier.classify({ sourceId: body.sourceId, question: body.question, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, beforeRetry: look, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, request.signal);
+        classified = await classifier.classify({ sourceId: body.sourceId, question: body.question, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, hidden: request.hiddenTypes?.(body.sourceId), beforeRetry: look, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, request.signal);
       } catch (error) {
         // the model returned a prompt other than the one sent, so nothing of the call is kept: the one case in which a classification is withheld
         if (isAuditUnavailableError(error)) {

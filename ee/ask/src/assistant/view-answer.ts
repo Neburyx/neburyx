@@ -10,14 +10,13 @@ import { noteOfTable, unitsOfTable } from './blocks.js';
 import { exactSetCount, judgeTableRows, rowsPhrase, subjectPluralOf, subjectTypeOf, TABLE_NOTE, tableFactsOf, typeOfKey, withEndsCited } from './table.js';
 import { draftSummary, type DraftedOrAlternative } from '../case-summary/draft.js';
 import { CheckedTextRefused, checkedTextOf, judgeCheck, judgedWithCuts, type CutAwareText } from '../case-summary/judge.js';
-import { dataOf, withheldNamesOf } from '../case-summary/withheld-names.js';
 import { MAX_SUMMARY_SENTENCES } from '../case-summary/instructions.js';
 import { rejudge, type KeptSentence } from '../case-summary/rejudge.js';
 import { canonicalText } from '../questions/canonical.js';
 import { selectedSectionOf } from './selected-section.js';
 import type { SummaryAttachment } from './summary-attachment.js';
 import { auditInvestigationOf } from '../case-summary/summarizer.js';
-import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
+import { descriptionCitationsOf, descriptionsOf, noDescriptionReplyOf, noDescriptionSentence, tellableDescriptions, typeLinesOf, undescribedNamesOf, undescribedOf } from './type-lines.js';
 import { checkTurnAccess, noteCheckRefused, type CheckRefusedReason, noteModelAnswer, notePropertyValuesSent, noteTurn, stampProvenance, startModelCall } from './turn-audit.js';
 import { provenanceOf } from './sensitive-items.js';
 import type { ViewInstructions } from './view-instructions.js';
@@ -85,7 +84,6 @@ export interface ViewInput {
   /** The names of types that are hidden from the person, which the draft may not use unless the person wrote them or the data they see holds them. */
   readonly hiddenNames: readonly string[] | undefined;
   /** The questions of the person's earlier turns, read when a type is hidden from them. */
-  readonly askedBefore?: readonly string[];
   /** The names of types the router said the message also asks the meaning of. */
   readonly askedTypes?: readonly string[];
   /** The form of the answer the router chose: `table` only when its reply said so. */
@@ -263,11 +261,11 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const { assembled } = prepared;
     const allowed = settings.maxCalls - input.callsUsed;
     if (allowed < 1) return outcome({ status: 'stopped', because: 'calls' });
-    const typeLines = typeLinesOf(input.typeDescriptions, assembled, input.message, input.askedTypes, input.contextTypes);
+    const typeLines = typeLinesOf(tellableDescriptions(input.typeDescriptions, input.hiddenNames), assembled, input.message, input.askedTypes, input.contextTypes);
     const values = valuesOf(input.message, assembled.text + typeLines.section + selectedSectionOf(input.selection, input.sourceId, assembled), section + (input.form === 'table' ? TABLE_NOTE : ''));
     let checkedText: CutAwareText;
     try {
-      checkedText = { ...checkedTextOf(assembled, undefined, descriptionsOf(typeLines)), withheld: withheldNamesOf(input.hiddenNames, [input.message, ...(input.askedBefore ?? []), ...dataOf(assembled, input.typeDescriptions)]) };
+      checkedText = checkedTextOf(assembled, undefined, descriptionsOf(typeLines));
     } catch (error) {
       // evidence the library refuses is answered as any failure of the check is: unavailable, with no sentence and no word of its cause
       if (error instanceof CheckedTextRefused) return outcome({ status: 'failed', kind: 'service' });

@@ -1,12 +1,25 @@
 import { setTimeout as pause } from 'node:timers/promises';
-import { ASK_QUESTION_MAX_CODE_POINTS, ASK_SAVED_PATTERN_INTENT, ASK_SAVED_PATTERN_NOTE, readClassification, type AskClassification, type AskClassifier, type AskFolder } from '@neburyx/contracts';
+import { ASK_QUESTION_MAX_CODE_POINTS, ASK_SAVED_PATTERN_INTENT, ASK_SAVED_PATTERN_NOTE, readClassification, type AskClassification, type AskClassifier, type AskFolder, type AskSourceFolder, type HiddenTypes } from '@neburyx/contracts';
 import type { AuditedModelCall, ModelAnswer } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
+import { offeredIntents, questionsOf } from '../offered-questions.js';
 
 export const CLASSIFY_PROMPT_ID = 'ask.classify';
 export const CLASSIFY_PROMPT_VERSION = 1;
 /** The action of the audit event of each classification call. */
 export const CLASSIFY_AUDIT_ACTION = 'ask.classify';
+
+/** The instructions of a call for a person who is not sent the operator's `classification.md`. */
+const LISTED_INSTRUCTIONS = [
+  'Choose which of the intents listed below the question asks for, and give the inputs it names.',
+  'Reply with one JSON object and nothing else: {"intent": "<name of a listed intent>", "entities": {"<input>": "<text copied from the question>"}}.',
+  'When no listed intent fits, reply {"intent": null, "entities": {}}.',
+].join('\n');
+
+function instructionsOf(source: AskSourceFolder, hidden: HiddenTypes | undefined): string {
+  const { listed, text } = questionsOf(source, hidden);
+  return listed ? `${LISTED_INSTRUCTIONS}\n\n## Intents\n\n${text ?? '(none)'}` : source.classification.text;
+}
 
 export interface ClassifierOptions {
   /** The audited model call: every call it makes writes its event. */
@@ -30,7 +43,8 @@ const wait = (ms: number, signal: AbortSignal): Promise<unknown> => pause(ms, un
 const valuesOf = (question: string, catalog: string | undefined): string => (catalog === undefined ? question : `${question}\n\n${ASK_SAVED_PATTERN_NOTE}\n${catalog}`);
 
 /**
- * The classifier of Ask: one audited model call for a question, with the source's `classification.md` as the instructions of the call (so the audit's prompt hash is that file's hash) and the question as typed as its values.
+ * The classifier of Ask: one audited model call for a question, with the source's `classification.md` as the instructions of the call (so the audit's prompt hash is that file's hash) and the question as typed as its
+ * values. A person from whom the file names something hidden is sent the list of the questions they may ask in its place.
  * The reply is read strictly; whatever does not fit, and every failure of the provider, is a cause with a fixed sentence and no word of the model. Only a failure of `RETRIED` is followed by another call, and only as `retries` allows.
  */
 export function createAskClassifier(options: ClassifierOptions): AskClassifier {
@@ -47,7 +61,7 @@ export function createAskClassifier(options: ClassifierOptions): AskClassifier {
       const once = async (): Promise<ModelAnswer | undefined> => {
         try {
           return await options.model.call(
-            { promptId: CLASSIFY_PROMPT_ID, version: CLASSIFY_PROMPT_VERSION, instructions: source.classification.text, values: valuesOf(input.question, input.patternCatalog) },
+            { promptId: CLASSIFY_PROMPT_ID, version: CLASSIFY_PROMPT_VERSION, instructions: instructionsOf(source, input.hidden), values: valuesOf(input.question, input.patternCatalog) },
             { action: CLASSIFY_AUDIT_ACTION, actorId: input.actorId, actorRole: input.actorRole, traceId: input.traceId, sourceId: input.sourceId, ...(input.investigationId === undefined ? {} : { investigationId: input.investigationId }) },
             within,
           );
@@ -67,7 +81,7 @@ export function createAskClassifier(options: ClassifierOptions): AskClassifier {
       if (answer === undefined) return { ok: false, cause: 'model-failed' };
       if (answer.status === 'refused') return { ok: false, cause: 'model-declined' };
       if (answer.status === 'failed') return { ok: false, cause: 'model-failed' };
-      const read = readClassification(answer.text, [...source.intents.map((intent) => intent.name), ...(input.patternCatalog === undefined ? [] : [ASK_SAVED_PATTERN_INTENT])]);
+      const read = readClassification(answer.text, [...offeredIntents(source, input.hidden).map((intent) => intent.name), ...(input.patternCatalog === undefined ? [] : [ASK_SAVED_PATTERN_INTENT])]);
       if (!read.ok) return { ok: false, cause: read.cause };
       return read.intent === null ? { ok: false, cause: 'no-intent' } : { ok: true, intent: read.intent, entities: read.entities };
     },

@@ -2,7 +2,8 @@ import type { ConfigureContext, ExtensionRequest, HiddenTypes, ReadingDecision }
 import { AppError } from '../errors.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
-import type { MappingModel, SourceModel } from '../mapping/model.js';
+import type { EntityModel, MappingModel, RelationshipModel, SourceModel } from '../mapping/model.js';
+import { declaredProperties, relationshipProjection } from '../mapping/projection.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
 import { analysisRolesOf, relationshipEndsOf, screeningRolesOf } from '../mapping/roles.js';
 import { typeRestrictionsIn } from '../mapping/type-rules.js';
@@ -13,6 +14,17 @@ import { describedSource, describedView } from './readable-sources.js';
 /** What a route of an extension may offer about a source: the names and descriptions of its types, roles, patterns and relationship ends, and what of the source is hidden from the person. */
 export type RouteCatalogs = Required<Pick<ExtensionRequest, 'typeDescriptions' | 'screeningRoles' | 'analysisRoles' | 'packPatterns' | 'relationshipEnds' | 'hiddenTypes'>>;
 
+/** The names and labels the mapping gives the properties of an entity type, and of a relationship type. */
+const entityPropertyWords = (entity: EntityModel): string[] => [...declaredProperties(entity), ...Object.values(entity.propertyDisplay ?? {}).flatMap((display) => display.label ?? [])];
+const relationshipPropertyWords = (relationship: RelationshipModel): string[] => [...relationshipProjection(relationship), ...(relationship.sortable ?? []), ...Object.keys(relationship.kinds ?? {}), ...Object.keys(relationship.propertyDisplay ?? {}), ...Object.values(relationship.propertyDisplay ?? {}).flatMap((display) => display.label ?? [])];
+
+/** The words only the hidden types have for a property: one a shown type has too says nothing of them. */
+function hiddenPropertyWords(source: SourceModel, view: SourceView | undefined, hiddenEntities: readonly EntityModel[], hiddenRelationships: readonly string[]): string[] {
+  const shown = new Set([...(view?.source.entities.flatMap(entityPropertyWords) ?? []), ...(view?.source.relationships.flatMap(relationshipPropertyWords) ?? [])]);
+  const hidden = [...hiddenEntities.flatMap(entityPropertyWords), ...source.relationships.filter((relationship) => hiddenRelationships.includes(relationship.type)).flatMap(relationshipPropertyWords)];
+  return hidden.filter((word) => !shown.has(word));
+}
+
 /** The types of the source that the view does not hold; with no view, all of them. A relationship type is hidden when no relationship of that type is left. */
 function hiddenTypesOf(source: SourceModel, view: SourceView | undefined): HiddenTypes | undefined {
   if (view !== undefined && view.restriction === undefined) return undefined;
@@ -20,7 +32,7 @@ function hiddenTypesOf(source: SourceModel, view: SourceView | undefined): Hidde
   const seenRelationships = new Set(view?.source.relationships.map((relationship) => relationship.type));
   const entities = source.entities.filter((entity) => !seenEntities.has(entity.type));
   const relationshipTypes = [...new Set(source.relationships.map((relationship) => relationship.type))].filter((type) => !seenRelationships.has(type));
-  const names = [...entities.flatMap((entity) => [entity.type, entity.label, ...(entity.display.name === undefined ? [] : [entity.display.name])]), ...relationshipTypes];
+  const names = [...entities.flatMap((entity) => [entity.type, entity.label, ...(entity.display.name === undefined ? [] : [entity.display.name])]), ...relationshipTypes, ...hiddenPropertyWords(source, view, entities, relationshipTypes)];
   const shown = { entityTypes: [...seenEntities].filter((type) => type !== undefined), relationshipTypes: [...seenRelationships].filter((type) => type !== undefined), derivedRules: view?.source.derived.map((rule) => rule.id) ?? [] };
   return { entityTypes: entities.map((entity) => entity.type), relationshipTypes, names: [...new Set(names)], shown };
 }

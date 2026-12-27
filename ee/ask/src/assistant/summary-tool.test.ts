@@ -68,7 +68,6 @@ describe('a turn that drafts the AI case summary', () => {
       await answerOf(r.route.handler(r.request(VIEW_BODY, { caseSummarizer: summarizer(draft(), seen), hiddenTypes: () => hidden, typeDescriptions: () => ({ entityTypes: [], relationshipTypes: [] }) })));
     }
     expect(seen.map((input) => input.hiddenNames)).toEqual([['gizmo'], undefined]);
-    expect(seen.map((input) => input.typeDescriptions)).toEqual([{ entityTypes: [], relationshipTypes: [] }, { entityTypes: [], relationshipTypes: [] }]);
   });
 
   it('counts every call the summarizer made in the turn\'s calls', async () => {

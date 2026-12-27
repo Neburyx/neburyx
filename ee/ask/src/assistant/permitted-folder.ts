@@ -1,4 +1,5 @@
 import type { AskFolder, AskIntent, ExtensionRequest, ExtensionRoute, HiddenTypes } from '@neburyx/contracts';
+import { namesHidden } from '../case-summary/withheld-names.js';
 
 /** The settings of a template intent that name a type or a derived rule, and which of those each names; a value that starts with `$` is filled by the request's value of that parameter. */
 const NAMING_SETTINGS: ReadonlyMap<string, keyof HiddenTypes['shown']> = new Map([
@@ -28,10 +29,15 @@ function namedBy(setting: unknown, key: string): readonly Named[] {
 export const typeParametersOf = (intent: AskIntent): ReadonlyMap<string, keyof HiddenTypes['shown']> =>
   new Map(intent.kind === 'template' ? namedBy(intent.settings, '').flatMap(([kind, name]) => (name.startsWith('$') ? [[name.slice(1), kind] as const] : [])) : []);
 
-/** A query of the folder's own is refused by the gate for a person with a hidden type, so it is not offered to one; a template intent is when all it names is in their view. */
-export function permitted(intent: AskIntent, hidden: HiddenTypes): boolean {
+/** A query of the folder's own is refused by the gate for a person with a hidden type, and a template intent is when it names what their view does not hold. */
+export function bindable(intent: AskIntent, hidden: HiddenTypes): boolean {
   if (intent.kind !== 'template') return false;
   return namedBy(intent.settings, '').every(([kind, name]) => name.startsWith('$') || hidden.shown[kind].includes(name));
+}
+
+/** Whether an intent is offered to the person: the gate would run it, and none of the texts it is offered with names what is hidden from them. */
+export function permitted(intent: AskIntent, hidden: HiddenTypes): boolean {
+  return bindable(intent, hidden) && ![intent.name, intent.label ?? '', ...intent.parameters].some((text) => namesHidden(text, hidden.names));
 }
 
 /**

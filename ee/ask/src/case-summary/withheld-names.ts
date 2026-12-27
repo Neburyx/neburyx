@@ -1,9 +1,6 @@
-import { SENSITIVE_TITLE_KEY, type TypeDescriptions } from '@neburyx/contracts';
-import type { AssembledText } from './assemble.js';
-
 /**
- * The names of hidden types in text made for a person. A model's draft may not use one, so that its wording cannot reveal a type the person may not see. A name the person wrote, or one they can see, is no reason to remove
- * anything: removal is then the same for a hidden type and for a name nothing declares, and confirms neither.
+ * The names of what is hidden from a person, in a text the operator wrote. A text that uses one is not sent to the model for that person, in whole. Nothing else is searched: what the person wrote, what they see and
+ * what the model drafts stay as they are, so that no answer differs between a hidden name and one nothing declares.
  */
 
 const escaped = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -44,48 +41,7 @@ export function holdsName(text: string, names: readonly string[] | undefined): b
   return names !== undefined && names.some((name) => patternOf(name)?.test(text) === true);
 }
 
-/** The text without its passages that name a hidden type: a heading, a list item with the lines that continue it, or a paragraph, each left out whole. */
-export function withoutPassagesNaming(text: string, names: readonly string[] | undefined): string {
-  if (names === undefined || names.length === 0) return text;
-  const passages: string[][] = [];
-  for (const line of text.split('\n')) {
-    const open = passages.at(-1);
-    const first = open?.[0] ?? '';
-    if (open !== undefined && first.trim() !== '' && !first.startsWith('#') && line.trim() !== '' && !/^(?:#|- )/u.test(line)) open.push(line);
-    else passages.push([line]);
-  }
-  return passages
-    .filter((passage) => !holdsName(passage.join(' '), names))
-    .flat()
-    .join('\n');
-}
-
-/**
- * The names a type catalog shows the person: the display name of each entity type, each relationship type, which is shown under its own name, and the label and unit of every property of either. The catalog is made from
- * the person's own view of the source, so it holds no name, label or unit of a hidden type.
- */
-function catalogNamesOf(catalog: TypeDescriptions | undefined): readonly string[] {
-  if (catalog === undefined) return [];
-  const names = [...catalog.entityTypes.map((entry) => entry.displayName), ...catalog.relationshipTypes.map((entry) => entry.type)];
-  const properties = [...catalog.entityTypes, ...catalog.relationshipTypes].flatMap((entry) => Object.values(entry.propertyDisplay ?? {}));
-  return [...names, ...properties.flatMap((property) => [property.label, property.unit]).filter((text) => text !== undefined)];
-}
-
-/**
- * What the person can see of the source: of the data sent, the ids, titles and types of the elements, the names and values of their properties and the ends and the rule of a relationship; and the names of
- * `catalogNamesOf`, whether an element of the type is sent or not. The words the product writes around them (a line's own words, the name of an analysis score, a read's label, a coverage line, a finding, a typology
- * line) are no reason to keep a name.
- */
-export function dataOf({ keys, sentValues, scored, dataNames }: Pick<AssembledText, 'keys' | 'sentValues' | 'scored' | 'dataNames'>, catalog?: TypeDescriptions): readonly string[] {
-  const elements = [...keys].flatMap(([key, target]) => {
-    const sent = (sentValues?.get(key) ?? []).filter((value) => scored?.has(`${key}\u0000${value.key}`) !== true);
-    return [...(target.kind === 'entity' ? [target.ref.stableId] : []), ...(target.title === undefined ? [] : [target.title]), ...sent.flatMap((value) => (value.key === SENSITIVE_TITLE_KEY ? [value.text] : [value.key, value.text]))];
-  });
-  return [...elements, ...(dataNames ?? []), ...catalogNamesOf(catalog)];
-}
-
-/** The names of the hidden types a draft may not use: those in none of the texts, which are what the person wrote and the data they see. Undefined when there is none. */
-export function withheldNamesOf(hidden: readonly string[] | undefined, given: readonly string[]): readonly string[] | undefined {
-  const names = hidden?.filter((name) => !given.some((text) => holdsName(text, [name])));
-  return names === undefined || names.length === 0 ? undefined : names;
+/** `holdsName`, also where a name is one word among those a camel-case name of the text is made of. */
+export function namesHidden(text: string, names: readonly string[] | undefined): boolean {
+  return holdsName(text, names) || holdsName(text.replace(/(?<=[\p{Ll}\p{N}])(?=\p{Lu})/gu, ' '), names);
 }
