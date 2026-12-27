@@ -41,9 +41,12 @@ function shownOfFailure(failure: ApiFailure): Shown {
 
 /** The limits of the run the panel follows, to name the one that ended a partial run with its figure; none where the panel holds no status of that run. */
 function useLimitFigures(runId: string): LimitFigures | undefined {
-  const { stage } = useRunSessionState(useRunSession());
-  if (stage.kind !== 'following' || stage.runId !== runId || stage.status === undefined) return undefined;
-  const { usage } = stage.status;
+  const session = useRunSession();
+  const { stage } = useRunSessionState(session);
+  const followed = stage.kind === 'following' && stage.runId === runId ? stage.status?.held : undefined;
+  const status = useKept(useClientState(), followed, () => session?.reread()).content;
+  if (status === undefined) return undefined;
+  const { usage } = status;
   return { reads: usage.reads.limit, timeMs: usage.timeMs.limit, steps: usage.steps.limit, rows: usage.rows.limit };
 }
 

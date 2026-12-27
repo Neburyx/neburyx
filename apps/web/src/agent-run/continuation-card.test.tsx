@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { contentOf } from '../access/gate.js';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunContinuationResponse, AgentRunStatusResponse } from '@neburyx/contracts';
@@ -41,7 +42,19 @@ function View({ session }: { readonly session: RunSession }) {
   const held = useStoreSelector(session.view, (state) => state);
   const { stage } = held;
   if (stage.kind !== 'following') return <p>{stage.kind}</p>;
-  return <RunView session={session} status={stage.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} continuation={stage.continuation} />;
+  const { description, ...rest } = stage.continuation ?? {};
+  const read = description === undefined ? undefined : contentOf(description.held);
+  return (
+    <RunView
+      session={session}
+      status={stage.status === undefined ? undefined : contentOf(stage.status.held)}
+      anchor={stage.anchor}
+      failedPolls={stage.failedPolls}
+      cancel={stage.cancel}
+      plan={held.plan}
+      continuation={stage.continuation === undefined ? undefined : { ...rest, ...(read === undefined ? {} : { description: read }) }}
+    />
+  );
 }
 
 interface Script {

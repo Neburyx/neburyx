@@ -1,15 +1,21 @@
 import { useEffect, useReducer, useState } from 'react';
 import type { ApiClient } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
-import { useHeldReply } from '../access/use-held-reply.js';
+import { useKept } from '../access/kept.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
-import { readLeads, type LeadsAnswer, type LeadsTarget } from './leads-read.js';
+import { readLeads, type LeadsAnswer, type LeadsContent, type LeadsDrawn, type LeadsTarget } from './leads-read.js';
 
 type LeadsState = { readonly kind: 'loading' } | LeadsAnswer;
 
+/** The state with what is held as the gate gives it: loading while it gives nothing. */
+function drawnOf(state: LeadsState, content: LeadsContent | undefined): { readonly kind: 'loading' } | LeadsDrawn {
+  if (state.kind !== 'ready') return state;
+  return content === undefined ? { kind: 'loading' } : { kind: 'ready', sourceId: state.sourceId, mask: state.mask, ...content };
+}
+
 export interface Leads {
-  readonly state: LeadsState;
+  readonly state: { readonly kind: 'loading' } | LeadsDrawn;
   /** Asks the route and reads the display again, from nothing. */
   readonly retry: () => void;
   /** Set where what was read cannot be drawn now; it asks again. */
@@ -57,8 +63,8 @@ export function useLeads({ investigationId, runId, mask }: { readonly investigat
     };
   }, [client, investigationId, runId, sourceId, mask, attempt]);
 
-  const judged = useHeldReply(clientState, sourceId, state.kind === 'ready' ? state.result : undefined, retry);
+  const judged = useKept(clientState, state.kind === 'ready' ? state.held : undefined, retry);
 
   // what may not be drawn is read again, or waits for the person
-  return { state: judged.withheld === undefined ? state : { kind: 'loading' }, held: judged.withheld === 'unchecked' ? judged.retry : undefined, retry };
+  return { state: drawnOf(state, judged.content), held: judged.withheld === 'unchecked' ? judged.retry : undefined, retry };
 }

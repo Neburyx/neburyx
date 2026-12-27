@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { edge, node } from '../state/test-data.js';
+import { contentOf } from '../access/gate.js';
 import { answerOfFailure, readCited, readElement, readLeads, readLeadsDisplay, type LeadsTarget } from './leads-read.js';
 import { entityKey, leadOf, relationshipKey, resultOf, RUN_ID, SOURCE } from './leads-test-kit.js';
 
@@ -93,7 +94,7 @@ describe('the leads of a run', () => {
     const answer = await readLeads(fakeClient({ getAgentRunResult, readRefs }), { ...REQUEST, mask: true });
     expect(getAgentRunResult).toHaveBeenCalledWith('inv-1', RUN_ID);
     expect(readRefs.mock.calls.flatMap(([request]) => request.entities.map((ref) => ref.stableId))).toEqual(['e-1', 'e-2', 'e-3']);
-    expect(answer.kind === 'ready' ? [answer.mask, answer.result, answer.display.size] : undefined).toEqual([true, result, 3]);
+    expect(answer.kind === 'ready' ? [answer.mask, contentOf(answer.held)?.result, contentOf(answer.held)?.display.size] : undefined).toEqual([true, result, 3]);
   });
 
   it('passes on that more leads were found than shown, with no number', async () => {
@@ -101,7 +102,7 @@ describe('the leads of a run', () => {
       fakeClient({ getAgentRunResult: async () => ok(resultOf([leadOf(1, [entityKey('e-1')])], { leadsNotShown: { quality: 'unknown' } })), readRefs: readsAll() }),
       REQUEST,
     );
-    expect(answer.kind === 'ready' ? answer.result.leadsNotShown : undefined).toEqual({ quality: 'unknown' });
+    expect(answer.kind === 'ready' ? contentOf(answer.held)?.result.leadsNotShown : undefined).toEqual({ quality: 'unknown' });
   });
 });
 

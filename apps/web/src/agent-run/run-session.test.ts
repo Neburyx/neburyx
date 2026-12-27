@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { contentOf } from '../access/gate.js';
 import type { AgentRunStatusResponse } from '@neburyx/contracts';
 import type { AgentCallResult, ApiClient } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
@@ -368,7 +369,7 @@ describe('the leads of a finished run', () => {
     await settle();
     expect(read).toHaveBeenCalledTimes(1);
     const now = stage(session);
-    expect(now.kind === 'following' && now.leads).toEqual({ kind: 'shown', shown: 4, moreNotShown: true });
+    expect(now.kind === 'following' && now.leads?.kind === 'shown' ? contentOf(now.leads.held) : undefined).toEqual({ shown: 4, moreNotShown: true });
     const cancelled = vi.fn<ApiClient['getAgentRunResult']>();
     const other = setup({ getAgentRunStatus: async () => ok(statusOf({ state: 'cancelled', cause: 'cancelled-by-user' })), getAgentRunResult: cancelled }, RUN_ID);
     other.session.open();

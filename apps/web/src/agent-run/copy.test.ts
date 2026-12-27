@@ -20,7 +20,7 @@ import {
   startSourceText,
 } from './copy.js';
 import { endActionsOf, type EndTab } from './end-view.js';
-import type { LeadsOfRun } from './run-session.js';
+import type { DrawnLeads } from './run-session.js';
 import { stepDetailOf, stepMarkOf } from './steps-list.js';
 
 const LIMITS = { reads: 40, timeMs: 300000, steps: 20, rows: 2000 };
@@ -167,7 +167,7 @@ describe('the buttons of an ended run', () => {
     { key: 'read-selection', producesLeads: false, state: 'done' },
     { key: 'rank-and-group', producesLeads: true, state: 'done' },
   ] as const;
-  const of = (over: Parameters<typeof statusOf>[0], offered: readonly EndTab[] = tabs, leads?: LeadsOfRun, steps?: Parameters<typeof statusOf>[1]) =>
+  const of = (over: Parameters<typeof statusOf>[0], offered: readonly EndTab[] = tabs, leads?: DrawnLeads, steps?: Parameters<typeof statusOf>[1]) =>
     endActionsOf(statusOf(over, steps), offered, leads).map(({ action, primary }) => `${action}${primary ? '*' : ''}`);
 
   it("follow the frames' order and primary button for every ending, with Run again on each", () => {

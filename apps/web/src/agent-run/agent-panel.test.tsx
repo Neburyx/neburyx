@@ -668,7 +668,7 @@ describe('an ended run shown again to a person for whom a type is restricted', (
     await settle();
     const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
     const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: read };
-    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
+    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k', sourceOf: () => state.investigation.getState().sourceId ?? undefined });
     const saved: SavedListBinding = { view: createStore(false), client: { getSavedCheckedList: () => new Promise(() => undefined) }, now: () => new Date(0) };
     const tree = () =>
       record.within(
@@ -719,8 +719,8 @@ describe('a run on screen when the record cannot be read', () => {
     const record = heldRecord(state, { client: { getAiStatus: async () => ({ ok: true, value: { ...aiStatus({}), agent: { available: true } } }) } });
     await settle();
     const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
-    const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: async () => ok(statusOf({ state: 'finished' })) };
-    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
+    const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: async () => ok(under(statusOf({ state: 'finished' }), TAGS)) };
+    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k', sourceOf: () => state.investigation.getState().sourceId ?? undefined });
     render(
       record.within(
         <ClientStateProvider state={state}>
@@ -747,6 +747,42 @@ describe('a run on screen when the record cannot be read', () => {
   });
 });
 
+describe('the mark on the closed panel’s button', () => {
+  it('goes while its source gives no tag, and comes back with the tag', async () => {
+    const held = storage();
+    held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), RUN_ID);
+    const state = loadedState();
+    const record = heldRecord(state, { client: { getAiStatus: async () => ({ ok: true, value: { ...aiStatus({}), agent: { available: true } } }) } });
+    await settle();
+    const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
+    const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: async () => ok(under(statusOf({ state: 'waiting' }), TAGS)), getAgentRunContinuation: () => new Promise(() => undefined) };
+    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k', sourceOf: () => state.investigation.getState().sourceId ?? undefined });
+    render(
+      record.within(
+        <ShellDataProvider store={createShellData(client)}>
+          <ClientStateProvider state={state}>
+            <AgentRunProvider value={{ sessions, entries: createRunViewEntryRegistry() }}>
+              <LookForMeControl />
+            </AgentRunProvider>
+          </ClientStateProvider>
+        </ShellDataProvider>,
+      ),
+    );
+    await settle();
+    await settle();
+    const described = () => screen.getByRole('button', { name: AGENT_COPY.title }).getAttribute('aria-describedby');
+    expect(described()).toBe('agent-mark-words');
+    await record.change(undefined);
+    await settle();
+    expect(described()).toBeNull();
+    expect(document.querySelector('.agent-mark')).toBeNull();
+    await record.change(TAGS);
+    await settle();
+    await settle();
+    expect(described()).toBe('agent-mark-words');
+  });
+});
+
 describe('a run status that names no access, for a person who signs in', () => {
   async function shownRun(untagged: boolean, runState: Status['state'] = 'finished') {
     const held = storage();
@@ -759,7 +795,7 @@ describe('a run status that names no access, for a person who signs in', () => {
     let tags: typeof TAGS | undefined;
     const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(under(statusOf({ state: runState }), tags)));
     const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: read };
-    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
+    const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k', sourceOf: () => state.investigation.getState().sourceId ?? undefined });
     render(
       record.within(
         <ClientStateProvider state={state}>
@@ -769,6 +805,8 @@ describe('a run status that names no access, for a person who signs in', () => {
         </ClientStateProvider>,
       ),
     );
+    // one that names no access is read again twice before the person is asked to
+    await settle();
     await settle();
     return { record, read, answerUnder: (next: typeof TAGS) => (tags = next) };
   }

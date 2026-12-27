@@ -8,10 +8,12 @@ import { SAVE_COPY } from './checked-list-copy.js';
 import { AGENT_COPY } from './copy.js';
 import { OversightLocked, useOversightShown } from '../workspace/oversight-lock.js';
 import { SearchMark } from './search-mark.js';
-import { ENDED_STATES, type RunSessionState } from './run-session.js';
+import { ENDED_STATES, type RunSession, type RunSessionState } from './run-session.js';
+import { useKept } from '../access/kept.js';
+import type { ClientState } from '../state/client-state.js';
 
 /** What the closed panel's button says of the run: going, waiting for the person, or ended and not yet looked at. */
-export type HeaderMark = 'none' | 'running' | 'waiting' | 'ended';
+type HeaderMark = 'none' | 'running' | 'waiting' | 'ended';
 
 function headerMarkOf(held: RunSessionState, open: boolean): HeaderMark {
   if (open) return 'none';
@@ -90,7 +92,25 @@ export function LookForMeControl() {
     );
   }
   const open = panelOpen && !showingSaved;
-  const mark = headerMarkOf(held, open);
+  return (
+    <RunButton
+      state={state}
+      session={session}
+      held={held}
+      open={open}
+      onPress={() => {
+        saved?.view.setState(false);
+        state.presentation.setAgentOpen(!open);
+      }}
+    />
+  );
+}
+
+/** The button that opens the run, with what the closed panel says of it: nothing while what it would be said from may not be drawn. */
+function RunButton({ state, session, held, open, onPress }: { readonly state: ClientState; readonly session: RunSession | undefined; readonly held: RunSessionState; readonly open: boolean; readonly onPress: () => void }) {
+  const followed = held.stage.kind === 'following' && !open ? held.stage.status?.held : undefined;
+  const judged = useKept(state, followed, () => session?.reread());
+  const mark = judged.withheld === undefined ? headerMarkOf(held, open) : 'none';
   return (
     <span className="header-ai-wrap">
       <button
@@ -98,10 +118,7 @@ export function LookForMeControl() {
         className={open ? 'header-ai header-ai-available header-ai-active header-agent' : 'header-ai header-ai-available header-agent'}
         aria-expanded={open}
         aria-describedby={mark === 'none' ? undefined : 'agent-mark-words'}
-        onClick={() => {
-          saved?.view.setState(false);
-          state.presentation.setAgentOpen(!open);
-        }}
+        onClick={onPress}
       >
         <SearchMark className="header-ai-icon" />
         {AGENT_COPY.title}

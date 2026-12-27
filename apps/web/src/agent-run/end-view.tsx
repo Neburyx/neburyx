@@ -7,7 +7,7 @@ import { AgentNotice } from './banner.js';
 import { AGENT_COPY, CAUSE_WORDS, CHECKED_LIST_AFTER_STOP, FOUND_NOTHING_WORDS, leadsHeadline, STATE_CHIPS, endCountsLine, limitSentence, stepsRanLine, unfinishedPhasesLine, type EndWords } from './copy.js';
 import { AgentFoot } from './foot.js';
 import { durationText } from './run-elapsed.js';
-import type { LeadsOfRun, RunSession } from './run-session.js';
+import type { DrawnLeads, RunSession } from './run-session.js';
 import type { RunViewEntries, RunViewEntryName, RunViewFeet } from './run-view-entries.js';
 import { isCompleted, leadStepCompleted } from './run-steps.js';
 import { StepsList } from './steps-list.js';
@@ -17,11 +17,11 @@ type Status = AgentRunStatusResponse;
 export type EndTab = RunViewEntryName | 'steps';
 
 /** Whether an ended run has leads to show: a finished run, or a run that reached a limit after its lead step completed and whose result released its leads. */
-const offersLeads = (status: Status, leads: LeadsOfRun | undefined): boolean =>
+const offersLeads = (status: Status, leads: DrawnLeads | undefined): boolean =>
   status.state === 'finished' || (status.state === 'limit-reached' && leadStepCompleted(status) && leads?.kind === 'shown');
 
 /** The tabs of an ended run, in their order: Leads where the run has leads and its view is registered, the Checked list where its view is registered, and the Steps. */
-function endTabsOf(status: Status, entries: RunViewEntries, leads: LeadsOfRun | undefined): readonly EndTab[] {
+function endTabsOf(status: Status, entries: RunViewEntries, leads: DrawnLeads | undefined): readonly EndTab[] {
   const tabs: EndTab[] = [];
   if (offersLeads(status, leads) && entries.has('leads')) tabs.push('leads');
   if (entries.has('checked-list')) tabs.push('checked-list');
@@ -38,7 +38,7 @@ const partialOf = (label: string, partial: boolean): string => (partial ? `${lab
 const NAMES_UNFINISHED: ReadonlySet<Status['state']> = new Set(['finished', 'found-nothing', 'limit-reached']);
 
 /** The headline and the sentence of how the run ended, from the one table; the limits are the record's. */
-function endWordsOf(status: Status, checkedListShown: boolean, leads: LeadsOfRun | undefined): EndWords | undefined {
+function endWordsOf(status: Status, checkedListShown: boolean, leads: DrawnLeads | undefined): EndWords | undefined {
   const ran = status.steps.filter((step) => isCompleted(step)).length;
   switch (status.state) {
     case 'finished':
@@ -148,7 +148,7 @@ export type EndAction = 'leads' | 'checked-list' | 'try-again' | 'run-again';
 type Drawn = ReadonlyArray<{ readonly action: EndAction; readonly primary: boolean }>;
 
 /** The buttons of each ending, in the frames' order with the one they draw as primary. */
-function drawnActionsOf(status: Status, leads: LeadsOfRun | undefined): Drawn {
+function drawnActionsOf(status: Status, leads: DrawnLeads | undefined): Drawn {
   // no lead of this result can be shown, now or on another try: what is left is what the frames draw for an ending with no leads
   if (leads?.kind === 'no-longer-valid' && (status.state === 'finished' || status.state === 'limit-reached'))
     return [
@@ -205,7 +205,7 @@ function drawnActionsOf(status: Status, leads: LeadsOfRun | undefined): Drawn {
 }
 
 /** The buttons under how a run ended; Show leads and the Checked list only where their tab is offered. Run again is on every ending. */
-export function endActionsOf(status: Status, tabs: readonly EndTab[], leads: LeadsOfRun | undefined): Drawn {
+export function endActionsOf(status: Status, tabs: readonly EndTab[], leads: DrawnLeads | undefined): Drawn {
   return drawnActionsOf(status, leads).filter(({ action }) => (action === 'leads' || action === 'checked-list' ? tabs.includes(action) : true));
 }
 
@@ -217,7 +217,7 @@ const ACTION_LABELS: { readonly [A in EndAction]: string } = {
 };
 
 /** The Leads tab with the number of leads the result shows, a lower bound where it says more were found. */
-const leadsTabLabel = (leads: LeadsOfRun | undefined): string => (leads?.kind === 'shown' ? `${AGENT_COPY.leads} · ${leads.moreNotShown ? '≥ ' : ''}${formatNumber(leads.shown)}` : AGENT_COPY.leads);
+const leadsTabLabel = (leads: DrawnLeads | undefined): string => (leads?.kind === 'shown' ? `${AGENT_COPY.leads} · ${leads.moreNotShown ? '≥ ' : ''}${formatNumber(leads.shown)}` : AGENT_COPY.leads);
 
 /** How a run ended: the state, its elapsed time and the steps that ran, Run again, the words for its cause, and the tabs of what it left; every figure is the server's. */
 export function EndView({
@@ -233,7 +233,7 @@ export function EndView({
   readonly entries: RunViewEntries;
   readonly feet?: RunViewFeet;
   readonly alreadyEnded: boolean;
-  readonly leads: LeadsOfRun | undefined;
+  readonly leads: DrawnLeads | undefined;
 }) {
   const state = useClientState();
   const mask = useStoreSelector(state.mask, (held) => held);

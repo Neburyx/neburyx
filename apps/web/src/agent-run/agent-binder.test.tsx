@@ -33,7 +33,10 @@ describe('the binding of the run view', () => {
 describe("the run view's code", () => {
   it('imports nothing of the server or its extensions, and reads no value from an agent route', () => {
     const session = readFileSync(join(import.meta.dirname, 'run-session.ts'), 'utf8');
-    expect(session.match(/result\.value\.[\w.]+/g)).toEqual(['result.value.leads.length', 'result.value.leadsNotShown', 'result.value.runId', 'result.value.outcome']);
+    expect(session.match(/result\.value\.[\w.]+/g)).toEqual(['result.value.runId', 'result.value.outcome']);
+    // the reads it steers a run by live in the gate's folder, which takes a count of the leads and nothing of them
+    const reads = readFileSync(join(import.meta.dirname, '../access/kept-reads.ts'), 'utf8');
+    expect(reads.match(/result\.value\.lead[\w.]*/g)).toEqual(['result.value.leads.length', 'result.value.leadsNotShown']);
     const directory = import.meta.dirname;
     for (const name of readdirSync(directory).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))) {
       const text = readFileSync(join(directory, name), 'utf8');

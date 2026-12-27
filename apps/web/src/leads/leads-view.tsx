@@ -12,7 +12,7 @@ import { ElementCard, GoneCard, RangeCard, type RangeRow } from './citation-card
 import { FAILURE_WORDS, LEADS_COPY, showMoreText, TRY_AGAIN } from './copy.js';
 import { LeadCardView, type MarkerLabel } from './lead-card.js';
 import { headingOf, leadCardsOf, type DisplayEntry, type LeadCard, type LeadsDisplay, type MarkerGroup } from './lead-model.js';
-import type { LeadsAnswer, LeadsTarget } from './leads-read.js';
+import type { LeadsDrawn, LeadsTarget } from './leads-read.js';
 import { useLeadAdd, type LeadAdd } from './use-lead-add.js';
 import { useTypeNameOf } from './use-type-name.js';
 import { LiveStatus, NO_MESSAGE, type LiveMessage } from './live-status.js';
@@ -85,7 +85,7 @@ function FoundNothing({ offered, open }: Pick<RunViewEntryProps, 'offered' | 'op
   );
 }
 
-function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<LeadsAnswer, { kind: 'ready' }>; readonly target: LeadsTarget; readonly retry: () => void; readonly adds: LeadAdd }) {
+function LeadsList({ answer, target, retry, adds }: { readonly answer: Extract<LeadsDrawn, { kind: 'ready' }>; readonly target: LeadsTarget; readonly retry: () => void; readonly adds: LeadAdd }) {
   const state = useClientState();
   const record = useStoreSelector(state.investigation, (investigation) => investigation.record);
   const visible = useVisibleGraph();

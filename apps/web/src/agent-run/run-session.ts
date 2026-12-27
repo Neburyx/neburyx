@@ -1,21 +1,16 @@
 import type { AgentPlanResponse, AgentRunContinuationResponse, AgentRunDecisionRequest, AgentRunStartRequest, AgentRunStatusResponse } from '@neburyx/contracts';
+import type { Held } from '../access/gate.js';
+import { readKeptLeadCount, readKeptRunStatus, readKeptRunWait, type RunStatus, type RunWait, type ShownLeads } from '../access/kept-reads.js';
 import { isServerFailure, type AgentCallResult, type ApiClient, type ApiFailure } from '../api/client.js';
 import { reasonOf } from '../failure-words.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { anchorAfterPoll, type ElapsedAnchor } from './run-elapsed.js';
-import { leadStepCompleted } from './run-steps.js';
 import { answerOfFailure } from '../leads/leads-read.js';
 
 /** How often the status of a run going is read. */
 export const POLL_INTERVAL_MS = 1000;
 /** How many failed reads in a row before the view says contact is lost. */
 export const LOST_CONTACT_AFTER = 3;
-
-/** The tags a reply carries, for what is kept of it. */
-function tagsIn(reply: object): { readonly allowanceTag?: string; readonly sourceTag?: string } {
-  const { allowanceTag, sourceTag } = reply as { readonly allowanceTag?: string; readonly sourceTag?: string };
-  return { ...(allowanceTag === undefined ? {} : { allowanceTag }), ...(sourceTag === undefined ? {} : { sourceTag }) };
-}
 
 export const ENDED_STATES: ReadonlySet<AgentRunStatusResponse['state']> = new Set(['finished', 'found-nothing', 'cancelled', 'failed', 'limit-reached']);
 
@@ -34,7 +29,10 @@ export type StartRefusal =
   | { readonly kind: 'session-ended' };
 
 /** The leads of an ended run whose lead step completed: how many the result shows and whether it says more were found, that the result is no longer valid, so that reading it again cannot help, or that it was not released or could not be read. */
-export type LeadsOfRun = { readonly kind: 'shown'; readonly shown: number; readonly moreNotShown: boolean; readonly allowanceTag?: string; readonly sourceTag?: string } | { readonly kind: 'no-longer-valid' } | { readonly kind: 'not-read' };
+type LeadsOfRun = { readonly kind: 'shown'; readonly held: Held<ShownLeads> } | { readonly kind: 'no-longer-valid' } | { readonly kind: 'not-read' };
+
+/** The leads of a run as they are drawn, once they may be. */
+export type DrawnLeads = ({ readonly kind: 'shown' } & ShownLeads) | Exclude<LeadsOfRun, { readonly kind: 'shown' }>;
 
 /** Why a decision on the waiting step was not taken: the wait can no longer be decided, the decision could not be recorded, the server failed, or it could not be reached. */
 type DecisionRefusal = 'unavailable' | 'audit' | 'server-error' | 'no-contact';
@@ -43,12 +41,15 @@ type Decision = AgentRunDecisionRequest['decision'];
 
 /** The step a waiting run waits on, as the panel holds it: the description once read (absent while it is read), the local time it was read at, the decision being sent or accepted, and why the last one was not taken. */
 export interface ContinuationState {
-  readonly description?: AgentRunContinuationResponse;
+  readonly description?: RunWait;
   readonly readAtMs?: number;
   readonly sending?: Decision;
   readonly accepted?: Decision;
   readonly refusal?: DecisionRefusal;
 }
+
+/** The waiting step as it is drawn, once its description may be. */
+export type DrawnContinuation = Omit<ContinuationState, 'description'> & { readonly description?: AgentRunContinuationResponse };
 
 /** What Cancel has come to on the run shown. */
 export type CancelState = 'none' | 'pending' | 'cancelling' | 'failed';
@@ -58,7 +59,7 @@ type RunStage =
   | {
       readonly kind: 'following';
       readonly runId: string;
-      readonly status?: AgentRunStatusResponse;
+      readonly status?: RunStatus;
       readonly anchor?: ElapsedAnchor;
       readonly failedPolls: number;
       readonly cancel: CancelState;
@@ -95,6 +96,8 @@ export interface Timers {
 export interface RunSessionOptions {
   readonly client: ApiClient;
   readonly investigationId: string;
+  /** The source of the investigation, for what is held of its replies; without one a tagged record cannot be compared with them. */
+  readonly sourceId?: () => string | null;
   readonly memory: RunMemory;
   readonly timers: Timers;
   readonly newKey: () => string;
@@ -158,7 +161,7 @@ const isNotFound = (result: AgentCallResult<unknown>): boolean => !result.ok && 
 const sessionEnded = (result: AgentCallResult<unknown>): boolean => !result.ok && 'sessionEnded' in result;
 
 /** Whether a decision on the card can still be sent: its description is read and live, nothing is out or accepted, and no answer said it can no longer be taken. A decision that could not be recorded may be sent again by hand, with the same wait ID. */
-export const decisionOpen = (continuation: ContinuationState | undefined): boolean =>
+export const decisionOpen = (continuation: ContinuationState | DrawnContinuation | undefined): boolean =>
   continuation?.description !== undefined &&
   !continuation.description.decided &&
   continuation.sending === undefined &&
@@ -231,7 +234,7 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     const asked = generation;
     latestRead += 1;
     const read = latestRead;
-    const result = await client.getAgentRunStatus(investigationId, current.runId);
+    const result = await readKeptRunStatus(client, options.sourceId?.() ?? null, investigationId, current.runId);
     const now = following();
     if (disposed || asked !== generation || read !== latestRead || now === undefined || now.runId !== current.runId) return;
     if (sessionEnded(result)) return ended();
@@ -248,7 +251,7 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     const advancing = now.status?.state === 'running' && now.failedPolls === 0;
     // a status with no elapsed time takes the clock down with it: a time held from an earlier read is not drawn
     const { elapsedMs } = status;
-    const anchor = elapsedMs === undefined ? undefined : isEnded ? { ms: elapsedMs, atMs: timers.now(), held: false } : anchorAfterPoll(now.anchor, elapsedMs, timers.now(), advancing, status.usage.timeMs.limit);
+    const anchor = elapsedMs === undefined ? undefined : isEnded ? { ms: elapsedMs, atMs: timers.now(), held: false } : anchorAfterPoll(now.anchor, elapsedMs, timers.now(), advancing, status.timeLimitMs);
     const cancel: CancelState = isEnded ? 'none' : now.cancel;
     const waiting = status.state === 'waiting';
     const { continuation: _left, ...rest } = now;
@@ -258,7 +261,7 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     });
     if (waiting && now.continuation?.sending === undefined) void describe(now.runId);
     if (!isEnded) schedule();
-    else if (leadsAsked !== status.runId && (status.state === 'finished' || (status.state === 'limit-reached' && leadStepCompleted(status)))) void readLeads(status.runId);
+    else if (leadsAsked !== status.runId && (status.state === 'finished' || (status.state === 'limit-reached' && status.leadStepDone))) void readLeads(status.runId);
   }
 
   /** Reads the description of the waiting step; a new wait ID draws the card again from it, so an older wait is never sent. */
@@ -266,7 +269,7 @@ export function createRunSession(options: RunSessionOptions): RunSession {
     const asked = generation;
     latestDescribe += 1;
     const read = latestDescribe;
-    const result = await client.getAgentRunContinuation(investigationId, runId);
+    const result = await readKeptRunWait(client, options.sourceId?.() ?? null, investigationId, runId);
     const now = following();
     if (disposed || asked !== generation || read !== latestDescribe || now === undefined || now.runId !== runId || now.continuation === undefined) return;
     if (sessionEnded(result)) return ended();
@@ -280,11 +283,11 @@ export function createRunSession(options: RunSessionOptions): RunSession {
   async function readLeads(runId: string): Promise<void> {
     leadsAsked = runId;
     const asked = generation;
-    const result = await client.getAgentRunResult(investigationId, runId);
+    const result = await readKeptLeadCount(client, options.sourceId?.() ?? null, investigationId, runId);
     const now = following();
     if (disposed || asked !== generation || now === undefined || now.runId !== runId) return;
     if (sessionEnded(result)) return ended();
-    const leads: LeadsOfRun = result.ok ? { kind: 'shown', shown: result.value.leads.length, moreNotShown: result.value.leadsNotShown !== undefined, ...tagsIn(result.value) } : { kind: answerOfFailure(result.failure).kind === 'no-longer-valid' ? 'no-longer-valid' : 'not-read' };
+    const leads: LeadsOfRun = result.ok ? { kind: 'shown', held: result.value } : { kind: answerOfFailure(result.failure).kind === 'no-longer-valid' ? 'no-longer-valid' : 'not-read' };
     set({ stage: { ...now, leads } });
   }
 

@@ -3,7 +3,7 @@ import type { AgentPlanResponse, AgentRunStatusResponse } from '@neburyx/contrac
 import { AgentAlert, AgentNotice } from './banner.js';
 import { AGENT_COPY, CANCELLING_CHIP, STATE_CHIPS, elapsedOf, fixedPlanLine, readsLine } from './copy.js';
 import { durationText, shownElapsedMs, type ElapsedAnchor } from './run-elapsed.js';
-import { LOST_CONTACT_AFTER, type CancelState, type ContinuationState, type RunSession } from './run-session.js';
+import { LOST_CONTACT_AFTER, type CancelState, type DrawnContinuation, type RunSession } from './run-session.js';
 import { ContinuationCard } from './continuation-card.js';
 import { AgentFoot } from './foot.js';
 import { StepsList } from './steps-list.js';
@@ -57,7 +57,7 @@ export function RunView({
   readonly failedPolls: number;
   readonly cancel: CancelState;
   readonly plan: AgentPlanResponse | undefined;
-  readonly continuation?: ContinuationState | undefined;
+  readonly continuation?: DrawnContinuation | undefined;
 }) {
   const limitMs = status?.usage.timeMs.limit ?? 0;
   const advancing = status?.state === 'running' && failedPolls === 0;

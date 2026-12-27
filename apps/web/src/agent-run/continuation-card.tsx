@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { CONTINUATION_UNAVAILABLE_SENTENCE, failureWords } from '../failure-words.js';
 import { AGENT_COPY, waitCostText, waitNoteText } from './copy.js';
-import { decisionOpen, type ContinuationState, type RunSession } from './run-session.js';
+import { decisionOpen, type DrawnContinuation, type RunSession } from './run-session.js';
 
 /** How often the time left to decide is drawn again between two reads of the description. */
 const TICK_MS = 1000;
 
 /** The time left to decide now: the description's figure, counted down on the local clock since it was read, never below zero. */
-function useTimeLeft(session: RunSession, continuation: ContinuationState): number | undefined {
+function useTimeLeft(session: RunSession, continuation: DrawnContinuation): number | undefined {
   const [now, setNow] = useState(() => session.now());
   const { description, readAtMs } = continuation;
   useEffect(() => {
@@ -19,13 +19,13 @@ function useTimeLeft(session: RunSession, continuation: ContinuationState): numb
 }
 
 /** The words that end the card when the wait can no longer be decided, so the card keeps no buttons. */
-const closedText = (continuation: ContinuationState): string | undefined => {
+const closedText = (continuation: DrawnContinuation): string | undefined => {
   if (continuation.refusal === 'unavailable') return CONTINUATION_UNAVAILABLE_SENTENCE;
   return undefined;
 };
 
 /** The waiting step of a run, in the slot under its line: the pattern's label, its cost and the reads left, Confirm and run and Decline, the note with the time left to decide; then the state of the decision. It takes no focus when it appears, and keeps it on itself after a press. */
-export function ContinuationCard({ session, continuation }: { readonly session: RunSession; readonly continuation: ContinuationState }) {
+export function ContinuationCard({ session, continuation }: { readonly session: RunSession; readonly continuation: DrawnContinuation }) {
   const titleId = useId();
   const card = useRef<HTMLDivElement>(null);
   const timeLeft = useTimeLeft(session, continuation);

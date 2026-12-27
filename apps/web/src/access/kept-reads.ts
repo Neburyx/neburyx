@@ -1,5 +1,8 @@
+import type { AgentRunContinuationResponse, AgentRunResultResponse, AgentRunStatusResponse } from '@neburyx/contracts';
+import { leadStepCompleted } from '../agent-run/run-steps.js';
 import type { ApiClient } from '../api/client.js';
-import type { Held } from './gate.js';
+import { hold, madeBy, type Held } from './gate.js';
+import { markUntagged } from './held-record.js';
 import { keepReply } from './kept.js';
 
 /** The reads of what the server keeps about a source: each answer comes back held, so it is drawn only through the gate. */
@@ -23,4 +26,57 @@ export const readKeptSavedList = async (client: Pick<ApiClient, 'getSavedChecked
 export async function readSavedListHead(client: Pick<ApiClient, 'getSavedCheckedList'>, investigationId: string, mask: boolean, signal: AbortSignal) {
   const result = await client.getSavedCheckedList(investigationId, mask, signal);
   return result.ok ? { ok: true as const, runId: result.value.list.runId, savedAt: result.value.savedAt } : result;
+}
+
+/** What a poll of a run is steered by, beside its held answer: nothing of it is drawn. */
+export interface RunStatus {
+  readonly state: AgentRunStatusResponse['state'];
+  readonly elapsedMs: number | undefined;
+  readonly timeLimitMs: number;
+  readonly runId: string;
+  readonly leadStepDone: boolean;
+  readonly held: Held<AgentRunStatusResponse>;
+}
+
+export async function readKeptRunStatus(client: ApiClient, sourceId: string | null, investigationId: string, runId: string) {
+  const result = await client.getAgentRunStatus(investigationId, runId);
+  if (!result.ok) return result;
+  const status = result.value;
+  const value: RunStatus = { state: status.state, elapsedMs: status.elapsedMs, timeLimitMs: status.usage.timeMs.limit, runId: status.runId, leadStepDone: leadStepCompleted(status), held: keepReply(sourceId, status) };
+  return { ok: true as const, value };
+}
+
+/** The wait a run is on: what a decision is sent by, beside the held description. */
+export interface RunWait {
+  readonly waitId: string;
+  readonly decided: boolean;
+  readonly held: Held<AgentRunContinuationResponse>;
+}
+
+export async function readKeptRunWait(client: ApiClient, sourceId: string | null, investigationId: string, runId: string) {
+  const result = await client.getAgentRunContinuation(investigationId, runId);
+  if (!result.ok) return result;
+  const value: RunWait = { waitId: result.value.waitId, decided: result.value.decided, held: keepReply(sourceId, result.value) };
+  return { ok: true as const, value };
+}
+
+export interface ShownLeads {
+  readonly shown: number;
+  readonly moreNotShown: boolean;
+}
+
+/** How many leads the result of a run shows: nothing of the leads themselves. */
+export async function readKeptLeadCount(client: ApiClient, sourceId: string | null, investigationId: string, runId: string) {
+  const result = await client.getAgentRunResult(investigationId, runId);
+  if (!result.ok) return result;
+  const value: ShownLeads = { shown: result.value.leads.length, moreNotShown: result.value.leadsNotShown !== undefined };
+  return { ok: true as const, value: hold(markUntagged(madeBy(sourceId, result.value)), value) };
+}
+
+/** The result of a run with what `displayOf` reads of what it cites, held together under what the result names. */
+export async function readKeptResult<D>(client: ApiClient, sourceId: string | null, investigationId: string, runId: string, displayOf: (result: AgentRunResultResponse) => Promise<D>) {
+  const answer = await client.getAgentRunResult(investigationId, runId);
+  if (!answer.ok) return answer;
+  const display = await displayOf(answer.value);
+  return { ok: true as const, value: hold(markUntagged(madeBy(sourceId, answer.value)), { result: answer.value, display }) };
 }

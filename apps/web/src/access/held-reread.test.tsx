@@ -1,5 +1,5 @@
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRunSessions } from '../agent-run/run-sessions.js';
 import { ApiClientProvider } from '../api/client-context.js';
@@ -13,7 +13,7 @@ import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { useNotes } from '../summary/use-notes.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
-import { useHeldReply } from './use-held-reply.js';
+import { keepReply, useKept } from './kept.js';
 
 afterEach(cleanup);
 
@@ -29,7 +29,12 @@ const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve
 function replyRig(first: object) {
   const { state, record } = shown();
   const asked = { again: 0 };
-  const view = renderHook(({ reply }: { readonly reply: object | undefined }) => useHeldReply(state, 'a', reply, () => (asked.again += 1)), {
+  const useReply = ({ reply }: { readonly reply: object | undefined }) => {
+    // held as it arrives, once, as a read of the server's holds it
+    const held = useMemo(() => (reply === undefined ? undefined : keepReply('a', reply)), [reply]);
+    return useKept(state, held, () => (asked.again += 1));
+  };
+  const view = renderHook(useReply, {
     initialProps: { reply: first as object | undefined },
     wrapper: ({ children }: { readonly children: ReactNode }) => <>{record.within(children)}</>,
   });

@@ -1,4 +1,6 @@
 import { MAX_READ_REFS, readViewKeys, type AgentRunResultResponse, type ElementRef, type ElementRefs, type GraphEdge, type GraphNode } from '@neburyx/contracts';
+import type { Held } from '../access/gate.js';
+import { readKeptResult } from '../access/kept-reads.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { reasonOf } from '../failure-words.js';
 import { AGGREGATE_REFS_WAIT_MS, boundedRead, READ_WAIT_MS } from '../api/read-wait.js';
@@ -14,11 +16,19 @@ export interface LeadsTarget {
 
 /** The answers of the result route, told apart; each is one state of the view, and none is a raw error. `sourceId` and `mask` are the ones the display was read for. */
 export type LeadsAnswer =
-  | { readonly kind: 'ready'; readonly sourceId: string; readonly mask: boolean; readonly result: AgentRunResultResponse; readonly display: LeadsDisplay }
+  | { readonly kind: 'ready'; readonly sourceId: string; readonly mask: boolean; readonly held: Held<LeadsContent> }
   | { readonly kind: 'not-found' }
   | { readonly kind: 'no-longer-valid' }
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'could-not-read' };
+
+export interface LeadsContent {
+  readonly result: AgentRunResultResponse;
+  readonly display: LeadsDisplay;
+}
+
+/** An answer as it is drawn, once it may be. */
+export type LeadsDrawn = ({ readonly kind: 'ready'; readonly sourceId: string; readonly mask: boolean } & LeadsContent) | Exclude<LeadsAnswer, { readonly kind: 'ready' }>;
 
 /** The refusals that say the source or its gate cannot answer now, so that trying again later can help. */
 const UNAVAILABLE_CODES: ReadonlySet<string> = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY', 'RATE_LIMITED', 'AUDIT_UNAVAILABLE', 'QUERY_TIMEOUT']);
@@ -172,12 +182,13 @@ export async function readElement(client: ApiClient, request: LeadsTarget, key: 
 
 /** Asks the result route, then reads the display of what it cites under the viewer's mask. Nothing of it is kept anywhere: each display asks again. */
 export async function readLeads(client: ApiClient, request: LeadsTarget): Promise<LeadsAnswer> {
-  const answer = await client.getAgentRunResult(request.investigationId, request.runId);
-  if (!answer.ok) return answerOfFailure(answer.failure);
-  const display = await readLeadsDisplay(
-    client,
-    request,
-    answer.value.leads.flatMap((lead) => [lead.subject, ...lead.references]),
+  const answer = await readKeptResult(client, request.sourceId, request.investigationId, request.runId, (result) =>
+    readLeadsDisplay(
+      client,
+      request,
+      result.leads.flatMap((lead) => [lead.subject, ...lead.references]),
+    ),
   );
-  return { kind: 'ready', sourceId: request.sourceId, mask: request.mask, result: answer.value, display };
+  if (!answer.ok) return answerOfFailure(answer.failure);
+  return { kind: 'ready', sourceId: request.sourceId, mask: request.mask, held: answer.value };
 }

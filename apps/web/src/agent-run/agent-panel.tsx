@@ -1,6 +1,7 @@
 import { useRestricted } from '../access/use-recheck.js';
 import { HeldNotice } from '../access/held-notice.js';
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
+import type { AgentRunContinuationResponse, AgentRunStatusResponse } from '@neburyx/contracts';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { AgentAlert } from './banner.js';
@@ -10,10 +11,10 @@ import { EndView } from './end-view.js';
 import { AgentFoot } from './foot.js';
 import { SearchMark } from './search-mark.js';
 import { ReadyView } from './ready-view.js';
-import { ENDED_STATES, type RunSession, type RunSessionState } from './run-session.js';
+import { ENDED_STATES, type ContinuationState, type DrawnContinuation, type DrawnLeads, type RunSession, type RunSessionState } from './run-session.js';
 import { RunView } from './run-view.js';
 import { SavedListPanel } from './saved-list-view.js';
-import { useHeldReply, type HeldReply } from '../access/use-held-reply.js';
+import { useKept } from '../access/kept.js';
 
 const NO_ENTRIES = new Map();
 
@@ -61,22 +62,39 @@ function Body() {
   return <RunBody session={session} held={held} />;
 }
 
+interface Replies {
+  readonly withheld: 'checking' | 'unchecked' | undefined;
+  readonly retry: () => void;
+  readonly status: AgentRunStatusResponse | undefined;
+  readonly wait: AgentRunContinuationResponse | undefined;
+  readonly leads: DrawnLeads | undefined;
+}
+
 /** What the run's replies hold is drawn only while it may be: one that may not be drawn takes the whole view, and what is announced of it, with it. */
-function useHeldReplies(session: RunSession | undefined, stage: RunSessionState['stage']): HeldReply {
+function useReplies(session: RunSession | undefined, stage: RunSessionState['stage']): Replies {
   const state = useClientState();
-  const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
   const following = stage.kind === 'following' ? stage : undefined;
   const readAgain = (): void => session?.reread();
-  const status = useHeldReply(state, sourceId, following?.status, readAgain);
-  const wait = useHeldReply(state, sourceId, following?.continuation?.description, readAgain);
-  const leads = useHeldReply(state, sourceId, following?.leads?.kind === 'shown' ? following.leads : undefined, readAgain);
+  const leadsOfRun = following?.leads;
+  const status = useKept(state, following?.status?.held, readAgain);
+  const wait = useKept(state, following?.continuation?.description?.held, readAgain);
+  const leads = useKept(state, leadsOfRun?.kind === 'shown' ? leadsOfRun.held : undefined, readAgain);
   const all = [status, wait, leads];
   return {
     withheld: all.some((reply) => reply.withheld === 'unchecked') ? 'unchecked' : all.find((reply) => reply.withheld !== undefined)?.withheld,
     retry: () => {
       for (const reply of all) reply.retry();
     },
+    status: status.content,
+    wait: wait.content,
+    leads: leadsOfRun?.kind !== 'shown' ? leadsOfRun : leads.content === undefined ? undefined : { kind: 'shown', ...leads.content },
   };
+}
+
+/** The waiting step with its description as it may be drawn. */
+function drawnContinuationOf(continuation: ContinuationState, description: AgentRunContinuationResponse | undefined): DrawnContinuation {
+  const { description: _held, ...rest } = continuation;
+  return description === undefined ? rest : { ...rest, description };
 }
 
 function RunBody({ session, held }: { readonly session: RunSession | undefined; readonly held: RunSessionState }) {
@@ -95,7 +113,7 @@ function RunBody({ session, held }: { readonly session: RunSession | undefined; 
   useEffect(() => {
     if (ended) session?.markSeen();
   }, [ended, session]);
-  const replies = useHeldReplies(session, stage);
+  const replies = useReplies(session, stage);
   return (
     <>
       <p className="visually-hidden" role="status" aria-live="polite">
@@ -106,7 +124,7 @@ function RunBody({ session, held }: { readonly session: RunSession | undefined; 
   );
 }
 
-function runViewOf(session: RunSession | undefined, held: RunSessionState, replies: HeldReply, entries: Parameters<typeof EndView>[0]['entries'], feet: Parameters<typeof EndView>[0]['feet']): ReactNode {
+function runViewOf(session: RunSession | undefined, held: RunSessionState, replies: Replies, entries: Parameters<typeof EndView>[0]['entries'], feet: Parameters<typeof EndView>[0]['feet']): ReactNode {
   const { stage } = held;
   if (session === undefined) return null;
   switch (stage.kind) {
@@ -120,10 +138,10 @@ function runViewOf(session: RunSession | undefined, held: RunSessionState, repli
             <AgentFoot />
           </>
         );
-      return stage.status !== undefined && ENDED_STATES.has(stage.status.state) ? (
-        <EndView key={stage.runId} session={session} status={stage.status} entries={entries} feet={feet} alreadyEnded={stage.alreadyEnded} leads={stage.leads} />
+      return replies.status !== undefined && ENDED_STATES.has(replies.status.state) ? (
+        <EndView key={stage.runId} session={session} status={replies.status} entries={entries} feet={feet} alreadyEnded={stage.alreadyEnded} leads={replies.leads} />
       ) : (
-        <RunView session={session} status={stage.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} continuation={stage.continuation} />
+        <RunView session={session} status={replies.status} anchor={stage.anchor} failedPolls={stage.failedPolls} cancel={stage.cancel} plan={held.plan} continuation={stage.continuation === undefined ? undefined : drawnContinuationOf(stage.continuation, replies.wait)} />
       );
     case 'session-ended':
       return (

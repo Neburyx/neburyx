@@ -45,8 +45,9 @@ export function bindAgentRun(
 ): { readonly entries: RunViewEntryRegistry; readonly unbind: () => void } {
   const entries = createRunViewEntryRegistry();
   const access = heldAccessOf(state);
-  const accessOf = (investigationId: string): string | undefined => tagsKeyOf(access.tagsOf(state.sourceOfInvestigation(investigationId) ?? null));
-  const sessions = createRunSessions({ client, storage: options.storage, timers: options.timers, newKey: options.newKey, accessOf });
+  const sourceOf = (investigationId: string): string | undefined => state.sourceOfInvestigation(investigationId) ?? undefined;
+  const accessOf = (investigationId: string): string | undefined => tagsKeyOf(access.tagsOf(sourceOf(investigationId) ?? null));
+  const sessions = createRunSessions({ client, storage: options.storage, timers: options.timers, newKey: options.newKey, sourceOf, accessOf });
   const unsubscribeAccess = access.record.subscribe(() => sessions.recheck());
   const saved: SavedListBinding = { view: createStore(false), client, now: () => new Date() };
   const context: AgentRunContextValue = { sessions, entries, saved };

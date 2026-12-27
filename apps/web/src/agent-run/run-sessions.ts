@@ -60,6 +60,8 @@ export interface RunSessionsOptions {
   readonly storage: KeyValueStorage;
   readonly timers: Timers;
   readonly newKey: () => string;
+  /** The source an investigation reads; none while it is not known. */
+  readonly sourceOf?: (investigationId: string) => string | undefined;
   /** The access there is now to what an investigation reads, as a key; none while it is not known. */
   readonly accessOf?: (investigationId: string) => string | undefined;
 }
@@ -72,7 +74,7 @@ export function createRunSessions(options: RunSessionsOptions): RunSessions {
   };
   let held: { readonly principalId: string; readonly investigationId: string; readonly session: RunSession; readonly memory: RunMemory; readonly access: string | undefined; readonly unseen?: boolean } | undefined;
   const start = (principalId: string, investigationId: string, memory: RunMemory): RunSession => {
-    const session = createRunSession({ client: options.client, investigationId, memory, timers: options.timers, newKey: options.newKey });
+    const session = createRunSession({ client: options.client, investigationId, sourceId: () => options.sourceOf?.(investigationId) ?? null, memory, timers: options.timers, newKey: options.newKey });
     held = { principalId, investigationId, session, memory, access: options.accessOf?.(investigationId) };
     session.open();
     changed();
