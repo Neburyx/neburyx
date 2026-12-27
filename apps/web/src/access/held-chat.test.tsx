@@ -43,7 +43,7 @@ async function chat() {
     });
     return { used: used.mock.calls.length, refused: refused.mock.calls.length, copied };
   };
-  return { record, press };
+  return { record, press, notice: () => session.store.getState().notice };
 }
 
 describe('using what the chat holds', () => {
@@ -58,6 +58,7 @@ describe('using what the chat holds', () => {
     h.record.changeQuietly(OTHER_ALLOWANCE);
     expect(await h.press()).toEqual({ used: 0, refused: 1, copied: false });
     expect(written).not.toHaveBeenCalled();
+    expect(h.notice()).toEqual({ kind: 'access-changed', why: 'changed' });
   });
 
   it('does neither while the record cannot be read', async () => {

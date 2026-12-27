@@ -75,13 +75,16 @@ export function useChatShown({ held, stored, sourceId, off, collapsed, unavailab
 type ChatUse = (content: object, effect: () => void, refused?: () => void) => void;
 
 async function mayUse(state: Parameters<typeof judge>[0], client: Parameters<typeof judge>[1], session: AssistantSession, content: object): Promise<boolean> {
-  const { made, mask } = session.store.getState();
+  const { made, mask, investigationId } = session.store.getState();
   if (made === undefined) return false;
   const refs = namedRefs(content);
   const named = Object.values(refs).some((list) => list.length > 0) ? { refs, mask } : undefined;
   const { withheld } = await judge(state, client, made, named);
   // the server judges each stored turn when the chat is read
   if (withheld === 'unresolved') readChatAgain(session);
+  // what the person pressed may be gone with the chat by now: the chat says why nothing was done
+  const now = session.store.getState();
+  if (withheld !== undefined && withheld !== 'unchecked' && now.investigationId === investigationId) session.store.setState({ ...now, notice: { kind: 'access-changed', why: withheld } });
   return withheld === undefined;
 }
 
