@@ -13,7 +13,7 @@ import { createSummaryRoute } from './summary-route.js';
 const INVESTIGATION = '0192f000-0000-7000-8000-000000000001';
 
 /** A click whose decision on the source cannot be made, with what the route reads and records counted. */
-function unversioned(sourceReadable: boolean) {
+function unversioned(sourceReadable: boolean, decision = new Error('no decision')) {
   const reads: unknown[] = [];
   const outcomes: string[] = [];
   const request = {
@@ -22,7 +22,7 @@ function unversioned(sourceReadable: boolean) {
     traceId: 'tr-1',
     signal: new AbortController().signal,
     body: { investigationId: INVESTIGATION, sourceId: 'demo', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], edges: [], aggregates: [], derived: [] },
-    policyVersion: () => Promise.reject(new Error('no decision')),
+    policyVersion: () => Promise.reject(decision),
     sourceReadable: () => Promise.resolve(sourceReadable),
     caseSummarizer: {
       maxElements: 10,
@@ -43,6 +43,15 @@ describe('a case summary with no decision on the source', () => {
     const held = unversioned(true);
 
     await expect(held.run()).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(held.reads).toEqual([]);
+    expect(held.outcomes).toEqual(['read-failed']);
+  });
+
+  it.each([true, false])('is a fault, and no refusal of the person, where the policy could not answer: source readable %s', async (sourceReadable) => {
+    const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+    const held = unversioned(sourceReadable, fault);
+
+    await expect(held.run()).rejects.toBe(fault);
     expect(held.reads).toEqual([]);
     expect(held.outcomes).toEqual(['read-failed']);
   });

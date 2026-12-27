@@ -202,6 +202,15 @@ describe('the route that reads a screening', () => {
   });
 });
 
+describe('a screening whose source the policy cannot decide on', () => {
+  it('is a fault, and never a screening that is not there', async () => {
+    const { ask, screeningId } = setup(runOf([matched('a')]));
+    const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+
+    await expect(ask(screeningId, requestOf(everyone(), { policyVersion: () => Promise.reject(fault) }))).rejects.toBe(fault);
+  });
+});
+
 describe('the cap of matches a viewer sees', () => {
   const capped = (cap: number) => runOf([element('a', { matches: [match('e1'), match('e2'), match('e3')], matchedCount: 3 }), element('b', { matches: [match('e4'), match('e5'), match('e6')], matchedCount: 3 })], { matchCap: cap });
 

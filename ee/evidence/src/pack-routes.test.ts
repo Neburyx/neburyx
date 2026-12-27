@@ -350,3 +350,12 @@ describe.each(['read', 'download'] as const)('the %s route for a person a type i
     expect(r.written).toHaveLength(1);
   });
 });
+
+describe.each(['read', 'download'] as const)('the %s route when the policy cannot answer for the version', (route) => {
+  it('is a fault: nothing is sent and no refusal is recorded', async () => {
+    const r = await rig();
+    const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+    await expect(r[route].handler(r.request({ policyVersion: () => Promise.reject(fault) }))).rejects.toBe(fault);
+    expect([r.calls.filter((call) => call === 'read'), r.queued, r.written]).toEqual([[], [], []]);
+  });
+});

@@ -106,3 +106,12 @@ describe('the event of a saved list that is read', () => {
     expect(rig.reads.calls).toBe(0);
   });
 });
+
+describe('a saved list whose source the policy cannot decide on', () => {
+  it('is a fault: no changed binding is answered and no lost access is recorded', async () => {
+    const rig = showRig({ stored: { document: await savedDocument(), saverName: 'One' }, policyFault: true });
+
+    expect(await rig.thrown()).toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect([rig.queued, rig.delivered, rig.reads.calls]).toEqual([[], [], 0]);
+  });
+});

@@ -1,4 +1,4 @@
-import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext, withheldByPolicy, isAccessChanged } from '@neburyx/contracts';
+import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext, withheldByPolicy, sourceVersionNow } from '@neburyx/contracts';
 import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, installAnalysisTools, packPatternTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from './agent-run/cancel.js';
 import { createAgentRunContinuationRoute, createAgentRunDecisionRoute } from './agent-run/continuation.js';
@@ -98,7 +98,6 @@ const NO_PATTERN_LIST = 'none';
 const REFUSAL_CODES: ReadonlySet<unknown> = new Set(['NOT_FOUND', 'CONFLICT', 'ACCESS_DENIED', 'UNAUTHENTICATED']);
 
 const refuses = (error: unknown): boolean => typeof error === 'object' && error !== null && 'code' in error && REFUSAL_CODES.has(error.code);
-const isFault = (error: unknown): boolean => (error as { readonly code?: unknown } | null | undefined)?.code === 'INTERNAL_ERROR';
 
 /** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for; an investigation or a source the caller may no longer read, and any part that cannot be read, is the one identical not-available. */
 async function resolveRunScope(request: StartRequest, investigationId: string): Promise<ScopeResolution> {
@@ -250,11 +249,7 @@ export function openAgentRuntime(parts: AgentRuntimeParts): AgentRuntime {
   parts.onCompose?.(deps, runs);
   // the status route refuses a run the policy withholds before it asks, so the current mask of a run is the one it was bound to
   const currentBinding = async (request: ExtensionRequest, sourceId: string, boundMask: boolean) => {
-    const policyVersion = await request.policyVersion?.(sourceId).catch((error: unknown) => {
-      // a change of the person's access seen while the request runs is the request's refusal, as a fault is its error
-      if (isFault(error) || isAccessChanged(error)) throw error;
-      return undefined;
-    });
+    const policyVersion = await sourceVersionNow(request, sourceId);
     return policyVersion === undefined || request.mappingVersion === undefined ? undefined : { policyVersion, mappingVersion: request.mappingVersion(sourceId), mask: boundMask };
   };
   const readRecord = createRunRecordReader({ store, resolveScope: resolveRecordScope, expire: runs.expire, planVersion: configuration.descriptor.version });

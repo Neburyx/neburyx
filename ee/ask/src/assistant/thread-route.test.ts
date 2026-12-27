@@ -270,3 +270,17 @@ describe('a stored answer that cannot be checked', () => {
     expect(error).toMatchObject({ code: 'ASK_UNSUPPORTED' });
   });
 });
+
+describe('a thread whose source the policy cannot decide on', () => {
+  it('is a fault: no turn is answered as of changed access, nothing is sent and nothing is recorded', async () => {
+    const store = createMemoryAssistantThreadStore();
+    await store.append(turn({ question: 'Who?', maskOn: false, policyVersion: 'investigator.g2.s0.m0' }), 0);
+    const recorded: AuditEvent[] = [];
+    const delivered: AuditEvent[] = [];
+    const route = createAssistantThreadRoute({ threads: () => store, limit: () => 100, logger: () => undefined, durable: () => ({ record: async (event) => void delivered.push(event) }) });
+    const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+
+    await expect(route.handler(requestOf({ policyVersion: () => Promise.reject(fault), audit: { record: async (event) => void recorded.push(event) } }))).rejects.toBe(fault);
+    expect([recorded, delivered]).toEqual([[], []]);
+  });
+});

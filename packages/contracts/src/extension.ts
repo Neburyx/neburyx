@@ -387,12 +387,12 @@ export function isAccessChanged(error: unknown): boolean {
   return held?.code === 'CONFLICT' && (held.details?.reason ?? held.reason) === 'read-access-changed';
 }
 
-/** The caller's policy version for a source now, or `undefined` when it cannot be resolved, so a route that binds a record to it refuses. A host's refusal of a changed access is not such a failure and is thrown. */
+/** The caller's policy version for a source now, or `undefined` when it cannot be resolved, so a route that binds a record to it refuses. A host's refusal of a changed access is not such a failure and is thrown, and neither is a decision that could not be made, which is no refusal of anyone. */
 export const sourceVersionNow = async (request: Pick<ExtensionRequest, 'policyVersion'>, sourceId: string): Promise<string | undefined> => {
   try {
     return await request.policyVersion?.(sourceId);
   } catch (error) {
-    if (isAccessChanged(error)) throw error;
+    if (isAccessChanged(error) || (error as { readonly code?: unknown } | null | undefined)?.code === 'INTERNAL_ERROR') throw error;
     return undefined;
   }
 };

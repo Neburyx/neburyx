@@ -84,6 +84,14 @@ describe('a turn kept in the thread as references and metadata', () => {
     expect(stored(turn)[0]?.policyVersion).toBe(kept);
   });
 
+  it('fails the turn, and keeps none, where the policy could not answer for the decision the turn starts under', async () => {
+    const turn = await turnRig({ reply: SHARED });
+    const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+
+    expect(await run(turn, BASE, { policyVersion: () => Promise.reject(fault) })).toEqual({ error: fault });
+    expect(stored(turn)).toEqual([]);
+  });
+
   it('keeps an answered intent with its route, template, keyed hash, the element each parameter resolved to, what it cited, the steps, the model and the run', async () => {
     const runs = createMemoryAssistantRunStore();
     const turn = await turnRig({ reply: { ...SHARED, usage: { kind: 'known', inputTokens: 20, outputTokens: 10 } }, runStore: runs });

@@ -149,6 +149,14 @@ describe('copy to notes', () => {
     expect(h.events.map((event) => event.result)).toEqual([result]);
   });
 
+  it('is a fault, recorded as failed and never as denied, where the policy could not answer for the version', async () => {
+    const h = rig();
+    const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+    await expect(callOn(h, h.request(sealed(), { policyVersion: () => Promise.reject(fault), sourceReadable: async () => true }))).rejects.toBe(fault);
+    expect(h.events.map((event) => event.result)).toEqual(['failed']);
+    expect(h.appended).toEqual([]);
+  });
+
   it('stores the sentences the token says are storable, with what the entry needs, and answers the counts, version and save state', async () => {
     const h = rig();
     const answer = (await call(h.request(sealed()))) as CopyToNotesResponse;

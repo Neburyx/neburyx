@@ -233,6 +233,8 @@ export interface ShowOptions extends AccessOptions {
   readonly patterns?: PackPatternList;
   /** What the look at the source's version is refused with. */
   readonly versionFailure?: Error;
+  /** The check of the source's version fails as one that could not be made. */
+  readonly policyFault?: boolean;
 }
 
 export function showRig(options: ShowOptions) {
@@ -268,6 +270,7 @@ export function showRig(options: ShowOptions) {
       // with no sign-in the version is answered for every source
       policyVersion: () => {
         if (options.versionFailure !== undefined) return Promise.reject(options.versionFailure);
+        if (options.policyFault === true) return Promise.reject(Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' }));
         return options.readable === false && options.policyVersion !== 'none' ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1');
       },
       mappingVersion: () => options.mappingVersion ?? 'm1',

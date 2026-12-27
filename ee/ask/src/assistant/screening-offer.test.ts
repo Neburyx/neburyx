@@ -72,6 +72,15 @@ describe('screening offered to the model of a turn', () => {
     expect(run?.assembled[0]).not.toContain(SCREEN_LIST_TOOL);
   });
 
+  it('fails the turn, with no model call, where the policy could not answer for the decision a screening would be bound to', async () => {
+    const { store, calls } = watched();
+    const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+    const { sent, outcome } = await turn((model) => model.respond(new AIMessage('Done.')), { screening: screenings(store), request: { policyVersion: () => Promise.reject(fault) } });
+
+    expect(outcome).toEqual({ error: fault });
+    expect([sent, calls]).toEqual([[], []]);
+  });
+
   it('is offered as a tool of the allowlist once everything it stands on is there', async () => {
     const { store } = watched();
     const { sent, run } = await turn((model) => model.respond(new AIMessage('Done.')), { screening: screenings(store), patterns: [PATTERN], typology: ['A line of the typology'], request: { aiNotes: notes, caseSummarizer: summarizer } });

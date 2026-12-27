@@ -86,7 +86,10 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       const { readElements } = gateClientOf(request);
       if (readElements === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
       // asked before the read: the draft is bound to the decision it started under, and without one nothing is read
-      const policyVersion = await sourceVersionNow(request, body.sourceId);
+      const policyVersion = await sourceVersionNow(request, body.sourceId).catch(async (fault: unknown) => {
+        await closeEarly(request, role, body, 'read-failed', options.tokenKeys?.());
+        throw fault;
+      });
       const unbound = async (): Promise<ExtensionRefusal> => {
         await closeEarly(request, role, body, 'read-failed', options.tokenKeys?.());
         return new ExtensionRefusal({ code: 'ACCESS_DENIED' });
