@@ -5,6 +5,7 @@ import { entityViewKey, readViewKeys, type AuditEvent } from '@neburyx/contracts
 import { runEventsOf, runTraceOf } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { startDeliveryRig, type DeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
@@ -207,7 +208,6 @@ describe('an element of a shown type that has become hidden since the view was m
 type Asks = ReturnType<typeof recorder>['asks'];
 type Sent = (rig: DeliveryRig, asks: Asks, extra: readonly string[]) => Promise<void>;
 
-/** What the person sees: two widgets, a gadget and the relationship between one of them and the gadget. */
 const VISIBLE = [node('widget', 'W-1'), node('widget', 'W-2'), node('gadget', 'GT-1'), JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'widget', 'gadget', 'L-1'])];
 /** References a view or a selection made before may still hold and no read gives back: of a hidden type, and of elements gone from the source. */
 const WITHHELD = [
@@ -225,10 +225,8 @@ const UNCOUNTED = { text: 'The widgets are listed.', cites: ['n2', 'n3'] };
 const overVault: DeliveryRigOptions = { vault: true, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']) }) };
 const hidingVault: DeliveryRigOptions = { ...overVault, policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: ['vault'] } }) };
 
-/** The actions a list is built from, as the reader of the audit table takes them. */
 const LIST_ACTIONS: ReadonlySet<string> = new Set(['agent.run.started', 'agent.run.closed', 'assistant.turn.step']);
 
-/** Everything one request left: what was sent to the model, answered, recorded and stored. */
 async function driven(options: DeliveryRigOptions, sent: Sent, extra: readonly string[], unwritten: readonly string[] = []): Promise<Drive> {
   const durable: AuditEvent[] = [];
   const queued: unknown[] = [];
@@ -333,9 +331,9 @@ const finishedRun = async (rig: DeliveryRig, asks: Asks, extra: readonly string[
 
 const theAgentRun: Sent = async (rig, asks, extra) => void (await finishedRun(rig, asks, extra));
 
-/** Reads the person's work back by every route that shows any of it, after the request. */
 const readBack = (sent: Sent): Sent => async (rig, asks, extra) => {
   await sent(rig, asks, extra);
+  await rig.threadWritten(0);
   const investigation = `/v1/investigations/${rig.investigationId}`;
   for (const [name, url] of READS(rig.threadUrl, rig.notesUrl, investigation)) await asks(name, () => rig.get(url));
 };
@@ -350,12 +348,14 @@ const READS = (thread: string, notes: string, investigation: string): readonly (
 ];
 const READ_BACK: ReadonlySet<string> = new Set(READS('', '', '').map(([name]) => name));
 
-/** The keyed hashes the trail holds of what a request was sent: of a summary's elements and of a step's parameters. */
 function hashesOfSent(kept: Drive['kept']): string[] {
   const found = new Set<string>();
   JSON.stringify(kept, (key, value: unknown) => {
     if (key === 'elementsSha256' && typeof value === 'string') found.add(value);
-    if (key === 'parameters' && Array.isArray(value)) for (const each of value as unknown[]) if (typeof each === 'object' && each !== null && 'sha256' in each && typeof each.sha256 === 'string') found.add(each.sha256);
+    if (key === 'parameters' && Array.isArray(value)) {
+      const listed: readonly unknown[] = value;
+      for (const each of listed) if (typeof each === 'object' && each !== null && 'sha256' in each && typeof each.sha256 === 'string') found.add(each.sha256);
+    }
     return value;
   });
   return [...found];
@@ -382,34 +382,82 @@ const screened = (): DeliveryRigOptions => ({
 const RUN_READ = ['the start: 200', 'the run: 200 finished', 'the run/result: 200 finished', 'the run/checked-list: 200'];
 
 /** `reached` is text only the behavior itself puts in an answer, so that two requests that stop early alike do not pass. */
+/** What the request left for the person to read again: the turns of the thread, the notes of the draft and a saved checked list. */
+interface Stored {
+  readonly turns: number;
+  readonly notes: number;
+  readonly list: boolean;
+}
+
 interface Pair {
   readonly name: string;
   readonly sent: Sent;
+  readonly stored: Stored;
   readonly options?: () => DeliveryRigOptions;
   readonly ends: readonly string[];
   readonly reached: string;
   readonly ofTheRead?: readonly string[];
-  /** Events the trail cannot store in this pair. */
   readonly unwritten?: readonly string[];
 }
 
 const PAIRS: readonly Pair[] = [
-  { name: 'a turn on a view', sent: theTurnOnAView, ends: ['the turn: 200 answered'], reached: SEEN.text },
+  { name: 'a turn on a view', sent: theTurnOnAView, stored: { turns: 1, notes: 0, list: false }, ends: ['the turn: 200 answered'], reached: SEEN.text },
   // the references are read to learn that none is returned, where a request without any reads nothing
-  { name: 'a turn on a view of nothing else', sent: theTurnOnNothingElse, ends: ['the turn: 200 not-answered'], reached: '"status":"not-answered"', ofTheRead: ['events'] },
-  { name: 'a verdict overview', sent: theVerdictOverview, ends: ['the verdict: 200 answered'], reached: LINKED_SENTENCE.text },
-  { name: 'a case summary and the answer beside it', sent: theSummaryAndTheAnswerBesideIt, ends: ['the summary: 200 ok', 'the turn: 200 answered'], reached: SEEN.text },
-  { name: 'AI notes copied from a summary and read back', sent: theNotesOfASummary, ends: ['the summary: 200 ok', 'the copy: 200', 'the notes: 200'], reached: '"copied":1,"notCopied":0' },
-  { name: 'an export with a summary and its file', sent: theExportWithASummary, ends: ['the summary: 200 ok', 'the export: 201 ready', 'the file: 200'], reached: `"text": "${UNCOUNTED.text}"` },
-  { name: 'a clarification and its choice', sent: theClarification, ends: ['the question: 200 clarification', 'the choice: 200 answered'], reached: '"candidates":[' },
-  { name: 'a confirmation and the step after it', sent: theConfirmation, ends: ['the question: 200 confirmation', 'the confirmation: 200 answered'], reached: '"pendingId":' },
-  { name: 'an agent run', sent: theAgentRun, options: () => ({ agent: true }), ends: RUN_READ, reached: '"unit":"entities","count":{"quality":"exact","value":3}' },
-  { name: 'an agent run whose record was not kept', sent: theAgentRun, options: () => ({ agent: true }), unwritten: ['agent.run.closed'], ends: ['the start: 200', 'the run: 200 failed', 'the run/result: 404 NOT_FOUND', 'the run/checked-list: 200'], reached: '"source":"audit"' },
-  { name: 'a checked list saved and read back', sent: theSavedList, options: () => ({ agent: true }), ends: [...RUN_READ, 'the save: 201', 'the saved list: 200'], reached: '"listId":' },
-  { name: 'a screening and its results', sent: theScreening, options: screened, ends: ['the turn: 200 answered', 'the screening: 200'], reached: '"partlyScreened":{"quality":"exact","value":1' },
+  { name: 'a turn on a view of nothing else', sent: theTurnOnNothingElse, stored: { turns: 1, notes: 0, list: false }, ends: ['the turn: 200 not-answered'], reached: '"status":"not-answered"', ofTheRead: ['events'] },
+  { name: 'a verdict overview', sent: theVerdictOverview, stored: { turns: 1, notes: 0, list: false }, ends: ['the verdict: 200 answered'], reached: LINKED_SENTENCE.text },
+  { name: 'a case summary and the answer beside it', sent: theSummaryAndTheAnswerBesideIt, stored: { turns: 1, notes: 0, list: false }, ends: ['the summary: 200 ok', 'the turn: 200 answered'], reached: SEEN.text },
+  { name: 'AI notes copied from a summary and read back', sent: theNotesOfASummary, stored: { turns: 0, notes: 1, list: false }, ends: ['the summary: 200 ok', 'the copy: 200', 'the notes: 200'], reached: '"copied":1,"notCopied":0' },
+  { name: 'an export with a summary and its file', sent: theExportWithASummary, stored: { turns: 0, notes: 0, list: false }, ends: ['the summary: 200 ok', 'the export: 201 ready', 'the file: 200'], reached: `"text": "${UNCOUNTED.text}"` },
+  { name: 'a clarification and its choice', sent: theClarification, stored: { turns: 1, notes: 0, list: false }, ends: ['the question: 200 clarification', 'the choice: 200 answered'], reached: '"candidates":[' },
+  { name: 'a confirmation and the step after it', sent: theConfirmation, stored: { turns: 2, notes: 0, list: false }, ends: ['the question: 200 confirmation', 'the confirmation: 200 answered'], reached: '"pendingId":' },
+  { name: 'an agent run', sent: theAgentRun, options: () => ({ agent: true }), stored: { turns: 0, notes: 0, list: false }, ends: RUN_READ, reached: '"unit":"entities","count":{"quality":"exact","value":3}' },
+  { name: 'an agent run whose record was not kept', sent: theAgentRun, options: () => ({ agent: true }), unwritten: ['agent.run.closed'], stored: { turns: 0, notes: 0, list: false }, ends: ['the start: 200', 'the run: 200 failed', 'the run/result: 404 NOT_FOUND', 'the run/checked-list: 200'], reached: '"source":"audit"' },
+  { name: 'a checked list saved and read back', sent: theSavedList, options: () => ({ agent: true }), stored: { turns: 0, notes: 0, list: true }, ends: [...RUN_READ, 'the save: 201', 'the saved list: 200'], reached: '"listId":' },
+  { name: 'a screening and its results', sent: theScreening, options: screened, stored: { turns: 1, notes: 0, list: false }, ends: ['the turn: 200 answered', 'the screening: 200'], reached: '"partlyScreened":{"quality":"exact","value":1' },
 ];
 
 const bodiesOf = (drive: Drive): string => drive.answers.map((answer) => answer.body).join('\n');
+
+const followUp = z.looseObject({
+  turns: z.array(z.unknown()).optional(),
+  items: z.array(z.looseObject({ turns: z.number().optional() })).optional(),
+  investigation: z.looseObject({}).optional(),
+  entries: z.array(z.unknown()).optional(),
+  list: z.looseObject({}).optional(),
+});
+
+/** What each follow-up read answered, so that two reads made before anything was stored, or refused alike, do not pass. */
+function readAgain(drive: Drive) {
+  const read = (name: string) => {
+    const answer = drive.answers.find((each) => each.name === name);
+    if (answer === undefined) throw new Error(`not asked: ${name}`);
+    return { status: answer.status, ...followUp.parse(JSON.parse(answer.body)) };
+  };
+  const all = [...READ_BACK].map(read);
+  const [thread, threads, investigation, investigations, notes, list] = all;
+  return {
+    statuses: all.map((each) => each.status),
+    turns: thread?.turns?.length,
+    threads: threads?.items?.map((item) => item.turns),
+    investigation: investigation?.investigation !== undefined,
+    investigations: investigations?.items?.length,
+    notes: notes?.entries?.length,
+    list: list?.list !== undefined,
+  };
+}
+
+const readAs = ({ turns, notes, list }: Stored) => ({
+  statuses: [200, 200, 200, 200, 200, list ? 200 : 404],
+  turns,
+  threads: turns === 0 ? [] : [turns],
+  investigation: true,
+  investigations: 1,
+  notes,
+  list,
+});
+
+/** Where the requests to the model and the answers of one drive hold a hash its own trail holds, looked for before anything in them is replaced for comparing. */
+const hashesFoundIn = (drive: Drive): string[] => holding(hashesOfSent(drive.kept), { answers: drive.answers, kept: { prompts: drive.kept.prompts } });
 
 describe('a request with references no read gives back', () => {
   it.each(PAIRS)('leaves, for a person a type is hidden from, what the same request without them leaves: $name', async ({ sent, options, ends, reached, ofTheRead = [], unwritten }) => {
@@ -431,11 +479,21 @@ describe('a request with references no read gives back', () => {
     }
   });
 
-  it.each(PAIRS)('gives back by no route a figure or a hash the trail holds of what was sent: $name', async ({ sent, options, unwritten }) => {
+  it('finds a hash of what was sent that a request to the model holds, so that the case below can fail', async () => {
+    const drive = await driven(hidingVault, theSummaryAndTheAnswerBesideIt, WITHHELD);
+    const [hash] = hashesOfSent(drive.kept);
+    if (hash === undefined) throw new Error('the trail holds no hash');
+    expect(hashesFoundIn({ ...drive, kept: { ...drive.kept, prompts: [drive.kept.prompts, `{"elementsSha256":"${hash}"}`] } })).toEqual(['prompts']);
+  });
+
+  it.each(PAIRS)('gives back by no route a figure or a hash the trail holds of what was sent: $name', async ({ sent, options, stored, unwritten }) => {
     const without = await driven({ ...hidingVault, ...options?.() }, readBack(sent), [], unwritten);
     const beside = await driven({ ...hidingVault, ...options?.() }, readBack(sent), WITHHELD, unwritten);
+    expect(readAgain(without)).toEqual(readAs(stored));
+    expect(readAgain(beside)).toEqual(readAs(stored));
     expect(differing(without, beside, READ_BACK)).toEqual([]);
-    expect(holding(hashesOfSent(beside.kept), { answers: beside.answers, kept: {} })).toEqual([]);
+    expect(hashesFoundIn(without)).toEqual([]);
+    expect(hashesFoundIn(beside)).toEqual([]);
   });
 
   it.each([
