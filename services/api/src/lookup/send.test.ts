@@ -795,7 +795,7 @@ describe('an approval made under other access, or for a source since changed', (
     const prepared = await prepare(rig);
     const reads = rig.executor.calls.length;
     const first = person;
-    person = signedIn({ grantsVersion: 2 });
+    person = signedIn({ role: 'administrator' });
     const response = await sendOf(rig, prepared.approvalToken, { mask: false });
     expect([response.statusCode, errorOf(response).details]).toEqual([409, EXPIRED]);
     expectNothing(rig, reads);
@@ -804,6 +804,41 @@ describe('an approval made under other access, or for a source since changed', (
     person = first;
     expect(errorOf(await sendOf(rig, prepared.approvalToken, { mask: false })).details).toEqual({ reason: 'lookup-approval-used' });
     expect(standin.requests).toEqual([]);
+  });
+
+  it('is still sent once only the count of the person’s grants moved, and records none of that count', async () => {
+    reset();
+    let person = signedIn();
+    const rig = await started({ policy: revealingPolicy(), person: () => person });
+    const prepared = await prepare(rig);
+    expect(openApproval(sign, prepared.approvalToken, Date.now())?.approval.policyVersion).toMatch(/^investigator\.s[01]\.m[01]$/);
+    person = signedIn({ grantsVersion: 2 });
+    expect((await sendOf(rig, prepared.approvalToken, { mask: false })).statusCode).toBe(200);
+    expect(standin.requests).toHaveLength(1);
+  });
+
+  it('is expired once their grant of sensitive values changed', async () => {
+    reset();
+    let person = signedIn();
+    const rig = await started({ policy: revealingPolicy(), person: () => person });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.length;
+    person = signedIn(grantedOn(false));
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, EXPIRED]);
+    expectNothing(rig, reads);
+  });
+
+  it('is expired once their reads are masked', async () => {
+    reset();
+    let masked = false;
+    const rig = await started({ policy: maskingPolicy(() => masked), person: () => signedIn() });
+    const prepared = await prepare(rig);
+    const reads = rig.executor.calls.length;
+    masked = true;
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, EXPIRED]);
+    expectNothing(rig, reads);
   });
 
   it('holds nothing made from the address of its source that the holder could read', async () => {

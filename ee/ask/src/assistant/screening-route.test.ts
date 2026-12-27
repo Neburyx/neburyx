@@ -406,7 +406,7 @@ describe('a screening of a person with no grant on its source', () => {
 
 describe('a screening made under other access than the person has now', () => {
   it.each([
-    ['another count of their grants', { policyVersion: 'investigator.g0.s0.m0' }, ''],
+    ['another masking by the policy', { policyVersion: 'investigator.g1.s0.m1' }, ''],
     ['another role', { policyVersion: 'viewer.g1.s0.m0' }, ''],
     ['another grant of sensitive values', { policyVersion: 'investigator.g1.s1.m0' }, ''],
     ['no recorded version', { policyVersion: undefined }, ''],
@@ -420,6 +420,12 @@ describe('a screening made under other access than the person has now', () => {
     expect(answer.text).toBe((await rig.read(query, UNKNOWN_ID)).text);
     expect(rig.executor.calls).toEqual([]);
     expect(rig.screeningEvents()).toEqual([]);
+    await rig.stop();
+  });
+
+  it('shows one made before only the count of their grants moved', async () => {
+    const rig = await applicationOf(RUN_OF_ONE, { policyVersion: 'investigator.g0.s0.m0' });
+    expect((await rig.read()).status).toBe(200);
     await rig.stop();
   });
 

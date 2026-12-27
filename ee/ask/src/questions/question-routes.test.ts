@@ -548,7 +548,9 @@ describe('a result that stops as heavy, and Continue', () => {
   });
 
   it.each([
-    ['other access', { policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+    ['another role', { policyVersion: () => Promise.resolve('viewer.g1.s0.m0') }],
+    ['another grant of sensitive values', { policyVersion: () => Promise.resolve('investigator.g1.s1.m0') }],
+    ['another masking by the policy', { policyVersion: () => Promise.resolve('investigator.g1.s0.m1') }],
     ['a removed source', { sourceIdentity: () => '' }],
     ['a re-pointed source', { sourceIdentity: () => 'another-identity' }],
   ])('refuses a token issued before %s, runs nothing and writes an event with the refusal', async (_name, access) => {
@@ -559,11 +561,14 @@ describe('a result that stops as heavy, and Continue', () => {
     expect(rigged.events.at(-1)).toMatchObject({ action: 'ask.continue', result: 'refused' });
   });
 
-  it('continues under the access the token was issued under', async () => {
+  it.each([
+    ['under the access the token was issued under', 'investigator.g1.s0.m0'],
+    ['once only the count of their grants moved', 'investigator.g2.s0.m0'],
+  ])('continues %s', async (_name, now) => {
     const rigged = await rig({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
     const signedIn = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0') };
     const first = (await rigged.route.handler(rigged.request(ASK, signedIn))) as { answered: { continueToken: string } };
-    await expect(rigged.continueRoute.handler(rigged.request(continueBody(first.answered.continueToken), signedIn))).resolves.toMatchObject({ answered: { outcome: 'complete' } });
+    await expect(rigged.continueRoute.handler(rigged.request(continueBody(first.answered.continueToken), { policyVersion: () => Promise.resolve(now) }))).resolves.toMatchObject({ answered: { outcome: 'complete' } });
   });
 
   it.each([

@@ -194,6 +194,15 @@ describe('the continue of a heavy stop', () => {
     expect(eventOfAction(r.events, 'assistant.continue')).toBeDefined();
   });
 
+  it('continues under a token issued before only the count of the person’s grants moved', async () => {
+    const r = await rig({ reply: SHARED, run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
+    const at = (grants: number) => ({ policyVersion: () => Promise.resolve(`investigator.g${String(grants)}.s0.m0`) });
+    const first = askOf(await answerOf(r.route.handler(r.request(BODY, at(1)))));
+    if (!('answered' in first) || first.answered.continueToken === undefined) throw new Error('no token');
+    const body = { sourceId: 'demo', investigationId: 'inv-1', viewElementKeys: [], continue: { intent: 'shared', entities, continueToken: first.answered.continueToken } };
+    expect((await answerOf(r.route.handler(r.request(body, at(2))))).status).toBe('answered');
+  });
+
   it('records the continue-invalid refusal once, with the writer down: one line, one row attempt', async () => {
     let writerDown = false;
     const down = downRecorder();
@@ -254,7 +263,9 @@ describe('the continue of a heavy stop', () => {
   });
 
   it.each([
-    ['other access', { policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+    ['another role', { policyVersion: () => Promise.resolve('viewer.g1.s0.m0') }],
+    ['another grant of sensitive values', { policyVersion: () => Promise.resolve('investigator.g1.s1.m0') }],
+    ['another masking by the policy', { policyVersion: () => Promise.resolve('investigator.g1.s0.m1') }],
     ['a removed source', { sourceIdentity: () => '' }],
     ['a re-pointed source', { sourceIdentity: () => 'another-identity' }],
   ])('refuses a token issued before %s, and reads nothing', async (_name, access) => {

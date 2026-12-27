@@ -1,4 +1,4 @@
-import { LOOKUP_APPROVAL_MINUTES, LOOKUP_NOT_SENT_REASON, type AnswerTags, type GraphNode, type LookupPrepareRequest, type LookupPrepareResponse } from '@neburyx/contracts';
+import { LOOKUP_APPROVAL_MINUTES, LOOKUP_NOT_SENT_REASON, allowanceOf, type AnswerTags, type GraphNode, type LookupPrepareRequest, type LookupPrepareResponse } from '@neburyx/contracts';
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { SourceAccess } from '../investigations/source-access.js';
@@ -71,7 +71,7 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
       if (built.entries.length === 0) throw new AppError('INVALID_REQUEST', { reason: 'lookup-nothing-to-send' });
       const at = now();
       const approvalId = uuidv7(at);
-      const { token, expiresAtMs } = issueApproval(deps.sign, { approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, entityType, stableId, destinationId: destination.id, mask, payloadHash: built.hash, destinationDigest: destination.digest, policyVersion, sourceMark: sourceMarkOf(deps.sign, stored.investigation.sourceIdentityHash) }, at);
+      const { token, expiresAtMs } = issueApproval(deps.sign, { approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, entityType, stableId, destinationId: destination.id, mask, payloadHash: built.hash, destinationDigest: destination.digest, policyVersion: allowanceOf(policyVersion), sourceMark: sourceMarkOf(deps.sign, stored.investigation.sourceIdentityHash) }, at);
       const { usedUp } = await deps.store.addLookupApproval({ id: approvalId, actorId: principal.id, investigationId: request.investigationId, sourceId, expiresAtMs }, at, MAX_OUTSTANDING_APPROVALS);
       for (const id of usedUp) {
         // an approval used up to make room expired unused: nothing left, so the event is queued and a loss of it never changes the answer

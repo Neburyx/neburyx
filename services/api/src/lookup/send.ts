@@ -1,4 +1,4 @@
-import { COMMUNITY_POLICY_VERSION, LOOKUP_APPROVAL_MINUTES, type AnswerTags, type AuditEvent, type LookupDispatchState, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, LOOKUP_APPROVAL_MINUTES, sameAllowance, type AnswerTags, type AuditEvent, type LookupDispatchState, type LookupOutcome, type LookupSendRequest, type LookupSendResponse, type LookupUnavailableCode, LOOKUP_UNAVAILABLE_CODES } from '@neburyx/contracts';
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
@@ -103,7 +103,7 @@ export function createLookupSender(deps: Deps): LookupSender {
     }
     const mark = sourceMarkOf(deps.sign, identityHashOf(source));
     if (version === COMMUNITY_POLICY_VERSION) return (approval.sourceMark ?? mark) === mark;
-    return approval.policyVersion === version && approval.sourceMark === mark;
+    return sameAllowance(approval.policyVersion, version) && approval.sourceMark === mark;
   }
 
   /** Uses up an approval that can no longer be sent, and refuses it as expired. */

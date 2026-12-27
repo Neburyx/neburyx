@@ -270,7 +270,9 @@ describe('Skip, Cancel and a confirmation that is no longer valid', () => {
 describe('a confirmation under other access than it was made under', () => {
   const made = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0'), sourceIdentity: () => 'first-identity' };
   const changes = [
-    ['another grant of access', { ...made, policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+    ['another role', { ...made, policyVersion: () => Promise.resolve('viewer.g1.s0.m0') }],
+    ['another grant of sensitive values', { ...made, policyVersion: () => Promise.resolve('investigator.g1.s1.m0') }],
+    ['another masking by the policy', { ...made, policyVersion: () => Promise.resolve('investigator.g1.s0.m1') }],
     ['a removed source', { ...made, sourceIdentity: () => '' }],
     ['a re-pointed source', { ...made, sourceIdentity: () => 'second-identity' }],
   ] as const;
@@ -300,9 +302,12 @@ describe('a confirmation under other access than it was made under', () => {
     expect([...pending.rows.values()].map((row) => row.status)).toEqual(['waiting']);
   });
 
-  it('runs the step as before when nothing changed', async () => {
+  it.each([
+    ['nothing changed', made],
+    ['only the count of their grants moved', { ...made, policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+  ])('runs the step as before when %s', async (_name, over) => {
     const { r, body } = await waitingSignedIn();
-    expect(await answerOf(r.route.handler(r.request(body('confirm'), made)))).toMatchObject({ status: 'answered', route: 'ask' });
+    expect(await answerOf(r.route.handler(r.request(body('confirm'), over)))).toMatchObject({ status: 'answered', route: 'ask' });
   });
 });
 

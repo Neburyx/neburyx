@@ -1,4 +1,4 @@
-import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, sourceVersionNow, storedCopyOf, type AuditSink, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles, type StoredElements } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, MAX_READ_REFS, readViewKeys, screeningParamsSchema, screeningQuerySchema, screeningResponseSchema, sourceVersionNow, storedCopyOf, sameAllowance, type AuditSink, type ElementRefs, type ExtensionRequest, type ExtensionRoute, type GraphNode, type ScreeningResponse, type ScreeningRoles, type StoredElements } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { capMatches, type ScreeningRun } from './screen-list.js';
 import type { FoundScreening, ScreeningStore } from './screening-store.js';
@@ -63,10 +63,10 @@ async function recheck(request: ExtensionRequest, scope: { readonly investigatio
 }
 
 /**
- * Whether a held screening may be served under the person's access now: made under the very version their decision on the source has, and not with the mask off where this read masks. With no sign-in there is nothing to differ.
+ * Whether a held screening may be served under the person's access now: made under the access they have on the source, a grant elsewhere aside, and not with the mask off where this read masks. With no sign-in there is nothing to differ.
  */
 const madeUnderThisAccess = (held: FoundScreening, sourceVersion: string | undefined, mask: boolean): boolean =>
-  sourceVersion === COMMUNITY_POLICY_VERSION || (sourceVersion !== undefined && held.policyVersion === sourceVersion && (held.mask || !mask));
+  sourceVersion === COMMUNITY_POLICY_VERSION || (sameAllowance(held.policyVersion, sourceVersion) && (held.mask || !mask));
 
 /**
  * The elements the person may still be told of. Nothing of a source since removed or re-pointed is served, and where their access hides a type every element the screening holds, screened or not, is read again: one that does not come back,

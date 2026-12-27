@@ -470,6 +470,15 @@ describe('choosing a candidate', () => {
     expect(routerValues(t.rig, 1)).toMatch(/2\. ask "shared"; ran for id = c\d+; cited/);
   });
 
+  it('takes a choice offered before only the count of the person’s grants moved', async () => {
+    const at = (grants: number) => ({ policyVersion: () => Promise.resolve(`investigator.g${String(grants)}.s0.m0`) });
+    const t = await follow(() => clarifying(['c1', 'c2']), { readNodes: everyone });
+    await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2')] }));
+    const clarification = await t.send(FOLLOW_UP, at(1));
+    if (clarification.status !== 'clarification') throw new Error('not a clarification');
+    expect(await pick(t, clarification.candidates[1]?.choice as AssistantChoice, {}, PERSON, at(2))).toMatchObject({ status: 'answered', route: 'ask' });
+  });
+
   it('refuses a choice offered before the type it asks about was hidden, and reads nothing', async () => {
     const { t, choices } = await asked_();
     const reads = t.rig.elementReads.length;
@@ -509,7 +518,9 @@ describe('choosing a candidate', () => {
   });
 
   it.each([
-    ['other access', { policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
+    ['another role', { policyVersion: () => Promise.resolve('viewer.g1.s0.m0') }],
+    ['another grant of sensitive values', { policyVersion: () => Promise.resolve('investigator.g1.s1.m0') }],
+    ['another masking by the policy', { policyVersion: () => Promise.resolve('investigator.g1.s0.m1') }],
     ['a removed source', { sourceIdentity: () => '' }],
     ['a re-pointed source', { sourceIdentity: () => 'another-identity' }],
   ])('refuses a choice offered before %s as no longer valid and reads nothing', async (_name, access) => {
