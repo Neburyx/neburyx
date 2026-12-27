@@ -157,25 +157,37 @@ describe('a later model call of one request', () => {
     await held.rig.stop();
   });
 
-  it('is not made for a case summary drafted as a step of a turn', async () => {
-    const inView = { viewElementKeys: [entityViewKey(el('widget', 'W-1')), entityViewKey(el('widget', 'W-2'))] };
-    const drafted = async (held: Held) => {
-      held.rig.stub.script(ROUTE_TO_W1, '{"tool":"ai-summary","values":{}}', SUMMARY, DONE, ANSWER);
-      return held.rig.turn('Which accounts are shown?', inView);
-    };
+  const inView = { viewElementKeys: [entityViewKey(el('widget', 'W-1')), entityViewKey(el('widget', 'W-2'))] };
+  const summaryStep = async (held: Held, ...first: string[]) => {
+    held.rig.stub.script(ROUTE_TO_W1, ...first, '{"tool":"ai-summary","values":{}}', SUMMARY, DONE, ANSWER);
+    return held.rig.turn('Which accounts are shown?', inView);
+  };
+
+  it('is not made for a case summary drafted as a step of a turn over a view it had read', async () => {
     const unchanged = await started();
-    expect((await drafted(unchanged)).statusCode).toBe(200);
+    expect((await summaryStep(unchanged, '{"tool":"view","values":{}}')).statusCode).toBe(200);
     expect(unchanged.of('ai.case-summary.closed').map((event) => event.result)).toEqual(['success']);
     await unchanged.rig.stop();
 
     const held = await started();
-    // the second call of the loop asks for the summary, whose own call is then the next one
+    // the third call of the loop asks for the summary, whose own call is then the next one
+    held.changeAfter('assistant.agent', change, 3);
+    const answer = await summaryStep(held, '{"tool":"view","values":{}}');
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect(held.sent()).toBe(4);
+    expect(held.of('ai.case-summary')).toEqual([]);
+    expect(held.of('ai.case-summary.closed')).toEqual([expect.objectContaining({ result: 'refused', detail: { summary: expect.objectContaining({ calls: 0, outcome: 'access-changed' }) } })]);
+    await held.rig.stop();
+  });
+
+  it('starts no case summary as a step of a turn that would first have to read the view', async () => {
+    const held = await started();
     held.changeAfter('assistant.agent', change, 2);
-    const answer = await drafted(held);
+    const answer = await summaryStep(held);
     expect(answer.statusCode, answer.body).toBe(409);
     expect(held.sent()).toBe(3);
     expect(held.of('ai.case-summary')).toEqual([]);
-    expect(held.of('ai.case-summary.closed')).toEqual([expect.objectContaining({ result: 'refused', detail: { summary: expect.objectContaining({ calls: 0, outcome: 'access-changed' }) } })]);
+    expect(held.of('ai.case-summary.closed')).toEqual([]);
     await held.rig.stop();
   });
 

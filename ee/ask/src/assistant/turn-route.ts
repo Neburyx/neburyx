@@ -193,10 +193,11 @@ function viewTurn(outcome: ViewOutcome): AssistantTurnAnswer {
 }
 
 /** The candidates of a clarification with the title the analyst sees: an element only the view holds was keyed by its id, so its title is read through the gate, masked as this message asks. */
-async function titledFromView(candidates: readonly Candidate[], context: TurnContext, body: { readonly investigationId: string; readonly sourceId: string; readonly mask?: boolean | undefined }, readElements: ExtensionRequest['readElements'], signal: AbortSignal): Promise<readonly Candidate[]> {
+async function titledFromView(candidates: readonly Candidate[], context: TurnContext, body: { readonly investigationId: string; readonly sourceId: string; readonly mask?: boolean | undefined }, request: ExtensionRequest, readElements: ExtensionRequest['readElements'], signal: AbortSignal): Promise<readonly Candidate[]> {
   const viewKeys = new Set([...(context.fromView ?? [])].flatMap((key) => context.keys.get(key) ?? []).map(canonical));
   const wanted = candidates.filter((candidate) => viewKeys.has(canonical(candidate.ref)));
   if (wanted.length === 0 || readElements === undefined) return candidates;
+  await request.confirmPerson?.();
   const reading = await readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal }, { entities: wanted.map((candidate) => candidate.ref), edges: [], aggregates: [], derived: [] });
   return candidates.flatMap((candidate) => {
     if (!wanted.includes(candidate)) return [candidate];
@@ -332,6 +333,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     let presentedUnder: string | undefined;
     const thread = await readTurnText(limit, body.mask === true, () => (presentedUnder = versionNow()));
     if (thread === undefined) return undefined;
+    await request.confirmPerson?.();
     const text = await threadTextContext({ thread, sourceId: body.sourceId, maxTokens, read: (refs) => readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal }, refs) });
     // a request that ended, or a time that ran out, while the elements were read ends the turn; and a mapping whose sensitivity changed while they were read gives no text, since what was presented may no longer be what the panel would show
     signal.throwIfAborted();
@@ -352,6 +354,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const { readSourceElements, typeDescriptions } = gateClientOf(request);
     const intent = options.folder()?.intent(body.sourceId, intentName);
     if (intent === undefined || Object.keys(written).length === 0) return undefined;
+    await request.confirmPerson?.();
     try {
       const refusal = await checkIntentValues({ sourceId: body.sourceId, mask: body.mask === true, signal, intent, written, descriptions: typeDescriptions?.(body.sourceId), hidden: request.hiddenTypes?.(body.sourceId), readSource: readSourceElements });
       return refusal === undefined ? undefined : answeredAsk(refusal);
@@ -372,6 +375,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     if (entityType === undefined) return refused('unplaced');
     const view = readViewKeys(body.viewElementKeys, body.sourceId);
     const read = (refs: ElementRefs) => (readElements === undefined ? Promise.resolve({ nodes: [], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0 }) : readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal }, refs));
+    await request.confirmPerson?.();
     const candidates = await candidatesFor({ entityType, context, viewEntities: view.ok ? view.refs.entities : [], read });
     return candidates.length === 0 || role === undefined ? refused('unplaced') : clarificationAnswer(candidates, choicesOf(request, access, body, reply.intent, role, others, Object.keys(reply.elements ?? {}).filter((held) => held in others)));
   }
@@ -718,7 +722,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
           }
           let candidates: readonly Candidate[] | undefined;
           try {
-            candidates = found === undefined || kept === undefined ? undefined : await titledFromView(found, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
+            candidates = found === undefined || kept === undefined ? undefined : await titledFromView(found, routed, body, request, readElements, AbortSignal.any([request.signal, deadline]));
           } catch (error) {
             if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
             if (request.signal.aborted) throw new Error('the request was cancelled');

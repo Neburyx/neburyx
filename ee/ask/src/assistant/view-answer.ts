@@ -225,6 +225,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
     const ended = (): ViewOutcome | undefined => (input.signal.aborted ? outcome({ status: 'cancelled' }) : input.deadline.aborted ? outcome({ status: 'stopped', because: 'deadline' }) : undefined);
     let viewReading: SummaryReading;
     let reading: SummaryReading;
+    await input.confirmPerson?.();
     progress.readStarted = true;
     input.onReading?.();
     try {

@@ -47,18 +47,18 @@ interface Turn {
 }
 
 /** One turn through the real route whose loop is a stand-in that notes what it is given; the thread holds the turns the test seeds. */
-async function run(over: { readonly env?: Record<string, string>; readonly mask?: boolean; readonly version?: string | null; readonly versionOf?: () => string; readonly sourceVersion?: string; readonly signal?: AbortSignal; readonly rigOut?: { r?: Rig }; readonly seed?: readonly AssistantThreadTurnWrite[]; readonly store?: (inner: AssistantThreadStore) => AssistantThreadStore } & Partial<RigOptions> = {}): Promise<Turn> {
+async function run(over: { readonly env?: Record<string, string>; readonly mask?: boolean; readonly version?: string | null; readonly versionOf?: () => string; readonly sourceVersion?: string; readonly signal?: AbortSignal; readonly rigOut?: { r?: Rig }; readonly confirmPerson?: () => Promise<void>; readonly seed?: readonly AssistantThreadTurnWrite[]; readonly store?: (inner: AssistantThreadStore) => AssistantThreadStore } & Partial<RigOptions> = {}): Promise<Turn> {
   failures.length = 0;
   const threads = createMemoryAssistantThreadStore();
   for (const turn of over.seed ?? [stored()]) await threads.append(turn, 0);
   const reads = { count: 0 };
   const counted: AssistantThreadStore = { ...threads, read: (...args) => (reads.count++, threads.read(...args)) };
   const given: Turn['given'] = [];
-  const { env, mask, version, versionOf, sourceVersion, signal, rigOut, seed, store, ...options } = over;
+  const { env, mask, version, versionOf, sourceVersion, signal, rigOut, confirmPerson, seed, store, ...options } = over;
   void seed;
   const made = await rig({ reply: UNPLACED, threadStore: store === undefined ? counted : store(counted), records: immediate, settingsEnv: env ?? {}, loopStub: async (input) => (given.push({ context: input.context }), undefined), readNodes: () => [nodeOf('A-1', 'Live title')], ...options });
   if (rigOut !== undefined) rigOut.r = made;
-  const answer = await made.route.handler(made.request({ ...BODY, investigationId: INVESTIGATION, ...(mask === true ? { mask: true } : {}) }, { principalId: PERSON, ...(signal === undefined ? {} : { signal }), ...(sourceVersion === undefined ? {} : { policyVersion: () => Promise.resolve(sourceVersion), checkStored: (_scope, copies) => Promise.resolve({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) }), sensitivityVersion: () => { if (version === null) throw new Error('no version'); return versionOf?.() ?? version ?? VERSION; } }));
+  const answer = await made.route.handler(made.request({ ...BODY, investigationId: INVESTIGATION, ...(mask === true ? { mask: true } : {}) }, { principalId: PERSON, ...(confirmPerson === undefined ? {} : { confirmPerson }), ...(signal === undefined ? {} : { signal }), ...(sourceVersion === undefined ? {} : { policyVersion: () => Promise.resolve(sourceVersion), checkStored: (_scope, copies) => Promise.resolve({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) }), sensitivityVersion: () => { if (version === null) throw new Error('no version'); return versionOf?.() ?? version ?? VERSION; } }));
   await drain();
   return { given, rig: made, threads, reads, answer };
 }
@@ -71,6 +71,23 @@ const closed = (events: readonly AuditEvent[]) => {
 const OFF = { NEBURYX_ASSISTANT_CONTEXT_TEXT: 'false' };
 
 describe('the stored text of the thread given to the loop, by the real route', () => {
+  it('is not read again for a person whose access is lost while the router decides', async () => {
+    let gone = false;
+    let readBefore = 0;
+    const rigOut: { r?: Rig } = {};
+    const turn = run({
+      rigOut,
+      reply: () => {
+        gone = true;
+        readBefore = rigOut.r?.elementReads.length ?? 0;
+        return UNPLACED;
+      },
+      confirmPerson: () => (gone ? Promise.reject(new ExtensionRefusal({ code: 'ACCESS_DENIED' })) : Promise.resolve()),
+    });
+    await expect(turn).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(rigOut.r?.elementReads).toHaveLength(readBefore);
+  });
+
   it('is not read when the setting is false: the loop is given the references\' context exactly as before and the store\'s text read is never made', async () => {
     const off = await run({ env: OFF });
     expect(off.reads.count).toBe(0);

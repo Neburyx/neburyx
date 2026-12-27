@@ -54,6 +54,7 @@ async function readView(scope: StepScope): Promise<StepResult> {
   if (!keys.ok || readElements === undefined) return { status: 'no-view' };
   const { entities, edges, aggregates, derived } = keys.refs;
   if (entities.length + edges.length + aggregates.length + derived.length === 0) return { status: 'no-view' };
+  await scope.request.confirmPerson?.();
   const reading = await readElements({ investigationId: scope.investigationId ?? '', sourceId: scope.sourceId, mask: scope.mask, signal: scope.request.signal }, keys.refs);
   const rows = reading.nodes.length + reading.edges.length;
   noteStep();
@@ -75,6 +76,7 @@ async function readNotes(scope: StepScope): Promise<StepResult> {
       refusedRead = error;
       throw error;
     });
+  await scope.request.confirmPerson?.();
   try {
     const rebuilt = await rebuildNotesFor({ aiNotes, readElements: read, investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, maxRefs: scope.options.notesMaxRefs?.() ?? SUMMARY_DEFAULTS.maxElements, signal: scope.request.signal });
     noteStep();
@@ -132,6 +134,7 @@ async function readSummary(scope: StepScope, options: StepOptions): Promise<Step
   let rows = 0;
   let reading = options.viewReading;
   if (reading === undefined) {
+    await scope.request.confirmPerson?.();
     reading = await readElements({ investigationId: scope.investigationId, sourceId: scope.sourceId, mask: scope.mask, signal: scope.request.signal }, keys.refs);
     rows = reading.nodes.length + reading.edges.length;
   }

@@ -373,6 +373,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
         run: async (args, toolRequest, loopControl) => {
           snapshots.push({ reads: reads.length, entries: entries.length, done: done.length, view, askAnswer, limited });
           const before = offered.steps();
+          await scope.request.confirmPerson?.();
           const text = await offered.tool.run(args, toolRequest, loopControl);
           steps += offered.steps() - before;
           if (offered.reached() === 'steps' || offered.reached() === 'run-steps') limited ??= 'steps';
@@ -395,6 +396,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
           const named = keyed === undefined ? toolRequest : { ...toolRequest, args: keyed.args };
           const unreadable = keyed === undefined || keyed.unreadable === 0 ? [] : [`${keyed.unreadable} of the keys name a derived relationship, which this tool does not read: not read.`];
           const stepsBefore = starterSpent().steps;
+          await scope.request.confirmPerson?.();
           const ran = await starter?.dispatch.run(named, control);
           if (ran === undefined) return LIMIT_TEXT;
           // a step the dispatch ran counts in the closed audit and the saved thread as any step does
