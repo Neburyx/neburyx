@@ -57,9 +57,14 @@ export async function listableViews(policy: PolicyProvider, mapping: MappingMode
 /**
  * The source as the person may be told of it: what it is made of is theirs to know as far as their decision goes. A source the mapping does not hold and one the policy refuses are the same no, and nothing is read, so nothing is recorded.
  */
-export async function describedView(policy: PolicyProvider, mapping: MappingModel, principal: Principal, sourceId: string, declaredTypesOf?: DeclaredTypesOf): Promise<SourceView | undefined> {
+export async function describedSource(policy: PolicyProvider, mapping: MappingModel, principal: Principal, sourceId: string, declaredTypesOf?: DeclaredTypesOf): Promise<{ readonly view: SourceView | undefined; readonly policyUnavailable: boolean }> {
   const source = mapping.sources.find(({ id }) => id === sourceId);
   // asked for an ID the mapping does not hold too, so that a policy that fails answers both alike
   const decision = await policyAnswer(() => sourceDecisionOf(policy, { principal, sourceId }, declaredTypesOf));
-  return source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;
+  return { view: source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined, policyUnavailable: !decision.allowed && decision.reason === 'policy-unavailable' };
+}
+
+/** `describedSource`, for a caller that records nothing of its no. */
+export async function describedView(policy: PolicyProvider, mapping: MappingModel, principal: Principal, sourceId: string, declaredTypesOf?: DeclaredTypesOf): Promise<SourceView | undefined> {
+  return (await describedSource(policy, mapping, principal, sourceId, declaredTypesOf)).view;
 }

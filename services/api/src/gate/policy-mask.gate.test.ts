@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { masksByPolicy } from '../seams/seams.js';
-import { MAX_STABLE_ID_BYTES, type AskFolder, type AskIntent, type GraphNode } from '@neburyx/contracts';
+import { isAuditDetailOf, MAX_STABLE_ID_BYTES, type AskFolder, type AskIntent, type GraphNode } from '@neburyx/contracts';
 import { rmSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createFileQueryRunner } from '../ask/file-query-run.js';
@@ -178,10 +178,10 @@ describe('a file query under the policy floor', () => {
     intent: (id, name) => (id === 'alpha' ? intents.find((each) => each.name === name) : undefined),
   };
 
-  function files(returned: readonly Record<string, unknown>[] = []) {
+  function files(returned: readonly Record<string, unknown>[] = [], policy: PolicyProvider = createRolePolicy()) {
     const executor = new TestExecutor(() => Promise.resolve({ status: 'rows', rows: returned.map((node) => ({ p: node })) }));
     const record = auditing();
-    const { gate } = testSourceGate(mapping, { executor, seams: { ...record.seams, policy: createRolePolicy() }, fileQueries: fileQueryDepsOf(() => folder) });
+    const { gate } = testSourceGate(mapping, { executor, seams: { ...record.seams, policy }, fileQueries: fileQueryDepsOf(() => folder) });
     const runner = createFileQueryRunner({ gate });
     const run = (chosen: AskIntent) => runner.run({ traceId: 'tr-file', principal: { ...personOf('viewer'), grants: [{ sourceId: 'alpha', viewSensitive: false }] }, sourceId: 'alpha', intent: chosen.name, values: {}, mask: false });
     return { run, executor, record };
@@ -192,6 +192,14 @@ describe('a file query under the policy floor', () => {
     await expect(run(NAMED)).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'file-query-masked' } });
     expect(executor.calls).toEqual([]);
     expect(record.events).toHaveLength(1);
+  });
+
+  it('says in the event of its run that the policy could not decide', async () => {
+    const { run, record } = files([], { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'policy-unavailable' }) });
+    await expect(run(PLAIN)).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    const [event] = record.events;
+    expect(event?.detail).toEqual({ fileQuery: { intent: 'all', queryHash: sha('MATCH (p:Person) RETURN p') }, reason: 'policy-unavailable' });
+    expect(isAuditDetailOf(event?.action ?? '', event?.detail)).toBe(true);
   });
 
   it('runs one that uses none, and masks by policy every result form it returns, though the request asked for no mask', async () => {
@@ -246,6 +254,17 @@ describe('the policy masking floor when the policy does not allow', () => {
     const { gate, request, executor } = rig(pack, policy);
     await expect(gate.run(request(personOf('viewer')))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
     expect(executor.calls).toEqual([]);
+  });
+
+  it('says in the denied event that the policy could not decide, and gives a lost right no reason', async () => {
+    const unable = rig(pack, { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'policy-unavailable' }) });
+    await expect(unable.gate.run(unable.request(personOf('viewer')))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await expect(unable.gate.runMany([unable.request(personOf('viewer'))])).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(unable.events.map((event) => [event.result, event.detail])).toEqual([['denied', { reason: 'policy-unavailable' }], ['denied', { reason: 'policy-unavailable' }]]);
+    expect(unable.events.every((event) => isAuditDetailOf(event.action, event.detail))).toBe(true);
+    const lost = rig(pack, createRolePolicy());
+    await expect(lost.gate.run(lost.request(personOf('viewer', { grants: false })))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(lost.events.map((event) => [event.result, event.detail])).toEqual([['denied', undefined]]);
   });
 
   it('reads nothing when the decision of the person is refused, though the source is allowed', async () => {

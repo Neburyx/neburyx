@@ -1,4 +1,4 @@
-import { COMMUNITY_POLICY_VERSION } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, type PolicyDecision } from '@neburyx/contracts';
 import type { FastifyBaseLogger } from 'fastify';
 import { AppError } from '../errors.js';
 import type { AccessMark, AccessTags } from '../identity/access-tag.js';
@@ -18,6 +18,9 @@ const ENTITY_LOAD_AUDIT_ACTION = entityLoadTemplate.auditAction;
 /** A saved investigation, or a view of one, asked for by a person who no longer holds the grant on its source. */
 const SAVED_WORK_AUDIT_ACTION = 'investigation.open';
 
+const UNAVAILABLE_DETAIL = { detail: { reason: 'policy-unavailable' } } as const;
+const policyUnavailable = (decision: PolicyDecision): boolean => !decision.allowed && decision.reason === 'policy-unavailable';
+
 interface SourceAccessCall {
   readonly traceId: string;
   readonly principal: Principal;
@@ -28,6 +31,8 @@ interface SourceAccessCall {
   readonly rate?: 'count';
   /** A policy that could not answer fails the call and records nothing, for a caller that would take something from the person on a refusal. */
   readonly unanswered?: 'fault';
+  /** For a refusal: the policy answered that it could not decide, which the event says so that it is not read as a lost right. */
+  readonly policyUnavailable?: boolean;
 }
 
 /** The grant check of a caller that records its own refusal. */
@@ -118,7 +123,7 @@ export interface SourceAccess {
 const unconfiguredVersion = (principal: Principal): string | undefined => (principal.grantsVersion === undefined ? COMMUNITY_POLICY_VERSION : undefined);
 
 export function createSourceAccess(deps: { readonly mapping: MappingModel; readonly seams: Pick<Seams, 'policy' | 'audit'>; /** The writer that stores an event before it returns, for a refusal that answers as something that is not there. */ readonly durableAudit: AuditSink; readonly declaredTypesOf?: DeclaredTypesOf | undefined; readonly logger: Pick<FastifyBaseLogger, 'warn'> & Partial<Pick<FastifyBaseLogger, 'info'>>; readonly limiter?: RequestLimiter; readonly tags?: AccessTags | undefined }): SourceAccess & GrantCheck {
-  const refusalOf = (call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): AuditEvent => ({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result, ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId });
+  const refusalOf = (call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): AuditEvent => ({ actorId: call.principal.id, actorRole: call.principal.role, action: call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION, result, ...(configured ? { sourceId: call.sourceId } : {}), traceId: call.traceId, ...(call.policyUnavailable === true ? UNAVAILABLE_DETAIL : {}) });
 
   async function recordRefusal(call: SourceAccessCall, configured: boolean, result: 'denied' | 'refused'): Promise<void> {
     await deps.seams.audit.record(refusalOf(call, configured, result));
@@ -157,8 +162,8 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     throw new AppError('NOT_FOUND');
   }
 
-  async function refuse(call: SourceAccessCall, configured: boolean): Promise<never> {
-    await recordRefusal(call, configured, 'denied');
+  async function refuse(call: SourceAccessCall, configured: boolean, decision: PolicyDecision): Promise<never> {
+    await recordRefusal({ ...call, policyUnavailable: policyUnavailable(decision) }, configured, 'denied');
     throw new AppError('NOT_FOUND');
   }
 
@@ -180,7 +185,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
       deps.logger.warn({ event: 'identity.source_check_failed', traceId: call.traceId }, 'whether the person may read the source could not be read; the request is not run');
       throw new AppError('INTERNAL_ERROR');
     }
-    if (source === undefined || !decision.allowed) return refuse(call, source !== undefined);
+    if (source === undefined || !decision.allowed) return refuse(call, source !== undefined, decision);
     // an answer can be made from this decision alone, a cached count or a refused type among them, so it is held as a read's is
     holdDecision(call.sourceId, { restriction: restrictionOf(decision), policyVersion: decision.policyVersion });
     noteSourceOf(call.principal, call.sourceId, call.auditAction ?? ENTITY_LOAD_AUDIT_ACTION);
@@ -190,18 +195,22 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     return { policyVersion: decision.policyVersion, view: sourceViewOf(source, restrictionOf(decision)), masksValues, ...(mark === undefined ? {} : { mark }) };
   }
 
-  async function heldGrant({ traceId, principal, sourceId }: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<GrantCheck['heldGrant']> {
-    const decision = await decisionOn({ traceId, principal, sourceId });
+  function grantOf({ principal, sourceId }: { readonly principal: Principal; readonly sourceId: string }, decision: PolicyDecision): Awaited<ReturnType<GrantCheck['heldGrant']>> {
     if (!decision.allowed) return undefined;
     noteSourceOf(principal, sourceId, SAVED_WORK_AUDIT_ACTION);
     return { mark: deps.tags?.markOf(principal.id, decision, deps.mapping.sources.find((candidate) => candidate.id === sourceId)), restriction: restrictionOf(decision), policyVersion: decision.policyVersion };
   }
 
+  async function heldGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<GrantCheck['heldGrant']> {
+    return grantOf(call, await decisionOn(call));
+  }
+
   async function requireGrant(call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string }): ReturnType<SourceAccess['requireGrant']> {
-    const held = await heldGrant(call);
+    const decision = await decisionOn(call);
+    const held = grantOf(call, decision);
     if (held !== undefined) return held;
     const { traceId, principal, sourceId } = call;
-    await deps.seams.audit.record({ actorId: principal.id, actorRole: principal.role, action: SAVED_WORK_AUDIT_ACTION, result: 'denied', sourceId, traceId }).catch(() => {
+    await deps.seams.audit.record({ actorId: principal.id, actorRole: principal.role, action: SAVED_WORK_AUDIT_ACTION, result: 'denied', sourceId, traceId, ...(policyUnavailable(decision) ? UNAVAILABLE_DETAIL : {}) }).catch(() => {
       throw new AppError('AUDIT_UNAVAILABLE');
     });
     throw new AppError('NOT_FOUND');

@@ -52,13 +52,13 @@ interface Started {
   readonly get: ReturnType<typeof injectors>['get'];
 }
 
-async function started(rule: Rule = EXCEPT_SECRET, answer: ExecuteOutcome = entityRows(WIDGET), options: { readonly mapping?: typeof mapping; readonly store?: MemoryAppStore; readonly failAudit?: boolean } = {}): Promise<Started> {
+async function started(rule: Rule = EXCEPT_SECRET, answer: ExecuteOutcome = entityRows(WIDGET), options: { readonly mapping?: typeof mapping; readonly store?: MemoryAppStore; readonly failAudit?: boolean; readonly reason?: string } = {}): Promise<Started> {
   const events: AuditEvent[] = [];
   const asks: string[] = [];
   const policy: PolicyProvider = {
     authorizeSource: async ({ sourceId }): Promise<Decision> => {
       asks.push(sourceId);
-      return rule(sourceId, asks.length) ? { allowed: true } : { allowed: false, reason: 'not permitted' };
+      return rule(sourceId, asks.length) ? { allowed: true } : { allowed: false, reason: options.reason ?? 'not permitted' };
     },
   };
   const defaults = communitySeams();
@@ -195,6 +195,23 @@ describe('the audit of a refused attempt', () => {
     expect(response.statusCode).toBe(404);
     expect(response.json().error.code).toBe('NOT_FOUND');
     await failing.app.close();
+  });
+});
+
+describe('the reason of a refusal', () => {
+  it.each([
+    ['policy-unavailable', { reason: 'policy-unavailable' }],
+    ['not permitted', undefined],
+  ])('is in the denied event of an entity read, of saved work and of a description only where the policy could not decide (%s)', async (reason, detail) => {
+    let refused = false;
+    const { app, post, get, events } = await started(() => !refused, entityRows(WIDGET), { reason });
+    const made = await post(request('open'));
+    refused = true;
+    events.length = 0;
+    const answers = [await post(request('open')), await get(`/v1/investigations/${openInvestigationResponseSchema.parse(made.json()).investigation.id}`), await get('/v1/sources/open/profile')];
+    expect(answers.map((answer) => [answer.statusCode, answer.json().error.code])).toEqual([[404, 'NOT_FOUND'], [404, 'NOT_FOUND'], [404, 'NOT_FOUND']]);
+    expect(events.map((event) => [event.action, event.result, event.detail])).toEqual([['entity.load', 'denied', detail], ['investigation.open', 'denied', detail], [expect.any(String), 'denied', detail]]);
+    await app.close();
   });
 });
 

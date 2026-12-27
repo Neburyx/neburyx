@@ -35,6 +35,8 @@ interface Progress {
   action: string;
   /** What the event adds to its detail besides the reason of a cancelled or timed-out read; set by a template that has something to say of its run (the file query), and by no other. */
   detail?: FileQueryAuditDetail;
+  /** Set when the policy answered that it could not decide, so that the denial is not read as a lost right. */
+  policyUnavailable?: true;
   /** Set when the read timed out and the page holds the rows it had streamed: the event's result is then `partial`. */
   partial?: boolean;
   /** The values and titles the bound step cut or left out, over the pages this read returned, and the limit that applied; absent when it cut none. */
@@ -78,12 +80,13 @@ function refuseAnotherView(request: GateRequest, context: GateContext): void {
   if (viewChanged(request.plannedFrom, context)) throw new AppError('CONFLICT', { reason: 'read-access-changed' });
 }
 
-async function resolveContext(deps: GateDeps, request: InternalRequest, system: boolean, role: ReadRole): Promise<GateContext> {
+async function resolveContext(deps: GateDeps, request: InternalRequest, system: boolean, role: ReadRole, progress: Progress): Promise<GateContext> {
   const budgets = deps.budgetsFor(request.sourceId);
   const principal = system ? request.principal : await personOfRead(request.principal);
   // decided before the validate stage, which refuses a request that could use a masked property as an oracle
   const decision = system ? undefined : await decisionFor(deps, { ...request, principal });
   if (faultsWhenUnanswered(request.unanswered) && decision?.allowed === false && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
+  if (decision?.allowed === false && decision.reason === 'policy-unavailable') progress.policyUnavailable = true;
   if (decision?.allowed === true) noteSourceOf(principal, request.sourceId, deps.catalog.find(request.templateId)?.auditAction ?? FALLBACK_AUDIT_ACTION);
   // a refused decision refuses the read at authorize; until then it is masked
   const policyMasks = decision !== undefined && (!decision.allowed || decision.maskSensitive);
@@ -187,7 +190,7 @@ async function finishPage(deps: GateDeps, progress: Progress, request: GateReque
 }
 
 async function runStages(deps: Runtime, request: InternalRequest, system: boolean, role: ReadRole, progress: Progress): Promise<GatePage> {
-  const context = await inStage(deps, progress, 'resolve', () => resolveContext(deps, request, system, role));
+  const context = await inStage(deps, progress, 'resolve', () => resolveContext(deps, request, system, role, progress));
   const validated = await inStage(deps, progress, 'validate', () => {
     const found = findTemplate(deps.catalog, request);
     progress.action = found.auditAction;
@@ -213,7 +216,7 @@ async function runManyStages(deps: Runtime, requests: readonly GateRequest[], pr
   if (first === undefined) return [];
   // one authorize stage covers the request, so every page of it is read with the same template, for the same source, person and masking
   if (requests.some((request) => request.templateId !== first.templateId || request.sourceId !== first.sourceId || request.principal.id !== first.principal.id || (request.mask ?? false) !== (first.mask ?? false))) throw new AppError('INVALID_REQUEST');
-  const context = await inStage(deps, progress, 'resolve', () => resolveContext(deps, first, false, 'data'));
+  const context = await inStage(deps, progress, 'resolve', () => resolveContext(deps, first, false, 'data', progress));
   const validated = await inStage(deps, progress, 'validate', () =>
     requests.map((request) => {
       const found = findTemplate(deps.catalog, request);
@@ -276,11 +279,12 @@ function refusedByRule(failure: AppError | RequestCancelled | undefined): 'file-
 }
 
 /**
- * The detail of the event: the reason of a read that was cancelled or timed out, what the template added (a run of a file query: its intent, the hash of its query and, when the mask or the person's access refused it, that reason) and, for a
+ * The detail of the event: the reason of a read that was cancelled or timed out, or denied because the policy could not decide, what the template added (a run of a file query: its intent, the hash of its query and, when the mask or the person's access refused it, that reason) and, for a
  * read that returned its pages, how many values they hold cut and the limit; a read that failed returned nothing, so it claims no cut.
  */
 function detailOf(progress: Progress, failure: AppError | RequestCancelled | undefined): { readonly detail?: AuditDetail } {
-  const reason = stopReason(failure);
+  const unanswered = progress.policyUnavailable === true && failure instanceof AppError && failure.code === 'ACCESS_DENIED';
+  const reason = unanswered ? ('policy-unavailable' as const) : stopReason(failure);
   const cut = failure === undefined ? progress.valuesCut : undefined;
   // a person's restriction refuses a query before its intent is looked at, so the event names the rule even for an intent the folder does not hold
   if (progress.detail === undefined && refusedByRule(failure) === 'file-query-restricted') return { detail: { fileQuery: {}, reason: 'file-query-restricted' } };
