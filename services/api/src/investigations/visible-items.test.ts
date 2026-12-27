@@ -218,9 +218,15 @@ describe('copies that hold references, read again for a person something is hidd
 
   it('are read in one request, and each is checked only when everything it holds comes back', async () => {
     const { of, views, reads } = checker(() => Promise.resolve({ entities: [entity('P-2')], edges: [stored('k-2')] }));
-    expect(await of([copy([entity('P-1')], [stored('k-1')]), copy([entity('P-1'), entity('P-2')]), copy([entity('P-1')], [stored('k-2')]), copy([])])).toEqual(['checked', 'unchecked', 'unchecked', 'checked']);
+    expect(await of([copy([entity('P-1')], [stored('k-1')]), copy([entity('P-1'), entity('P-2')]), copy([entity('P-1')], [stored('k-2')]), copy([])])).toEqual(['checked', 'unchecked', 'unchecked', 'unchecked']);
     expect(views).toEqual([expect.objectContaining({ rate: 'count' })]);
     expect(reads.map(({ request }) => [request.entities.length, request.edges.length])).toEqual([[2, 2]]);
+  });
+
+  it('are never checked where they hold no reference, since nothing was read for them', async () => {
+    const { of, reads } = checker();
+    expect(await of([copy([])])).toEqual(['unchecked']);
+    expect(reads).toEqual([]);
   });
 
   it('need both ends of a derived edge, which its reference names', async () => {
@@ -244,7 +250,7 @@ describe('copies that hold references, read again for a person something is hidd
   ] as const)('that hold anything are not checked after %s: %s', async (code, result) => {
     // a busy source is asked again until the deadline, so the deadline is short
     const { of } = checker(() => Promise.reject(new AppError(code)), 50);
-    expect(await of([copy([entity('P-1')]), copy([])])).toEqual([result, 'checked']);
+    expect(await of([copy([entity('P-1')]), copy([])])).toEqual([result, 'unchecked']);
   });
 
   it('are asked again when the source was busy, and checked when it then answers', async () => {

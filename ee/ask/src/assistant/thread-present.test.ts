@@ -1,4 +1,4 @@
-import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, SCREENING_LINE, assistantThreadResponseSchema, type StoredAnswer, type StoredTurnText } from '@neburyx/contracts';
+import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, SCREENING_LINE, assistantThreadResponseSchema, valueNotFitSentence, type StoredAnswer, type StoredCheckResult, type StoredTurnText } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { presentThread } from './thread-present.js';
 import type { AssistantThreadRead } from './thread-store.js';
@@ -248,7 +248,7 @@ describe('the screenings of a stored turn when the thread is read', () => {
 });
 
 describe('a stored answer drawn for a person something is hidden from', () => {
-  const restricted = { sourceChanged: false, restricted: true, of: new Map([['0192f000-0000-7000-8000-0000000000f1', 'checked' as const]]) };
+  const restricted = { sourceChanged: false, restricted: true, of: new Map<string, StoredCheckResult>([['0192f000-0000-7000-8000-0000000000f1', 'checked']]) };
   const shownFor = (stored: StoredAnswer, checks = restricted) => presentThread(read(turn(writtenOff({ answer: stored }))), false, 'sv1:a', false, 'none', checks).turns[0];
   const sentence = (text: string, cites: readonly (typeof REF)[] = [REF]) => ({ form: 'frozen' as const, text, cites: [...cites] });
   const texts = (turnShown: ReturnType<typeof shownFor>) => (turnShown?.answer?.blocks[0]?.kind === 'sentences' ? turnShown.answer.blocks[0].items.map((entry) => entry.item) : []);
@@ -296,9 +296,58 @@ describe('a stored answer drawn for a person something is hidden from', () => {
   it('drops what a result card froze as text, which no reference names, and says so', () => {
     const paths = [{ hops: 1, steps: [{ relationshipType: 'OWNS', from: byRef, to: frozen }] }, { hops: 1, steps: [{ relationshipType: 'OWNS', from: byRef, to: byRef }] }];
     const shown = shownFor({ blocks: [cardOf({ rows: [frozen, byRef], lines: [{ label: 'Entity', item: frozen }], paths })] } as never);
-    expect(shown?.answer?.blocks[0]).toMatchObject({ rows: [byRef], lines: [], paths: [paths[1]] });
+    expect(shown?.answer?.blocks[0]).toMatchObject({ rows: [byRef], lines: [], paths: [] });
     expect(JSON.stringify(shown)).not.toContain('Jordan Lee');
     expect(shown?.leftOut).toBe(true);
+  });
+
+  it('draws no path of a result card, whose relationships keep no reference to check them by', () => {
+    const stored = { blocks: [cardOf({ rows: [byRef], paths: [{ hops: 1, steps: [{ relationshipType: 'OWNS', from: byRef, to: byRef }] }] })] } as never;
+    const shown = shownFor(stored);
+    expect(shown?.answer?.blocks[0]).toMatchObject({ rows: [byRef], paths: [] });
+    expect(JSON.stringify(shown)).not.toContain('OWNS');
+    expect(shown?.leftOut).toBe(true);
+    expect(shownFor(stored, { ...restricted, restricted: false })?.answer?.blocks[0]).toMatchObject({ paths: [expect.anything()] });
+  });
+
+  it.each([
+    ['a turn that stopped', false],
+    ['a later step', true],
+  ])('leaves out a refusal that names an element by its title, which no reference names: %s', (_name, laterStep) => {
+    const text = valueNotFitSentence({ kind: 'other-type', needed: 'gadget', found: 'widget', title: 'Jordan Lee', laterStep });
+    const shown = shownFor({ blocks: [{ kind: 'refusal', sentence: { form: 'frozen', text } }] });
+    expect(shown?.answer).toBeUndefined();
+    expect(shown?.leftOut).toBe(true);
+    expect(JSON.stringify(shown)).not.toContain('Jordan Lee');
+  });
+
+  it.each([
+    ['not-found' as const],
+    ['hidden' as const],
+  ])('keeps the fixed refusal of a value that names no element (%s)', (kind) => {
+    const text = valueNotFitSentence({ kind, needed: 'gadget' });
+    const shown = shownFor({ blocks: [{ kind: 'refusal', sentence: { form: 'frozen', text } }] });
+    expect(shown?.answer?.blocks).toEqual([{ kind: 'refusal', sentence: { state: 'text', text } }]);
+    expect(shown).not.toHaveProperty('leftOut');
+  });
+
+  describe('a turn that holds no reference', () => {
+    const none = { ...restricted, of: new Map<string, StoredCheckResult>([['0192f000-0000-7000-8000-0000000000f1', 'unchecked']]) };
+
+    it('draws only what needs no check, and no count', () => {
+      const own = { form: 'frozen' as const, text: 'Entity type widget: a thing.', cites: [], by: 'server' as const };
+      const shown = shownFor({ blocks: [{ kind: 'sentences', items: [own, sentence('Jordan is listed.', [])] }] }, none);
+      expect(texts(shown)).toEqual([{ state: 'text', text: own.text }]);
+      expect(shown).not.toHaveProperty('unchecked');
+      expect(shown).not.toHaveProperty('citedElements');
+      expect(shown?.leftOut).toBe(true);
+    });
+
+    it('is not drawn at all where it holds one that did not pass', () => {
+      const shown = shownFor({ blocks: [{ kind: 'sentences', items: [sentence('Jordan is listed.')] }] }, none);
+      expect(shown).toMatchObject({ unchecked: true });
+      expect(shown).not.toHaveProperty('answer');
+    });
   });
 
   const tableOf = (cells: readonly object[], caption?: object) => ({ kind: 'table' as const, ...(caption === undefined ? {} : { caption }), columns: cells.map(() => ({ form: 'frozen' as const, text: 'Column' })), rows: [{ cells, cites: [REF] }] });
@@ -318,6 +367,17 @@ describe('a stored answer drawn for a person something is hidden from', () => {
     const shown = shownFor({ blocks: [tableOf([cell])] } as never);
     expect(shown?.answer).toBeUndefined();
     expect(shown?.leftOut).toBe(true);
+  });
+
+  it.each([
+    ['a digit', '12 linked accounts'],
+    ['a number word', 'Three links'],
+  ])('draws no table whose heading states %s, whichever row would have stayed', (_name, heading) => {
+    const stored = { blocks: [{ kind: 'table' as const, columns: [{ form: 'frozen' as const, text: 'Holder' }, { form: 'unbound' as const, text: heading }], rows: [{ cells: [{ form: 'frozen' as const, text: 'Jordan Lee' }, { form: 'frozen' as const, text: 'Listed' }], cites: [REF] }] }] };
+    const shown = shownFor(stored as never);
+    expect(shown?.answer).toBeUndefined();
+    expect(shown?.leftOut).toBe(true);
+    expect(shownFor(stored as never, { ...restricted, restricted: false })?.answer?.blocks).toHaveLength(1);
   });
 
   it('counts no digit of the identifier of a cited element as a number, and every other', () => {

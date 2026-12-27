@@ -102,7 +102,7 @@ function blockRefs(block: Block): Ref[] {
 }
 
 /** Everything a stored turn holds of its source: what it ran over, what it cited and every element its stored answer names. */
-export function elementsOfTurn({ held, stored }: HeldTurn): StoredElements {
+export function elementsOfTurn({ held, stored }: Pick<HeldTurn, 'held' | 'stored'>): StoredElements {
   const refs: Ref[] = [...(held?.entities.map((entity) => entity.ref) ?? []), ...(held?.citationRefs ?? []), ...(stored?.answer?.blocks.flatMap(blockRefs) ?? [])];
   return {
     entities: refs.filter((ref): ref is ElementRef => 'entityType' in ref),
@@ -124,17 +124,19 @@ const wordsOf = (item: Words): string => (item.form === 'bound' ? (item.segments
 
 const itemStatesNumber = (item: Words, cites: readonly unknown[]): boolean => statesNumber(wordsOf(item), cites as readonly Ref[]);
 
-/** A result card without what the masking froze as text: it names elements that no read can check. */
+/** A result card without what no read can check: what the masking froze as text, and every path, since its relationships keep no reference. */
 function referencedOnly(card: StoredAskBlock): { readonly card: StoredAskBlock; readonly dropped: boolean } {
   const rows = card.rows.filter((row) => row.form !== 'frozen');
   const lines = card.lines.filter((line) => line.item?.form !== 'frozen');
-  const paths = card.paths.filter((path) => path.steps.every((step) => step.from.form !== 'frozen' && step.to.form !== 'frozen'));
-  return { card: { ...card, rows, lines, paths }, dropped: rows.length < card.rows.length || lines.length < card.lines.length || paths.length < card.paths.length };
+  return { card: { ...card, rows, lines, paths: [] }, dropped: rows.length < card.rows.length || lines.length < card.lines.length || card.paths.length > 0 };
 }
 
+/** The refusal of a value of another type (`valueNotFitSentence`) names the element by its title, which no reference names. */
+const TITLED_REFUSAL = /; this question needs an? [^;]+\. (?:Nothing was run|That step was not run; the results above stand)\.$/;
+
 /**
- * A stored answer as it may be drawn for a person whose access hides a type: without the figures that count elements it does not hold, without what the model wrote that states a number or cites no element, and without text of an element that
- * no reference names, since none of these can be checked against the source. The server's own sentences stay. `undefined` where nothing is left; `leftOut` where something of the answer was taken out.
+ * A stored answer as it may be drawn for a person whose access hides a type: without the figures that count elements it does not hold, without what the model wrote that states a number or cites no element, and without text of an element or a
+ * relationship that no reference names, since none of these can be checked against the source. The server's own sentences stay. `undefined` where nothing is left; `leftOut` where something of the answer was taken out.
  */
 function withoutUnchecked(answer: StoredAnswer): { readonly answer?: StoredAnswer; readonly leftOut: boolean } {
   let leftOut = false;
@@ -159,7 +161,8 @@ function withoutUnchecked(answer: StoredAnswer): { readonly answer?: StoredAnswe
     if (block.kind === 'table') {
       // the anchor is the title of an element the table was listed from, which no reference names
       const { droppedRows: _dropped, moreNotShown: _more, caption, ...table } = block;
-      const rows = table.rows.filter((row) => row.cites.length > 0 && !row.cells.some((cell) => itemStatesNumber(cell, row.cites)));
+      const headed = !table.columns.some((column) => holdsNumber(wordsOf(column)));
+      const rows = headed ? table.rows.filter((row) => row.cites.length > 0 && !row.cells.some((cell) => itemStatesNumber(cell, row.cites))) : [];
       leftOut ||= rows.length < table.rows.length;
       return rows.length === 0 ? [] : [{ ...table, ...(caption === undefined ? {} : { caption: caption.subject === undefined ? {} : { subject: caption.subject } }), rows }];
     }
@@ -171,6 +174,10 @@ function withoutUnchecked(answer: StoredAnswer): { readonly answer?: StoredAnswe
     }
     const { overview, ...refusal } = block;
     const kept = overview?.filter(checkable) ?? [];
+    if (TITLED_REFUSAL.test(wordsOf(refusal.sentence))) {
+      leftOut = true;
+      return kept.length === 0 ? [] : [{ kind: 'sentences', items: kept }];
+    }
     return [{ ...refusal, ...(kept.length === 0 ? {} : { overview: kept }) }];
   });
   const { coverage: _coverage, ...rest } = answer;
@@ -195,7 +202,7 @@ export function presentThread(read: AssistantThreadRead, maskNow: boolean, curre
   // one press reads the whole thread again, so only the newest turn the source kept unchecked offers it
   const retried = [...read.turns].reverse().find((turn) => checks.of.get(turn.id) === 'unreachable')?.id;
   return {
-    turns: read.turns.map(({ stored, held: _held, heldUnreadable, ...turn }) => {
+    turns: read.turns.map(({ stored, held, heldUnreadable, ...turn }) => {
       const { id, seq, at, route, outcome } = turn;
       const bare = { id, seq, at, route, outcome, ...(stored?.question === undefined ? {} : { question: stored.question }) };
       if (checks.sourceChanged) return { ...bare, unchecked: true };
@@ -206,10 +213,13 @@ export function presentThread(read: AssistantThreadRead, maskNow: boolean, curre
       }
       // what a turn holds cannot be told where its record is not of the stored shape
       if (checks.restricted && heldUnreadable === true) return { ...bare, unchecked: true };
-      if ((checks.of.get(id) ?? 'checked') !== 'checked') return { ...bare, unchecked: true, ...(retried === id ? { retry: true } : {}) };
+      const result = checks.of.get(id);
+      // a turn that holds no reference passes no check, and only what needs none is drawn of it
+      const { entities, relationships } = elementsOfTurn({ held, stored });
+      if (result !== undefined && result !== 'checked' && entities.length + relationships.length > 0) return { ...bare, unchecked: true, ...(retried === id ? { retry: true } : {}) };
       const { citedElements, ...uncited } = turn;
       // where a type is hidden a count may stand only beside the elements it counts, which were read
-      const told = checks.restricted && !checks.of.has(id) ? uncited : { ...uncited, ...(citedElements === undefined ? {} : { citedElements }) };
+      const told = checks.restricted && result !== 'checked' ? uncited : { ...uncited, ...(citedElements === undefined ? {} : { citedElements }) };
       if (stored === undefined) return told;
       const verified = stored.sensitivityVersion !== undefined && currentVersion !== undefined && stored.sensitivityVersion === currentVersion;
       const drawn = checks.restricted && stored.answer !== undefined ? withoutUnchecked(stored.answer) : { answer: stored.answer, leftOut: false };
