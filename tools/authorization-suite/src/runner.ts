@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import ts from 'typescript';
-import { declaresCase, type Load } from './declared.ts';
+import { declaresCase } from './declared.ts';
 import { edited } from './edit.ts';
 import { APPLIED, OUTSIDE, OUTSIDE_SAID, outputOfRun } from './outside.ts';
 import { resultsIn } from './reported.ts';
@@ -63,11 +63,6 @@ function placeOf(file: string): { readonly root: string; readonly within: string
   return { root: file.slice(0, at), within: file.slice(at + 1) };
 }
 
-const loaded: Load = (from, specifier) => {
-  const path = resolve(dirname(from), specifier.replace(/\.js$/, '.ts'));
-  return existsSync(path) ? { path, source: readFileSync(path, 'utf8') } : undefined;
-};
-
 /** What is wrong with a mutant before anything is run; needs no build. */
 export function problemsOf(mutant: Mutant, repository: string): string[] {
   const problems: string[] = [];
@@ -94,7 +89,7 @@ export function problemsOf(mutant: Mutant, repository: string): string[] {
       continue;
     }
     const text = readFileSync(path, 'utf8');
-    if (!declaresCase(text, each.suite, each.declared ?? each.title, each.row, path, loaded)) problems.push(`${mutant.id}: ${each.file} has no case "${each.suite} > ${each.title}"`);
+    if (!declaresCase(text, each.suite, each.title, each.declared)) problems.push(`${mutant.id}: ${each.file} has no case "${each.suite} > ${each.title}"`);
     // a failure that says little more than that an assertion failed would be met by any of them
     if (each.failure.replace(/^AssertionError:?\s*/, '').length < 12) problems.push(`${mutant.id}: the failure recorded for "${each.title}" says too little to tell it from another`);
   }

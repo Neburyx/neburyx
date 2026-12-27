@@ -159,7 +159,10 @@ describe.each(CHANGES)('a Viewer who %s a pattern', (_name, action, request) => 
 });
 
 describe('what a Viewer may not do to a pattern of their own', () => {
-  it.each([CHANGES[0], CHANGES[4], CHANGES[6], CHANGES[7]])('refuses one who %s it, and leaves the table as it was', async (_name, _action, request) => {
+  it.each(['renames', 'shares', 'deletes', 'copies'] as const)('refuses one who %s it, and leaves the table as it was', async (name) => {
+    const change = CHANGES.find(([each]) => each === name);
+    if (change === undefined) throw new Error(`no change named ${name}`);
+    const [, , request] = change;
     const context = await started({ role: 'viewer', granted: true });
     const before = table(context);
     const response = await context.app.inject(request(OWN));

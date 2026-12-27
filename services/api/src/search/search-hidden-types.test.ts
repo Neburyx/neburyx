@@ -274,7 +274,16 @@ describe('a search while what the person may see changes', () => {
     await started.app.close();
   });
 
-  it.each(DIRECTIONS.flatMap(([name, base, other]) => ['exact', 'related', 'evidence', 'startsWith'].map((group) => [group, name, base, other] as const)))('refuses the next page of %s the same way when a type is %s', async (group, _name, base, other) => {
+  it.each([
+    ['exact', 'hidden and then shown again', {}, HIDDEN],
+    ['related', 'hidden and then shown again', {}, HIDDEN],
+    ['evidence', 'hidden and then shown again', {}, HIDDEN],
+    ['startsWith', 'hidden and then shown again', {}, HIDDEN],
+    ['exact', 'shown and then hidden again', HIDDEN, {}],
+    ['related', 'shown and then hidden again', HIDDEN, {}],
+    ['evidence', 'shown and then hidden again', HIDDEN, {}],
+    ['startsWith', 'shown and then hidden again', HIDDEN, {}],
+  ] as const)('refuses the next page of %s the same way when a type is %s', async (group, _name, base, other) => {
     const started = await turning(base, other);
     const first = (await postSearch(started.app, request)).json<{ exact: { ref: unknown }[]; exactNextCursor?: string; related: { nextCursor?: string }; evidence: { nextCursor?: string }; startsWith: { nextCursor?: string } }>();
     const cursor = group === 'exact' ? first.exactNextCursor : first[group as 'related' | 'evidence' | 'startsWith'].nextCursor;

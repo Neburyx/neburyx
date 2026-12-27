@@ -29,14 +29,19 @@ async function opened(words: Words, options: Options = {}) {
   return { body: answer.body, open: oversightOpenResponseSchema.parse(answer.json()) };
 }
 
+const BOTH = [
+  { hidden: 'vault', words: VOCABULARIES[0] },
+  { hidden: 'hangar', words: VOCABULARIES[1] },
+] as const;
+
 describe('an oversight open by a person a type is hidden from', () => {
-  it.each(VOCABULARIES)('leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden', async (words: Words) => {
+  it.each(BOTH)('leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden', async ({ words }) => {
     const { body, open } = await opened(words);
     for (const edges of [open.layout.edges, open.queryContext.loaded.edges]) expect(edges.flatMap((edge) => (edge.ruleId === undefined ? [] : [edge.ruleId]))).toEqual([words.viaItem]);
     expectNoSecret(words, body);
   });
 
-  it.each(VOCABULARIES)('leaves out a derived link whose support has since become hidden, and keeps its ends, where $hidden is hidden', async (words: Words) => {
+  it.each(BOTH)('leaves out a derived link whose support has since become hidden, and keeps its ends, where $hidden is hidden', async ({ words }) => {
     const graph = graphOf(words).set('I-1', [words.Hidden]);
     const { open } = await opened(words, { graph });
     expect(open.layout.nodes.map((node) => node.id)).toEqual(['P-1', 'P-2']);

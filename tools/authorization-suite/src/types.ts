@@ -25,9 +25,8 @@ export interface Case {
   readonly suite: string;
   /** The title as a run reports it. */
   readonly title: string;
-  /** For a row of a table test: the title as the file writes it, and the text of the file that makes this row. */
+  /** For a row of a table test: the title as the file writes it. */
   readonly declared?: string;
-  readonly row?: string;
   /** What the assertion says when the check is gone. A case that fails in another way says nothing about the check. */
   readonly failure: string;
 }

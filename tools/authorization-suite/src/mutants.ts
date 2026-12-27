@@ -22,7 +22,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'expansion by a person a type is hidden from',
       title: 'refuses a hidden label on the anchor and on every neighbor of a page, before its order and limit',
       declared: 'refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit',
-      row: "'a page'",
       failure: 'the condition on the anchor: expected +0 to be 1',
     }, {
       path: 'entity-and-edge-reads',
@@ -30,7 +29,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'edges, evidence and source links for a person a type is hidden from',
       title: 'answers an end of a hidden type with NOT_FOUND, records the refusal and reads nothing',
       declared: 'answers %s with NOT_FOUND, records the refusal and reads nothing',
-      row: "'an end of a hidden type'",
       failure: "expected [ 'SHOW INDEXES YIELD type, entityType, labelsOrTypes, properties, state",
     }, {
       path: 'paths',
@@ -44,7 +42,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'linked entities and shared attributes for a person a type is hidden from',
       title: 'answers a restricted anchor type as an undeclared one, and reads nothing',
       declared: 'answers %s as an undeclared one, and reads nothing',
-      row: "'a restricted anchor type'",
       failure: "expected [ 400, 'INVALID_REQUEST' ] to deeply equal [ 404, 'NOT_FOUND' ]",
     }, {
       path: 'oversight',
@@ -58,7 +55,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'an oversight open by a person a type is hidden from',
       title: 'leaves out a derived link that passes through something hidden, and keeps the one that does not, where vault is hidden',
       declared: 'leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden',
-      row: "hidden: 'vault'",
       failure: "expected [ 'through-item', 'through-vault' ] to deeply equal [ 'through-item' ]",
     }, {
       path: 'ask',
@@ -93,7 +89,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a source with no grant',
       title: 'answers POST /v1/search/entities as a source that is not configured, and reads nothing',
       declared: 'answers $label as a source that is not configured, and reads nothing',
-      row: "label: 'POST /v1/search/entities'",
       failure: 'expected { status: 200, body:',
     }, {
       path: 'search',
@@ -101,7 +96,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a source with no grant',
       title: 'answers POST /v1/search/entities/more as a source that is not configured, and reads nothing',
       declared: 'answers $label as a source that is not configured, and reads nothing',
-      row: "label: 'POST /v1/search/entities/more'",
       failure: 'expected { status: 409, body:',
     }, {
       path: 'expand',
@@ -251,7 +245,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'edges, evidence and source links for a person a type is hidden from',
       title: 'answers a hidden relationship type with NOT_FOUND, records the refusal and reads nothing',
       declared: 'answers %s with NOT_FOUND, records the refusal and reads nothing',
-      row: "'a hidden relationship type'",
       failure: "expected [ 'SHOW INDEXES YIELD type, entityType, labelsOrTypes, properties, state",
     }, {
       path: 'paths',
@@ -395,7 +388,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'access to the source withdrawn after the check in front of a request',
       title: 'answers a degree preview as not found, with nothing read',
       declared: 'answers %s as not found, with nothing read',
-      row: "'a degree preview'",
       failure: 'expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"total',
     }, {
       path: 'derived-links',
@@ -411,7 +403,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'access to the source withdrawn after the check in front of a request',
       title: 'answers a path search as not found, with nothing read',
       declared: 'answers %s as not found, with nothing read',
-      row: "'a path search'",
       failure: "expected [ 'schema-indexes', 'shortest-paths-count', 'shortest-paths' ] to deeply equal []",
     }, {
       path: 'entity-and-edge-reads',
@@ -466,7 +457,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[POST /v1/graph/expand answered 400 INVALID_REQUEST]',
     }, {
       path: 'counts',
@@ -474,7 +464,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[POST /v1/graph/preview-expansion answered 400 INVALID_REQUEST]',
     }, {
       path: 'derived-links',
@@ -482,7 +471,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[POST /v1/graph/derived-neighbors answered 400 INVALID_REQUEST]',
     }, {
       path: 'entity-and-edge-reads',
@@ -490,7 +478,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[GET /v1/entities/:sourceId/:entityType/:stableId answered 404 NOT_FOUND]',
     }, {
       path: 'paths',
@@ -498,7 +485,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[POST /v1/graph/paths answered 400 INVALID_REQUEST]',
     }, {
       path: 'patterns-and-templates',
@@ -506,7 +492,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[POST /v1/patterns/run answered 400 INVALID_REQUEST]',
     }, {
       path: 'listings',
@@ -514,7 +499,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[GET /v1/sources answered 200 after latestChecksFor and listSources]',
     }, {
       path: 'outside-lookups',
@@ -522,7 +506,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[POST /v1/lookup/send answered 400 INVALID_REQUEST]',
     }, {
       path: 'exports',
@@ -530,7 +513,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[POST /v1/investigations/:id/exports answered 400 INVALID_REQUEST]',
     }, {
       path: 'evidence-packs',
@@ -538,7 +520,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with the evidence extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with the evidence extension'",
       failure: '[GET /v1/evidence-packs/:id answered 503 EVIDENCE_UNAVAILABLE]',
     }],
   },
@@ -562,7 +543,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'expansion by a person a type is hidden from',
       title: 'refuses a hidden label on the anchor and on every neighbor of a page, before its order and limit',
       declared: 'refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit',
-      row: "'a page'",
       failure: 'the condition on the anchor: expected +0 to be 1',
     }, {
       path: 'counts',
@@ -594,7 +574,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'pattern runs for a person a type is hidden from',
       title: 'refuse a hidden label on the anchor and on every node read by one step',
       declared: 'refuse a hidden label on the anchor and on every node read by %s',
-      row: "'one step'",
       failure: 'the condition on the anchor: expected +0 to be 1',
     }],
   },
@@ -618,7 +597,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'expansion by a person a type is hidden from',
       title: 'refuses a hidden label on the anchor and on every neighbor of a filtered page, before its order and limit',
       declared: 'refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit',
-      row: "'a filtered page'",
       failure: 'the condition on the anchor: expected +0 to be 1',
     }, {
       path: 'entity-and-edge-reads',
@@ -664,7 +642,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the entity read of a person a type is hidden from',
       title: 'answers nothing from a row that holds a hidden label',
       declared: 'answers nothing from a row that holds %s',
-      row: "'a hidden label'",
       failure: "expected 'answered' to be 'refused",
     }, {
       path: 'search',
@@ -781,7 +758,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'an export of a person the source masks and the masking floor does not',
       title: 'of a view is kept as masked and says so, though it holds no property to mask',
       declared: 'of a %s is kept as masked and says so, though it holds no property to mask',
-      row: "'view'",
       failure: 'expected false to be true',
     }],
   },
@@ -804,7 +780,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a gate read that says mask: false',
       title: 'is masked with no permission',
       declared: 'is masked with %s',
-      row: "'no permission'",
       failure: 'expected \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p-1"},"display":{"ti',
     }],
   },
@@ -828,7 +803,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/expand with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/expand'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
@@ -837,7 +811,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/preview-expansion with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/preview-expansion'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'derived-links',
@@ -846,7 +819,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/derived-neighbors with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/derived-neighbors'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
@@ -855,7 +827,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/entities/lookup with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/entities/lookup'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'paths',
@@ -864,7 +835,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/paths with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/paths'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -872,7 +842,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/patterns/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -880,7 +849,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/templates/:id/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/templates/:id/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -888,7 +856,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/:id/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/patterns/:id/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -896,7 +863,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/preview with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/patterns/preview'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -904,7 +870,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/validate with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/patterns/validate'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'outside-lookups',
@@ -912,7 +877,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/lookup/prepare with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/lookup/prepare'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'outside-lookups',
@@ -920,7 +884,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/lookup/send with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/lookup/send'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'exports',
@@ -928,7 +891,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/investigations/:id/exports with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/investigations/:id/exports'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'exports',
@@ -936,7 +898,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/exports/:id/download with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/exports/:id/download'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'evidence-packs',
@@ -944,7 +905,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/investigations/:id/evidence-packs with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/investigations/:id/evidence-packs'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'evidence-packs',
@@ -952,7 +912,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/evidence-packs/:id with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/evidence-packs/:id'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'evidence-packs',
@@ -960,7 +919,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/evidence-packs/:id/download with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/evidence-packs/:id/download'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }],
   },
@@ -1116,7 +1074,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the counts of a person the policy masks',
       title: 'refuses an expansion filtered by a masked property before any read, a count and a degree read included',
       declared: 'refuses an expansion %s by a masked property before any read, a count and a degree read included',
-      row: "'filtered'",
       failure: "expected [ 404, 'NOT_FOUND' ] to deeply equal [ 400, 'INVALID_REQUEST' ]",
     }, {
       path: 'derived-links',
@@ -1169,7 +1126,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the cursor of an expansion under a role policy',
       title: 'is CURSOR_INVALIDATED and runs no statement when the grants of the person change',
       declared: 'is CURSOR_INVALIDATED and runs no statement when %s',
-      row: "'the grants of the person change'",
       failure: "expected { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, pageSize: 2",
     }, {
       path: 'patterns-and-templates',
@@ -1260,7 +1216,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a search while what the person may see changes',
       title: 'is refused whichever single question after its first finds a type shown and then hidden again',
       declared: 'is refused whichever single question after its first finds a type %s',
-      row: "'shown and then hidden again'",
       failure: 'expected { question: 3, status: 200',
     }, {
       path: 'expand',
@@ -1269,7 +1224,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a reveal that begins to hold between the plan of a request and its reads',
       title: 'refuses an expansion as changed, though it was planned masked',
       declared: 'refuses %s as changed, though it was planned masked',
-      row: "'an expansion'",
       failure: '{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"pageSize":2,"nodes":[{"r',
     }, {
       path: 'counts',
@@ -1290,7 +1244,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a reveal that begins to hold between the plan of a request and its reads',
       title: 'refuses an entity read as changed, though it was planned masked',
       declared: 'refuses %s as changed, though it was planned masked',
-      row: "'an entity read'",
       failure: '{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"display":{"title":"p1',
     }],
   },
@@ -1307,7 +1260,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/search/entities with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/search/entities'",
       failure: 'expected { body: { kept: 1 }, query: {} } to match object',
     }, {
       path: 'search',
@@ -1315,7 +1267,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/search/entities/more with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/search/entities/more'",
       failure: 'expected { body: { kept: 1 }, query: {} } to match object',
     }, {
       path: 'expand',
@@ -1324,7 +1275,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/expand with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/expand'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
@@ -1333,7 +1283,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/preview-expansion with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/preview-expansion'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
@@ -1342,7 +1291,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/coverage with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/coverage'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'derived-links',
@@ -1351,7 +1299,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/derived-neighbors with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/derived-neighbors'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
@@ -1360,7 +1307,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/entities/:sourceId/:entityType/:stableId with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/entities/:sourceId/:entityType/:stableId'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
@@ -1369,7 +1315,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/entities/lookup with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/entities/lookup'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
@@ -1378,7 +1323,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/edges/:ref with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/edges/:ref'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
@@ -1387,7 +1331,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/source-links/:ref with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/source-links/:ref'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
@@ -1396,7 +1339,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/read-refs with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/read-refs'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'paths',
@@ -1405,7 +1347,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/paths with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/graph/paths'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1413,7 +1354,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/patterns/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1421,7 +1361,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/templates/:id/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/templates/:id/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1429,7 +1368,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/:id/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/patterns/:id/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1437,7 +1375,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/preview with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/patterns/preview'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1445,7 +1382,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/validate with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/patterns/validate'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'outside-lookups',
@@ -1453,7 +1389,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/lookup/prepare with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/lookup/prepare'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'outside-lookups',
@@ -1461,7 +1396,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/lookup/send with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/lookup/send'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'exports',
@@ -1469,7 +1403,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/investigations/:id/exports with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/investigations/:id/exports'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'exports',
@@ -1477,7 +1410,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/exports/:id/download with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/exports/:id/download'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'evidence-packs',
@@ -1485,7 +1417,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/investigations/:id/evidence-packs with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'POST /v1/investigations/:id/evidence-packs'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'evidence-packs',
@@ -1493,7 +1424,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/evidence-packs/:id with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/evidence-packs/:id'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'evidence-packs',
@@ -1501,7 +1431,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/evidence-packs/:id/download with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
-      row: "'GET /v1/evidence-packs/:id/download'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'ask',
@@ -1574,7 +1503,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'search, type-ahead and filtering by a person a type is hidden from, over a precomputed degree',
       title: 'targets no degree property in a search, its related records and facets included',
       declared: 'targets no degree property in %s, its related records and facets included',
-      row: "'a search'",
       failure: 'n.`owned` IN [$text, $textInteger]',
     }, {
       path: 'expand',
@@ -1583,7 +1511,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a read by a person a type is hidden from, of records that hold a precomputed degree',
       title: 'answers an expansion with nothing of it, where a person nothing is hidden from gets it',
       declared: 'answers %s with nothing of it, where a person nothing is hidden from gets it',
-      row: "'an expansion'",
       failure: 'expected \'{"ref":{"sourceId":"demo","entityType":"maker","stableId":"A-1"},"pageSize":25',
     }, {
       path: 'paths',
@@ -1591,7 +1518,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a read by a person a type is hidden from, of records that hold a precomputed degree',
       title: 'answers a path search with nothing of it, where a person nothing is hidden from gets it',
       declared: 'answers %s with nothing of it, where a person nothing is hidden from gets it',
-      row: "'a path search'",
       failure: 'expected \'{"status":"ok","paths":[{"hops":1,"steps":[{"from":{"sourceId":"demo","entityTyp',
     }, {
       path: 'counts',
@@ -1606,7 +1532,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'an entity read by a person a type is hidden from',
       title: 'holds no precomputed degree or its date when the record is read as person',
       declared: 'holds no precomputed degree or its date when the record is read as %s',
-      row: "'person'",
       failure: "expected [ 'id', 'name', 'owned', 'ownedAt', 'state' ] to not include 'owned",
     }, {
       path: 'outside-lookups',
@@ -1621,7 +1546,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'exports and evidence of a person a relationship type is hidden from, of a widget that holds a precomputed degree',
       title: 'writes nothing of it into a json export of a view',
       declared: 'writes nothing of it into a %s export of a view',
-      row: "'json'",
       failure: 'expected \'{\\n  "header"',
     }, {
       path: 'evidence-packs',
@@ -1663,7 +1587,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'shortest paths for a person a type is hidden from',
       title: 'answers an end of a hidden type as a missing one',
       declared: 'answers %s as a missing one',
-      row: "'an end of a hidden type'",
       failure: "expected [ 200, undefined ] to deeply equal [ 404, 'NOT_FOUND' ]",
     }, {
       path: 'entity-and-edge-reads',
@@ -1742,7 +1665,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the entity read of a person a type is hidden from',
       title: 'answers nothing from a row that holds a relationship of a hidden type',
       declared: 'answers nothing from a row that holds %s',
-      row: "'a relationship of a hidden type'",
       failure: "expected 'answered' to be 'refused",
     }, {
       path: 'patterns-and-templates',
@@ -1827,7 +1749,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'shortest paths for a person a type is hidden from',
       title: 'answers an end of a hidden type as a missing one',
       declared: 'answers %s as a missing one',
-      row: "'an end of a hidden type'",
       failure: "expected [ 400, 'INVALID_REQUEST' ] to deeply equal [ 404, 'NOT_FOUND' ]",
     }, {
       path: 'entity-and-edge-reads',
@@ -1835,7 +1756,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person a type is hidden from asks for something of it',
       title: 'is answered an entity read by a token as for a type the source does not declare',
       declared: 'is answered %s as for a type the source does not declare',
-      row: "'an entity read by a token'",
       failure: 'expected [ 400, [], undefined ] to deeply equal [ 404, [], undefined ]',
     }],
   },
@@ -1888,7 +1808,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision that changes for one read alone',
       title: 'refuses an expansion as changed',
       declared: 'refuses %s as changed',
-      row: "'an expansion'",
       failure: 'read 1: expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"}',
     }, {
       path: 'entity-and-edge-reads',
@@ -1897,7 +1816,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision that changes for one read alone',
       title: 'refuses an entity read as changed',
       declared: 'refuses %s as changed',
-      row: "'an entity read'",
       failure: 'read 1: expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"}',
     }, {
       path: 'exports',
@@ -1905,7 +1823,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a file or a capture while what may be seen changes after its plan',
       title: 'is refused once masking begins: an export of a view',
       declared: 'is refused once masking begins: $name',
-      row: "'an export of a view'",
       failure: 'expected false to be true',
     }, {
       path: 'evidence-packs',
@@ -1913,7 +1830,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a file or a capture while what may be seen changes after its plan',
       title: 'is refused once masking begins: an evidence capture',
       declared: 'is refused once masking begins: $name',
-      row: "'an evidence capture'",
       failure: 'expected { text: \'[{"ref":{"sourceId":"demo","entityType":"widget","stableId":"W-1"},"disp',
     }],
   },
@@ -1937,7 +1853,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a reveal that begins to hold between the plan of a request and its reads',
       title: 'refuses an expansion as changed, though it was planned masked',
       declared: 'refuses %s as changed, though it was planned masked',
-      row: "'an expansion'",
       failure: '{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"pageSize":2,"nodes":[{"r',
     }, {
       path: 'entity-and-edge-reads',
@@ -1945,7 +1860,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a gate read that says mask: false',
       title: 'is masked with no permission',
       declared: 'is masked with %s',
-      row: "'no permission'",
       failure: 'expected \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p-1"},"display":{"ti',
     }],
   },
@@ -1968,7 +1882,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a search while what the person may see changes',
       title: 'answers a next page of exact that fails as a whole the same way',
       declared: 'answers a next page of %s that fails as a whole the same way',
-      row: "['exact', 'entity-search']",
       failure: 'expected 503 to be 409',
     }],
   },
@@ -1985,7 +1898,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a search while what the person may see changes',
       title: 'refuses the next page of exact the same way when a type is shown and then hidden again',
       declared: 'refuses the next page of %s the same way when a type is %s',
-      row: "'shown and then hidden again'",
       failure: 'expected { question: 2, status: 200',
     }],
   },
@@ -2217,7 +2129,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a filtered expansion, the lookup of its anchor and its count as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
-      row: "'a filtered expansion, the lookup of its anchor and its count'",
       failure: "expected [ [ 'MATCH (a:`Person`) USING INDEX SEEK a:`Person`(`id`) WHERE a.`id` IN",
     }, {
       path: 'counts',
@@ -2225,7 +2136,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a degree preview as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
-      row: "'a degree preview'",
       failure: 'the decisions that refuse as changed: expected +0 to be 1',
     }, {
       path: 'paths',
@@ -2233,7 +2143,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a path search and its estimate as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
-      row: "'a path search and its estimate'",
       failure: "expected [ [ 'MATCH (a:`Person`) USING INDEX SEEK a:`Person`(`id`) WHERE a.`id` IN",
     }, {
       path: 'patterns-and-templates',
@@ -2241,7 +2150,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a pattern run and its estimate as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
-      row: "'a pattern run and its estimate'",
       failure: "expected [ [ 'MATCH (a:`Person`) USING INDEX SEEK a:`Person`(`id`) WHERE a.`id` IN",
     }, {
       path: 'entity-and-edge-reads',
@@ -2255,7 +2163,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a file or a capture while what may be seen changes after its plan',
       title: 'is refused once a type becomes hidden: an export of a view',
       declared: 'is refused once a type becomes hidden: $name',
-      row: "'an export of a view'",
       failure: 'the answer of a reading planned before the change: expected { text',
     }, {
       path: 'evidence-packs',
@@ -2263,7 +2170,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a file or a capture while what may be seen changes after its plan',
       title: 'is refused once a type becomes hidden: an evidence capture',
       declared: 'is refused once a type becomes hidden: $name',
-      row: "'an evidence capture'",
       failure: 'expected { text: \'[{"ref":{"sourceId":"demo","entityType":"widget","stableId":"W-1"},"disp',
     }],
   },
@@ -2280,7 +2186,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a Viewer saving a pattern',
       title: 'is refused for a definition that asks for its start, with or without the grant, and nothing is written',
       declared: 'is refused for %s, with or without the grant, and nothing is written',
-      row: "'a definition that asks for its start'",
       failure: 'expected 201 to be 403',
     }, {
       path: 'outside-lookups',
@@ -2321,7 +2226,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a Viewer saving a pattern',
       title: 'is refused for a definition that asks for its start, with or without the grant, and nothing is written',
       declared: 'is refused for %s, with or without the grant, and nothing is written',
-      row: "'a definition that asks for its start'",
       failure: 'expected 201 to be 403',
     }, {
       path: 'outside-lookups',
@@ -2385,7 +2289,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a filtered expansion, the lookup of its anchor and its count as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
-      row: "'a filtered expansion, the lookup of its anchor and its count'",
       failure: "expected [ [ 'MATCH (a:`Person`) USING INDEX SEEK a:`Person`(`id`) WHERE a.`id` IN",
     }],
   },
@@ -2402,7 +2305,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision that changes for one read alone',
       title: 'refuses an expansion as changed',
       declared: 'refuses %s as changed',
-      row: "'an expansion'",
       failure: 'read 1: expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"}',
     }],
   },
@@ -2419,7 +2321,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision that changes for one read alone',
       title: 'refuses an expansion as changed',
       declared: 'refuses %s as changed',
-      row: "'an expansion'",
       failure: 'read 2: expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"}',
     }],
   },
@@ -2453,7 +2354,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a filtered expansion, the lookup of its anchor and its count as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
-      row: "'a filtered expansion, the lookup of its anchor and its count'",
       failure: "expected [ [ 'MATCH (a:`Person`) USING INDEX SEEK a:`Person`(`id`) WHERE a.`id` IN",
     }],
   },
@@ -2486,7 +2386,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the counts of a person the policy masks',
       title: 'refuses an expansion ranked by a masked property before any read, a count and a degree read included',
       declared: 'refuses an expansion %s by a masked property before any read, a count and a degree read included',
-      row: "'ranked'",
       failure: "expected [ { sourceId: 'demo', templateId: 'schema-indexes', templateVersion: '1",
     }],
   },
@@ -2503,7 +2402,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a path search and its estimate as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
-      row: "'a path search and its estimate'",
       failure: "expected [ [ 'MATCH (a:`Person`) USING INDEX SEEK a:`Person`(`id`) WHERE a.`id` IN",
     }],
   },
@@ -2527,7 +2425,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/entities/lookup',
       title: 'refuses a raw value as a reference with the same body as any other bad reference',
       declared: 'refuses %s with the same body as any other bad reference',
-      row: "'a raw value as a reference'",
       failure: 'expected 200 to be 400',
     }],
   },
@@ -2552,7 +2449,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/graph/read-refs: entities',
       title: 'refuses a reference of a keyed type that is not a token and reads nothing',
       declared: 'refuses %s and reads nothing',
-      row: "'a reference of a keyed type that is not a token'",
       failure: 'expected 200 to be 400',
     }],
   },
@@ -2839,7 +2735,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a degree preview answered from the cache while the reveal changes',
       title: 'is refused as changed, with no read, when the reveal is withdrawn',
       declared: 'is refused as changed, with no read, when the reveal is %s',
-      row: "'withdrawn'",
       failure: '{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"total":{"value":0,"quali',
     }],
   },
@@ -2856,7 +2751,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a degree preview and the coverage counted from it, kept under one version and one masking',
       title: 'is refused as changed, and not kept, when a type is hidden by the time it would be kept, under the version it was read under',
       declared: 'is refused as changed, and not kept, when %s',
-      row: "'a type is hidden by the time it would be kept, under the version it was read under'",
       failure: '{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"total":{"value":0,"quali',
     }],
   },
@@ -2888,7 +2782,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a degree preview and the coverage counted from it, kept under one version and one masking',
       title: 'is refused as changed, and not kept, when the version moves while it is read and has moved back by the time it would be kept',
       declared: 'is refused as changed, and not kept, when %s',
-      row: "'the version moves while it is read and has moved back by the time it would be kept'",
       failure: '{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"total":{"value":0,"quali',
     }],
   },
@@ -3152,7 +3045,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision that changes for one read alone',
       title: 'refuses the derived neighbors and the lookup of their anchor as changed',
       declared: 'refuses %s as changed',
-      row: "'the derived neighbors and the lookup of their anchor'",
       failure: 'read 2: expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"}',
     }],
   },
@@ -3169,7 +3061,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'edges, evidence and source links for a person a type is hidden from',
       title: 'answers an end of a hidden type with NOT_FOUND, records the refusal and reads nothing',
       declared: 'answers %s with NOT_FOUND, records the refusal and reads nothing',
-      row: "'an end of a hidden type'",
       failure: "expected [ 400, 'INVALID_REQUEST' ] to deeply equal [ 404, 'NOT_FOUND' ]",
     }],
   },
@@ -3193,7 +3084,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'exports of a person a type is hidden from',
       title: 'answers a row of a hidden type as it answers one the source never declared, and asks nothing about it',
       declared: 'answers %s as it answers one the source never declared, and asks nothing about it',
-      row: "'a row of a hidden type'",
       failure: 'expected 404 to be 400',
     }, {
       path: 'evidence-packs',
@@ -3286,7 +3176,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision that changes for one read alone',
       title: 'refuses a read of references as changed',
       declared: 'refuses %s as changed',
-      row: "'a read of references'",
       failure: 'read 1: expected [ 200, \'{"nodes":[{"ref":{"sourceId":"demo","entityType":"person","stable',
     }],
   },
@@ -3304,7 +3193,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision that changes for one read alone',
       title: 'refuses an aggregate relationship as changed',
       declared: 'refuses %s as changed',
-      row: "'an aggregate relationship'",
       failure: 'read 1: expected [ 200, \'{"ref":{"sourceId":"demo","aggregate":{"type":"USES","from":{"sou',
     }],
   },
@@ -3322,7 +3210,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision that changes for one read alone',
       title: 'refuses an entity read as changed',
       declared: 'refuses %s as changed',
-      row: "'an entity read'",
       failure: 'read 1: expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"}',
     }],
   },
@@ -3436,7 +3323,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'what a Viewer may not do to a pattern of their own',
       title: 'refuses one who renames it, and leaves the table as it was',
       declared: 'refuses one who %s it, and leaves the table as it was',
-      row: "'renames'",
       failure: 'expected [ 200, undefined ] to deeply equal',
     }, {
       path: 'patterns-and-templates',
@@ -3444,7 +3330,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'what a Viewer may not do to a pattern of their own',
       title: 'refuses one who shares it, and leaves the table as it was',
       declared: 'refuses one who %s it, and leaves the table as it was',
-      row: "'shares'",
       failure: 'expected [ 200, undefined ] to deeply equal',
     }],
   },
@@ -3467,7 +3352,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'what a Viewer may not do to a pattern of their own',
       title: 'refuses one who deletes it, and leaves the table as it was',
       declared: 'refuses one who %s it, and leaves the table as it was',
-      row: "'deletes'",
       failure: 'expected [ 200, undefined ] to deeply equal',
     }],
   },
@@ -3490,7 +3374,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'what a Viewer may not do to a pattern of their own',
       title: 'refuses one who copies it, and leaves the table as it was',
       declared: 'refuses one who %s it, and leaves the table as it was',
-      row: "'copies'",
       failure: 'expected [ 201, undefined ] to deeply equal',
     }],
   },
@@ -3537,7 +3420,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'linked entities and shared attributes for a person a type is hidden from',
       title: 'answers a preset of a restricted type as an undeclared one, and reads nothing',
       declared: 'answers %s as an undeclared one, and reads nothing',
-      row: "'a preset of a restricted type'",
       failure: "expected [ 400, 'INVALID_REQUEST' ] to deeply equal [ 404, 'NOT_FOUND' ]",
     }],
   },
@@ -3721,7 +3603,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/patterns/run with a condition on a masked property',
       title: 'refuses a first run with the property, before any read',
       declared: 'refuses %s with the property, before any read',
-      row: "'a first run'",
       failure: "expected { code: 'INVALID_REQUEST' } to match object { code: 'INVALID_REQUEST', details",
     }],
   },
@@ -3738,7 +3619,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/patterns/run with a condition on a masked property',
       title: 'refuses a first run with the property, before any read',
       declared: 'refuses %s with the property, before any read',
-      row: "'a first run'",
       failure: "expected { code: 'INVALID_REQUEST' } to match object { code: 'INVALID_REQUEST', details",
     }, {
       path: 'ask',
@@ -3774,7 +3654,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the masking the policy puts on the source alone, at a validation and a preview',
       title: 'judges POST /v1/patterns/preview, which names a condition on a masked property whatever mask the request says',
       declared: 'judges POST /v1/patterns/%s, which names a condition on a masked property whatever mask the request says',
-      row: "'preview'",
       failure: "expected { status: 'ok', preview: { start: { type: 'maker', name: 'Maker', text: 'Start",
     }],
   },
@@ -3792,7 +3671,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the masking the policy puts on the source alone, at a validation and a preview',
       title: 'judges POST /v1/patterns/validate, which names a condition on a masked property whatever mask the request says',
       declared: 'judges POST /v1/patterns/%s, which names a condition on a masked property whatever mask the request says',
-      row: "'validate'",
       failure: "expected { status: 'ok' } to deeply equal { status: 'invalid', problems: [ { path",
     }],
   },
@@ -3884,7 +3762,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a write of a pattern with a condition on personal data',
       title: 'refuses sharing a stored pattern with the property, and writes nothing',
       declared: 'refuses %s a stored pattern with the property, and writes nothing',
-      row: "'sharing'",
       failure: "expected undefined to match object { code: 'INVALID_REQUEST', details: { reason",
     }],
   },
@@ -3901,7 +3778,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a write of a pattern with a condition on personal data',
       title: 'refuses copying a stored pattern with the property, and writes nothing',
       declared: 'refuses %s a stored pattern with the property, and writes nothing',
-      row: "'copying'",
       failure: "expected undefined to match object { code: 'INVALID_REQUEST', details: { reason",
     }],
   },
@@ -3933,7 +3809,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a saved run whose access changes between the checks made before it reads',
       title: 'answers a definition as a conflict to try again, reading nothing, never as not valid or not there',
       declared: 'answers %s as a conflict to try again, reading nothing, never as not valid or not there',
-      row: "'a definition'",
       failure: "expected [ 400, { error: { code: 'INVALID_REQUEST', message: 'The request is not valid.",
     }],
   },
@@ -3950,7 +3825,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a saved run whose access changes between the checks made before it reads',
       title: 'answers a saved preset run as a conflict to try again, reading nothing, never as not valid or not there',
       declared: 'answers %s as a conflict to try again, reading nothing, never as not valid or not there',
-      row: "'a saved preset run'",
       failure: "expected [ 404, { error: { code: 'NOT_FOUND', message: 'Not found.', retryable: false",
     }],
   },
@@ -3967,7 +3841,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a saved run whose access changes between the checks made before it reads',
       title: 'answers a definition as a conflict to try again, reading nothing, never as not valid or not there',
       declared: 'answers %s as a conflict to try again, reading nothing, never as not valid or not there',
-      row: "'a definition'",
       failure: "expected [ 400, { error: { code: 'INVALID_REQUEST', message: 'The request is not valid.",
     }],
   },
@@ -3984,7 +3857,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/patterns/run with a condition on a masked property',
       title: 'refuses the run as changed, with no read, when masking of the source ends after it is planned',
       declared: 'refuses the run as changed, with no read, when masking of the source %s after it is planned',
-      row: "'ends'",
       failure: 'expected 200 to be 409',
     }],
   },
@@ -4001,7 +3873,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a linked-entities run and its estimate as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
-      row: "'a linked-entities run and its estimate'",
       failure: "expected [ [ 'MATCH (a:`Person`) USING INDEX SEEK a:`Person`(`id`) WHERE a.`id` IN",
     }],
   },
@@ -4055,7 +3926,6 @@ export const mutants: readonly Mutant[] = [
       suite: "a replay of an export after the person's access changed",
       title: 'answers NOT_FOUND once the access to the source was removed, and sends no stored answer',
       declared: 'answers %s, and sends no stored answer',
-      row: "'NOT_FOUND once the access to the source was removed'",
       failure: 'expected 409 to be 404',
     }],
   },
@@ -4073,7 +3943,6 @@ export const mutants: readonly Mutant[] = [
       suite: "a replay of an export after the person's access changed",
       title: 'answers CONFLICT once the version changed, and sends no stored answer',
       declared: 'answers %s, and sends no stored answer',
-      row: "'CONFLICT once the version changed'",
       failure: 'expected 201 to be 409',
     }, {
       path: 'patterns-and-templates',
@@ -4336,7 +4205,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a person with no role',
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
-      row: "'with no extension'",
       failure: '[GET /v1/me answered 200 after deployment and listSources]',
     }],
   },
@@ -4353,7 +4221,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/lookup/prepare for a person with a hidden type',
       title: 'answers a hidden type as one the source does not declare where no destination takes it, with one denied event, no read and no approval',
       declared: 'answers a hidden type as one the source does not declare where %s, with one denied event, no read and no approval',
-      row: "'no destination takes it'",
       failure: 'expected 400 to be 404',
     }],
   },
@@ -4524,7 +4391,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'POST /v1/investigations/{id}/evidence-packs',
       title: 'answers ACCESS_DENIED once the person is a Viewer to a replay of a capture, with no stored answer and no second pack',
       declared: 'answers %s to a replay of a capture, with no stored answer and no second pack',
-      row: "'ACCESS_DENIED once the person is a Viewer'",
       failure: 'expected 201 to be 403',
     }],
   },
@@ -4556,7 +4422,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a read of a pack that is served',
       title: 'answers the summary of a pack to a Viewer with a refusal, before any byte is read',
       declared: 'answers the %s of a pack to a Viewer with a refusal, before any byte is read',
-      row: "'summary'",
       failure: 'expected 200 to be 403',
     }, {
       path: 'evidence-packs',
@@ -4564,7 +4429,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a read of a pack that is served',
       title: 'answers the download of a pack to a Viewer with a refusal, before any byte is read',
       declared: 'answers the %s of a pack to a Viewer with a refusal, before any byte is read',
-      row: "'download'",
       failure: 'expected 200 to be 403',
     }],
   },
@@ -4581,7 +4445,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a stored pack read after what it was captured under has changed',
       title: 'refuses the read to a person who may not read the source any more, whatever version they are under',
       declared: 'refuses the %s to a person who may not read the source any more, whatever version they are under',
-      row: "'read'",
       failure: "expected 'answered' to be 'ACCESS_DENIED",
     }, {
       path: 'evidence-packs',
@@ -4589,7 +4452,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a stored pack read after what it was captured under has changed',
       title: 'refuses the download to a person who may not read the source any more, whatever version they are under',
       declared: 'refuses the %s to a person who may not read the source any more, whatever version they are under',
-      row: "'download'",
       failure: "expected 'answered' to be 'ACCESS_DENIED",
     }],
   },
@@ -4647,7 +4509,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a stored pack read after what it was captured under has changed',
       title: 'refuses the read under another version of the policy than the pack was captured under',
       declared: 'refuses the %s under another version of the policy than the pack was captured under',
-      row: "'read'",
       failure: "expected 'answered' to be 'ACCESS_DENIED",
     }, {
       path: 'evidence-packs',
@@ -4655,7 +4516,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a stored pack read after what it was captured under has changed',
       title: 'refuses the download under another version of the policy than the pack was captured under',
       declared: 'refuses the %s under another version of the policy than the pack was captured under',
-      row: "'download'",
       failure: "expected 'answered' to be 'ACCESS_DENIED",
     }],
   },
@@ -4672,7 +4532,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a stored pack read after what it was captured under has changed',
       title: 'refuses the read once the source of the investigation is another than the pack was captured from',
       declared: 'refuses the %s once the source of the investigation is another than the pack was captured from',
-      row: "'read'",
       failure: "expected 'answered' to be 'ACCESS_DENIED",
     }, {
       path: 'evidence-packs',
@@ -4680,7 +4539,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a stored pack read after what it was captured under has changed',
       title: 'refuses the download once the source of the investigation is another than the pack was captured from',
       declared: 'refuses the %s once the source of the investigation is another than the pack was captured from',
-      row: "'download'",
       failure: "expected 'answered' to be 'ACCESS_DENIED",
     }],
   },
@@ -4698,7 +4556,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a read of a pack that is served',
       title: 'refuses the summary of a pack captured unmasked to a person the policy masks now',
       declared: 'refuses the %s of a pack captured unmasked to a person the policy masks now',
-      row: "'summary'",
       failure: 'expected 200 to be 403',
     }, {
       path: 'evidence-packs',
@@ -4707,7 +4564,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'a read of a pack that is served',
       title: 'refuses the download of a pack captured unmasked to a person the policy masks now',
       declared: 'refuses the %s of a pack captured unmasked to a person the policy masks now',
-      row: "'download'",
       failure: 'expected 200 to be 403',
     }],
   },
@@ -4739,7 +4595,6 @@ export const mutants: readonly Mutant[] = [
       suite: "who may open another person's investigation",
       title: 'refuses a person of the role investigator, with a denied event and nothing of it',
       declared: 'refuses a person of the role %s, with a denied event and nothing of it',
-      row: "'investigator'",
       failure: "expected [ 200, undefined ] to deeply equal [ 403, 'ACCESS_DENIED' ]",
     }, {
       path: 'oversight',
@@ -4747,7 +4602,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'who may ask for the oversight list',
       title: 'refuses a person of the role investigator, with a denied event and nothing read',
       declared: 'refuses a person of the role %s, with a denied event and nothing read',
-      row: "'investigator'",
       failure: "expected [ 200, undefined, [ 'items'",
     }],
   },

@@ -91,7 +91,11 @@ Every cell the register fills needs a mutant: `pnpm test` in this package fails 
 mutant makes fail.
 
 `pnpm test` in this package checks, without running a mutant, that each one still matches its source and names tests
-that are there.
+that are there. It reads a test file without running it, so it accepts only plain forms and fails on anything else: a
+literal title in a plain `it` or `test`, at the top of the file or in a plain `describe`, or `it.each` over a list
+written out in place or in a `const` of the same file that cannot change (`as const` or `readonly`), with `%s` and
+`$name` filled from literal strings. A plain test and a `beforeEach` or `beforeAll` take no parameter. It reads that
+one file: a case that another module sets aside is found by a run.
 
 ### What a run does differently
 

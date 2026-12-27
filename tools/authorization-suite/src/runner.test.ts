@@ -186,7 +186,7 @@ describe('a run of the mutants', () => {
 
   it.each([
     ['is skipped by the file', 'has no case'],
-    ['skips itself as it runs', 'does not pass unchanged'],
+    ['is set aside as it runs', 'does not pass unchanged'],
   ])('is an error when a named case does not run, as one that %s', async (title, said) => {
     const outcome = await outcomeOf(guard('', {}, [{ ...guardCase, suite: 'a viewer', title }]));
     expect(outcome.status).toBe('error');
