@@ -342,6 +342,8 @@ export async function execute(run: Execution): Promise<AskAnswer> {
   // a run that repeats one that resolved does not look its values up again; every other value the person (or the model on their behalf) wrote is looked up through the gate before anything runs
   let unfit: AskAnswer | undefined;
   try {
+    // the look at the values is the run's first read, so the person is read again ahead of it
+    if (!run.continuing && (prepared.bindings ?? []).length > 0) await request.confirmPerson?.();
     unfit = run.continuing ? undefined : await refusalForUnfitValues(run, prepared.bindings ?? []);
   } catch (error) {
     // a lookup that fails (a source error, a timeout, the gate's refusal) is a run that failed: one event with the outcome and the cause of the error, never a value, and the error goes on as it was
