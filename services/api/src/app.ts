@@ -533,6 +533,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const principal = principalOf(request);
     const proof = identity?.sessionProof(request);
     if (proof !== undefined) void reply.header(PROOF_HEADER, proof);
+    void reply.header('Cache-Control', 'no-store');
     const { policy } = options.seams ?? communitySeams();
     const [deployment, rows, decision, readable] = await Promise.all([
       options.store.deployment(),
@@ -543,10 +544,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // a policy that cannot answer for the person has not said that nothing is readable
     if (!decision.allowed && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
     const sources = summariesOf(rows, mapping, undefined, options.referenceKeys).flatMap(({ id: sourceId, synthetic }) => {
-      if (!readable.has(sourceId)) return [];
-      const held = readable.get(sourceId);
+      const listed = readable.get(sourceId);
+      if (listed === undefined) return [];
+      const { decision: held, confirmed } = listed;
       const source = mapping.sources.find((candidate) => candidate.id === sourceId);
-      const mark = held === undefined ? undefined : accessTags.markOf(principal.id, held, source);
+      // no tag where the record does not bear the rules out: nothing the page holds of the source is then confirmed
+      const mark = held === undefined || !confirmed ? undefined : accessTags.markOf(principal.id, held, source);
       const tags = accessTags.tagsOf(principal, sourceId, held, source === undefined ? undefined : identityHashOf(source));
       // with no decision nothing is offered: no right to values, and they are drawn masked
       const allowed = { viewSensitive: held?.sensitiveGrant === true, maskedByPolicy: held?.maskSensitive !== false, canReveal: held?.mayReveal === true };

@@ -237,17 +237,54 @@ describe('what names several sources while the record holds other rules for one'
     await rig.stop();
   });
 
-  it('keeps the source on /v1/me without asking the record, and in the list of sources', async () => {
+  it('keeps the source in the list of sources, and fails that list where the record cannot be read', async () => {
     const { rig, record } = await running();
-    const me = async () => meResponseSchema.parse((await get('/v1/me')(rig)).json()).sources.map((source) => source.sourceId).sort();
     const sources = async () => sourcesResponseSchema.parse((await get('/v1/sources')(rig)).json()).items.map((source) => source.id);
-    expect([await me(), await sources()]).toEqual([BOTH, BOTH]);
+    expect(await sources()).toEqual(BOTH);
 
     record.differ();
-    expect([await me(), await sources()]).toEqual([BOTH, BOTH]);
+    expect(await sources()).toEqual(BOTH);
     record.fail();
-    expect(await me()).toEqual(BOTH);
     expect(errorOf(await get('/v1/sources')(rig)).code).toBe('INTERNAL_ERROR');
+    await rig.stop();
+  });
+
+  /** The entry of each source on /v1/me, by its id, and the headers of the answer. */
+  const meOf = async (rig: ExportRig) => {
+    const response = await rig.app.inject({ url: '/v1/me', headers: { 'if-none-match': '*' } });
+    expect(response.statusCode, response.body).toBe(200);
+    return { sources: Object.fromEntries(meResponseSchema.parse(response.json()).sources.map((source) => [source.sourceId, source])), headers: response.headers };
+  };
+
+  it.each([
+    ['other rules are recorded for it', 'differ'],
+    ['its row cannot be read', 'damage'],
+  ] as const)('keeps the source on /v1/me with no access tag where %s, and gives the other source its tag as before', async (_why, change) => {
+    const { rig, record } = await running();
+    const before = await meOf(rig);
+    expect(BOTH.map((id) => typeof before.sources[id]?.access)).toEqual(['string', 'string']);
+
+    record[change]();
+    const { access: _access, ...untagged } = before.sources['demo'] ?? {};
+    expect((await meOf(rig)).sources).toEqual({ demo: untagged, second: before.sources['second'] });
+    record.restore();
+    expect((await meOf(rig)).sources).toEqual(before.sources);
+    await rig.stop();
+  });
+
+  it('answers /v1/me with no access tag for any source while the record cannot be read at all', async () => {
+    const { rig, record } = await running();
+    record.fail();
+    expect(Object.values((await meOf(rig)).sources).map((source) => [source.sourceId, source.access])).toEqual([['demo', undefined], ['second', undefined]]);
+    await rig.stop();
+  });
+
+  it('reads the record once for the sources /v1/me lists, and lets no answer of it be stored or revalidated', async () => {
+    const { rig, record } = await running();
+    const asked = record.reads();
+    const { headers } = await meOf(rig);
+    expect(record.reads() - asked).toBe(1);
+    expect([headers['cache-control'], headers['etag']]).toEqual(['no-store', undefined]);
     await rig.stop();
   });
 

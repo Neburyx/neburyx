@@ -51,20 +51,37 @@ async function decidedSources(policy: PolicyProvider, mapping: MappingModel, pri
   };
 }
 
+async function bornOutByRecord(declaredTypesOf: DeclaredTypesOf | undefined, sourceId: string): Promise<boolean> {
+  try {
+    await declaredTypesOf?.(sourceId).confirmRules?.();
+    return true;
+  } catch (error) {
+    if (!(error instanceof RulesRefusal)) throw error;
+    return false;
+  }
+}
+
+interface ListedSource {
+  readonly decision: ReadableDecision | undefined;
+  /** Whether the record of the type rules bears out the rules this process holds for the source. */
+  readonly confirmed: boolean;
+}
+
 /**
  * The sources `/v1/me` lists, each with the decision on it. One whose decision cannot be made is listed too, with none, where the person holds a grant for it, so that a page can tell what is not known now from what is no longer
- * theirs; of a source they hold no grant for, it is an error, as for every other list. A decision holds what the person may do there and nothing of the source, so the record of the type rules is not asked for it.
+ * theirs; of a source they hold no grant for, it is an error, as for every other list. A decision holds what the person may do there and nothing of the source, so a source the record does not bear out, or cannot be read for, is
+ * listed too. The record is read once for all of them.
  */
-export async function sourcesOfPerson(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<ReadonlyMap<string, ReadableDecision | undefined>> {
+export async function sourcesOfPerson(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<ReadonlyMap<string, ListedSource>> {
   const decided = await askEach(policy, mapping, principal, withoutRulesRecord(declaredTypesOf));
   const granted = new Set(principal.grants?.map((grant) => grant.sourceId));
   if (decided.some(({ source, decision }) => undecided(decision) && !granted.has(source.id))) throw new AppError('INTERNAL_ERROR');
-  return new Map(
-    decided.flatMap(({ source, decision }): [string, ReadableDecision | undefined][] => {
-      if (decision !== 'unrecorded' && decision.allowed) return [[source.id, decision]];
-      return undecided(decision) ? [[source.id, undefined]] : [];
-    }),
-  );
+  const listed = decided.flatMap(({ source, decision }): { id: string; decision: ReadableDecision | undefined }[] => {
+    if (decision !== 'unrecorded' && decision.allowed) return [{ id: source.id, decision }];
+    return undecided(decision) ? [{ id: source.id, decision: undefined }] : [];
+  });
+  const declared = readingTogether(declaredTypesOf, listed.map(({ id }) => id));
+  return new Map(await Promise.all(listed.map(async ({ id, decision }) => [id, { decision, confirmed: await bornOutByRecord(declared, id) }] as const)));
 }
 
 /** Each source of `decidedSources` as the person may be told of it, by its id; of one this process may not serve there is no view, only its id in `unserved`. */

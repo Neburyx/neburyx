@@ -4,22 +4,24 @@ import type { ReadRecordedRules } from '../type-rules/against-record.js';
 /** A rule no fixture has: a record that holds it for a source holds other rules than the process under test. */
 const OTHER: EffectiveRules[string] = { viewer: { entities: ['another_type'], labels: ['AnotherType'], relationships: [] } };
 
-const recordOf = (rules: EffectiveRules | undefined) => (rules === undefined ? undefined : { rules, unreadable: new Set<string>() });
+const recordOf = (rules: EffectiveRules | undefined, unreadable: readonly string[] = []) => (rules === undefined ? undefined : { rules, unreadable: new Set(unreadable) });
 
 /** The record of the type rules as a test changes it under a running application, beginning as the mapping of a source with no rule has it. */
 export function changingRecord(sourceId = 'demo') {
   let rules: EffectiveRules | undefined = {};
   let failure: Error | undefined;
   let reads = 0;
+  let damaged = false;
   const set = (next: EffectiveRules | undefined, down?: Error): void => {
     rules = next;
     failure = down;
+    damaged = false;
   };
   let once: { readonly at: number; readonly how: 'differ' | 'fail' } | undefined;
   const read: ReadRecordedRules = () => {
     reads += 1;
     if (reads === once?.at) return once.how === 'fail' ? Promise.reject(new Error('the database is down')) : Promise.resolve(recordOf({ [sourceId]: OTHER }));
-    return failure === undefined ? Promise.resolve(recordOf(rules)) : Promise.reject(failure);
+    return failure === undefined ? Promise.resolve(recordOf(rules, damaged ? [sourceId] : [])) : Promise.reject(failure);
   };
   return {
     read,
@@ -34,6 +36,8 @@ export function changingRecord(sourceId = 'demo') {
     differ: (): void => set({ [sourceId]: OTHER }),
     restore: (): void => set({}),
     fail: (): void => set(rules, new Error('the database is down')),
+    /** The row of the source is of another shape from now on; the other sources' rows are read as before. */
+    damage: (): void => void (damaged = true),
     noTable: (): void => set(undefined),
     /** How often the record has been asked. */
     reads: (): number => reads,
