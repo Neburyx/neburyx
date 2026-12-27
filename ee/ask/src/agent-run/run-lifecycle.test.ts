@@ -563,10 +563,11 @@ describe('a run whose person changes while it works', () => {
     await vi.advanceTimersByTimeAsync(0);
     r.held.unreadable = true;
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
-    gate.resolve('finished');
-    await started.settled;
+    // while the plan is still held, so that no check at the run's end can have said it
     expect(r.store.rows.get(started.runId)).toMatchObject({ ...unchecked, recordCleared: true, entries: [] });
     expect(closing(r)).toMatchObject([['failed', { run: unchecked }]]);
+    gate.resolve('finished');
+    await started.settled;
   });
 
   it('releases no result and fails the run when the check at its end cannot be made', async () => {
@@ -622,10 +623,10 @@ describe('a run whose person changes while it works', () => {
     await vi.advanceTimersByTimeAsync(0);
     r.held.unreadable = 'revoked';
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
-    gate.resolve('finished');
-    await started.settled;
     expect(r.store.rows.get(started.runId)).toMatchObject(lost);
     expect(closing(r)).toMatchObject([['partial', { run: lost }]]);
+    gate.resolve('finished');
+    await started.settled;
   });
 
   it('releases no result when the check after the closing event cannot be made', async () => {

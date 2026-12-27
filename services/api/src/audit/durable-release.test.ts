@@ -182,10 +182,22 @@ const ELSEWHERE: Readonly<Record<string, { readonly file: string; readonly title
   'POST /v1/lookup/send': { file: '../lookup/send.test.ts', title: 'sends nothing, and says so, when the first record cannot be stored' },
 };
 
-/** A line that opens a test which runs, by name or as the end of a table; a comment, a group name and a skipped test open none. */
-const OPENS_A_RUNNING_TEST = /^\s*((it|test)(\.each\(.*\))?|\]( as const)?\))\(/;
+/** A line that opens a test which runs, by name; a comment, a group name and a skipped test open none. */
+const OPENS_A_RUNNING_TEST = /^\s*(it|test)(\.each\(.*\))?\(/;
+/** The last line of a table written over several lines, which the title follows: whether it runs is said by the line that opened the table, at the same indentation. */
+const CLOSES_A_TABLE = /^(\s*)\]( as const)?\)\(/;
 const MAY_NOT_RUN = /^\s*(describe\.(skip|skipIf|runIf|todo)\b|(describe|it|test)\.only\b)/m;
-const declaresRunning = (source: string, title: string): boolean => !MAY_NOT_RUN.test(source) && source.split('\n').some((line) => line.includes(`'${title}'`) && OPENS_A_RUNNING_TEST.test(line));
+
+function opensRunning(lines: readonly string[], index: number): boolean {
+  const line = lines[index] ?? '';
+  const closed = CLOSES_A_TABLE.exec(line);
+  if (closed === null) return OPENS_A_RUNNING_TEST.test(line);
+  const indentation = closed[1] ?? '';
+  const opener = lines.slice(0, index).findLast((above) => above.startsWith(indentation) && /^\S/.test(above.slice(indentation.length)));
+  return opener !== undefined && /^(it|test)\.each\(/.test(opener.slice(indentation.length));
+}
+
+const declaresRunning = (source: string, title: string): boolean => !MAY_NOT_RUN.test(source) && source.split('\n').some((line, index, lines) => line.includes(`'${title}'`) && opensRunning(lines, index));
 
 describe('a durable writer that rejects', () => {
   it.each(Object.entries(GRAPH))('refuses %s with AUDIT_UNAVAILABLE and nothing of the source', async (_route, call) => {
@@ -206,7 +218,9 @@ describe('a durable writer that rejects', () => {
   });
 
   it('takes a title for proof only on the line that opens a test which runs', () => {
-    expect(["it('a', () => {", "  test.each(rows)('a', () => {", "] as const)('a', () => {"].map((line) => declaresRunning(line, 'a'))).toEqual([true, true, true]);
+    const table = (opener: string): string => `  ${opener}([\n    ['json', 1],\n  ] as const)('a', () => {`;
+    expect(["it('a', () => {", "  test.each(rows)('a', () => {", table('it.each'), table('test.each')].map((source) => declaresRunning(source, 'a'))).toEqual([true, true, true, true]);
+    expect([table('it.skip.each'), table('it.todo.each'), table('describe.each'), "] as const)('a', () => {"].map((source) => declaresRunning(source, 'a'))).toEqual([false, false, false, false]);
     expect(["// it('a')", "describe('a', () => {", "it.skip('a', () => {", "it.todo('a');", "const title = 'a';", "describe.skip('g', () => {\n  it('a', () => {"].map((line) => declaresRunning(line, 'a'))).toEqual([false, false, false, false, false, false]);
   });
 
