@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import type { SourceProfile, TemplateListResponse } from '@neburyx/contracts';
+import type { PatternRunOk, SourceProfile, TemplateListResponse, TemplateRunOk } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
 import { heavyDecisionOfRun } from '../../api/heavy-estimate.js';
 import { continueWith } from '../../banner/copy.js';
@@ -20,9 +20,8 @@ import { useOversightShown } from '../../workspace/oversight-lock.js';
 import { OversightSaveOff, ViewerSaveOff } from './viewer-save-off.js';
 import { labelOf } from '../form-model.js';
 import { definitionStartType, type ReadablePattern } from './saved-model.js';
-import type { SavedAsk, SavedHeavy, SavedRunStore, SavedRunView } from './saved-run-store.js';
-import { namedRefs } from '../../access/check-refs.js';
-import { useHeldItem } from '../../access/use-held-item.js';
+import type { SavedAsk, SavedRunStore, SavedRunView, SavedStop } from './saved-run-store.js';
+import { useRunOnScreen } from '../../access/use-run-on-screen.js';
 import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../../access/held-notice.js';
 import { useClientStateWhenProvided } from '../../state/context.js';
 
@@ -49,12 +48,11 @@ interface Props {
   readonly onRan: (id: string) => void;
 }
 
-const heavyParts = (heavy: SavedHeavy): { readonly headline: string; readonly line: string; readonly limit: number } | undefined => {
-  if (heavy.kind === 'pattern') {
-    const answer = heavy.answer;
+const heavyParts = (answer: SavedStop): { readonly headline: string; readonly line: string; readonly limit: number } | undefined => {
+  if ('continueLimit' in answer) {
     return { headline: heavyHeadline({ value: answer.estimate.value ?? answer.threshold, quality: 'lowerBound' }, answer.threshold), line: heavyLine(answer.continueLimit), limit: answer.continueLimit };
   }
-  const decision = heavyDecisionOfRun(heavy.answer);
+  const decision = heavyDecisionOfRun(answer);
   return decision.kind === 'heavy' ? { headline: heavyHeadline(decision.estimate, decision.threshold), line: heavyLine(decision.pageSize), limit: decision.pageSize } : undefined;
 };
 
@@ -72,12 +70,13 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
   const anchor = start.anchor === undefined ? undefined : { entityType: start.anchor.ref.entityType, stableId: start.anchor.ref.stableId };
 
   const state = useClientStateWhenProvided();
-  const kept = useHeldItem(state, view.result !== undefined || view.heavy !== undefined || view.running ? view.made : undefined, store.clear, { result: view.result?.answer, resultMade: view.resultMade, storedAbove: true, heavy: view.heavy, mask, refs: () => namedRefs(view.result?.answer) });
-  const shown = !kept.hidden && view.result !== undefined && view.result.ask.id === target.id ? view.result.answer : undefined;
+  const kept = useRunOnScreen<PatternRunOk | TemplateRunOk, SavedStop>(state, { made: view.running ? view.made : undefined, result: view.result?.answer.held, heavy: view.heavy, other: view.result !== undefined && view.result.ask.id !== target.id, drop: store.clear });
+  const kind = view.result?.answer.kind;
+  const shown = kept.result === undefined || kind === undefined ? undefined : ({ kind, answer: kept.result } as { readonly kind: 'pattern'; readonly answer: PatternRunOk } | { readonly kind: 'template'; readonly answer: TemplateRunOk });
   const addable = useMemo(() => (shown === undefined ? undefined : { nodes: shown.answer.nodes, edges: shown.answer.edges }), [shown]);
-  const { add, added } = useAddResult(sourceId, addable, view.running, 'saved', mask);
+  const { add, added } = useAddResult(sourceId, addable, view.running, 'saved', mask, (effect) => kept.use(effect));
   const failure = view.failure === undefined ? undefined : runFailureView(view.failure, sourceName);
-  const heavy = view.heavy === undefined || kept.heavyHidden ? undefined : heavyParts(view.heavy);
+  const heavy = kept.heavy === undefined ? undefined : heavyParts(kept.heavy);
   const unavailable = view.unavailable !== undefined && view.unavailable.id === target.id ? view.unavailable.answer : undefined;
   const reasons = unavailable?.reasons ?? (target.availability.status === 'unavailable' ? target.availability.reasons : undefined);
   const press = (ask: SavedAsk): void => store.run(ask);
@@ -103,7 +102,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
         </button>
       </div>
       {kept.cleared === undefined ? null : <ClearedLine text={clearedLine(kept.cleared)} />}
-      {kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked && state !== undefined ? <HeldUnavailable onRetry={kept.retry} /> : null}
+      {kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : null}
       {reasons !== undefined ? <OutOfDate reasons={reasons} offer={undefined} onChange={onBack} onCopyAndChange={onBack} /> : null}
       {asks && startType !== undefined && reasons === undefined ? (
         <>
@@ -160,7 +159,7 @@ export function SavedPresetRun({ client, sourceId, sourceName, mask, store, targ
           </div>
         </div>
       )}
-      {shown !== undefined && (view.failure !== undefined || view.cancelled || view.heavy !== undefined || unavailable !== undefined) ? (
+      {shown !== undefined && (view.failure !== undefined || view.cancelled || heavy !== undefined || unavailable !== undefined) ? (
         <p className="search-panel-note" role="status">
           {PATTERNS_COPY.earlierResult}
         </p>

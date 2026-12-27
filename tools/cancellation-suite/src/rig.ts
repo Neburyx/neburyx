@@ -4,6 +4,7 @@ import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createApiClient, type ApiClient } from '../../../apps/web/src/api/client.js';
 import { createExpandStore, type ExpandStore } from '../../../apps/web/src/api/expand-store.js';
 import { addResultToGraph } from '../../../apps/web/src/patterns/add-to-graph.js';
+import { contentOf } from '../../../apps/web/src/access/gate.js';
 import { createPatternRunStore, type PatternRunStore } from '../../../apps/web/src/patterns/pattern-run-store.js';
 import { createDefinitionRunStore, definitionRunRequest, type DefinitionRunStore } from '../../../apps/web/src/patterns/run/definition-run-store.js';
 import { createDerivedStore, type DerivedStore } from '../../../apps/web/src/api/derived-store.js';
@@ -361,5 +362,7 @@ export async function runAndAdd(rig: Rig): Promise<void> {
   await until(() => rig.patterns.getState().result !== undefined, 'the result');
   const result = rig.patterns.getState().result;
   if (result === undefined) throw new Error('no result');
-  addResultToGraph(rig.state, result, { sourceId: result.nodes[0]?.ref.sourceId ?? '', principalId: 'person-1', mask: rig.state.mask.getState() });
+  const answer = contentOf(result.held);
+  if (answer === undefined) throw new Error('no result');
+  addResultToGraph(rig.state, answer, { sourceId: answer.nodes[0]?.ref.sourceId ?? '', principalId: 'person-1', mask: rig.state.mask.getState() });
 }

@@ -2,7 +2,7 @@ import type { ElementRefs } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import { checkRefs } from './check-refs.js';
-import { heldAccessOf, heldUnderOf, type Standing } from './held-access.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate, type Standing } from './held-record.js';
 import type { Made, OutOfDate } from './held-made.js';
 
 /** Why something held may not be drawn or used: not checkable for now (it is kept), or never again. */
@@ -80,6 +80,18 @@ export function standingOf(state: ClientState, made: Made): Exclude<Standing, 'c
 }
 
 const PASSED: Judged = { withheld: undefined, checked: false };
+
+/** Why something that just arrived may not be kept: it names other access than the record, read once more, gives. */
+export async function readIfBehind(state: ClientState | undefined, client: ApiClient, ...made: readonly Made[]): Promise<OutOfDate | undefined> {
+  if (state === undefined) return undefined;
+  for (const one of made) {
+    const standing = standingOf(state, one);
+    if (standing === undefined || !isOutOfDate(standing)) continue;
+    const { withheld } = await judge(state, client, one, undefined);
+    if (withheld !== undefined && isOutOfDate(withheld)) return withheld;
+  }
+  return undefined;
+}
 
 /**
  * Reads the record again and, where a type is restricted for the person, everything named, and says whether what was made so may be used now.

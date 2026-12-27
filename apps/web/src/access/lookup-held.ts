@@ -3,22 +3,10 @@ import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import type { LookupResult, PanelState } from '../lookup/lookup-flow.js';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
-import { contentOf, droppedOf, dropContent, hold, judge, madeBy, madeOf, namedOf, standingOf, useIn, type Held, type NamedRefs, type Withheld } from './gate.js';
+import { contentOf, droppedOf, dropContent, hold, judge, madeBy, madeOf, namedOf, readIfBehind, standingOf, useIn, type Held, type NamedRefs, type Withheld } from './gate.js';
 import { heldAccessOf, isOutOfDate, UNREAD } from './held-access.js';
 import type { Made, OutOfDate } from './held-made.js';
 import { useDisplay, type Display } from './use-display.js';
-
-/** Why something that just arrived may not be kept: it names other access than the record, read once more, gives. */
-async function outOfDate(state: ClientState | undefined, client: ApiClient, ...made: readonly Made[]): Promise<OutOfDate | undefined> {
-  if (state === undefined) return undefined;
-  for (const one of made) {
-    const standing = standingOf(state, one);
-    if (standing === undefined || !isOutOfDate(standing)) continue;
-    const { withheld } = await judge(state, client, one, undefined);
-    if (withheld !== undefined && isOutOfDate(withheld)) return withheld;
-  }
-  return undefined;
-}
 
 export interface LookupList {
   readonly value: LookupDestinationsResponse;
@@ -51,7 +39,7 @@ export async function prepareLookup(state: ClientState | undefined, client: ApiC
   if (!done.ok) return done;
   const { approvalToken } = done.value;
   const made = madeBy(sourceId, done.value);
-  const cleared = await outOfDate(state, client, made);
+  const cleared = await readIfBehind(state, client, made);
   if (cleared !== undefined) return { ok: false, approvalToken, cleared };
   return { ok: true, approvalToken, held: hold(made, done.value, { named, fresh: true }) };
 }
@@ -97,7 +85,7 @@ export async function holdResult(
   const asked = madeOf(prepared);
   const answered = answer === undefined ? asked : madeBy(asked.sourceId, answer);
   const held = hold(answered, result, { named: namedOf(prepared), fresh: shown });
-  const cleared = droppedOf(prepared) ?? (await outOfDate(state, client, asked, answered));
+  const cleared = droppedOf(prepared) ?? (await readIfBehind(state, client, asked, answered));
   if (cleared !== undefined) dropContent(held, cleared);
   return held;
 }

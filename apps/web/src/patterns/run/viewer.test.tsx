@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { savedPatternSchema, type ListedPattern, type MeResponse, type PatternListResponse, type SavedPattern } from '@neburyx/contracts';
 import type { ApiResult } from '../../api/client.js';
 import { me } from '../../test-utils.js';
-import { definitionHeavy, definitionOk, failure, listed, listOf, okRun, openBuiltIn, openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
+import { PREVIEW, definitionHeavy, definitionOk, failure, listed, listOf, okRun, openBuiltIn, openPatterns, patternsWorkspace, settle, type KitOptions, type PatternsKit } from '../patterns-kit.js';
 import { ran, runButton, runWorkspace } from './run-kit.js';
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
@@ -22,7 +22,11 @@ const ID = '0192f000-0000-7000-8000-000000000001';
 const page = (items: readonly ListedPattern[]): ApiResult<PatternListResponse> => ({ ok: true, value: { items: [...items], nextCursor: null } });
 const shared = listed({ id: ID, name: 'Alpha', visibility: 'shared', ownedByYou: false, owner: { name: 'Pat' } });
 const FAN_OUT = { id: 'fan-out', name: 'Fan out', description: 'One account sends to many.', definition: { anchorType: 'kind-a', steps: [{ relationshipTypes: ['r-1'], direction: 'out' as const, arrivesAt: 'kind-b' }] } };
-const answering = { listPatterns: async () => page([shared]), runSavedPattern: async () => ({ ok: true as const, value: definitionOk(['acc-2']) }) };
+// a signed-in reply carries the tags of the access it was made under
+const tagged = <T extends object>(answer: T): T => ({ ...answer, allowanceTag: 'allowance-of-a', sourceTag: 'identity-of-a' });
+const preview = async () => ({ ok: true as const, value: tagged({ status: 'ok' as const, preview: PREVIEW }) });
+const runDefinition = async () => ({ ok: true as const, value: tagged(definitionOk(['acc-2'])) });
+const answering = { listPatterns: async () => page([shared]), runSavedPattern: async () => ({ ok: true as const, value: tagged(definitionOk(['acc-2'])) }) };
 
 const press = async (name: string | RegExp): Promise<void> => {
   await userEvent.click(screen.getByRole('button', { name }));
@@ -34,7 +38,7 @@ const off = (name: string): void => {
   expect(document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent).toBe(LINE);
 };
 const runShared = async (options: KitOptions = {}): Promise<PatternsKit> => {
-  const kit = await patternsWorkspace({ patterns: answering, ...options });
+  const kit = await patternsWorkspace({ patterns: answering, preview, ...options });
   await openPatterns();
   await press('More: Alpha');
   await userEvent.click(screen.getByRole('menuitem', { name: 'Run' }));
@@ -53,7 +57,7 @@ describe('what a Viewer is offered to keep', () => {
   });
 
   it('shows Save… off with the reason on the result of a built-in definition', async () => {
-    await patternsWorkspace({ me: viewer, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
+    await patternsWorkspace({ preview, runDefinition, me: viewer, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
     await openPatterns();
     await press('More: Fan out');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Run' }));
@@ -65,7 +69,7 @@ describe('what a Viewer is offered to keep', () => {
 
   it('shows Save… off with the reason under the result of a saved run of a built-in pattern, and nothing of the kind to an Investigator', async () => {
     const preset = listed({ id: ID, name: 'Devices week', kind: 'preset-run', presetId: 'shared-devices', templateId: 'shared-attribute', templateVersion: 1, params: {}, visibility: 'shared', ownedByYou: false, owner: { name: 'Pat' } });
-    const answered = { listPatterns: async () => page([preset]), runSavedPattern: async () => ({ ok: true as const, value: okRun(['acc-2']) }) };
+    const answered = { listPatterns: async () => page([preset]), runSavedPattern: async () => ({ ok: true as const, value: tagged(okRun(['acc-2'])) }) };
     for (const person of [viewer, me()]) {
       await patternsWorkspace({ me: person, patterns: answered });
       await openPatterns();
@@ -80,7 +84,7 @@ describe('what a Viewer is offered to keep', () => {
   });
 
   it('shows Save… off under the result of a built-in pattern run from its form', async () => {
-    await patternsWorkspace({ me: viewer, run: async () => ({ ok: true, value: okRun(['acc-2']) }) });
+    await patternsWorkspace({ preview, me: viewer, run: async () => ({ ok: true, value: tagged(okRun(['acc-2'])) }) });
     await openBuiltIn();
     await press('Run pattern');
     off('Save…');
@@ -122,7 +126,7 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
   });
 
   it('are off with the reason on the result, where the matches can still be added to the graph', async () => {
-    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => ({ ok: true, value: definitionOk(['acc-9']) }) } });
+    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => ({ ok: true, value: tagged(definitionOk(['acc-9'])) }) } });
     off('Edit pattern');
     off('Save…');
     expect(screen.getAllByText(LINE)).toHaveLength(1);
@@ -140,7 +144,7 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
 
   it('are off with the reason on the stop before a large run, which still continues and cancels', async () => {
     let calls = 0;
-    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => ({ ok: true as const, value: ++calls === 1 ? definitionHeavy() : definitionOk(['acc-2']) }) } });
+    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => ({ ok: true as const, value: ++calls === 1 ? tagged(definitionHeavy()) : tagged(definitionOk(['acc-2'])) }) } });
     off('Refine filters');
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     await press(/^Continue with/);
@@ -150,7 +154,7 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
 
   it('goes back from the stop before a large run, and cancels a run on its way', async () => {
     let calls = 0;
-    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => (++calls === 1 ? { ok: true as const, value: definitionHeavy() } : new Promise<never>(() => undefined)) } });
+    const kit = await runShared({ me: viewer, patterns: { ...answering, runSavedPattern: async () => (++calls === 1 ? { ok: true as const, value: tagged(definitionHeavy()) } : new Promise<never>(() => undefined)) } });
     await press('Cancel');
     expect(screen.getByRole('button', { name: 'Run pattern' })).toBeTruthy();
     await userEvent.click(runButton());
@@ -161,7 +165,7 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
   });
 
   it('are off with the reason on a built-in definition', async () => {
-    await patternsWorkspace({ me: viewer, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
+    await patternsWorkspace({ preview, runDefinition, me: viewer, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
     await openPatterns();
     await press('More: Fan out');
     await userEvent.click(screen.getByRole('menuitem', { name: 'Run' }));
@@ -204,7 +208,7 @@ describe('the controls of a run screen that open the builder, for a Viewer', () 
     ['a change of a saved pattern', (kit: PatternsKit) => kit.state.presentation.setPatternsSaved({ id: ID, action: 'change' })],
     ['a copy of a built-in definition', (kit: PatternsKit) => kit.state.presentation.setPatternsBuiltIn({ id: 'fan-out', action: 'copy' })],
   ] as const)('open no builder when %s is handed to the panel', async (_name, hand) => {
-    const kit = await patternsWorkspace({ me: viewer, patterns: answering, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
+    const kit = await patternsWorkspace({ preview, me: viewer, patterns: answering, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
     await openPatterns();
     await act(async () => hand(kit));
     await settle();
@@ -221,7 +225,7 @@ describe('while who the person is has not been read', () => {
     ['could not be read', async () => ({ ok: false as const, failure: failure('NETWORK_UNAVAILABLE') })],
   ] as const)('offers no way to keep or change a pattern while it %s', async (_name, getMe) => {
     const mine = listed({ id: ID, name: 'Alpha' });
-    await patternsWorkspace({ getMe, patterns: { listPatterns: async () => page([mine]), runSavedPattern: answering.runSavedPattern }, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
+    await patternsWorkspace({ preview, getMe, patterns: { listPatterns: async () => page([mine]), runSavedPattern: answering.runSavedPattern }, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
     await openPatterns();
     expect(screen.queryByRole('button', { name: /New pattern/ })).toBeNull();
     for (const [name, items] of [['Alpha', ['Run']], ['Fan out', ['Run']]] as const) {
@@ -242,7 +246,7 @@ describe('a save refused because the person’s role changed', () => {
   const dialog = () => within(screen.getByRole('dialog'));
 
   it('says why in the dialog of a new pattern, turns Save off, reads the list again and never says it was saved', async () => {
-    const kit = await runWorkspace({ patterns: { savePattern: refused } });
+    const kit = await runWorkspace({ preview, patterns: { savePattern: refused } });
     await ran();
     await press('Save…');
     const before = reads(kit);
@@ -316,7 +320,7 @@ describe('a save refused because the person’s role changed', () => {
   };
 
   it('reads who the person is again, so that nothing offers the change that was refused', async () => {
-    await runWorkspace({ getMe: demoted(), patterns: { savePattern: refused }, runDefinition: async () => ({ ok: true, value: definitionOk([]) }) });
+    await runWorkspace({ preview, getMe: demoted(), patterns: { savePattern: refused }, runDefinition: async () => ({ ok: true, value: tagged(definitionOk([])) }) });
     await ran();
     await press('Save…');
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
@@ -351,7 +355,7 @@ describe('a save refused because the person’s role changed', () => {
   ] as const)('offers no change after a refusal while who the person is, read again, %s', async (_name, again) => {
     let reads = 0;
     const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'], identityMode: 'user_based', sources: GRANTED });
-    await runWorkspace({ getMe: async () => (++reads === 1 ? { ok: true, value: investigator } : again()), patterns: { savePattern: refused }, runDefinition: async () => ({ ok: true, value: definitionOk([]) }) });
+    await runWorkspace({ preview, getMe: async () => (++reads === 1 ? { ok: true, value: investigator } : again()), patterns: { savePattern: refused }, runDefinition: async () => ({ ok: true, value: tagged(definitionOk([])) }) });
     await ran();
     await press('Save…');
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
@@ -462,7 +466,7 @@ describe('a save refused because the person’s role changed', () => {
     const stale = listed({ id: '0192f000-0000-7000-8000-000000000002', name: 'Old', ownedByYou: false, visibility: 'shared', owner: { name: 'Pat' }, availability: { status: 'unavailable', reasons: [{ code: 'unknown-entity-type' }] } });
     const theirs = listed({ id: '0192f000-0000-7000-8000-000000000003', name: 'Beta', ownedByYou: false, visibility: 'shared', owner: { name: 'Pat' } });
     const waiting = new Map<string, (result: ApiResult<SavedPattern>) => void>();
-    const kit = await patternsWorkspace({ getMe, patterns: { listPatterns: async () => page([mine, theirs, stale]), copyPattern: (id) => new Promise((resolve) => waiting.set(id, resolve)) } });
+    const kit = await patternsWorkspace({ preview, getMe, patterns: { listPatterns: async () => page([mine, theirs, stale]), copyPattern: (id) => new Promise((resolve) => waiting.set(id, resolve)) } });
     await openPatterns();
     const copy = async () => {
       await press('More: Beta');
@@ -515,7 +519,7 @@ describe('a save refused because the person’s role changed', () => {
 
   it('still reports a new pattern as saved when only its sharing is refused', async () => {
     const stored = savedPatternSchema.parse({ id: ID, sourceId: 'a', name: 'Mine', askForStartingEntity: true, anchor: null, visibility: 'private', lastRunAt: null, createdAt: '2026-11-12T10:00:00.000Z', updatedAt: '2026-11-12T10:00:00.000Z', version: 1, kind: 'definition', definition: {} });
-    await runWorkspace({ getMe: demoted(), patterns: { savePattern: async () => ({ ok: true, value: stored }), changePattern: refused } });
+    await runWorkspace({ preview, runDefinition, getMe: demoted(), patterns: { savePattern: async () => ({ ok: true, value: stored }), changePattern: refused } });
     await ran();
     await press('Save…');
     await userEvent.click(dialog().getByRole('radio', { name: 'Everyone on this source' }));

@@ -1,5 +1,7 @@
-import type { PatternDefinition, PatternRunHeavy, PatternRunOk, PatternRunResponse, PatternUnavailable } from '@neburyx/contracts';
-import type { ApiClient, ApiFailure, ApiResult } from '../../api/client.js';
+import type { PatternDefinition, PatternRunHeavy, PatternRunOk, PatternUnavailable } from '@neburyx/contracts';
+import type { ApiFailure, ApiResult } from '../../api/client.js';
+import type { Held } from '../../access/gate.js';
+import { definitionRunRequest, type PatternAnswer } from '../../access/runs-held.js';
 import { UNEXPECTED } from '../../api/use-request.js';
 import { reasonOf } from '../../failure-words.js';
 import { createStore, type ReadableStore } from '../../state/store.js';
@@ -16,21 +18,23 @@ export interface DefinitionAsk {
   readonly cursor?: string;
 }
 
-/** A page the client kept, with the moment its answer arrived. */
+/** A page the client kept, with the moment its answer arrived, the number of its matches and the cursor of the next one. */
 interface KeptPage {
-  readonly answer: PatternRunOk;
+  readonly held: Held<PatternRunOk>;
+  readonly count: number;
+  readonly nextCursor: string | undefined;
   readonly at: Date;
 }
 
 interface DefinitionRunView {
   readonly running: boolean;
   /** The page on screen, with the ask of the run that made its first page: it is shown only while the definition and the entity of the run are those of the ask. */
-  readonly result: { readonly ask: DefinitionAsk; readonly answer: PatternRunOk } | undefined;
+  readonly result: { readonly ask: DefinitionAsk; readonly held: Held<PatternRunOk> } | undefined;
   /** The pages of the run read so far, in order; there is no backward cursor, so Previous is served from these. */
   readonly pages: readonly KeptPage[];
   /** The index of the page on screen in `pages`. */
   readonly page: number;
-  readonly heavy: PatternRunHeavy | undefined;
+  readonly heavy: Held<PatternRunHeavy> | undefined;
   /** The saved pattern cannot run against the current mapping: no source was read. */
   readonly unavailable: PatternUnavailable | undefined;
   readonly failure: ApiFailure | undefined;
@@ -59,26 +63,9 @@ export interface DefinitionRunStore extends ReadableStore<DefinitionRunView> {
 }
 
 /** Sends one ask and answers as the typed client does, so a run of another kind (a saved pattern) can use the same store with its own request. */
-export type RunRequestMaker = (ask: DefinitionAsk, key: string, signal: AbortSignal) => Promise<ApiResult<PatternRunResponse | PatternUnavailable>>;
+export type RunRequestMaker = (ask: DefinitionAsk, key: string, signal: AbortSignal) => Promise<ApiResult<PatternAnswer>>;
 
-/** The request of a pattern run from the builder: the definition and the entity it starts from, with the mask of the investigation. */
-export const definitionRunRequest =
-  (client: ApiClient, sourceId: string, mask: boolean): RunRequestMaker =>
-  (ask, key, signal) =>
-    ask.anchor === undefined
-      ? Promise.resolve(UNEXPECTED)
-      : client.runPattern(
-      {
-        sourceId,
-        definition: ask.definition,
-        anchor: ask.anchor,
-        ...(mask ? { mask: true } : {}),
-        ...(ask.continue === undefined ? {} : { continue: true, limit: ask.continue.limit }),
-        ...(ask.cursor === undefined ? {} : { cursor: ask.cursor }),
-      },
-      key,
-      signal,
-    );
+export { definitionRunRequest };
 
 const newKey = (): string => globalThis.crypto.randomUUID();
 
@@ -96,7 +83,7 @@ export function createDefinitionRunStore(request: RunRequestMaker, asked?: () =>
 
   const show = (pages: readonly KeptPage[], page: number): Pick<DefinitionRunView, 'pages' | 'page' | 'result'> => {
     const shown = pages[page];
-    return { pages, page, result: shown === undefined || origin === undefined ? undefined : { ask: origin, answer: shown.answer } };
+    return { pages, page, result: shown === undefined || origin === undefined ? undefined : { ask: origin, held: shown.held } };
   };
 
   const run = (ask: DefinitionAsk): void => {
@@ -121,15 +108,15 @@ export function createDefinitionRunStore(request: RunRequestMaker, asked?: () =>
       }
       const answer = result.value;
       if (answer.status === 'unavailable') {
-        patch({ running: false, unavailable: answer });
+        patch({ running: false, unavailable: answer.answer });
         return;
       }
       if (answer.status === 'heavy') {
-        patch({ running: false, heavy: answer });
+        patch({ running: false, heavy: answer.held });
         return;
       }
       const { pages, page } = store.getState();
-      const kept: KeptPage = { answer, at: new Date() };
+      const kept: KeptPage = { held: answer.held, count: answer.count, nextCursor: answer.nextCursor, at: new Date() };
       patch({ running: false, ...(fresh ? show([kept], 0) : show([...pages.slice(0, page + 1), kept], page + 1)) });
     };
     void send();
@@ -151,7 +138,7 @@ export function createDefinitionRunStore(request: RunRequestMaker, asked?: () =>
         turn(page + 1);
         return;
       }
-      const cursor = pages[page]?.answer.nextCursor;
+      const cursor = pages[page]?.nextCursor;
       if (cursor !== undefined) run({ ...origin, cursor });
     },
     previous: () => {

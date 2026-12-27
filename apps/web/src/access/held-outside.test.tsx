@@ -10,12 +10,13 @@ import type { PanelState } from '../lookup/lookup-flow.js';
 import { LookupPanelContent } from '../lookup/lookup-panel-content.js';
 import { createLookupStore } from '../lookup/lookup-store.js';
 import { accessOf, backend, deferred, REQUEST, resultOf, type Behaviour } from '../lookup/lookup-test-rig.js';
-import { definitionOk, settle, heavyRun, okRun, openBuiltIn, patternsWorkspace, selectAccount, setNumber, choosePreset } from '../patterns/patterns-kit.js';
+import { PREVIEW, definitionOk, settle, heavyRun, okRun, openBuiltIn, patternsWorkspace, selectAccount, setNumber, choosePreset } from '../patterns/patterns-kit.js';
 import { ran, runWorkspace } from '../patterns/run/run-kit.js';
 import { createClientState } from '../state/client-state.js';
 import type { HeldUnder } from './held-made.js';
 import { ClientStateProvider } from '../state/context.js';
 import { me } from '../test-utils.js';
+import { SOURCE_UNAVAILABLE_ENTRIES } from '@neburyx/contracts';
 import { CLEARED_LINE, HELD_RETRY, UNCHECKED_LINE } from './copy.js';
 import { hold } from './gate.js';
 import { ACCESS, heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
@@ -189,6 +190,11 @@ describe('the destinations of a lookup, which are cut to what the person may rea
   });
 });
 
+const COVERED = SOURCE_UNAVAILABLE_ENTRIES.unreachable.message;
+
+// a signed-in reply carries the tags of the access it was made under
+const preview = async () => ({ ok: true as const, value: under({ status: 'ok' as const, preview: PREVIEW }, TAGS) });
+
 describe('a pattern run on the page, when access changes', () => {
   beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
   afterEach(() => {
@@ -199,8 +205,8 @@ describe('a pattern run on the page, when access changes', () => {
 
   async function result() {
     const signedIn = me({ identityMode: 'user_based', sources: [under({ sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true }, TAGS)] });
-    const runs = vi.fn(async () => ({ ok: true as const, value: definitionOk(['acc-2']) }));
-    const kit = await runWorkspace({ me: signedIn, runDefinition: runs });
+    const runs = vi.fn(async () => ({ ok: true as const, value: under(definitionOk(['acc-2']), TAGS) }));
+    const kit = await runWorkspace({ me: signedIn, preview, runDefinition: runs });
     const record = heldRecord(kit.state);
     await settle();
     await ran();
@@ -218,10 +224,11 @@ describe('a pattern run on the page, when access changes', () => {
     expect(h.runs).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the result on screen while the source has no tag, and runs nothing', async () => {
+  it('covers the result while the source has no tag, and brings it back with the same tag, running nothing', async () => {
     const h = await result();
     await h.record.change(undefined);
-    expect(h.shown()).not.toBeNull();
+    expect(h.shown()).toBeNull();
+    expect(screen.getByText(COVERED)).toBeTruthy();
     await h.record.change(TAGS);
     expect(h.shown()).not.toBeNull();
     expect(h.runs).toHaveBeenCalledTimes(1);
@@ -239,9 +246,9 @@ describe('a pattern run shown again to a person for whom a type is restricted', 
   async function twoPages() {
     const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, reusable: false, access: ACCESS };
     const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
-    const runs = vi.fn(async (request: { readonly cursor?: string | undefined }) => ({ ok: true as const, value: definitionOk([request.cursor === undefined ? 'acc-2' : 'acc-3'], request.cursor === undefined ? { nextCursor: 'more' } : {}) }));
+    const runs = vi.fn(async (request: { readonly cursor?: string | undefined }) => ({ ok: true as const, value: under(definitionOk([request.cursor === undefined ? 'acc-2' : 'acc-3'], request.cursor === undefined ? { nextCursor: 'more' } : {}), TAGS) }));
     const reads = refReads();
-    const kit = await runWorkspace({ me: signedIn, runDefinition: runs, readRefs: reads.readRefs });
+    const kit = await runWorkspace({ me: signedIn, preview, runDefinition: runs, readRefs: reads.readRefs });
     const record = heldRecord(kit.state, { restricted: true });
     await settle();
     await ran();
@@ -281,10 +288,8 @@ describe('a pattern run shown again to a person for whom a type is restricted', 
   it('is checked before it is drawn once the source has a tag again, and offers Try again while the source cannot be reached', async () => {
     const h = await twoPages();
     await h.press(/^Next/);
+    // shown again after being covered: it waits for a tag, and then for the check
     await h.record.change(undefined);
-    expect(h.matches()).not.toBeNull();
-    // the page turned back to is shown again: it waits for a tag, and then for the check
-    await h.press(/Previous$/);
     expect(h.matches()).toBeNull();
     h.reads.fail('SOURCE_UNAVAILABLE');
     await h.record.change(TAGS);
@@ -310,7 +315,7 @@ describe('a preset run held on the list, when the list is left or the source has
     const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, ...(restricted ? { reusable: false, access: ACCESS } : {}) };
     const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
     const reads = refReads();
-    const kit = await patternsWorkspace({ me: signedIn, run: async () => ({ ok: true, value: heavy ? heavyRun() : okRun(['acc-2']) }), readRefs: reads.readRefs });
+    const kit = await patternsWorkspace({ me: signedIn, run: async () => ({ ok: true, value: under(heavy ? heavyRun() : okRun(['acc-2']), untagged ? undefined : TAGS) }), readRefs: reads.readRefs });
     const record = heldRecord(kit.state, { restricted });
     await settle();
     if (untagged) await record.change(undefined);
@@ -346,7 +351,7 @@ describe('a preset run held on the list, when the list is left or the source has
     await settle();
     await leave(userEvent);
     await settle();
-    await act(async () => answer({ ok: true, value: okRun(['acc-2']) }));
+    await act(async () => answer({ ok: true, value: under(okRun(['acc-2']), TAGS) }));
     await settle();
     expect(reads.calls).toHaveLength(0);
     reads.remove('acc-2');
@@ -383,7 +388,7 @@ describe('a preset run held on the list, when the list is left or the source has
     const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, reusable: false, access: ACCESS };
     const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
     let runs = 0;
-    const kit = await patternsWorkspace({ me: signedIn, run: async () => ({ ok: true, value: ++runs === 1 ? okRun(['acc-2']) : heavyRun() }), readRefs: refReads().readRefs });
+    const kit = await patternsWorkspace({ me: signedIn, run: async () => ({ ok: true, value: under(++runs === 1 ? okRun(['acc-2']) : heavyRun(), TAGS) }), readRefs: refReads().readRefs });
     heldRecord(kit.state, { restricted: true });
     await settle();
     await openBuiltIn();

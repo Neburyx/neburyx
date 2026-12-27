@@ -5,6 +5,7 @@ import { definitionOk, okRun } from '../patterns-kit.js';
 import { createDefinitionRunStore, type DefinitionAsk } from '../run/definition-run-store.js';
 import { failure } from '../patterns-kit.js';
 import { createSavedRunStore, savedRunRequest } from './saved-run-store.js';
+import { contentOf } from '../../access/gate.js';
 
 const DEFINITION = { anchorType: 'kind-a', steps: [{ relationshipTypes: ['link-a'], direction: 'out' as const, arrivesAt: 'kind-b' }] };
 const ask = (extra: Partial<DefinitionAsk> = {}): DefinitionAsk => ({ definition: DEFINITION, ...extra });
@@ -65,7 +66,8 @@ describe('the request of a saved pattern built in the app, in the store of the r
     await settled();
     expect(sent[0]).toMatchObject({ id: 'p-1', request: {} });
     expect(Object.keys((sent[0] as { request: object }).request)).toEqual([]);
-    expect(held.getState().result?.answer.matches).toHaveLength(1);
+    const kept = held.getState().result;
+    expect(kept === undefined ? undefined : contentOf(kept.held)?.matches).toHaveLength(1);
     const { store: asked, sent: sentAsked } = store(async () => ({ ok: true, value: definitionOk(['acc-2']) }), true);
     asked.run(ask({ anchor: { entityType: 'kind-a', stableId: 'acc-2' } }));
     await settled();

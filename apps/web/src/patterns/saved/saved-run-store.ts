@@ -1,9 +1,13 @@
-import { patternRunResponseSchema, templateRunResponseSchema, type PatternRunHeavy, PatternRunOk, PatternUnavailable, TemplateRunHeavy, TemplateRunOk } from '@neburyx/contracts';
+import type { PatternRunHeavy, PatternRunOk, PatternUnavailable, TemplateRunHeavy, TemplateRunOk } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure } from '../../api/client.js';
+import { madeOf, type Held } from '../../access/gate.js';
+import { runSavedHeld } from '../../access/runs-held.js';
+import type { ClientState } from '../../state/client-state.js';
 import { UNEXPECTED } from '../../api/use-request.js';
 import { createStore, type ReadableStore } from '../../state/store.js';
-import type { DefinitionAsk, RunRequestMaker } from '../run/definition-run-store.js';
 import { madeUnderOther, type Made } from '../../access/held-made.js';
+
+export { savedRunRequest } from '../../access/runs-held.js';
 
 /** What one press of Run on a saved pattern sends: the pattern, the entity it starts from when it holds none, and whether it continues a run that stopped as heavy. */
 /** Whether the saved pattern is a built-in run, whose answer is a template answer: the kind the person pressed Run on says which to expect. */
@@ -17,8 +21,9 @@ export interface SavedAsk {
 }
 
 /** The answer of a saved run, as the kind of the pattern says: the answer of a built pattern or of a built-in run. */
-type SavedResult = { readonly kind: 'pattern'; readonly answer: PatternRunOk } | { readonly kind: 'template'; readonly answer: TemplateRunOk };
-export type SavedHeavy = { readonly kind: 'pattern'; readonly answer: PatternRunHeavy } | { readonly kind: 'template'; readonly answer: TemplateRunHeavy };
+type SavedResult = { readonly kind: 'pattern'; readonly held: Held<PatternRunOk> } | { readonly kind: 'template'; readonly held: Held<TemplateRunOk> };
+type SavedHeavy = Held<SavedStop>;
+export type SavedStop = PatternRunHeavy | TemplateRunHeavy;
 
 export interface SavedRunView {
   readonly running: boolean;
@@ -32,8 +37,6 @@ export interface SavedRunView {
   readonly ask: SavedAsk | undefined;
   /** The access the newest run was asked for under. */
   readonly made: Made | undefined;
-  /** The access the run that gave `result` was asked for under. */
-  readonly resultMade: Made | undefined;
 }
 
 export interface SavedRunStore extends ReadableStore<SavedRunView> {
@@ -45,12 +48,12 @@ export interface SavedRunStore extends ReadableStore<SavedRunView> {
 }
 
 const newKey = (): string => globalThis.crypto.randomUUID();
-const IDLE: SavedRunView = { running: false, result: undefined, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined, resultMade: undefined };
+const IDLE: SavedRunView = { running: false, result: undefined, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask: undefined, made: undefined };
 
 /**
  * One saved run at a time: a newer run, a cancel and leaving abort the older one, and an answer to an aborted run is never shown. The source and the mask are the investigation's. It lives outside React, as the other run stores do.
  */
-export function createSavedRunStore(client: ApiClient, sourceId: string | null, mask: boolean, asked?: () => Made): SavedRunStore {
+export function createSavedRunStore(client: ApiClient, sourceId: string | null, mask: boolean, asked?: () => Made, state?: ClientState): SavedRunStore {
   const store = createStore<SavedRunView>(IDLE);
   let newest: AbortController | undefined;
   const patch = (change: Partial<SavedRunView>): void => store.setState({ ...store.getState(), ...change });
@@ -61,13 +64,15 @@ export function createSavedRunStore(client: ApiClient, sourceId: string | null, 
     newest = controller;
     const made = asked?.();
     // a result of other access than this run is asked under goes now, as the run may give none
-    const gone = madeUnderOther(made, store.getState().resultMade) ? { result: undefined, resultMade: undefined } : {};
+    const before = store.getState().result;
+    const gone = before !== undefined && madeUnderOther(made, madeOf(before.answer.held as Held<unknown>)) ? { result: undefined } : {};
     patch({ ...gone, running: true, heavy: undefined, unavailable: undefined, failure: undefined, cancelled: false, ask, made });
     const send = async (): Promise<void> => {
       const started = performance.now();
-      let result: Awaited<ReturnType<ApiClient['runSavedPattern']>>;
+      let result: Awaited<ReturnType<typeof runSavedHeld>>;
       try {
-        result = await client.runSavedPattern(ask.id, { ...(ask.anchor === undefined ? {} : { anchor: ask.anchor }), ...(mask ? { mask: true } : {}), ...(ask.continue === undefined ? {} : { continue: true, limit: ask.continue.limit }) }, newKey(), controller.signal, sourceId ?? undefined);
+        const body = { ...(ask.anchor === undefined ? {} : { anchor: ask.anchor }), ...(mask ? { mask: true } : {}), ...(ask.continue === undefined ? {} : { continue: true, limit: ask.continue.limit }) };
+        result = await runSavedHeld({ state, client, sourceId, mask }, ask.kind === 'preset-run', ask.id, body, newKey(), controller.signal);
       } catch {
         result = UNEXPECTED;
       }
@@ -77,17 +82,13 @@ export function createSavedRunStore(client: ApiClient, sourceId: string | null, 
         patch(result.failure.code === 'ABORTED' ? { running: false } : { running: false, failure: result.failure });
         return;
       }
-      const answer = result.value;
-      if (answer.status === 'unavailable') return patch({ running: false, unavailable: { id: ask.id, answer } });
-      // the kind of the saved pattern says which answer to expect; an answer of the other shape is a mismatch, never shown
-      if (ask.kind === 'preset-run') {
-        const template = templateRunResponseSchema.safeParse(answer);
-        if (!template.success) return patch({ running: false, failure: { code: 'SCHEMA_MISMATCH' } });
-        return patch(template.data.status === 'heavy' ? { running: false, heavy: { kind: 'template', answer: template.data } } : { running: false, result: { ask, answer: { kind: 'template', answer: template.data }, elapsedMs: performance.now() - started }, resultMade: made });
-      }
-      const pattern = patternRunResponseSchema.safeParse(answer);
-      if (!pattern.success) return patch({ running: false, failure: { code: 'SCHEMA_MISMATCH' } });
-      patch(pattern.data.status === 'heavy' ? { running: false, heavy: { kind: 'pattern', answer: pattern.data } } : { running: false, result: { ask, answer: { kind: 'pattern', answer: pattern.data }, elapsedMs: performance.now() - started }, resultMade: made });
+      const answered = result.value;
+      if ('status' in answered) return patch({ running: false, unavailable: { id: ask.id, answer: answered.answer } });
+      const { answer } = answered;
+      if (answer.status === 'unavailable') return patch({ running: false, unavailable: { id: ask.id, answer: answer.answer } });
+      if (answer.status === 'heavy') return patch({ running: false, heavy: answer.held as SavedHeavy });
+      const held = answered.kind === 'template' ? { kind: answered.kind, held: answer.held as Held<TemplateRunOk> } : { kind: answered.kind, held: answer.held as Held<PatternRunOk> };
+      patch({ running: false, result: { ask, answer: held, elapsedMs: performance.now() - started } });
     };
     void send();
   };
@@ -112,23 +113,3 @@ export function createSavedRunStore(client: ApiClient, sourceId: string | null, 
     },
   };
 }
-
-/**
- * The request of a saved pattern built in the app, for the store of the run view: the route of the saved pattern with the entity of the ask (none when the pattern holds its start), the mask of the investigation, the continuation and the cursor.
- * An answer that says the pattern is unavailable passes through; an answer of the shape of a built-in run is a mismatch, never shown.
- */
-export const savedRunRequest =
-  (client: ApiClient, sourceId: string, id: string, mask: boolean): RunRequestMaker =>
-  async (ask: DefinitionAsk, key, signal) => {
-    const result = await client.runSavedPattern(
-      id,
-      { ...(ask.anchor === undefined ? {} : { anchor: ask.anchor }), ...(mask ? { mask: true } : {}), ...(ask.continue === undefined ? {} : { continue: true, limit: ask.continue.limit }), ...(ask.cursor === undefined ? {} : { cursor: ask.cursor }) },
-      key,
-      signal,
-      sourceId,
-    );
-    if (!result.ok) return result;
-    if (result.value.status === 'unavailable') return { ok: true, value: result.value };
-    const pattern = patternRunResponseSchema.safeParse(result.value);
-    return pattern.success ? { ok: true, value: pattern.data } : { ok: false, failure: { code: 'SCHEMA_MISMATCH' } };
-  };

@@ -7,6 +7,7 @@ import { extensionTags, failureView, holdsMaskedProblem, maskedPropertiesOf, mas
 import { useClientState } from '../../state/context.js';
 import { useStoreSelector } from '../../state/store.js';
 import { usePatternPreview } from '../run/use-preview.js';
+import { HeldUnavailable } from '../../access/held-notice.js';
 import { RowMenu } from './row-menu.js';
 import { SAVED_COPY } from './saved-copy.js';
 import { UiIcon } from '../../shell/ui-icon.js';
@@ -95,6 +96,7 @@ function TypologyWords({ item, client, sourceId, sourceName, mask, onRefused }: 
       </p>
     );
   }
+  if (state.kind === 'covered') return <HeldUnavailable onRetry={preview.retry} />;
   const masked = state.kind === 'invalid' ? maskedPropertiesOf(state.problems) : undefined;
   if (masked !== undefined) {
     return (

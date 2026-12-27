@@ -14,13 +14,19 @@ export interface Display<C> {
   readonly why: 'checking' | Withheld | undefined;
   /** It was read again by reference before this drawing: no figure of it is drawn. */
   readonly checked: boolean;
+  /** `unchecked` because what it names could not be read, not because of the record. */
+  readonly failed: boolean;
   retry(): void;
 }
 
 const ARRIVED: Judged = { withheld: undefined, checked: false };
 
 /** For the adapters of this folder only. The verdict is this place's own: one that returns reads the record anew, whatever another has judged. */
-export function useDisplay<C>(state: ClientState | undefined, held: Held<C> | undefined, { client: given, visible = true }: { readonly client?: ApiClient | undefined; readonly visible?: boolean } = {}): Display<C> {
+export function useDisplay<C>(state: ClientState | undefined, held: Held<C> | undefined, { client: given, visible = true, storedAbove = false }: { readonly client?: ApiClient | undefined; readonly visible?: boolean; readonly storedAbove?: boolean } = {}): Display<C> {
+  // what is kept above and already there as this is mounted is being shown again, or came while nothing showed it
+  useState(() => {
+    if (storedAbove && held !== undefined) drawn(held);
+  });
   const provided = useApiClientWhenProvided();
   const client = given ?? provided;
   const access = state === undefined ? undefined : heldAccessOf(state);
@@ -86,6 +92,7 @@ export function useDisplay<C>(state: ClientState | undefined, held: Held<C> | un
     content: held !== undefined && why === undefined ? contentOf(held) : undefined,
     why,
     checked: judged?.checked === true,
+    failed: why === 'unchecked' && standing === undefined,
     retry: () => {
       if (held === undefined) return;
       // a reply that named no access can never be compared: it goes, and what made it may be asked for again

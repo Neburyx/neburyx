@@ -51,8 +51,7 @@ import { createSavedRunStore } from './saved/saved-run-store.js';
 import { isReadable, kindLineOf, type ReadablePattern } from './saved/saved-model.js';
 import { boundedRead } from '../api/read-wait.js';
 import { askedOnce, heldAccessOf } from '../access/held-access.js';
-import { namedRefs } from '../access/check-refs.js';
-import { useHeldItem } from '../access/use-held-item.js';
+import { useRunOnScreen } from '../access/use-run-on-screen.js';
 import { OnScreenProvider } from '../access/on-screen.js';
 import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../access/held-notice.js';
 
@@ -155,7 +154,7 @@ function PatternsBody({ hasDraft, restarted, onRestartedSeen }: BodyProps) {
   const role = usePatternRoleWhenProvided();
   const reloadMe = useReloadMeWhenProvided();
   const clientState = useClientState();
-  const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask, () => askedOnce(clientState, sourceId)), [client, sourceId, mask, clientState]);
+  const presetStore = useMemo(() => createSavedRunStore(client, sourceId, mask, () => askedOnce(clientState, sourceId), clientState), [client, sourceId, mask, clientState]);
   useEffect(() => () => presetStore.dispose(), [presetStore]);
   const presetView = useStoreSelector(presetStore, (current) => current);
   const timeoutMs = sourceId === null ? undefined : answeredData(shell.sources)?.items.find((item) => item.id === sourceId)?.timeoutMs;
@@ -768,12 +767,12 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
   }, [run.failure]);
 
 
-  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, run.drop, { result: run.result, resultMade: run.resultMade, storedAbove: true, heavy: run.heavy, other: run.result !== undefined && run.result.presetId !== preset.id, mask, refs: () => namedRefs(run.result) });
-  const heavy = run.heavy === undefined || kept.heavyHidden ? undefined : heavyDecisionOfRun(run.heavy);
+  // a result is shown only under the pattern that produced it
+  const kept = useRunOnScreen(state, { made: run.running ? run.made : undefined, result: run.result?.held, heavy: run.heavy, other: run.result !== undefined && run.result.presetId !== preset.id, drop: run.drop });
+  const heavy = kept.heavy === undefined ? undefined : heavyDecisionOfRun(kept.heavy);
   const timeout = source?.timeoutMs;
   const failure = run.failure === undefined ? undefined : refusalInFormWords(failureView(run.failure, sourceName), run.failure, preset);
-  // a result is shown only under the pattern that produced it
-  const result = !kept.hidden && run.result !== undefined && run.result.presetId === preset.id ? run.result : undefined;
+  const { result } = kept;
   const firstMatch = result?.matchIds[0];
   const principalId = answeredData(shell.me)?.principal.id;
   const sourceChanged = useStoreSelector(state.investigation, (investigation) => isSourceChanged(investigation.record?.sourceState));
@@ -796,9 +795,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
   const addControl =
     result === undefined || sourceChanged || principalId === undefined
       ? undefined
-      : { state: (run.running ? 'running' : allLoaded ? 'onCanvas' : 'ready') as 'running' | 'onCanvas' | 'ready', disabled: run.running || allLoaded, onAdd: () => {
-          setAdded({ result, outcome: addResultToGraph(state, result, { sourceId, principalId, mask, expansions }) });
-        } };
+      : { state: (run.running ? 'running' : allLoaded ? 'onCanvas' : 'ready') as 'running' | 'onCanvas' | 'ready', disabled: run.running || allLoaded, onAdd: () => kept.use((judged) => setAdded({ result: judged, outcome: addResultToGraph(state, judged, { sourceId, principalId, mask, expansions }) })) };
 
   return (
     <>
@@ -901,7 +898,7 @@ function PatternsWorkbench({ client, sourceId, sourceName, mask, list, presetId,
           </div>
         </div>
       )}
-      {result !== undefined && (run.failure !== undefined || run.cancelled || run.heavy !== undefined) ? (
+      {result !== undefined && (run.failure !== undefined || run.cancelled || heavy !== undefined) ? (
         <p className="search-panel-note" role="status">
           {PATTERNS_COPY.earlierResult}
         </p>

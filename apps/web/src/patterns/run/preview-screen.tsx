@@ -3,6 +3,7 @@ import type { GraphNode, PatternPreview } from '@neburyx/contracts';
 import type { ApiClient } from '../../api/client.js';
 import { failureView, maskedPropertiesOf, maskedRemedy, problemText } from '../copy.js';
 import type { PreviewState } from './use-preview.js';
+import { HeldUnavailable } from '../../access/held-notice.js';
 import { RUN_COPY, boundsLine } from './run-copy.js';
 import { accentPhrases } from '../accent-phrases.js';
 import { SAVED_COPY } from '../saved/saved-copy.js';
@@ -80,6 +81,7 @@ export function PreviewScreen({ client, sourceId, sourceName, mask, maskLocked, 
 
 function PreviewText({ state, sourceName, retry, locked }: { readonly state: PreviewState; readonly sourceName: string; readonly retry: () => void; readonly locked: boolean }) {
   if (state.kind === 'none') return null;
+  if (state.kind === 'covered') return <HeldUnavailable onRetry={retry} />;
   if (state.kind === 'loading') {
     return (
       <p className="search-panel-note" role="status">

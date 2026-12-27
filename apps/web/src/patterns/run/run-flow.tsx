@@ -13,12 +13,11 @@ import { RunFailure } from '../run-failure.js';
 import { SavePatternDialog, type SaveMode } from '../saved/save-dialog.js';
 import { SAVED_COPY } from '../saved/saved-copy.js';
 import type { ReadablePattern } from '../saved/saved-model.js';
-import { savedRunRequest } from '../saved/saved-run-store.js';
 import type { Notice } from '../saved/use-row-actions.js';
 import { PATTERNS_COPY, holdsMaskedProblem, maskedPropertiesOf } from '../copy.js';
 import { holdsWithheld, withheldBy } from '../builder/from-definition.js';
 import { ChangeDialog } from './change-shared-dialog.js';
-import { createDefinitionRunStore, definitionRunRequest, type DefinitionAsk } from './definition-run-store.js';
+import { createDefinitionRunStore, type DefinitionAsk } from './definition-run-store.js';
 import { HeavyScreen } from './heavy-screen.js';
 import { PreviewScreen } from './preview-screen.js';
 import { RUN_COPY, startingFromLine } from './run-copy.js';
@@ -31,8 +30,8 @@ import { useAddMatches } from './use-add-matches.js';
 import { usePatternPreview } from './use-preview.js';
 import { useStartEntity } from './use-start-entity.js';
 import { askedOnce } from '../../access/held-access.js';
-import { namedRefs } from '../../access/check-refs.js';
-import { useHeldItem } from '../../access/use-held-item.js';
+import { definitionRunRequest, savedRunRequest } from '../../access/runs-held.js';
+import { useRunOnScreen } from '../../access/use-run-on-screen.js';
 import { ClearedLine, HeldUnavailable, clearedLine, HeldNotice } from '../../access/held-notice.js';
 
 /** What the panel writes under its own heading while a screen of the run shows. */
@@ -101,14 +100,14 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   const evidence = useEvidenceHandle();
   const key = useMemo(() => JSON.stringify(definition), [definition]);
   const savedId = saved?.item.id;
-  const store = useMemo(() => createDefinitionRunStore(savedId === undefined ? definitionRunRequest(client, sourceId, mask) : savedRunRequest(client, sourceId, savedId, mask), () => askedOnce(state, sourceId)), [client, sourceId, mask, savedId, state]);
+  const store = useMemo(() => createDefinitionRunStore(savedId === undefined ? definitionRunRequest(client, sourceId, mask, state) : savedRunRequest(client, sourceId, savedId, mask, state), () => askedOnce(state, sourceId)), [client, sourceId, mask, savedId, state]);
   useEffect(() => () => store.dispose(), [store]);
   const run = useStoreSelector(store, (view) => view);
   // what a run left, or is waiting for, is dropped once the source allows the person something else
-  const kept = useHeldItem(state, run.result !== undefined || run.heavy !== undefined || run.running ? run.made : undefined, () => {
+  const kept = useRunOnScreen(state, { made: run.running ? run.made : undefined, result: run.result?.held, heavy: run.heavy, drop: () => {
     store.reset();
     setStage('preview');
-  }, { result: run.result?.answer, heavy: run.heavy, mask, refs: () => namedRefs(run.result?.answer) });
+  } });
   const listedReasons = saved?.item.availability.status === 'unavailable' ? saved.item.availability.reasons : undefined;
   const reasons = run.unavailable?.reasons ?? listedReasons;
   // a stored value the person was not given cannot be put into words; the run of the stored pattern names it by id and stays on
@@ -204,8 +203,8 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
     onHeader({ title: screen === 'running' ? RUN_COPY.runningTitle : screen === 'heavy' ? RUN_COPY.pausedTitle : screen === 'result' ? RUN_COPY.resultTitle : screen === 'outOfDate' ? SAVED_COPY.unavailable : RUN_COPY.previewTitle, subtitle });
   }, [onHeader, screen, named, startName, builtInName]);
 
-  const shown = screen === 'result' && !kept.hidden ? run.result?.answer : undefined;
-  const add = useAddMatches(sourceId, shown, run.running, mask);
+  const shown = screen === 'result' ? kept.result : undefined;
+  const add = useAddMatches(sourceId, shown, run.running, mask, (effect) => kept.use(effect));
   const evidenceOpener =
     evidence === undefined || shown === undefined
       ? undefined
@@ -298,15 +297,15 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
   );
 
   let body: React.ReactNode;
-  if (screen === 'heavy' ? kept.heavyHidden : screen === 'result' && kept.hidden) {
+  if ((screen === 'heavy' && kept.heavy === undefined) || (screen === 'result' && shown === undefined)) {
     body = kept.failed ? <HeldNotice why="unchecked" onRetry={kept.retry} /> : kept.unchecked ? <HeldUnavailable onRetry={kept.retry} /> : null;
   } else if (screen === 'outOfDate' && reasons !== undefined) {
     const own = saved?.item.ownedByYou === true;
     body = <OutOfDate reasons={reasons} offer={saved?.item.kind !== 'definition' ? undefined : own ? 'change' : 'copy'} onChange={() => saved?.onChangePattern()} onCopyAndChange={() => saved?.onCopyAndChange()} roleLine={viewerLine} editOff={editOff} />;
   } else if (screen === 'running') {
     body = <RunningScreen startLine={startingFromLine(startName, typeName, startedFrom === undefined ? undefined : showIds && !keyedStart ? startedFrom.ref.stableId : undefined)} startName={startName} definition={definition} nameOf={nameOf} onCancel={store.cancel} />;
-  } else if (screen === 'heavy' && run.heavy !== undefined) {
-    const heavy = run.heavy;
+  } else if (screen === 'heavy' && kept.heavy !== undefined) {
+    const heavy = kept.heavy;
     body = (
       <HeavyScreen
         heavy={heavy}
@@ -327,7 +326,7 @@ export function RunFlow({ client, sourceId, sourceName, mask, profile, definitio
         checked={kept.checked}
         at={page?.at ?? new Date()}
         page={run.page}
-        before={run.pages.slice(0, run.page).reduce((sum, kept) => sum + kept.answer.matches.length, 0)}
+        before={run.pages.slice(0, run.page).reduce((sum, earlier) => sum + earlier.count, 0)}
         hasNext={run.page + 1 < run.pages.length || (runRefused === undefined && shown.nextCursor !== undefined)}
         reading={reading}
         mask={mask}
