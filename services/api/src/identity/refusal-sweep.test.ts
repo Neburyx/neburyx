@@ -86,10 +86,11 @@ interface Answer {
   readonly code: string | undefined;
   readonly traced: boolean;
   readonly bodyLength: number;
+  readonly used: readonly string[];
 }
 
 /** Every route that needs a person, asked once with a body that is not JSON, which only a refusal made before the body is read can answer. */
-async function sweep({ app, used }: Started, seen: readonly PrincipalRequest[], allowed?: string): Promise<Answer[]> {
+async function sweep({ app, used }: Started, seen: readonly PrincipalRequest[]): Promise<Answer[]> {
   const routes = registeredRoutesOf(app).filter((route) => route.permission === 'principal');
   const answers: Answer[] = [];
   used.length = 0;
@@ -102,13 +103,15 @@ async function sweep({ app, used }: Started, seen: readonly PrincipalRequest[], 
     expect(seen.length - before, label).toBe(1);
     const body = method === 'HEAD' || response.statusCode < 400 ? undefined : errorResponseSchema.parse(response.json());
     if (body !== undefined) expect(body.error.traceId, label).toBe(response.headers['x-trace-id']);
-    if (label === allowed) expect(used, label).not.toContain('listSources');
-    else expect(used, label).toEqual([]);
+    answers.push({ label, status: response.statusCode, code: body === undefined ? undefined : String(body.error.code), traced: response.headers['x-trace-id'] !== undefined, bodyLength: response.body.length, used: [...used] });
     used.length = 0;
-    answers.push({ label, status: response.statusCode, code: body === undefined ? undefined : String(body.error.code), traced: response.headers['x-trace-id'] !== undefined, bodyLength: response.body.length });
   }
   return answers;
 }
+
+/** Each route, in brackets, that was not answered as it should have been or that reached the store: all of them, so that a failure names every one. */
+const letThrough = (answers: readonly Answer[], status: (label: string) => number, allowed?: string): string[] =>
+  answers.filter((answer) => answer.status !== status(answer.label) || (answer.label === allowed ? answer.used.includes('listSources') : answer.used.length > 0)).map((answer) => `[${answer.label}]`);
 
 const openRoutes = (app: FastifyInstance): string[] => registeredRoutesOf(app).filter((route) => route.permission !== 'principal' && route.method === 'GET').map((route) => route.url).sort();
 
@@ -135,10 +138,12 @@ describe('a request that names nobody', () => {
     const started = await start(resolver, { record: async (event) => void events.push(event) });
     const { app } = started;
     const answers = await sweep(started, seen);
+    const through = letThrough(answers, () => 401);
+    expect(through, through.join(' ')).toEqual([]);
     expect(started.gateCalls()).toBe(0);
     expect(answers.map((answer) => answer.label)).toEqual(expect.arrayContaining([...EVERY_VARIANT_HAS, ...own]));
     for (const answer of answers) {
-      expect(answer, answer.label).toMatchObject({ status: 401, traced: true });
+      expect(answer, answer.label).toMatchObject({ traced: true });
       if (answer.label.startsWith('HEAD ')) expect(answer.bodyLength, answer.label).toBe(0);
       else expect(answer.code, answer.label).toBe('UNAUTHENTICATED');
     }
@@ -201,17 +206,14 @@ describe('a person with no role', () => {
     const seen: PrincipalRequest[] = [];
     const started = await start({ resolve: async (request) => (seen.push(request), ROLELESS) }, { record: async (event) => void events.push(event) });
     const { app } = started;
-    const answers = await sweep(started, seen, ALLOWED);
+    const answers = await sweep(started, seen);
+    // sign-out needs no role: it gets as far as its body, which the sweep sends malformed
+    const through = letThrough(answers, (label) => (label === ALLOWED ? 200 : label === 'POST /v1/auth/logout' ? 400 : 403), ALLOWED);
+    expect(through, through.join(' ')).toEqual([]);
     expect(started.gateCalls()).toBe(0);
     expect(answers.map((answer) => answer.label)).toEqual(expect.arrayContaining([...EVERY_VARIANT_HAS, ...own]));
     for (const answer of answers) {
-      if (answer.label === ALLOWED) expect(answer.status).toBe(200);
-      // sign-out needs no role: it gets as far as its body, which the sweep sends malformed
-      else if (answer.label === 'POST /v1/auth/logout') expect(answer.status).toBe(400);
-      else {
-        expect(answer.status, answer.label).toBe(403);
-        if (!answer.label.startsWith('HEAD ')) expect(answer.code, answer.label).toBe('ACCESS_DENIED');
-      }
+      if (answer.label !== ALLOWED && answer.label !== 'POST /v1/auth/logout' && !answer.label.startsWith('HEAD ')) expect(answer.code, answer.label).toBe('ACCESS_DENIED');
     }
     await app.close();
   });

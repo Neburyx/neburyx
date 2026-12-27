@@ -18,6 +18,8 @@ export interface Edit {
 export interface Case {
   /** The read path the case holds; a run can be asked for by it. */
   readonly path: string;
+  /** Where the register lists the test under more than one concern of the path: the ones this mutant proves. */
+  readonly concerns?: readonly string[];
   /** The test file, from the repository root. */
   readonly file: string;
   readonly suite: string;

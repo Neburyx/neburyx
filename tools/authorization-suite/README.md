@@ -15,6 +15,8 @@ concerns. The tests of this package fail when:
 
 - a cell has no row, or a row names no cell;
 - a named test is gone, renamed or skipped, or its file holds a group that can be left out or a mark to run alone;
+- a filled cell has no mutant that proves it: a test listed under several concerns of a path proves, for a mutant,
+  only the concerns its case names;
 - a named file is run by no CI job or by more than one (the job that runs the mutants runs the named cases again and is
   not counted);
 - a route of the application is on no read path and is not listed as releasing nothing, or is listed so and releases

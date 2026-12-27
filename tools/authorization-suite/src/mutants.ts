@@ -17,6 +17,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'not to match /vault|Vault|STORED_IN/',
     }, {
       path: 'expand',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/expand-hidden-types.test.ts',
       suite: 'expansion by a person a type is hidden from',
       title: 'refuses a hidden label on the anchor and on every neighbor of a page, before its order and limit',
@@ -170,6 +171,7 @@ export const mutants: readonly Mutant[] = [
       failure: "expected [ 200, undefined, undefined ] to deeply equal [ 404, 'NOT_FOUND'",
     }, {
       path: 'oversight',
+      concerns: ['source grant', 'counts'],
       file: 'services/api/src/investigations/oversight-list.test.ts',
       suite: 'the rows of the oversight list',
       title: "counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number",
@@ -286,6 +288,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected 400 to be 404',
     }, {
       path: 'counts',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/graph/coverage-route.test.ts',
       suite: 'POST /v1/graph/coverage',
       title: 'answers NOT_FOUND once the person may no longer read the source, and still answers after a failed mapping check',
@@ -380,12 +383,14 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected \'ok\' to be \'ACCESS_DENIED\'',
     }, {
       path: 'expand',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/graph/changing-view-reads.test.ts',
       suite: 'access to the source withdrawn while an expansion is answered',
       title: 'answers no page at any later decision, the count after a filtered page included',
       failure: '4: expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"page',
     }, {
       path: 'counts',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/graph/changing-view-reads.test.ts',
       suite: 'access to the source withdrawn after the check in front of a request',
       title: 'answers a degree preview as not found, with nothing read',
@@ -394,12 +399,14 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"total',
     }, {
       path: 'derived-links',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/graph/derived-neighbors-route.test.ts',
       suite: 'the failure paths of POST /v1/graph/derived-neighbors',
       title: 'answers NOT_FOUND, with nothing read, when access to the source ends after the check in front',
       failure: "expected [ { sourceId: 'demo', templateId: 'schema-indexes', templateVersion: '1",
     }, {
       path: 'paths',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/graph/changing-view-reads.test.ts',
       suite: 'access to the source withdrawn after the check in front of a request',
       title: 'answers a path search as not found, with nothing read',
@@ -408,12 +415,14 @@ export const mutants: readonly Mutant[] = [
       failure: "expected [ 'schema-indexes', 'shortest-paths-count', 'shortest-paths' ] to deeply equal []",
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/investigations/source-access.test.ts',
       suite: 'a source the person may not read',
       title: 'answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial',
       failure: 'expected 200 to be 404',
     }, {
       path: 'patterns-and-templates',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/patterns/run-service.test.ts',
       suite: 'a pattern run: the estimate of the pattern probe',
       title: 'answers not found, and runs nothing, when the gate denies the probe',
@@ -458,7 +467,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[POST /v1/graph/expand]',
     }, {
       path: 'counts',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -466,7 +475,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[POST /v1/graph/preview-expansion]',
     }, {
       path: 'derived-links',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -474,7 +483,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[POST /v1/graph/derived-neighbors]',
     }, {
       path: 'entity-and-edge-reads',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -482,7 +491,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[GET /v1/entities/:sourceId/:entityType/:stableId]',
     }, {
       path: 'paths',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -490,7 +499,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[POST /v1/graph/paths]',
     }, {
       path: 'patterns-and-templates',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -498,7 +507,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[POST /v1/patterns/run]',
     }, {
       path: 'listings',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -506,7 +515,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[GET /v1/sources]',
     }, {
       path: 'outside-lookups',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -514,7 +523,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[POST /v1/lookup/send]',
     }, {
       path: 'exports',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -522,7 +531,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[POST /v1/investigations/:id/exports]',
     }, {
       path: 'evidence-packs',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -530,7 +539,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with the evidence extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with the evidence extension'",
-      failure: "GET /v1/me/preferences: expected [ 'readPreferences' ] to deeply equal []",
+      failure: '[GET /v1/evidence-packs/:id]',
     }],
   },
   {
@@ -548,6 +557,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected 1 to be +0',
     }, {
       path: 'expand',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/expand-hidden-types.test.ts',
       suite: 'expansion by a person a type is hidden from',
       title: 'refuses a hidden label on the anchor and on every neighbor of a page, before its order and limit',
@@ -603,6 +613,7 @@ export const mutants: readonly Mutant[] = [
       failure: "expected [ 'entity-search', 'n', +0 ]",
     }, {
       path: 'expand',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/expand-hidden-types.test.ts',
       suite: 'expansion by a person a type is hidden from',
       title: 'refuses a hidden label on the anchor and on every neighbor of a filtered page, before its order and limit',
@@ -611,18 +622,21 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected +0 to be 1',
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/edges/edge-hidden-types.test.ts',
       suite: 'edges, evidence and source links for a person a type is hidden from',
       title: 'refuses a hidden label on both ends of an aggregate before its sample and its count',
       failure: 'expected +0 to be 1',
     }, {
       path: 'paths',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/paths-hidden-types.test.ts',
       suite: 'shortest paths for a person a type is hidden from',
       title: 'counts the ends of the heavy probe to nodes that may be seen only',
       failure: 'expected +0 to be 1',
     }, {
       path: 'patterns-and-templates',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/template-hidden-types.test.ts',
       suite: 'linked entities and shared attributes for a person a type is hidden from',
       title: 'refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included',
@@ -809,6 +823,7 @@ export const mutants: readonly Mutant[] = [
       failure: "to match object { masked: true, maskedBy: 'policy' }",
     }, {
       path: 'expand',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/expand with the mask on, whether it was sent off, on or not at all',
@@ -816,6 +831,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/preview-expansion with the mask on, whether it was sent off, on or not at all',
@@ -823,6 +839,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'derived-links',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/derived-neighbors with the mask on, whether it was sent off, on or not at all',
@@ -830,6 +847,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/entities/lookup with the mask on, whether it was sent off, on or not at all',
@@ -837,6 +855,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'paths',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/paths with the mask on, whether it was sent off, on or not at all',
@@ -1075,6 +1094,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected 200 to be 400',
     }, {
       path: 'expand',
+      concerns: ['conditions on a masked property', 'counts'],
       file: 'services/api/src/masking/counts.test.ts',
       suite: 'the counts of a person the policy masks',
       title: 'refuses an expansion filtered by a masked property before any read, a count and a degree read included',
@@ -1163,12 +1183,14 @@ export const mutants: readonly Mutant[] = [
       failure: "not to contain 'held-then-stored'",
     }, {
       path: 'derived-links',
+      concerns: ['hidden types', 'derived links'],
       file: 'services/api/src/graph/derived-hidden-types.test.ts',
       suite: 'derived rules for a person a type is hidden from',
       title: 'answer no rules and no error, and run nothing, when every rule goes through a restricted type',
       failure: 'expected [ 400, [] ] to deeply equal [ 200, [] ]',
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['hidden types', 'derived links'],
       file: 'services/api/src/graph/read-refs-hidden-types.test.ts',
       suite: 'a read by references for a person a type is hidden from',
       title: 'asks nothing about a restricted reference and answers it as missing, in its place',
@@ -1225,6 +1247,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected { question: 3, status: 200',
     }, {
       path: 'expand',
+      concerns: ['masked values', 'access changed since'],
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a reveal that begins to hold between the plan of a request and its reads',
       title: 'refuses an expansion as changed, though it was planned masked',
@@ -1245,6 +1268,7 @@ export const mutants: readonly Mutant[] = [
       failure: "expected [ 200, undefined ] to deeply equal [ 409, 'CONFLICT' ]",
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['masked values', 'access changed since'],
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a reveal that begins to hold between the plan of a request and its reads',
       title: 'refuses an entity read as changed, though it was planned masked',
@@ -1276,6 +1300,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected { body: { kept: 1 }, query: {} } to match object',
     }, {
       path: 'expand',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/expand with the mask on, whether it was sent off, on or not at all',
@@ -1283,6 +1308,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/preview-expansion with the mask on, whether it was sent off, on or not at all',
@@ -1290,6 +1316,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/coverage with the mask on, whether it was sent off, on or not at all',
@@ -1297,6 +1324,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'derived-links',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/derived-neighbors with the mask on, whether it was sent off, on or not at all',
@@ -1304,6 +1332,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/entities/:sourceId/:entityType/:stableId with the mask on, whether it was sent off, on or not at all',
@@ -1311,6 +1340,7 @@ export const mutants: readonly Mutant[] = [
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/entities/lookup with the mask on, whether it was sent off, on or not at all',
@@ -1318,6 +1348,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/edges/:ref with the mask on, whether it was sent off, on or not at all',
@@ -1325,6 +1356,7 @@ export const mutants: readonly Mutant[] = [
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/source-links/:ref with the mask on, whether it was sent off, on or not at all',
@@ -1332,6 +1364,7 @@ export const mutants: readonly Mutant[] = [
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/read-refs with the mask on, whether it was sent off, on or not at all',
@@ -1339,6 +1372,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'paths',
+      concerns: ['role', 'masked values'],
       file: 'services/api/src/masking/floor.test.ts',
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/paths with the mask on, whether it was sent off, on or not at all',
@@ -1503,6 +1537,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'n.`owned` IN [$text, $textInteger]',
     }, {
       path: 'expand',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/read-degree-hidden-types.test.ts',
       suite: 'a read by a person a type is hidden from, of records that hold a precomputed degree',
       title: 'answers an expansion with nothing of it, where a person nothing is hidden from gets it',
@@ -1525,6 +1560,7 @@ export const mutants: readonly Mutant[] = [
       failure: "expected 'MATCH (n:`Person`) USING INDEX SEEK n:`Person`(`id`) WHERE n.`id` IN",
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/entity-degree-hidden-types.test.ts',
       suite: 'an entity read by a person a type is hidden from',
       title: 'holds no precomputed degree or its date when the record is read as person',
@@ -1533,6 +1569,7 @@ export const mutants: readonly Mutant[] = [
       failure: "expected [ 'id', 'name', 'owned', 'ownedAt', 'state' ] to not include 'owned",
     }, {
       path: 'outside-lookups',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/lookup/prepare.test.ts',
       suite: 'a lookup payload of a person a type is hidden from',
       title: 'holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it',
@@ -1547,6 +1584,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected \'{\\n  "header"',
     }, {
       path: 'evidence-packs',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/exports/export-hidden-types.test.ts',
       suite: 'exports and evidence of a person a relationship type is hidden from, of a widget that holds a precomputed degree',
       title: 'writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved',
@@ -1621,6 +1659,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'not to match /vault|Vault|STORED_IN/',
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['hidden types'],
       file: 'services/api/src/graph/read-refs-hidden-types.test.ts',
       suite: 'a read by references for a person a type is hidden from',
       title: 'asks nothing about a restricted reference and answers it as missing, in its place',
@@ -1812,6 +1851,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'read 1: expected [ 200, \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"}',
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['access changed since'],
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a decision that changes for one read alone',
       title: 'refuses an entity read as changed',
@@ -1851,6 +1891,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'to match object { masked: true }',
     }, {
       path: 'expand',
+      concerns: ['masked values', 'access changed since'],
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a reveal that begins to hold between the plan of a request and its reads',
       title: 'refuses an expansion as changed, though it was planned masked',
@@ -2130,6 +2171,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'expand',
+      concerns: ['hidden types', 'access changed since'],
       file: 'services/api/src/graph/changing-view-reads.test.ts',
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a filtered expansion, the lookup of its anchor and its count as changed at every later decision, and mixes no statement of the two views',
@@ -2273,6 +2315,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'expand',
+      concerns: ['counts', 'access changed since'],
       file: 'services/api/src/graph/changing-view-reads.test.ts',
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a filtered expansion, the lookup of its anchor and its count as changed at every later decision, and mixes no statement of the two views',
@@ -2324,6 +2367,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'expand',
+      concerns: ['masked values', 'access changed since'],
       file: 'services/api/src/graph/changing-view-reads.test.ts',
       suite: 'masking that changes between the plan of a ranked expansion by a personal property and its reads',
       title: 'refuses it as changed at every later decision when masking begins, with no degree read once it has',
@@ -2339,6 +2383,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'expand',
+      concerns: ['counts', 'access changed since'],
       file: 'services/api/src/graph/changing-view-reads.test.ts',
       suite: 'a restriction that begins between a view and the reads planned from it',
       title: 'refuses a filtered expansion, the lookup of its anchor and its count as changed at every later decision, and mixes no statement of the two views',
@@ -2371,6 +2416,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'expand',
+      concerns: ['conditions on a masked property', 'counts'],
       file: 'services/api/src/masking/counts.test.ts',
       suite: 'the counts of a person the policy masks',
       title: 'refuses an expansion ranked by a masked property before any read, a count and a degree read included',
@@ -2411,6 +2457,7 @@ export const mutants: readonly Mutant[] = [
       failure: "to be '+1-212-555-0102'",
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['masked values', 'conditions on a masked property'],
       file: 'services/api/src/reference/lookup.test.ts',
       suite: 'POST /v1/entities/lookup',
       title: 'refuses a raw value as a reference with the same body as any other bad reference',
@@ -2428,12 +2475,14 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'paths',
+      concerns: ['masked values', 'conditions on a masked property'],
       file: 'services/api/src/graph/paths-route.test.ts',
       suite: 'POST /v1/graph/paths refuses before any read',
       title: 'refuses an end given as the value of a keyed type and not as its token',
       failure: 'expected 404 to be 400',
     }, {
       path: 'entity-and-edge-reads',
+      concerns: ['masked values', 'conditions on a masked property'],
       file: 'services/api/src/graph/read-refs.test.ts',
       suite: 'POST /v1/graph/read-refs: entities',
       title: 'refuses a reference of a keyed type that is not a token and reads nothing',
@@ -2511,6 +2560,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'counts',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/degree-hidden-types.test.ts',
       suite: 'the degree preview of a person a type is hidden from',
       title: 'counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node',
@@ -2659,6 +2709,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'counts',
+      concerns: ['masked values', 'access changed since'],
       file: 'services/api/src/graph/coverage-route.test.ts',
       suite: 'POST /v1/graph/coverage',
       title: 'never serves a preview made under the other mask setting',
@@ -2785,6 +2836,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'derived-links',
+      concerns: ['hidden types', 'derived links'],
       file: 'services/api/src/graph/derived-hidden-types.test.ts',
       suite: 'the ends of a derived rule for a person something is hidden from',
       title: 'are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see',
@@ -3035,6 +3087,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'entity-and-edge-reads',
+      concerns: ['hidden types'],
       file: 'services/api/src/graph/read-refs-hidden-types.test.ts',
       suite: 'a read by references for a person a type is hidden from',
       title: 'asks nothing about a restricted reference and answers it as missing, in its place',
@@ -3070,6 +3123,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'entity-and-edge-reads',
+      concerns: ['hidden types'],
       file: 'services/api/src/graph/read-refs-hidden-types.test.ts',
       suite: 'a read by references for a person a type is hidden from',
       title: 'asks nothing about a restricted reference and answers it as missing, in its place',
@@ -3085,6 +3139,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'entity-and-edge-reads',
+      concerns: ['hidden types'],
       file: 'services/api/src/graph/read-refs-hidden-types.test.ts',
       suite: 'a read by references for a person a type is hidden from',
       title: 'asks nothing about a restricted reference and answers it as missing, in its place',
@@ -3100,6 +3155,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'entity-and-edge-reads',
+      concerns: ['hidden types', 'derived links'],
       file: 'services/api/src/graph/read-refs-hidden-types.test.ts',
       suite: 'a read by references for a person a type is hidden from',
       title: 'asks nothing about a restricted reference and answers it as missing, in its place',
@@ -3130,6 +3186,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'entity-and-edge-reads',
+      concerns: ['access changed since'],
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a decision that changes for one read alone',
       title: 'refuses a read of references as changed',
@@ -3147,6 +3204,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'entity-and-edge-reads',
+      concerns: ['counts', 'access changed since'],
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a decision that changes for one read alone',
       title: 'refuses an aggregate relationship as changed',
@@ -3164,6 +3222,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'entity-and-edge-reads',
+      concerns: ['access changed since'],
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a decision that changes for one read alone',
       title: 'refuses an entity read as changed',
@@ -3226,6 +3285,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'entity-and-edge-reads',
+      concerns: ['masked values', 'conditions on a masked property'],
       file: 'services/api/src/reference/lookup.test.ts',
       suite: 'POST /v1/entities/lookup',
       title: 'refuses a raw value of a keyed type while masked, and reads nothing',
@@ -3530,6 +3590,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'patterns-and-templates',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/template-run-route.test.ts',
       suite: 'the count of a run after the gate has hidden what the person may not see',
       title: 'leaves a hidden match out of the matches and out of the count',
@@ -3545,6 +3606,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'patterns-and-templates',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/patterns/run-route.test.ts',
       suite: 'a pattern run after the gate has hidden what the person may not see',
       title: 'leaves a hidden match out of the matches and out of the count',
@@ -3612,6 +3674,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'patterns-and-templates',
+      concerns: ['masked values', 'conditions on a masked property'],
       file: 'services/api/src/patterns/masked-condition-route.test.ts',
       suite: 'the masking the policy puts on the source alone, at a validation and a preview',
       title: 'judges POST /v1/patterns/preview, which names a condition on a masked property whatever mask the request says',
@@ -3629,6 +3692,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'patterns-and-templates',
+      concerns: ['masked values', 'conditions on a masked property'],
       file: 'services/api/src/patterns/masked-condition-route.test.ts',
       suite: 'the masking the policy puts on the source alone, at a validation and a preview',
       title: 'judges POST /v1/patterns/validate, which names a condition on a masked property whatever mask the request says',
@@ -3891,6 +3955,7 @@ export const mutants: readonly Mutant[] = [
       failure: "expected { status: 409, code: 'CONFLICT' } to deeply equal { status: 404, code",
     }, {
       path: 'exports',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/exports/export-routes.test.ts',
       suite: "a replay of an export after the person's access changed",
       title: 'answers NOT_FOUND once the access to the source was removed, and sends no stored answer',
@@ -3908,6 +3973,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'exports',
+      concerns: ['access changed since'],
       file: 'services/api/src/exports/export-routes.test.ts',
       suite: "a replay of an export after the person's access changed",
       title: 'answers CONFLICT once the version changed, and sends no stored answer',
@@ -3946,6 +4012,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/registry/sources.test.ts',
       suite: 'GET /v1/sources, what a person may read',
       title: 'follows the policy from one request to the next',
@@ -3976,6 +4043,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['source grant', 'access changed since'],
       file: 'services/api/src/registry/readable-descriptions.test.ts',
       suite: 'the entity tag of a profile',
       title: 'is answered 304 to a person who may read the source and sends it back, and not once they may not',
@@ -4012,6 +4080,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the source list of a person with a hidden type',
       title: 'counts what they may see and names no demo case of a hidden type',
@@ -4027,6 +4096,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the answer of a source test for a person with a hidden type',
       title: 'leaves out every finding, verdict and count of what they may not see, and stores all of it',
@@ -4042,6 +4112,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the answer of a source test for a person with a hidden type',
       title: 'leaves out every finding, verdict and count of what they may not see, and stores all of it',
@@ -4057,6 +4128,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the answer of a source test for a person with a hidden type',
       title: 'leaves out every finding, verdict and count of what they may not see, and stores all of it',
@@ -4087,6 +4159,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the source list of a person with a hidden type',
       title: 'counts what they may see and names no demo case of a hidden type',
@@ -4102,6 +4175,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the source list of a person with a hidden type',
       title: 'counts what they may see and names no demo case of a hidden type',
@@ -4117,6 +4191,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'listings',
+      concerns: ['hidden types', 'counts'],
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the source list of a person with a hidden type',
       title: 'writes the state reason again from the findings they may see, counting no other',
@@ -4167,7 +4242,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: "GET /v1/me: expected [ 'deployment', 'listSources' ] to not include 'listSources",
+      failure: '[GET /v1/me]',
     }],
   },
   {
@@ -4241,6 +4316,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'exports',
+      concerns: ['role', 'access changed since'],
       file: 'services/api/src/exports/export-routes.test.ts',
       suite: "a replay of an export after the person's access changed",
       title: 'refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route',
@@ -4256,6 +4332,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'exports',
+      concerns: ['role', 'access changed since'],
       file: 'services/api/src/exports/table-export.test.ts',
       suite: 'a Viewer and a table export',
       title: 'cannot download a file made before the requester became a Viewer: the file is deleted and the export expires',
@@ -4301,6 +4378,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'exports',
+      concerns: ['masked values', 'access changed since'],
       file: 'services/api/src/exports/export-masking.test.ts',
       suite: 'a file that was made without the mask',
       title: 'is not handed to a person the policy now masks',
@@ -4346,6 +4424,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'evidence-packs',
+      concerns: ['role', 'access changed since'],
       file: 'services/api/src/evidence/capture-route.test.ts',
       suite: 'POST /v1/investigations/{id}/evidence-packs',
       title: 'answers ACCESS_DENIED once the person is a Viewer to a replay of a capture, with no stored answer and no second pack',
@@ -4499,6 +4578,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'evidence-packs',
+      concerns: ['masked values', 'access changed since'],
       file: 'services/api/src/evidence/pack-read-route.test.ts',
       suite: 'a read of a pack that is served',
       title: 'refuses the summary of a pack captured unmasked to a person the policy masks now',
@@ -4507,6 +4587,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'expected 200 to be 403',
     }, {
       path: 'evidence-packs',
+      concerns: ['masked values', 'access changed since'],
       file: 'services/api/src/evidence/pack-read-route.test.ts',
       suite: 'a read of a pack that is served',
       title: 'refuses the download of a pack captured unmasked to a person the policy masks now',
@@ -4564,6 +4645,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'oversight',
+      concerns: ['source grant', 'counts'],
       file: 'services/api/src/investigations/oversight-list.test.ts',
       suite: 'the rows of the oversight list',
       title: "counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number",

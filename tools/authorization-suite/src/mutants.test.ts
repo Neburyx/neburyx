@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { edited } from './edit.ts';
 import { sourceAliasesOf } from './aliases.ts';
 import { mutants } from './mutants.ts';
+import { PATHS } from './paths.ts';
 import { readRegister } from './register.ts';
 import { problemsOf, select } from './runner.ts';
 import type { Case, Edit, Mutant } from './types.ts';
@@ -34,14 +35,44 @@ describe('the mutants of the product', () => {
   });
 });
 
+const register = readRegister();
+const filled = [...register.proved, ...register.oncePerEpic];
+const testOf = (path: string, file: string, title: string) => `${path}: ${file}: ${title}`;
+/** Each test the register lists on a path, with the concerns it is listed under there. */
+const listed = new Map<string, readonly string[]>();
+for (const row of filled) {
+  const [path = '', concern = ''] = row.name.split(' · ');
+  const test = testOf(path, row.file, row.title);
+  listed.set(test, [...new Set([...(listed.get(test) ?? []), concern])]);
+}
+const concernsOf = (each: Case): readonly string[] => listed.get(testOf(each.path, each.file, each.declared ?? each.title)) ?? [];
+/** A test listed under one concern proves that one; under several, only the ones its case names. */
+const provedBy = (each: Case): readonly string[] => (concernsOf(each).length > 1 ? (each.concerns ?? []) : concernsOf(each));
+
 /** The cells the register fills with a test that no mutant makes fail: nothing shows that the test would notice if the check were gone. */
 function cellsWithoutMutant(of: readonly Mutant[]): string[] {
-  const held = new Set(of.flatMap((mutant) => mutant.cases.map((each) => `${each.path}: ${each.file}: ${each.declared ?? each.title}`)));
-  const register = readRegister();
-  const filled = [...register.proved, ...register.oncePerEpic];
-  const covered = new Set(filled.filter((row) => held.has(`${row.name.split(' · ')[0] ?? ''}: ${row.file}: ${row.title}`)).map((row) => row.name));
+  const covered = new Set(of.flatMap((mutant) => mutant.cases.flatMap((each) => provedBy(each).map((concern) => `${each.path} · ${concern}`))));
   return [...new Set(filled.map((row) => row.name))].filter((cell) => !covered.has(cell));
 }
+
+describe('a case of a test the register lists under several concerns', () => {
+  const cases = mutants.flatMap((mutant) => mutant.cases.map((each) => ({ id: mutant.id, each })));
+
+  it('says which of them the mutant proves, and names no other', () => {
+    const silent = cases.filter(({ each }) => concernsOf(each).length > 1 && (each.concerns ?? []).length === 0);
+    const astray = cases.filter(({ each }) => each.concerns !== undefined && (concernsOf(each).length < 2 || each.concerns.some((concern) => !concernsOf(each).includes(concern))));
+    expect([...silent, ...astray].map(({ id, each }) => `${id}: ${each.title}`)).toEqual([]);
+  });
+
+  it('gives no credit to the other concern when the only mutant of that one is taken away', () => {
+    const [shared] = cases.filter(({ each }) => concernsOf(each).length > 1);
+    if (shared === undefined) throw new Error('no case of a test listed under several concerns');
+    const [kept = '', other = ''] = concernsOf(shared.each);
+    const only: Mutant = { id: 'only', edits: [], cases: [{ ...shared.each, concerns: [kept] }] };
+    expect(cellsWithoutMutant([only])).not.toContain(`${shared.each.path} · ${kept}`);
+    expect(cellsWithoutMutant([only])).toContain(`${shared.each.path} · ${other}`);
+  });
+});
 
 describe('a cell the register fills', () => {
   it('has a mutant that makes a named test of it fail', () => {
@@ -50,6 +81,15 @@ describe('a cell the register fills', () => {
 
   it('is named when its mutant is taken away', () => {
     expect(cellsWithoutMutant(mutants.filter((mutant) => mutant.id !== 'derived-rules-may-end-at-a-hidden-type'))).toEqual(['search · derived links', 'listings · derived links']);
+  });
+});
+
+describe('a path that is proved by the sweep of every route', () => {
+  const swept = mutants.flatMap((mutant) => mutant.cases.filter((each) => each.file === 'services/api/src/identity/refusal-sweep.test.ts'));
+
+  it('records one of its own routes as let through, so that another route cannot stand for it', () => {
+    expect(swept.length).toBeGreaterThan(0);
+    expect(swept.filter((each) => !PATHS[each.path]?.some((route) => each.failure === `[${route}]`))).toEqual([]);
   });
 });
 
