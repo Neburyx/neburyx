@@ -63,7 +63,7 @@ export function graphOf(words: Words) {
 }
 
 /** Answers as the source would: a node or a relationship comes back only while the statement refuses none of the labels of the nodes it holds. */
-function answering(words: Words, graph: ReadonlyMap<string, readonly string[]>, properties: Options['properties'] = {}) {
+function answering(words: Words, graph: ReadonlyMap<string, readonly string[]>, { properties = {}, aggregates = false }: Options) {
   const node = (id: string) => ({ ...plainNode(graph.get(id) ?? [], { id, ...properties[id] }), elementId: `4:s:${id}` });
   const relationship = (type: string, from: string, to: string, id: string, property: string) => plainRelationship(type, node(from), node(to), { [property]: id }, `5:s:${id}`);
   const stored: Readonly<Record<string, readonly [string, string, string, string]>> = { k1: [words.knows, 'P-1', 'P-2', 'linkId'], o1: [words.owns, 'P-1', 'I-1', 'ownId'] };
@@ -81,6 +81,7 @@ function answering(words: Words, graph: ReadonlyMap<string, readonly string[]>, 
             : [];
         });
       }
+      if (call.templateId === 'aggregate-presence' && aggregates) return [{ present: true }];
       if (call.templateId !== 'derived-edge-support' || !passes('P-1') || !passes('P-2') || !passes('I-1')) return [];
       return [{ p: { $type: 'path', start: node('P-1'), segments: [{ relationship: relationship(words.owns, 'P-1', 'I-1', 'o1', 'ownId'), end: node('I-1') }, { relationship: relationship(words.owns, 'P-2', 'I-1', 'o2', 'ownId'), end: node('P-2') }] } }];
     };
@@ -93,6 +94,8 @@ export interface Options {
   /** More properties of a node, by its ID. */
   readonly properties?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly mapping?: MappingModel;
+  /** The source holds every aggregated relationship it is asked after. */
+  readonly aggregates?: boolean;
   /** The source answers this in place of every read by reference. */
   readonly outcome?: ExecuteOutcome;
   /** Asked first about every read by reference: what it answers stands for the source's answer. */
@@ -107,7 +110,7 @@ export interface Options {
 
 export async function started(words: Words, hidden: Hidden, store: MemoryAppStore, options: Options = {}) {
   const mapping = options.mapping ?? mappingFor(words);
-  const source = answering(words, options.graph ?? graphOf(words), options.properties);
+  const source = answering(words, options.graph ?? graphOf(words), options);
   const executor = new TestExecutor(withOnlineIndexes(firstSource(mapping), (call) => (call.templateId.endsWith('-load-many') ? (options.readBy?.(call, () => source(call)) ?? (options.outcome === undefined ? source(call) : Promise.resolve(options.outcome))) : source(call))));
   const declaredTypesOf = () => ({ entityTypes: new Set([words.plain, words.item, words.hidden]), relationshipTypes: new Set([words.knows, words.owns, words.keptIn, words.opens]) });
   const community = communitySeams();

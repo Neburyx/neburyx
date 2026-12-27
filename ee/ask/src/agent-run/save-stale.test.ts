@@ -1,6 +1,6 @@
 import { ExtensionRefusal } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { key } from './checked-list-test-support.js';
+import { key, PACK_A } from './checked-list-test-support.js';
 import { saveRig, savedDocument, showRig, type SaveRigOptions } from './save-route-test-support.js';
 
 /** A refusal as the client sees it: its code and its fields, and nothing else of the error. */
@@ -51,7 +51,8 @@ describe('a saved list read by a person from whom a type is hidden', () => {
   it('shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures', async () => {
     const document = await savedDocument();
     const whole = await showRig({ stored: { document, saverName: 'One' } }).show();
-    const restricted = showRig({ stored: { document, saverName: 'One' }, restricted: true });
+    // a reader whose own patterns are the run's, so that its pattern checks are listed to them
+    const restricted = showRig({ stored: { document, saverName: 'One' }, restricted: true, patterns: PACK_A });
     const { list } = await restricted.show();
     expect(list.items.map((item) => [item.checkId, item.state, item.reason])).toEqual(whole.list.items.map((item) => [item.checkId, item.state, item.reason]));
     expect(list.items.map((item) => item.figures)).toEqual(whole.list.items.map((item) => item.figures.filter((figure) => figure.kind === 'read' || figure.kind === 'fixed')));

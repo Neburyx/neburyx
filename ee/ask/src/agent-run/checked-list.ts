@@ -38,7 +38,6 @@ import { answerable, seesRunPatterns, shownLabel } from './status.js';
 import { asShownToOthers, isLimitShownToOthers, isShownToOthers, type SavedListAudience } from './shown-to-others.js';
 import { recordLostAccess, requireRunGrant } from './lost-access.js';
 
-/** The plan step whose calls are the pack's patterns: it is not a check itself, each pattern is one. */
 /** The position a pattern's tool name gives back. */
 const PATTERN_TOOL = /^pack_pattern_(\d{1,3})$/;
 const positionOfTool = (tool: string): number | undefined => {

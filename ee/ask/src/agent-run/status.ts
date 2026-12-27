@@ -36,11 +36,14 @@ export const answerable = (row: RunRow, nowMs: number): boolean => row.released 
 export const hidesTypes = (request: Pick<ExtensionRequest, 'hiddenTypes'>, sourceId: string): boolean => request.hiddenTypes?.(sourceId) !== undefined;
 
 /**
- * Whether the patterns a run numbered may be shown: nothing of the source is hidden from the reader, or their own pattern list is the run's and the source's mapping, which defines the patterns, is unchanged
- * since. Otherwise a label, a position, a state or a number of patterns could tell of a hidden one.
+ * Whether the patterns a run numbered may be shown: nothing of the source is hidden from the reader, or their own pattern list holds a pattern, is the run's and the source's mapping, which defines the
+ * patterns, is unchanged since. Otherwise a label, a position, a state or a number of patterns could tell of a hidden one. With no pattern of their own there is nothing to show, whatever the run had.
  */
-export const seesRunPatterns = (request: Pick<ExtensionRequest, 'hiddenTypes' | 'packPatterns' | 'mappingVersion'>, sourceId: string, run: { readonly patternListVersion: string | undefined; readonly mappingVersion: string }): boolean =>
-  !hidesTypes(request, sourceId) || (run.patternListVersion !== undefined && request.packPatterns?.(sourceId).version === run.patternListVersion && request.mappingVersion?.(sourceId) === run.mappingVersion);
+export const seesRunPatterns = (request: Pick<ExtensionRequest, 'hiddenTypes' | 'packPatterns' | 'mappingVersion'>, sourceId: string, run: { readonly patternListVersion: string | undefined; readonly mappingVersion: string }): boolean => {
+  if (!hidesTypes(request, sourceId)) return true;
+  const own = request.packPatterns?.(sourceId);
+  return own !== undefined && own.patterns.length > 0 && own.version === run.patternListVersion && request.mappingVersion?.(sourceId) === run.mappingVersion;
+};
 
 /** Whether the source was removed or re-pointed since the run, told with no source read; a host that cannot say is one where it was. */
 export async function sourceChangedSince(request: Pick<ExtensionRequest, 'checkStored'>, row: Pick<RunRow, 'investigationId' | 'sourceId' | 'policyVersion'>): Promise<boolean> {

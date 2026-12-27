@@ -106,6 +106,14 @@ describe('the checked list of a run and a type hidden since', () => {
     }
   });
 
+  it('answers the same for a reader with no pattern of their own whether the run had a hidden one or none', async () => {
+    const none: PackPatternList = { version: 'list.empty', patterns: [] };
+    const hadHidden = await statusOfRun(partialByPatterns(), none);
+    const hadNone = await statusOfRun(finishedRun({ ...partialByPatterns(), patternListVersion: none.version, patternsConsidered: 0 }), none);
+    const told = (status: typeof hadHidden) => ({ steps: status.steps.map((entry) => entry.key), partial: status.partial });
+    expect(told(hadNone)).toEqual(told(hadHidden));
+  });
+
   it('keeps the pattern step and what did not run where the reader\'s patterns are the run\'s', async () => {
     const status = await statusOfRun(partialByPatterns(), BOTH);
     expect(status.steps.find((entry) => entry.key === 'run-patterns')?.notRun).toEqual([expect.objectContaining({ position: 1, reason: 'over-allowance' })]);

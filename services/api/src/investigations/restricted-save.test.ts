@@ -1,4 +1,4 @@
-import { investigationResponseSchema, type InvestigationResponse } from '@neburyx/contracts';
+import { investigationResponseSchema, MAX_DRAFT_DOCUMENT_BYTES, type InvestigationResponse } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { AGGREGATE_PRESENCE_ID, AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
@@ -371,15 +371,54 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
       if (held) expect((await unrestricted.save(await unrestricted.read(), withNode(words.plain, 'P-999'))).statusCode).toBe(200);
       await unrestricted.app.close();
       const app = await on(work, words, restriction);
-      // a first save puts what is kept beside their work in the order it stays in
-      expect((await app.save(await app.read())).statusCode).toBe(200);
       const from = await app.read();
       const answer = await app.save(from, withNode(words.plain, 'P-999'));
       expect(answer.statusCode).toBe(200);
       advanced.push(answer.json<{ version: number }>().version - from.draft.version);
       await app.app.close();
     }
-    expect(advanced[0]).toBe(advanced[1]);
+    expect(advanced).toEqual([0, 0]);
+  });
+
+  it('keeps the version and what is stored where they save what they were shown, whatever is kept beside it', async () => {
+    const { work, app, read, save, stored } = await restricted();
+    const documents = () => stored().map(({ layout, queryContext, version }) => ({ layout, queryContext, version }));
+    const before = documents();
+    const answer = await save(await read());
+    expect(answer.json<{ version: number }>().version).toBe(work.before.draft.version);
+    expect(documents()).toEqual(before);
+    await app.close();
+  });
+
+  it('keeps a stored draft within the size of two documents, however often what they are shown changes', async () => {
+    const work = await saved(words);
+    const ids = manyOf(5).map(({ id }) => id);
+    const all = [...graphOf(words), ...ids.map((id) => [id, [words.Plain]] as const)];
+    for (const [step, id] of ids.entries()) {
+      const app = await on(work, words, restriction, { graph: new Map(all.filter(([each]) => !ids.slice(0, step).includes(each))) });
+      expect((await app.save(await app.read(), withExpansions(filled({ t: words.plain, id }, 600_000)))).statusCode).toBe(200);
+      await app.app.close();
+    }
+    const after = await whole(work, words);
+    expect(Buffer.byteLength(JSON.stringify(after.queryContext))).toBeLessThan(2 * MAX_DRAFT_DOCUMENT_BYTES);
+    // what was kept longest stays
+    expect(after.queryContext.loaded.nodes).toContainEqual({ t: words.hidden, id: 'S-900' });
+    expect(after.queryContext.expansions.map((expansion) => expansion.from.id)).toContain(ids[0]);
+  });
+
+  it('takes a time window they set over a stored one they were not shown', async () => {
+    const work = await saved(words);
+    const unrestricted = await on(work, words, {});
+    expect((await unrestricted.save(await unrestricted.read(), ({ queryContext }) => ({ queryContext: { ...queryContext, filters: { ...queryContext.filters, time: { note: 'older' } } } }))).statusCode).toBe(200);
+    await unrestricted.app.close();
+    const app = await on(work, words, restriction);
+    const from = await app.read();
+    expect(from.draft.queryContext.filters.time).toBeNull();
+    expect((await app.save(from, ({ queryContext }) => ({ queryContext: { ...queryContext, filters: { ...queryContext.filters, time: { days: 30 } } } }))).statusCode).toBe(200);
+    const again = await app.read();
+    expect(again.draft.queryContext.filters.time).toEqual({ days: 30 });
+    expect((await app.save(again)).statusCode).toBe(200);
+    await app.app.close();
   });
 
   it('answers a hidden type that is keyed as it answers a type the source does not declare', async () => {
@@ -437,6 +476,22 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     const from = await app.read();
     expect(errorOf(await app.save(from, withAggregates(700)))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
     const removed = await app.save(from, ({ queryContext }) => ({ queryContext: { ...queryContext, expansions: [] } }));
+    expect(removed.statusCode).toBe(200);
+    await app.app.close();
+  });
+
+  it('judges what a save adds against what they are shown, where they are shown the whole of a draft past the budget', async () => {
+    const work = await saved(words);
+    const unrestricted = await on(work, words, {});
+    expect((await unrestricted.save(await unrestricted.read(), withAggregates(650))).statusCode).toBe(200);
+    await unrestricted.app.close();
+    const graph = new Map([...graphOf(words), ...manyOf(700).map(({ id }) => [id, [words.Plain]] as const)]);
+    const app = await on(work, words, restriction, { graph, aggregates: true });
+    const from = await app.read();
+    expect(from.draft.queryContext.loaded.edges.filter((edge) => edge.id === undefined).length).toBeGreaterThanOrEqual(650);
+    const added = ({ queryContext }: Draft) => ({ queryContext: { ...queryContext, loaded: { ...queryContext.loaded, edges: [...queryContext.loaded.edges, ...manyOf(50).map((to) => ({ t: words.knows, from: { t: words.plain, id: 'P-2' }, to }))] } } });
+    expect(errorOf(await app.save(from, added))).toMatchObject({ code: 'INVALID_REQUEST', details: { reason: 'draft-over-read-limit' } });
+    const removed = await app.save(from, ({ queryContext }) => ({ queryContext: { ...queryContext, loaded: { ...queryContext.loaded, edges: queryContext.loaded.edges.slice(0, -10) } } }));
     expect(removed.statusCode).toBe(200);
     await app.app.close();
   });

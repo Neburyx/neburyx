@@ -11,6 +11,7 @@ import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { InvestigationRow, InvestigationStore, LibraryReader, ListedInvestigation, StoredInvestigation } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { uuidv7 } from '../identity/uuid.js';
+import { canonicalText } from '../mapping/hash.js';
 import { isKeyed, type EntityModel, type MappingModel, type SourceModel } from '../mapping/model.js';
 import { isStorableText, storableOf } from '../reference/well-formed.js';
 import { identityHashOf } from '../registry/identity-hash.js';
@@ -407,7 +408,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const cost = checkCost(row, restricted, projected(row, sent, mappingHash, restricted).documents);
     if (cost > SAVE_CHECK_BUDGET_MS && cost > checkCost(row, restricted, onlySeen(before.documents, seen))) throw new AppError('INVALID_REQUEST', { reason: 'draft-over-read-limit' });
     // only what they would be shown of what they send is stored, so nothing they send adds to what is kept beside their work
-    const documents = keepLeftOut(whole, shownBefore, onlySeen(sent, found), (filters) => deps.references.keptFilters(row.sourceId, filters));
+    const given = onlySeen(sent, found);
+    // a save of what they were shown stores what is stored, so it answers as it would with nothing kept beside their work
+    const unchanged = mappingHash === stored.draft.mappingHash && canonicalText(given) === canonicalText(shownBefore);
+    const documents = unchanged ? whole : keepLeftOut(whole, shownBefore, given, (filters) => deps.references.keptFilters(row.sourceId, filters));
     return { documents, basis: basisOf(documents, onlySeen(projected(row, documents, mappingHash, restricted).documents, seen)) };
   }
 
