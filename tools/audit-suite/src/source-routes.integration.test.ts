@@ -339,7 +339,7 @@ const sends: Ask = async (world, mask) => post('/v1/lookup/send', { approvalToke
 const SEND_EVENTS = [durable('entity.load'), durable('lookup.send'), durable('lookup.outcome')];
 /** A lookup that was not recorded says whether it left, and is not offered again. */
 const SEND_UNRECORDED: Call['unrecorded'] = {
-  'lookup.send success': (answer) => expectUnrecorded(answer, 'lookup.send success', { sent: false, dispatched: 'no' }),
+  'lookup.send success': (answer) => expectUnrecorded(answer, 'lookup.send success', { sent: false }),
   'lookup.outcome success': (answer) => expectUnrecorded(answer, 'lookup.outcome success', { sent: true, dispatched: 'yes' }),
 };
 

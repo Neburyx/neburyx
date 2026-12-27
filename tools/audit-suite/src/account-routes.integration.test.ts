@@ -360,7 +360,7 @@ describe('the check of when a row is written', () => {
     await behind;
     // nor does an answer of its own stand in for the wait
     const excused = { ...doesNotWait, status: 200, unrecorded: { 'auth.signout success': () => undefined } };
-    await expect(proveWaits(app, excused, 'auth.signout success')).rejects.toThrow('auth.signout success was not waited for');
+    await expect(proveWaits(await install('user_based', INSTALL), excused, 'auth.signout success')).rejects.toThrow('auth.signout success was not waited for');
     await behind;
   });
 });

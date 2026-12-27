@@ -133,8 +133,8 @@ export function waitedOn(group: readonly string[], calls: Calls) {
   );
 }
 
-/** The answer that says the event could not be recorded: the code, its standing message, and nothing else. `sent` is what an outward lookup also says of the request, and such a call is not offered again. */
-export function expectUnrecorded(answer: Pick<Answer, 'statusCode' | 'body'>, row = 'the event', sent?: { readonly sent: boolean; readonly dispatched: 'yes' | 'no' }): void {
+/** The answer that says the event could not be recorded: the code, its standing message, and nothing else. `sent` is what an outward lookup also says of the request (whether it was dispatched only when it left), and such a call is not offered again. */
+export function expectUnrecorded(answer: Pick<Answer, 'statusCode' | 'body'>, row = 'the event', sent?: { readonly sent: false } | { readonly sent: true; readonly dispatched: 'yes' | 'no' }): void {
   expect(answer.statusCode, `answered without ${row} stored: ${answer.body}`).toBe(503);
   const body: unknown = JSON.parse(answer.body);
   const traceId: unknown = expect.stringMatching(/./u);
