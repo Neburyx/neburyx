@@ -34,11 +34,15 @@ export function useChatReadAgain(session: AssistantSession, { restricted, hidden
   });
 }
 
-/** Ends what the chat shows of the source and reads the thread again, so that the server judges each turn: a message still out, or one that failed, stays. */
+/**
+ * Ends what the chat shows of the source and reads the thread again, so that the server judges each turn: a message still out, or one that failed, stays. A turn that waited for the person goes with its
+ * buttons, and the thread read may fail: their question is back in the field, to be asked again.
+ */
 export function readChatAgain(session: AssistantSession): void {
   const held = session.store.getState();
   const turns = held.turns.filter(holdsNothingOfSource);
   for (const turn of held.turns) if (!turns.includes(turn)) session.requests.get(turn.id)?.abort();
-  if (turns.length !== held.turns.length) session.store.setState({ ...held, turns });
+  const left = [...held.turns].reverse().find((turn) => turn.chip !== true && !turns.includes(turn) && ['pending', 'waiting', 'clarification', 'heavy'].includes(turn.outcome.kind));
+  if (turns.length !== held.turns.length) session.store.setState({ ...held, turns, input: held.input.trim() === '' ? (left?.message ?? held.input) : held.input });
   if (session.stored.getState().kind === 'ready') session.stored.setState(NO_STORED_THREAD);
 }

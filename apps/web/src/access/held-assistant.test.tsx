@@ -8,6 +8,7 @@ import { fakeClient } from '../api/fake-client.js';
 import { bindAssistantPanel } from '../assistant/assistant-binder.js';
 import { AssistantPanel } from '../assistant/assistant-panel.js';
 import { AssistantSessionProvider, createAssistantSession, type Turn } from '../assistant/assistant-session.js';
+import { readChatAgain } from '../assistant/use-shown-again.js';
 import { ASSISTANT_COPY } from '../assistant/copy.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
@@ -568,6 +569,14 @@ describe('a chat shown again to a person for whom a type is restricted', () => {
     await h.record.change(TAGS);
     await screen.findByText(STORED_QUESTION);
     expect(h.reads()).toBeGreaterThan(before);
+  });
+
+  it.each(['waiting', 'clarification', 'heavy'] as const)('puts the question of a turn that stood %s back in the field, which a failed read then leaves to ask again', async (kind) => {
+    const h = harness(stored({ question: STORED_QUESTION }), { restricted: true });
+    await act(async () => h.session.store.setState({ ...h.session.store.getState(), turns: [{ id: 7, message: 'how many are linked', outcome: { kind } } as unknown as Turn] }));
+    await act(async () => readChatAgain(h.session));
+    expect(h.session.store.getState().turns).toEqual([]);
+    expect(h.session.store.getState().input).toBe('how many are linked');
   });
 
   async function reopened(restricted: boolean) {
