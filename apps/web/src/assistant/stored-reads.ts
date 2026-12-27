@@ -1,5 +1,7 @@
 import { MAX_READ_REFS, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { heldAccessOf } from '../access/held-access.js';
+import { recordedRefs } from '../access/refs-held.js';
 import { useApiClient } from '../api/client-context.js';
 import { AGGREGATE_REFS_WAIT_MS, boundedRead, READ_WAIT_MS } from '../api/read-wait.js';
 import { edgeKey, elementKey } from '../state/keys.js';
@@ -57,6 +59,8 @@ function chunksOf(refs: readonly Ref[]): Chunk[] {
 
 interface Held {
   readonly epoch: number;
+  /** The access of the source the elements were read under. */
+  readonly under: string | undefined;
   readonly nodes: Map<string, GraphNode>;
   readonly edges: Map<string, GraphEdge>;
   readonly missing: Set<string>;
@@ -65,7 +69,7 @@ interface Held {
   readonly controllers: Set<AbortController>;
 }
 
-const freshAt = (epoch: number): Held => ({ epoch, nodes: new Map(), edges: new Map(), missing: new Set(), chunks: new Map(), controllers: new Set() });
+const freshAt = (epoch: number, under: string | undefined): Held => ({ epoch, under, nodes: new Map(), edges: new Map(), missing: new Set(), chunks: new Map(), controllers: new Set() });
 
 /** Ends the requests of a holder and empties it, so that nothing it held can be read again from anywhere that still refers to it. */
 function retire(held: Held): void {
@@ -102,16 +106,19 @@ export function useRefReads(refs: readonly Ref[], enabled = true): RefReads {
   const epoch = useStoreSelector(store, (held) => held.epoch);
   const mask = useStoreSelector(store, (held) => held.mask);
   const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+  const access = heldAccessOf(state);
+  // what was read belongs to the access of the source too: another one empties it
+  const under = useStoreSelector(access.record, () => access.accessOf(sourceId));
   const [tick, bump] = useReducer((count: number) => count + 1, 0);
-  const held = useRef<Held>(freshAt(epoch));
-  if (held.current.epoch !== epoch) {
+  const held = useRef<Held>(freshAt(epoch, under));
+  if (held.current.epoch !== epoch || held.current.under !== under) {
     retire(held.current);
-    held.current = freshAt(epoch);
+    held.current = freshAt(epoch, under);
   }
   const keyList = refs.map(refKeyOf).join('\u0001');
   const [own, foreign] = useMemo(() => [refs.filter((ref) => ref.sourceId === sourceId), refs.filter((ref) => ref.sourceId !== sourceId).map(refKeyOf)] as const, [keyList, sourceId]);
   const asked = useMemo(() => new Set(own.map(refKeyOf)), [own]);
-  const readable = useMemo(() => chunksOf([...own, ...endsToRead(held.current, asked)]), [own, asked, tick, epoch]);
+  const readable = useMemo(() => chunksOf([...own, ...endsToRead(held.current, asked)]), [own, asked, tick, epoch, under]);
 
   useEffect(() => {
     if (!enabled || sourceId === null) return;
@@ -123,7 +130,7 @@ export function useRefReads(refs: readonly Ref[], enabled = true): RefReads {
       mine.controllers.add(controller);
       // a chunk holds one kind of reference: one read of the source (10 s at most), or two for aggregates
       const wait = chunk.request.aggregates.length > 0 ? AGGREGATE_REFS_WAIT_MS : READ_WAIT_MS;
-      void boundedRead((signal) => client.readRefs({ sourceId, ...(mask ? { mask: true } : {}), ...chunk.request }, signal), controller.signal, wait).then((result) => {
+      void boundedRead((signal) => recordedRefs(state, client).readRefs({ sourceId, ...(mask ? { mask: true } : {}), ...chunk.request }, signal), controller.signal, wait).then((result) => {
         mine.controllers.delete(controller);
         // a response of another holder (another epoch, or a list read anew) is dropped
         if (held.current !== mine || controller.signal.aborted) return;
@@ -143,7 +150,7 @@ export function useRefReads(refs: readonly Ref[], enabled = true): RefReads {
         bump();
       });
     }
-  }, [client, enabled, epoch, mask, readable, session, sourceId, stored, tick]);
+  }, [client, enabled, epoch, mask, readable, session, sourceId, state, stored, tick]);
 
   // closing the panel ends the requests of this holder and empties it
   useEffect(
@@ -167,7 +174,7 @@ export function useRefReads(refs: readonly Ref[], enabled = true): RefReads {
     },
     reset: () => {
       retire(held.current);
-      held.current = freshAt(epoch);
+      held.current = freshAt(epoch, under);
       bump();
     },
   };

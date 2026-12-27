@@ -1,8 +1,9 @@
 import type { AgentRunContinuationResponse, AgentRunResultResponse, AgentRunStatusResponse } from '@neburyx/contracts';
 import { leadStepCompleted } from '../agent-run/run-steps.js';
 import type { ApiClient } from '../api/client.js';
-import { hold, madeBy, type Held } from './gate.js';
-import { markUntagged } from './held-record.js';
+import type { ClientState } from '../state/client-state.js';
+import { dropContent, hold, judge, madeBy, type Held } from './gate.js';
+import { heldAccessOf, markUntagged } from './held-record.js';
 import { keepReply } from './kept.js';
 
 /** The reads of what the server keeps about a source: each answer comes back held, so it is drawn only through the gate. */
@@ -73,10 +74,14 @@ export async function readKeptLeadCount(client: ApiClient, sourceId: string | nu
   return { ok: true as const, value: hold(markUntagged(madeBy(sourceId, result.value)), value) };
 }
 
-/** The result of a run with what `displayOf` reads of what it cites, held together under what the result names. */
-export async function readKeptResult<D>(client: ApiClient, sourceId: string | null, investigationId: string, runId: string, displayOf: (result: AgentRunResultResponse) => Promise<D>) {
+/** The result of a run with what `displayOf` reads of what it cites, held together under what the result names. What it cites is read only while the result itself stands. */
+export async function readKeptResult<D>(state: ClientState, client: ApiClient, sourceId: string | null, investigationId: string, runId: string, displayOf: (result: AgentRunResultResponse) => Promise<D>, unread: D) {
   const answer = await client.getAgentRunResult(investigationId, runId);
   if (!answer.ok) return answer;
-  const display = await displayOf(answer.value);
-  return { ok: true as const, value: hold(markUntagged(madeBy(sourceId, answer.value)), { result: answer.value, display }) };
+  const made = markUntagged(madeBy(sourceId, answer.value));
+  const why = heldAccessOf(state).watched() ? (await judge(state, client, made, undefined, { arrived: true })).withheld : undefined;
+  if (why === 'unchecked') return { ok: false as const, failure: { code: 'UNEXPECTED_FAILURE' as const } };
+  const held = hold(made, { result: answer.value, display: why === undefined ? await displayOf(answer.value) : unread });
+  if (why !== undefined) dropContent(held, why);
+  return { ok: true as const, value: held };
 }

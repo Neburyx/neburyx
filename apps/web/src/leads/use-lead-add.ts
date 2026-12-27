@@ -63,7 +63,7 @@ export function useLeadAdd({ investigationId, runId }: { readonly investigationI
         set(id, next);
         if (text !== undefined && mounted.current) setAnnouncement((current) => ({ text, serial: current.serial + 1 }));
       };
-      void readCited(client, { investigationId, runId, sourceId, mask }, keys).then(
+      void readCited(state, client, { investigationId, runId, sourceId, mask }, keys).then(
         (read) => {
           const now = state.investigation.getState();
           const changed =

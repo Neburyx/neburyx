@@ -1,6 +1,8 @@
 import { MAX_READ_REFS, readViewKeys, type AgentRunResultResponse, type ElementRef, type ElementRefs, type GraphEdge, type GraphNode } from '@neburyx/contracts';
 import type { Held } from '../access/gate.js';
 import { readKeptResult } from '../access/kept-reads.js';
+import { recordedRefs } from '../access/refs-held.js';
+import type { ClientState } from '../state/client-state.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { reasonOf } from '../failure-words.js';
 import { AGGREGATE_REFS_WAIT_MS, boundedRead, READ_WAIT_MS } from '../api/read-wait.js';
@@ -61,7 +63,7 @@ interface Read {
 }
 
 /** Reads every chunk once and the failed ones once more, each alone; says whether every chunk was read in the end. */
-async function readChunks(client: ApiClient, request: LeadsTarget, chunks: readonly Chunk[], read: Read): Promise<boolean> {
+async function readChunks(client: Pick<ApiClient, 'readRefs'>, request: LeadsTarget, chunks: readonly Chunk[], read: Read): Promise<boolean> {
   const readOne = async (chunk: Chunk): Promise<boolean> => {
     // a chunk holds one kind of reference: one read of the source, or two for aggregates
     const wait = chunk.aggregates.length > 0 ? AGGREGATE_REFS_WAIT_MS : READ_WAIT_MS;
@@ -98,7 +100,7 @@ interface KeysRead {
 }
 
 /** Reads the references the keys name, each once, and the ends of the relationships among them that the read did not return. */
-async function readKeys(client: ApiClient, request: LeadsTarget, keys: readonly string[]): Promise<KeysRead> {
+async function readKeys(client: Pick<ApiClient, 'readRefs'>, request: LeadsTarget, keys: readonly string[]): Promise<KeysRead> {
   const owned = new Map<string, string>();
   const seen = new Set<string>();
   const asked: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
@@ -137,7 +139,7 @@ function entryOf(own: string, read: Read): DisplayEntry | undefined {
  * Reads the display of every reference the leads cite, through the application's read by references, for the investigation's source and under the viewer's mask, in chunks of at most the route's maximum, and
  * the ends of the relationships among them so that a relationship is titled by its ends as they are now. A reference the read did not return, or whose chunk could not be read, has no entry.
  */
-export async function readLeadsDisplay(client: ApiClient, request: LeadsTarget, keys: readonly string[]): Promise<LeadsDisplay> {
+export async function readLeadsDisplay(client: Pick<ApiClient, 'readRefs'>, request: LeadsTarget, keys: readonly string[]): Promise<LeadsDisplay> {
   const { owned, read } = await readKeys(client, request, keys);
   const display = new Map<string, DisplayEntry>();
   for (const [key, own] of owned) {
@@ -154,8 +156,8 @@ export interface CitedRead {
 }
 
 /** Reads the cited elements for an add, every chunk or nothing: undefined when any chunk could not be read, so that nothing partial reaches the canvas. A reference the source no longer returns is left out. */
-export async function readCited(client: ApiClient, request: LeadsTarget, keys: readonly string[]): Promise<CitedRead | undefined> {
-  const { owned, read, whole } = await readKeys(client, request, keys);
+export async function readCited(state: ClientState, client: ApiClient, request: LeadsTarget, keys: readonly string[]): Promise<CitedRead | undefined> {
+  const { owned, read, whole } = await readKeys(recordedRefs(state, client), request, keys);
   if (!whole) return undefined;
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
@@ -172,8 +174,8 @@ export async function readCited(client: ApiClient, request: LeadsTarget, keys: r
 /** One element read again for its card: its entry, gone when the source no longer returns it under this mask, or failed when it could not be read. */
 export type ElementAnswer = { readonly kind: 'ready'; readonly entry: DisplayEntry } | { readonly kind: 'gone' } | { readonly kind: 'failed' };
 
-export async function readElement(client: ApiClient, request: LeadsTarget, key: string): Promise<ElementAnswer> {
-  const { owned, read, whole } = await readKeys(client, request, [key]);
+export async function readElement(state: ClientState, client: ApiClient, request: LeadsTarget, key: string): Promise<ElementAnswer> {
+  const { owned, read, whole } = await readKeys(recordedRefs(state, client), request, [key]);
   const own = owned.get(key);
   const entry = own === undefined ? undefined : entryOf(own, read);
   if (entry !== undefined) return { kind: 'ready', entry };
@@ -181,14 +183,8 @@ export async function readElement(client: ApiClient, request: LeadsTarget, key: 
 }
 
 /** Asks the result route, then reads the display of what it cites under the viewer's mask. Nothing of it is kept anywhere: each display asks again. */
-export async function readLeads(client: ApiClient, request: LeadsTarget): Promise<LeadsAnswer> {
-  const answer = await readKeptResult(client, request.sourceId, request.investigationId, request.runId, (result) =>
-    readLeadsDisplay(
-      client,
-      request,
-      result.leads.flatMap((lead) => [lead.subject, ...lead.references]),
-    ),
-  );
+export async function readLeads(state: ClientState, client: ApiClient, request: LeadsTarget): Promise<LeadsAnswer> {
+  const answer = await readKeptResult<LeadsDisplay>(state, client, request.sourceId, request.investigationId, request.runId, (result) => readLeadsDisplay(recordedRefs(state, client), request, result.leads.flatMap((lead) => [lead.subject, ...lead.references])), new Map());
   if (!answer.ok) return answerOfFailure(answer.failure);
   return { kind: 'ready', sourceId: request.sourceId, mask: request.mask, held: answer.value };
 }

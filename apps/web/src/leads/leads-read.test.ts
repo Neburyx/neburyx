@@ -4,10 +4,12 @@ import type { ApiClient, ApiResult } from '../api/client.js';
 import { fakeClient } from '../api/fake-client.js';
 import { edge, node } from '../state/test-data.js';
 import { contentOf } from '../access/gate.js';
+import { createClientState } from '../state/client-state.js';
 import { answerOfFailure, readCited, readElement, readLeads, readLeadsDisplay, type LeadsTarget } from './leads-read.js';
 import { entityKey, leadOf, relationshipKey, resultOf, RUN_ID, SOURCE } from './leads-test-kit.js';
 
 const REQUEST: LeadsTarget = { investigationId: 'inv-1', runId: RUN_ID, sourceId: SOURCE, mask: false };
+const STATE = createClientState();
 const ok = <T>(value: T): ApiResult<T> => ({ ok: true, value });
 const failureOf = (code: string, details?: Record<string, unknown>) => ({ code, message: 'no', retryable: false, traceId: 't', ...(details === undefined ? {} : { details }) }) as never;
 const refused = (code: string) => ({ ok: false, failure: failureOf(code) }) as never;
@@ -35,7 +37,7 @@ describe('the answers of the result route', () => {
   it('reads no display when the route refuses', async () => {
     const readRefs = readsAll();
     const client = fakeClient({ getAgentRunResult: async () => refused('NOT_FOUND'), readRefs });
-    expect(await readLeads(client, REQUEST)).toEqual({ kind: 'not-found' });
+    expect(await readLeads(STATE, client, REQUEST)).toEqual({ kind: 'not-found' });
     expect(readRefs).not.toHaveBeenCalled();
   });
 });
@@ -91,7 +93,7 @@ describe('the leads of a run', () => {
     const result = resultOf([leadOf(1, [entityKey('e-1'), entityKey('e-2')]), leadOf(2, [entityKey('e-2'), entityKey('e-3')])]);
     const getAgentRunResult = vi.fn<ApiClient['getAgentRunResult']>(async () => ok(result));
     const readRefs = readsAll();
-    const answer = await readLeads(fakeClient({ getAgentRunResult, readRefs }), { ...REQUEST, mask: true });
+    const answer = await readLeads(STATE, fakeClient({ getAgentRunResult, readRefs }), { ...REQUEST, mask: true });
     expect(getAgentRunResult).toHaveBeenCalledWith('inv-1', RUN_ID);
     expect(readRefs.mock.calls.flatMap(([request]) => request.entities.map((ref) => ref.stableId))).toEqual(['e-1', 'e-2', 'e-3']);
     expect(answer.kind === 'ready' ? [answer.mask, contentOf(answer.held)?.result, contentOf(answer.held)?.display.size] : undefined).toEqual([true, result, 3]);
@@ -99,6 +101,7 @@ describe('the leads of a run', () => {
 
   it('passes on that more leads were found than shown, with no number', async () => {
     const answer = await readLeads(
+      STATE,
       fakeClient({ getAgentRunResult: async () => ok(resultOf([leadOf(1, [entityKey('e-1')])], { leadsNotShown: { quality: 'unknown' } })), readRefs: readsAll() }),
       REQUEST,
     );
@@ -108,7 +111,7 @@ describe('the leads of a run', () => {
 
 describe('the reads of an add and of a card', () => {
   it('reads every cited element for an add, with the ends of a cited relationship', async () => {
-    const read = await readCited(fakeClient({ readRefs: readsAll() }), REQUEST, [entityKey('a-1'), relationshipKey('r-1', 'e-1', 'e-2')]);
+    const read = await readCited(STATE, fakeClient({ readRefs: readsAll() }), REQUEST, [entityKey('a-1'), relationshipKey('r-1', 'e-1', 'e-2')]);
     expect(read?.nodes.map((each) => each.ref.stableId).sort()).toEqual(['a-1', 'e-1', 'e-2']);
     expect(read?.edges.map((each) => ('stableId' in each.ref ? each.ref.stableId : undefined))).toEqual(['r-1']);
   });
@@ -117,13 +120,13 @@ describe('the reads of an add and of a card', () => {
     const all = readsAll();
     const keys = Array.from({ length: MAX_READ_REFS + 1 }, (_, index) => entityKey(`a-${index}`));
     const readRefs = vi.fn<ApiClient['readRefs']>(async (request, signal) => (request.entities.length === 1 ? unreachable : all(request, signal)));
-    expect(await readCited(fakeClient({ readRefs }), REQUEST, keys)).toBeUndefined();
+    expect(await readCited(STATE, fakeClient({ readRefs }), REQUEST, keys)).toBeUndefined();
     expect(readRefs).toHaveBeenCalledTimes(3);
   });
 
   it('tells an element the source no longer returns from one that could not be read', async () => {
-    expect(await readElement(fakeClient({ readRefs: readsAll(new Set(['gone'])) }), REQUEST, entityKey('gone'))).toEqual({ kind: 'gone' });
-    expect(await readElement(fakeClient({ readRefs: async () => unreachable }), REQUEST, entityKey('a-1'))).toEqual({ kind: 'failed' });
-    expect((await readElement(fakeClient({ readRefs: readsAll() }), REQUEST, entityKey('a-1'))).kind).toBe('ready');
+    expect(await readElement(STATE, fakeClient({ readRefs: readsAll(new Set(['gone'])) }), REQUEST, entityKey('gone'))).toEqual({ kind: 'gone' });
+    expect(await readElement(STATE, fakeClient({ readRefs: async () => unreachable }), REQUEST, entityKey('a-1'))).toEqual({ kind: 'failed' });
+    expect((await readElement(STATE, fakeClient({ readRefs: readsAll() }), REQUEST, entityKey('a-1'))).kind).toBe('ready');
   });
 });

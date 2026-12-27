@@ -34,6 +34,8 @@ export interface HeldAccess {
   untagged(sourceId: string | null): boolean;
   /** The tags the record gives a source now. */
   tagsOf(sourceId: string | null): HeldUnder | undefined;
+  /** The access tag the record gives a source now: what reads of it are made under. */
+  accessOf(sourceId: string | null): string | undefined;
   /** Reads the record again, for an answer that shows it is behind. */
   reread(): void;
   /** Whether there is a record to judge by: not where nobody's is read, and not with no sign-in, where access never changes. */
@@ -65,6 +67,7 @@ function create(): Bound {
   return {
     record: readable(record),
     tagsOf,
+    accessOf: (sourceId) => listed(sourceId)?.access,
     untagged: (sourceId) => !unwatched() && !record.getState().failed && listed(sourceId) !== undefined && tagsOf(sourceId) === undefined,
     offerable(sourceId) {
       return unwatched() || (!record.getState().failed && (listed(sourceId) === undefined || tagsOf(sourceId) !== undefined));

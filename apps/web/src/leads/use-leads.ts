@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState } from 'react';
 import type { ApiClient } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
 import { useKept } from '../access/kept.js';
+import type { ClientState } from '../state/client-state.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { readLeads, type LeadsAnswer, type LeadsContent, type LeadsDrawn, type LeadsTarget } from './leads-read.js';
@@ -25,13 +26,13 @@ export interface Leads {
 const inFlight = new WeakMap<ApiClient, Map<string, Promise<LeadsAnswer>>>();
 
 /** One request at a time for the same run under the same mask: a second display while the first is out waits for it, and a display after it settles asks again. */
-function sharedRead(client: ApiClient, request: LeadsTarget): Promise<LeadsAnswer> {
+function sharedRead(state: ClientState, client: ApiClient, request: LeadsTarget): Promise<LeadsAnswer> {
   const held = inFlight.get(client) ?? new Map<string, Promise<LeadsAnswer>>();
   inFlight.set(client, held);
   const key = JSON.stringify([request.investigationId, request.runId, request.sourceId, request.mask]);
   const out = held.get(key);
   if (out !== undefined) return out;
-  const read = readLeads(client, request).finally(() => held.delete(key));
+  const read = readLeads(state, client, request).finally(() => held.delete(key));
   held.set(key, read);
   return read;
 }
@@ -54,14 +55,14 @@ export function useLeads({ investigationId, runId, mask }: { readonly investigat
       return;
     }
     let current = true;
-    void sharedRead(client, { investigationId, runId, sourceId, mask }).then((answer) => {
+    void sharedRead(clientState, client, { investigationId, runId, sourceId, mask }).then((answer) => {
       if (!current || (answer.kind === 'ready' && answer.mask !== mask)) return;
       setState(answer);
     });
     return () => {
       current = false;
     };
-  }, [client, investigationId, runId, sourceId, mask, attempt]);
+  }, [client, clientState, investigationId, runId, sourceId, mask, attempt]);
 
   const judged = useKept(clientState, state.kind === 'ready' ? state.held : undefined, retry);
 

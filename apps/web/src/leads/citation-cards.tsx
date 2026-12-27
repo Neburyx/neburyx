@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { GraphProperty } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
+import { useClientState } from '../state/context.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { propertyText } from '../inspector/property-text.js';
 import { NO_KEY_PROPERTIES, UNAVAILABLE } from '../inspector/copy.js';
@@ -189,13 +190,14 @@ export function ElementCard({
   readonly onClose: () => void;
 }) {
   const client = useApiClient();
+  const state = useClientState();
   const typeNameOf = useTypeNameOf();
   const [answer, setAnswer] = useState<ElementAnswer | undefined>(undefined);
   const { investigationId, runId, sourceId, mask } = target;
   useEffect(() => {
     let current = true;
     setAnswer(undefined);
-    void readElement(client, { investigationId, runId, sourceId, mask }, reference).then(
+    void readElement(state, client, { investigationId, runId, sourceId, mask }, reference).then(
       (read) => {
         if (current) setAnswer(read);
       },
@@ -206,7 +208,7 @@ export function ElementCard({
     return () => {
       current = false;
     };
-  }, [client, investigationId, runId, sourceId, mask, reference]);
+  }, [client, state, investigationId, runId, sourceId, mask, reference]);
 
   if (answer?.kind === 'gone' || answer?.kind === 'failed') return <GoneCard onClose={onClose} anchor={anchor} />;
   if (answer === undefined)
