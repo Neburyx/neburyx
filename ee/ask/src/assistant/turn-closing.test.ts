@@ -2,7 +2,7 @@ import { ExtensionRefusal, assistantTurnAnswerSchema, type AssistantTurnAnswer, 
 import { afterAll, describe, expect, it } from 'vitest';
 import { createRefusalRecorder } from '../audit-refusal.js';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, answerOf, heavyResult, ok, okResult, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
+import { BODY, VIEW_BODY, answerOf, heavyResult, ok, okResult, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
@@ -75,6 +75,36 @@ describe('the closing event of an assistant turn, stored before the answer is re
     expect(await failure(refused.route.handler(refused.request(body, options)))).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     await settle();
     expect((await dropped.read(INVESTIGATION, PERSON, 10)).turns).toHaveLength(0);
+  });
+
+  it('confirms the person before it closes a turn as answered: a refusal there closes it as failed and keeps no text of it', async () => {
+    const threads = createMemoryAssistantThreadStore();
+    const runs = createMemoryAssistantRunStore();
+    const refusal = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+    const r = await rig({ reply: SHARED, threadStore: threads, records: immediate, runStore: runs });
+    const eventsAtTheLook: number[] = [];
+    const confirmBeforeKeeping = () => (eventsAtTheLook.push(closedEvents(r).length), Promise.reject(refusal));
+    expect(await failure(r.route.handler(r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, confirmBeforeKeeping })))).toBe(refusal);
+    await settle();
+    expect(eventsAtTheLook).toEqual([0]);
+    expect(closedEvents(r)).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict' }) }) })]);
+    expect((await threads.read(INVESTIGATION, PERSON, 10)).turns).toHaveLength(0);
+    expect(runs.runs[0]?.outcome).toBe('failed');
+    expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+  });
+
+  it('keeps no reply text of the run record of a turn a refused look stopped before its end', async () => {
+    const runs = createMemoryAssistantRunStore();
+    const refusal = new ExtensionRefusal({ code: 'UNAUTHENTICATED' });
+    const r = await rig({ reply: ok('{"route":"view"}'), view: ok('{"sentences":[]}'), runStore: runs });
+    let looks = 0;
+    const confirmPerson = () => ((looks += 1) > 1 ? Promise.reject(refusal) : Promise.resolve());
+    expect(await failure(r.route.handler(r.request(VIEW_BODY, { confirmPerson })))).toBe(refusal);
+    expect(looks).toBe(2);
+    expect(closedEvents(r)).toEqual([expect.objectContaining({ result: 'failed' })]);
+    expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
   });
 
   it('refuses a turn when no durable writer is attached, and a failure of the turn goes on as it was', async () => {

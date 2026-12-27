@@ -509,6 +509,13 @@ function storeThread(request: ExtensionRequest, notes: TurnNotes, ending: Ending
   });
 }
 
+/** Whether the turn was stopped because the person's access is no longer the one it was made under. */
+function lostAccess(request: ExtensionRequest, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }): boolean {
+  const cause = request.signal.reason instanceof ExtensionRefusal ? request.signal.reason : 'error' in outcome ? outcome.error : undefined;
+  if (!(cause instanceof ExtensionRefusal)) return false;
+  return cause.code === 'UNAUTHENTICATED' || cause.code === 'ACCESS_DENIED' || cause.code === 'NOT_FOUND' || (cause.code === 'CONFLICT' && cause.reason === 'read-access-changed');
+}
+
 /** Whether the closing event of the turn is stored on the durable writer; the turn's thread text and the reply texts of its record are written only when it is. */
 async function close(request: ExtensionRequest, options: TurnAuditOptions, notes: TurnNotes, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }): Promise<boolean> {
   const { started } = notes;
@@ -547,8 +554,8 @@ async function close(request: ExtensionRequest, options: TurnAuditOptions, notes
     notes.eventLost ??= TURN_CLOSED_ACTION;
     return false;
   }
-  // the replies made before access changed or ended are not kept, whether this turn's check or a read of its own found it
-  const lost = notes.access?.differs === true || ending?.cause === 'read-access-changed' || ('error' in outcome && gateCodeOf(outcome.error) === 'NOT_FOUND');
+  // the replies were made from what was read: none is kept for access that has changed or ended, whether a check of the turn, the look at its person or a read of its own found it
+  const lost = notes.access?.differs === true || ending?.cause === 'read-access-changed' || lostAccess(request, outcome) || ('error' in outcome && gateCodeOf(outcome.error) === 'NOT_FOUND');
   notes.run?.settle(!lost);
   if (ending !== undefined) storeThread(request, notes, ending, outcome);
   return true;
@@ -585,7 +592,12 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
     const notes: TurnNotes = { request, calls: 0, logger: options.logger, open: (started) => createTurnRun(runDeps, request, started), openThread: (started) => openTurnThread(threadDeps, request, started) };
     let answer: AssistantTurnAnswer;
     try {
-      answer = await scope.run(notes, () => handler(request));
+      answer = await scope.run(notes, async () => {
+        const made = await handler(request);
+        // checks still queued for parts of a stream may not have answered yet: the turn is closed and kept only for the person as they are now
+        await request.confirmBeforeKeeping?.();
+        return made;
+      });
     } catch (error) {
       // a turn that ended in an error released no data: its event is stored, or counted, and the error goes on as it was
       await close(request, options, notes, { error });

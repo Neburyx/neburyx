@@ -3,7 +3,7 @@ import { askAnswerSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { AuditEvent, AuditSink, Principal } from '../seams/seams.js';
-import { ROUTE_TO_W1 } from '../testing/ai-delivery-paths.js';
+import { ANSWER, DONE, ROUTE_TO_W1 } from '../testing/ai-delivery-paths.js';
 import { startDeliveryRig } from '../testing/ai-delivery-rig.js';
 import { exportWebRoot } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
@@ -33,14 +33,15 @@ async function started() {
   const principals = { resolve: () => Promise.resolve(STARTED), current: look, again: look };
   const rig = await startDeliveryRig({ sink }, { policy: createRolePolicy(), principals, auditMember: sink, queued: sink });
   events.length = 0;
-  const changeAfter = (action: string): void => {
+  const changeWhen = (stored: (event: AuditEvent) => boolean): void => {
     hooks.onStored = (event) => {
-      if (event.action === action) person.now = CHANGED;
+      if (stored(event)) person.now = CHANGED;
     };
   };
+  const changeAfter = (action: string): void => changeWhen((event) => event.action === action);
   const readsBefore = rig.executor.calls.length;
   // the reads of data: what the source's indexes are is read for no person
-  return { rig, person, events, changeAfter, reads: () => rig.executor.calls.slice(readsBefore).filter((call) => !call.cypher.startsWith('SHOW ')), of: (action: string) => events.filter((event) => event.action === action) };
+  return { rig, person, events, changeAfter, changeWhen, reads: () => rig.executor.calls.slice(readsBefore).filter((call) => !call.cypher.startsWith('SHOW ')), of: (action: string) => events.filter((event) => event.action === action) };
 }
 type Held = Awaited<ReturnType<typeof started>>;
 
@@ -97,6 +98,41 @@ describe('the read of an assistant turn by a person whose access changed while t
     const answer = await held.rig.turn('Which accounts are shown?');
     expect([answer.statusCode, answer.json()]).toMatchObject([409, { error: { code: 'CONFLICT', details: { reason: 'read-access-changed' } } }]);
     expect(held.reads()).toEqual([]);
+    await held.rig.stop();
+  });
+});
+
+describe.each([
+  ['answered as one response', false],
+  ['streamed', true],
+])('an assistant turn, %s, of a person whose access changed after its last reply', (_name, stream) => {
+  /** The loop asks the model three times: the change comes once the last of those calls is recorded, when only the closing of the turn is left. */
+  const turn = async (change: boolean) => {
+    const held = await started();
+    let replies = 0;
+    if (change) held.changeWhen((event) => event.action === 'assistant.agent' && (replies += 1) === 3);
+    held.rig.stub.script(ROUTE_TO_W1, DONE, ANSWER);
+    const answer = await held.rig.turn('Which accounts are shown?', {}, stream);
+    return { held, answer };
+  };
+  const refused = { error: { code: 'CONFLICT', details: { reason: 'read-access-changed' } } };
+
+  it('is closed once, as failed, and keeps nothing in the thread', async () => {
+    const { held, answer } = await turn(true);
+    if (stream) expect(JSON.parse(answer.body.trim().split('\n').at(-1) ?? '')).toMatchObject({ event: 'error', ...refused.error });
+    else expect([answer.statusCode, answer.json()]).toMatchObject([409, refused]);
+    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict', modelCalls: 4 }) }) })]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(held.rig.threadsKept()).not.toContain('questionHash');
+    await held.rig.stop();
+  });
+
+  it('is kept in the thread while nothing changed, so the refusal above can fail', async () => {
+    const { held, answer } = await turn(false);
+    expect(answer.statusCode).toBe(200);
+    await held.rig.threadWritten(1);
+    expect(held.of('assistant.turn.closed')).toHaveLength(1);
+    expect(held.rig.threadsKept()).toContain('questionHash');
     await held.rig.stop();
   });
 });
