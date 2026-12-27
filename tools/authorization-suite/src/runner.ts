@@ -5,6 +5,7 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import ts from 'typescript';
+import { declaresCase } from './declared.ts';
 import { edited } from './edit.ts';
 import { OUTSIDE } from './outside.ts';
 import type { Case, Mutant } from './types.ts';
@@ -62,8 +63,6 @@ function placeOf(file: string): { readonly root: string; readonly within: string
   return { root: file.slice(0, at), within: file.slice(at + 1) };
 }
 
-const quoted = (text: string, wanted: string) => ["'", '"', '`'].some((quote) => text.includes(`${quote}${wanted}${quote}`));
-
 /** What is wrong with a mutant before anything is run; needs no build. */
 export function problemsOf(mutant: Mutant, repository: string): string[] {
   const problems: string[] = [];
@@ -90,8 +89,7 @@ export function problemsOf(mutant: Mutant, repository: string): string[] {
       continue;
     }
     const text = readFileSync(path, 'utf8');
-    const title = each.declared ?? each.title;
-    if (!each.suite.split(' > ').every((part) => quoted(text, part)) || !quoted(text, title) || (each.row !== undefined && !text.includes(each.row))) problems.push(`${mutant.id}: ${each.file} has no case "${each.suite} > ${each.title}"`);
+    if (!declaresCase(text, each.suite, each.declared ?? each.title, each.row)) problems.push(`${mutant.id}: ${each.file} has no case "${each.suite} > ${each.title}"`);
     // a failure that says little more than that an assertion failed would be met by any of them
     if (each.failure.replace(/^AssertionError:?\s*/, '').length < 12) problems.push(`${mutant.id}: the failure recorded for "${each.title}" says too little to tell it from another`);
   }
