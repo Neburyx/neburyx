@@ -1,5 +1,6 @@
 import type { AskNarrowedSearchInput, AskResumeInput, AskResumeRun } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { AppError } from '../errors.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { NEEDLE, PACK_A, PACK_B, T_OTHER, narrowingRig, restrictedTo, mappingOf, type NarrowingNames } from '../testing/narrowing-rig.js';
 
@@ -24,6 +25,15 @@ const answered = (run: AskResumeRun) => {
 };
 
 describe.each([['the first pack', PACK_A], ['a second pack with other names', PACK_B]])('the next page of a narrowed search, on %s', (_pack, names) => {
+  it('sends the source nothing for a narrowed search of a person whose access is lost since the question', async () => {
+    const rigged = narrowingRig(names, { bulk: BULK });
+    const lost = () => Promise.reject(new AppError('UNAUTHENTICATED'));
+    await expect(rigged.runnerOf(LOCAL_PRINCIPAL, {}, undefined, lost).searchNarrowed(inputOf(names, { group: 'exact' }))).rejects.toMatchObject({ name: 'ExtensionRefusal', code: 'UNAUTHENTICATED' });
+    expect(rigged.executor.calls).toEqual([]);
+    expect((await rigged.runnerOf().searchNarrowed(inputOf(names, { group: 'exact' }))).status).toBe('ok');
+    expect(rigged.dataStatements().length).toBeGreaterThan(0);
+  });
+
   it('refuses the next page of a search narrowed to a precomputed degree property to a person a type is hidden from, before any read', async () => {
     const mapping = mappingOf(names, { degreeProperty: true });
     const narrow = { group: 'exact' as const, property: names.property };

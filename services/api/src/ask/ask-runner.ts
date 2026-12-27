@@ -174,6 +174,7 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
       }
     } }),
     async searchNarrowed(asked, options?: AskCallOptions): Promise<AskNarrowedSearchRun> {
+      const confirmPerson = lookOf(context);
       const call = callOf(context, options, []);
       if (call === undefined) return { status: 'refused', refusal: invalidRun };
       const parsed = askNarrowedSearchInputSchema.safeParse(asked);
@@ -184,6 +185,7 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
       const { params, narrow } = parsed.data;
       try {
         const { view } = await services.views.requireView({ traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, auditAction: searchExactTemplate.auditAction });
+        await confirmPerson?.();
         const result = await services.searching.search({
           traceId: context.traceId,
           principal: context.principal,
@@ -207,6 +209,7 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
     },
     // a set of services without the next page of a search group has no resume at all, so the runner never offers one it cannot answer
     ...(more === undefined ? {} : { resume: async (asked: AskResumeInput, options?: AskCallOptions): Promise<AskResumeRun> => {
+      const confirmPerson = lookOf(context);
       const call = callOf(context, options, []);
       if (call === undefined) return { status: 'refused', refusal: invalidRun };
       const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(call.signal === undefined ? {} : { signal: call.signal }) };
@@ -216,6 +219,7 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
         return { status: 'refused', refusal: invalidRun };
       }
       try {
+        await confirmPerson?.();
         return settled<AskResumeRun>(call, { status: 'ok', result: await resumeOf(services, more, base, parsed.data) });
       } catch (error) {
         const refusal = refusalOfError(error);

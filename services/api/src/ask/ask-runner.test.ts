@@ -13,7 +13,7 @@ const REF = { entityType: 'node_a', stableId: 'a-1' };
 const signal = new AbortController().signal;
 
 /** Services that record how they were called and answer a marked result, so what the runner passes and what it returns can be read. */
-function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping' | 'views'>, unknown>> = {}, confirmPerson?: () => Promise<void>) {
+function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping' | 'views'> | 'more', unknown>> = {}, confirmPerson?: () => Promise<void>) {
   const calls: { service: string; request: Record<string, unknown> }[] = [];
   const answering = (service: string, answer: unknown) =>
     vi.fn(async (request: Record<string, unknown>) => {
@@ -28,7 +28,7 @@ function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping' |
     expansions: { expand: overrides.expansions ?? answering('expansions', { nodes: [], edges: [], pages: [] }) },
     derivedNeighbors: { derive: overrides.derivedNeighbors ?? answering('derivedNeighbors', { ref: { sourceId: SOURCE, ...REF }, results: [{ ruleId: 'rule_one', ruleVersion: 3, count: { quality: 'exact', value: 1, scope: 'derived:neighbors' }, nodes: [], edges: [], warnings: [] }, { ruleId: 'rule_two', ruleVersion: 1, count: { quality: 'exact', value: 5, scope: 'derived:neighbors' }, nodes: [], edges: [], warnings: [] }] }) },
     edges: { read: overrides.edges ?? answering('edges', { semantics: 'derived' }) },
-    searching: { search: overrides.searching ?? answering('searching', { sourceId: SOURCE }) },
+    searching: { search: overrides.searching ?? answering('searching', { sourceId: SOURCE }), ...(overrides.more === undefined ? {} : { more: overrides.more }) },
     paths: { find: overrides.paths ?? answering('paths', { status: 'ok', paths: [], nodes: [], edges: [], capReached: false, partial: false, elapsedMs: 1, warnings: [] }) },
     fileQueries: { run: overrides.fileQueries ?? answering('fileQueries', { status: 'ok', intent: 'byName', count: { quality: 'exact', value: 0, scope: 'rows' }, nodes: [], edges: [], notices: [], warnings: [] }) },
     mapping,
@@ -279,6 +279,18 @@ describe('the look at the person before a run reads', () => {
     const { calls, runnerFor } = rig({}, changed);
     for (const options of [undefined, { continue: true }]) await expect(runnerFor().run(asked, options)).rejects.toMatchObject(refusal);
     expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['a search narrowed to one group', (runner: ReturnType<ReturnType<typeof rig>['runnerFor']>) => runner.searchNarrowed?.({ params: { text: 'ref 77', entityTypes: ['node_a'] }, narrow: { group: 'exact' } })],
+    ['the next page of a search', (runner: ReturnType<ReturnType<typeof rig>['runnerFor']>) => runner.resume?.({ templateId: 'search', params: { text: 'ref 77', entityTypes: ['node_a'] }, resume: { group: 'exact', cursor: 'cursor-1' } })],
+    ['the next page of an expansion', (runner: ReturnType<ReturnType<typeof rig>['runnerFor']>) => runner.resume?.({ templateId: 'expand', params: { ref: REF, neighborTypes: ['node_b'], direction: 'both', limit: 10 }, resume: { cursor: 'cursor-1' } })],
+  ] as const)('throws the refusal of the look for %s, and reads nothing', async (_name, send) => {
+    const more = vi.fn(async () => ({}));
+    const { calls, runnerFor } = rig({ more }, changed);
+    await expect(send(runnerFor())).rejects.toMatchObject(refusal);
+    expect(calls).toEqual([]);
+    expect(more).not.toHaveBeenCalled();
   });
 
   it('throws an error the look could not be made with as it was', async () => {

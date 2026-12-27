@@ -15,7 +15,7 @@ import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS, TestExecutor } from '../testing/g
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { plainNode, plainRelationship } from '../testing/normalize-fixtures.js';
 import { onlineIndexesOf, schemaAnswer, searchModelOf, storedHits, withSchema, type StoredNode } from '../testing/search-fixtures.js';
-import { RequestCancelled } from '../errors.js';
+import { AppError, RequestCancelled } from '../errors.js';
 import { createAskRunnerFactory } from './ask-runner.js';
 import { versionedPolicy } from '../testing/versioned-policy.js';
 
@@ -78,7 +78,7 @@ interface Rig {
   readonly clock: { now: number };
   readonly policy: { version: number };
   readonly store: { down: boolean };
-  readonly runnerOf: (who?: Principal, scope?: { sourceId?: string; mask?: boolean }, signal?: AbortSignal) => { resume: NonNullable<AskRunner['resume']>; first: AskRunner['run'] };
+  readonly runnerOf: (who?: Principal, scope?: { sourceId?: string; mask?: boolean }, signal?: AbortSignal, confirmPerson?: () => Promise<void>) => { resume: NonNullable<AskRunner['resume']>; first: AskRunner['run'] };
   readonly dataStatements: () => ExecuteCall[];
 }
 
@@ -129,8 +129,8 @@ function rig(pack: Pack = packA): Rig {
     clock,
     policy,
     store,
-    runnerOf: (who = LOCAL_PRINCIPAL, scope = {}, signal) => {
-      const runner = factory({ principal: who, traceId: 'trace-1', ...(signal === undefined ? {} : { signal }) })({ sourceId: scope.sourceId ?? 'demo', mask: scope.mask ?? false });
+    runnerOf: (who = LOCAL_PRINCIPAL, scope = {}, signal, confirmPerson) => {
+      const runner = factory({ principal: who, traceId: 'trace-1', ...(signal === undefined ? {} : { signal }), ...(confirmPerson === undefined ? {} : { confirmPerson }) })({ sourceId: scope.sourceId ?? 'demo', mask: scope.mask ?? false });
       if (runner.resume === undefined) throw new Error('the runner has no resume');
       return { resume: runner.resume, first: runner.run };
     },
@@ -158,6 +158,28 @@ const idsOf = (run: AskResumeRun): string[] => {
   return run.result.result.nodes.map((node) => node.ref.stableId).filter((id) => id !== ref.stableId);
 };
 const firstIds = (response: ExpandResponse): string[] => response.nodes.map((node) => node.ref.stableId).filter((id) => id !== ref.stableId);
+
+describe('the next page of a person whose access is lost since the first', () => {
+  const lost = () => Promise.reject(new AppError('UNAUTHENTICATED'));
+
+  it.each([
+    ['an expansion', async (rigged: Rig) => expandResume((await firstExpansion(rigged)).cursor)],
+    ['a search group', async (rigged: Rig) => {
+      const run = await rigged.runnerOf().first({ templateId: 'search', params: searchParams });
+      const cursor = run.status === 'ok' && run.result.templateId === 'search' ? run.result.result.exactNextCursor : undefined;
+      if (cursor === undefined) throw new Error('the first page has no next page');
+      return searchResume('exact', cursor);
+    }],
+  ])('sends the source nothing for the next page of %s', async (_name, nextOf) => {
+    const rigged = rig();
+    const next = await nextOf(rigged);
+    rigged.executor.calls.length = 0;
+    await expect(rigged.runnerOf(LOCAL_PRINCIPAL, {}, undefined, lost).resume(next)).rejects.toMatchObject({ name: 'ExtensionRefusal', code: 'UNAUTHENTICATED' });
+    expect(rigged.executor.calls).toEqual([]);
+    expect((await rigged.runnerOf().resume(next)).status).toBe('ok');
+    expect(rigged.dataStatements().length).toBeGreaterThan(0);
+  });
+});
 
 describe('the next page of an expansion through the runner', () => {
   it('reads every neighbor once over the pages, with the count labelled and the page bounded', async () => {

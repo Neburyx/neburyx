@@ -76,7 +76,7 @@ export interface NarrowingRig {
   readonly store: { down: boolean };
   readonly executor: TestExecutor;
   readonly searching: ReturnType<typeof createSearchService>;
-  readonly runnerOf: (who?: Principal, scope?: { sourceId?: string; mask?: boolean }, signal?: AbortSignal) => NarrowingRunner;
+  readonly runnerOf: (who?: Principal, scope?: { sourceId?: string; mask?: boolean }, signal?: AbortSignal, confirmPerson?: () => Promise<void>) => NarrowingRunner;
   /** Every statement that read data: the schema read is a system read and not counted. */
   readonly dataStatements: () => ExecuteCall[];
   readonly templatesRun: () => string[];
@@ -116,7 +116,7 @@ export function narrowingRig(names: NarrowingNames, options: { readonly bulk?: n
     store,
     executor,
     searching,
-    runnerOf: (who = LOCAL_PRINCIPAL, scope = {}, signal) => (factory({ principal: who, traceId: 'trace-1', ...(signal === undefined ? {} : { signal }) })({ sourceId: scope.sourceId ?? 'demo', mask: scope.mask ?? false })) as NarrowingRunner,
+    runnerOf: (who = LOCAL_PRINCIPAL, scope = {}, signal, confirmPerson) => (factory({ principal: who, traceId: 'trace-1', ...(signal === undefined ? {} : { signal }), ...(confirmPerson === undefined ? {} : { confirmPerson }) })({ sourceId: scope.sourceId ?? 'demo', mask: scope.mask ?? false })) as NarrowingRunner,
     dataStatements: () => executor.calls.filter((call) => call.templateId !== 'schema-indexes'),
     templatesRun: () => executor.calls.map((call) => call.templateId),
   };
