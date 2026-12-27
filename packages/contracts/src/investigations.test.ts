@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { investigationResponseSchema, edgeEntrySchema, queryContextDocumentSchema, investigationListQuerySchema, investigationListResponseSchema, openInvestigationRequestSchema, openInvestigationResponseSchema, oversightListItemSchema, renameRequestSchema, statusChangeRequestSchema, statusChangeResponseSchema, layoutDocumentSchema } from './investigations.js';
+import { investigationResponseSchema, edgeEntrySchema, queryContextDocumentSchema, investigationListQuerySchema, investigationListResponseSchema, openInvestigationRequestSchema, openInvestigationResponseSchema, oversightListItemSchema, oversightOpenResponseSchema, renameRequestSchema, statusChangeRequestSchema, statusChangeResponseSchema, layoutDocumentSchema } from './investigations.js';
 
 const investigation = {
   id: '0192f000-0000-7000-8000-0000000000a1',
@@ -129,6 +129,22 @@ describe('a row of the oversight list', () => {
     ['a row with no access', { ...others, access: undefined }],
   ])('refuses %s', (_name, item) => {
     expect(oversightListItemSchema.safeParse(item).success).toBe(false);
+  });
+});
+
+describe('the answer of an oversight open', () => {
+  const documents = { layout: { schemaVersion: 1, layout: 'force', nodes: [], edges: [], groups: [] }, queryContext: { schemaVersion: 1, loaded: { nodes: [], edges: [] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } } };
+  const { version: _version, ...held } = investigation;
+  const reviewed = { ...held, owner: { name: 'Avery Quinn' }, access: 'oversight' as const };
+  const answer = { investigation: reviewed, ...documents };
+
+  it('accepts the investigation with its two documents', () => {
+    expect(oversightOpenResponseSchema.safeParse(answer).error).toBeUndefined();
+  });
+
+  it.each(['version', 'draft', 'etag', 'save', 'basedOnViewId', 'savedCheckedList', 'notes', 'aiNotes', 'name', 'views', 'viewCount', 'checkedList', 'recordedAccess', 'accessChanged', 'nodeCount', 'edgeCount'])('refuses an answer with %s', (field) => {
+    expect(oversightOpenResponseSchema.safeParse({ ...answer, [field]: 1 }).success).toBe(false);
+    expect(oversightOpenResponseSchema.safeParse({ ...answer, investigation: { ...reviewed, [field]: 1 } }).success).toBe(false);
   });
 });
 

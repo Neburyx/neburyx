@@ -124,17 +124,20 @@ describe('the oversight open against Postgres', () => {
   it('shows the newest named view that is not deleted, else the draft, with the owner named from the users, and writes nothing', async () => {
     const { app, events, adminId, otherId, add, view, get, shownOf, stored } = await running();
     const id = await add('demo');
-    const stableIds = async () => (await shownOf(id)).queryContext.loaded.nodes.map((node) => node.id);
-    expect(await stableIds()).toEqual([expect.any(String)]);
-    const fromDraft = await stableIds();
+    /** The entities of both documents of the answer, which name the draft or view they were taken from. */
+    const takenFrom = async () => {
+      const { layout, queryContext } = await shownOf(id);
+      return [layout.nodes.map((node) => node.id), queryContext.loaded.nodes.map((node) => node.id)];
+    };
+    const only = (stableId: string) => [[stableId], [stableId]];
+    expect(await takenFrom()).toEqual(only('in-the-draft'));
     await view(id, 'older', '2026-11-06T10:00:00Z');
     await view(id, 'deleted', '2026-11-08T10:00:00Z', '2026-11-09T10:00:00Z');
-    const fromOlder = await stableIds();
-    expect(fromOlder).not.toEqual(fromDraft);
+    expect(await takenFrom()).toEqual(only('older'));
     await view(id, 'newer', '2026-11-07T10:00:00Z');
     const before = await stored();
     const shown = await shownOf(id);
-    expect(shown.queryContext.loaded.nodes.map((node) => node.id)).not.toEqual(fromOlder);
+    expect(await takenFrom()).toEqual(only('newer'));
     expect(shown.investigation).toMatchObject({ id, access: 'oversight', owner: { name: 'Maya Chen' }, caseRef: 'REF-1' });
     expect((await get(id)).text).not.toMatch(/nobody else sees/);
     expect(await stored()).toEqual(before);
@@ -228,12 +231,13 @@ describe('what an oversight open holds, against Postgres', () => {
   it('holds no note, AI note or deleted view of the investigation', async () => {
     const { database, app, add, view, get } = await running();
     const id = await add('demo');
-    await view(id, 'deleted', '2026-11-08T10:00:00Z', '2026-11-09T10:00:00Z');
+    await view(id, 'from-a-deleted-view', '2026-11-08T10:00:00Z', '2026-11-09T10:00:00Z');
+    await view(id, 'from-an-older-view', '2026-11-06T10:00:00Z');
     await view(id, 'kept', '2026-11-07T10:00:00Z');
     await rows(database.ownerUrl, `UPDATE saved_views SET notes = 'a note nobody else sees', ai_notes = $2 WHERE investigation_id = $1`, [id, JSON.stringify([{ text: 'an AI note nobody else sees' }])]);
     const { text, status } = await get(id);
     expect(status).toBe(200);
-    expect(text).not.toMatch(/nobody else sees|deleted/);
+    expect(text).not.toMatch(/nobody else sees|deleted|older-view|in-the-draft/);
     await app.close();
   });
 });

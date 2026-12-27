@@ -10,6 +10,7 @@ import {
   investigationListResponseSchema,
   investigationResponseSchema,
   openInvestigationResponseSchema,
+  oversightOpenResponseSchema,
   ownedViewListResponseSchema,
   patternListResponseSchema,
   savedPatternRunResponseSchema,
@@ -347,11 +348,11 @@ const ANSWERED_OTHERWISE: Readonly<Record<string, string>> = {
 
 /** The calls above that their owner is not asked to make here, each with why. */
 const NOT_ASKED_OF_THE_OWNER: Readonly<Record<string, string>> = {
-  'a case summary': 'no summaries are offered here; the reader a summary takes its elements from reads the investigation by the caller’s own ID',
+  'a case summary': 'no summaries are offered here; the held-work tests offer them, and ask as the owner and as an Administrator',
   'a write of AI notes': 'its token is one nobody holds, refused for anyone; the AI notes Postgres tests hold a draft and ask as another person',
   'an assistant turn': 'goes on to a model; the turn route’s own tests refuse another person’s investigation with no model call',
   'an agent run': 'goes on to a model, which this installation does not stand in for',
-  'a screening': 'a screening that is not held is found for nobody; the screening route’s own tests hold one and ask as another person',
+  'a screening': 'a screening that is not held is found for nobody; the held-work tests hold one, and ask as the owner and as an Administrator',
   'a lookup outside': 'an unknown destination is refused before the investigation is read; preparing reads it by the caller’s own ID',
   'a lookup of chats': 'asked of a chat that is there',
 };
@@ -409,6 +410,19 @@ describe('an Administrator and another person\'s investigation', () => {
       if (outcomeOf(plainOf(await installation.call(owner, callOf(targetOf(name, theirs), same)))) === '404 NOT_FOUND') same404.push(name);
     }
     expect(same404).toEqual([]);
+  });
+
+  it('is shown by the oversight open without anything of the results stored under it', async () => {
+    const { installation, owner, administrator, theirs } = await ownerAndAdministrator();
+    const threadId = randomUUID();
+    await installation.sql('INSERT INTO assistant_threads (id, investigation_id, user_id, created_at, last_turn_at) VALUES ($1, $2, $3, clock_timestamp(), clock_timestamp())', [threadId, theirs.investigationId, owner.userId]);
+
+    const answer = await installation.call(administrator, { method: 'GET', url: `/v1/investigations/${theirs.investigationId}/oversight` });
+
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(oversightOpenResponseSchema.parse(answer.json()).queryContext.loaded.nodes).toEqual([{ t: ANCHOR.entityType, id: ANCHOR.stableId }]);
+    const stored = [threadId, theirs.viewId, theirs.exportId, theirs.patternId, theirs.packId, theirs.runId, theirs.unsavedRunId, theirs.deletedInvestigation.id, 'A view', 'A ring of one'];
+    expect(stored.filter((marker) => answer.body.includes(marker))).toEqual([]);
   });
 
   it('has a call or a reason for every route of the application', async () => {
