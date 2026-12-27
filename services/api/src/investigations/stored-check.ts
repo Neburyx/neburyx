@@ -8,7 +8,7 @@ import { createReferenceCheck, type VisibleItemsDeps } from './visible-items.js'
 
 interface StoredCheckDeps extends VisibleItemsDeps {
   readonly investigations: Pick<InvestigationService, 'stored'>;
-  readonly access: Pick<SourceAccess, 'requireView'>;
+  readonly access: Pick<SourceAccess, 'requireView' | 'sourceVersion'>;
 }
 
 /**

@@ -23,6 +23,7 @@ function rig(options: { readonly action?: string; readonly state?: 'available' |
       views.push(asked);
       return Promise.resolve({ policyVersion: (views.length > 1 ? options.then : undefined) ?? options.now ?? UNDER, view: { restriction: options.restriction }, masksValues: () => false });
     },
+    sourceVersion: () => Promise.resolve(options.now ?? UNDER),
   } as unknown as SourceAccess;
   const readRefs: ReadRefsService = {
     read: async (call) => {

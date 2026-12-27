@@ -248,6 +248,7 @@ describe('copies that hold references, read again for a person something is hidd
         views.push(asked);
         return Promise.resolve({ policyVersion: 'v1', view: { restriction }, masksValues: () => false });
       },
+      sourceVersion: () => Promise.resolve('v1'),
     } as unknown as VisibleItemsDeps['access'];
     const readRefs: ReadRefsService = { read: async (call) => (reads.push(call), { nodes: [], edges: [], missing: await read(call) }) };
     const check = createReferenceCheck({ access, readRefs, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
