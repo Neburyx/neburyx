@@ -1999,6 +1999,19 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-confirmation-holds-the-view-as-the-client-sent-it',
+    edits: [{ file: 'ee/ask/src/assistant/turn-route.ts', find: 'const view = viewed.ok ? await readBackView(request, body.sourceId, viewed.refs, read).catch(unread) : undefined;', replace: 'const view = viewed.ok ? viewed.refs : undefined;' }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/agent-turn.test.ts',
+      suite: 'a heavy read of the agent waits for the analyst',
+      title: 'holds, on a confirmation, only the elements in view that a read still gives back, where something of the source is hidden from the person',
+      declared: 'holds, on a confirmation, %s',
+      row: 'only the elements in view that a read still gives back, where something of the source is hidden from the person',
+      failure: "expected { one: 'A-3', other: 'A-4' } to deeply equal { other: 'A-4' }",
+    }],
+  },
+  {
     id: 'a-view-may-change-its-hidden-types-after-the-plan',
     edits: [{
       file: 'services/api/src/gate/planned-from.ts',

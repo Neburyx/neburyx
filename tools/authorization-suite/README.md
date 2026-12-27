@@ -549,6 +549,7 @@ that are there.
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is left out of the view until a read returns it, by its own ID and by a relationship to it |
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is in no request of a case summary asked for by its reference |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | keeps only what a read returns |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | holds, on a confirmation, %s |
 | assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |

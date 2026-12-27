@@ -9,6 +9,7 @@ import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { storedAnswerOf } from './thread-answer.js';
+import { toldValues } from './told.js';
 
 afterAll(removeAskFolders);
 
@@ -495,12 +496,19 @@ describe('a view question on the agent', () => {
 });
 
 describe('a heavy read of the agent waits for the analyst', () => {
+  const hidden = {
+    hiddenTypes: () => {
+      const beside = hiddenBeside({ entityTypes: ['gizmo'], relationshipTypes: [], names: ['gizmo'] });
+      return { ...beside, shown: { ...beside.shown, entityTypes: [...beside.shown.entityTypes, V.anchor] } };
+    },
+  };
   const heavyFor = 'A-9';
   const runOf = (continuing: boolean, asked: unknown) => (JSON.stringify(asked).includes(heavyFor) && !continuing ? { status: 'ok' as const, result: heavyResult() } : { status: 'ok' as const, result: okResult() });
-  const script = () =>
+  // a person with a hidden type is offered no query of the folder's own, so their turns read the template intent
+  const script = (read = 'byId') =>
     fakeModel()
-      .respondWithTools([{ name: 'byId', args: { id: 'A-2' } }])
-      .respondWithTools([{ name: 'byId', args: { id: heavyFor } }, { name: 'byId', args: { id: 'A-3' } }])
+      .respondWithTools([{ name: read, args: { id: 'A-2' } }])
+      .respondWithTools([{ name: read, args: { id: heavyFor } }, { name: read, args: { id: 'A-3' } }])
       .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 and ${V.title.toLowerCase()} A-2 are listed.`, cites: ['r1', 'r2'] }] }] } }])
       .respond(new AIMessage('Done.'));
 
@@ -526,6 +534,23 @@ describe('a heavy read of the agent waits for the analyst', () => {
     const answer = await decide(r, first, 'confirm');
     expect(answer).toMatchObject({ status: 'answered', blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-1 and ${V.title.toLowerCase()} A-2 are listed.` }] }] });
     expect(r.runs.filter((run) => (run.options as { continue?: boolean } | undefined)?.continue === true)).toHaveLength(1);
+  });
+
+  it.each([
+    ['only the elements in view that a read still gives back, where something of the source is hidden from the person', hidden, false],
+    ['every element in view as the client holds it, where nothing is hidden', {}, true],
+  ])('holds, on a confirmation, %s', async (_, over, held) => {
+    const view = { ...BODY, viewElementKeys: ['A-3', 'A-4'].map((stableId) => JSON.stringify(['node', 'demo', V.anchor, stableId])) };
+    let gone = false;
+    const still = (stableId: string) => ({ ref: { sourceId: 'demo', entityType: V.anchor, stableId }, display: { title: stableId, type: V.anchor }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
+    const r = await rig({ reply: ASK, agent: { model: script('shared') }, pending: createMemoryAssistantPendingStore(), run: runOf, readNodes: () => (gone ? [still('A-4')] : [still('A-3'), still('A-4')]) });
+    const first = await answerOf(r.route.handler(r.request(view, over)));
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${JSON.stringify(first).slice(0, 200)}`);
+    gone = true;
+    const request = r.request({ ...view, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, over);
+    await answerOf(r.route.handler(request));
+    const told = toldValues(request, 'demo', undefined, { one: 'A-3', other: 'A-4' });
+    expect(told).toEqual(held ? { one: 'A-3', other: 'A-4' } : { other: 'A-4' });
   });
 
   it('leaves the step out on skip and reads nothing on cancel', async () => {

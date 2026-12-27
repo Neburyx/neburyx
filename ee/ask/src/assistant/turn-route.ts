@@ -532,8 +532,6 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     holdMessage(request, body.message);
     // the card named every value of the step that waits, or it was not offered
     holdSentBack(request, plan.wait.values);
-    const viewed = readViewKeys(body.viewElementKeys, body.sourceId);
-    if (viewed.ok) holdElements(request, viewed.refs);
     noteTurn({ route: 'ask' });
     if (plan.runId !== undefined) noteResumes(plan.runId);
     const route: 'ask' | 'view' = plan.fromView ? 'view' : 'ask';
@@ -543,12 +541,18 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const deadline = remaining === undefined ? new AbortController().signal : remaining <= 0 ? AbortSignal.abort() : (options.turnDeadline ?? AbortSignal.timeout)(remaining);
     const startedAt = now() - plan.counters.elapsedMs;
     try {
-      // the thread only says which elements a line may name, and the confirmation is spent: a read of it that fails leaves names out and ends nothing
-      const context = await contextOf(body, request.readElements, AbortSignal.any([request.signal, deadline])).catch((error: unknown) => {
+      // the thread and the view only say which elements a line may name, and the confirmation is spent: a read of them that fails leaves names out and ends nothing
+      const unread = (error: unknown): undefined => {
         if (isAuditUnavailableError(error) || request.signal.aborted) throw error;
         return undefined;
-      });
-      holdElements(request, [...(context?.keys.values() ?? [])]);
+      };
+      const signalOfReads = AbortSignal.any([request.signal, deadline]);
+      const context = await contextOf(body, request.readElements, signalOfReads).catch(unread);
+      const viewed = readViewKeys(body.viewElementKeys, body.sourceId);
+      const { readElements } = request;
+      const read = readElements === undefined ? undefined : (refs: ElementRefs) => readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask, signal: signalOfReads }, refs);
+      const view = viewed.ok ? await readBackView(request, body.sourceId, viewed.refs, read).catch(unread) : undefined;
+      holdElements(request, [view ?? {}, ...(context?.keys.values() ?? [])]);
       const resumeScope = { ...scope, ...(plan.form === undefined ? {} : { form: plan.form }), ...(await askedBeforeOf(request, body)) };
       const resumed = { scope: resumeScope, route, message: body.message, deadline: AbortSignal.any([deadline, signal]), startedAt, callsUsed: plan.counters.calls, resume: decided.resume };
       const looped = await agent(resumed);
