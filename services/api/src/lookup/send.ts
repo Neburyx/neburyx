@@ -2,6 +2,7 @@ import { COMMUNITY_POLICY_VERSION, LOOKUP_APPROVAL_MINUTES, sameAllowance, type 
 import type { LookupApprovalStore } from '../db/lookup-approvals-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
+import type { PlannedFrom } from '../gate/types.js';
 import { AppError } from '../errors.js';
 import { sourceStateOf, type ChangeCall } from '../investigations/investigation-service.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
@@ -40,7 +41,7 @@ interface Deps {
   readonly mapping: MappingModel;
   readonly store: Pick<InvestigationStore, 'readInvestigation'> & LookupApprovalStore;
   readonly entities: EntityReader;
-  readonly access: Pick<SourceAccess, 'require'>;
+  readonly access: Pick<SourceAccess, 'require' | 'requireView'>;
   /** What the answer says of its source, from the decisions of this request. */
   readonly answerTagsFor?: (principal: Principal, sourceId: string) => AnswerTags;
   readonly running: LookupRunning;
@@ -103,6 +104,17 @@ export function createLookupSender(deps: Deps): LookupSender {
     return sameAllowance(approval.policyVersion, version) && approval.sourceMark === mark;
   }
 
+  /** What the source is decided as for the person now, as a read is held to it. */
+  async function decidedNow(call: { readonly traceId: string; readonly principal: Principal }, approval: Approval): Promise<PlannedFrom> {
+    try {
+      const { view, policyVersion, masksValues } = await deps.access.requireView({ traceId: call.traceId, principal: call.principal, sourceId: approval.sourceId, unanswered: 'fault' });
+      return { restriction: view.restriction, mask: masksValues(approval.mask), policyVersion };
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'NOT_FOUND') throw changed();
+      throw error;
+    }
+  }
+
   /** Uses up an approval that can no longer be sent, and refuses it as expired. */
   async function lapsed(call: { readonly traceId: string; readonly principal: Principal }, approval: Approval, beforeWrite: () => Promise<void>): Promise<never> {
     const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now(), beforeWrite);
@@ -143,11 +155,14 @@ export function createLookupSender(deps: Deps): LookupSender {
       if ((request.mask === true) !== approval.mask) throw changed();
       const stored = await deps.store.readInvestigation(approval.investigationId, principal.id);
       if (stored === undefined || stored.investigation.sourceId !== approval.sourceId || readOnlyStatusOf(stored.investigation.status) !== undefined || sourceStateOf(deps.mapping, stored.investigation) !== 'available') throw changed();
+      // the read is held to a decision taken before the approval is asked about once more, so that what is read is read as what was approved
+      const plannedFrom = await decidedNow(call, approval);
+      if (!(await stillCurrent(call, approval))) await lapsed(call, approval, unchangedAtClaim);
       let node;
       try {
-        node = await deps.entities.read({ traceId: call.traceId, principal, sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId, mask: approval.mask, rate: 'count', unanswered: 'fault', signal: call.signal });
+        node = await deps.entities.read({ traceId: call.traceId, principal, sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId, mask: approval.mask, rate: 'count', unanswered: 'fault', plannedFrom, signal: call.signal });
       } catch (error) {
-        if (error instanceof AppError && (error.code === 'NOT_FOUND' || error.code === 'ACCESS_DENIED')) throw changed();
+        if (error instanceof AppError && (error.code === 'NOT_FOUND' || error.code === 'ACCESS_DENIED' || error.code === 'CONFLICT')) throw changed();
         throw error;
       }
       const built = buildPayload(destination, node);

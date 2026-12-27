@@ -1100,3 +1100,40 @@ describe('an approval made under other access, or for a source since changed', (
     expect(standin.requests).toHaveLength(1);
   });
 });
+
+describe('an outside lookup whose source is decided anew while the request runs', () => {
+  const holder = (): Principal => ({ ...LOCAL_IDENTITY.principal, ...grantedOn(false) });
+  /** Reads are masked from the source decision after the one given, counted over the request that is armed. */
+  const turning = () => {
+    const source = { decisions: 0, maskedAfter: Number.POSITIVE_INFINITY };
+    return { source, policy: maskingPolicy(() => false, () => (source.decisions += 1) > source.maskedAfter) };
+  };
+  const armed = (source: { decisions: number; maskedAfter: number }, maskedAfter: number): void => {
+    source.decisions = 0;
+    source.maskedAfter = maskedAfter;
+  };
+  // nothing of this subject is sensitive, so the payload is the same whether its read is masked or not
+  const unnamed = () => entityRows(plainNode(['NodeA'], { id: 'A-1', code: CODE, status: 'open' }));
+
+  it('issues no approval where the subject is read under another decision than the approval is made from', async () => {
+    reset();
+    const { source, policy } = turning();
+    const rig = await started({ policy, person: holder, node: unnamed });
+    const kept = vi.spyOn(rig.store, 'addLookupApproval');
+    armed(source, 1);
+    const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare', payload: { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' }, mask: false } });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'read-access-changed' }]);
+    expect(kept).not.toHaveBeenCalled();
+  });
+
+  it.each([1, 2, 3, 4])('sends nothing when decision %i of the send is the last one made as the approval was', async (maskedAfter) => {
+    reset();
+    const { source, policy } = turning();
+    const rig = await started({ policy, person: holder, node: unnamed });
+    const prepared = await prepare(rig);
+    armed(source, maskedAfter);
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).code]).toEqual([409, 'CONFLICT']);
+    expect(standin.requests).toEqual([]);
+  });
+});

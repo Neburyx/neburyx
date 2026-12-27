@@ -61,12 +61,12 @@ export function createLookupPreparer(deps: Deps): LookupPreparer {
       const { entityType, stableId } = request.ref;
       // a type the person may not see is not there, whether or not a destination takes it: asked before the destination says what it takes
       const asked = { traceId: call.traceId, principal, sourceId, auditAction: LOOKUP_PREPARE_AUDIT_ACTION };
-      const { view, policyVersion } = await deps.access.requireView(asked);
+      const { view, policyVersion, masksValues } = await deps.access.requireView(asked);
       if (view.restriction !== undefined && !view.source.entities.some((entity) => entity.type === entityType)) await deps.access.refuseHidden(asked);
       if (!destination.fields.some((field) => field.entityType === entityType)) throw new AppError('INVALID_REQUEST', { reason: 'lookup-entity-not-taken' });
       const mask = request.mask === true;
       // a subject the person may not read, one outside the investigation's source and one that does not exist are one answer: the reader says NOT_FOUND for all three
-      const node: GraphNode = await deps.entities.read({ traceId: call.traceId, principal, sourceId, entityType, stableId, mask, rate: 'count', ...(call.signal === undefined ? {} : { signal: call.signal }) });
+      const node: GraphNode = await deps.entities.read({ traceId: call.traceId, principal, sourceId, entityType, stableId, mask, rate: 'count', plannedFrom: { restriction: view.restriction, mask: masksValues(mask), policyVersion }, ...(call.signal === undefined ? {} : { signal: call.signal }) });
       const built = buildPayload(destination, node);
       if (built.entries.length === 0) throw new AppError('INVALID_REQUEST', { reason: 'lookup-nothing-to-send' });
       const at = now();
