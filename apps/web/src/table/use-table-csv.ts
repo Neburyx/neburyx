@@ -4,6 +4,8 @@ import type { ApiClient, DownloadedFile } from '../api/client.js';
 import type { BannerController } from '../banner/banner-controller.js';
 import { keyAfter, newExportKey } from '../exports/export-attempt.js';
 import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
+import { mayCopyView, writeAllowed } from '../access/clipboard-held.js';
+import { viewRefsOf } from '../exports/export-attempt.js';
 import { madeUnderReply, releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
 import type { Held } from '../access/gate.js';
 import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
@@ -95,15 +97,13 @@ interface Deps {
   readonly writeText?: (text: string) => Promise<void>;
 }
 
-const clipboardWrite = (text: string): Promise<void> => navigator.clipboard.writeText(text);
-
 /** The actions of the menu's copy and export, over the table as it is listed now. */
 export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
   const { state, client, banner, sourceName } = deps;
   const store = tableCsvStore(state);
   const csv = useStoreSelector(store, (held) => held);
   const menuOpen = useStoreSelector(state.presentation.view, (view) => view.tableColumnsOpen);
-  const write = deps.writeText ?? clipboardWrite;
+  const write = deps.writeText;
 
   const copy = useCallback(async () => {
     if (listed === undefined) return;
@@ -111,8 +111,11 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     const workspace = workspaceOf(state.investigation.getState());
     // what answers after the workspace was left is not said of the one that took its place
     const left = (): boolean => workspaceOf(state.investigation.getState()) !== workspace;
+    const { sourceId } = state.investigation.getState();
+    const mask = state.mask.getState();
+    const allowed = async (): Promise<boolean> => (await mayCopyView(state, client, sourceId, viewRefsOf(listed.loaded), mask)) && !left() && state.mask.getState() === mask;
     try {
-      await write(made.text);
+      await writeAllowed(state, made.text, allowed, write);
     } catch {
       if (!left()) update(store, (held) => ({ copy: { kind: 'refused' }, ...say(held, CSV_WORDS.copyRefused) }));
       return;
@@ -121,7 +124,7 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     const copied: CopyState = { kind: 'copied', rows: made.rows, of: listed.shownRows, columns: made.columns };
     update(store, (held) => ({ copy: copied, ...say(held, copiedText(made.rows, listed.shownRows, made.columns)) }));
     setTimeout(() => update(store, (held) => (held.copy === copied ? { copy: IDLE } : {})), COPIED_FOR_MS);
-  }, [listed, state, store, write]);
+  }, [listed, state, store, client, write]);
 
   const send = useCallback(async () => {
     const investigationId = state.investigation.getState().id;

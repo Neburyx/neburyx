@@ -116,10 +116,11 @@ const SINKS: readonly { readonly what: string; readonly pattern: RegExp; readonl
   { what: 'saving a file', pattern: /\bsaveFile\b|\bcreateObjectURL\b/u, files: ['access/file-held.ts', 'exports/save-file.ts'] },
   {
     what: 'writing to the clipboard',
-    pattern: /navigator\.clipboard|\bClipboardItem\b|\bcopyText\b|\bCopyButton\b/u,
+    pattern: /navigator\.clipboard|\bClipboardItem\b|\bcopyText\b|\bCopyButton\b|\bwriteAllowed\b/u,
     files: [
       // what is held: judged before it is written
       'access/chat-held.ts',
+      'access/clipboard-held.ts',
       // the canvas and its panels
       'compare/compare-panel.tsx',
       'inspector/properties-tab.tsx',

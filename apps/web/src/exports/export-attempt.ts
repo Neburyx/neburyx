@@ -4,7 +4,7 @@ import type { ApiFailure } from '../api/client.js';
 import type { LoadedGraph } from '../state/loaded-graph.js';
 
 /** The references of what the canvas shows, sorted by kind of relationship: the server reads each through the gate, so no value from the browser's copy goes in a file. */
-export function viewRefsOf(graph: LoadedGraph): { readonly entities: ElementRef[]; readonly edges: StoredEdgeRef[]; readonly aggregates: AggregateEdgeRef[]; readonly derived: DerivedEdgeRef[] } {
+export function viewRefsOf(graph: Pick<LoadedGraph, 'nodes' | 'edges'>): { readonly entities: ElementRef[]; readonly edges: StoredEdgeRef[]; readonly aggregates: AggregateEdgeRef[]; readonly derived: DerivedEdgeRef[] } {
   const edges: StoredEdgeRef[] = [];
   const aggregates: AggregateEdgeRef[] = [];
   const derived: DerivedEdgeRef[] = [];

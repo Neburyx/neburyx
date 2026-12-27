@@ -5,6 +5,7 @@ import { holdsNothingOfSource, useAssistantSession, type AssistantSession, type 
 import { useChatReadAgain, useSummaryShownAgain, readChatAgain } from '../assistant/use-shown-again.js';
 import { useClientState } from '../state/context.js';
 import { namedRefs } from './check-refs.js';
+import { writeAllowed } from './clipboard-held.js';
 import type { ApiClient } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import { judge, type Withheld } from './gate.js';
@@ -120,28 +121,10 @@ export function useChatUse(): ChatUse {
   };
 }
 
-const clipboardOf = (): Clipboard | undefined => (typeof navigator === 'undefined' ? undefined : navigator.clipboard);
-
 /** Puts text the chat holds on the clipboard once it has been judged; it fails where it may not be, or where the browser refuses. */
 export function useChatCopy(): (content: object, text: string) => Promise<void> {
   const session = useAssistantSession();
   const state = useClientState();
   const client = useApiClientWhenProvided();
-  return async (content, text) => {
-    const clipboard = clipboardOf();
-    if (clipboard === undefined) throw new Error('no clipboard');
-    if (!heldAccessOf(state).watched()) return clipboard.writeText(text);
-    const allowed = mayUse(state, client, session, content).then((may) => {
-      if (!may) throw new Error('not allowed');
-      return text;
-    });
-    // the write starts in the press, which a browser may require, and is given the text once it is allowed
-    if (typeof ClipboardItem === 'undefined') return clipboard.writeText(await allowed);
-    const item = new ClipboardItem({ 'text/plain': allowed.then((value) => new Blob([value], { type: 'text/plain' })) });
-    try {
-      await clipboard.write([item]);
-    } finally {
-      await allowed;
-    }
-  };
+  return (content, text) => writeAllowed(state, text, () => mayUse(state, client, session, content));
 }
