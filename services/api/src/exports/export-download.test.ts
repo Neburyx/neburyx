@@ -1,5 +1,5 @@
-import http from 'node:http';
 import { createHash } from 'node:crypto';
+import http from 'node:http';
 import { MEMORY_TRANSACTION } from '../testing/memory-transaction.js';
 import { rmSync } from 'node:fs';
 import { exportSchema, type ElementRef } from '@neburyx/contracts';
@@ -10,6 +10,7 @@ import { createLogger } from '../logger.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { canonicalJson } from '../gate/cursor/binding.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { el, exportWebRoot, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
@@ -416,6 +417,30 @@ describe('the same key', () => {
     expect(second.headers['idempotent-replay']).toBe('true');
     expect(first.headers['idempotent-replay']).toBeUndefined();
     expect(rig.store.exports.rows).toHaveLength(1);
+    await rig.stop();
+  });
+
+  it('refuses a key kept by the version before until the key expires, and runs a new key at once', async () => {
+    const rig = await startExportRig();
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    expect((await rig.create(investigation.id, body(), key)).statusCode).toBe(201);
+    const [kept] = rig.store.exports.keys;
+    // as the version before stored it: the same request, with no source in its fingerprint
+    Object.assign(kept!, { fingerprint: createHash('sha256').update(`POST\n/v1/investigations/${investigation.id}/exports\n\n${canonicalJson(body())}`).digest('hex') });
+    const answered = async (under: string) => {
+      const response = await rig.create(investigation.id, body(), under);
+      return { status: response.statusCode, code: response.json<{ error?: { code: string } }>().error?.code, replayed: response.headers['idempotent-replay'] };
+    };
+    const refused = { status: 409, code: 'CONFLICT', replayed: undefined };
+    const run = { status: 201, code: undefined, replayed: undefined };
+    expect(await answered(key)).toEqual(refused);
+    expect(await answered(rig.newKey())).toEqual(run);
+    rig.store.exports.clock.now += DAY - 60_000;
+    expect(await answered(key)).toEqual(refused);
+    rig.store.exports.clock.now += 60_000;
+    expect(await answered(key)).toEqual(run);
+    expect(rig.store.exports.rows).toHaveLength(3);
     await rig.stop();
   });
 

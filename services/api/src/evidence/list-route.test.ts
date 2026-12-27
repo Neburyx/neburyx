@@ -1,9 +1,9 @@
 import { rmSync } from 'node:fs';
-import { evidencePackListSchema, type AuditEvent, type AuditSink, type EvidencePackList, type EvidenceUnavailableReason, type ProfileExtension } from '@neburyx/contracts';
+import { communityDecision, evidencePackListSchema, type AuditEvent, type AuditSink, type EvidencePackList, type EvidenceUnavailableReason, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, createListRoutes } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
-import { el, exportWebRoot, startExportRig } from '../testing/export-rig.js';
+import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -15,6 +15,7 @@ interface Setup {
   readonly retentionDays?: number;
   readonly denied?: { value: boolean };
   readonly grantsVersion?: () => number;
+  readonly rig?: ExportRigOptions;
 }
 
 async function started(setup: Setup = {}) {
@@ -32,11 +33,11 @@ async function started(setup: Setup = {}) {
     routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => audit }), ...createListRoutes({ current: () => (setup.unavailable === undefined ? { ready: true, store } : { ready: false, reason: setup.unavailable }), retentionDays: () => setup.retentionDays })] }],
   };
   const role = { value: 'investigator' as 'administrator' | 'investigator' | 'viewer' };
-  const rig = await startExportRig({ extension, principal: () => ({ role: role.value }), ...(setup.denied === undefined ? {} : { deny: () => setup.denied?.value === true }), ...(setup.grantsVersion === undefined ? {} : { grantsVersion: setup.grantsVersion }) });
+  const rig = await startExportRig({ extension, principal: () => ({ role: role.value }), ...(setup.denied === undefined ? {} : { deny: () => setup.denied?.value === true }), ...(setup.grantsVersion === undefined ? {} : { grantsVersion: setup.grantsVersion }), ...setup.rig });
   let sequence = 0;
-  const capture = async (id: string) => {
+  const capture = async (id: string, entities = [el('widget', 'W-1')]) => {
     sequence += 1;
-    const made = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/evidence-packs`, headers: { ...json, 'idempotency-key': `list-key-${String(sequence).padStart(8, '0')}-abc` }, payload: JSON.stringify({ entities: [el('widget', 'W-1')] }) });
+    const made = await rig.app.inject({ method: 'POST', url: `/v1/investigations/${id}/evidence-packs`, headers: { ...json, 'idempotency-key': `list-key-${String(sequence).padStart(8, '0')}-abc` }, payload: JSON.stringify({ entities }) });
     expect(made.statusCode).toBe(201);
     return (made.json() as { packId: string }).packId;
   };
@@ -225,6 +226,34 @@ describe('the lists of evidence packs', () => {
     const { rig, list } = await started();
     const response = await list('', '0192f000-0000-7000-8000-00000000dead');
     expect(response.statusCode).toBe(404);
+    await rig.stop();
+  });
+});
+
+describe('the lists after an element of a pack stops being answered to a person a type is hidden from', () => {
+  const policy: PolicyProvider = {
+    authorizeSource: () => Promise.resolve({ allowed: true }),
+    decidePerson: () => Promise.resolve({ ...communityDecision(), policyVersion: 'investigator.g1' }),
+    decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: ['secret'], sensitiveGrant: false, policyVersion: 'investigator.g1.s0.m0' }),
+  };
+
+  it('keep the same rows, each with the facts of the pack and nothing from an element', async () => {
+    const gone = new Set<string>();
+    const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) });
+    const { rig, capture, list } = await started({ retentionDays: 30, rig: { policy, declaredTypesOf, widgets: (id) => !gone.has(id) } });
+    const one = await rig.open();
+    await capture(one.id, [el('widget', 'W-1'), el('widget', 'W-2')]);
+    const rows = async () => [bodyOf(await list()).items, bodyOf(await list('', one.id)).items];
+    const before = await rows();
+    gone.add('W-2');
+    const reads = rig.executor.calls.length;
+    const after = await rows();
+    expect(after).toEqual(before);
+    for (const items of after) {
+      expect(items.map((item) => Object.keys(item).sort())).toEqual([['createdAtUtc', 'createdBy', 'investigationId', 'packId', 'ref', 'retentionUntilUtc', 'signature', 'sizeBytes', 'sourceId', 'title']]);
+      expect(JSON.stringify(items)).not.toContain('W-2');
+    }
+    expect(rig.executor.calls).toHaveLength(reads);
     await rig.stop();
   });
 });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { communityDecision, evidencePackSummarySchema, EvidencePackError, type AuditEvent, type AuditSink, type AuditWriteOptions, type EvidencePackRecord, type EvidencePackStore, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, readPack, runVerifyPackCommand, verifyPack } from '@neburyx/ee-evidence';
-import { createStubEvidencePackStore, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
+import { buildSigned, createStubEvidencePackStore, packInput, packNode, testPublicKeyPem, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
@@ -585,6 +585,33 @@ describe('the pack of a person a type is hidden from, through the application', 
     const manifest = readPack(file.rawPayload).files.find((entry) => entry.name === 'manifest.json')?.bytes ?? Buffer.from('{}');
     expect((JSON.parse(Buffer.from(manifest).toString('utf8')) as { completeness: { notRetrieved: unknown } }).completeness.notRetrieved).toEqual({ quality: 'unknown', scope: 'not yet retrieved' });
     await rig.stop();
+  });
+
+  it.each(['summary', 'download'] as const)('refuses the %s of a stored pack that names more than one check reads, asking no element, and serves it where nothing is hidden', async (route) => {
+    const hidden = { on: false };
+    const policy: PolicyProvider = { ...signedIn, decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: hidden.on ? ['secret'] : [], sensitiveGrant: false, policyVersion: 'investigator.g1.s0.m0' }) };
+    const stored: { large?: Uint8Array } = {};
+    const held = await started({ bytes: (captured) => stored.large ?? captured, rig: { policy, declaredTypesOf } });
+    const record = await held.store.readRecord(held.packId);
+    const version = record?.policyVersion;
+    if (record === undefined || typeof version !== 'string') throw new Error('the capture stored a pack under a decision');
+    const plain = packInput();
+    const manifest = { ...plain.manifest, packId: record.packId, investigationId: record.investigationId, sourceId: record.sourceId, policy: { ...plain.manifest.policy, version } };
+    const elements = Array.from({ length: 301 }, (_, index) => {
+      const node = packNode(`g-${String(index)}`);
+      return { kind: 'node' as const, element: { ...node, ref: { ...node.ref, sourceId: record.sourceId } } };
+    });
+    stored.large = Buffer.concat((await buildSigned({ ...plain, manifest, elements, evidence: [] })).chunks);
+    hidden.on = true;
+    const before = held.reads();
+    const refused = await held[route]();
+    expect(refused.statusCode, refused.body).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'pack-access-changed' } } });
+    expect(held.reads()).toBe(before);
+    hidden.on = false;
+    const served = await held[route]();
+    expect(served.statusCode, served.body).toBe(200);
+    await held.rig.stop();
   });
 
   it.each(['summary', 'download'] as const)('refuses the %s of a pack that names an element the source no longer answers, and serves it once it does again', async (route) => {
