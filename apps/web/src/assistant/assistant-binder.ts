@@ -94,7 +94,7 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
     }
     if (held.mask !== mask) {
       // what was typed and not sent stays through a change of masking
-      session.clear({ mask, input: held.input, notice: held.summary !== undefined ? { kind: 'masking-cleared', summary: true } : held.turns.length === 0 ? undefined : { kind: 'masking-cleared' } });
+      session.clear({ mask, input: typed(held), notice: held.summary !== undefined ? { kind: 'masking-cleared', summary: true } : held.turns.length === 0 ? undefined : { kind: 'masking-cleared' } });
       return;
     }
     if (isSourceChanged(investigation.record?.sourceState) && (held.turns.length > 0 || held.summary !== undefined || session.stored.getState().kind !== 'idle')) session.clear({ input: typed(held), ...(held.turns.length > 0 || held.summary !== undefined ? { notice: { kind: 'source-changed' } } : {}) });

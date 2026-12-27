@@ -263,7 +263,10 @@ export function useAssistant(): AssistantModel {
       else
         void mayReturn(state, client, session).then((may) => {
           if (controller.signal.aborted || store.getState().epoch !== epoch) return;
-          if (may === 'yes') return leave();
+          // a summary taken off while the message waited does not go with it: the words are back in the field, to be sent again
+          const attached = store.getState().summary;
+          const token = 'summaryToken' in request ? request.summaryToken : undefined;
+          if (may === 'yes' && (token === undefined || (attached?.status === 'attached' && attached.token === token))) return leave();
           open.delete(controller);
           requests.delete(turnId);
           store.setState({ ...store.getState(), turns: before });
