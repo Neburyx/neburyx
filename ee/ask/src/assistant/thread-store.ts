@@ -68,7 +68,7 @@ export interface ThreadListRow {
 }
 
 /** Asked once the write has its locks, just before the turn is inserted: gives the turn to insert, or undefined to insert none, which answers `refused`. */
-export type AppendLook = () => Promise<AssistantThreadTurnWrite | undefined>;
+type AppendLook = () => Promise<AssistantThreadTurnWrite | undefined>;
 
 export interface AssistantThreadStore {
   /** How many times the investigation has been cleared plus how many times this person has cleared their own thread of it; 0 when neither. Both only grow, so the sum never repeats a value a turn holds. Read before a turn does any other work. */
