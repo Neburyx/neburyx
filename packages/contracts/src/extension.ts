@@ -570,6 +570,8 @@ export interface ExtensionRoute {
     readonly retryable?: (answer: unknown) => boolean;
     /** Called when the handler's answer was made and could not be stored for replay, before the caller is answered `INTERNAL_ERROR`: the key is forgotten, so a retry runs the handler again. A rejection is logged and changes nothing. */
     readonly notKept?: (answer: unknown, request: ExtensionRequest) => Promise<void>;
+    /** True where the handler stores something a repeat must not make again: a refusal at the last look is then kept under the key in place of the answer. */
+    readonly commits?: boolean;
   };
   readonly handler: (request: ExtensionRequest) => Promise<unknown>;
 }

@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { investigationResponseSchema, saveViewResponseSchema, viewListResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -13,8 +13,14 @@ const CHANGED: Principal = { ...STARTED, grantsVersion: 2, grants: [...(STARTED.
 
 /** The application with one investigation of `demo` and one named view of it, and one person the test can change between a request's arrival and its write. */
 async function started() {
-  const person: { now: Principal } = { now: STARTED };
-  const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(STARTED), current: () => Promise.resolve(person.now) } });
+  const person: { now: Principal; next?: Principal } = { now: STARTED };
+  const again = (): Promise<Principal> => {
+    const read = person.now;
+    // what `next` holds is what the person is from the read after this one
+    person.now = person.next ?? person.now;
+    return Promise.resolve(read);
+  };
+  const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve({ ...STARTED }), again } });
   const { id } = await rig.open();
   const url = `/v1/investigations/${id}`;
   const send = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, payload?: object, match?: number) =>
@@ -73,6 +79,21 @@ describe('a change to an investigation by a person whose access changed while th
     await held.rig.stop();
   });
 
+  it.each(CHANGES)('gives nothing of %s when access changed after the look ahead of the write, which stays made', async (_name, change) => {
+    const held = await started();
+    const before = await held.state();
+    held.person.next = CHANGED;
+    const answer = await change(held, before);
+    delete held.person.next;
+    held.person.now = STARTED;
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect(answer.body).toContain('read-access-changed');
+    expect(answer.body).not.toContain('"draft"');
+    const after = await held.send('GET', '');
+    expect(after.statusCode === 404 || JSON.stringify(await held.state()) !== JSON.stringify(before)).toBe(true);
+    await held.rig.stop();
+  });
+
   it('refuses to open a new investigation and keeps none', async () => {
     const held = await started();
     const before = await held.list();
@@ -101,6 +122,58 @@ describe('a change to an investigation by a person whose access changed while th
   });
 });
 
+/** The person changes once the store has been asked to write, as while its statement waits on a row another write holds. */
+function changeWhileTheWriteWaits(held: Held): void {
+  const store = held.rig.store as unknown as Record<string, (...args: unknown[]) => unknown>;
+  for (const name of ['createInvestigation', 'renameInvestigation', 'saveDraft', 'changeInvestigationStatus', 'deleteInvestigation', 'restoreInvestigation', 'saveNamedView', 'renameNamedView', 'deleteNamedView', 'restoreNamedView']) {
+    const write = store[name];
+    if (write === undefined) throw new Error(`the store has no ${name}`);
+    store[name] = (...args) => {
+      held.person.now = CHANGED;
+      return write(...args);
+    };
+  }
+}
+
+describe('a write that waited while the person’s access changed', () => {
+  it.each(CHANGES)('keeps nothing of %s and records no outcome of it', async (_name, change) => {
+    const held = await started();
+    const before = await held.state();
+    changeWhileTheWriteWaits(held);
+    held.rig.events.length = 0;
+    const answer = await change(held, before);
+    held.person.now = STARTED;
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect(answer.body).toContain('read-access-changed');
+    expect(held.rig.events.filter((event) => event.result === 'success' || event.result === 'failed')).toEqual([]);
+    expect(await held.state()).toEqual(before);
+    await held.rig.stop();
+  });
+
+  it('keeps no investigation it was opening', async () => {
+    const held = await started();
+    const before = await held.list();
+    changeWhileTheWriteWaits(held);
+    const answer = await held.rig.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: { sourceId: 'demo', entityType: 'widget', stableId: 'W-2' } } });
+    held.person.now = STARTED;
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect(await held.list()).toBe(before);
+    await held.rig.stop();
+  });
+
+  it('leaves a deleted investigation deleted', async () => {
+    const held = await started();
+    const version = (await held.read()).investigation.version;
+    const deleted = (await held.send('DELETE', '', undefined, version)).json() as { readonly version: number };
+    changeWhileTheWriteWaits(held);
+    const answer = await held.send('POST', '/restore', { expectedVersion: deleted.version });
+    held.person.now = STARTED;
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect((await held.send('GET', '')).statusCode).toBe(404);
+    await held.rig.stop();
+  });
+});
+
 describe('the download of an export by a person whose access changed while the request ran', () => {
   it('is refused as changed access, a file with no values among them, and the file is not handed out later', async () => {
     const held = await started();
@@ -116,6 +189,62 @@ describe('the download of an export by a person whose access changed while the r
     expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
     expect(refused.headers['content-disposition']).toBeUndefined();
     expect((await held.rig.download(file)).statusCode).toBeGreaterThanOrEqual(400);
+    await held.rig.stop();
+  });
+});
+
+describe('a request sent again with its key by a person whose access changed', () => {
+  const asked = { kind: 'view', format: 'json', entities: [el('widget', 'W-1')] };
+
+  it('answers a stored answer as a source that is not there once the grant is gone, with one denied event of the replay', async () => {
+    const held = await started();
+    const { id } = await held.rig.open();
+    const key = held.rig.newKey();
+    expect((await held.rig.create(id, asked, key)).statusCode).toBeLessThan(300);
+    held.person.now = { ...STARTED, grantsVersion: 2, grants: [] };
+    held.rig.events.length = 0;
+    const answer = await held.rig.create(id, asked, key);
+    expect(answer.statusCode, answer.body).toBe(404);
+    expect(held.rig.events.filter((event) => event.result === 'denied').map((event) => [event.action, event.sourceId])).toEqual([['request.replay', 'demo']]);
+    await held.rig.stop();
+  });
+
+  it('runs the work again where the change was found at the commit, which kept nothing', async () => {
+    const held = await started();
+    const { id } = await held.rig.open();
+    const key = held.rig.newKey();
+    const complete = held.rig.store.completeExport.bind(held.rig.store);
+    held.rig.store.completeExport = (...call) => {
+      held.person.now = CHANGED;
+      return complete(...call);
+    };
+    const refused = await held.rig.create(id, asked, key);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(readdirSync(held.rig.directory)).toEqual([]);
+    held.rig.store.completeExport = complete;
+    held.person.now = STARTED;
+    const answer = await held.rig.create(id, asked, key);
+    expect(answer.statusCode, answer.body).toBeLessThan(300);
+    expect(readdirSync(held.rig.directory)).toHaveLength(1);
+    await held.rig.stop();
+  });
+
+  it('is told of the change, and no second file is made, where the change was found after the file was kept', async () => {
+    const held = await started();
+    const { id } = await held.rig.open();
+    const key = held.rig.newKey();
+    const complete = held.rig.store.completeExport.bind(held.rig.store);
+    held.rig.store.completeExport = async (...call) => {
+      const done = await complete(...call);
+      held.person.now = CHANGED;
+      return done;
+    };
+    const refused = await held.rig.create(id, asked, key);
+    expect(refused.statusCode, refused.body).toBe(409);
+    held.person.now = STARTED;
+    const answer = await held.rig.create(id, asked, key);
+    expect([answer.statusCode, answer.json()], answer.body).toMatchObject([409, { error: { details: { reason: 'read-access-changed' } } }]);
+    expect(readdirSync(held.rig.directory)).toHaveLength(1);
     await held.rig.stop();
   });
 });

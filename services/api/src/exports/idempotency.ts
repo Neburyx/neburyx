@@ -3,6 +3,8 @@ import { IDEMPOTENCY_KEY_PATTERN } from '@neburyx/contracts';
 import type { ExportStore, IdempotencyStart } from '../db/exports-repository.js';
 import { AppError } from '../errors.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
+import { REPLAY_AUDIT_ACTION } from '../audit/delivery.js';
+import { noteSourceOf } from '../identity/request-sources.js';
 import type { SourceModel } from '../mapping/model.js';
 import { restrictionOf, type Restriction } from '../mapping/narrow.js';
 import { identityHashOf } from '../registry/identity-hash.js';
@@ -78,6 +80,10 @@ interface Call {
   readonly stillReadable?: () => Promise<boolean | 'unavailable'>;
   /** Whether the look at the person of this request refused it: what it answers is of that moment, so nothing is kept and a retry runs again. */
   readonly lookRefused?: () => boolean;
+  /** The look before release, taken before the answer of the work is kept: a refusal here keeps no answer. */
+  readonly beforeKeeping?: () => Promise<void>;
+  /** True where the work stores something a repeat must not make again. */
+  readonly commits?: boolean;
   readonly onReplay?: () => Promise<void>;
   /**
    * Whether a stored success may be sent again to a person the source's decision hides a type from: true only when what it holds can be checked and still is all theirs. Absent, it never is. A check the source gave no answer to
@@ -94,6 +100,8 @@ type Replay = Extract<IdempotencyStart, { outcome: 'replay' }>;
 
 async function replayed(call: Call, started: Replay, decision: Decision, policyVersion: string): Promise<Answer> {
   const configured = await call.sourceConfigured();
+  // the stored answer holds what was read from the source, so a source lost before it leaves is answered as for a first read
+  if (decision.allowed && configured) noteSourceOf(call.principal, call.sourceId, REPLAY_AUDIT_ACTION);
   const record = (event: DeniedEvent | undefined): void => call.onRefused({ event, sourceConfigured: configured });
   const answer = { statusCode: started.statusCode, body: started.response, replayed: true };
   const refusal = started.statusCode >= CLIENT_ERROR;
@@ -165,14 +173,22 @@ export async function runOnce(
   }
   if (started.outcome === 'replay') return replayed(call, started, decision, policyVersion);
   const note: RefusalNote = { traceId: call.traceId };
+  let worked = false;
   try {
     const answer = await withRefusalNote(note, work);
-    if (answer.forget === true || call.lookRefused?.() === true) await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
-    else await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, answer.statusCode, answer.body, note.denied);
+    if (answer.forget === true) await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
+    else {
+      worked = true;
+      await call.beforeKeeping?.();
+      await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, answer.statusCode, answer.body, note.denied);
+    }
     return answer;
   } catch (error) {
-    const failure = describeFailure(error);
-    if (failure === undefined || failure.statusCode >= SERVER_ERROR || call.lookRefused?.() === true) {
+    const refused = call.lookRefused?.() === true;
+    // what the work stored stays, so a repeat is told of the change and does not do the work again
+    const kept = refused && worked && call.commits === true;
+    const failure = describeFailure(kept ? new AppError('CONFLICT', { reason: 'read-access-changed' }) : error);
+    if (failure === undefined || failure.statusCode >= SERVER_ERROR || (refused && !kept)) {
       await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
       throw error;
     }

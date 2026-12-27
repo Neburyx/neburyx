@@ -16,7 +16,7 @@ export async function recordDelivery(sink: AuditSink, event: AuditEvent, logger:
 }
 
 /** The action of the event of a stored answer that is handed out again for a repeated idempotency key; `resourceType` names the route. */
-const REPLAY_AUDIT_ACTION = 'request.replay';
+export const REPLAY_AUDIT_ACTION = 'request.replay';
 
 /** The action of the event of an answer that is withheld because the person lost their access between its read and its delivery; `resourceType` names what was asked for. */
 const WITHHELD_AUDIT_ACTION = 'request.withheld';

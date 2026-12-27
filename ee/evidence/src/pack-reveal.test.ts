@@ -38,7 +38,7 @@ async function started() {
     secondSource: true,
     policy: revealingPolicy(),
     // signed in, so the person can be read again while a request runs
-    principals: { resolve: () => Promise.resolve(now()), current: () => Promise.resolve(now()) },
+    principals: { resolve: () => Promise.resolve(now()), current: () => Promise.resolve(now()), again: () => Promise.resolve(now()) },
     name: (id) => `${VALUE} ${id}`,
     widgetMapping: { display: { key_properties: ['widgetId', 'ownerName'] } },
     failAudit: (action) => person.failing && action === 'sensitive.access',
