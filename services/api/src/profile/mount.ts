@@ -82,7 +82,7 @@ export interface ExtensionMount {
   /** The AI notes of the caller's own drafts, for one request; absent, a route that stores or reads them refuses. */
   readonly aiNotesFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['aiNotes'];
   /** The runner of Ask for one request, bound to its caller, its trace ID and its abort signal; absent, a route that runs Ask refuses. */
-  readonly askRunnerFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal }) => ExtensionRequest['askRunner'];
+  readonly askRunnerFor?: (context: { readonly principal: Principal; readonly traceId: string; readonly signal: AbortSignal; readonly confirmPerson?: () => Promise<void> }) => ExtensionRequest['askRunner'];
   /** Whether the caller may read a source, for one request; absent, a route that asks it refuses. */
   readonly askSourceReadableFor?: (context: { readonly principal: Principal; readonly traceId: string ; readonly auditAction?: string}) => ExtensionRequest['askSourceReadable'];
   /** The saved patterns the caller may run on a source, for one request; absent, no saved pattern is offered to Ask. */
@@ -194,7 +194,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           const catalogs = await mount.catalogsFor?.(principal);
           const refusedAs = route.refusalAction === undefined ? {} : { auditAction: route.refusalAction };
           /** The members that reach the gate or read the caller's records, bound to this caller and to a trace and a signal: the request's own, or those of work that outlives it (`gateFor`). */
-          const gateOf = (principal: Principal, traceId: string, signal: AbortSignal | undefined): RequestGate => {
+          const gateOf = (principal: Principal, traceId: string, signal: AbortSignal | undefined, look?: () => Promise<void>): RequestGate => {
             const askSourceReadable = mount.askSourceReadableFor?.({ principal, traceId, ...refusedAs });
             const unmarkedElements = signal === undefined ? undefined : mount.readElementsFor?.({ principal, traceId, signal, ...refusedAs });
             const readElements = unmarkedElements === undefined ? undefined : markReadElements(unmarkedElements);
@@ -206,7 +206,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId });
             const askPatterns = mount.askPatternsFor?.({ principal, traceId });
             const askPatternFind = mount.askPatternFindFor?.({ principal, traceId });
-            const unmarkedRunner = signal === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId, signal });
+            const unmarkedRunner = signal === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId, signal, ...(look === undefined ? {} : { confirmPerson: look }) });
             const askRunner = unmarkedRunner === undefined ? undefined : markAskRunner(unmarkedRunner);
             return {
               ...(mount.idempotency === undefined ? {} : { policyVersion: sourceVersionFor(mount.idempotency, principal), sourceReadable: sourceReadableOf(mount.idempotency, principal), mayReveal: mayRevealOf(mount.idempotency, principal), sourceGranted: sourceGrantedOf(mount.idempotency, principal), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
@@ -252,7 +252,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const investigationLabels = mount.investigationLabelsFor?.({ principal, traceId: request.id });
             const watchlists = mount.watchlistsFor?.({ signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal });
             const aiNotes = mount.aiNotesFor?.({ principal, traceId: request.id });
-            const gate = gateOf(principal, request.id, mount.signalOf?.(request));
+            const gate = gateOf(principal, request.id, mount.signalOf?.(request), release?.applies() === true ? () => release.confirm() : undefined);
             const captureSignal = mount.signalOf?.(request);
             const readCapture = captureSignal === undefined ? undefined : mount.readCaptureFor?.({ principal, traceId: request.id, signal: captureSignal });
             return {

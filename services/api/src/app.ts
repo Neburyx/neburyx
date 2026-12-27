@@ -441,6 +441,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const release = createReleaseCheck(app, { current: principals.current, policy: (options.seams ?? communitySeams()).policy, declaredTypesOf: options.declaredTypesOf, audit: (options.seams ?? communitySeams()).audit, durableAudit: readAuditOf(options.seams ?? communitySeams()) });
   /** A change takes the look before release ahead of its write, so that a refusal changes nothing. */
   const beforeWriteOf = (request: FastifyRequest) => (): Promise<void> => release.of(request).confirmForRelease();
+  const lookOf = (request: FastifyRequest) => (): Promise<void> => release.of(request).confirm();
   enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
   // what an investigation says of an AI feature is told only to a person who may use it
   const extensionFor = async (principal: Principal) => {
@@ -944,7 +945,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), shownUnderRestriction: (response, under) => storedRunShown({ traceId: request.id, principal, sourceId, signal: signalOf(request) }, under, response), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
         async () => {
-          const made = await templateRuns.run({ traceId: request.id, principal, sourceId, id: params.data.id, params: body.data.params, mask: body.data.mask === true, continue: body.data.continue === true, signal: signalOf(request) });
+          const made = await templateRuns.run({ traceId: request.id, principal, sourceId, id: params.data.id, params: body.data.params, mask: body.data.mask === true, continue: body.data.continue === true, signal: signalOf(request), confirmPerson: lookOf(request) });
           return { statusCode: 200, body: { ...templateRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
@@ -964,7 +965,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), shownUnderRestriction: (response, under) => storedRunShown({ traceId: request.id, principal, sourceId, signal: signalOf(request) }, under, response), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
         async () => {
-          const made = await patternRuns.run({ traceId: request.id, principal, sourceId, definition: body.data.definition, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
+          const made = await patternRuns.run({ traceId: request.id, principal, sourceId, definition: body.data.definition, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request), confirmPerson: lookOf(request) });
           return { statusCode: 200, body: { ...patternRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
@@ -1320,7 +1321,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), shownUnderRestriction: (response, under) => storedRunShown({ traceId: request.id, principal, sourceId, signal: signalOf(request) }, under, response), lookRefused: () => release.of(request).refused(), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
         async () => {
-          const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request), beforeWrite: beforeWriteOf(request) });
+          const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request), confirmPerson: lookOf(request), beforeWrite: beforeWriteOf(request) });
           return { statusCode: 200, body: { ...savedPatternRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
