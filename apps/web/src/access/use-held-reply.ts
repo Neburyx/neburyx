@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
-import { heldAccessOf, heldUnderOf, isOutOfDate, useStanding, useStaysOnScreen } from './held-access.js';
+import { heldAccessOf, heldUnderOf, isOutOfDate, useStanding } from './held-access.js';
 import type { Made } from './held-made.js';
 
 /** How a reply that names no access was first seen, kept with it: it is never given the access of a later reading. */
@@ -18,7 +18,7 @@ export interface HeldReply {
 
 /**
  * Something read from what the server keeps is drawn only while its tags are the record's. One whose tags differ is not drawn: the record is read again, as the reply may be the newer of the two, and the reply with it.
- * One that cannot be compared waits, but for what was already on screen while its source has no tag.
+ * One that cannot be compared waits.
  */
 export function useHeldReply(state: ClientState, sourceId: string | null, reply: object | undefined, readAgain: () => void): HeldReply {
   const access = heldAccessOf(state);
@@ -30,7 +30,6 @@ export function useHeldReply(state: ClientState, sourceId: string | null, reply:
     if (carried === undefined) STAMPS.set(reply, made);
   }
   const held = useStanding(state, made, reply !== undefined);
-  const stays = useStaysOnScreen(state, made, held.standing);
   // a record that gains or loses the tag changes what a reply without one is
   const tagged = useStoreSelector(access.record, () => access.tagsOf(sourceId) !== undefined);
   const behind = reply !== undefined && (isOutOfDate(held.standing) || (held.standing === 'unchecked' && carried === undefined && tagged));
@@ -43,12 +42,11 @@ export function useHeldReply(state: ClientState, sourceId: string | null, reply:
     readAgain();
   }, [reply, behind, held.standing]);
   const withheld =
-    reply === undefined || held.standing === 'current' || stays.kept(reply)
+    reply === undefined || held.standing === 'current'
       ? undefined
       : held.standing === 'checking' || (behind && reads.current < READS_AGAIN)
         ? 'checking'
         : 'unchecked';
-  stays.drew([withheld === undefined ? reply : undefined]);
   return {
     withheld,
     retry: () => {

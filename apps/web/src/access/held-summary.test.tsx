@@ -49,7 +49,8 @@ function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: 
   const client = fakeClient({
     summarize: async () => {
       sent += 1;
-      return { ok: true, value: under(typeof draft === 'function' ? draft() : draft, tags) };
+      const answer = await (typeof draft === 'function' ? draft() : draft);
+      return { ok: true, value: under(answer, tags) };
     },
     readRefs: reads.readRefs,
   });
@@ -279,15 +280,19 @@ describe('an outcome that arrives beside a held draft', () => {
   it('is not stored under the draft when it was made under other access, and the draft stays', async () => {
     const outcomes = [DRAFT, { status: 'unsupported', removedCount: 2, coverage: { retrieval: '2 shown', summary: 'none cited' }, sent: 'the-held-text', model: 'stub-model', calls: 3 } as unknown as SummaryResponse];
     let at = 0;
-    const h = harness({ draft: () => outcomes[at++] as SummaryResponse });
+    let answer: () => void = () => undefined;
+    const later = new Promise<void>((resolve) => (answer = resolve));
+    const h = harness({ draft: () => (at++ === 0 ? (outcomes[0] as SummaryResponse) : (later.then(() => outcomes[1]) as unknown as SummaryResponse)) });
     await h.open();
     await draftIt();
-    // the draft stays on screen while the source has no tag, so another can be asked for
-    await h.record.change(undefined);
     h.answerUnder(OTHER_ALLOWANCE);
     await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
+    // it arrives while the source has no tag, so it cannot be told apart from the record
+    await h.record.change(undefined);
+    await act(async () => answer());
     await h.record.change(TAGS);
     expect(screen.queryByText('the-held-text')).toBeNull();
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
     expect(sentence()).not.toBeNull();
   });
 });

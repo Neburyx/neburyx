@@ -6,7 +6,7 @@ import { ASK_COPY, CANCELLED_TEXT, FAILURE_TITLES, limitSpoken, limitText, READ_
 import { RefusalCard } from './refusal-card.js';
 import { resultView } from './result-model.js';
 import { askSessionAfterRecheck, holdsAnswer, useAskSession, type Answered } from './ask-session.js';
-import { useStanding, useStaysOnScreen } from '../access/held-access.js';
+import { useStanding } from '../access/held-access.js';
 import { namedRefs } from '../access/check-refs.js';
 import { useRecheck } from '../access/use-recheck.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
@@ -96,13 +96,10 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
   const heavy = stage.kind === 'heavy' ? stage.answer : stage.kind === 'failed' ? stage.heavy : undefined;
   // a failed continue draws no figure, so each failure is one that arrived: the stage is what is held then
   const item = !holds ? undefined : stage.kind === 'answered' ? stage.answer : stage.kind === 'refused' ? stage.refused : stage.kind === 'heavy' ? stage.answer : stage;
-  const stays = useStaysOnScreen(clientState, model.state.made, held.standing);
-  const itemStays = stays.kept(item);
   const { recheck, again } = useRecheck(clientState, {
     result: item,
     made: model.state.made,
     standing: held.standing,
-    stays: itemStays,
     mask: model.state.mask,
     uncheckable: heavy !== undefined,
     refs: () => namedRefs(item),
@@ -110,8 +107,7 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
   });
   const failed = recheck === 'failed';
   // nothing held is drawn before the record is read again and, under a restricted type, what it names with it, nor while either cannot be checked
-  const withheld = !holds ? undefined : held.standing !== 'current' && !itemStays ? held.standing : failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined;
-  stays.drew([withheld === undefined ? item : undefined]);
+  const withheld = !holds ? undefined : held.standing !== 'current' ? held.standing : failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined;
   // a result drawn without its figures is not spoken with them either
   const announced = recheck === 'passed' && stage.kind === 'answered' ? ASK_COPY.ready : spoken;
 

@@ -149,12 +149,12 @@ describe('an Ask answer held on the page when access changes', () => {
     expect(screen.getByText(ACCESS_CHANGED_LINE, { selector: '.held-notice p' })).toBeTruthy();
   });
 
-  it('stays on screen while the source has no tag; shown again it is kept and not drawn, then shown under the same tag', async () => {
+  it('is kept and not drawn while the source has no tag, on screen or shown again, then shown under the same tag', async () => {
     const h = harness();
     await h.open();
     await h.ask();
     await h.record.change(undefined);
-    expect(shown()).not.toBeNull();
+    expect(shown()).toBeNull();
     await h.close();
     await h.open();
     expect(shown()).toBeNull();

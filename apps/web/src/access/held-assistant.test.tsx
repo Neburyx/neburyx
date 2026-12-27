@@ -172,11 +172,12 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
   });
 
-  it('keeps what is on screen while the source has no tag, and does not draw it when shown again, until the same tag is back', async () => {
+  it('covers the chat while the source has no tag, on screen or shown again, until the same tag is back', async () => {
     const h = harness();
     await h.open();
     await h.record.change(undefined);
-    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
     await h.close();
     await h.reopen();
     expect(screen.queryByText(STORED_QUESTION)).toBeNull();
@@ -198,14 +199,14 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(note(UNCHECKED_LINE)).toBeNull();
   });
 
-  it('keeps what stays on screen through Try again, while the source still has no tag', async () => {
+  it('keeps the chat covered through Try again while the source still has no tag', async () => {
     const h = harness();
     await h.open();
     await h.record.change(undefined);
     h.answerUnder(undefined);
     await h.type('a new question{Enter}');
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
     expect(note(UNCHECKED_LINE)).not.toBeNull();
   });
 
@@ -213,12 +214,14 @@ describe('the Assistant chat held on the page when access changes', () => {
     ['ends the summary once the tag is that of the answer', OTHER_ALLOWANCE, false],
     ['keeps the summary once the tag is its own again, and reads the chat again', TAGS, true],
   ])('takes an answer made under another allowance while the source has no tag, drops nothing held then, and %s', async (_then, next, keeps) => {
-    const h = harness();
+    let answer: () => void = () => undefined;
+    const h = harness(THREAD, { sent: new Promise<void>((resolve) => (answer = resolve)) });
     await h.open();
     await h.attach();
-    await h.record.change(undefined);
     h.answerUnder(OTHER_ALLOWANCE);
     await h.type('a new question{Enter}');
+    await h.record.change(undefined);
+    await act(async () => answer());
     expect(h.session.store.getState().summary).toBeDefined();
     expect(h.session.store.getState().turns).toHaveLength(1);
     const before = h.reads();
@@ -258,7 +261,7 @@ describe('the Assistant chat held on the page when access changes', () => {
     h.answerUnder(undefined);
     await h.type('a new question{Enter}');
     expect(h.session.store.getState().turns).toHaveLength(1);
-    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
     const before = h.reads();
     h.answerUnder(TAGS);
     await h.record.change(TAGS);
@@ -381,10 +384,10 @@ describe('a summary attached to the chat of a person for whom a type is restrict
     expect(screen.queryByRole('button', { name: ASSISTANT_COPY.summaryRemove })).toBeNull();
   });
 
-  it('is not drawn again while the source has no tag, and is dropped once it has one', async () => {
+  it('is not drawn while the source has no tag, and is dropped once it has one', async () => {
     const h = await shown({ restricted: true });
     await h.record.change(undefined);
-    expect(sentence()).not.toBeNull();
+    expect(sentence()).toBeNull();
     await h.close();
     await h.reopen();
     expect(sentence()).toBeNull();

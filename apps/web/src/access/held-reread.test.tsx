@@ -92,13 +92,13 @@ describe('a reply read from what the server keeps', () => {
     expect(view.result.current.withheld).toBe('unchecked');
   });
 
-  it('stays on screen while its source has no tag, and one that arrives meanwhile waits', async () => {
+  it('is not drawn while its source has no tag, nor is one that arrives meanwhile, until the tag is back', async () => {
     const reply = under({}, TAGS);
     const { record, view } = replyRig(reply);
     await record.readAgain();
     await settle();
     await record.change(undefined);
-    expect(view.result.current.withheld).toBeUndefined();
+    expect(view.result.current.withheld).toBe('unchecked');
     await act(async () => view.rerender({ reply: under({}, TAGS) }));
     expect(view.result.current.withheld).toBe('unchecked');
     await record.change(TAGS);

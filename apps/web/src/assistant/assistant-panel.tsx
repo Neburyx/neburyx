@@ -1,4 +1,4 @@
-import { useStanding, useStaysOnScreen, heldAccessOf, useOffers } from '../access/held-access.js';
+import { useStanding, heldAccessOf, useOffers } from '../access/held-access.js';
 import { useRestricted } from '../access/use-recheck.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
@@ -182,22 +182,15 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const storedTurns = stored.kind === 'ready' ? stored.thread.turns : [];
   const holds = made !== undefined && (turns.length > 0 || storedTurns.length > 0 || attached !== undefined);
   const held = useStanding(clientState, made, holds);
-  const stays = useStaysOnScreen(clientState, made, held.standing);
-  // what is on screen stays while the source has no tag; what arrives meanwhile, or is shown again, waits
   const judging = holds && held.standing !== 'current';
   const sourced = (turn: Turn): boolean => turn.outcome.kind !== 'pending' && !holdsNothingOfSource(turn);
-  const thread = stored.kind === 'ready' && storedTurns.length > 0 ? stored.thread : undefined;
-  const kept = [thread, attached?.sentences, ...turns.filter(sourced).map((turn) => turn.outcome)].filter((item) => stays.kept(item)).length > 0;
   // nothing held is drawn before the record is read again, nor while it cannot be checked
-  const withheld = judging && !kept ? held.standing : undefined;
-  const shownStored = judging && !stays.kept(thread) ? [] : storedTurns;
-  const shownTurns = judging ? turns.filter((turn) => !sourced(turn) || stays.kept(turn.outcome)) : turns;
-  const summaryWaits = judging && attached !== undefined && !stays.kept(attached.sentences);
+  const withheld = judging ? held.standing : undefined;
+  const shownStored = judging ? [] : storedTurns;
+  const shownTurns = judging ? turns.filter((turn) => !sourced(turn)) : turns;
+  const summaryWaits = judging && attached !== undefined;
   // a summary that is attached goes with the next message, so none is sent while it cannot be shown
-  const holdsSend = attached?.status === 'attached' && (withheld !== undefined || summaryWaits);
-  const someWaits = withheld === undefined && (shownStored.length < storedTurns.length || shownTurns.length < turns.length || summaryWaits);
-  const onScreen = withheld === undefined && !off && !collapsed;
-  stays.drew(onScreen ? [shownStored.length > 0 ? thread : undefined, summaryWaits ? undefined : attached?.sentences, ...shownTurns.map((turn) => turn.outcome)] : []);
+  const holdsSend = attached?.status === 'attached' && withheld !== undefined;
   // a chat that was popped out and is shown here again is shown again as much as a panel that was closed
   const wasPoppedOut = useRef(collapsed);
   useLayoutEffect(() => {
@@ -208,7 +201,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   useChatReadAgain(session, { restricted, hidden: off || collapsed || withheld !== undefined, unchecked: collapsed || withheld === 'unchecked' });
   const summaryDropped = useSummaryShownAgain(attached, {
     restricted,
-    hidden: off || collapsed || withheld !== undefined || summaryWaits || availability === 'unavailable',
+    hidden: off || collapsed || withheld !== undefined || availability === 'unavailable',
     unchecked: collapsed || withheld === 'unchecked',
     drop: () => session.store.setState({ ...session.store.getState(), summary: undefined, notice: { kind: 'access-changed', why: 'unresolved' } }),
   });
@@ -392,9 +385,9 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
             </button>
           </p>
         ) : null}
-        {withheld === 'unchecked' || someWaits ? <HeldNotice why="unchecked" onRetry={someWaits ? heldAccessOf(clientState).reread : held.again} /> : null}
+        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={held.again} /> : null}
         {!unavailable && withheld === undefined && shownStored.length > 0 ? <StoredTurns turns={shownStored} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
-        {!unavailable && withheld === undefined && !summaryWaits && summary !== undefined ? <SummaryContext summary={summary} /> : null}
+        {!unavailable && withheld === undefined && summary !== undefined ? <SummaryContext summary={summary} /> : null}
         {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged || holdsSend} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing ? null : <Intro limit={limit} />}
         {!unavailable && withheld === undefined && turns.length > 0 ? (
           <ol className="assistant-thread" aria-label={ASSISTANT_COPY.thread}>

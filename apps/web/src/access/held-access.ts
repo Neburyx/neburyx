@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MeResponse } from '@neburyx/contracts';
 import { answeredData, readMeNow, retainedFailure, useReadMeWhenProvided, type ShellData } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
@@ -50,25 +50,6 @@ export function useStanding(state: ClientState, made: Made | undefined, holds: b
   }, [read, readMe]);
   const standing = read === 'checking' ? 'checking' : read === 'failed' ? 'unchecked' : access.standing(made);
   return { standing, again: () => setRead(readMe === undefined ? 'read' : 'checking') };
-}
-
-/**
- * What is on screen stays there while its source gives no tag for now. `kept` says of an item that it was on screen at the last drawing, and `drew` takes what this one draws: something taken off the screen, shown again or arriving meanwhile waits.
- */
-export function useStaysOnScreen(state: ClientState | undefined, made: Made | undefined, standing: Standing | 'checking'): { kept(item: object | undefined): boolean; drew(items: readonly (object | undefined)[]): void } {
-  const access = state === undefined ? undefined : heldAccessOf(state);
-  const untagged = useStoreSelector(access?.record ?? UNREAD, () => access?.untagged(made?.sourceId ?? null) ?? false);
-  const onScreen = useRef<ReadonlySet<object>>(new Set());
-  const drawing = new Set<object>();
-  useEffect(() => {
-    onScreen.current = drawing;
-  });
-  return {
-    kept: (item) => untagged && standing === 'unchecked' && item !== undefined && onScreen.current.has(item),
-    drew: (items) => {
-      for (const item of items) if (item !== undefined) drawing.add(item);
-    },
-  };
 }
 
 /** How something held stands, followed as the record is read; current while nothing is held, and in a part of the app drawn without its state, where nobody's record is read. */
