@@ -16,6 +16,7 @@ import { loadMappingFile } from '../mapping/load.js';
 import type { EffectiveRules } from '../mapping/type-rules.js';
 import { start } from '../start.js';
 import { memoryStoreWith } from '../testing/app-store.js';
+import { documentsRulesRefusal } from '../testing/openapi-refusals.js';
 import { TestExecutor } from '../testing/gate.js';
 import { HIDDEN_READ_REGISTER, RULE_FILE_SUITE } from '../testing/hidden-read-register.js';
 import { portOf } from '../testing/raw-request.js';
@@ -131,6 +132,8 @@ interface Starting {
   readonly database?: ReturnType<typeof database>;
   /** From the request after this many, every read of data is answered by `answer` in place of the source. */
   readonly failing?: { readonly after: number; readonly answer: (call: ExecuteCall) => Promise<ExecuteOutcome> };
+  /** From the request after this many, the database holds other rules than the file. */
+  readonly differingAfter?: number;
   /** What the source holds; absent, the hidden elements too. */
   readonly holding?: 'everything' | 'nothing hidden';
   /** From the request after this many, the client closes the connection once the request reads data. */
@@ -228,6 +231,7 @@ async function application(options: Starting = {}) {
   const as = (who: Role): Send => async (method, url, payload, extra = {}) => {
     role = who;
     sent += 1;
+    if (options.differingAfter !== undefined && sent > options.differingAfter) record({});
     const headers = { host: HOST, 'idempotency-key': `key-${String(sent).padStart(16, '0')}`, ...extra };
     if (options.cancelling !== undefined && sent > options.cancelling.after) return overConnection(method, url, headers, payload === undefined ? '' : JSON.stringify(payload));
     const response = await result.app.inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
@@ -696,6 +700,22 @@ describe('a restricted person over a source that holds what the rule hides, and 
 
     expect(result.parse(JSON.parse(held.body)).results).toEqual([{ count: { quality: 'unknown' }, nodes: [], edges: [], warnings: [] }]);
   });
+});
+
+/** The questions that make another request before the one they are about. */
+const AFTER_ANOTHER = new Set(['POST /v1/investigations/:id/exports', 'POST /v1/lookup/prepare', 'PUT /v1/patterns/:id', 'POST /v1/patterns/:id/run', 'POST /v1/search/entities/more']);
+
+describe('the API description and the record of the type rules', () => {
+  it('says of each route the record refuses, and of no other asked here, that it can', async () => {
+    const asked = [...SHOWN, ...NAMED.map(({ route, name, named }) => ({ route, name, ask: named, paged: undefined }))];
+    for (const { route, name, ask, paged: small } of asked) {
+      const reply = await answered('investigator', ask, { rules: small === undefined ? ruled : paged, differingAfter: AFTER_ANOTHER.has(route) ? 1 : 0 });
+
+      const refused = reply.status === 503 && reply.body.includes('"reason":"unreachable"');
+      // the list of sources keeps the row of a source whose rules differ, and is refused only where the record cannot be read
+      expect(documentsRulesRefusal(route), `${name}: ${String(reply.status)}`).toEqual([refused, refused || route === 'GET /v1/sources']);
+    }
+  }, 60_000);
 });
 
 const FAILURES: readonly (readonly [string, (call: ExecuteCall) => Promise<ExecuteOutcome>])[] = [

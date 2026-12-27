@@ -735,12 +735,19 @@
       "get": {
         "operationId": "getMe",
         "summary": "The calling principal, the edition and the permitted sources",
+        "description": "A permitted source has no access tag where the server cannot confirm its type rules for it: the recorded rules differ from those of the answering process, or cannot be read. The source stays listed and the answer is still a 200.",
         "responses": {
           "200": {
             "description": "The principal",
             "headers": {
               "x-neburyx-proof": {
                 "description": "With a sign-in mode: the proof of the cookie the browser holds, which it sends back in the header of the same name",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "no-store",
                 "schema": {
                   "type": "string"
                 }
@@ -1342,7 +1349,17 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1441,24 +1458,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -2020,7 +2037,17 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2121,24 +2148,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR, also when the thread cannot be read (no text of the failure)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR, also when the thread cannot be read (no text of the failure); or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "AUDIT_UNAVAILABLE: a read or the delivery cannot be audited",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "AUDIT_UNAVAILABLE: a read or the delivery cannot be audited; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -2251,14 +2278,14 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR, also when the chats cannot be listed (no text of the failure)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR, also when the chats cannot be listed (no text of the failure); or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           }
         }
       }
@@ -2459,24 +2486,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR, also when the run cannot be stored or its answer cannot be kept (no text of the failure)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR, also when the run cannot be stored or its answer cannot be kept (no text of the failure); or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The source cannot be read for this run, whether it is unreachable or the caller may no longer read it (SOURCE_UNAVAILABLE with the reason run-source-unavailable, the same body for both, not retryable); or the run's start could not be recorded (AUDIT_UNAVAILABLE, retryable)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The source cannot be read for this run, whether it is unreachable or the caller may no longer read it (SOURCE_UNAVAILABLE with the reason run-source-unavailable, the same body for both, not retryable); or the run's start could not be recorded (AUDIT_UNAVAILABLE, retryable); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -2640,7 +2667,17 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure); or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2752,24 +2789,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure); or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The source cannot be read now or is busy (SOURCE_UNAVAILABLE or SOURCE_BUSY), or the audit record of the read cannot be written (AUDIT_UNAVAILABLE); nothing is returned",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The source cannot be read now or is busy (SOURCE_UNAVAILABLE or SOURCE_BUSY), or the audit record of the read cannot be written (AUDIT_UNAVAILABLE); nothing is returned; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The references could not all be read again in time: QUERY_TIMEOUT, retryable; nothing is returned",
@@ -3377,24 +3414,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR, also when the run cannot be read (no text of the failure); or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The caller may no longer read the source: SOURCE_UNAVAILABLE with the reason run-source-unavailable. The route reads no source and records nothing, so it never answers AUDIT_UNAVAILABLE",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The caller may no longer read the source: SOURCE_UNAVAILABLE with the reason run-source-unavailable. The route reads no source and records nothing, so it never answers AUDIT_UNAVAILABLE; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       },
@@ -3504,24 +3541,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR, also when the run cannot be read or written (no text of the failure)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR, also when the run cannot be read or written (no text of the failure); or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The caller may no longer read the source (SOURCE_UNAVAILABLE with the reason run-source-unavailable), or the decision or the refusal could not be recorded (AUDIT_UNAVAILABLE, retryable; nothing was decided)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The caller may no longer read the source (SOURCE_UNAVAILABLE with the reason run-source-unavailable), or the decision or the refusal could not be recorded (AUDIT_UNAVAILABLE, retryable; nothing was decided); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -3754,24 +3791,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available or is busy (SOURCE_UNAVAILABLE or SOURCE_BUSY)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available or is busy (SOURCE_UNAVAILABLE or SOURCE_BUSY); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The re-read of the elements timed out: QUERY_TIMEOUT",
@@ -4032,24 +4069,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written: AUDIT_UNAVAILABLE",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The audit could not be written: AUDIT_UNAVAILABLE; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       },
@@ -4161,24 +4198,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available or is busy (SOURCE_UNAVAILABLE or SOURCE_BUSY)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available or is busy (SOURCE_UNAVAILABLE or SOURCE_BUSY); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The re-read timed out: QUERY_TIMEOUT",
@@ -4197,7 +4234,7 @@
       "get": {
         "operationId": "getSourceProfile",
         "summary": "A source's display model, built from its validated mapping",
-        "description": "Holds the entity and relationship types, icons, titles, key properties, searchable, filterable and personal-data properties, derived rules, pattern presets, the vocabulary and a read-only mapping excerpt. It never holds the address, the database, credentials, budgets or link templates. The ETag is the source's mapping hash: send it back in If-None-Match to get 304 until the mapping changes.",
+        "description": "Holds the entity and relationship types, icons, titles, key properties, searchable, filterable and personal-data properties, derived rules, pattern presets, the vocabulary and a read-only mapping excerpt. It never holds the address, the database, credentials, budgets or link templates. A profile that leaves something out for the person is another view of the source, with its own ETag. Send the ETag back in If-None-Match to get 304 while what is served is unchanged: whether the person may read the source, and whether its type rules are the recorded ones, is decided first.",
         "parameters": [
           {
             "name": "id",
@@ -4222,7 +4259,7 @@
             "description": "The profile",
             "headers": {
               "ETag": {
-                "description": "The source's mapping hash as a strong tag",
+                "description": "A strong tag of the view served: the source's mapping hash for the whole source, and a hash of the profile as served for one that leaves something out, which changes with what it leaves out",
                 "schema": {
                   "type": "string"
                 }
@@ -4240,7 +4277,7 @@
             "description": "The profile has not changed since the tag in If-None-Match. Whether the person may read the source is decided first: a person who may not gets 404, whatever tag they send",
             "headers": {
               "ETag": {
-                "description": "The source's mapping hash as a strong tag",
+                "description": "A strong tag of the view served: the source's mapping hash for the whole source, and a hash of the profile as served for one that leaves something out, which changes with what it leaves out",
                 "schema": {
                   "type": "string"
                 }
@@ -4288,7 +4325,17 @@
             }
           },
           "500": {
-            "description": "Whether the person may read the source could not be decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Whether the person may read the source could not be decided; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4386,17 +4433,16 @@
             }
           },
           "500": {
-            "description": "The run could not be completed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The run could not be completed; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is busy, or stopped answering during the schema reads; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -4412,7 +4458,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is busy, or stopped answering during the schema reads; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer a schema read in time",
@@ -4544,17 +4591,16 @@
             }
           },
           "500": {
-            "description": "The read could not be completed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not be completed; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -4570,7 +4616,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -4681,17 +4728,16 @@
             }
           },
           "500": {
-            "description": "The entity could not be read",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The entity could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -4707,7 +4753,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -4897,14 +4944,14 @@
             }
           },
           "500": {
-            "description": "The investigations could not be read",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The investigations could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
             "description": "AUDIT_UNAVAILABLE: the page of the oversight list could not be recorded, so nothing of it is answered",
@@ -5049,17 +5096,16 @@
             }
           },
           "500": {
-            "description": "The investigation could not be written",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The investigation could not be written; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -5075,7 +5121,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -5169,24 +5216,24 @@
             }
           },
           "500": {
-            "description": "The investigation could not be read",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The investigation could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "AUDIT_UNAVAILABLE: the open could not be recorded, so nothing of the investigation is answered",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "AUDIT_UNAVAILABLE: the open could not be recorded, so nothing of the investigation is answered; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -5266,24 +5313,24 @@
             }
           },
           "500": {
-            "description": "The investigation could not be read",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The investigation could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "Who opened the investigation could not be recorded (AUDIT_UNAVAILABLE), so nothing of it is sent",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Who opened the investigation could not be recorded (AUDIT_UNAVAILABLE), so nothing of it is sent; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       },
@@ -5381,7 +5428,17 @@
             }
           },
           "500": {
-            "description": "The title could not be written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The title could not be written; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -5486,24 +5543,24 @@
             }
           },
           "500": {
-            "description": "The investigation could not be deleted",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The investigation could not be deleted; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The delete could not be recorded, so nothing was deleted (AUDIT_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The delete could not be recorded, so nothing was deleted (AUDIT_UNAVAILABLE); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -5603,24 +5660,24 @@
             }
           },
           "500": {
-            "description": "The status could not be written",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The status could not be written; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The change could not be recorded, so the status was not changed (AUDIT_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The change could not be recorded, so the status was not changed (AUDIT_UNAVAILABLE); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -5765,17 +5822,16 @@
             }
           },
           "500": {
-            "description": "EXPORT_FAILED: the file could not be written",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "EXPORT_FAILED: the file could not be written; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; AUDIT_UNAVAILABLE also when the record of the export could not be kept (a view, a PNG or a table), so no file was made",
             "content": {
               "application/json": {
                 "schema": {
@@ -5791,7 +5847,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; AUDIT_UNAVAILABLE also when the record of the export could not be kept (a view, a PNG or a table), so no file was made; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time (QUERY_TIMEOUT)",
@@ -6057,24 +6114,24 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR: the pack could not be built or stored; nothing was kept",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR: the pack could not be built or stored; nothing was kept; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "EVIDENCE_UNAVAILABLE (details.reason says why), the audit could not be written (AUDIT_UNAVAILABLE), or the source is not available or is busy",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "EVIDENCE_UNAVAILABLE (details.reason says why), the audit could not be written (AUDIT_UNAVAILABLE), or the source is not available or is busy; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time (QUERY_TIMEOUT)",
@@ -6203,24 +6260,24 @@
             }
           },
           "500": {
-            "description": "EVIDENCE_PACK_DAMAGED: the stored file no longer matches what was stored; nothing of it was returned",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "EVIDENCE_PACK_DAMAGED: the stored file no longer matches what was stored; nothing of it was returned; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "EVIDENCE_UNAVAILABLE (details.reason says why), AUDIT_UNAVAILABLE: an event could not be stored, or SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer to the check; nothing was returned",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "EVIDENCE_UNAVAILABLE (details.reason says why), AUDIT_UNAVAILABLE: an event could not be stored, or SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer to the check; nothing was returned; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "QUERY_TIMEOUT: the check did not finish in time",
@@ -6356,24 +6413,24 @@
             }
           },
           "500": {
-            "description": "EVIDENCE_PACK_DAMAGED: the stored file no longer matches what was stored; no byte of it was sent",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "EVIDENCE_PACK_DAMAGED: the stored file no longer matches what was stored; no byte of it was sent; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "EVIDENCE_UNAVAILABLE (details.reason says why), AUDIT_UNAVAILABLE: an event could not be stored, or SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer to the check; no byte was sent",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "EVIDENCE_UNAVAILABLE (details.reason says why), AUDIT_UNAVAILABLE: an event could not be stored, or SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer to the check; no byte was sent; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "QUERY_TIMEOUT: the check did not finish in time",
@@ -6474,17 +6531,16 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR: what the person may do could not be read",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR: what the person may do could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "AUDIT_UNAVAILABLE: an event could not be stored; or, for the check, SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer",
             "content": {
               "application/json": {
                 "schema": {
@@ -6500,7 +6556,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "AUDIT_UNAVAILABLE: an event could not be stored; or, for the check, SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "QUERY_TIMEOUT: the check did not finish in time",
@@ -6626,17 +6683,16 @@
             }
           },
           "500": {
-            "description": "INTERNAL_ERROR: the stored file no longer matches its hash, or what the person may do could not be read",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "INTERNAL_ERROR: the stored file no longer matches its hash, or what the person may do could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "AUDIT_UNAVAILABLE: an event could not be stored; or, for the check, SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer. No byte of the file is handed out and the file stays for a retry",
             "content": {
               "application/json": {
                 "schema": {
@@ -6652,7 +6708,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "AUDIT_UNAVAILABLE: an event could not be stored; or, for the check, SOURCE_UNAVAILABLE or SOURCE_BUSY: the source gave no answer. No byte of the file is handed out and the file stays for a retry; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "QUERY_TIMEOUT: the check did not finish in time; the file stays for a retry",
@@ -6762,24 +6819,24 @@
             }
           },
           "500": {
-            "description": "The investigation could not be restored",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The investigation could not be restored; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The restore could not be recorded, so nothing was restored (AUDIT_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The restore could not be recorded, so nothing was restored (AUDIT_UNAVAILABLE); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -6889,7 +6946,17 @@
             }
           },
           "500": {
-            "description": "The draft could not be written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The draft could not be written; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6988,14 +7055,14 @@
             }
           },
           "500": {
-            "description": "The views could not be read",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The views could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           }
         }
       }
@@ -7105,7 +7172,17 @@
             }
           },
           "500": {
-            "description": "The views could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The views could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7220,7 +7297,17 @@
             }
           },
           "500": {
-            "description": "The view could not be saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The view could not be saved; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7345,7 +7432,17 @@
             }
           },
           "500": {
-            "description": "The view could not be renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The view could not be renamed; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7460,24 +7557,24 @@
             }
           },
           "500": {
-            "description": "The view could not be restored",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The view could not be restored; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The restore could not be recorded, so the draft was not changed (AUDIT_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The restore could not be recorded, so the draft was not changed (AUDIT_UNAVAILABLE); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -7595,7 +7692,17 @@
             }
           },
           "500": {
-            "description": "The view could not be deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The view could not be deleted; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7719,17 +7826,16 @@
             }
           },
           "500": {
-            "description": "The read could not be completed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not be completed; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -7745,7 +7851,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -7891,17 +7998,16 @@
             }
           },
           "500": {
-            "description": "The read could not be completed, or the audit event could not be written",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not be completed, or the audit event could not be written; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -7917,7 +8023,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -8038,17 +8145,16 @@
             }
           },
           "500": {
-            "description": "The search could not run",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The search could not run; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -8064,7 +8170,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -8185,17 +8292,16 @@
             }
           },
           "500": {
-            "description": "The page could not be read",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The page could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -8211,7 +8317,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -8322,17 +8429,16 @@
             }
           },
           "500": {
-            "description": "The preview could not run, or the source answered with something unreadable",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The preview could not run, or the source answered with something unreadable; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -8348,7 +8454,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -8460,24 +8567,24 @@
             }
           },
           "500": {
-            "description": "The read could not run, or the source answered with something unreadable",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not run, or the source answered with something unreadable; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -8599,24 +8706,24 @@
             }
           },
           "500": {
-            "description": "The answer could not be built",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The answer could not be built; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The change could not be recorded, so nothing was changed (`AUDIT_UNAVAILABLE`)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The change could not be recorded, so nothing was changed (`AUDIT_UNAVAILABLE`); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       },
@@ -8715,24 +8822,24 @@
             }
           },
           "500": {
-            "description": "The answer could not be built",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The answer could not be built; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The delete could not be recorded, so nothing was deleted (`AUDIT_UNAVAILABLE`)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The delete could not be recorded, so nothing was deleted (`AUDIT_UNAVAILABLE`); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -8814,24 +8921,24 @@
             }
           },
           "500": {
-            "description": "The answer could not be built",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The answer could not be built; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The copy could not be recorded, so nothing was copied (`AUDIT_UNAVAILABLE`)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The copy could not be recorded, so nothing was copied (`AUDIT_UNAVAILABLE`); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -8923,7 +9030,17 @@
             }
           },
           "500": {
-            "description": "The answer could not be built",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The answer could not be built; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9050,24 +9167,24 @@
             }
           },
           "500": {
-            "description": "The answer could not be built",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The answer could not be built; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The list could not be recorded as delivered (`AUDIT_UNAVAILABLE`); nothing is returned",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The list could not be recorded as delivered (`AUDIT_UNAVAILABLE`); nothing is returned; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       },
@@ -9157,24 +9274,24 @@
             }
           },
           "500": {
-            "description": "The answer could not be built",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The answer could not be built; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The save could not be recorded, so nothing was saved (`AUDIT_UNAVAILABLE`)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The save could not be recorded, so nothing was saved (`AUDIT_UNAVAILABLE`); or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -9266,7 +9383,17 @@
             }
           },
           "500": {
-            "description": "The answer could not be built",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The answer could not be built; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9405,17 +9532,16 @@
             }
           },
           "500": {
-            "description": "The read could not run, or the source answered with something unreadable",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not run, or the source answered with something unreadable; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -9431,7 +9557,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -9582,17 +9709,16 @@
             }
           },
           "500": {
-            "description": "The read could not run, or the source answered with something unreadable",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not run, or the source answered with something unreadable; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -9608,7 +9734,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -9691,7 +9818,17 @@
             }
           },
           "500": {
-            "description": "The list could not be built",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The list could not be built; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+          },
+          "503": {
+            "description": "The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9839,17 +9976,16 @@
             }
           },
           "500": {
-            "description": "The read could not run, or the source answered with something unreadable",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not run, or the source answered with something unreadable; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -9865,7 +10001,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -9975,8 +10112,17 @@
               }
             }
           },
+          "500": {
+            "description": "The recorded type rules of the source could not be read (INTERNAL_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -9992,7 +10138,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           }
         }
       }
@@ -10113,24 +10260,24 @@
             }
           },
           "500": {
-            "description": "The read could not be completed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not be completed; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -10251,17 +10398,16 @@
             }
           },
           "500": {
-            "description": "The read could not be completed",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The read could not be completed; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -10277,7 +10423,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -10408,17 +10555,16 @@
             }
           },
           "500": {
-            "description": "The expansion could not run, or the source answered with something unreadable",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The expansion could not run, or the source answered with something unreadable; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
-            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait",
             "content": {
               "application/json": {
                 "schema": {
@@ -10434,7 +10580,8 @@
                   "minimum": 1
                 }
               }
-            }
+            },
+            "description": "The audit could not be written (AUDIT_UNAVAILABLE), or the source is not available, or is busy; after repeated timeouts details.retryAfterMs and the Retry-After header (whole seconds) say how long to wait; or the recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)"
           },
           "504": {
             "description": "The source did not answer in time",
@@ -10496,14 +10643,14 @@
             "description": "The person has no role (ACCESS_DENIED); or with a sign-in mode, the connection may not carry a sign-in, or the request lacks the proof or origin it needs (ACCESS_DENIED)"
           },
           "500": {
-            "description": "The sources could not be read, or whether the person may read them could not be decided",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "The sources could not be read, or whether the person may read them could not be decided; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
           },
           "503": {
             "description": "A stored check of a listed source was to be recorded as delivered and could not be (AUDIT_UNAVAILABLE); nothing is returned",

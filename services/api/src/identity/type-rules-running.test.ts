@@ -9,6 +9,7 @@ import { identityHashOf } from '../registry/identity-hash.js';
 import { checkSource } from '../source-test/check.js';
 import { reportFromServer } from '../source-test/report.js';
 import { memoryAppStore } from '../testing/app-store.js';
+import { documentsRulesRefusal } from '../testing/openapi-refusals.js';
 import { changingRecord } from '../testing/changing-record.js';
 import { exportMapping, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
@@ -39,13 +40,13 @@ const probeOf = (chats: { ids: readonly string[] }): ProfileExtension => ({
 
 async function running({ asked = true }: { readonly asked?: boolean } = {}) {
   const record = changingRecord();
-  const person: { sources: readonly string[]; role: 'administrator' | 'investigator' | 'viewer' } = { sources: BOTH, role: 'investigator' };
+  const person: { id?: string; sources: readonly string[]; role: 'administrator' | 'investigator' | 'viewer' } = { sources: BOTH, role: 'investigator' };
   const chats: { ids: readonly string[] } = { ids: [] };
   const rig = await startExportRig({
     secondSource: true,
     policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
     declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, asked ? record.read : undefined),
-    principal: () => ({ role: person.role, grantsVersion: 1, grants: person.sources.map((sourceId) => ({ sourceId, viewSensitive: false })) }),
+    principal: () => ({ role: person.role, ...(person.id === undefined ? {} : { id: person.id }), grantsVersion: 1, grants: person.sources.map((sourceId) => ({ sourceId, viewSensitive: false })) }),
     extension: probeOf(chats),
   });
   return { rig, record, person, chats };
@@ -67,6 +68,8 @@ type Work = Awaited<ReturnType<typeof prepared>>;
 
 interface Kind {
   readonly name: string;
+  /** As the API description writes it; absent for the route of the probe, which it does not hold. */
+  readonly route?: string;
   readonly served: number;
   readonly send: (rig: ExportRig, work: Work) => PromiseLike<{ statusCode: number; body: string; json(): unknown }>;
 }
@@ -76,35 +79,35 @@ const get = (url: string) => (rig: ExportRig) => rig.app.inject({ method: 'GET',
 const of = (investigation: Investigation) => `/v1/investigations/${investigation.id}`;
 
 const KINDS: readonly Kind[] = [
-  { name: 'an entity', served: 200, send: get('/v1/entities/demo/widget/W-1') },
-  { name: 'an entity lookup', served: 200, send: post('/v1/entities/lookup', { sourceId: 'demo', ref: { entityType: 'widget', stableId: 'W-1' } }) },
-  { name: 'a read of references', served: 200, send: post('/v1/graph/read-refs', { sourceId: 'demo', entities: [ref], edges: [], aggregates: [], derived: [] }) },
-  { name: 'a search', served: 200, send: post('/v1/search/entities', { sourceId: 'demo', text: 'W-1' }) },
-  { name: 'the source profile', served: 200, send: get('/v1/sources/demo/profile') },
-  { name: 'the templates of the source', served: 200, send: get('/v1/templates?sourceId=demo') },
-  { name: 'the lookup destinations', served: 200, send: get('/v1/lookup/destinations?sourceId=demo') },
-  { name: 'the saved patterns of the source', served: 200, send: get('/v1/patterns?sourceId=demo') },
-  { name: 'saving a pattern', served: 201, send: post('/v1/patterns', { ...pattern, name: 'Another pattern' }) },
-  { name: 'deleting a saved pattern', served: 200, send: (rig, work) => rig.app.inject({ method: 'DELETE', url: `/v1/patterns/${work.saved.id}`, headers: { 'if-match': `"${work.saved.version}"` } }) },
-  { name: 'opening an investigation', served: 201, send: post('/v1/investigations', { sourceId: 'demo', entity: ref, caseRef: 'CASE-2' }) },
-  { name: 'a stored investigation, which no source read serves', served: 200, send: (rig, work) => get(of(work.investigation))(rig) },
-  { name: 'saving a draft', served: 200, send: (rig, work) => rig.app.inject({ method: 'PUT', url: `${of(work.investigation)}/draft`, headers: { 'if-match': `"${work.draft.version}"` }, payload: { notes: CANARY, layout: work.draft.layout, queryContext: work.draft.queryContext, ...(work.basis === undefined ? {} : { basis: work.basis }) } }) },
-  { name: 'renaming an investigation', served: 200, send: (rig, work) => rig.app.inject({ method: 'PUT', url: of(work.investigation), headers: jsonType, payload: { expectedVersion: work.investigation.version, title: CANARY } }) },
-  { name: 'closing an investigation', served: 200, send: (rig, work) => post(`${of(work.investigation)}/status`, { status: 'closed', expectedVersion: work.investigation.version })(rig) },
-  { name: 'deleting an investigation', served: 200, send: (rig, work) => rig.app.inject({ method: 'DELETE', url: of(work.investigation), headers: { 'if-match': `"${work.investigation.version}"` } }) },
-  { name: 'the views of an investigation', served: 200, send: (rig, work) => get(`${of(work.investigation)}/views`)(rig) },
-  { name: 'saving a view', served: 201, send: (rig, work) => post(`${of(work.investigation)}/views`, { name: CANARY, notes: null }, { 'if-match': `"${work.draft.version}"` })(rig) },
-  { name: 'renaming a view', served: 200, send: (rig, work) => rig.app.inject({ method: 'PUT', url: `${of(work.investigation)}/views/${work.view.id}`, headers: { ...jsonType, 'if-match': `"${work.view.version}"` }, payload: { name: CANARY } }) },
-  { name: 'deleting a view', served: 200, send: (rig, work) => post(`${of(work.investigation)}/views/${work.view.id}/delete`, {}, { 'if-match': `"${work.view.version}"` })(rig) },
-  { name: 'a new export', served: 201, send: (rig, work) => rig.create(work.investigation.id, table) },
-  { name: 'the stored answer of an export, replayed', served: 201, send: (rig, work) => rig.create(work.investigation.id, table, work.key) },
-  { name: 'the state of an export', served: 200, send: (rig, work) => rig.get(work.made.id) },
-  { name: 'the download of a stored file', served: 200, send: (rig, work) => rig.download(work.made.id) },
+  { name: 'an entity', route: 'GET /v1/entities/{sourceId}/{entityType}/{stableId}', served: 200, send: get('/v1/entities/demo/widget/W-1') },
+  { name: 'an entity lookup', route: 'POST /v1/entities/lookup', served: 200, send: post('/v1/entities/lookup', { sourceId: 'demo', ref: { entityType: 'widget', stableId: 'W-1' } }) },
+  { name: 'a read of references', route: 'POST /v1/graph/read-refs', served: 200, send: post('/v1/graph/read-refs', { sourceId: 'demo', entities: [ref], edges: [], aggregates: [], derived: [] }) },
+  { name: 'a search', route: 'POST /v1/search/entities', served: 200, send: post('/v1/search/entities', { sourceId: 'demo', text: 'W-1' }) },
+  { name: 'the source profile', route: 'GET /v1/sources/{id}/profile', served: 200, send: get('/v1/sources/demo/profile') },
+  { name: 'the templates of the source', route: 'GET /v1/templates', served: 200, send: get('/v1/templates?sourceId=demo') },
+  { name: 'the lookup destinations', route: 'GET /v1/lookup/destinations', served: 200, send: get('/v1/lookup/destinations?sourceId=demo') },
+  { name: 'the saved patterns of the source', route: 'GET /v1/patterns', served: 200, send: get('/v1/patterns?sourceId=demo') },
+  { name: 'saving a pattern', route: 'POST /v1/patterns', served: 201, send: post('/v1/patterns', { ...pattern, name: 'Another pattern' }) },
+  { name: 'deleting a saved pattern', route: 'DELETE /v1/patterns/{id}', served: 200, send: (rig, work) => rig.app.inject({ method: 'DELETE', url: `/v1/patterns/${work.saved.id}`, headers: { 'if-match': `"${work.saved.version}"` } }) },
+  { name: 'opening an investigation', route: 'POST /v1/investigations', served: 201, send: post('/v1/investigations', { sourceId: 'demo', entity: ref, caseRef: 'CASE-2' }) },
+  { name: 'a stored investigation, which no source read serves', route: 'GET /v1/investigations/{id}', served: 200, send: (rig, work) => get(of(work.investigation))(rig) },
+  { name: 'saving a draft', route: 'PUT /v1/investigations/{id}/draft', served: 200, send: (rig, work) => rig.app.inject({ method: 'PUT', url: `${of(work.investigation)}/draft`, headers: { 'if-match': `"${work.draft.version}"` }, payload: { notes: CANARY, layout: work.draft.layout, queryContext: work.draft.queryContext, ...(work.basis === undefined ? {} : { basis: work.basis }) } }) },
+  { name: 'renaming an investigation', route: 'PUT /v1/investigations/{id}', served: 200, send: (rig, work) => rig.app.inject({ method: 'PUT', url: of(work.investigation), headers: jsonType, payload: { expectedVersion: work.investigation.version, title: CANARY } }) },
+  { name: 'closing an investigation', route: 'POST /v1/investigations/{id}/status', served: 200, send: (rig, work) => post(`${of(work.investigation)}/status`, { status: 'closed', expectedVersion: work.investigation.version })(rig) },
+  { name: 'deleting an investigation', route: 'DELETE /v1/investigations/{id}', served: 200, send: (rig, work) => rig.app.inject({ method: 'DELETE', url: of(work.investigation), headers: { 'if-match': `"${work.investigation.version}"` } }) },
+  { name: 'the views of an investigation', route: 'GET /v1/investigations/{id}/views', served: 200, send: (rig, work) => get(`${of(work.investigation)}/views`)(rig) },
+  { name: 'saving a view', route: 'POST /v1/investigations/{id}/views', served: 201, send: (rig, work) => post(`${of(work.investigation)}/views`, { name: CANARY, notes: null }, { 'if-match': `"${work.draft.version}"` })(rig) },
+  { name: 'renaming a view', route: 'PUT /v1/investigations/{id}/views/{viewId}', served: 200, send: (rig, work) => rig.app.inject({ method: 'PUT', url: `${of(work.investigation)}/views/${work.view.id}`, headers: { ...jsonType, 'if-match': `"${work.view.version}"` }, payload: { name: CANARY } }) },
+  { name: 'deleting a view', route: 'POST /v1/investigations/{id}/views/{viewId}/delete', served: 200, send: (rig, work) => post(`${of(work.investigation)}/views/${work.view.id}/delete`, {}, { 'if-match': `"${work.view.version}"` })(rig) },
+  { name: 'a new export', route: 'POST /v1/investigations/{id}/exports', served: 201, send: (rig, work) => rig.create(work.investigation.id, table) },
+  { name: 'the stored answer of an export, replayed', route: 'POST /v1/investigations/{id}/exports', served: 201, send: (rig, work) => rig.create(work.investigation.id, table, work.key) },
+  { name: 'the state of an export', route: 'GET /v1/exports/{id}', served: 200, send: (rig, work) => rig.get(work.made.id) },
+  { name: 'the download of a stored file', route: 'GET /v1/exports/{id}/download', served: 200, send: (rig, work) => rig.download(work.made.id) },
 ];
 
 /** A route of an extension asks for access itself; what the application asks for it before its handler runs is the record alone. */
 const EXTENSION: Kind = { name: 'a stored delivery of an extension route', served: 200, send: (rig, work) => get(`/v1/probe/${work.investigation.id}`)(rig) };
-const SHIPPED_EXTENSION: Kind = { name: 'the AI notes of a draft, a route of an extension', served: 200, send: (rig, work) => get(`${of(work.investigation)}/draft/ai-notes`)(rig) };
+const SHIPPED_EXTENSION: Kind = { name: 'the AI notes of a draft, a route of an extension', route: 'GET /v1/investigations/{id}/draft/ai-notes', served: 200, send: (rig, work) => get(`${of(work.investigation)}/draft/ai-notes`)(rig) };
 const EVERY = [...KINDS, EXTENSION, SHIPPED_EXTENSION].map((kind) => [kind.name, kind] as const);
 
 const storedIn = async (rig: ExportRig) => JSON.stringify([rig.store.investigations, rig.store.drafts, rig.store.namedViews, rig.store.checks, rig.store.exports.rows, rig.store.exports.keys, rig.store.patternRows, await rig.files.list()]);
@@ -112,6 +115,55 @@ const errorOf = (response: { json(): unknown }) => errorResponseSchema.parse(res
 const denied = (rig: ExportRig) => rig.events.filter((event) => event.result === 'denied');
 
 describe('a running process while the record holds other rules for a source', () => {
+  it.each([...KINDS, SHIPPED_EXTENSION].map((kind) => [kind.name, kind.route ?? ''] as const))('has the refusal of %s in the API description', (_name, route) => {
+    expect(documentsRulesRefusal(route)).toEqual([true, true]);
+  });
+
+  it('refuses the restores, the copy, the oversight and the lists over stored work as the API description says', async () => {
+    for (const how of ['differ', 'fail'] as const) {
+      const { rig, record, person } = await running();
+      const work = await prepared(rig);
+      const removed = await rig.open();
+      const read = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: of(removed) })).json());
+      const gone = (await rig.app.inject({ method: 'DELETE', url: of(removed), headers: { 'if-match': `"${read.draft.version}"` } })).json<{ version: number }>();
+      expect((await post(`${of(work.investigation)}/views/${work.view.id}/delete`, {}, { 'if-match': `"${work.view.version}"` })(rig)).statusCode).toBe(200);
+      const current = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: of(work.investigation) })).json());
+      record[how]();
+      const [status, documented] = how === 'differ' ? ([503, 0] as const) : ([500, 1] as const);
+      const answers = async (route: string, expected: number, reply: PromiseLike<{ statusCode: number }>) => {
+        expect((await reply).statusCode, `${route} (${how})`).toBe(expected);
+        if (expected === status) expect(documentsRulesRefusal(route)[documented], `${route} (${how})`).toBe(true);
+      };
+
+      await answers('POST /v1/investigations/{id}/restore', status, post(`${of(removed)}/restore`, { expectedVersion: gone.version })(rig));
+      await answers('POST /v1/investigations/{id}/views/{viewId}/restore', status, rig.app.inject({ method: 'POST', url: `${of(work.investigation)}/views/${work.view.id}/restore`, headers: { 'if-match': `"${current.draft.version}"` } }));
+      await answers('POST /v1/patterns/{id}/copy', status, post(`/v1/patterns/${work.saved.id}/copy`, {})(rig));
+      // a list keeps the rows of a source whose rules differ, so only a record that cannot be read refuses it
+      const listed = how === 'differ' ? 200 : 500;
+      for (const list of ['/v1/sources', '/v1/investigations', '/v1/views']) await answers(`GET ${list}`, listed, get(list)(rig));
+      Object.assign(person, { role: 'administrator', id: '01a2b9c7-0000-7000-8000-000000000999' });
+      await answers('GET /v1/investigations/{id}/oversight', status, get(`${of(work.investigation)}/oversight`)(rig));
+      await rig.stop();
+    }
+  });
+
+  it('gives the profile no 304 for its own tag while the record differs or cannot be read, and gives it again once the record is put back', async () => {
+    const { rig, record } = await running();
+    const profile = (tag?: string) => rig.app.inject({ url: '/v1/sources/demo/profile', headers: tag === undefined ? {} : { 'if-none-match': tag } });
+    const tag = String((await profile()).headers['etag']);
+    expect((await profile(tag)).statusCode).toBe(304);
+
+    record.differ();
+    const differs = await profile(tag);
+    expect([differs.statusCode, errorOf(differs).retryable, differs.headers['etag']]).toEqual([503, true, undefined]);
+    record.fail();
+    const unread = await profile(tag);
+    expect([unread.statusCode, unread.headers['etag']]).toEqual([500, undefined]);
+    record.restore();
+    expect((await profile(tag)).statusCode).toBe(304);
+    await rig.stop();
+  });
+
   it.each(EVERY)('answers %s as a source that cannot be reached, changes nothing, and serves the same request once the record is put back', async (_name, kind) => {
     const { rig, record } = await running();
     const work = await prepared(rig);

@@ -144,6 +144,71 @@ const SAVING_OPERATIONS: ReadonlySet<string> = new Set([
   'post /v1/investigations/{id}/views/{viewId}/restore',
   'post /v1/investigations/{id}/views/{viewId}/delete',
 ]);
+/** The operations the record of the type rules of a source can refuse, where the answering process holds other rules than it or cannot read it. */
+const TYPE_RULES_OPERATIONS: ReadonlySet<string> = new Set([
+  'get /v1/sources/{id}/profile',
+  'post /v1/sources/{id}/test',
+  'get /v1/entities/{sourceId}/{entityType}/{stableId}',
+  'post /v1/entities/lookup',
+  'get /v1/edges/{ref}',
+  'get /v1/source-links/{ref}',
+  'post /v1/search/entities',
+  'post /v1/search/entities/more',
+  'post /v1/graph/preview-expansion',
+  'post /v1/graph/expand',
+  'post /v1/graph/derived-neighbors',
+  'post /v1/graph/paths',
+  'post /v1/graph/coverage',
+  'post /v1/graph/read-refs',
+  'get /v1/templates',
+  'post /v1/templates/{id}/run',
+  'get /v1/lookup/destinations',
+  'post /v1/lookup/prepare',
+  'get /v1/patterns',
+  'post /v1/patterns',
+  'put /v1/patterns/{id}',
+  'delete /v1/patterns/{id}',
+  'post /v1/patterns/validate',
+  'post /v1/patterns/preview',
+  'post /v1/patterns/run',
+  'post /v1/patterns/{id}/run',
+  'post /v1/investigations',
+  'get /v1/investigations/{id}',
+  'put /v1/investigations/{id}',
+  'delete /v1/investigations/{id}',
+  'put /v1/investigations/{id}/draft',
+  'get /v1/investigations/{id}/draft/ai-notes',
+  'post /v1/investigations/{id}/status',
+  'get /v1/investigations/{id}/views',
+  'post /v1/investigations/{id}/views',
+  'put /v1/investigations/{id}/views/{viewId}',
+  'post /v1/investigations/{id}/views/{viewId}/delete',
+  'post /v1/investigations/{id}/exports',
+  'get /v1/exports/{id}',
+  'get /v1/exports/{id}/download',
+  'post /v1/investigations/{id}/restore',
+  'post /v1/investigations/{id}/views/{viewId}/restore',
+  'get /v1/investigations/{id}/oversight',
+  'post /v1/patterns/{id}/copy',
+  'post /v1/agent/investigations/{id}/runs',
+  'get /v1/agent/investigations/{id}/runs/{runId}',
+  'get /v1/agent/investigations/{id}/runs/{runId}/result',
+  'get /v1/agent/investigations/{id}/runs/{runId}/continuation',
+  'post /v1/agent/investigations/{id}/runs/{runId}/continuation',
+  'post /v1/assistant/turns',
+  'get /v1/assistant/investigations/{id}/thread',
+  'post /v1/summary',
+  'post /v1/investigations/{id}/draft/ai-notes',
+  'post /v1/investigations/{id}/evidence-packs',
+  'get /v1/evidence-packs/{id}',
+  'get /v1/evidence-packs/{id}/download',
+]);
+/** The lists over several sources: one whose rules differ keeps its rows, so only a record that cannot be read refuses them. */
+const TYPE_RULES_LISTS: ReadonlySet<string> = new Set(['get /v1/sources', 'get /v1/investigations', 'get /v1/views', 'get /v1/assistant/threads']);
+const PROFILE_TAG_HEADERS = { ETag: { description: "A strong tag of the view served: the source's mapping hash for the whole source, and a hash of the profile as served for one that leaves something out, which changes with what it leaves out", schema: { type: 'string' } } };
+const RULES_DIFFER = 'The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)';
+const RULES_UNREAD = 'The recorded type rules of the source could not be read (INTERNAL_ERROR)';
+
 const PROOF_HEADERS = { 'x-neburyx-proof': { description: 'With a sign-in mode: the proof of the cookie the browser holds, which it sends back in the header of the same name', schema: { type: 'string' } } };
 
 /** What every operation of a `principal` route can answer before its own handler runs. */
@@ -156,7 +221,10 @@ function withRefusals(paths: Readonly<Record<string, unknown>>): Readonly<Record
   };
   const refused = (method: string, path: string, operation: unknown): unknown => {
     const { responses: declared, ...rest } = operationSchema.parse(operation);
-    const responses = SAVING_OPERATIONS.has(`${method} ${path}`) ? { ...declared, '403': alsoDenied(declared['403'], SAVE_DENIAL) } : declared;
+    const byRules = TYPE_RULES_OPERATIONS.has(`${method} ${path}`);
+    const unreadable = byRules || TYPE_RULES_LISTS.has(`${method} ${path}`) ? { ...declared, '500': alsoDenied(declared['500'], RULES_UNREAD) } : declared;
+    const ruled = byRules ? { ...unreadable, '503': alsoDenied(declared['503'], RULES_DIFFER) } : unreadable;
+    const responses = SAVING_OPERATIONS.has(`${method} ${path}`) ? { ...ruled, '403': alsoDenied(ruled['403'], SAVE_DENIAL) } : ruled;
     const nobody = { description: 'The request names nobody (UNAUTHENTICATED)', content: jsonBody('ErrorResponse') };
     // an operation that says more about its 401 keeps its own words
     const own = AI_PATHS.has(path) ? alsoDenied(responses['403'], AI_ROLE_DENIAL) : responses['403'];
@@ -356,8 +424,9 @@ export function buildOpenApiDocument(
         get: {
           operationId: 'getMe',
           summary: 'The calling principal, the edition and the permitted sources',
+          description: 'A permitted source has no access tag where the server cannot confirm its type rules for it: the recorded rules differ from those of the answering process, or cannot be read. The source stays listed and the answer is still a 200.',
           responses: {
-            '200': { description: 'The principal', headers: PROOF_HEADERS, content: jsonBody('MeResponse') },
+            '200': { description: 'The principal', headers: { ...PROOF_HEADERS, 'Cache-Control': PRIVATE_HEADERS['Cache-Control'] }, content: jsonBody('MeResponse') },
             '500': { description: 'The identity could not be read', content: jsonBody('ErrorResponse') },
           },
         },
@@ -952,7 +1021,7 @@ export function buildOpenApiDocument(
           operationId: 'getSourceProfile',
           summary: "A source's display model, built from its validated mapping",
           description:
-            'Holds the entity and relationship types, icons, titles, key properties, searchable, filterable and personal-data properties, derived rules, pattern presets, the vocabulary and a read-only mapping excerpt. It never holds the address, the database, credentials, budgets or link templates. The ETag is the source\'s mapping hash: send it back in If-None-Match to get 304 until the mapping changes.',
+            'Holds the entity and relationship types, icons, titles, key properties, searchable, filterable and personal-data properties, derived rules, pattern presets, the vocabulary and a read-only mapping excerpt. It never holds the address, the database, credentials, budgets or link templates. A profile that leaves something out for the person is another view of the source, with its own ETag. Send the ETag back in If-None-Match to get 304 while what is served is unchanged: whether the person may read the source, and whether its type rules are the recorded ones, is decided first.',
           parameters: [
             { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
             { name: 'If-None-Match', in: 'header', required: false, description: 'Entity tags from an earlier ETag, or *', schema: { type: 'string' } },
@@ -960,12 +1029,12 @@ export function buildOpenApiDocument(
           responses: {
             '200': {
               description: 'The profile',
-              headers: { ETag: { description: "The source's mapping hash as a strong tag", schema: { type: 'string' } } },
+              headers: PROFILE_TAG_HEADERS,
               content: jsonBody('SourceProfile'),
             },
             '304': {
               description: 'The profile has not changed since the tag in If-None-Match. Whether the person may read the source is decided first: a person who may not gets 404, whatever tag they send',
-              headers: { ETag: { description: "The source's mapping hash as a strong tag", schema: { type: 'string' } } },
+              headers: PROFILE_TAG_HEADERS,
             },
             '400': { description: 'A query parameter was sent, or the URL is malformed', content: jsonBody('ErrorResponse') },
             '404': { description: 'No configured source has this id, or the person may not read it (one answer for both)', content: jsonBody('ErrorResponse') },

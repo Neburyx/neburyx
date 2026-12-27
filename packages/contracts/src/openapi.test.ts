@@ -329,7 +329,9 @@ describe('buildOpenApiDocument', () => {
 
   it('lists AUDIT_UNAVAILABLE on the 503 of every operation that reads a source, so a client knows a read can be refused for want of its record', () => {
     const paths = buildOpenApiDocument().paths as Record<string, Record<string, { responses?: Record<string, { description?: string }> }>>;
-    const reading = Object.entries(paths).flatMap(([path, methods]) => Object.entries(methods).filter(([, operation]) => /SOURCE_UNAVAILABLE|source is (not available|busy)/.test(operation.responses?.['503']?.description ?? '')).map(([method, operation]) => ({ route: `${method.toUpperCase()} ${path}`, text: operation.responses?.['503']?.description ?? '' })));
+    // the refusal of the recorded type rules is also made where nothing of the source is read
+    const ofRules = /(; or t|^T)he recorded type rules of the source are not those of the answering process \([^)]*\)/;
+    const reading = Object.entries(paths).flatMap(([path, methods]) => Object.entries(methods).filter(([, operation]) => /SOURCE_UNAVAILABLE|source is (not available|busy)/.test((operation.responses?.['503']?.description ?? '').replace(ofRules, ''))).map(([method, operation]) => ({ route: `${method.toUpperCase()} ${path}`, text: operation.responses?.['503']?.description ?? '' })));
     expect(reading.length).toBeGreaterThan(10);
     expect(reading.filter((operation) => !operation.text.includes('AUDIT_UNAVAILABLE')).map((operation) => operation.route)).toEqual([]);
   });

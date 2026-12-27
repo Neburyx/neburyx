@@ -10,6 +10,7 @@ import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import type { ExecuteCall } from '../gate/executor.js';
+import { documentsRulesRefusal } from '../testing/openapi-refusals.js';
 import { packMappingText, PACKS } from '../testing/pack-fixtures.js';
 import { DONE as DELIVERY_DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
 import { startDeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
@@ -637,6 +638,29 @@ async function decidingRig() {
   const refusals = () => all().filter((event) => (event.result === 'denied' || event.result === 'refused') && event.action !== 'sensitive.access').map((event) => `${event.action}:${event.result}`);
   return { record, rig, all, refusals };
 }
+
+describe('the API description of the work of the server that the record refuses, as the cases of this file show it', () => {
+  it.each([
+    'POST /v1/agent/investigations/{id}/runs',
+    'GET /v1/agent/investigations/{id}/runs/{runId}',
+    'GET /v1/agent/investigations/{id}/runs/{runId}/result',
+    'GET /v1/agent/investigations/{id}/runs/{runId}/continuation',
+    'POST /v1/agent/investigations/{id}/runs/{runId}/continuation',
+    'POST /v1/assistant/turns',
+    'GET /v1/assistant/investigations/{id}/thread',
+    'POST /v1/summary',
+    'POST /v1/investigations/{id}/draft/ai-notes',
+    'POST /v1/investigations/{id}/evidence-packs',
+    'GET /v1/evidence-packs/{id}',
+    'GET /v1/evidence-packs/{id}/download',
+  ])('names both refusals for %s', (route) => {
+    expect(documentsRulesRefusal(route)).toEqual([true, true]);
+  });
+
+  it('names for the list of threads the record that cannot be read', () => {
+    expect(documentsRulesRefusal('GET /v1/assistant/threads')).toEqual([false, true]);
+  });
+});
 
 describe.each(['fail', 'differ'] as const)('a request while one read of the record of the rules goes wrong (%s)', (how) => {
   const refused = (answer: { statusCode: number; body: string; json: () => unknown }, nth: number) => {
