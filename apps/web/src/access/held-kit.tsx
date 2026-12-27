@@ -20,14 +20,18 @@ export const under = <T extends object>(answer: T, tags: HeldUnder | undefined):
 export const ACCESS = 'x'.repeat(43);
 
 /** A signed-in person's record that a test changes: the tags of one source, whether it can be read, and how often it was. */
-export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 'user_based' as MeResponse['identityMode'], client = {} as Partial<ApiClient>, restricted = false } = {}) {
+export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 'user_based' as MeResponse['identityMode'], client = {} as Partial<ApiClient>, restricted = false, second = undefined as string | undefined } = {}) {
   let tags: HeldUnder | undefined = TAGS;
+  let secondTags: HeldUnder | undefined = TAGS;
   let readable = true;
   let access = ACCESS;
   let reads = 0;
   const record = (): MeResponse => ({
     ...me({ identityMode }),
-    sources: [under({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true, ...(restricted ? { reusable: false, access } : {}) }, tags)],
+    sources: [
+      under({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true, ...(restricted ? { reusable: false, access } : {}) }, tags),
+      ...(second === undefined ? [] : [under({ sourceId: second, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true }, secondTags)]),
+    ],
   });
   const shell = createShellData(
     fakeClient({
@@ -55,6 +59,11 @@ export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 
     readAgain,
     async change(next: HeldUnder | undefined): Promise<void> {
       tags = next;
+      await readAgain();
+    },
+    /** The same for the second source alone. */
+    async changeSecond(next: HeldUnder | undefined): Promise<void> {
+      secondTags = next;
       await readAgain();
     },
     /** Changes what the server would answer without the page reading it. */

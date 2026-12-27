@@ -94,6 +94,28 @@ describe('an Ask answer shown again to a person for whom a type is restricted', 
     expect(screen.queryByText(LEFT_OUT_LINE)).toBeNull();
   });
 
+  it.each(['gives no tag', 'cannot be read'])('is left with a line and Try again when the record %s while the reads are out', async (what) => {
+    const h = harness();
+    await h.answered();
+    const release = h.reads.hold();
+    await h.reopen();
+    if (what === 'gives no tag') await h.record.change(undefined);
+    else {
+      h.record.fail();
+      await h.record.readAgain();
+    }
+    await act(async () => release());
+    expect(shown()).toBeNull();
+    expect(line(UNCHECKED_LINE)).toBeTruthy();
+    if (what === 'gives no tag') await h.record.change(TAGS);
+    else {
+      h.record.restore();
+      await h.tryAgain();
+    }
+    await act(async () => undefined);
+    expect(shown()).not.toBeNull();
+  });
+
   it('draws no total of the rows of a file query, nor on its button', async () => {
     const h = harness({ answer: answer(undefined, undefined, { templateId: 'file-query', result: okRun(['acc-2']) }) });
     await h.answered();

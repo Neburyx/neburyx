@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { CreateExportResponse, EvidencePackList, EvidencePackListItem, InvestigationListResponse } from '@neburyx/contracts';
-import type { ApiResult, DownloadedFile } from '../api/client.js';
+import type { ApiClient, ApiResult, DownloadedFile } from '../api/client.js';
 import { ApiClientProvider } from '../api/client-context.js';
 import { fakeClient } from '../api/fake-client.js';
 import { BannerProvider } from '../banner/banner-context.js';
@@ -110,6 +110,17 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     expect(within(screen.getByRole('dialog')).queryByText(SOURCE_LINE)).toBeNull();
   });
 
+  it('does not save a kept file under a button that names another setting', async () => {
+    const h = await dialog();
+    await h.record.change(undefined);
+    await h.arrive();
+    await h.record.change(TAGS);
+    const box = within(screen.getByRole('dialog'));
+    await userEvent.click(box.getByRole('button', { name: 'Mask critical fields' }));
+    await userEvent.click(box.getAllByRole('button', { name: /^Download/ })[0] as HTMLElement);
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
   it('offers nothing while the record cannot be read', async () => {
     const h = await dialog();
     h.record.fail();
@@ -128,7 +139,7 @@ describe('a ready table file, when access changes', () => {
   const edges = [packEdge('L-1', a, b, '2026-10-05T09:30:00Z')];
   const listed: ListedTable = { tab: 'entities', columns: shownColumns('entities', { entities: {}, relationships: {} }), entityRows: entityRows([a, b], edges, pack.profile), relationshipRows: [], shownRows: 2, loaded: { nodes: [a, b], edges }, profile: pack.profile, sourceName: 'Source A' };
 
-  async function ready({ untagged = false } = {}) {
+  async function ready({ untagged = false, download = undefined as (() => Promise<ApiResult<DownloadedFile>>) | undefined } = {}) {
     savingSpy();
     const state = shownState('open');
     act(() => {
@@ -138,8 +149,8 @@ describe('a ready table file, when access changes', () => {
     const record = heldRecord(state, { sourceId: 'demo' });
     await settle();
     if (untagged) await record.change(undefined);
-    const downloads = vi.fn(() => ok(file));
-    render(
+    const downloads = vi.fn(download ?? (() => ok(file)));
+    const view = render(
       <ClientStateProvider state={state}>
         <ApiClientProvider client={fakeClient({ createExport: () => ok(RECORD), downloadExport: downloads })}>
           <BannerProvider controller={createBannerController()}>
@@ -151,7 +162,7 @@ describe('a ready table file, when access changes', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Export table (CSV)' }));
     await settle();
-    return { record, downloads, link: () => screen.queryByRole('button', { name: 'Download CSV' }) };
+    return { record, downloads, view, link: () => screen.queryByRole('button', { name: 'Download CSV' }) };
   }
 
   it('is dropped with its line when the allowance changes', async () => {
@@ -172,6 +183,29 @@ describe('a ready table file, when access changes', () => {
     expect(h.downloads).not.toHaveBeenCalled();
   });
 
+  it('saves nothing before the record is read again, when it changed without the page knowing', async () => {
+    const h = await ready();
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await userEvent.click(h.link() as HTMLElement);
+    await settle();
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
+  it('keeps the file of a download that arrives while the source has no tag', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const h = await ready({ download: () => answer.promise });
+    await userEvent.click(h.link() as HTMLElement);
+    await h.record.change(undefined);
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    expect(clicks).not.toHaveBeenCalled();
+    await h.record.change(TAGS);
+    expect(h.link()).not.toBeNull();
+    await userEvent.click(h.link() as HTMLElement);
+    await settle();
+    expect(h.downloads).toHaveBeenCalledTimes(1);
+    expect(clicks).toHaveBeenCalledTimes(1);
+  });
+
   it('is kept and not offered while the source has no tag, and offered again under the same one', async () => {
     const h = await ready();
     await h.record.change(undefined);
@@ -187,12 +221,14 @@ describe('a ready table file, when access changes', () => {
 describe('the evidence packs listed, when access changes', () => {
   const item: EvidencePackListItem = { packId: 'pack-1', investigationId: '0192f000-0000-7000-8000-000000000001', title: 'Case about a source value', ref: null, sourceId: 'a', createdAtUtc: '2026-12-09T14:02:00.000Z', createdBy: 'Local user', sizeBytes: 1000, signature: 'signed' };
 
-  async function page() {
+  async function page({ untagged = false, download = undefined as (() => Promise<ApiResult<DownloadedFile>>) | undefined } = {}) {
+    savingSpy();
     const state = createClientState();
     const lists = vi.fn(() => ok<EvidencePackList>({ items: [item], nextCursor: null, count: { value: 1, quality: 'exact', scope: 'evidence-packs' } }));
-    const client = { ...pagedClient(rowsOf(1), viewsOf(1)).client, evidencePackStatus: () => ok({ available: true as const }), listEvidencePacks: lists };
-    const record = heldRecord(state);
+    const client = { ...pagedClient(rowsOf(1), viewsOf(1)).client, evidencePackStatus: () => ok({ available: true as const }), listEvidencePacks: lists, ...(download === undefined ? {} : { downloadEvidencePack: download }) };
+    const record = heldRecord(state, { second: 'b' });
     await settle();
+    if (untagged) await record.change(undefined);
     render(
       <ClientStateProvider state={state}>
         <ApiClientProvider client={client}>
@@ -204,9 +240,56 @@ describe('the evidence packs listed, when access changes', () => {
         </ApiClientProvider>
       </ClientStateProvider>,
     );
-    await screen.findByText(item.title);
-    return { record, lists };
+    if (untagged) await settle();
+    else await screen.findByText(item.title);
+    const press = () => userEvent.click(screen.getByRole('button', { name: `Download the evidence pack of ${item.title}` }));
+    return { record, lists, press };
   }
+
+  it('save nothing of a pack before the record is read again, when it changed without the page knowing', async () => {
+    const download = vi.fn(() => ok(file));
+    const h = await page({ download });
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await h.press();
+    await settle();
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
+  it('stay, and are not read again, when another source changes', async () => {
+    const h = await page();
+    await h.record.changeSecond(OTHER_ALLOWANCE);
+    expect(h.lists).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(item.title)).toBeTruthy();
+  });
+
+  it('save a download that was out when another source changed', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const h = await page({ download: () => answer.promise });
+    await h.press();
+    await h.record.changeSecond(OTHER_ALLOWANCE);
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    expect(clicks).toHaveBeenCalledTimes(1);
+  });
+
+  it('are read again when a source that had no tag as they were read is given one', async () => {
+    const h = await page({ untagged: true });
+    await h.record.change(TAGS);
+    expect(h.lists).toHaveBeenCalledTimes(2);
+  });
+
+  it('keep the file of a download that arrives while the source has no tag', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const download = vi.fn(() => answer.promise);
+    const h = await page({ download });
+    await h.press();
+    await h.record.change(undefined);
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    expect(clicks).not.toHaveBeenCalled();
+    await h.record.change(TAGS);
+    await h.press();
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(clicks).toHaveBeenCalledTimes(1);
+  });
 
   it('are dropped and read again when the allowance changes, and not when it does not', async () => {
     const h = await page();
@@ -255,5 +338,54 @@ describe('the recent entries of Home, when access changes', () => {
     await record.change(OTHER_ALLOWANCE);
     expect(await screen.findByText(TITLE)).toBeTruthy();
     expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
+  });
+});
+
+describe('an evidence pack the export dialog made, when access changes', () => {
+  async function made(overrides: Partial<ApiClient> = {}, snapshot = () => Promise.resolve(new Blob(['drawing'], { type: 'image/png' }))) {
+    savingSpy();
+    const state = shownState('open');
+    const record = heldRecord(state, { sourceId: 'demo' });
+    await settle();
+    const create = vi.fn(() => ok({ packId: 'pack-1', sha256: 'a'.repeat(64), sizeBytes: 1200, createdAtUtc: '2026-12-11T10:15:00.000Z' }));
+    renderExport(state, { evidencePackStatus: () => ok({ available: true as const }), createEvidencePack: create, ...overrides }, snapshot, record.shell);
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    const box = () => within(screen.getByRole('dialog'));
+    await userEvent.click(box().getByRole('radio', { name: 'Evidence pack' }));
+    await userEvent.click(box().getByRole('button', { name: 'Create evidence pack' }));
+    await settle();
+    return { record, box, create };
+  }
+
+  it('says nothing of it, and offers no way to it, while the access cannot be checked', async () => {
+    const h = await made();
+    expect(h.box().getByText('Evidence pack created.')).toBeTruthy();
+    await h.record.change(undefined);
+    expect(h.box().queryByText('Evidence pack created.')).toBeNull();
+    expect(h.box().queryByRole('link', { name: 'Open in Evidence packs' })).toBeNull();
+  });
+
+  it('keeps the file of a download that arrives while the source has no tag', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const download = vi.fn(() => answer.promise);
+    const h = await made({ downloadEvidencePack: download });
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    await h.record.change(undefined);
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    expect(clicks).not.toHaveBeenCalled();
+    await h.record.change(TAGS);
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(clicks).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when the access changes while the picture is being drawn', async () => {
+    const drawn = deferred<Blob>();
+    const h = await made({}, () => drawn.promise);
+    expect(h.create).not.toHaveBeenCalled();
+    await h.record.change(OTHER_ALLOWANCE);
+    await act(async () => drawn.resolve(new Blob(['drawing'], { type: 'image/png' })));
+    await settle();
+    expect(h.create).not.toHaveBeenCalled();
   });
 });

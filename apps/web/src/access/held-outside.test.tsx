@@ -123,6 +123,13 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(h.item()).not.toBeNull();
   });
 
+  it('reads the record before it draws the result again, for every person', async () => {
+    const h = await panel();
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await h.reopen();
+    expect(h.item()).toBeNull();
+  });
+
   it('draws a result as it arrives, and reads the entity it names before it draws it again, for a person for whom a type is restricted', async () => {
     const h = await panel({ restricted: true });
     await flush();
@@ -296,6 +303,40 @@ describe('a preset run held on the list, when the list is left or the source has
     };
     return { record, reads, leaveAndReturn };
   }
+
+  it.each([
+    ['the builder', async (user: typeof userEvent) => user.click(screen.getByRole('button', { name: /New pattern/ })), async (user: typeof userEvent) => user.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['the closed panel', async (user: typeof userEvent) => user.click(screen.getByRole('button', { name: 'Patterns' })), async (user: typeof userEvent) => user.click(screen.getByRole('button', { name: 'Patterns' }))],
+  ])('reads a run that answered behind %s by reference before it draws it', async (_where, leave, back) => {
+    const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, reusable: false, access: ACCESS };
+    const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
+    const reads = refReads();
+    let answer: (value: { ok: true; value: ReturnType<typeof okRun> }) => void = () => undefined;
+    const kit = await patternsWorkspace({ me: signedIn, run: () => new Promise((resolve) => (answer = resolve)), readRefs: reads.readRefs });
+    heldRecord(kit.state, { restricted: true });
+    await settle();
+    await openBuiltIn();
+    selectAccount(kit.state, 'acc-1');
+    setNumber('Max matching accounts', '100');
+    await userEvent.click(screen.getByRole('button', { name: 'Run pattern' }));
+    await settle();
+    await leave(userEvent);
+    await settle();
+    await act(async () => answer({ ok: true, value: okRun(['acc-2']) }));
+    await settle();
+    expect(reads.calls).toHaveLength(0);
+    reads.remove('acc-2');
+    await back(userEvent);
+    await settle();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('reads the record before it draws the result again, for a person for whom nothing is restricted', async () => {
+    const h = await preset({ restricted: false });
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await h.leaveAndReturn();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
 
   it('is read by reference again once the builder is left for the list', async () => {
     const h = await preset();

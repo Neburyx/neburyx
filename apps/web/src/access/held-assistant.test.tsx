@@ -33,7 +33,7 @@ const SUMMARY = { token: 'tok', sentences: ['A held sentence of the summary.'], 
 type StoredTurn = AssistantThreadResponse['turns'][number];
 const stored = (...turns: readonly Partial<StoredTurn>[]): AssistantThreadResponse => ({ ...THREAD, turns: turns.map((turn, at) => ({ id: `t-${at + 1}`, seq: at + 1, route: 'view', outcome: 'refused', ...turn }) as StoredTurn) });
 
-function harness(thread: AssistantThreadResponse = THREAD, { restricted = false } = {}) {
+function harness(thread: AssistantThreadResponse = THREAD, { restricted = false, sent }: { readonly restricted?: boolean; readonly sent?: Promise<void> } = {}) {
   const state = createClientState();
   state.bindSource('a');
   state.show({ id: 'inv-1', sourceId: 'a', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
@@ -55,6 +55,7 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false 
         for (const step of steps) onStep?.(step);
         return new Promise(() => undefined);
       }
+      await sent;
       return { ok: true, value: under(ANSWER, tags) };
     },
   });
@@ -414,6 +415,20 @@ describe('a chat shown again to a person for whom a type is restricted', () => {
 
   it('is read from the server again before it is drawn', async () => {
     expect(await reopened(true)).toBe(1);
+  });
+
+  it('is read from the server again when its answer arrived while the panel was closed', async () => {
+    let send: () => void = () => undefined;
+    const h = harness(stored({ question: STORED_QUESTION }), { restricted: true, sent: new Promise<void>((resolve) => (send = resolve)) });
+    await h.open();
+    await h.type('a question still out{Enter}');
+    await h.close();
+    await act(async () => send());
+    const before = h.reads();
+    await h.reopen();
+    await screen.findByText(STORED_QUESTION);
+    expect(h.reads() - before).toBe(1);
+    expect(screen.queryByText(ASSISTANT_NOT_ANSWERED_SENTENCE)).toBeNull();
   });
 
   it('is drawn from what was read where no type is restricted', async () => {

@@ -748,7 +748,7 @@ describe('a run on screen when the record cannot be read', () => {
 });
 
 describe('a run status that names no access, for a person who signs in', () => {
-  async function shownRun(untagged: boolean) {
+  async function shownRun(untagged: boolean, runState: Status['state'] = 'finished') {
     const held = storage();
     held.items.set(runMemoryKey(PRINCIPAL, 'inv-1'), RUN_ID);
     const state = loadedState();
@@ -757,7 +757,7 @@ describe('a run status that names no access, for a person who signs in', () => {
     if (untagged) await record.change(undefined);
     const base = clientWith({ me: me(), aiStatus: { ...aiStatus({}), agent: { available: true } } });
     let tags: typeof TAGS | undefined;
-    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(under(statusOf({ state: 'finished' }), tags)));
+    const read = vi.fn<ApiClient['getAgentRunStatus']>(async () => ok(under(statusOf({ state: runState }), tags)));
     const client: ApiClient = { ...base, getAgentPlan: async () => ok(PLAN), getAgentRunStatus: read };
     const sessions = createRunSessions({ client, storage: held, timers: manualTimers(), newKey: () => 'k' });
     render(
@@ -784,8 +784,8 @@ describe('a run status that names no access, for a person who signs in', () => {
     expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
   });
 
-  it('is not drawn under the record’s tag, and Try again reads it again', async () => {
-    const h = await shownRun(false);
+  it.each(['finished', 'running', 'waiting'] as const)('is not drawn under the record’s tag while the run is %s, and Try again reads it again', async (runState) => {
+    const h = await shownRun(false, runState);
     expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
     const before = h.read.mock.calls.length;
     h.answerUnder(TAGS);
