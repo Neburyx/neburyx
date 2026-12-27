@@ -4,7 +4,7 @@ import type { ApiClient, DownloadedFile } from '../api/client.js';
 import type { BannerController } from '../banner/banner-controller.js';
 import { keyAfter, newExportKey } from '../exports/export-attempt.js';
 import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
-import { releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
+import { madeUnderReply, releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
 import type { Held } from '../access/gate.js';
 import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
 import type { Made, OutOfDate } from '../access/held-made.js';
@@ -135,9 +135,10 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     const asked = askedOnce(state, state.sourceOfInvestigation(investigationId) ?? null);
     const made = await client.createExport(investigationId, request, key);
     if (store.getState().investigationId !== investigationId || store.getState().attempt !== attempt) return;
-    const standing = heldAccessOf(state).standing(asked);
-    if (isOutOfDate(standing)) {
-      dropFile(store, standing);
+    const stamped = made.ok ? madeUnderReply(state, asked, made.value) : asked;
+    const standing = typeof stamped === 'string' ? stamped : heldAccessOf(state).standing(stamped);
+    if (typeof stamped === 'string' || isOutOfDate(standing)) {
+      dropFile(store, standing as OutOfDate);
       return;
     }
     if (!made.ok) {
@@ -151,7 +152,7 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
       update(store, (held) => ({ exporting: { kind: 'failed', sentence: CSV_WORDS.failed, retry: { kind: 'now' } }, ...say(held, CSV_WORDS.failed) }));
       return;
     }
-    const ready: ReadyFile = { id: made.value.id, expiresAt: Date.parse(made.value.expiresAt), made: asked };
+    const ready: ReadyFile = { id: made.value.id, expiresAt: Date.parse(made.value.expiresAt), made: stamped };
     update(store, (held) => ({ exporting: { kind: 'ready', rows, loaded }, ready, key: newExportKey(), ...say(held, state.presentation.view.getState().tableColumnsOpen ? readyText(rows, loaded) : CSV_WORDS.readyClosed) }));
   }, [listed, state, store, client, sourceName]);
 

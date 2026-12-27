@@ -61,7 +61,7 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     if (untagged) await record.change(undefined);
     const answer = deferred<ApiResult<DownloadedFile>>();
     const downloads = vi.fn(() => answer.promise);
-    renderExport(state, { createExport: () => ok(RECORD), downloadExport: downloads, evidencePackStatus: () => ok({ available: false, reason: 'not-configured' }) }, undefined, record.shell);
+    renderExport(state, { createExport: () => ok(untagged ? RECORD : under(RECORD, TAGS)), downloadExport: downloads, evidencePackStatus: () => ok({ available: false, reason: 'not-configured' }) }, undefined, record.shell);
     await userEvent.click(screen.getByRole('button', { name: 'Export' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Download/ }));
     await settle();
@@ -71,6 +71,23 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     };
     return { record, arrive, downloads };
   }
+
+  it.each([
+    ['names another allowance than it was asked under', under(RECORD, OTHER_ALLOWANCE), CLEARED_LINE],
+    ['names no access', RECORD, NOT_SAVED_LINE],
+  ])('takes what a file was made under from the reply that made it: nothing is downloaded where it %s', async (_name, reply, line) => {
+    savingSpy();
+    const state = shownState('open');
+    const record = heldRecord(state, { sourceId: 'demo' });
+    await settle();
+    const downloads = vi.fn(() => ok(file));
+    renderExport(state, { createExport: () => ok(reply), downloadExport: downloads, evidencePackStatus: () => ok({ available: false, reason: 'not-configured' }) }, undefined, record.shell);
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Download/ }));
+    await settle();
+    expect(clicks).not.toHaveBeenCalled();
+    expect(within(screen.getByRole('dialog')).getByText(line)).toBeTruthy();
+  });
 
   it('saves what arrives under the same tags', async () => {
     const h = await dialog();
@@ -155,7 +172,7 @@ describe('a ready table file, when access changes', () => {
     const downloads = vi.fn(download ?? (() => ok(file)));
     const view = render(
       <ClientStateProvider state={state}>
-        <ApiClientProvider client={fakeClient({ createExport: () => ok(RECORD), downloadExport: downloads })}>
+        <ApiClientProvider client={fakeClient({ createExport: () => ok(untagged ? RECORD : under(RECORD, TAGS)), downloadExport: downloads })}>
           <BannerProvider controller={createBannerController()}>
             <TableCsvSection listed={listed} />
             <TableCsvAnnouncer />
@@ -364,7 +381,7 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     const state = shownState('open');
     const record = heldRecord(state, { sourceId: 'demo', restricted });
     await settle();
-    const create = vi.fn(() => ok({ packId: 'pack-1', sha256: 'a'.repeat(64), sizeBytes: 1200, createdAtUtc: '2026-12-11T10:15:00.000Z' }));
+    const create = vi.fn(() => ok(under({ packId: 'pack-1', sha256: 'a'.repeat(64), sizeBytes: 1200, createdAtUtc: '2026-12-11T10:15:00.000Z' }, TAGS)));
     renderExport(state, { evidencePackStatus: () => ok({ available: true as const }), createEvidencePack: create, ...overrides }, snapshot, record.shell);
     await userEvent.click(screen.getByRole('button', { name: 'Export' }));
     const box = () => within(screen.getByRole('dialog'));

@@ -24,7 +24,7 @@ import { MaskButton, type MaskLock } from './mask-button.js';
 import { useSummaryOption } from './summary-option.js';
 import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
-import { releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
+import { madeUnderReply, releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
 import { judge, type Held } from '../access/gate.js';
 import { useRows } from '../access/list-held.js';
 import { readPackSummary } from '../access/packs-held.js';
@@ -201,6 +201,17 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
 
   const release = async (file: DownloadedFile): Promise<boolean> => settle(await saveArrived(state, asked.current ?? askedOnce(state, sourceId), file));
 
+  /** Takes what the reply that made it says as what the file or pack was made under; false, with its line, where that is not what it was asked under. */
+  const stampedBy = (reply: object): boolean => {
+    const made = madeUnderReply(state, asked.current ?? askedOnce(state, sourceId), reply);
+    if (typeof made === 'string') {
+      clear(made);
+      return false;
+    }
+    asked.current = made;
+    return true;
+  };
+
   /** The picture of the canvas as it is, when it shows the values the file is to show; with the mask added by the button it is drawn from masked data instead, after the server has agreed to the export. */
   const sendPicture = async (refs: ReturnType<typeof exportRequestOf>, id: string, apart: PictureCapture | undefined): Promise<void> => {
     let drawing: Blob | undefined;
@@ -222,6 +233,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     }
     try {
       if (!('header' in created.value)) throw new Error('not a picture');
+      if (!stampedBy(created.value)) return;
       // the server masked a file whose drawing was taken before masking was on: it is drawn again from masked data, or not at all
       const late = apart === undefined && !canvasMasked && created.value.header.masking !== 'off';
       if (late) drawing = undefined;
@@ -309,6 +321,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       stopSending({ kind: 'pack-failed', failure: created.failure });
       return;
     }
+    if (!stampedBy(created.value)) return;
     const standing = access.standing(asked.current);
     if (isOutOfDate(standing)) {
       clear(standing);
@@ -384,6 +397,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       stopSending({ kind: 'picture-failed' });
       return;
     }
+    if (!stampedBy(created.value)) return;
     const before = access.standing(asked.current);
     if (isOutOfDate(before)) {
       clear(before);
