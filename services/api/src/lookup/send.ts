@@ -177,18 +177,18 @@ export function createLookupSender(deps: Deps): LookupSender {
         // the first record is stored before one byte leaves: when it cannot be, nothing is sent
         if (!(await store({ ...base, action: SEND_AUDIT_ACTION, result: 'success', detail: { lookup: { phase: 'send', sendId, destinationId: destination.id, parameters, payloadHash: deps.recordedHash(built.hash) } } }))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
 
-        // a payload leaves only while the person is who the request started as, asked last, after its record is stored
-        try {
-          await call.release?.confirm(withheld);
-        } catch (error) {
-          if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
-          // a lost source answers as one, every other change as a changed lookup
-          if (error instanceof AppError && error.code === 'NOT_FOUND') throw error;
-          throw changed();
-        }
-
         const read: { bytes: number; dispatched: LookupDispatchState } = { bytes: 0, dispatched: 'no' };
-        const provider = createLookupProvider(destination, principal.id, { transport: deps.transport, running: HELD_BY_THE_SENDER, read });
+        // a payload leaves only while the person is who the request started as, asked last, once the destination is found
+        let refused: { readonly error: unknown } | undefined;
+        const beforeDispatch = async (): Promise<void> => {
+          try {
+            await call.release?.confirm(withheld);
+          } catch (error) {
+            refused = { error };
+            throw error;
+          }
+        };
+        const provider = createLookupProvider(destination, principal.id, { transport: deps.transport, running: HELD_BY_THE_SENDER, read, beforeDispatch });
         let outcome: LookupOutcome;
         let code: LookupUnavailableCode | undefined;
         let shown: ReturnType<typeof shownItems> | undefined;
@@ -213,6 +213,11 @@ export function createLookupSender(deps: Deps): LookupSender {
             code = unavailableCodeOf(result.code);
           }
         } catch (error) {
+          if (refused !== undefined) {
+            if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+            // only a changed role or changed grants is the lookup's own refusal: a lost session, a lost source and a failed read answer as they are
+            throw refused.error instanceof AppError && refused.error.code === 'CONFLICT' ? changed() : refused.error;
+          }
           if (!(error instanceof LookupCancelled)) throw error;
           outcome = 'cancelled';
         }

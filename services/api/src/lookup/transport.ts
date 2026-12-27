@@ -22,6 +22,13 @@ export class LookupCancelled extends Error {
   }
 }
 
+/** What `beforeDispatch` rejected with, told apart from a failure of the request. */
+class Refused extends Error {
+  constructor(readonly refusal: unknown) {
+    super('the request may not be sent');
+  }
+}
+
 class Unavailable extends Error {
   constructor(readonly code: UnavailableCode) {
     super(code);
@@ -46,6 +53,8 @@ interface TransportCall {
   readonly signal: AbortSignal;
   /** Filled as the request goes: the bytes read from the destination so far, decoded, so a cut-short read still says how much was read, and whether the request had been fully written to it. */
   readonly read?: { bytes: number; dispatched: LookupDispatchState };
+  /** Asked when everything else is ready, as the last thing before the request is sent: a rejection sends nothing and is what `send` rejects with. */
+  readonly beforeDispatch?: () => Promise<void>;
 }
 
 const USER_AGENT = 'neburyx-lookup';
@@ -201,6 +210,11 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
     const body = canonicalJson(call.parameters);
     const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Accept-Encoding': 'identity', Host: url.host, 'User-Agent': USER_AGENT, Connection: 'close' };
     if (credential !== undefined) headers['Authorization'] = `Bearer ${credential}`;
+    await call.beforeDispatch?.().catch((error: unknown) => {
+      throw new Refused(error);
+    });
+    // the look may have outlasted the request's time or the person's patience
+    if (signal.aborted) throw signal.reason;
     const answer = await exchange(call, deps, address, url, literal, body, headers, signal);
     return answerOf(destination, answer, now());
   }
@@ -224,6 +238,7 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
       } catch (error) {
         // whichever ended the request first is what it was: a cancel by the person, the destination's own timeout, or a refusal
         if (call.signal.aborted) throw new LookupCancelled();
+        if (error instanceof Refused) throw error.refusal;
         // a wait that ran out is a timeout only for a request that had left; before that the destination was never reached
         if (limit.signal.aborted) return { status: 'unavailable', code: call.read.dispatched === 'no' ? 'connect-failed' : 'timeout' };
         if (error instanceof Unavailable) return { status: 'unavailable', code: error.code };
@@ -240,13 +255,13 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
  * The part A port for one destination and one person. It only ever gets a request the host already approved: its approval, kind and subject are not sent, only the parameters.
  * A second request of the person while one runs is refused (`lookup-running`); the limit is per process and protects the destination from a double click.
  */
-export function createLookupProvider(destination: LookupDestinationConfig, userId: string, deps: { readonly transport: LookupTransport; readonly running: LookupRunning; readonly read?: { bytes: number; dispatched: LookupDispatchState } }): LookupProvider {
+export function createLookupProvider(destination: LookupDestinationConfig, userId: string, deps: { readonly transport: LookupTransport; readonly running: LookupRunning; readonly read?: { bytes: number; dispatched: LookupDispatchState }; readonly beforeDispatch?: () => Promise<void> }): LookupProvider {
   return {
     async lookup(request: LookupRequest, signal: AbortSignal): Promise<LookupResult> {
       const end = deps.running.begin(userId);
       if (end === undefined) throw new AppError('CONFLICT', { reason: 'lookup-running' });
       try {
-        return await deps.transport.send({ destination, parameters: request.parameters, signal, ...(deps.read === undefined ? {} : { read: deps.read }) });
+        return await deps.transport.send({ destination, parameters: request.parameters, signal, ...(deps.read === undefined ? {} : { read: deps.read }), ...(deps.beforeDispatch === undefined ? {} : { beforeDispatch: deps.beforeDispatch }) });
       } finally {
         end();
       }

@@ -114,7 +114,7 @@ async function started(options: Options = {}) {
   const store = options.store ?? seeded();
   const transport = options.transport ?? createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
   const { person } = options;
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: configured, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: configured, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()), again: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
   return { app, store, queued, durable, lines, executor };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
@@ -327,10 +327,27 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     state.armed = true;
     const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare', payload: { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' }, mask: true } });
     expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'read-access-changed' }]);
-    expect(kept).not.toHaveBeenCalled();
+    await expect(kept.mock.results[0]?.value).rejects.toThrow();
     state.armed = false;
     await prepare(rig, { mask: true });
-    expect(kept).toHaveBeenCalledTimes(1);
+    await expect(kept.mock.results[1]?.value).resolves.toEqual({ usedUp: [] });
+  });
+
+  it.each(CHANGES)('keeps no approval when %s while the approval waits for the lock of the person', async (_case, changed) => {
+    reset();
+    let person = holding(false);
+    const store = seeded();
+    const add = store.addLookupApproval.bind(store);
+    store.addLookupApproval = (...call) => {
+      person = changed(person);
+      return add(...call);
+    };
+    const rig = await started({ policy: revealingPolicy(), person: () => person, store });
+    const kept = vi.spyOn(store, 'addLookupApproval');
+    const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/prepare', payload: { investigationId: ID, destinationId: 'outside-one', ref: { entityType: 'node_a', stableId: 'A-1' }, mask: true } });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'read-access-changed' }]);
+    expect(response.body).not.toContain('approvalToken');
+    await expect(kept.mock.results[0]?.value).rejects.toThrow();
   });
 
   it('uses no approval up on a refusal to deny it', async () => {
@@ -354,6 +371,34 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
     expect(standin.requests).toEqual([]);
     expect(rig.durable.filter((event) => event.result === 'denied').map((event) => [event.action, event.sourceId])).toEqual([['lookup.send', 'demo']]);
+  });
+
+  it.each(CHANGES)('sends nothing when %s while the address of the destination is being resolved', async (_case, changed) => {
+    reset();
+    let person = holding(false);
+    const rig = await started({ policy: revealingPolicy(), person: () => person, resolve: () => {
+      person = changed(person);
+      return Promise.resolve(['127.0.0.1']);
+    } });
+    const prepared = await prepare(rig, { mask: true });
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
+    expect(standin.requests).toEqual([]);
+    expect(rig.durable.filter((event) => event.action === 'lookup.outcome').map((event) => event.detail)).toMatchObject([{ lookup: { outcome: 'cancelled', dispatched: 'no' } }]);
+  });
+
+  it('answers a person who cannot be read before the request leaves as a fault, not as a changed lookup, and sends nothing', async () => {
+    reset();
+    let down = false;
+    const rig = await started({ policy: revealingPolicy(), person: () => {
+      if (down) throw new Error('the identity store is down');
+      return holding(false);
+    }, onDurable: (event) => void (event.action === 'lookup.send' && (down = true)) });
+    const prepared = await prepare(rig, { mask: true });
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect(response.statusCode, response.body).toBe(500);
+    expect(standin.requests).toEqual([]);
+    expect(rig.durable.filter((event) => event.action === 'lookup.outcome')).toHaveLength(1);
   });
 
   it('queues the send as unconfirmed when nothing left after a withdrawn grant and that cannot be recorded', async () => {
