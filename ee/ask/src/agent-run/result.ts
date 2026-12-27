@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentRunResultResponseSchema, agentRunStatusParamsSchema, agentRunStatusQuerySchema, readViewKeys, type AuditSink, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AgentRunStatusParams, type ElementRefs, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, agentRunResultResponseSchema, agentRunStatusParamsSchema, agentRunStatusQuerySchema, readViewKeys, storedCopyOf, type AuditSink, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AgentRunStatusParams, type ElementRefs, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { viewKeysOf } from '@neburyx/ee-assistant-agent';
 import { chunksOf, refsOfReading } from '../assistant/analysis-input.js';
 import { storeThreadDelivery } from '../assistant/thread-delivery.js';
@@ -53,6 +53,14 @@ export async function readableKeys(request: ExtensionRequest, row: Pick<RunRow, 
     for (const key of viewKeysOf(refsOfReading(reading))) returned.add(key);
   }
   return returned;
+}
+
+async function checkedKeys(request: ExtensionRequest, row: Pick<RunRow, 'sourceId' | 'investigationId' | 'mask' | 'policyVersion'>, keys: readonly string[]): Promise<ReadonlySet<string>> {
+  if (request.checkStored === undefined) throw new Error('the request has no check of stored copies');
+  const { sourceId, investigationId, policyVersion: madeUnder } = row;
+  const checked = await request.checkStored({ investigationId, sourceId, madeUnder, rejectUnfinished: true }, keys.map((key) => storedCopyOf(key, sourceId)));
+  if (checked.sourceChanged) throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'record-no-longer-valid' });
+  return new Set(keys.filter((_key, at) => checked.copies[at] === 'checked'));
 }
 
 /** A count of a step or an outcome: its stored figure only when every reference of the step's own entries is readable now; otherwise unknown, with no number someone could subtract to find a hidden one. */
@@ -162,7 +170,8 @@ export function createAgentRunResultRoute(options: AgentRunResultOptions): Exten
       if (!answer.ok) throw answer.code === 'RECORD_NO_LONGER_VALID' ? new ExtensionRefusal({ code: 'CONFLICT', reason: 'record-no-longer-valid' }) : new ExtensionRefusal({ code: 'NOT_FOUND' });
       const { row } = answer;
       const keys = [...new Set([...answer.entries.flatMap((entry) => entry.references), ...answer.leads.flatMap((lead) => lead.references)])];
-      const readable = await readableKeys(request, row, keys);
+      // under a restriction the whole record is one check with one deadline, and no chunk of it is a request of its own
+      const readable = hidesTypes(request, row.sourceId) ? await checkedKeys(request, row, keys) : await readableKeys(request, row, keys);
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
       const result = resultOf(row, answer.leads, readable, labels, options.bounds, !hidesTypes(request, row.sourceId));

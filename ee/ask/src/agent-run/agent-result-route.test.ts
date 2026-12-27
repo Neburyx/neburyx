@@ -110,6 +110,8 @@ interface RigOptions {
   readonly typeHidden?: boolean;
   /** Whether the person may read the source without the mask; absent, the host cannot say. */
   readonly mayReveal?: boolean;
+  /** The source was removed or re-pointed by the time of the check of stored copies. */
+  readonly sourceChanged?: boolean;
   /** The queued audit writer rejects every event. */
   readonly queueFails?: boolean;
 }
@@ -121,6 +123,14 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
   const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
   const queued: AuditEvent[] = [];
   const audit = { record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) };
+  const checks: { readonly scope: unknown; readonly copies: number }[] = [];
+  // the host's check of stored copies: one answer for each copy, and a copy that names nothing is not one that passed
+  const checkStored: NonNullable<ExtensionRequest['checkStored']> = async (scope, copies) => {
+    checks.push({ scope, copies: copies.length });
+    if (options.failure !== undefined) throw options.failure;
+    const gone = (copy: (typeof copies)[number]): boolean => copy.entities.length + copy.relationships.length === 0 || copy.entities.some((ref) => options.hidden?.has(entityViewKey(ref)) === true);
+    return { restricted: true, sourceChanged: options.sourceChanged === true, copies: copies.map((copy) => (options.sourceChanged === true || gone(copy) ? 'unchecked' : 'checked')) };
+  };
   const route = createAgentRunResultRoute({ durable, readRecord: createRunRecordReader({ store, resolveScope, planVersion: options.planVersion ?? PLAN }), bounds: BOUNDS });
   const investigationId = options.investigationId ?? INVESTIGATION;
   const request = {
@@ -128,6 +138,7 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     params: { id: investigationId, runId: RUN },
     investigation: { id: investigationId, sourceId: SOURCE },
     readElements: gateOf(options.hidden ?? new Set(), reads, options.failure, options.failsFrom),
+    checkStored,
     packPatterns: () => options.patterns ?? { version: LIST, patterns: [{ id: 'p0', label: 'First pattern', anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } }] },
     audit,
     principalRole: 'investigator',
@@ -138,7 +149,7 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     ...(options.mayReveal === undefined ? {} : { mayReveal: async () => options.mayReveal === true }),
   } as unknown as ExtensionRequest;
   const call = async (runId = RUN): Promise<AgentRunResultResponse> => agentRunResultResponseSchema.parse(await route.handler({ ...request, params: { id: investigationId, runId } } as ExtensionRequest));
-  return { route, reads, delivered, queued, call };
+  return { route, reads, checks, delivered, queued, call };
 }
 
 const storeWith = (...rows: RunRow[]): MemoryAgentRunStore => {
@@ -213,6 +224,26 @@ describe('the result route (failure cases first)', () => {
     expect(whole.leads[0]?.count).toEqual({ quality: 'lowerBound', value: 3 });
     expect(whole.leads[0]?.text).toBe(leadTextOf({ reason: 'repeated-structure', elements: 3, partial: false, exact: false }));
     expect((await rig(storeWith(leadOver(PATTERN_HITS.slice(0, 3)))).call()).leads[0]?.count).toEqual({ quality: 'exact', value: 3 });
+  });
+
+  it('checks every key of the result as one request with one deadline for a person a type is hidden from', async () => {
+    const r = rig(storeWith(row()), { typeHidden: true });
+    await r.call();
+    expect(r.reads.calls).toEqual([]);
+    expect(r.checks).toEqual([{ scope: { investigationId: INVESTIGATION, sourceId: SOURCE, madeUnder: 'p1', rejectUnfinished: true }, copies: new Set([...SELECTED, ...PATTERN_HITS, ...GROUPED]).size }]);
+  });
+
+  it('answers why where that check could not finish, and delivers nothing', async () => {
+    const failure = new ExtensionRefusal({ code: 'QUERY_TIMEOUT', timeoutMs: 1000 });
+    const r = rig(storeWith(row()), { typeHidden: true, failure });
+    await expect(r.call()).rejects.toBe(failure);
+    expect(r.delivered).toEqual([]);
+  });
+
+  it('answers CONFLICT for a source removed or re-pointed by the time of that check, and delivers nothing', async () => {
+    const r = rig(storeWith(row()), { typeHidden: true, sourceChanged: true });
+    expect(await refusalOf(r.call())).toEqual({ code: 'CONFLICT', reason: 'record-no-longer-valid' });
+    expect(r.delivered).toEqual([]);
   });
 
   it('sends no unread label for a run that reached a limit, to a person a type is hidden from', async () => {
