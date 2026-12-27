@@ -23,7 +23,7 @@ import { screeningOfferOf, type ScreeningTurnOptions } from './screening-offer.j
 import { shareSteps, stepsOf } from './steps.js';
 import { subjectSeen } from './told.js';
 import { noDescriptionSentence, undescribedNamesOf } from './type-lines.js';
-import { checkTurnAccess, noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, noteStep, startModelCall } from './turn-audit.js';
+import { checkTurnAccess, isAccessRefusal, noteCheckRefused, type CheckRefusedReason, noteModelAnswer, noteTurn, notePropertyValuesSent, noteReplaying, noteStep, startModelCall } from './turn-audit.js';
 import type { ViewInstructions } from './view-instructions.js';
 import { holdsName } from '../case-summary/withheld-names.js';
 
@@ -639,7 +639,13 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
     } catch (error) {
       if (isAuditUnavailableError(error) || (error instanceof Error && 'code' in error && error.code === 'AUDIT_UNAVAILABLE')) throw error;
       else if (scope.request.signal.aborted) throw new Error('the request was cancelled');
-      else if (input.deadline.aborted) return { kind: 'limit', limit: 'time', reads: entries };
+      else if (input.deadline.aborted) {
+        // the loop ends on its time without waiting for a look still being made, so the person is looked at again: a refusal of their access comes before the limit
+        await scope.request.confirmPerson?.().catch((lost: unknown) => {
+          if (isAccessRefusal(lost)) throw lost;
+        });
+        return { kind: 'limit', limit: 'time', reads: entries };
+      }
       // a model call that fails after an answer stands (the one that only acknowledges it) never takes the answer away
       else if (!(error instanceof AuditedModelFailure)) throw error;
       else if (standing === undefined) return { kind: 'failed', why: failureOf(error.code) };

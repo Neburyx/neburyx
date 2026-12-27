@@ -636,6 +636,27 @@ describe('a click whose person loses access while the record of a call is writte
     expect(((await click()) as SummaryHandled).handled).toBe(refusal);
     expect(requests).toEqual([]);
   });
+
+  it('is refused, not answered as out of time, when the time of its caller is spent while the person is being read', async () => {
+    const { summarizer, store, events, requests } = summarizerWith([GOOD]);
+    const deadline = new AbortController();
+    let refuse: () => void = () => undefined;
+    let looking: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => (looking = resolve));
+    const confirmPerson = () =>
+      new Promise<void>((_, reject) => {
+        refuse = () => reject(refusal);
+        looking();
+      });
+    const click = summarizer.summarize({ ...input(), confirmPerson, deadline: deadline.signal }, new AbortController().signal).then((outcome) => ({ outcome }), (error: unknown) => ({ error }));
+    await reached;
+    deadline.abort();
+    refuse();
+    expect(await click).toMatchObject({ error: { handled: refusal } });
+    expect(requests).toEqual([]);
+    expect(store.runs[0]).toMatchObject({ outcome: 'access-changed', calls: 0 });
+    expect(closing(events)).toEqual([expect.objectContaining({ result: 'refused', detail: { summary: expect.objectContaining({ outcome: 'access-changed', calls: 0 }) } })]);
+  });
 });
 
 describe('the observer of the checks', () => {

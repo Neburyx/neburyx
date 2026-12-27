@@ -5,7 +5,9 @@ import { removeAskFolders } from '../testing/ask-folder.js';
 import { BODY, V, VIEW_BODY, answerOf, ok, rig, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 import { ceilingsOf } from './host-ceilings.js';
 import { SCREEN_LIST_TOOL } from './screen-list.js';
+import { createMemoryAssistantRunStore } from './run-store.js';
 import { createScreeningStore } from './screening-store.js';
+import { TURN_CLOSED_ACTION } from './turn-audit.js';
 import { readAssistantSettings } from './settings.js';
 import { productStarterOffer } from './starter-production.js';
 
@@ -143,5 +145,39 @@ describe('a read the assistant plans after a model decided on it, for a person w
     expect(code).toBe('ACCESS_DENIED');
     expect(r.elementReads).toHaveLength(1);
     expect(stored).toHaveLength(0);
+  });
+});
+
+/** A turn that ends on a refused look, once with time to spare and once with its time spent while the look was being made. No look is given for the end of the turn, which would refuse either way and hide what the turn itself answered. */
+async function ended(script: (who: ReturnType<typeof person>) => { readonly options: RigOptions; readonly body?: unknown }, expiring: boolean) {
+  const who = person();
+  const { options, body = BODY } = script(who);
+  const store = createMemoryAssistantRunStore();
+  const r = await rig({ ...options, runStore: store });
+  const confirmPerson = (): Promise<void> =>
+    who.confirmPerson().catch((error: unknown) => {
+      if (expiring) r.expire();
+      throw error;
+    });
+  const code = await answerOf(r.route.handler(r.request(body, { confirmPerson }))).then(
+    (answered) => answered.status as string,
+    (error: unknown) => (error instanceof ExtensionRefusal ? error.code : String(error)),
+  );
+  const closed = r.events.filter((event) => event.action === TURN_CLOSED_ACTION).map((event) => ({ result: event.result, outcome: (event.detail as { readonly turn: { readonly outcome: string } }).turn.outcome }));
+  return { code, closed, routerCalls: r.fixture.calls.length, agentCalls: r.events.filter((event) => event.action === 'assistant.agent').length, runs: store.runs.map((run) => run.outcome), elementReads: r.elementReads.length };
+}
+
+describe('the turn whose time runs out while a person whose access is lost is being checked', () => {
+  it.each([
+    ['before a read the agent’s model asked for', (who: ReturnType<typeof person>) => ({ options: { reply: viewRoute, agent: { model: deciding(who, call('view')) } }, body: VIEW_BODY })],
+    ['before the agent’s model is called again', (who: ReturnType<typeof person>) => ({ options: { reply: viewRoute, agent: { model: deciding(who, call('view'), new AIMessage('Done.')) }, elementsHold: () => void who.lose() }, body: VIEW_BODY })],
+    ['before asking which element was meant', (who: ReturnType<typeof person>) => ({ options: { reply: losing(who, ok(JSON.stringify({ route: 'clarify', intent: 'shared', role: 'id', entities: {}, candidates: ['c1', 'c2'] }))) }, body: VIEW_BODY })],
+    ['before asking which element an intent was about', (who: ReturnType<typeof person>) => ({ options: { reply: losing(who, ok('{"route":"ask","intent":"shared","entities":{},"elements":{"id":"c99"}}')) }, body: VIEW_BODY })],
+  ])('ends as refused and not as out of time %s', async (_step, script) => {
+    const inTime = await ended(script, false);
+    const late = await ended(script, true);
+    expect(inTime.code).toBe('ACCESS_DENIED');
+    expect(late).toEqual(inTime);
+    expect(late.closed).toEqual([{ result: 'failed', outcome: 'failed' }]);
   });
 });

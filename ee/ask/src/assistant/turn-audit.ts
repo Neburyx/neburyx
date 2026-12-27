@@ -533,11 +533,15 @@ function storeUnchecked(request: ExtensionRequest, notes: TurnNotes, made: Assis
   storeThread(request, notes, { ...ending, cause: ACCESS_UNCHECKED_CAUSE }, { error });
 }
 
+/** Whether an error is the refusal of a person whose access is no longer the one the work was asked under. */
+export function isAccessRefusal(error: unknown): boolean {
+  if (!(error instanceof ExtensionRefusal)) return false;
+  return error.code === 'UNAUTHENTICATED' || error.code === 'ACCESS_DENIED' || error.code === 'NOT_FOUND' || (error.code === 'CONFLICT' && error.reason === 'read-access-changed');
+}
+
 /** Whether the turn was stopped because the person's access is no longer the one it was made under. */
 function lostAccess(request: ExtensionRequest, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }): boolean {
-  const cause = request.signal.reason instanceof ExtensionRefusal ? request.signal.reason : 'error' in outcome ? outcome.error : undefined;
-  if (!(cause instanceof ExtensionRefusal)) return false;
-  return cause.code === 'UNAUTHENTICATED' || cause.code === 'ACCESS_DENIED' || cause.code === 'NOT_FOUND' || (cause.code === 'CONFLICT' && cause.reason === 'read-access-changed');
+  return isAccessRefusal(request.signal.reason instanceof ExtensionRefusal ? request.signal.reason : 'error' in outcome ? outcome.error : undefined);
 }
 
 /** Whether the closing event of the turn is stored on the durable writer; the turn's thread text and the reply texts of its record are written only when it is. */

@@ -260,10 +260,10 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
           await finalize(callsMade, 'auditFailed').catch(() => undefined);
           throw error;
         }
-        // a draft that ended with the caller's own time limit, while the client has not given up, ends as the time limit: the record and the event say so
-        if (!signal.aborted && input.deadline?.aborted === true) return record({ status: 'timeLimit', calls: callsMade }, lastChecked);
         // a refusal is of the person's access, so the click ends as refused: no read failed, and the client has not given up
         const refused = error instanceof ExtensionRefusal || stoppedByRefusal();
+        // a draft that ended with the caller's own time limit, while the client has not given up, ends as the time limit: the record and the event say so
+        if (!refused && !signal.aborted && input.deadline?.aborted === true) return record({ status: 'timeLimit', calls: callsMade }, lastChecked);
         const ended = refused ? 'access-changed' : signal.aborted ? 'cancelled' : 'error';
         // the record of the run must end, whatever the audit does; a failure of the event alone leaves the failure the click had
         await finalize(callsMade, ended);

@@ -779,6 +779,18 @@ describe('a waiting confirmation and a person whose access is lost while the tur
     return { ...made, person, disarm: () => void (armed = false) };
   }
 
+  it('ends a decision as refused, and not as out of time, when its time is spent while the look that refuses it is made', async () => {
+    // only the look before a model call is given: a look at the end of the turn would refuse either way
+    const { r, first, person } = await lostAtRead('A-9');
+    const late = (): Promise<void> =>
+      person.over.confirmPerson().catch((error: unknown) => {
+        r.expire();
+        throw error;
+      });
+    expect(await thrownBy(r.route.handler(r.request(decisionOf(first, 'confirm'), { confirmPerson: late })))).toBe(refusal);
+    expect(closings(r).at(-1)).toMatchObject({ outcome: 'failed', failureKind: 'conflict' });
+  });
+
   it.each([
     ['has changed', refusal],
     ['cannot be read', new Error('the person could not be read')],

@@ -63,7 +63,7 @@ import type { TokenKeys } from '../case-summary/token-keys.js';
 import type { AssistantThreadStore } from './thread-store.js';
 import type { AssistantSettings } from './settings.js';
 import { verdictRefusal } from './verdict-overview.js';
-import { TURN_CLOSED_ACTION, checkTurnAccess, noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnDecision, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
+import { TURN_CLOSED_ACTION, checkTurnAccess, isAccessRefusal, noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnDecision, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
 import { auditConfirmation, noteChanged, openDecision, waitingAnswer, type WaitContext } from './confirmation.js';
 import { AssistantPendingStoreError, type AssistantPendingStore } from './pending-store.js';
 import { countWords } from './words.js';
@@ -142,6 +142,11 @@ function unavailableOf(error: unknown): AssistantTurnAnswer | undefined {
     default:
       return undefined;
   }
+}
+
+/** What a turn whose time has run out answers, unless it ended on the refusal of the person's access, which comes first. */
+function timedOut(deadline: AbortSignal, error: unknown): AssistantTurnAnswer | undefined {
+  return deadline.aborted && !isAccessRefusal(error) ? { status: 'unavailable', kind: 'timeout', readStarted: true } : undefined;
 }
 
 /** The text of the thread's earlier turns for the agent: the router's own lines, and the identifiers of the elements they name, which the agent's tools take as values. */
@@ -361,7 +366,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     } catch (error) {
       if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');
-      const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+      const unavailable = unavailableOf(error) ?? timedOut(deadline, error);
       if (unavailable === undefined) throw error;
       return unavailable;
     }
@@ -422,7 +427,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       reading = await readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal }, { entities: wanted, edges: [], aggregates: [], derived: [] });
     } catch (error) {
       if (request.signal.aborted) throw new Error('the request was cancelled');
-      const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+      const unavailable = unavailableOf(error) ?? timedOut(deadline, error);
       if (unavailable === undefined) throw error;
       return unavailable;
     }
@@ -499,7 +504,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     } catch (error) {
       if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');
-      const unavailable = unavailableOf(error) ?? (run.deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+      const unavailable = unavailableOf(error) ?? timedOut(run.deadline, error);
       if (unavailable === undefined) throw error;
       return unavailable;
     }
@@ -572,7 +577,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     } catch (error) {
       if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');
-      const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+      const unavailable = unavailableOf(error) ?? timedOut(deadline, error);
       if (unavailable === undefined) throw error;
       return unavailable;
     }
@@ -658,7 +663,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       if (viewRead.ok) named = await readBackView(request, body.sourceId, viewRead.refs, readElements === undefined ? undefined : (refs) => readElements(scope, refs));
     } catch (error) {
       if (request.signal.aborted) throw new Error('the request was cancelled');
-      const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+      const unavailable = unavailableOf(error) ?? timedOut(deadline, error);
       if (unavailable === undefined) throw error;
       return unavailable;
     }
@@ -726,7 +731,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
           } catch (error) {
             if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
             if (request.signal.aborted) throw new Error('the request was cancelled');
-            const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+            const unavailable = unavailableOf(error) ?? timedOut(deadline, error);
             if (unavailable === undefined) throw error;
             return unavailable;
           }
@@ -785,7 +790,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             return await clarifyUnheld(request, access, reply, resolved.unheld, kept, routed, { ...body, viewElementKeys: viewKeys }, readElements, AbortSignal.any([request.signal, deadline]));
           } catch (error) {
             if (request.signal.aborted) throw new Error('the request was cancelled');
-            const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
+            const unavailable = unavailableOf(error) ?? timedOut(deadline, error);
             if (unavailable === undefined) throw error;
             return unavailable;
           }
