@@ -98,7 +98,8 @@ describe('CI workflow', () => {
 
   // the shard is appended to the last command of the root script: it reaches the runner, and nothing narrows what the runner runs, only if both scripts are these
   const RUNS_PACKAGE = 'pnpm --fail-if-no-match --filter @neburyx/authorization-suite mutants';
-  const runsEveryMutant = (root: string, inPackage: string) => root.split(' && ').at(-1) === RUNS_PACKAGE && !/[;|]/u.test(root) && inPackage === 'node src/run.ts';
+  const RUNS_ROOT = `pnpm --fail-if-no-match --filter "@neburyx/api..." --filter "@neburyx/authorization-suite..." build && ${RUNS_PACKAGE}`;
+  const runsEveryMutant = (root: string, inPackage: string) => root === RUNS_ROOT && inPackage === 'node src/run.ts';
   const mutantsScript = () => readPackageJson(join(repoRoot, 'tools', 'authorization-suite')).scripts?.['mutants'] ?? '';
 
   it('runs the authorization mutants in one job per shard, and the shards are all of them', () => {
@@ -116,10 +117,11 @@ describe('CI workflow', () => {
   });
 
   it.each([
-    ['the package names a path', RUNS_PACKAGE, 'node src/run.ts search'],
-    ['the root names a path', `${RUNS_PACKAGE} search`, 'node src/run.ts'],
-    ['another command comes after the runner', `${RUNS_PACKAGE} && echo done`, 'node src/run.ts'],
-    ['a failure of the runner is ignored', `${RUNS_PACKAGE} || true`, 'node src/run.ts'],
+    ['the package names a path', RUNS_ROOT, 'node src/run.ts search'],
+    ['the root names a path', `${RUNS_ROOT} search`, 'node src/run.ts'],
+    ['the root leaves before the runner starts', `exit 0 && ${RUNS_ROOT}`, 'node src/run.ts'],
+    ['another command comes after the runner', `${RUNS_ROOT} && echo done`, 'node src/run.ts'],
+    ['a failure of the runner is ignored', `${RUNS_ROOT} || true`, 'node src/run.ts'],
   ])('would tell that not every mutant runs when %s', (_name, root, inPackage) => {
     expect(runsEveryMutant(root, inPackage)).toBe(false);
   });
