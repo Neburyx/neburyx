@@ -986,11 +986,16 @@ describe('an approval made under other access, or for a source since changed', (
     expect(rig.queued.filter((event) => event.result === 'denied' && event.action === 'entity.load')).toMatchObject([{ sourceId: 'demo' }]);
   });
 
-  it('reads and sends nothing when the access cannot be decided, and leaves the approval to be sent', async () => {
+  it.each([
+    ['failing', () => Promise.reject(new Error('the policy is down'))],
+    ['answering that it could not decide', () => Promise.resolve({ allowed: false, reason: 'policy-unavailable' })],
+    ['answering in no shape at all', () => Promise.resolve({})],
+  ])('reads and sends nothing with the policy %s, and leaves the approval to be sent', async (_form, broken) => {
     reset();
     const failing = { on: false };
     const inner = revealingPolicy();
-    const policy: PolicyProvider = { ...inner, decideSource: (request) => (failing.on ? Promise.reject(new Error('the policy is down')) : (inner.decideSource as NonNullable<PolicyProvider['decideSource']>)(request)) };
+    const decide = inner.decideSource as NonNullable<PolicyProvider['decideSource']>;
+    const policy: PolicyProvider = { ...inner, decideSource: (request) => (failing.on ? (broken() as ReturnType<typeof decide>) : decide(request)) };
     const rig = await started({ policy, person: () => signedIn() });
     const prepared = await prepare(rig);
     const reads = rig.executor.calls.length;
@@ -998,6 +1003,7 @@ describe('an approval made under other access, or for a source since changed', (
     const response = await sendOf(rig, prepared.approvalToken, { mask: false });
     expect([response.statusCode, errorOf(response).code]).toEqual([500, 'INTERNAL_ERROR']);
     expectNothing(rig, reads);
+    expect([...rig.queued, ...rig.durable].filter((event) => event.result === 'denied')).toEqual([]);
     failing.on = false;
     expect((await sendOf(rig, prepared.approvalToken, { mask: false })).statusCode).toBe(200);
   });

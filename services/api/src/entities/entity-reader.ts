@@ -16,6 +16,8 @@ interface EntityReadRequest {
   readonly mask: boolean;
   /** Set by the route that is the request's own; an inner read for another request leaves it out. */
   readonly rate?: 'count';
+  /** As the grant check's own: a policy that could not answer fails the read and records nothing. */
+  readonly unanswered?: 'fault';
   /** The view of the request this read is a part of: a policy that no longer answers as it did for it throws `CONFLICT`. */
   readonly plannedFrom?: PlannedFrom;
   /** Aborted when the client gives up the request. */

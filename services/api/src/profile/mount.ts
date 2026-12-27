@@ -209,7 +209,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const unmarkedRunner = signal === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId, signal, ...(look === undefined ? {} : { confirmPerson: look }) });
             const askRunner = unmarkedRunner === undefined ? undefined : markAskRunner(unmarkedRunner);
             return {
-              ...(mount.idempotency === undefined ? {} : { policyVersion: sourceVersionFor(mount.idempotency, principal), sourceReadable: sourceReadableOf(mount.idempotency, principal), mayReveal: mayRevealOf(mount.idempotency, principal), sourceGranted: sourceGrantedOf(mount.idempotency, principal), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
+              ...(mount.idempotency === undefined ? {} : { policyVersion: sourceVersionFor(mount.idempotency, principal), sourceReadable: sourceReadableOf(mount.idempotency, principal), mayReveal: mayRevealOf(mount.idempotency, principal), sourceGranted: sourceGrantedOf(mount.idempotency, principal, () => request.log.warn({ event: 'identity.source_check_failed' }, 'whether the person may read the source could not be read; the request is not run')), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
               ...(askSourceReadable === undefined ? {} : { askSourceReadable }),
               ...(askPatterns === undefined ? {} : { askPatterns }),
               ...(askPatternFind === undefined ? {} : { askPatternFind }),
@@ -446,8 +446,19 @@ function mayRevealOf(idempotency: ExtensionIdempotency, principal: Principal): (
   };
 }
 
-function sourceGrantedOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
-  return async (sourceId) => (await decisionFor(idempotency, principal, sourceId)).allowed;
+/** A policy that could not answer has refused nothing: it is a fault of the request, so that nothing is taken from the person for it. */
+function sourceGrantedOf(idempotency: ExtensionIdempotency, principal: Principal, unanswered: () => void): (sourceId: string) => Promise<boolean> {
+  return async (sourceId) => {
+    const decision = await decisionFor(idempotency, principal, sourceId).catch((error: unknown) => {
+      unanswered();
+      throw error;
+    });
+    if (!decision.allowed && decision.reason === 'policy-unavailable') {
+      unanswered();
+      throw new AppError('INTERNAL_ERROR');
+    }
+    return decision.allowed;
+  };
 }
 
 function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<string> {

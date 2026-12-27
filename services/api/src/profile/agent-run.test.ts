@@ -1,5 +1,6 @@
 import { agentRunResultResponseSchema, assistantStepAuditDetailSchema, entityViewKey } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import { communitySeams } from '../seams/community-seams.js';
 import { PACKS } from '../testing/pack-fixtures.js';
 import { packRig, STEP_ACTION, TITLE_VALUE, type PackRig } from '../testing/agent-pack-rig.js';
 
@@ -145,6 +146,35 @@ describe.each(PACKS.map((pack) => [pack] as const))('a full run of the fixed pla
     expect(row?.entries.filter((entry) => entry.stepKey === 'widen' && entry.tool === 'expand').length).toBeGreaterThan(0);
     await expectOneEventPerCall(rig, runId);
     await expectNoValue(rig, runId);
+    await rig.stop();
+  });
+});
+
+describe('a waiting run whose source the policy cannot decide on', () => {
+  it.each([
+    ['answers that it could not decide', { allowed: false, reason: 'policy-unavailable' }],
+    ['answers in no shape at all', {}],
+  ])('is a fault where the policy %s: nothing is sent, the run keeps waiting and no refusal is recorded', async (_form, answer) => {
+    const [pack] = PACKS;
+    if (pack === undefined) throw new Error('no pack');
+    const failing = { on: false };
+    const base = communitySeams().policy;
+    const policy = { ...base, authorizeSource: (request: Parameters<typeof base.authorizeSource>[0]) => (failing.on ? (Promise.resolve(answer) as ReturnType<typeof base.authorizeSource>) : base.authorizeSource(request)) };
+    const rig = await packRig(pack, { NEBURYX_AGENT_HEAVY_STEP_PERCENT: '1' }, undefined, undefined, { policy });
+    const runId = await rig.begin();
+    await vi.waitFor(() => expect(rig.runs().waiting(runId)).toBeDefined(), { timeout: 10_000, interval: 10 });
+    const url = `${rig.url}/${runId}/continuation`;
+    const { waitId } = (await rig.app.app.inject({ url })).json() as { waitId: string };
+    failing.on = true;
+    const confirm = () => rig.app.app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload: { waitId, decision: 'confirm' } });
+    for (const refused of [await confirm(), await rig.app.app.inject({ url: `${rig.url}/${runId}` }), await rig.app.app.inject({ url })]) {
+      expect(refused.statusCode, refused.body).toBe(500);
+      expect(refused.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    }
+    failing.on = false;
+    expect(rig.runs().waiting(runId)).toBeDefined();
+    expect(rig.durable.filter((event) => event.result === 'denied')).toEqual([]);
+    expect((await confirm()).statusCode).toBe(202);
     await rig.stop();
   });
 });

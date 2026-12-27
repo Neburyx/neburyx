@@ -25,6 +25,8 @@ interface SourceAccessCall {
   readonly auditAction?: string;
   /** Counts the call as one request once the person may read the source: the shorthand for `require`, then `admit`. Only the call that is the request's own sets it. */
   readonly rate?: 'count';
+  /** A policy that could not answer fails the call and records nothing, for a caller that would take something from the person on a refusal. */
+  readonly unanswered?: 'fault';
 }
 
 /** The grant check of a caller that records its own refusal. */
@@ -173,6 +175,10 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     const source = deps.mapping.sources.find((candidate) => candidate.id === call.sourceId);
     // asked for an ID no source has too, so that a policy that fails answers both alike
     const decision = await decisionOn(call);
+    if (call.unanswered === 'fault' && !decision.allowed && decision.reason === 'policy-unavailable') {
+      deps.logger.warn({ event: 'identity.source_check_failed', traceId: call.traceId }, 'whether the person may read the source could not be read; the request is not run');
+      throw new AppError('INTERNAL_ERROR');
+    }
     if (source === undefined || !decision.allowed) return refuse(call, source !== undefined);
     // an answer can be made from this decision alone, a cached count or a refused type among them, so it is held as a read's is
     holdDecision(call.sourceId, { restriction: restrictionOf(decision), policyVersion: decision.policyVersion });

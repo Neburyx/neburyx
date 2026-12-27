@@ -93,7 +93,7 @@ export function createLookupSender(deps: Deps): LookupSender {
     if (source === undefined) return false;
     let version: string;
     try {
-      version = await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.id });
+      version = await deps.access.require({ traceId: call.traceId, principal: call.principal, sourceId: source.id, unanswered: 'fault' });
     } catch (error) {
       if (error instanceof AppError && error.code === 'NOT_FOUND') throw changed();
       throw error;
@@ -137,7 +137,7 @@ export function createLookupSender(deps: Deps): LookupSender {
       if (stored === undefined || stored.investigation.sourceId !== approval.sourceId || readOnlyStatusOf(stored.investigation.status) !== undefined || sourceStateOf(deps.mapping, stored.investigation) !== 'available') throw changed();
       let node;
       try {
-        node = await deps.entities.read({ traceId: call.traceId, principal, sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId, mask: approval.mask, rate: 'count', signal: call.signal });
+        node = await deps.entities.read({ traceId: call.traceId, principal, sourceId: approval.sourceId, entityType: approval.entityType, stableId: approval.stableId, mask: approval.mask, rate: 'count', unanswered: 'fault', signal: call.signal });
       } catch (error) {
         if (error instanceof AppError && (error.code === 'NOT_FOUND' || error.code === 'ACCESS_DENIED')) throw changed();
         throw error;
