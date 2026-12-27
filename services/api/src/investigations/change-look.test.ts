@@ -69,6 +69,21 @@ describe('a change to an investigation by a person whose access changed while th
     await held.rig.stop();
   });
 
+  it('says nothing of what the investigation holds now in place of the refusal', async () => {
+    const held = await started();
+    const at = await held.state();
+    expect((await held.send('POST', '/status', { expectedVersion: at.version, status: 'closed' })).statusCode).toBe(200);
+    const closed = await held.state();
+    held.person.now = CHANGED;
+    const answer = await held.send('PUT', '', { expectedVersion: closed.version, title: 'Second title' });
+    held.person.now = STARTED;
+    expect([answer.statusCode, answer.json()]).toMatchObject([409, { error: { details: { reason: 'read-access-changed' } } }]);
+    expect(answer.body).not.toContain('closed');
+    // the person as they were is told the status, so the assertion above can fail
+    expect((await held.send('PUT', '', { expectedVersion: closed.version, title: 'Second title' })).body).toContain('closed');
+    await held.rig.stop();
+  });
+
   it.each(CHANGES)('makes %s while nothing changed, so the refusal above can fail', async (_name, change) => {
     const held = await started();
     const before = await held.state();
@@ -245,6 +260,54 @@ describe('a request sent again with its key by a person whose access changed', (
     const answer = await held.rig.create(id, asked, key);
     expect([answer.statusCode, answer.json()], answer.body).toMatchObject([409, { error: { details: { reason: 'read-access-changed' } } }]);
     expect(readdirSync(held.rig.directory)).toHaveLength(1);
+    await held.rig.stop();
+  });
+});
+
+/** The application with one investigation, and one person the test can change, or fail to be read, while an export is being made. */
+async function exporting() {
+  const person = { now: STARTED, unread: false };
+  const again = (): Promise<Principal> => (person.unread ? Promise.reject(new Error('the person cannot be read')) : Promise.resolve(person.now));
+  const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve({ ...STARTED }), again } });
+  const { id } = await rig.open();
+  const key = rig.newKey();
+  const create = () => rig.create(id, { kind: 'view', format: 'json', entities: [el('widget', 'W-1')] }, key);
+  return { rig, person, create };
+}
+
+describe('an export whose person changes, or cannot be read, once the file is made', () => {
+  it('withholds the answer when the change comes while the answer is being kept, and makes no second file', async () => {
+    const held = await exporting();
+    const finish = held.rig.store.finishIdempotent;
+    held.rig.store.finishIdempotent = async (...kept) => {
+      held.person.now = CHANGED;
+      await finish(...kept);
+    };
+    const answer = await held.create();
+    held.rig.store.finishIdempotent = finish;
+    expect([answer.statusCode, answer.json()]).toMatchObject([409, { error: { details: { reason: 'read-access-changed' } } }]);
+    expect(answer.body).not.toContain('neburyx-export-');
+    held.person.now = STARTED;
+    const retried = await held.create();
+    expect([retried.statusCode, retried.json()]).toMatchObject([409, { error: { details: { reason: 'read-access-changed' } } }]);
+    expect(held.rig.store.exports.rows).toHaveLength(1);
+    await held.rig.stop();
+  });
+
+  it('keeps under the key the file that was made when the person cannot be read after it', async () => {
+    const held = await exporting();
+    const complete = held.rig.store.completeExport;
+    held.rig.store.completeExport = async (...made) => {
+      const done = await complete(...made);
+      held.person.unread = true;
+      return done;
+    };
+    expect((await held.create()).statusCode).toBe(500);
+    held.rig.store.completeExport = complete;
+    held.person.unread = false;
+    const retried = await held.create();
+    expect([retried.statusCode, retried.headers['idempotent-replay']]).toEqual([201, 'true']);
+    expect(held.rig.store.exports.rows).toHaveLength(1);
     await held.rig.stop();
   });
 });

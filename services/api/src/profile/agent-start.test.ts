@@ -385,6 +385,62 @@ describe('an action on a run by a person whose access changed while the request 
   });
 });
 
+describe('a start refused for a run already in progress, to a person whose access changes while the request runs', () => {
+  const VIEWER = { ...LOCAL_PRINCIPAL, role: 'viewer' as const };
+
+  /** A rig with one run in progress, whose person is the one the request arrived with until the test says they changed. */
+  async function busy() {
+    const held = heldReads();
+    const person = { changed: false };
+    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(LOCAL_PRINCIPAL), again: () => Promise.resolve(person.changed ? VIEWER : LOCAL_PRINCIPAL) } });
+    const { runId } = (await rig.start()).json() as { runId: string };
+    const stop = async () => {
+      held.release();
+      await rig.stop();
+    };
+    return { rig, person, runId, stop };
+  }
+
+  it('names no run, and keeps nothing under the key', async () => {
+    const { rig, person, runId, stop } = await busy();
+    try {
+      const insert = rig.runs.insert;
+      rig.runs.insert = async (...run) => {
+        const answer = await insert(...run);
+        person.changed = true;
+        return answer;
+      };
+      const key = newKey();
+      const refused = await rig.start(undefined, key);
+      expectRefusal(refused, 409, 'CONFLICT', true, { reason: 'read-access-changed' });
+      expect(refused.body).not.toContain(runId);
+
+      rig.runs.insert = insert;
+      person.changed = false;
+      const retried = await rig.start(undefined, key);
+      expect(retried.headers['idempotent-replay']).toBeUndefined();
+      expect(retried.json()).toMatchObject({ error: { details: { reason: 'run-in-progress', runId } } });
+    } finally {
+      await stop();
+    }
+  });
+
+  it('withholds a stored one that is sent again, with no header of a repeat', async () => {
+    const { rig, person, runId, stop } = await busy();
+    try {
+      const key = newKey();
+      expect((await rig.start(undefined, key)).json()).toMatchObject({ error: { details: { reason: 'run-in-progress', runId } } });
+      person.changed = true;
+      const replay = await rig.start(undefined, key);
+      expectRefusal(replay, 409, 'CONFLICT', true, { reason: 'read-access-changed' });
+      expect(replay.headers['idempotent-replay']).toBeUndefined();
+      expect(replay.body).not.toContain(runId);
+    } finally {
+      await stop();
+    }
+  });
+});
+
 describe('a start by a person the policy masks', () => {
   it.each([[{}], [{ mask: false }]])('that asks %j makes a masked run: its reads through the gate and its record carry the mask', async (asked) => {
     const scopes: boolean[] = [];

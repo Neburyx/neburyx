@@ -80,8 +80,12 @@ interface Call {
   readonly stillReadable?: () => Promise<boolean | 'unavailable'>;
   /** Whether the look at the person of this request refused it: what it answers is of that moment, so nothing is kept and a retry runs again. */
   readonly lookRefused?: () => boolean;
-  /** The look before release, taken before the answer of the work is kept: a refusal here keeps no answer. */
+  /** The look at the person before the answer of the work is kept: a refusal here keeps no answer. It does not count as the look before release. */
   readonly beforeKeeping?: () => Promise<void>;
+  /** The look before release, made once the answer is kept: a change that came while it was being kept is withheld here. */
+  readonly beforeRelease?: () => Promise<void>;
+  /** What is thrown in place of an error that says something stored: the refusal, for a person who has changed. */
+  readonly inPlaceOf?: (error: unknown) => Promise<unknown>;
   /** True where the work stores something a repeat must not make again. */
   readonly commits?: boolean;
   readonly onReplay?: () => Promise<void>;
@@ -173,22 +177,30 @@ export async function runOnce(
   }
   if (started.outcome === 'replay') return replayed(call, started, decision, policyVersion);
   const note: RefusalNote = { traceId: call.traceId };
-  let worked = false;
+  // the answer of work that is to be kept
+  let made: Answer | undefined;
   try {
     const answer = await withRefusalNote(note, work);
     if (answer.forget === true) await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
     else {
-      worked = true;
+      made = answer;
       await call.beforeKeeping?.();
       await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, answer.statusCode, answer.body, note.denied);
+      await call.beforeRelease?.();
     }
     return answer;
-  } catch (error) {
+  } catch (thrown) {
+    // asked before anything is kept: an error that says something stored is not kept for a person who has changed
+    const error = call.inPlaceOf === undefined ? thrown : await call.inPlaceOf(thrown).catch((unread: unknown) => unread);
     const refused = call.lookRefused?.() === true;
-    // what the work stored stays, so a repeat is told of the change and does not do the work again
-    const kept = refused && worked && call.commits === true;
-    const failure = describeFailure(kept ? new AppError('CONFLICT', { reason: 'read-access-changed' }) : error);
-    if (failure === undefined || failure.statusCode >= SERVER_ERROR || (refused && !kept)) {
+    // what the work stored stays whatever became of the request, so the key keeps an answer for it and a repeat does not do the work again: the one that was made, or the change for a person it was refused
+    if (made !== undefined && call.commits === true) {
+      const kept = refused ? describeFailure(new AppError('CONFLICT', { reason: 'read-access-changed' })) : made;
+      if (kept !== undefined) await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, kept.statusCode, kept.body, note.denied).catch(() => undefined);
+      throw error;
+    }
+    const failure = describeFailure(error);
+    if (failure === undefined || failure.statusCode >= SERVER_ERROR || refused) {
       await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
       throw error;
     }

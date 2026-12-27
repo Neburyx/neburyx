@@ -1,5 +1,6 @@
 import type { AccessDeniedReason, AuditEvent, PrincipalResolver } from '@neburyx/contracts';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { IDEMPOTENT_REPLAY_HEADER } from '../exports/idempotency.js';
 import { noteWithheld } from '../audit/delivery.js';
 import { AppError, detailsOf } from '../errors.js';
 import type { AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
@@ -68,6 +69,14 @@ interface State {
 const HEADERS_OF_AN_ANSWER = ['content-disposition', 'location', 'etag', 'idempotent-replay'];
 /** Details of an error that say something stored or read, so that the error is released like an answer. */
 const DETAILS_OF_WHAT_IS_STORED = ['runId', 'savedAt', 'status', 'sourceState', 'retained', 'requested', 'property'];
+
+const saysWhatIsStored = (details: unknown): boolean => typeof details === 'object' && details !== null && DETAILS_OF_WHAT_IS_STORED.some((key) => key in details);
+
+/** Whether an error being sent is a stored one given again that says something stored, which is released like an answer. */
+function repeatsWhatIsStored(reply: FastifyReply, payload: unknown): boolean {
+  if (!reply.hasHeader(IDEMPOTENT_REPLAY_HEADER) || typeof payload !== 'string') return false;
+  return saysWhatIsStored((JSON.parse(payload) as { readonly error?: { readonly details?: unknown } }).error?.details);
+}
 
 export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseCheck {
   const states = new WeakMap<FastifyRequest, State>();
@@ -181,8 +190,7 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
       },
       refused: () => states.get(request)?.refusal !== undefined,
       async refusedInPlaceOf(error) {
-        const details = detailsOf(error);
-        if (typeof details !== 'object' || details === null || !DETAILS_OF_WHAT_IS_STORED.some((key) => key in details)) return error;
+        if (!saysWhatIsStored(detailsOf(error))) return error;
         return confirm(request).then(
           () => error,
           (refusal: unknown) => refusal,
@@ -192,8 +200,9 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
   }
 
   app.addHook('onSend', async (request, reply, payload) => {
-    // an error releases nothing that was read, and no answer of a sign-in route does
-    if (reply.statusCode >= 400 || request.routeOptions.config.signIn === true || states.get(request)?.released === true) return payload;
+    // no answer of a sign-in route releases anything that was read, and an error does only where it is a stored one that says something stored
+    if (request.routeOptions.config.signIn === true || states.get(request)?.released === true) return payload;
+    if (reply.statusCode >= 400 && !repeatsWhatIsStored(reply, payload)) return payload;
     try {
       await confirm(request);
     } catch (error) {

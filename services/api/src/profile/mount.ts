@@ -390,7 +390,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               traceId: request.id,
               sourceConfigured: () => idempotency.stillReadable(sourceId),
               lookRefused: () => release?.refused() === true,
-              ...(release === undefined ? {} : { beforeKeeping: () => release.confirmForRelease() }),
+              ...(release === undefined ? {} : { beforeKeeping: () => release.confirm(), beforeRelease: () => release.confirmForRelease(), inPlaceOf: (error: unknown) => release.refusedInPlaceOf(error) }),
               ...(route.idempotent.commits === true ? { commits: true } : {}),
               ...(recheck === undefined ? {} : { stillReadable: () => recheck(build()) }),
               ...(restricted === undefined
