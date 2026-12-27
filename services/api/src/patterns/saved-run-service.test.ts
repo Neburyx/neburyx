@@ -35,6 +35,8 @@ interface Options {
   readonly probes?: ReadonlyMap<string, TemplateProbe>;
   readonly deny?: boolean;
   readonly failRecord?: boolean;
+  /** Called as the store takes the write of the time of a run, so while that write is under way. */
+  readonly whileWriting?: () => void;
   readonly patternRows?: readonly Record<string, unknown>[];
   /** What the owner's decision restricts, as only a test policy does. */
   readonly hidden?: Hidden;
@@ -70,7 +72,12 @@ function rig(options: Options = {}) {
   const patternRuns = createPatternRunService({ gate: parts.gate, access, now: () => NOW, probes });
   const templateRuns = createTemplateRunService({ gate: parts.gate, mapping, access, now: () => NOW, probes });
   const patterns: MemoryPatterns = memoryPatterns();
-  const store: Pick<PatternStore, 'readRunnablePattern' | 'recordPatternRun'> = options.failRecord === true ? { readRunnablePattern: patterns.readRunnablePattern, recordPatternRun: () => Promise.reject(new Error('the store is down')) } : patterns;
+  const recordPatternRun: PatternStore['recordPatternRun'] = (id, ownerId, beforeWrite) => {
+    if (options.failRecord === true) return Promise.reject(new Error('the store is down'));
+    options.whileWriting?.();
+    return patterns.recordPatternRun(id, ownerId, beforeWrite);
+  };
+  const store: Pick<PatternStore, 'readRunnablePattern' | 'recordPatternRun'> = { readRunnablePattern: patterns.readRunnablePattern, recordPatternRun };
   const warned: unknown[] = [];
   const service = createSavedPatternRunService({ store, mapping, access, references: createStoredReferences(mapping, TEST_REFERENCE_KEYS), patternRuns, templateRuns, logger: { warn: (fields: unknown) => void warned.push(fields) } as never });
   const audit = { record: () => Promise.resolve() };
@@ -288,6 +295,19 @@ describe('running a saved pattern: the time of the last run', () => {
     const answer = await saveRun(await save());
     expect(answer.status).toBe('ok');
     expect(warned).toMatchObject([{ event: 'pattern.last_run_failed' }]);
+  });
+});
+
+describe('running a saved pattern for a person whose access changes while the time of the run is being written', () => {
+  it('keeps no time of the run and gives the refusal of the look, which the failure of the write does not stand for', async () => {
+    let lost = false;
+    const refusal = new AppError('CONFLICT', { reason: 'read-access-changed' });
+    const beforeWrite = (): Promise<void> => (lost ? Promise.reject(refusal) : Promise.resolve());
+    const { saveRun, save, patterns, warned } = rig({ whileWriting: () => void (lost = true) });
+    const row = await save();
+    await expect(saveRun(row, { beforeWrite })).rejects.toBe(refusal);
+    expect((await patterns.readPattern(row.id, OWNER.id))?.lastRunAt).toBeNull();
+    expect(warned).toEqual([]);
   });
 });
 

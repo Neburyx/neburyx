@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { agentPlanResponseSchema, entityViewKey, investigationResponseSchema, openInvestigationResponseSchema } from '@neburyx/contracts';
+import { agentPlanResponseSchema, entityViewKey, investigationResponseSchema, openInvestigationResponseSchema, savedPatternSchema } from '@neburyx/contracts';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createLookupTransport } from '../lookup/transport.js';
@@ -200,5 +200,27 @@ describe('the claim of a lookup approval that waits for its row while the person
     expect(await approvals()).toEqual(before);
     expect(standin.requests).toHaveLength(0);
     expect(await done(of.installation, '^lookup\\.(send|outcome|approval|unconfirmed)')).toEqual([]);
+  });
+});
+
+describe('the write of the time of a saved run that waits for the row of the pattern while the person changes', () => {
+  const definition = { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] };
+  const keyed = () => ({ 'idempotency-key': `write-lock-${randomUUID()}` });
+
+  it('keeps no time of the run and releases no result', async () => {
+    const of = await signedIn();
+    const saved = await of.call(send('POST', '/v1/patterns', { sourceId: 'demo', kind: 'definition', name: 'A pattern', definition }, keyed()));
+    const pattern = savedPatternSchema.parse(saved.json()).id;
+    const run = () => send('POST', `/v1/patterns/${pattern}/run`, { anchor: { entityType: 'widget', stableId: 'W-1' } }, keyed());
+    const lastRunAt = async () => (await of.installation.sql('SELECT last_run_at FROM saved_patterns WHERE id = $1', [pattern]))[0]?.['last_run_at'];
+
+    const first = await of.call(run());
+    expect(first.statusCode, first.body).toBe(200);
+    const recorded = await lastRunAt();
+    expect(recorded, 'a run while nothing changed is recorded').not.toBeNull();
+
+    const answer = await changedWhileWaiting(of, ['SELECT 1 FROM saved_patterns WHERE id = $1 FOR UPDATE', [pattern]], run());
+    expect(shapeOf(answer), answer.body).toEqual(CHANGED);
+    expect(await lastRunAt()).toEqual(recorded);
   });
 });

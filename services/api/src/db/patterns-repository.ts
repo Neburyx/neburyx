@@ -146,7 +146,7 @@ export interface PatternStore {
   /** The live pattern a person may run: their own, or one whose visibility is `shared`, whoever owns it (the row says who). Another person's private pattern, a deleted one, an unknown id and an id that is not a uuid are `undefined`. */
   readRunnablePattern(id: string, principalId: string): Promise<PatternRow | undefined>;
   /** Records that the owner ran the pattern: `last_run_at` is now. It is a use and not an edit: the version, `updated_at` and the events are not touched. False, with nothing written, for anyone but the owner, a deleted pattern and an unknown id. */
-  recordPatternRun(id: string, ownerId: string): Promise<boolean>;
+  recordPatternRun(id: string, ownerId: string, beforeWrite?: () => Promise<void>): Promise<boolean>;
   /** Copies a pattern the caller may see into a private pattern of theirs on the same source, under the caller's lock for the source and a share lock on the original, and records a `copied` event for the copy and one for the original. */
   copyPattern(copy: PatternCopy, context: PatternWriteContext): Promise<PatternCopyResult>;
   /** Changes the owner's pattern in one transaction under a lock on its row: the owner's live pattern, then the version, then the write and its `changed` event. A stale version writes nothing. */
@@ -216,7 +216,7 @@ export function createPatternStore(pool: pg.Pool): PatternStore {
     listOwnPatterns: (query) => listOwnPatterns(pool, query),
     readPattern: (id, ownerId) => readPattern(pool, id, ownerId),
     readRunnablePattern: (id, principalId) => readRunnablePattern(pool, id, principalId),
-    recordPatternRun: (id, ownerId) => recordPatternRun(pool, id, ownerId),
+    recordPatternRun: (id, ownerId, beforeWrite) => recordPatternRun(pool, id, ownerId, beforeWrite),
     copyPattern: (copy, context) => copyPattern(pool, copy, context),
     changePattern: (change, context) => changePattern(pool, change, context),
     deletePattern: (deletion, context) => deletePattern(pool, deletion, context),
@@ -292,10 +292,14 @@ async function readRunnablePattern(pool: pg.Pool, id: string, principalId: strin
   return record === undefined ? undefined : patternRowOf(record);
 }
 
-async function recordPatternRun(pool: pg.Pool, id: string, ownerId: string): Promise<boolean> {
+async function recordPatternRun(pool: pg.Pool, id: string, ownerId: string, beforeWrite?: () => Promise<void>): Promise<boolean> {
   if (!PATTERN_ID_TEXT.test(id) || !PATTERN_ID_TEXT.test(ownerId)) return false;
-  const done = await pool.query('UPDATE saved_patterns SET last_run_at = now() WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL', [id, ownerId]);
-  return (done.rowCount ?? 0) > 0;
+  return inTransaction(pool, async (client) => {
+    const done = await client.query('UPDATE saved_patterns SET last_run_at = now() WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL', [id, ownerId]);
+    // asked with the row held, so that it is of the person as they are when the time is kept
+    await beforeWrite?.();
+    return (done.rowCount ?? 0) > 0;
+  });
 }
 
 const NAME_INDEX = 'saved_patterns_owner_name';

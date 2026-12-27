@@ -112,11 +112,12 @@ export function memoryPatterns(options: MemoryPatternOptions = {}): MemoryPatter
     },
     readPattern: (id, ownerId) => Promise.resolve(live(id, ownerId)),
     readRunnablePattern: (id, principalId) => Promise.resolve(visible(id, principalId)),
-    recordPatternRun(id, ownerId) {
+    async recordPatternRun(id, ownerId, beforeWrite) {
       const held = live(id, ownerId);
-      if (held === undefined) return Promise.resolve(false);
+      await beforeWrite?.();
+      if (held === undefined) return false;
       replace({ ...held, lastRunAt: new Date(Date.UTC(2026, 10, 12, 12, 0, 0) + runs++ * 1000).toISOString() });
-      return Promise.resolve(true);
+      return true;
     },
     async changePattern(change: PatternChange, context) {
       const held = live(change.id, change.ownerId);

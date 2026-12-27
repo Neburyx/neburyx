@@ -61,6 +61,21 @@ export function createSavedPatternRunService(deps: {
   readonly templateRuns: TemplateRunService;
   readonly logger: Pick<FastifyBaseLogger, 'warn'>;
 }): SavedPatternRunService {
+  /** A failure to record the time is logged and no more; what the look inside the write refused is the answer of the run. */
+  async function recordRun(patternId: string, ownerId: string, beforeWrite: (() => Promise<void>) | undefined): Promise<void> {
+    let refused: { readonly error: unknown } | undefined;
+    const look = beforeWrite === undefined ? undefined : () => beforeWrite().catch((error: unknown) => {
+      refused = { error };
+      throw error;
+    });
+    try {
+      await deps.store.recordPatternRun(patternId, ownerId, look);
+    } catch (error) {
+      if (refused !== undefined) throw refused.error;
+      deps.logger.warn({ event: 'pattern.last_run_failed', patternId, error: error instanceof Error ? error.name : 'unknown' }, 'the time of the last run was not recorded');
+    }
+  }
+
   return {
     async find({ principal, id }) {
       const row = await deps.store.readRunnablePattern(id, principal.id);
@@ -96,12 +111,7 @@ export function createSavedPatternRunService(deps: {
           ? await deps.patternRuns.run({ ...run, definition: row.definition, anchor, limit: call.limit, cursor: call.cursor })
           : await deps.templateRuns.run({ ...run, id: row.presetId ?? '', params: { ...row.params, ...(call.limit === undefined ? {} : { limit: call.limit }), ref: anchor } });
       if (answer.status === 'ok' && call.cursor === undefined && row.ownerId === principal.id) {
-        await call.beforeWrite?.();
-        try {
-          await deps.store.recordPatternRun(row.id, principal.id);
-        } catch (error) {
-          deps.logger.warn({ event: 'pattern.last_run_failed', patternId: row.id, error: error instanceof Error ? error.name : 'unknown' }, 'the time of the last run was not recorded');
-        }
+        await recordRun(row.id, principal.id, call.beforeWrite);
       }
       return answer;
     },
