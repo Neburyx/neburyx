@@ -65,6 +65,13 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
       const kept = payload.templates.flatMap((template, index) => (template.storable ? [{ template, index }] : []));
       const notCopied = payload.templates.length - kept.length;
       await storeCopyAttempt(options.durable, request, investigation);
+      // the application records what its look before the write refuses, so the route adds no second event for it
+      let lookRefused = false;
+      const look = request.confirmBeforeKeeping;
+      const beforeWrite = look === undefined ? undefined : (): Promise<void> => look().catch((error: unknown) => {
+        lookRefused = true;
+        throw error;
+      });
       let answer: CopyToNotesResponse;
       try {
         if (kept.length === 0) {
@@ -87,7 +94,7 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
             sentences: kept.map(({ template, index }) => ({ text: template.text, placeholders: template.placeholders, cites: [...new Set(payload.sentences[index]?.cites ?? [])].flatMap((key) => refOf(key) ?? []) })),
             inputRefs: [...payload.inputRefs],
           };
-          const stored = await aiNotes.append({ investigationId: investigation.id, expectedVersion: body.version, entry, maxRefs: request.caseSummarizer.maxElements, beforeWrite: request.confirmBeforeKeeping });
+          const stored = await aiNotes.append({ investigationId: investigation.id, expectedVersion: body.version, entry, maxRefs: request.caseSummarizer.maxElements, beforeWrite });
           answer = stored.outcome === 'already-stored' ? { copied: 0, notCopied: 0, alreadyCopied: true, version: stored.version, save: stored.save } : { copied: kept.length, notCopied, alreadyCopied: false, version: stored.version, save: stored.save };
         }
       } catch (error) {
@@ -95,7 +102,7 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
         const code = codeOf(error);
         if (code === undefined || !LOST_RIGHT.has(code)) throw error;
         // what is not found is a grant lost under the copy, which the application has recorded, or an investigation that is gone, looked up by its owner: neither is written here
-        if (code === 'NOT_FOUND') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+        if (code === 'NOT_FOUND' || lookRefused) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
         return turnAway(readOnlySchema.safeParse(error).success ? 'refused' : 'denied');
       }
       // the notes are stored and the attempt is on the durable writer: the outcome event is queued by the application, which counts and logs a failure of it, and the copy is answered

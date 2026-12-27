@@ -299,9 +299,11 @@ describe('what the AI features keep of an investigation, for a person whose acce
     const version = async () => investigationResponseSchema.parse((await held.rig.get(`/v1/investigations/${held.rig.investigationId}`)).json()).draft.version;
     const before = await version();
     held.person.now = change;
+    held.events.length = 0;
     const refused = await held.rig.copy(drafted.summaryToken, before);
     held.person.now = STARTED;
     expect(refused.statusCode, refused.body).toBe(403);
+    expect(held.events.filter((event) => event.result === 'denied').map((event) => event.action)).toEqual(['request.withheld']);
     expect([await version(), await notes()]).toEqual([before, []]);
     const given = await held.rig.copy(drafted.summaryToken, before);
     expect(given.statusCode, given.body).toBe(200);
@@ -361,10 +363,12 @@ describe('what the AI features keep of an investigation, for a person whose acce
     const version = async () => investigationResponseSchema.parse((await held.rig.get(`/v1/investigations/${held.rig.investigationId}`)).json()).draft.version;
     const before = await version();
     waiting = () => void (held.person.now = change);
+    held.events.length = 0;
     const refused = await held.rig.copy(drafted.summaryToken, before);
     waiting = undefined;
     held.person.now = STARTED;
     expect(refused.statusCode, refused.body).toBeGreaterThanOrEqual(400);
+    expect(held.events.filter((event) => event.result === 'denied').map((event) => event.action)).toEqual(['request.withheld']);
     expect([await version(), await notes()]).toEqual([before, []]);
     await held.rig.stop();
   });
