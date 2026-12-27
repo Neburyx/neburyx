@@ -58,6 +58,15 @@ describe('the pending confirmations', () => {
     expect(await store.claim(held.id, WHO, NOW + 3)).toBe('dropped');
   });
 
+  it('lets a claimed confirmation wait again, so the decision can be taken anew', async () => {
+    const store = createMemoryAssistantPendingStore();
+    const held = entry();
+    await store.add(held, NOW);
+    await store.claim(held.id, WHO, NOW + 1);
+    expect(await store.restore('u-1', { taken: held.id }, NOW + 2)).toEqual({ restored: true });
+    expect(await store.claim(held.id, WHO, NOW + 3)).toBe('claimed');
+  });
+
   it.each(['dropped', 'claimed'] as const)('never puts a %s confirmation back once the person has sent a newer message, which found nothing waiting', async (how) => {
     const store = createMemoryAssistantPendingStore();
     const held = entry();

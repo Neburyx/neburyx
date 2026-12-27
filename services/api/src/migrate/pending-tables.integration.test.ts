@@ -148,6 +148,20 @@ describe('the table of the pending confirmations of the assistant', () => {
     });
   });
 
+  it('lets a claimed confirmation wait again, and not once another of the person waits', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const held = entry();
+      await store.add(held, Date.now());
+      expect(await store.claim(held.id, WHO, Date.now())).toBe('claimed');
+      expect(await store.restore(OWNER, { taken: held.id }, Date.now())).toEqual({ restored: true });
+      expect(await store.claim(held.id, WHO, Date.now())).toBe('claimed');
+      await store.add(entry(), Date.now());
+      expect(await store.restore(OWNER, { taken: held.id }, Date.now())).toEqual({ restored: false });
+      expect(await store.claim(held.id, WHO, Date.now())).toBe('used');
+    });
+  });
+
   it('is removed with its investigation, and with a close, an archive or a delete of it, so a decision after is refused', async () => {
     for (const change of [`status = 'closed', closed_at = now()`, `status = 'archived', archived_at = now()`, `deleted_at = now()`]) {
       const database = await seeded();
