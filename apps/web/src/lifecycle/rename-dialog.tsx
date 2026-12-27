@@ -43,7 +43,7 @@ export interface RenameDialogViewProps {
   readonly onReadOnlyRefusal: () => void;
   readonly onClose: () => void;
   /** Keeps what is typed where the dialog can be taken down under it, so the next one starts with it. */
-  readonly draft?: { readonly value: string | undefined; readonly keep: (value: string | undefined) => void };
+  readonly draft?: { readonly value: string | undefined; readonly keep: (value: string | undefined) => void; readonly saved: (title: string) => void };
 }
 
 /** The "Rename investigation" dialog of the investigation on screen. */
@@ -104,7 +104,9 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
     setSending(false);
     if (result.ok) {
       onRenamed(result.value.investigation, ticket);
-      close();
+      // a title typed since, in a dialog that took this one's place, stays
+      draft?.saved(title);
+      onClose();
       return;
     }
     if (isReadOnlyRefusal(result.failure)) onReadOnlyRefusal();

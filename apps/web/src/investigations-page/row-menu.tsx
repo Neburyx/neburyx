@@ -129,7 +129,11 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
           refresh={refresh}
           onReadOnlyRefusal={() => void refresh()}
           onClose={() => setRenaming(false)}
-          draft={{ value: renames.get(item.id), keep: (value) => (value === undefined ? void renames.delete(item.id) : void renames.set(item.id, value)) }}
+          draft={{
+            value: renames.get(item.id),
+            keep: (value) => (value === undefined ? void renames.delete(item.id) : void renames.set(item.id, value)),
+            saved: (sent) => void (renames.get(item.id) === sent && renames.delete(item.id)),
+          }}
         />
       ) : null}
       {deleting && !viewOnly ? (
