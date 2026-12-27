@@ -1,6 +1,8 @@
-import type { EdgeRef, ElementRef, GraphEdge, GraphNode, StoredElements } from '@neburyx/contracts';
+import { edgeRefSchema, elementRefSchema, type EdgeRef, type ElementRef, type GraphEdge, type GraphNode, type StoredElements } from '@neburyx/contracts';
+import { z } from 'zod';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
+import { checkLimitPassed } from '../investigations/visible-items.js';
 import { decodeStored, encodeStored } from '../reference/stored-text.js';
 
 interface Conversion {
@@ -41,6 +43,17 @@ export function rowReferencesOf(references: Pick<StoredReferences, 'toStored'>, 
 }
 
 /** A row's references as the API returns them under the mapping as it is now. */
-export function apiReferencesOf(references: Pick<StoredReferences, 'entityId'>, held: StoredElements): StoredElements {
+function apiReferencesOf(references: Pick<StoredReferences, 'entityId'>, held: StoredElements): StoredElements {
   return convertedAll(held, { element: (ref) => ({ ...ref, stableId: references.entityId(ref.sourceId, ref.entityType, ref.stableId) }), own: decodeStored });
+}
+
+const storedElementsSchema = z.strictObject({ entities: z.array(elementRefSchema), relationships: z.array(edgeRefSchema) });
+
+/** A row's references for a check of all of them; `undefined` when the row does not say what its file holds in a form that one check can read. */
+export function checkableReferencesOf(references: Pick<StoredReferences, 'entityId'>, held: unknown, sourceId: string): StoredElements | undefined {
+  const parsed = storedElementsSchema.safeParse(held);
+  if (!parsed.success) return undefined;
+  const all = apiReferencesOf(references, parsed.data);
+  if ([...all.entities, ...all.relationships].some((ref) => ref.sourceId !== sourceId) || checkLimitPassed(all) !== undefined) return undefined;
+  return all;
 }

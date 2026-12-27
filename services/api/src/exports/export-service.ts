@@ -19,7 +19,7 @@ import { hasRevealPermit, isRevealPermitted } from '../masking/reveal-permit.js'
 import { personDecisionOf, type AuditEvent, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
-import { apiReferencesOf, namedByEntityTable, namedElementsOf, rowReferencesOf } from './held-references.js';
+import { checkableReferencesOf, namedByEntityTable, namedElementsOf, rowReferencesOf } from './held-references.js';
 import { withoutMemberCounts } from './unlisted-figures.js';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from './limits.js';
 import { exportHeaderOf } from './header.js';
@@ -92,10 +92,11 @@ interface Servable {
   readonly policyVersion: string;
 }
 
-/** Why the person may not have a file now. `keepsFile`: a request that asks for its values may still have it. */
+/** Why the person may not have a file now. `keepsFile`: a later request may still have it. `result` is `refused` where nothing could be decided about the person's access. */
 interface Refusal {
   readonly reason: DownloadRefusal;
   readonly keepsFile: boolean;
+  readonly result: 'denied' | 'refused';
 }
 
 function exportRecordOf(row: ExportRow): ExportRecord {
@@ -226,14 +227,14 @@ export function createExportService(deps: Deps): ExportService {
     await deps.refusalAudit.record(event).catch(() => deps.refusalAudit.failed?.(event));
   }
 
-  /** A refused download of a file, on the person's trail: queued, since nothing is handed out either way. Every reason is about the person's access or a source that changed under them, so it is `denied`. */
-  async function recordDownloadRefusal(call: { readonly traceId: string; readonly principal: Principal }, row: { readonly format: 'json' | 'csv' }, sourceId: string, refusal: DownloadRefusal): Promise<void> {
-    await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result: 'denied', sourceId, traceId: call.traceId, detail: { export: { format: row.format, refusal } } });
+  /** A refused download of a file, on the person's trail: queued, since nothing is handed out either way. */
+  async function recordDownloadRefusal(call: { readonly traceId: string; readonly principal: Principal }, row: { readonly format: 'json' | 'csv' }, sourceId: string, result: 'denied' | 'refused', refusal?: DownloadRefusal): Promise<void> {
+    await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result, sourceId, traceId: call.traceId, detail: { export: { format: row.format, ...(refusal === undefined ? {} : { refusal }) } } });
   }
 
   /** Why this person may not have the bytes of a file of theirs as things stand now, asked of the download and of the file's own record alike; no source is read. */
   async function judge(principal: Principal, row: ExportRow, investigation: { readonly sourceId: string; readonly ownerId: string }): Promise<Refusal | Servable> {
-    const deletes = (reason: DownloadRefusal): Refusal => ({ reason, keepsFile: false });
+    const deletes = (reason: DownloadRefusal): Refusal => ({ reason, keepsFile: false, result: 'denied' });
     const source = deps.mapping.sources.find((candidate) => candidate.id === investigation.sourceId);
     // an export made before the identity was recorded cannot be shown to come from the source as it is, so it is refused
     if (source === undefined || row.sourceIdentityHash === null || identityHashOf(source) !== row.sourceIdentityHash) return deletes('export-source-changed');
@@ -255,17 +256,19 @@ export function createExportService(deps: Deps): ExportService {
     // a file that was not made masked is not handed to a person the policy masks, unless this request asked for its values and that is on record
     if (row.sha256 !== null && !row.masked && decision.maskSensitive && !isRevealPermitted(principal, investigation.sourceId, decision.policyVersion)) {
       // one who may still reveal only did not ask: nothing is handed out, and the file is kept for a request that does
-      return { reason: 'access-changed', keepsFile: decision.mayReveal === true };
+      return { reason: 'access-changed', keepsFile: decision.mayReveal === true, result: 'denied' };
     }
     return { restriction: restrictionOf(decision), policyVersion: decision.policyVersion };
   }
 
   /**
-   * For a person a type is hidden from, everything the file names is read again: an element that no longer comes back to them, or a row that does not say what its file holds, refuses the file. A source that gives no
-   * answer refuses this request alone, and the file is kept.
+   * For a person a type is hidden from, everything the file names is read again. Only an element that no longer comes back to them costs the file: where nothing could be checked (the row does not say what the file holds
+   * in a readable form, it names more than one check reads, or the source gave no answer) this request is refused and the file is kept.
    */
-  async function stillHeld(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, sourceId: string, restriction: Restriction, policyVersion: string, held: StoredElements | null): Promise<boolean> {
-    if (held === null) return false;
+  async function heldRefusal(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, row: { readonly format: 'json' | 'csv'; readonly heldReferences: StoredElements | null }, sourceId: string, restriction: Restriction, policyVersion: string): Promise<Refusal | undefined> {
+    const unchecked: Refusal = { reason: 'access-changed', keepsFile: true, result: 'refused' };
+    const held = checkableReferencesOf(deps.references, row.heldReferences, sourceId);
+    if (held === undefined) return unchecked;
     let failure: AppError | undefined;
     const [result] = await checkReferences({
       traceId: call.traceId,
@@ -273,20 +276,23 @@ export function createExportService(deps: Deps): ExportService {
       sourceId,
       restriction,
       judgedUnder: policyVersion,
-      copies: [apiReferencesOf(deps.references, held)],
+      copies: [held],
       ...(call.signal === undefined ? {} : { signal: call.signal }),
       onUnchecked: (error) => {
         failure = error;
       },
     });
-    if (failure !== undefined) throw failure;
-    return result === 'checked';
+    if (failure !== undefined) {
+      await recordDownloadRefusal(call, row, sourceId, 'refused');
+      throw failure;
+    }
+    return result === 'checked' ? undefined : { reason: 'access-changed', keepsFile: false, result: 'denied' };
   }
 
-  /** A refused download: unless a request that asks for the values may still have the file, it is deleted and the export expired, and the refusal stands whatever becomes of the event. */
-  async function refuseDownload(call: { readonly traceId: string; readonly principal: Principal }, row: ExportRow & { readonly storageKey: string; readonly format: 'json' | 'csv' }, sourceId: string, { reason, keepsFile }: Refusal): Promise<never> {
+  /** A refused download: unless a later request may still have the file, it is deleted and the export expired, and the refusal stands whatever becomes of the event. */
+  async function refuseDownload(call: { readonly traceId: string; readonly principal: Principal }, row: ExportRow & { readonly storageKey: string; readonly format: 'json' | 'csv' }, sourceId: string, { reason, keepsFile, result }: Refusal): Promise<never> {
     if (!keepsFile) await expire(row.id, row.storageKey);
-    await recordDownloadRefusal(call, row, sourceId, reason);
+    await recordDownloadRefusal(call, row, sourceId, result, reason);
     throw new AppError('ACCESS_DENIED', { reason });
   }
 
@@ -444,7 +450,7 @@ export function createExportService(deps: Deps): ExportService {
       // its name and size are not told to a person its download would be refused; only a download deletes or expires
       const judged = await judge(call.principal, row, investigation);
       if (!('reason' in judged)) return record;
-      await recordDownloadRefusal(call, record, investigation.sourceId, judged.reason);
+      await recordDownloadRefusal(call, record, investigation.sourceId, judged.result, judged.reason);
       throw new AppError('ACCESS_DENIED', { reason: judged.reason });
     },
 
@@ -462,8 +468,9 @@ export function createExportService(deps: Deps): ExportService {
       const refusable = { ...row, storageKey: row.storageKey, format: row.format };
       const judged = await judge(call.principal, row, investigation);
       if ('reason' in judged) return refuseDownload(call, refusable, investigation.sourceId, judged);
-      if (judged.restriction !== undefined && !(await stillHeld(call, investigation.sourceId, judged.restriction, judged.policyVersion, row.heldReferences))) {
-        return refuseDownload(call, refusable, investigation.sourceId, { reason: 'access-changed', keepsFile: false });
+      if (judged.restriction !== undefined) {
+        const refusal = await heldRefusal(call, refusable, investigation.sourceId, judged.restriction, judged.policyVersion);
+        if (refusal !== undefined) return refuseDownload(call, refusable, investigation.sourceId, refusal);
       }
 
       const bytes = await deps.files.read(row.storageKey);
@@ -479,7 +486,7 @@ export function createExportService(deps: Deps): ExportService {
       // what a reveal shows leaves only while the person may still reveal: read again after the file is read and its event stored
       if (!row.masked && hasRevealPermit(call.principal)) {
         await deps.stillAllowed?.(call.principal).catch((error: unknown) => {
-          if (error instanceof AppError && error.code === 'ACCESS_DENIED') return refuseDownload(call, refusable, investigation.sourceId, { reason: 'access-changed', keepsFile: false });
+          if (error instanceof AppError && error.code === 'ACCESS_DENIED') return refuseDownload(call, refusable, investigation.sourceId, { reason: 'access-changed', keepsFile: false, result: 'denied' });
           throw error;
         });
       }

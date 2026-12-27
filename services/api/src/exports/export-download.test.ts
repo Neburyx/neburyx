@@ -756,19 +756,38 @@ describe('the download of a file for a person a type is hidden from', () => {
     await rig.stop();
   });
 
-  it('refuses and deletes a file whose row does not say what it holds, with no read', async () => {
+  const answered = (rig: ExportRig, result: string) => rig.events.filter((event) => event.action === 'export.download' && event.result === result);
+
+  it.each([
+    ['says nothing of what it holds', null],
+    ['holds references that are not of their shape', { entities: 'W-1' }],
+    ['names something of another source', { entities: [{ ...el('widget', 'W-1'), sourceId: 'elsewhere' }], relationships: [] }],
+    ['names more than a check reads', { entities: Array.from({ length: 301 }, (_unused, index) => el('widget', `W-${index}`)), relationships: [] }],
+  ])('withholds and keeps a file whose row %s, with no read, the same on each try', async (_name, held) => {
     const { rig, record } = await restricted();
-    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: null };
+    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: held as never };
     const before = reads(rig);
-    await refusedAndDeleted(rig, record.id);
+    for (const attempt of [1, 2]) {
+      const response = await rig.download(record.id);
+      expect(response.statusCode, response.body).toBe(403);
+      expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', retryable: false, details: { reason: 'access-changed' } } });
+      expect(response.body).not.toContain('Ana Silva');
+      expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+      expect(await rig.files.list()).toHaveLength(1);
+      expect(answered(rig, 'refused')).toHaveLength(attempt);
+    }
+    expect(answered(rig, 'refused')[0]).toMatchObject({ detail: { export: { format: 'json', refusal: 'access-changed' } } });
+    expect(answered(rig, 'denied')).toEqual([]);
     expect(reads(rig)).toBe(before);
     await rig.stop();
   });
 
-  it('refuses and deletes a file that names more than a check reads', async () => {
+  it('serves a file whose row records that it holds nothing, with no read', async () => {
     const { rig, record } = await restricted();
-    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: { entities: Array.from({ length: 301 }, (_unused, index) => el('widget', `W-${index}`)), relationships: [] } };
-    await refusedAndDeleted(rig, record.id);
+    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: { entities: [], relationships: [] } };
+    const before = reads(rig);
+    expect((await rig.download(record.id)).statusCode).toBe(200);
+    expect(reads(rig)).toBe(before);
     await rig.stop();
   });
 
@@ -784,6 +803,7 @@ describe('the download of a file for a person a type is hidden from', () => {
     expect(firstRow(rig)).toMatchObject({ status: 'ready' });
     expect(await rig.files.list()).toHaveLength(1);
     expect(denied(rig)).toEqual([]);
+    expect(rig.events.filter((event) => event.action === 'export.download' && event.result === 'refused')).toEqual([expect.objectContaining({ detail: { export: { format: 'json' } } })]);
     after.fails = undefined;
     expect((await rig.download(record.id)).statusCode).toBe(200);
     await rig.stop();
