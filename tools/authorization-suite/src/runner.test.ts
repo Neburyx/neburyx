@@ -100,6 +100,12 @@ describe('a run of the mutants', () => {
     expect(outcome.notes).toContain(said);
   });
 
+  it('is not caught by the same assertion failing at an earlier point, once the point is named', async () => {
+    const at = (point: string): Case => ({ ...guardCase, suite: 'two askings', title: 'are both refused', failure: `${point}: expected 200 to be 404` });
+    expect((await outcomeOf(guard('', {}, [at('the second asking')]))).notes).toContain('failed another way: AssertionError: the first asking');
+    expect((await outcomeOf(guard('', {}, [at('the first asking')]))).status).toBe('caught');
+  });
+
   it('is an error when a case is answered by an internal error, unless the mutant names the backstop', async () => {
     const cases: readonly Case[] = [{ ...guardCase, failure: 'expected 500 to be 404' }];
     const crashed = await outcomeOf(guard('return 500;', {}, cases));

@@ -49,7 +49,7 @@ describe('the entity tag of a profile', () => {
     expect((await ask(url, { 'if-none-match': ALPHA_TAG })).statusCode).toBe(304);
     readable.delete('alpha');
     const refused = await ask(url, { 'if-none-match': ALPHA_TAG });
-    expect([refused.statusCode, refused.headers['etag']]).toEqual([404, undefined]);
+    expect([refused.statusCode, refused.headers['etag']], 'the kept tag sent once access is gone').toEqual([404, undefined]);
     await app.close();
   });
 });

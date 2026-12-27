@@ -1810,7 +1810,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a search of a person masked on the source and not by the masking floor',
       title: 'refuses the next page of the type-ahead group before any read',
-      failure: 'to have a length of',
+      failure: 'reads made for the refused next page: expected',
     }],
   },
   {
@@ -2215,7 +2215,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused once a type becomes hidden: an export of a view',
       declared: 'is refused once a type becomes hidden: $name',
       row: "'an export of a view'",
-      failure: 'expected { text',
+      failure: 'the answer of a reading planned before the change: expected { text',
     }, {
       path: 'evidence-packs',
       file: 'services/api/src/exports/changing-view-reading.test.ts',
@@ -3557,7 +3557,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/patterns/saved-pattern-withheld.test.ts',
       suite: 'the list for a person with a hidden type',
       title: 'shows the person’s own pattern that reaches it by name only, as unavailable for a type the source does not declare',
-      failure: 'expected { id',
+      failure: 'the listed entry of a pattern that reaches a hidden type: expected',
     }],
   },
   {
@@ -3812,7 +3812,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/patterns/masked-condition-route.test.ts',
       suite: 'a write of a pattern with a condition on personal data',
       title: 'shows a person the policy masks no stored value in the answer to a copy, also for a type the mapping no longer names',
-      failure: 'expected \'{"id',
+      failure: 'the answer to the copy: expected',
     }],
   },
   {
@@ -4101,7 +4101,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/registry/readable-descriptions.test.ts',
       suite: 'the entity tag of a profile',
       title: 'is answered 304 to a person who may read the source and sends it back, and not once they may not',
-      failure: 'expected [ 304, ',
+      failure: 'the kept tag sent once access is gone: expected [ 304, ',
     }, {
       path: 'listings',
       file: 'services/api/src/lookup/destinations-route.test.ts',
@@ -4201,7 +4201,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the source list of a person with a hidden type',
       title: 'serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass',
-      failure: 'expected { checkedAt',
+      failure: 'the degree verdict with a covered relationship hidden: expected',
     }],
   },
   {
@@ -4563,14 +4563,33 @@ export const mutants: readonly Mutant[] = [
       path: 'evidence-packs',
       file: 'services/api/src/evidence/list-route.test.ts',
       suite: 'the lists of evidence packs',
-      title: 'lists no pack of an own investigation whose source can no longer be read, in the whole list or in its own list',
-      failure: 'expected [ { packId',
+      title: 'lists no pack of an own investigation whose source can no longer be read',
+      failure: 'the whole list once the source is refused: expected',
     }, {
       path: 'assistant-and-summary',
       file: 'services/api/src/investigations/chat-investigations.test.ts',
       suite: 'the investigations a list of chats may name',
       title: 'names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was',
       failure: 'to have a length of 1 but got 2',
+    }],
+  },
+  {
+    id: 'the-list-of-one-investigation-of-a-refused-source-is-answered',
+    edits: [{
+      file: 'services/api/src/investigations/source-access.ts',
+      find: 'sourceIds: sourceIds.filter((id) => !asked.includes(id) || versions.has(id)),',
+      replace: 'sourceIds: [...sourceIds],',
+    }, {
+      file: 'services/api/src/identity/source-decision.ts',
+      find: "if (!decision.allowed) throw new AppError('ACCESS_DENIED');\n  return decision.policyVersion;",
+      replace: "return decision.allowed ? decision.policyVersion : 'refused';",
+    }],
+    cases: [{
+      path: 'evidence-packs',
+      file: 'services/api/src/evidence/list-route.test.ts',
+      suite: 'the lists of evidence packs',
+      title: 'answers the list of one investigation as an unknown one once its source can no longer be read, and lists it again after',
+      failure: 'the list of one investigation once its source is refused: expected 200 to be 404',
     }],
   },
   {

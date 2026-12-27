@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { communityDecision, evidencePackListSchema, type AuditEvent, type AuditSink, type EvidencePackList, type EvidenceUnavailableReason, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
+import { communityDecision, errorResponseSchema, evidencePackListSchema, type AuditEvent, type AuditSink, type EvidencePackList, type EvidenceUnavailableReason, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, createListRoutes } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -208,17 +208,37 @@ describe('the lists of evidence packs', () => {
     await rig.stop();
   });
 
-  it('lists no pack of an own investigation whose source can no longer be read, in the whole list or in its own list', async () => {
+  it('lists no pack of an own investigation whose source can no longer be read', async () => {
     const denied = { value: false };
     const { rig, capture, list } = await started({ denied });
     const one = await rig.open();
     const own = await capture(one.id);
     denied.value = true;
-    expect(bodyOf(await list()).items).toEqual([]);
-    const mine = await list('', one.id);
-    expect(mine.statusCode).not.toBe(200);
+    expect(bodyOf(await list()).items, 'the whole list once the source is refused').toEqual([]);
     denied.value = false;
     expect(bodyOf(await list()).items.map((item) => item.packId)).toEqual([own]);
+    await rig.stop();
+  });
+
+  it('answers the list of one investigation as an unknown one once its source can no longer be read, and lists it again after', async () => {
+    const denied = { value: false };
+    const { rig, capture, list } = await started({ denied });
+    const one = await rig.open();
+    const own = await capture(one.id);
+    const listed = async () => bodyOf(await list('', one.id)).items.map((item) => item.packId);
+    const answered = async (investigationId: string) => {
+      const response = await list('', investigationId);
+      const { traceId: _traceId, ...error } = errorResponseSchema.parse(response.json()).error;
+      return { status: response.statusCode, error };
+    };
+    expect(await listed()).toEqual([own]);
+    denied.value = true;
+    expect((await list('', one.id)).statusCode, 'the list of one investigation once its source is refused').toBe(404);
+    const refused = await answered(one.id);
+    expect(refused.error.code).toBe('NOT_FOUND');
+    expect(refused).toEqual(await answered('0192f000-0000-7000-8000-00000000dead'));
+    denied.value = false;
+    expect(await listed()).toEqual([own]);
     await rig.stop();
   });
 

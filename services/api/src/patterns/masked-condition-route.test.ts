@@ -454,7 +454,7 @@ describe('a write of a pattern with a condition on personal data', () => {
     const context = await started({ sharing: store, mapping: MARKED, identity: signedIn('investigator'), policy: maskingPolicy() });
     const response = await write(context, 'POST', `/v1/patterns/${id}/copy`);
     expect(response.statusCode, response.body).toBe(201);
-    expect(response.body).not.toContain(CANARY);
+    expect(response.body, 'the answer to the copy').not.toContain(CANARY);
     await context.app.close();
   });
 

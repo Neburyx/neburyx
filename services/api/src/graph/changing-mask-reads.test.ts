@@ -277,7 +277,7 @@ describe('a search of a person masked on the source and not by the masking floor
     const reads = app.executor.calls.length;
     const { response } = await app.sent(more, always(sourceOnly(1)));
     expect(response.statusCode, response.body).toBe(400);
-    expect(app.executor.calls).toHaveLength(reads);
+    expect(app.executor.calls, 'reads made for the refused next page').toHaveLength(reads);
   });
 });
 

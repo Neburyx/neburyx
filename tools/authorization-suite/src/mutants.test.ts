@@ -84,6 +84,16 @@ describe('a cell the register fills', () => {
   });
 });
 
+/** A message cut off before anything the assertion found: every assertion of its shape gives it. */
+const SHAPE_ONLY = /^(expected [\[{'", ]*\w*[, ]*|to [a-z ]+)$/;
+
+describe('the failure a case records', () => {
+  it('names the assertion or holds what it found, not only its shape', () => {
+    expect(['expected { text', 'expected [ { packId', 'expected [ 304, ', 'to have a length of'].filter((each) => !SHAPE_ONLY.test(each))).toEqual([]);
+    expect(mutants.flatMap((mutant) => mutant.cases.filter((each) => SHAPE_ONLY.test(each.failure)).map((each) => `${mutant.id}: ${each.failure}`))).toEqual([]);
+  });
+});
+
 describe('a path that is proved by the sweep of every route', () => {
   const swept = mutants.flatMap((mutant) => mutant.cases.filter((each) => each.file === 'services/api/src/identity/refusal-sweep.test.ts'));
 

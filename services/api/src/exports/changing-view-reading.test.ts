@@ -188,7 +188,7 @@ describe('a file or a capture while what may be seen changes after its plan', ()
     app.turning(Number.POSITIVE_INFINITY, OPEN, after);
     await expect(read(app)).resolves.toHaveProperty('text');
     app.turning(plan + 1, OPEN, after);
-    expect(await read(app)).toEqual({ refused: reason });
+    expect(await read(app), 'the answer of a reading planned before the change').toEqual({ refused: reason });
   };
 
   it.each(READINGS)('is refused once masking begins: $name', async (reading) => {

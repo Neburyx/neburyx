@@ -416,7 +416,8 @@ that are there.
 | exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when what the source allows changed since the file was made |
 | exports | access changed since | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
 | evidence-packs | source grant | `ee/evidence/src/pack-routes.test.ts` | refuses the %s to a person who may not read the source any more, whatever version they are under |
-| evidence-packs | source grant | `services/api/src/evidence/list-route.test.ts` | lists no pack of an own investigation whose source can no longer be read, in the whole list or in its own list |
+| evidence-packs | source grant | `services/api/src/evidence/list-route.test.ts` | lists no pack of an own investigation whose source can no longer be read |
+| evidence-packs | source grant | `services/api/src/evidence/list-route.test.ts` | answers the list of one investigation as an unknown one once its source can no longer be read, and lists it again after |
 | evidence-packs | source grant | `services/api/src/evidence/capture-route.test.ts` | refuses a person who may not read the source any more, with no read and no pack stored |
 | evidence-packs | source grant | `services/api/src/evidence/capture-route.test.ts` | refuses a person with no grant on the source under the role policy, with no read and no pack stored |
 | evidence-packs | source grant | `services/api/src/evidence/capture-route.test.ts` | refuses at the gate a person it will not read for, whatever the check in front allows, with no pack stored |

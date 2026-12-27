@@ -83,9 +83,9 @@ describe('the source list of a person with a hidden type', () => {
   it('serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass', async () => {
     const report = reportWith([], degreesOf([['person', 'not-cheap', ['KNOWS', 'OWNS', 'OPENS']], ['item', 'not-cheap', ['OWNS', 'KEPT_IN']]]));
     const partly = (await listed({ hidden: { relationshipTypes: ['OPENS'] }, reports: [report] })).item;
-    expect(partly.lastTest).toMatchObject({ degreeStatus: 'warn', degreeWarnings: ['Degree counts are estimated for item: no cheap per-type degree index'] });
+    expect(partly.lastTest, 'the degree verdict with a covered relationship hidden').toMatchObject({ degreeStatus: 'warn', degreeWarnings: ['Degree counts are estimated for item: no cheap per-type degree index'] });
     const none = (await listed({ hidden: VAULT, reports: [report] })).item;
-    expect(none.lastTest).toMatchObject({ degreeStatus: 'not-run', degreeWarnings: [] });
+    expect(none.lastTest, 'the degree verdict with nothing of it left').toMatchObject({ degreeStatus: 'not-run', degreeWarnings: [] });
     const whole = (await listed({ reports: [report] })).item;
     expect(whole.lastTest?.degreeWarnings).toHaveLength(2);
   });

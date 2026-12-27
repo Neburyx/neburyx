@@ -48,7 +48,7 @@ describe('the list for a person with a hidden type', () => {
     for (const id of [held.id, run.id]) {
       const item = byId.get(id);
       // the answer was read with the contract's strict form of this kind, which has no room for what the pattern holds
-      expect(item).toMatchObject({ kind: 'withheld', ownedByYou: true, availability: { status: 'unavailable' } });
+      expect(item, 'the listed entry of a pattern that reaches a hidden type').toMatchObject({ kind: 'withheld', ownedByYou: true, availability: { status: 'unavailable' } });
     }
     expect(byId.get(held.id)?.availability).toEqual({ status: 'unavailable', reasons: [{ code: 'unknown-entity-type', path: ['steps', 0, 'arrivesAt'] }, { code: 'unknown-relationship-type', path: ['steps', 0, 'relationshipTypes', 0] }] });
     expect(byId.get(plain.id)).toMatchObject({ kind: 'definition', availability: { status: 'available' } });
