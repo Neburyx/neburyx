@@ -184,10 +184,13 @@ describe('a run of the mutants', () => {
     other.remove();
   });
 
-  it('is an error when a named case does not run', async () => {
-    const outcome = await outcomeOf(guard('', {}, [{ ...guardCase, suite: 'a viewer', title: 'is skipped by the file' }]));
+  it.each([
+    ['is skipped by the file', 'has no case'],
+    ['skips itself as it runs', 'does not pass unchanged'],
+  ])('is an error when a named case does not run, as one that %s', async (title, said) => {
+    const outcome = await outcomeOf(guard('', {}, [{ ...guardCase, suite: 'a viewer', title }]));
     expect(outcome.status).toBe('error');
-    expect(outcome.notes).toContain('does not pass unchanged');
+    expect(outcome.notes).toContain(said);
   });
 
   it('is an error when the unchanged run fails though every case in it passes', async () => {

@@ -19,6 +19,15 @@ describe.each([['a capture'], ['a pack']])('a reading of %s', () => {
 describe('a viewer', () => {
   it('may look', () => { it; });
 });
+describe.skip('a suite left out', () => {
+  it('is kept', () => {});
+});
+describe('a suite with tests left out', () => {
+  it.skip('is skipped', () => {});
+  it.skipIf(true)('is skipped on a condition', () => {});
+  it.runIf(false).each(PLANS)('reads %s', () => {});
+  it.todo('is still to write');
+});
 `;
 
 describe('a case as a file declares it', () => {
@@ -38,6 +47,11 @@ describe('a case as a file declares it', () => {
     ['the row is gone from the table and written elsewhere', 'a person with no grant', 'refuses %s', "['an export']"],
     ['the row is in the table of another test', 'a person with no grant', 'refuses %s', "['a pack']"],
     ['the title was made longer', 'a viewer', 'may', undefined],
+    ['its suite is skipped', 'a suite left out', 'is kept', undefined],
+    ['the test is skipped', 'a suite with tests left out', 'is skipped', undefined],
+    ['the test is skipped on a condition', 'a suite with tests left out', 'is skipped on a condition', undefined],
+    ['its table is run on a condition', 'a suite with tests left out', 'reads %s', "['a path']"],
+    ['the test is still to write', 'a suite with tests left out', 'is still to write', undefined],
   ])('is not there when %s', (_name, suite, title, row) => {
     expect(declaresCase(source, suite, title, row)).toBe(false);
   });

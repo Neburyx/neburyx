@@ -38,7 +38,6 @@ const workflowSchema = z.object({
 const workflowText = readFileSync(join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
 const workflow = workflowSchema.parse(parse(workflowText));
 
-/** What could leave a run out or let a failed command pass: a filter on what starts a run, and a shell of the workflow's own. */
 function waysOut(of: z.infer<typeof workflowSchema>): string[] {
   const found = Object.keys(of.on.push).filter((key) => key !== 'branches').map((key) => `on.push.${key}`);
   if (of.on.pull_request !== null) found.push('on.pull_request');
