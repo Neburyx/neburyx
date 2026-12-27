@@ -1,5 +1,5 @@
-import { useLayoutEffect, useState } from 'react';
-import { useLocation, useParams } from 'react-router';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { useParams } from 'react-router';
 import type { ApiClient } from '../api/client.js';
 import { MappingChangeBanner } from '../draft/mapping-banner.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
@@ -18,7 +18,7 @@ import { WorkspaceShell } from '../workspace/workspace-shell.js';
 import { AttemptedSource } from './attempted-source.js';
 import { InvestigationMessage } from './investigation-message.js';
 import { NOT_FOUND_TEXT, NOT_FOUND_TITLE, OPENING, openingOver, TRY_AGAIN } from './messages.js';
-import { oversightRowOf } from './oversight-row.js';
+import { forgetHandedRow, handedRow, type OversightRow } from './oversight-row.js';
 import { dropOutsideReads } from './outside-reads.js';
 import { RefusedSource } from './refused-source.js';
 import { useOpenInvestigation } from './use-open-investigation.js';
@@ -37,6 +37,15 @@ function useLeftBehind(client: ApiClient, investigationId: string | undefined): 
   }, [client, state, investigationId]);
 }
 
+/** The row chosen for this open, if one was: a later visit of the address, or a reload, finds none. */
+function useChosenRow(investigationId: string | undefined, personId: string | undefined): OversightRow | undefined {
+  const state = useClientState();
+  const [chosen, setChosen] = useState(() => handedRow(state));
+  useEffect(() => forgetHandedRow(state), [state]);
+  if (chosen !== undefined && chosen.investigationId !== investigationId) setChosen(undefined);
+  return chosen?.investigationId === investigationId && chosen?.personId === personId ? chosen?.row : undefined;
+}
+
 /** `/explore/oversight/{id}`: another person's investigation, read-only, for an Administrator. Nobody else has the page, and it asks the server for nothing before it knows who is asking. */
 export function OversightInvestigation({ client }: { readonly client: ApiClient }) {
   const { investigationId } = useParams();
@@ -46,7 +55,7 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
   useLeftBehind(client, reviewer ? investigationId : undefined);
   const { status, again } = useOpenInvestigation(client, investigationId, reviewer ? person.principal.id : undefined, { oversight: true });
   const maskNotice = useMaskFailureNotice(client);
-  const row = oversightRowOf(useLocation().state);
+  const row = useChosenRow(investigationId, person?.principal.id);
   const state = useClientState();
   const sync = draftSyncOf(state, client);
   // until the answer arrives the graph on screen is the person's own: it is named, and what became of its saving is still said

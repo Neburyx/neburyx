@@ -1,4 +1,4 @@
-import { act, configure, screen, waitFor } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MeResponse, OversightListItem, OversightListResponse } from '@neburyx/contracts';
@@ -99,6 +99,50 @@ describe('a refused open of a row of the oversight list', () => {
     await waitFor(() => expect(kit.asked.filter((call) => call === 'oversight list').length).toBeGreaterThan(listsBefore));
     expect(router.state.location.search).toBe('?oversight=1');
     await waitFor(() => expect(screen.queryByRole('link', { name: /Their case/ })).toBeNull());
+  });
+
+  it('names the row to the open that was chosen and to no later visit of its address, and keeps nothing of the row in the history', async () => {
+    const kit = server();
+    const { router } = render(kit.client);
+    await screen.findByRole('link', { name: /Their case/ });
+    kit.loseSource();
+    await choose();
+    await screen.findByRole('heading', { name: REFUSED_SOURCE_TITLE });
+    expect(JSON.stringify(router.state.location.state ?? null)).not.toContain('Their case');
+    await act(async () => void (await router.navigate('/investigations')));
+    await screen.findByRole('link', { name: 'Case 1' });
+    await act(async () => void (await router.navigate(-1)));
+    await notFound();
+    noRefusal();
+    expect(screen.queryByText(/CASE-9/)).toBeNull();
+  });
+
+  it('names nothing on a return to an investigation that opened, once its source is no longer granted', async () => {
+    const kit = server();
+    kit.world.open = { ok: true, value: oversightOf(THEIRS.investigation) };
+    const { router } = render(kit.client);
+    await choose();
+    await screen.findByRole('heading', { name: 'Their case', level: 1 });
+    await act(async () => void (await router.navigate('/investigations')));
+    await screen.findByRole('link', { name: 'Case 1' });
+    kit.loseSource();
+    kit.world.open = failure('NOT_FOUND');
+    await act(async () => void (await router.navigate(-1)));
+    await notFound();
+    noRefusal();
+    expect(screen.queryByText(/CASE-9/)).toBeNull();
+  });
+
+  it('hands nothing to this page on a click that opens the address elsewhere', async () => {
+    const kit = server();
+    const { router } = render(kit.client);
+    const link = await screen.findByRole('link', { name: /Their case/ });
+    kit.loseSource();
+    fireEvent.click(link, { metaKey: true });
+    expect(router.state.location.pathname).toBe('/investigations');
+    await act(async () => void (await router.navigate(ADDRESS)));
+    await notFound();
+    noRefusal();
   });
 
   it('gives no reason where the source is still named', async () => {

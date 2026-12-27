@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { Link } from 'react-router';
 import type { InvestigationListItem, SourceProfile } from '@neburyx/contracts';
 import { legendGlyph } from '../workspace/legend-panel.js';
@@ -9,7 +9,9 @@ import { REMOVED_CHIP, REPOINTED_CHIP } from '../lifecycle/copy.js';
 import { COLUMN_ACTIONS, COLUMN_COUNTS, COLUMN_COUNTS_LOADED, COLUMN_EDITED, COLUMN_ENTITY, COLUMN_OWNER, COLUMN_SOURCE, COLUMN_TITLE, COUNTS_NOT_AVAILABLE, OPEN, OPEN_READ_ONLY, TABLE_CAPTION } from './copy.js';
 import { labelOf, type Labels } from './use-row-labels.js';
 import { isOversightRow, NO_ROW_LEFT, type ListRow } from './use-investigation-list.js';
-import { oversightRowState } from '../investigations/oversight-row.js';
+import { handOverRow } from '../investigations/oversight-row.js';
+import { answeredData, useShellData } from '../shell/shell-data.js';
+import { useClientState } from '../state/context.js';
 import { oversightPathOf } from '../shell/navigation.js';
 import { RowMenu, type RowMenuProps } from './row-menu.js';
 
@@ -57,6 +59,13 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
     onFocusTaken();
   }, [focusId, onFocusTaken]);
 
+  const state = useClientState();
+  const personId = answeredData(useShellData().me)?.principal.id;
+  // a click that opens the address elsewhere hands nothing to this page
+  const chosen = (item: ListRow, event: MouseEvent): void => {
+    if (!isOversightRow(item) || item.access !== 'oversight' || item.sourceState === 'removed' || personId === undefined) return;
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) handOverRow(state, item.id, personId, item);
+  };
   // nothing is counted for the oversight list, so it has no column for counts
   const oversight = items.some(isOversightRow);
 
@@ -137,7 +146,7 @@ export function InvestigationsTable({ items, profiles, labels, busy, owned, focu
                 )}
                 <td className="investigations-actions">
                   {isOversightRow(item) ? (
-                    <Link to={item.access === 'oversight' ? oversightPathOf(item.id) : `${EXPLORE_PATH}/${item.id}`} state={item.access === 'oversight' && item.sourceState !== 'removed' ? oversightRowState(item) : undefined} data-investigation-link={item.id}>
+                    <Link to={item.access === 'oversight' ? oversightPathOf(item.id) : `${EXPLORE_PATH}/${item.id}`} onClick={(event) => chosen(item, event)} data-investigation-link={item.id}>
                       {item.access === 'oversight' ? OPEN_READ_ONLY : OPEN}
                       <span className="visually-hidden">: {item.title}</span>
                     </Link>
