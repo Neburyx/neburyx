@@ -184,11 +184,14 @@ describe('a saved run after the mapping changed', () => {
   });
 });
 
+/** Typed by the author into the condition, and distinctive enough that no id or name can hold it. */
+const DEGREE_VALUE = 'degree-value-canary';
+
 describe('a saved run by a person a type is hidden from, with a condition on a precomputed degree', () => {
   const degreed = PATTERN_ENTITIES.map((entity) => (entity.type === 'maker' ? { ...entity, degree: [{ type: 'LINKS', direction: 'out', property: 'tier' }] } : entity));
   const mapping = parseMapping(fileOf(baseSource({ id: 'demo', entities: degreed, relationships: PATTERN_RELATIONSHIPS, derived: [DERIVED_RULE], patterns: [SHARED_PRESET] })), 'neburyx.yaml');
   const declaredTypesOf = () => ({ entityTypes: new Set(['maker', 'tool', 'shop', 'handle']), relationshipTypes: new Set(PATTERN_RELATIONSHIPS.map((row) => row.type)) });
-  const definition = { ...DEFINITION, steps: [{ ...DEFINITION.steps[0], conditions: [{ on: 'neighbor', property: 'tier', op: 'eq', value: { kind: 'text', value: '4182' } }] }] };
+  const definition = { ...DEFINITION, steps: [{ ...DEFINITION.steps[0], conditions: [{ on: 'neighbor', property: 'tier', op: 'eq', value: { kind: 'text', value: DEGREE_VALUE } }] }] };
 
   it('answers unavailable for an unknown property, reads nothing and leaves the stored pattern as it is', async () => {
     const before = await started({ mapping });
@@ -231,9 +234,13 @@ describe('a saved run by a person a type is hidden from, with a condition on a p
       await ask('PUT', `/v1/patterns/${theirs}`, { expectedVersion: 2, name: 'Mine now' }),
     ];
     expect(answers.map(codeOf)).toEqual(['NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND']);
-    for (const response of [listed, ...answers]) expect(response.body).not.toMatch(/"tier"|4182/);
+    for (const response of [listed, ...answers]) {
+      expect(response.body).not.toContain('"tier"');
+      expect(response.body).not.toContain(DEGREE_VALUE);
+    }
     // the value is there to be found: the author is answered it
-    expect((await author.app.inject({ url: '/v1/patterns?sourceId=demo' })).body).toMatch(/4182/);
+    const [answered] = patternListResponseSchema.parse((await author.app.inject({ url: '/v1/patterns?sourceId=demo' })).json()).items;
+    expect(answered).toMatchObject({ id: theirs, definition: { steps: [{ conditions: [{ property: 'tier', value: { value: DEGREE_VALUE } }] }] } });
     await Promise.all([whole, author, narrowed].map((context) => context.app.close()));
   });
 });
