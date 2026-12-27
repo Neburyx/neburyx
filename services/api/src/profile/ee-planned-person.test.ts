@@ -160,9 +160,8 @@ describe.each([
     if (stream) expect(JSON.parse(answer.body.trim().split('\n').at(-1) ?? '')).toMatchObject({ event: 'error', ...refused.error });
     else expect([answer.statusCode, answer.json()]).toMatchObject([409, refused]);
     expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict', modelCalls: 4 }) }) })]);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(held.rig.threadsKept()).not.toContain('questionHash');
     await held.rig.stop();
+    expect(held.rig.threadsKept()).not.toContain('questionHash');
   });
 
   it('is kept in the thread while nothing changed, so the refusal above can fail', async () => {
@@ -206,9 +205,8 @@ describe('an assistant turn whose access cannot be confirmed after its last repl
     held.refuseEvents((event) => event.result === 'denied');
     const answer = await turn(held);
     expect([answer.statusCode, answer.json()]).toMatchObject([404, { error: { code: 'NOT_FOUND' } }]);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(held.rig.threadsKept()).not.toContain('questionHash');
     await held.rig.stop();
+    expect(held.rig.threadsKept()).not.toContain('questionHash');
   });
 });
 
@@ -259,9 +257,8 @@ describe('a person signed out or disabled while their request runs', () => {
     if (stream) expect(JSON.parse(answer.body.trim().split('\n').at(-1) ?? '')).toMatchObject({ event: 'error', code: 'UNAUTHENTICATED' });
     else expect([answer.statusCode, answer.json()]).toMatchObject([401, gone]);
     expect(held.of('assistant.turn.closed').map((event) => event.result)).toEqual(['failed']);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(held.rig.threadsKept()).not.toContain('questionHash');
     await held.rig.stop();
+    expect(held.rig.threadsKept()).not.toContain('questionHash');
   });
 });
 

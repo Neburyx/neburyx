@@ -395,6 +395,8 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     },
     stop: async (): Promise<void> => {
       await rig.stop();
+      // what the queue of records still holds is written before a test reads that something was not kept
+      await records.stop(1000);
       await opened?.close();
       await stub.close();
     },
