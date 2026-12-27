@@ -13,6 +13,7 @@ interface KeyEntry {
   readonly fingerprint: string;
   readonly policyVersion: string;
   readonly createdAt: number;
+  readonly claim: string;
   state: 'running' | 'done';
   statusCode?: number;
   denied?: DeniedEvent;
@@ -32,6 +33,7 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
   const rows: ExportRow[] = [];
   const keys: KeyEntry[] = [];
   const cleanup: string[] = [];
+  let claims = 0;
   const started = Date.now();
   const base = (): number => deps.now?.() ?? started;
   let moved = 0;
@@ -134,14 +136,14 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
       if (abandoned && held !== undefined) keys.splice(keys.indexOf(held), 1);
       const current = held !== undefined && live(held) && !abandoned ? held : undefined;
       if (current === undefined) {
-        keys.push({ userId: call.userId, key: call.key, fingerprint: call.fingerprint, policyVersion: call.policyVersion, createdAt: clock.now, state: 'running' });
-        return Promise.resolve<IdempotencyStart>({ outcome: 'new' });
+        keys.push({ userId: call.userId, key: call.key, fingerprint: call.fingerprint, policyVersion: call.policyVersion, createdAt: clock.now, claim: String((claims += 1)), state: 'running' });
+        return Promise.resolve<IdempotencyStart>({ outcome: 'new', claim: String(claims) });
       }
       if (current.fingerprint !== call.fingerprint || current.state === 'running' || current.statusCode === undefined) return Promise.resolve<IdempotencyStart>({ outcome: 'conflict' });
       return Promise.resolve<IdempotencyStart>({ outcome: 'replay', statusCode: current.statusCode, response: current.response, policyVersion: current.policyVersion, ...(current.denied === undefined ? {} : { denied: current.denied }) });
     },
-    finishIdempotent: (userId, key, statusCode, response, denied) => {
-      const held = keys.find((entry) => entry.userId === userId && entry.key === key);
+    finishIdempotent: (userId, key, claim, statusCode, response, denied) => {
+      const held = keys.find((entry) => entry.userId === userId && entry.key === key && entry.claim === claim);
       if (held !== undefined) {
         held.state = 'done';
         held.statusCode = statusCode;
@@ -151,8 +153,8 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
       }
       return Promise.resolve();
     },
-    forgetIdempotent: (userId, key) => {
-      const index = keys.findIndex((entry) => entry.userId === userId && entry.key === key);
+    forgetIdempotent: (userId, key, claim) => {
+      const index = keys.findIndex((entry) => entry.userId === userId && entry.key === key && entry.claim === claim);
       if (index >= 0) keys.splice(index, 1);
       return Promise.resolve();
     },

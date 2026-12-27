@@ -4,6 +4,7 @@ import { replayRefusal } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import type { Principal } from '../seams/seams.js';
 import { notingRefusals } from '../seams/refusal-note.js';
+import { memoryExports } from '../testing/memory-exports.js';
 import { runOnce } from './idempotency.js';
 
 type Refused = { readonly event: { readonly action: string } | undefined; readonly sourceConfigured: boolean };
@@ -152,14 +153,14 @@ describe('a repeated request that is refused', () => {
   it('keeps with the answer what the denied event of the work named, and none where it recorded none', async () => {
     const sink = notingRefusals({ record: () => Promise.resolve() });
     const finished = async (result: 'denied' | 'refused', fails: boolean) => {
-      const store = { startIdempotent: vi.fn(async () => ({ outcome: 'new' as const })), finishIdempotent: vi.fn(async () => undefined), forgetIdempotent: vi.fn(async () => undefined) };
+      const store = { startIdempotent: vi.fn(async () => ({ outcome: 'new' as const, claim: 'c1' })), finishIdempotent: vi.fn(async () => undefined), forgetIdempotent: vi.fn(async () => undefined) };
       const work = async () => {
         await sink.record({ actorId: 'u-1', actorRole: 'investigator', action: 'entity.load', result, sourceId: 'demo', resourceType: 'investigation', resourceRef: 'i-1', traceId: 't' });
         if (fails) throw new AppError('NOT_FOUND');
         return { statusCode: 200, body: {}, replayed: false };
       };
       await runOnce({ ...deps(kept(200)), store }, call(), work, () => ({ statusCode: 404, body: {} })).catch(() => undefined);
-      return store.finishIdempotent.mock.calls[0]?.slice(2);
+      return store.finishIdempotent.mock.calls[0]?.slice(3);
     };
     const named = { action: 'entity.load', resourceType: 'investigation', resourceRef: 'i-1' };
     expect(await finished('denied', true)).toEqual([404, {}, named]);
@@ -171,13 +172,13 @@ describe('a repeated request that is refused', () => {
   it('keeps no event that work the answer only started wrote under a trace of its own', async () => {
     const sink = notingRefusals({ record: () => Promise.resolve() });
     const storedUnder = async (traceId: string) => {
-      const store = { startIdempotent: vi.fn(async () => ({ outcome: 'new' as const })), finishIdempotent: vi.fn(async () => undefined), forgetIdempotent: vi.fn(async () => undefined) };
+      const store = { startIdempotent: vi.fn(async () => ({ outcome: 'new' as const, claim: 'c1' })), finishIdempotent: vi.fn(async () => undefined), forgetIdempotent: vi.fn(async () => undefined) };
       const work = async () => {
         await sink.record({ actorId: 'u-1', actorRole: 'investigator', action: 'entity.load', result: 'denied', traceId });
         return { statusCode: 200, body: {}, replayed: false };
       };
       await runOnce({ ...deps(kept(200)), store }, call(), work, () => undefined);
-      return store.finishIdempotent.mock.calls[0]?.slice(2);
+      return store.finishIdempotent.mock.calls[0]?.slice(3);
     };
     expect(await storedUnder('run-7')).toEqual([200, {}, undefined]);
     expect(await storedUnder('t')).toEqual([200, {}, { action: 'entity.load' }]);
@@ -206,5 +207,39 @@ describe('the event of a refused replay', () => {
     expect(warned).toEqual([]);
     reject(new Error('down'));
     await vi.waitFor(() => expect(warned).toEqual([{ event: 'delivery.audit_failed', action: 'entity.load', traceId: 't' }]));
+  });
+});
+
+describe('a call that ends after its key was claimed again', () => {
+  const answerOf = (of: string) => ({ statusCode: 201, body: { of }, replayed: false });
+
+  /** A first call still running sixteen minutes on, the same key claimed by another request, and then the end of the first. */
+  async function overtaken(endOfFirst: () => ReturnType<typeof answerOf>) {
+    const store = memoryExports({ investigations: [], isDeleted: () => false });
+    const held = { ...deps({ outcome: 'replay', statusCode: 200, response: {}, policyVersion: 'none' }), store };
+    let release = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = runOnce(held, call(), async () => waiting.then(endOfFirst), () => undefined).catch(() => undefined);
+    await vi.waitFor(() => expect(store.keys).toHaveLength(1));
+    store.clock.now += 16 * 60_000;
+    const other = { ...call(), fingerprint: 'other' };
+    await runOnce(held, other, async () => answerOf('second'), () => undefined);
+    release();
+    await first;
+    return runOnce(held, other, never, () => undefined);
+  }
+
+  it('does not put its answer on the key of the call that replaced it', async () => {
+    expect(await overtaken(() => answerOf('first'))).toEqual({ statusCode: 201, body: { of: 'second' }, replayed: true });
+  });
+
+  it('does not forget the key of the call that replaced it when it failed', async () => {
+    expect(
+      await overtaken(() => {
+        throw new Error('the first call failed late');
+      }),
+    ).toEqual({ statusCode: 201, body: { of: 'second' }, replayed: true });
   });
 });

@@ -61,7 +61,8 @@ interface ExpiredExport {
 }
 
 export type IdempotencyStart =
-  | { readonly outcome: 'new' }
+  /** `claim` names this claim of the key: only with it is the key finished or forgotten, so a call taken for abandoned changes nothing of the one that replaced it. */
+  | { readonly outcome: 'new'; readonly claim: string }
   | { readonly outcome: 'replay'; readonly statusCode: number; readonly response: unknown; readonly policyVersion: string; readonly denied?: DeniedEvent }
   | { readonly outcome: 'conflict' };
 
@@ -101,9 +102,9 @@ export interface ExportStore {
   forgetFileCleanup(storageKey: string): Promise<void>;
   startIdempotent(call: IdempotencyKeyCall): Promise<IdempotencyStart>;
   /** `denied` is the `denied` event the answer was made with; absent when it had none. */
-  finishIdempotent(userId: string, key: string, statusCode: number, response: unknown, denied?: DeniedEvent): Promise<void>;
+  finishIdempotent(userId: string, key: string, claim: string, statusCode: number, response: unknown, denied?: DeniedEvent): Promise<void>;
   /** Forgets a key whose first call ended in a server error, so a retry runs again. */
-  forgetIdempotent(userId: string, key: string): Promise<void>;
+  forgetIdempotent(userId: string, key: string, claim: string): Promise<void>;
   /** Removes the keys older than 24 hours; answers how many. */
   deleteStaleIdempotent(): Promise<number>;
 }
@@ -263,11 +264,12 @@ export function createExportStore(pool: pg.Pool): ExportStore {
           `DELETE FROM export_idempotency WHERE user_id = $1 AND key = $2 AND (created_at <= now() - ${IDEMPOTENCY_WINDOW} OR (state = 'running' AND created_at <= now() - make_interval(secs => $3)))`,
           [call.userId, call.key, ABANDONED_CALL_MS / 1000],
         );
-        const inserted = await client.query(
-          `INSERT INTO export_idempotency (user_id, key, fingerprint, policy_version) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, key) DO NOTHING RETURNING key`,
+        const inserted = await client.query<{ claim: string }>(
+          `INSERT INTO export_idempotency (user_id, key, fingerprint, policy_version) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, key) DO NOTHING RETURNING created_at::text AS claim`,
           [call.userId, call.key, call.fingerprint, call.policyVersion],
         );
-        if (inserted.rowCount === 1) return { outcome: 'new' } as const;
+        const [claimed] = inserted.rows;
+        if (claimed !== undefined) return { outcome: 'new', claim: claimed.claim } as const;
         const found = await client.query<{ fingerprint: string; policy_version: string; state: 'running' | 'done'; status_code: number | null; response: unknown; refusal_access: boolean | null; refusal_event: DeniedEvent | null }>(
           `SELECT fingerprint, policy_version, state, status_code, response, refusal_access, refusal_event FROM export_idempotency WHERE user_id = $1 AND key = $2`,
           [call.userId, call.key],
@@ -279,14 +281,14 @@ export function createExportStore(pool: pg.Pool): ExportStore {
       });
     },
 
-    async finishIdempotent(userId, key, statusCode, response, denied) {
+    async finishIdempotent(userId, key, claim, statusCode, response, denied) {
       // both columns are written with every answer, so a row never keeps what described another answer; an answer that is no refusal has neither
       const access = denied !== undefined ? true : statusCode >= 400 ? false : null;
-      await pool.query(`UPDATE export_idempotency SET state = 'done', status_code = $3, response = $4::jsonb, refusal_access = $5, refusal_event = $6::jsonb WHERE user_id = $1 AND key = $2`, [userId, key, statusCode, JSON.stringify(response), access, denied === undefined ? null : JSON.stringify(denied)]);
+      await pool.query(`UPDATE export_idempotency SET state = 'done', status_code = $3, response = $4::jsonb, refusal_access = $5, refusal_event = $6::jsonb WHERE user_id = $1 AND key = $2 AND created_at = $7::timestamptz`, [userId, key, statusCode, JSON.stringify(response), access, denied === undefined ? null : JSON.stringify(denied), claim]);
     },
 
-    async forgetIdempotent(userId, key) {
-      await pool.query(`DELETE FROM export_idempotency WHERE user_id = $1 AND key = $2`, [userId, key]);
+    async forgetIdempotent(userId, key, claim) {
+      await pool.query(`DELETE FROM export_idempotency WHERE user_id = $1 AND key = $2 AND created_at = $3::timestamptz`, [userId, key, claim]);
     },
 
     async deleteStaleIdempotent() {

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { communityDecision, errorResponseSchema, exportFileSchema, exportSchema, type AuditEvent, type CaseSummarizer } from '@neburyx/contracts';
 import { renderForExport, sealToken } from '@neburyx/ee-ask';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { expireExports, purgeDeletedInvestigations, removePurgedFiles } from '../jobs/maintenance.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
@@ -185,13 +186,14 @@ describe('exports against Postgres', () => {
     expect((await create(opened.investigation.id, key)).statusCode).toBe(404);
     expect(denied()).toEqual([]);
     const named = { action: 'entity.load', resourceType: 'investigation', resourceRef: opened.investigation.id };
-    await rig.store.finishIdempotent(principal, key, 404, {}, named);
+    const [{ claim }] = z.tuple([z.object({ claim: z.string() })]).parse(await rows(rig.database.ownerUrl, 'SELECT created_at::text AS claim FROM export_idempotency'));
+    await rig.store.finishIdempotent(principal, key, claim, 404, {}, named);
     expect(await columns()).toEqual([{ refusal_access: true, refusal_event: named }]);
     expect((await create(opened.investigation.id, key)).statusCode).toBe(404);
     expect(denied()).toEqual(['entity.load']);
-    await rig.store.finishIdempotent(principal, key, 400, {});
+    await rig.store.finishIdempotent(principal, key, claim, 400, {});
     expect(await columns()).toEqual([{ refusal_access: false, refusal_event: null }]);
-    await rig.store.finishIdempotent(principal, key, 201, {});
+    await rig.store.finishIdempotent(principal, key, claim, 201, {});
     expect(await columns()).toEqual([{ refusal_access: null, refusal_event: null }]);
   });
 
@@ -238,6 +240,28 @@ describe('exports against Postgres', () => {
     expect((await create(opened.investigation.id, key)).json()).toMatchObject({ error: { code: 'CONFLICT' } });
     await rows(rig.database.ownerUrl, `UPDATE export_idempotency SET created_at = now() - interval '16 minutes' WHERE key = $1`, [key]);
     expect((await create(opened.investigation.id, key)).statusCode).toBe(201);
+  });
+
+  it('lets a call taken for abandoned neither finish nor forget the claim that replaced its own', async () => {
+    const { rig } = await running();
+    const userId = (await rig.store.localPrincipal()).id;
+    const key = `key-${randomUUID()}`;
+    const claimOf = async (fingerprint: string) => {
+      const started = await rig.store.startIdempotent({ userId, key, fingerprint, policyVersion: 'none' });
+      if (started.outcome !== 'new') throw new Error(started.outcome);
+      return started.claim;
+    };
+    const first = await claimOf('first');
+    await rows(rig.database.ownerUrl, `UPDATE export_idempotency SET created_at = now() - interval '16 minutes' WHERE key = $1`, [key]);
+    const second = await claimOf('second');
+    const held = () => rows(rig.database.ownerUrl, 'SELECT fingerprint, state, status_code FROM export_idempotency WHERE key = $1', [key]);
+    await rig.store.finishIdempotent(userId, key, first, 201, {});
+    await rig.store.forgetIdempotent(userId, key, first);
+    expect(await held()).toEqual([{ fingerprint: 'second', state: 'running', status_code: null }]);
+    await rig.store.finishIdempotent(userId, key, second, 201, {});
+    expect(await held()).toEqual([{ fingerprint: 'second', state: 'done', status_code: 201 }]);
+    await rig.store.forgetIdempotent(userId, key, second);
+    expect(await held()).toEqual([]);
   });
 
   it('removes keys older than 24 hours in the expiry task', async () => {

@@ -125,16 +125,16 @@ export async function runOnce(
   const note: RefusalNote = { traceId: call.traceId };
   try {
     const answer = await withRefusalNote(note, work);
-    if (answer.forget === true) await deps.store.forgetIdempotent(call.principal.id, call.key).catch(() => undefined);
-    else await deps.store.finishIdempotent(call.principal.id, call.key, answer.statusCode, answer.body, note.denied);
+    if (answer.forget === true) await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
+    else await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, answer.statusCode, answer.body, note.denied);
     return answer;
   } catch (error) {
     const failure = describeFailure(error);
     if (failure === undefined || failure.statusCode >= SERVER_ERROR) {
-      await deps.store.forgetIdempotent(call.principal.id, call.key).catch(() => undefined);
+      await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
       throw error;
     }
-    await deps.store.finishIdempotent(call.principal.id, call.key, failure.statusCode, failure.body, note.denied).catch(() => undefined);
+    await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, failure.statusCode, failure.body, note.denied).catch(() => undefined);
     throw error;
   }
 }
