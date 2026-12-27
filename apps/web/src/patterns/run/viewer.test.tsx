@@ -225,7 +225,10 @@ describe('while who the person is has not been read', () => {
     ['could not be read', async () => ({ ok: false as const, failure: failure('NETWORK_UNAVAILABLE') })],
   ] as const)('offers no way to keep or change a pattern while it %s', async (_name, getMe) => {
     const mine = listed({ id: ID, name: 'Alpha' });
-    await patternsWorkspace({ preview, getMe, patterns: { listPatterns: async () => page([mine]), runSavedPattern: answering.runSavedPattern }, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
+    // replies that name no access, as with no sign-in
+    const untagged = async () => ({ ok: true as const, value: { status: 'ok' as const, preview: PREVIEW } });
+    const run = async () => ({ ok: true as const, value: definitionOk(['acc-2']) });
+    await patternsWorkspace({ preview: untagged, getMe, patterns: { listPatterns: async () => page([mine]), runSavedPattern: run }, list: async () => ({ ok: true, value: { ...listOf(), builtInDefinitions: [FAN_OUT] } }) });
     await openPatterns();
     expect(screen.queryByRole('button', { name: /New pattern/ })).toBeNull();
     for (const [name, items] of [['Alpha', ['Run']], ['Fan out', ['Run']]] as const) {
@@ -237,6 +240,17 @@ describe('while who the person is has not been read', () => {
     expect(screen.queryByRole('button', { name: 'Save…' })).toBeNull();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Edit pattern' }).disabled).toBe(true);
     expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  it('draws nothing of a reply that names an access', async () => {
+    const mine = listed({ id: ID, name: 'Alpha' });
+    await patternsWorkspace({ preview, getMe: () => new Promise<never>(() => undefined), patterns: { listPatterns: async () => page([mine]), runSavedPattern: answering.runSavedPattern } });
+    await openPatterns();
+    await press('More: Alpha');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Run' }));
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Edit pattern' })).toBeNull();
+    expect(screen.queryByText('acc-2')).toBeNull();
   });
 });
 

@@ -48,7 +48,9 @@ export function useStanding(state: ClientState, made: Made | undefined, holds: b
       live = false;
     };
   }, [read, readMe]);
-  const standing = read === 'checking' ? 'checking' : read === 'failed' ? 'unchecked' : access.standing(made);
+  // before the first answer nothing is known either way
+  const unanswered = useStoreSelector(access.record, (record) => holds && made?.under !== undefined && access.watched() && record.me === undefined && !record.failed);
+  const standing = read === 'checking' || unanswered ? 'checking' : read === 'failed' ? 'unchecked' : access.standing(made);
   return { standing, again: () => setRead(readMe === undefined ? 'read' : 'checking') };
 }
 
@@ -103,7 +105,8 @@ export function useListedRows(): { readonly mayDraw: (row: { readonly sourceId: 
       if (access === undefined) return true;
       if (!latest && access.restricted(row.sourceId)) return false;
       if (access.standing({ sourceId: row.sourceId, under: heldUnderOf(row) }) === 'current') return true;
-      return access.tagsOf(row.sourceId) === undefined && access.offerable(row.sourceId);
+      // a row that names an access waits for the first reading of the record
+      return access.record.getState().me !== undefined && access.tagsOf(row.sourceId) === undefined && access.offerable(row.sourceId);
     },
     reread: () => access?.reread(),
   };

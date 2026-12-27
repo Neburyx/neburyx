@@ -63,7 +63,7 @@ function create(): Bound {
   const listed = (sourceId: string | null): MeResponse['sources'][number] | undefined => record.getState().me?.sources.find((source) => source.sourceId === sourceId);
   const tagsOf = (sourceId: string | null): HeldUnder | undefined => heldUnderOf(listed(sourceId));
   // nothing is bound where nobody's record is read, and with no sign-in access never changes
-  const unwatched = (): boolean => again === undefined || record.getState().me?.identityMode === 'none';
+  const unwatched = (): boolean => (again === undefined && readNow === undefined) || record.getState().me?.identityMode === 'none';
   return {
     record: readable(record),
     tagsOf,
@@ -76,6 +76,8 @@ function create(): Bound {
       if (unwatched()) return 'current';
       const { me, failed } = record.getState();
       const under = made?.under;
+      // before the first answer only what names an access is known to be of a signed-in person
+      if (me === undefined && under === undefined) return 'current';
       const now = tagsOf(made?.sourceId ?? null);
       if (me !== undefined && !failed && now !== undefined && made?.unstamped === true) return 'unresolved';
       if (me === undefined || failed || now === undefined || under === undefined) return 'unchecked';
