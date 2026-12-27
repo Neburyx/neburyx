@@ -15,27 +15,33 @@ const BY_PROPERTY = 'property:';
 
 const NUMBERED_ID = /^(.*:)(\d+)$/;
 
-const numberingOf = (id: string): { readonly kind: string; readonly number: number } | undefined => {
+export const numberingOf = (id: string): { readonly kind: string; readonly number: number } | undefined => {
   const [, kind, number] = NUMBERED_ID.exec(id) ?? [];
   return kind === undefined ? undefined : { kind, number: Number(number) };
 };
+
+/** New ids for the numbered ones of `kinds`: each kind takes the numbers from 1 up that no id of `taken` holds, in the order of the numbers it had. Any other id stays. */
+export function renumbering(ids: readonly string[], kinds: ReadonlySet<string | undefined>, taken: ReadonlySet<string> = new Set()): (id: string) => string {
+  const numbered = ids.flatMap((id) => {
+    const numbering = numberingOf(id);
+    return numbering !== undefined && kinds.has(numbering.kind) ? [{ id, ...numbering }] : [];
+  });
+  const next = new Map<string, string>();
+  const last = new Map<string, number>();
+  for (const { id, kind } of numbered.sort((a, b) => a.number - b.number)) {
+    let number = (last.get(kind) ?? 0) + 1;
+    while (taken.has(`${kind}${number}`)) number += 1;
+    last.set(kind, number);
+    next.set(id, `${kind}${number}`);
+  }
+  return (id) => next.get(id) ?? id;
+}
 
 /** A number in a group's id counts the groups before it: where one was taken out, those of its kind are numbered again, so that no number tells of it. */
 export function renumbered(stored: LayoutDocument, shown: LayoutDocument): LayoutDocument {
   const kept = new Set(shown.groups.map((group) => group.id));
   const lost = new Set(stored.groups.flatMap((group) => (kept.has(group.id) ? [] : [numberingOf(group.id)?.kind])));
-  const ids = new Map<string, string>();
-  const counts = new Map<string, number>();
-  const numbered = shown.groups.flatMap((group) => {
-    const numbering = numberingOf(group.id);
-    return numbering !== undefined && lost.has(numbering.kind) ? [{ id: group.id, ...numbering }] : [];
-  });
-  for (const { id, kind } of numbered.sort((a, b) => a.number - b.number)) {
-    const next = (counts.get(kind) ?? 0) + 1;
-    counts.set(kind, next);
-    ids.set(id, `${kind}${next}`);
-  }
-  const now = (id: string): string => ids.get(id) ?? id;
+  const now = renumbering(shown.groups.map((group) => group.id), lost);
   return {
     ...shown,
     nodes: shown.nodes.map((node) => (node.groupId === null ? node : { ...node, groupId: now(node.groupId) })),
