@@ -56,6 +56,8 @@ export function degreePairs(source: SourceModel): { readonly entityType: string;
 export interface DegreeStageDeps {
   readonly clock: Clock;
   readonly logger?: GateLogger | undefined;
+  /** The source as each role with a rule sees it; absent or empty where nothing is hidden. */
+  readonly roleViews?: readonly SourceModel[];
 }
 
 type Verdict = Pick<DegreeType, 'result' | 'basis'>;
@@ -91,32 +93,70 @@ async function probe(source: SourceModel, run: CheckRun, traceId: string, pair: 
   return judgePlan(parsed.data.operators);
 }
 
+type Pair = ReturnType<typeof degreePairs>[number];
+
+const keyOf = ({ entityType, relationshipType }: Pair): string => JSON.stringify([entityType, relationshipType]);
+
+/**
+ * One entry for each entity type, or, with `apart`, one for each verdict an entity type got, so that what is said of a type can be worked out again from a part
+ * of its relationship types. The worst pair gives the result and, among equals, the first in mapping order gives the basis.
+ */
+function entriesOf(found: readonly (Pair & Verdict)[], apart: boolean): DegreeType[] {
+  const entries = new Map<string, DegreeType>();
+  for (const { entityType, relationshipType, result, basis } of found) {
+    const key = JSON.stringify(apart ? [entityType, result, basis] : [entityType]);
+    const known = entries.get(key);
+    if (known === undefined) entries.set(key, { entityType, result, basis, relationshipTypes: [relationshipType] });
+    else {
+      const worse = SEVERITY[result] > SEVERITY[known.result];
+      entries.set(key, { ...known, ...(worse ? { result, basis } : {}), relationshipTypes: [...known.relationshipTypes, relationshipType] });
+    }
+  }
+  return [...entries.values()];
+}
+
+function degreeChecksOf(types: DegreeType[], foundOn: string | null): DegreeChecks {
+  if (types.length === 0) return NOT_RUN_DEGREES;
+  const warnings = types.flatMap((entry) => degreeWarningOf(entry) ?? []);
+  return { status: warnings.length === 0 ? 'pass' : 'warn', foundOn, types, warnings };
+}
+
+/** What the probes found about the relationships of a source as it is seen: an entry for each of its entity types that has one, made of those relationships only. */
+export function degreesSeenIn(checks: DegreeChecks, seen: SourceModel): DegreeChecks {
+  if (checks.status === 'not-run') return checks;
+  const found = degreePairs(seen).flatMap((pair) => {
+    const entry = checks.types.find((each) => each.entityType === pair.entityType && each.relationshipTypes.includes(pair.relationshipType));
+    return entry === undefined ? [] : [{ ...pair, result: entry.result, basis: entry.basis }];
+  });
+  return degreeChecksOf(entriesOf(found, false), checks.foundOn);
+}
+
 /**
  * Asks the server, for each entity type that has a mapped relationship, how it answers a count of neighbors, with the degree probe: one read after another.
- * A refusal ends the stage; a probe is started only while the stage is within its window.
+ * A refusal ends the stage; a probe is started only while the stage is within its window. A pair that some role does not see is asked after all the others,
+ * and its refusal ends nothing, so that it cannot change what is found about the rest.
  */
 export async function checkDegrees(source: SourceModel, run: CheckRun, traceId: string, foundOn: string, deps: DegreeStageDeps): Promise<DegreeChecks> {
   const started = deps.clock();
-  const byType = new Map<string, DegreeType>();
+  const views = deps.roleViews ?? [];
+  const seenByEvery = views.map((view) => new Set(degreePairs(view).map(keyOf)));
+  const sharedByAll = (pair: Pair): boolean => seenByEvery.every((seen) => seen.has(keyOf(pair)));
+  const pairs = degreePairs(source);
+  const verdicts = new Map<string, Verdict>();
   let refused = false;
-  for (const pair of degreePairs(source)) {
+  for (const pair of [...pairs.filter(sharedByAll), ...pairs.filter((pair) => !sharedByAll(pair))]) {
     let verdict: Verdict;
     if (refused) verdict = COULD_NOT_TELL('refused');
     else if (deps.clock() - started >= DEGREE_START_WINDOW_MS) verdict = COULD_NOT_TELL('skipped');
     else {
       verdict = await probe(source, run, traceId, pair, deps);
-      refused = verdict.basis === 'refused';
+      refused = verdict.basis === 'refused' && sharedByAll(pair);
     }
-    const known = byType.get(pair.entityType);
-    if (known === undefined) byType.set(pair.entityType, { entityType: pair.entityType, ...verdict, relationshipTypes: [pair.relationshipType] });
-    else {
-      // the worst pair gives the result and, among equals, the first in probe order gives the basis
-      const worse = SEVERITY[verdict.result] > SEVERITY[known.result];
-      byType.set(pair.entityType, { ...known, ...(worse ? verdict : {}), relationshipTypes: [...known.relationshipTypes, pair.relationshipType] });
-    }
+    verdicts.set(keyOf(pair), verdict);
   }
-  const types = [...byType.values()];
-  if (types.length === 0) return NOT_RUN_DEGREES;
-  const warnings = types.flatMap((entry) => degreeWarningOf(entry) ?? []);
-  return { status: warnings.length === 0 ? 'pass' : 'warn', foundOn, types, warnings };
+  const found = pairs.flatMap((pair) => {
+    const verdict = verdicts.get(keyOf(pair));
+    return verdict === undefined ? [] : [{ ...pair, ...verdict }];
+  });
+  return degreeChecksOf(entriesOf(found, views.length > 0), foundOn);
 }

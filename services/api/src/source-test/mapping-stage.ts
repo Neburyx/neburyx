@@ -7,8 +7,8 @@ import { schemaTokensItemSchema, SCHEMA_TOKENS_ID } from '../gate/templates/sche
 import { duplicatesItemSchema, STABLE_ID_DUPLICATES_ID } from '../gate/templates/stable-id-duplicates.js';
 import { isUnreadable } from '../gate/templates/unreadable.js';
 import type { Clock, GateLogger, GatePage } from '../gate/types.js';
-import type { SourceModel } from '../mapping/model.js';
-import { entitiesToScan, checksOf, judgeIndexes, judgeScan, judgeTokens, refusedFinding, unreadableFinding, type SchemaReads } from './mapping-checks.js';
+import type { EntityModel, SourceModel } from '../mapping/model.js';
+import { entitiesToScan, checksOf, judgeIndexes, judgeScan, judgeTokens, refusedFinding, unreadableFinding, unscannedFinding, type SchemaReads } from './mapping-checks.js';
 import type { CheckRun } from './check.js';
 
 /** The stage starts a read only while less than this long has passed since it began, so it ends at most one gate deadline after that. */
@@ -49,6 +49,8 @@ function logUnreadable(logger: GateLogger | undefined, sourceId: string, read: s
 export interface MappingStageDeps {
   readonly clock: Clock;
   readonly logger?: GateLogger | undefined;
+  /** The source as each role with a rule sees it; absent or empty where nothing is hidden. */
+  readonly roleViews?: readonly SourceModel[];
 }
 
 /**
@@ -80,18 +82,25 @@ export async function checkMapping(source: SourceModel, run: CheckRun, traceId: 
   const reads: SchemaReads = { ...present, indexes: indexes.item.indexes };
   findings.push(...judgeIndexes(source, reads));
 
-  for (const entity of entitiesToScan(source, reads)) {
+  const sharedByAll = (entity: EntityModel): boolean => (deps.roleViews ?? []).every((view) => view.entities.some((each) => each.type === entity.type));
+  const toScan = entitiesToScan(source, reads);
+  const scanned = new Map<EntityModel, MappingFinding[]>();
+  // the findings stay in mapping order, whatever order the scans were made in
+  const checked = (...last: MappingFinding[]): MappingChecks => checksOf([...findings, ...toScan.flatMap((entity) => scanned.get(entity) ?? []), ...last]);
+  // a type that some role does not see is scanned after all the others, and its refusal ends nothing, so that it cannot change what is found about the rest
+  for (const entity of [...toScan.filter(sharedByAll), ...toScan.filter((entity) => !sharedByAll(entity))]) {
     if (deps.clock() - started >= STAGE_START_WINDOW_MS) {
-      findings.push(...judgeScan(entity, 'unverified'));
+      scanned.set(entity, judgeScan(entity, 'unverified'));
       continue;
     }
     const scan = await readOne(run, request(STABLE_ID_DUPLICATES_ID, { entityType: entity.type }), duplicatesItemSchema, true);
-    if (scan.kind === 'refused') return checksOf([...findings, refusedFinding('scan')]);
-    if (scan.kind === 'unreadable') {
-      logUnreadable(deps.logger, source.id, 'scan', scan.shape);
-      return checksOf([...findings, unreadableFinding('scan')]);
+    if (scan.kind === 'unreadable') logUnreadable(deps.logger, source.id, 'scan', scan.shape);
+    if (scan.kind === 'refused' || scan.kind === 'unreadable') {
+      if (sharedByAll(entity)) return checked(scan.kind === 'refused' ? refusedFinding('scan') : unreadableFinding('scan'));
+      scanned.set(entity, [unscannedFinding(entity, scan.kind)]);
+      continue;
     }
-    findings.push(...judgeScan(entity, scan.kind === 'item' ? { duplicated: scan.item.duplicated } : 'unverified'));
+    scanned.set(entity, judgeScan(entity, scan.kind === 'item' ? { duplicated: scan.item.duplicated } : 'unverified'));
   }
-  return checksOf(findings);
+  return checked();
 }

@@ -143,8 +143,8 @@ describe('a stored run', () => {
     if (first === undefined || second === undefined) throw new Error('two ids');
     await store.recordSourceCheck(checkOf(second, failed(at(6)), null));
     await store.recordSourceCheck(checkOf(first, pass('alpha', at(6)), null));
-    expect((await store.listSources()).find((row) => row.id === 'alpha')).toMatchObject({ state: 'unavailable', lastTestId: second });
-    expect((await store.latestChecksFor([{ id: alpha.id, identityHash: identityHashOf(alpha), configHash: alpha.configHash }])).map((check) => check.id)).toEqual([second]);
+    expect((await store.listSources()).find((row) => row.id === 'alpha')).toMatchObject({ state: 'unavailable' });
+    expect((await store.latestChecksFor([{ id: alpha.id, identityHash: identityHashOf(alpha), configHash: alpha.configHash }])).map((check) => check.report.state)).toEqual(['unavailable']);
   });
 
   it('is refused with NOT_FOUND for a source that has no row or is marked removed, and nothing is stored', async () => {

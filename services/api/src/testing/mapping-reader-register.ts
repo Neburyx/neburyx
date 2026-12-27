@@ -34,6 +34,7 @@ const SWEEP = api('registry/hidden-sweep.test.ts', 'holds what they may see and 
 const PROFILE = api('registry/hidden-profile.test.ts', 'names no hidden type, row, rule, preset, style rule or excerpt line, and keeps the rest');
 const SOURCE_LIST = api('registry/hidden-source-list.test.ts', 'counts what they may see and names no demo case of a hidden type');
 const SOURCE_TEST = api('registry/hidden-source-list.test.ts', 'leaves out every finding, verdict and count of what they may not see, and stores all of it');
+const HEALTH = api('registry/hidden-health.test.ts', 'is what a source without the hidden entity type would give');
 const PATTERN_CHECKS = api('patterns/hidden-pattern-checks.test.ts', 'judges %s as one to a type the source does not declare');
 const WITHHELD = api('patterns/saved-pattern-withheld.test.ts', 'answers every request about another person’s withheld shared pattern as not found, with nothing written or read');
 const SEARCH = api('search/search-hidden-types.test.ts', 'leaves a restricted relationship type out of the evidence search, its pages, the counts and the context');
@@ -56,7 +57,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/ask/patterns-lister.ts': view(1, api('ask/patterns-lister.test.ts', 'holds none that names a type the person may not see, in the list and by id')),
   'services/api/src/db/source-checks-repository.ts': operator(15, 'stores and reads whole check reports; the source list cuts what it shows'),
   'services/api/src/db/source-rebind-repository.ts': operator(1, 'asks whether a stored check saw a server, for the rebind command'),
-  'services/api/src/db/sources-repository.ts': identity(4, 'reads when a source was last checked and the id of that check, a time and an id and no name'),
+  'services/api/src/db/sources-repository.ts': identity(3, 'reads when a source was last checked, a time and no name'),
   'services/api/src/edges/edge-reader.ts': view(9, api('edges/edge-hidden-types.test.ts', 'redirects nowhere for the record of an edge to a hidden type')),
   'services/api/src/entities/entity-reader.ts': view(0, api('investigations/hidden-types-open.test.ts', 'answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation')),
   'services/api/src/exports/export-service.ts': view(4, api('exports/export-hidden-types.test.ts', 'refuses a column of a property only a hidden type has as one no type has')),
@@ -122,7 +123,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/registry/mapping-summary.ts': view(5, SOURCE_LIST),
   'services/api/src/registry/profile.ts': view(8, PROFILE, CATALOGS),
   'services/api/src/registry/readable-sources.ts': view(2, SWEEP),
-  'services/api/src/registry/report-view.ts': view(8, SOURCE_TEST),
+  'services/api/src/registry/report-view.ts': view(2, SOURCE_TEST, HEALTH),
   'services/api/src/registry/route-catalogs.ts': view(13, CATALOGS),
   'services/api/src/registry/summary.ts': view(2, SOURCE_LIST),
   'services/api/src/search/context-group.ts': view(2, SEARCH),
@@ -139,7 +140,8 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/source-test/degree-stage.ts': view(1, SOURCE_TEST),
   'services/api/src/source-test/first-contact.ts': operator(1, 'the first check of a source'),
   'services/api/src/source-test/mapping-checks.ts': view(5, SOURCE_TEST),
-  'services/api/src/source-test/mapping-stage.ts': view(0, SOURCE_TEST),
+  'services/api/src/source-test/mapping-stage.ts': view(1, SOURCE_TEST, HEALTH),
+  'services/api/src/source-test/role-views.ts': identity(0, 'narrows a source as each role sees it, to order the reads of a check; no answer carries it'),
   'services/api/src/source-test/probe.ts': operator(0, 'asks a server what it is'),
   'services/api/src/source-test/report.ts': view(0, SOURCE_TEST),
   'services/api/src/source-test/startup.ts': operator(2, 'the checks at start-up'),

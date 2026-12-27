@@ -63,7 +63,7 @@ export function createFirstContact(deps: FirstContactDeps): FirstContact {
     };
     try {
       await deps.confirmRules?.(sourceId);
-      const report = await checkSource({ store, clock, logger: deps.logger }, source, (request) => deps.system.run(request), `tr-first-contact-${sourceId}`, null);
+      const report = await checkSource({ store, mapping: deps.mapping, clock, logger: deps.logger }, source, (request) => deps.system.run(request), `tr-first-contact-${sourceId}`, null);
       attempts.delete(sourceId);
       const failure = report.server === null ? failureOfSentence(report.stateReason) : undefined;
       const log = report.outcome === 'pass' ? deps.logger.info : deps.logger.warn;

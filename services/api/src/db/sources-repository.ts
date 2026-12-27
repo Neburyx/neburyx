@@ -14,8 +14,6 @@ export interface SourceRow {
   readonly stateReason: string | null;
   readonly synthetic: boolean;
   readonly lastTestAt: string | null;
-  /** The id of the check that `lastTestAt` and the state came from, read with them: two checks can share a time. */
-  readonly lastTestId?: string | null;
 }
 
 interface ListedRow {
@@ -25,7 +23,6 @@ interface ListedRow {
   readonly state_reason: string | null;
   readonly synthetic: boolean;
   readonly last_test_at: Date | null;
-  readonly last_test_id: string | null;
 }
 
 function secretRefOf(source: SourceModel): string {
@@ -82,8 +79,7 @@ export async function syncSources(pool: pg.Pool, sources: readonly SourceModel[]
 export async function listSourceRows(db: pg.Pool, ids?: readonly string[]): Promise<readonly SourceRow[]> {
   const result = await db.query<ListedRow>(
     `SELECT id, alias, state, state_reason, synthetic,
-            (SELECT max(checked_at) FROM source_checks WHERE source_checks.source_id = sources.id) AS last_test_at,
-            (SELECT c.id FROM source_checks c WHERE c.source_id = sources.id ORDER BY c.checked_at DESC, c.id DESC LIMIT 1) AS last_test_id
+            (SELECT max(checked_at) FROM source_checks WHERE source_checks.source_id = sources.id) AS last_test_at
      FROM sources WHERE removed_at IS NULL AND ($1::text[] IS NULL OR id = ANY($1)) ORDER BY id COLLATE "C"`,
     [ids ?? null],
   );
@@ -94,6 +90,5 @@ export async function listSourceRows(db: pg.Pool, ids?: readonly string[]): Prom
     stateReason: row.state_reason,
     synthetic: row.synthetic,
     lastTestAt: row.last_test_at === null ? null : row.last_test_at.toISOString(),
-    lastTestId: row.last_test_id,
   }));
 }

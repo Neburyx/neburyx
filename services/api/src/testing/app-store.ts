@@ -205,7 +205,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       if (beforeWrite !== undefined) await beforeWrite();
       checks.push({ ...check, report: sourceTestReportSchema.parse(check.report) });
       rows = rows.map((row) =>
-        row.id === check.report.sourceId ? { ...row, state: check.report.state, stateReason: check.report.stateReason, lastTestAt: check.report.checkedAt, lastTestId: check.id } : row,
+        row.id === check.report.sourceId ? { ...row, state: check.report.state, stateReason: check.report.stateReason, lastTestAt: check.report.checkedAt } : row,
       );
     },
     latestQualifyingChecks: (sources, since) =>
@@ -223,7 +223,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         : Promise.resolve(
         sources.flatMap((source) => {
           const found = [...checks].reverse().find((check) => check.report.sourceId === source.id && check.identityHash === source.identityHash && check.configHash === source.configHash);
-          return found === undefined ? [] : [{ id: found.id, sourceId: source.id, checkedAt: found.report.checkedAt, report: found.report }];
+          return found === undefined ? [] : [{ sourceId: source.id, checkedAt: found.report.checkedAt, report: found.report }];
         }),
       ),
     rebindSource: async (sourceId, identityHash, beforeCommit) => {

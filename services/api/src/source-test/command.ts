@@ -12,6 +12,7 @@ import { createSourceGate, type SourceGate, type SourceGateOptions } from '../ga
 import type { Clock, GateLogger } from '../gate/types.js';
 import { MappingError } from '../mapping/diagnostics.js';
 import { loadMappingFile } from '../mapping/load.js';
+import { reportInView } from '../registry/report-view.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { runWriteProbe, type ProbeDriverFactory } from '../sources/write-probe.js';
 import type { ProbeAnswer, WriteProbe } from './probe.js';
@@ -172,7 +173,8 @@ export async function runTestSourceCommand(args: readonly string[], env: Readonl
     io.stderr.write(`${error.message}\n`);
     return FAILURE;
   }
-  if (!mapping.sources.some((source) => source.id === name)) {
+  const configured = mapping.sources.find((source) => source.id === name);
+  if (configured === undefined) {
     io.stderr.write(`no source named ${name} is configured; configured sources: ${mapping.sources.map((source) => source.id).join(', ') || 'none'}\n`);
     return USAGE_ERROR;
   }
@@ -211,7 +213,9 @@ export async function runTestSourceCommand(args: readonly string[], env: Readonl
       return probed.answer;
     };
     const tester = createSourceTester({ gate: sourceGate.gate, mapping, store, ...(io.clock === undefined ? {} : { clock: io.clock }), ...(parsed.writeProbe ? { probe } : {}), logger });
-    const report = await tester.run({ traceId: `tr-cli-${Date.now()}`, principal, sourceId: name });
+    const stored = await tester.run({ traceId: `tr-cli-${Date.now()}`, principal, sourceId: name });
+    // printed as the application shows it: one entry of the degree counts for each entity type
+    const report = reportInView(stored, configured, undefined);
     io.stdout.write(reportLines(report) + (parsed.writeProbe ? `${probeLine(report, probed.answer)}\n` : ''));
     return report.outcome === 'fail' ? FAILURE : 0;
   } catch (error) {

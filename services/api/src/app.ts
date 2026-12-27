@@ -701,12 +701,16 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const rows = await options.store.listSources([...views.keys(), ...unserved]);
     const listed = new Set(rows.map((row) => row.id));
     const checked = mapping.sources.filter((source) => listed.has(source.id) && views.has(source.id)).map((source) => ({ id: source.id, identityHash: identityHashOf(source), configHash: source.configHash }));
-    const latest = await options.store.latestChecksFor(checked, (sourceId) => options.logger.warn({ event: 'source.check_unreadable', sourceId }, 'a stored check could not be read'));
+    const unreadable = (sourceId: string): void => options.logger.warn({ event: 'source.check_unreadable', sourceId }, 'a stored check could not be read');
+    const latest = await options.store.latestChecksFor(checked, unreadable);
+    // the state of a narrowed view is worked out from the check that reached the source, however long ago
+    const narrowed = checked.filter((source) => views.get(source.id)?.restriction !== undefined);
+    const reached = narrowed.length === 0 ? [] : await options.store.latestQualifyingChecks(narrowed, new Date(0).toISOString(), unreadable);
     // the figures of a stored check were read, and audited, when the check ran; the list says whether handing them out again needs an event of its own
     if (latest.length > 0 && dispositionOf(options.persistedPayloads ?? PERSISTED_PAYLOADS, 'sources.stored-check') === 'delivery-event') {
       await recordDelivery(readAuditOf(options.seams ?? communitySeams()), { actorId: principal.id, actorRole: principal.role, action: 'source.list', result: 'success', traceId: request.id }, options.logger);
     }
-    return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, views, new Map(latest.map((check) => [check.sourceId, check.id])), { sourceIds: unserved, reason: principal.role === 'administrator' ? RULES_DIFFER_REASON : FAILURE_SENTENCES.unreachable }), nextCursor: null });
+    return sourcesResponseSchema.parse({ items: summariesOf(rows, mapping, new Map(latest.map((check) => [check.sourceId, check.report])), options.referenceKeys, views, new Map(reached.map((check) => [check.sourceId, check.report])), { sourceIds: unserved, reason: principal.role === 'administrator' ? RULES_DIFFER_REASON : FAILURE_SENTENCES.unreachable }), nextCursor: null });
   });
 
   const lookupRunning = options.lookupRunning ?? createLookupRunning();

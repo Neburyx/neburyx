@@ -67,7 +67,7 @@ export function createStartupChecker(deps: StartupCheckerDeps): StartupChecker {
     let findings: readonly MappingFinding[] = [];
     let auditUnavailable = false;
     try {
-      const report = await checkSource({ store: deps.store, clock, logger: deps.logger, onAnswered: () => void (answered = true) }, source, (request) => deps.system.run(request), `tr-startup-${sourceId}`, null);
+      const report = await checkSource({ store: deps.store, mapping: deps.mapping, clock, logger: deps.logger, onAnswered: () => void (answered = true) }, source, (request) => deps.system.run(request), `tr-startup-${sourceId}`, null);
       outcome = report.outcome;
       answered = report.server !== null;
       findings = report.mappingChecks.findings;

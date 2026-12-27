@@ -36,7 +36,7 @@ export function createSourceTester(deps: SourceTesterDeps): SourceTester {
       const source = deps.mapping.sources.find((candidate) => candidate.id === request.sourceId);
       if (source === undefined) throw new AppError('NOT_FOUND');
       const run = (gateRequest: CheckRequest) => deps.gate.run({ ...gateRequest, principal: request.principal });
-      return checkSource({ store: deps.store, clock, ...(deps.probe === undefined ? {} : { probe: deps.probe }), ...(deps.logger === undefined ? {} : { logger: deps.logger }) }, source, run, request.traceId, request.principal.id, request.beforeKeeping);
+      return checkSource({ store: deps.store, mapping: deps.mapping, clock, ...(deps.probe === undefined ? {} : { probe: deps.probe }), ...(deps.logger === undefined ? {} : { logger: deps.logger }) }, source, run, request.traceId, request.principal.id, request.beforeKeeping);
     },
   };
 }

@@ -164,6 +164,12 @@ export function refusedFinding(read: 'tokens' | 'indexes' | 'scan'): MappingFind
   return finding('schema-refused', {}, message);
 }
 
+/** The finding for the scan of one entity type that was refused or could not be read, where the type is hidden from some role: it is under the type, for those who see it. */
+export function unscannedFinding(entity: EntityModel, why: 'refused' | 'unreadable'): MappingFinding {
+  const reason = why === 'refused' ? 'the login may not read the nodes' : 'the answer of the source could not be read';
+  return finding(why === 'refused' ? 'schema-refused' : 'schema-unreadable', { entityType: entity.type, property: entity.stableId }, `${entityWhere(entity)}: the stable id property ${quoted(entity.stableId)} was not checked for duplicates because ${reason}`);
+}
+
 /** The finding for a schema read whose answer the check could not read. */
 export function unreadableFinding(read: 'tokens' | 'indexes' | 'scan'): MappingFinding {
   return finding('schema-unreadable', {}, `The answer of the source about its ${READ_LABELS[read]} could not be read, so that part of the mapping was not verified.`);

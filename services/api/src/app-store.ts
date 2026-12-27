@@ -17,7 +17,7 @@ import { listOwnedViews, type OwnedViewStore } from './db/views-list-repository.
 import { deleteNamedView, listNamedViews, renameNamedView, readNamedViewDocuments, restoreNamedView, saveNamedView, type ViewStore } from './db/views-repository.js';
 import { referenceKeyOf } from './db/reference-key-repository.js';
 import type { SourceHashes } from './source-state/decide.js';
-import { applyPingState, hasActiveSource, latestChecksFor, latestQualifyingChecks, markSourceUnchecked, recordSourceCheck, type CheckedSource, type LatestCheck, type PingStateChange, type QualifyingCheck, type SourceCheck } from './db/source-checks-repository.js';
+import { applyPingState, hasActiveSource, latestChecksFor, latestQualifyingChecks, markSourceUnchecked, recordSourceCheck, type CheckedSource, type PingStateChange, type QualifyingCheck, type SourceCheck } from './db/source-checks-repository.js';
 import { listSourceRows, syncSources, type SourceRow } from './db/sources-repository.js';
 import { rebindSource, type BeforeRebindCommit, type RebindOutcome } from './db/source-rebind-repository.js';
 import type { SourceModel } from './mapping/model.js';
@@ -45,7 +45,7 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   recordSourceCheck(check: SourceCheck, beforeWrite?: () => Promise<void>, condition?: RecordCondition): Promise<void>;
   markSourceUnchecked(sourceId: string, reason: string, source: SourceHashes, condition?: RecordCondition): Promise<void>;
   latestQualifyingChecks(sources: readonly CheckedSource[], since: string, onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<QualifyingCheck[]>;
-  latestChecksFor(sources: readonly CheckedSource[], onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<LatestCheck[]>;
+  latestChecksFor(sources: readonly CheckedSource[], onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<QualifyingCheck[]>;
   applyPingState(change: PingStateChange, condition?: RecordCondition): Promise<boolean>;
   /** Confirms a source that was re-pointed on purpose: its investigations take the identity hash it has now (`neburyx source rebind`). */
   rebindSource(sourceId: string, identityHash: string, beforeCommit: BeforeRebindCommit): Promise<RebindOutcome>;

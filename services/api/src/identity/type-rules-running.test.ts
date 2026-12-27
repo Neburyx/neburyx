@@ -381,7 +381,7 @@ describe('a check of a source that the rules stop', () => {
   const checked = async (failure: AppError) => {
     const store = memoryAppStore();
     await store.syncSources(mapping.sources);
-    const outcome = await checkSource({ store, clock: () => 0 }, demo, () => Promise.reject(failure), 'trace', null).then(
+    const outcome = await checkSource({ store, mapping, clock: () => 0 }, demo, () => Promise.reject(failure), 'trace', null).then(
       () => undefined,
       (error: unknown) => error,
     );

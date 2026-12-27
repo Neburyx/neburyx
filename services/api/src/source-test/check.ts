@@ -6,14 +6,16 @@ import { PRIVILEGES_ID, privilegeRowSchema, type PrivilegeRow } from '../gate/te
 import { isUnreadable, type UnreadableRow } from '../gate/templates/unreadable.js';
 import type { Clock, GateLogger, GatePage } from '../gate/types.js';
 import { uuidv7 } from '../identity/uuid.js';
-import type { SourceModel } from '../mapping/model.js';
+import type { MappingModel, SourceModel } from '../mapping/model.js';
 import { identityHashOf } from '../registry/identity-hash.js';
+import { mappingSeenIn } from '../registry/report-view.js';
 import type { WriteProbe } from './probe.js';
 import { failureReasonOf, isReadNotVerified } from './reasons.js';
 import { checkDegrees, NOT_RUN_DEGREES } from './degree-stage.js';
 import { checkMapping } from './mapping-stage.js';
 import { NOT_RUN } from './mapping-checks.js';
 import { reportFromFailure, reportFromServer } from './report.js';
+import { roleViewsOf } from './role-views.js';
 import { serverVersionText } from './server-version.js';
 import { loginCanWrite } from './write-verdict.js';
 
@@ -36,6 +38,8 @@ export type CheckRun = (request: CheckRequest) => Promise<GatePage>;
 
 export interface CheckDeps {
   readonly store: CheckStore;
+  /** Read for what its type rules hide from each role: a failure of what somebody does not see must not change what is found about the rest. */
+  readonly mapping: MappingModel;
   readonly clock: Clock;
   /** The opt-in write probe; given by the `test-source` command when it is asked for it, never by the route or the startup check. */
   readonly probe?: WriteProbe;
@@ -95,10 +99,12 @@ async function verdictFor(source: SourceModel, run: CheckRun, traceId: string, d
   const server = capabilitiesItemSchema.parse(page.items[0]);
   deps.onAnswered?.();
   const privileges = await inspectPrivileges(source, run, traceId, deps.logger);
+  const roleViews = roleViewsOf(deps.mapping, source);
   // a version outside the matrix is not read for its schema: the commands were verified on the supported versions only
-  const mapping = server.versionSupported ? await checkMapping(source, run, traceId, { clock, logger: deps.logger }) : NOT_RUN;
-  // the degree probes run on a source whose mapping fits it, or whose fit was not verified
-  const degrees = server.versionSupported && mapping.status !== 'fail' ? await checkDegrees(source, run, traceId, serverVersionText(server), { clock, logger: deps.logger }) : NOT_RUN_DEGREES;
+  const mapping = server.versionSupported ? await checkMapping(source, run, traceId, { clock, logger: deps.logger, roleViews }) : NOT_RUN;
+  // the degree probes run where the mapping fits, or its fit was not verified, for anybody: a failure in what one role does not see leaves the others their counts
+  const fitsSomebody = [source, ...roleViews].some((seen) => mappingSeenIn(mapping, seen).status !== 'fail');
+  const degrees = server.versionSupported && fitsSomebody ? await checkDegrees(source, run, traceId, serverVersionText(server), { clock, logger: deps.logger, roleViews }) : NOT_RUN_DEGREES;
   const checkedAt = new Date(clock()).toISOString();
   // the probe writes, and was verified to roll back on the supported versions only
   const probed = deps.probe !== undefined && server.versionSupported ? await deps.probe(source, traceId) : 'inconclusive';

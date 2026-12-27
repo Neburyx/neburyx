@@ -30,20 +30,26 @@ export function mappingReason(mapping: MappingChecks): string | null {
   return mapping.status === 'not-verified' ? `The mapping could not be fully checked: ${leading.message}` : `The mapping has warnings: ${leading.message}`;
 }
 
+/** The outcome, the state and the reason of a source that answered. */
+export function verdictOf({ supported, loginCanWrite, unreadable, mapping }: { readonly supported: boolean; readonly loginCanWrite: boolean | null; readonly unreadable: boolean; readonly mapping: MappingChecks }): Pick<SourceTestReport, 'outcome' | 'state' | 'stateReason'> {
+  const mappingFailed = mapping.status === 'fail';
+  const healthy = supported && loginCanWrite !== true && !unreadable && (mapping.status === 'pass' || mapping.status === 'not-run');
+  return {
+    outcome: mappingFailed ? 'fail' : healthy ? 'pass' : 'warn',
+    state: mappingFailed ? 'unavailable' : healthy ? 'connected' : 'degraded',
+    stateReason: mappingFailed ? mappingReason(mapping) : loginCanWrite === true ? LOGIN_CAN_WRITE_REASON : !supported ? UNSUPPORTED_VERSION_REASON : unreadable ? PRIVILEGES_UNREADABLE_REASON : mappingReason(mapping),
+  };
+}
+
 /** The report of a source that answered: `pass` on a supported server and a login that cannot write, `warn` on any other server or a login that can write; `loginCanWrite` null is `not-verified`, and `found.probed` says the answer is the write probe's. */
 export function reportFromServer(source: SourceModel, server: CapabilitiesItem, loginCanWrite: boolean | null, checkedAt: string, found: ReadOnlyFound = {}): SourceTestReport {
   const supported = server.versionSupported;
-  const unreadable = found.unreadable === true;
   const mapping = found.mapping ?? NOT_RUN;
-  const mappingFailed = mapping.status === 'fail';
-  const healthy = supported && loginCanWrite !== true && !unreadable && (mapping.status === 'pass' || mapping.status === 'not-run');
   return {
     schemaVersion: 1,
     sourceId: source.id,
     checkedAt,
-    outcome: mappingFailed ? 'fail' : healthy ? 'pass' : 'warn',
-    state: mappingFailed ? 'unavailable' : healthy ? 'connected' : 'degraded',
-    stateReason: mappingFailed ? mappingReason(mapping) : loginCanWrite === true ? LOGIN_CAN_WRITE_REASON : !supported ? UNSUPPORTED_VERSION_REASON : unreadable ? PRIVILEGES_UNREADABLE_REASON : mappingReason(mapping),
+    ...verdictOf({ supported, loginCanWrite, unreadable: found.unreadable === true, mapping }),
     server: { product: server.product, version: server.version, edition: server.edition },
     versionSupported: supported,
     operations: [...server.operations],

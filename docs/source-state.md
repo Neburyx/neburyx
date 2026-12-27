@@ -11,6 +11,8 @@ Every API copy stores the checks it makes (the start-up check, the Sources page 
 
 "Newest" is the time the check says it was made; two checks with the same time are ordered by their ID, the larger one wins. No copy's start time is part of the rule, so a copy started later shows what a copy started earlier shows. If no check qualifies, the state is `unknown` with the reason "The source has not been checked since the start."
 
+A person something is hidden from on the source is not shown the stored state, which comes from the whole mapping, but the one this same check gives for the mapping they see ([restricted types](technical-architecture.md#restricted-types)).
+
 The rule is applied in two places, and a third write is an observation:
 
 - **A ping that reaches the source** sets the state from the rule.

@@ -6,7 +6,6 @@ export const NOT_CHECKED_SINCE_START = 'The source has not been checked since th
 export const FIX_THE_SOURCE = 'Fix the source, then run test-source or test it from the Sources page.';
 export const LOGIN_CAN_WRITE_REASON = 'The login can write to the source; give Neburyx a login that can only read.';
 
-export const MAPPING_UNCONFIRMED_REASON = 'The mapping could not be confirmed against the source.';
 export const RULES_DIFFER_REASON = "This server's type rules differ from the recorded ones; compare them with neburyx type-rules, then restart it with the recorded file.";
 
 export type FailureReason = 'unreachable' | 'authentication' | 'credentials' | 'database' | 'refused' | 'timeout';
@@ -19,11 +18,6 @@ export const FAILURE_SENTENCES: Readonly<Record<FailureReason, string>> = {
   refused: 'The source refused the read.',
   timeout: 'The source did not answer in time.',
 };
-
-/** Whether a state reason is one of the sentences above, which name nothing of a mapping; any other is made from what a check found. */
-export function isFixedReason(sentence: string): boolean {
-  return [UNSUPPORTED_VERSION_REASON, PRIVILEGES_UNREADABLE_REASON, NOT_CHECKED_SINCE_START, LOGIN_CAN_WRITE_REASON, MAPPING_UNCONFIRMED_REASON, RULES_DIFFER_REASON].includes(sentence) || failureOfSentence(sentence) !== undefined;
-}
 
 /** The kind of failure a report's sentence says, or undefined for any other reason. */
 export function failureOfSentence(sentence: string | null): FailureReason | undefined {

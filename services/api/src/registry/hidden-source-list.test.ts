@@ -7,8 +7,8 @@ import type { SourceRow } from '../db/sources-repository.js';
 import { UnrecordedRules } from '../errors.js';
 import { SCHEMA_TOKENS_ID } from '../gate/templates/schema-tokens.js';
 import { communitySeams } from '../seams/community-seams.js';
-import { reportFromFailure, reportFromServer } from '../source-test/report.js';
-import { MAPPING_UNCONFIRMED_REASON, FAILURE_SENTENCES, RULES_DIFFER_REASON } from '../source-test/reasons.js';
+import { reportFromServer } from '../source-test/report.js';
+import { FAILURE_SENTENCES, NOT_CHECKED_SINCE_START, RULES_DIFFER_REASON } from '../source-test/reasons.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { fakeSourceTester, fittingSchemaAnswer, serverExecutor } from '../testing/source-tester.js';
@@ -84,14 +84,14 @@ describe('the source list of a person with a hidden type', () => {
     expect(whole.demoCase).toEqual({ entityType: 'vault', stableId: 'v1', caseRef: 'CASE-1' });
   });
 
-  it('serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass', async () => {
-    const report = reportWith([], degreesOf([['person', 'not-cheap', ['KNOWS', 'OWNS', 'OPENS']], ['item', 'not-cheap', ['OWNS', 'KEPT_IN']]]));
-    const partly = (await listed({ hidden: { relationshipTypes: ['OPENS'] }, reports: [report] })).item;
-    expect(partly.lastTest, 'the degree verdict with a covered relationship hidden').toMatchObject({ degreeStatus: 'warn', degreeWarnings: ['Degree counts are estimated for item: no cheap per-type degree index'] });
-    const none = (await listed({ hidden: VAULT, reports: [report] })).item;
-    expect(none.lastTest, 'the degree verdict with nothing of it left').toMatchObject({ degreeStatus: 'not-run', degreeWarnings: [] });
-    const whole = (await listed({ reports: [report] })).item;
-    expect(whole.lastTest?.degreeWarnings).toHaveLength(2);
+  it('makes each degree verdict of the relationships they may see, and never calls nothing a pass', async () => {
+    const apart = reportWith([], degreesOf([['person', 'cheap', ['KNOWS', 'OWNS']], ['person', 'not-cheap', ['OPENS']], ['item', 'not-cheap', ['OWNS', 'KEPT_IN']]]));
+    const partly = (await listed({ hidden: { relationshipTypes: ['OPENS'] }, reports: [apart] })).item;
+    expect(partly.lastTest).toMatchObject({ degreeStatus: 'warn', degreeWarnings: ['Degree counts are estimated for item: no cheap per-type degree index'] });
+    const whole = (await listed({ reports: [apart] })).item;
+    expect(whole.lastTest?.degreeWarnings).toEqual(['Degree counts are estimated for person: no cheap per-type degree index', 'Degree counts are estimated for item: no cheap per-type degree index']);
+    const none = (await listed({ hidden: VAULT, reports: [reportWith([], degreesOf([['vault', 'not-cheap', ['OWNS', 'KEPT_IN', 'OPENS']]]))] })).item;
+    expect(none.lastTest).toMatchObject({ degreeStatus: 'not-run', degreeWarnings: [] });
   });
 
   it('writes the state reason again from the findings they may see, counting no other', async () => {
@@ -103,24 +103,12 @@ describe('the source list of a person with a hidden type', () => {
     expect((await listed({ reports: [report] })).item.stateReason).toBe(report.stateReason);
   });
 
-  it('names nothing when only hidden findings explain the state, or the report that decided it is not at hand', async () => {
+  it('works the state out from the check that reached the source, and says it is not checked where there is none', async () => {
     const hiddenOnly = await listed({ hidden: VAULT, reports: [reportWith([VAULT_FAILS])] });
-    expect(hiddenOnly.item).toMatchObject({ state: 'unavailable', stateReason: MAPPING_UNCONFIRMED_REASON });
-    const later = await listed({ hidden: VAULT, reports: [reportWith([VAULT_FAILS, PERSON_FAILS]), reportFromFailure(source, 'timeout', '2026-11-02T11:00:00.000Z')], row: { state: 'unavailable', stateReason: reportWith([VAULT_FAILS]).stateReason } });
-    expect(later.item.stateReason).toBe(MAPPING_UNCONFIRMED_REASON);
+    expect(hiddenOnly.item).toMatchObject({ state: 'connected', stateReason: null });
     const unreported = await listed({ hidden: VAULT, row: { state: 'unavailable', stateReason: reportWith([VAULT_FAILS]).stateReason } });
-    expect(unreported.item.stateReason).toBe(MAPPING_UNCONFIRMED_REASON);
-    for (const each of [hiddenOnly, later, unreported]) expect(each.body).not.toMatch(NAMES_A_VAULT);
-  });
-
-  it('names nothing when the report read is not the one the row was read with, though both word the reason alike', async () => {
-    const first = reportWith([VAULT_FAILS, PERSON_FAILS]);
-    const alike = await listed({ hidden: VAULT, reports: [first], row: { lastTestId: 'check-before' } });
-    expect(alike.item.stateReason).toBe(MAPPING_UNCONFIRMED_REASON);
-    // two checks of one time and one wording: the row's own check is told by its id
-    const twice = [reportWith([VAULT_FAILS, KEPT_FAILS]), first];
-    expect((await listed({ hidden: VAULT, reports: twice, row: { lastTestId: 'check-0' } })).item.stateReason).toBe(MAPPING_UNCONFIRMED_REASON);
-    expect((await listed({ hidden: VAULT, reports: [first], row: { lastTestId: 'check-0' } })).item.stateReason).not.toBe(MAPPING_UNCONFIRMED_REASON);
+    expect(unreported.item).toMatchObject({ state: 'unknown', stateReason: NOT_CHECKED_SINCE_START });
+    for (const each of [hiddenOnly, unreported]) expect(each.body).not.toMatch(NAMES_A_VAULT);
   });
 
   it.each([FAILURE_SENTENCES.unreachable, RULES_DIFFER_REASON])('serves a sentence the product fixed as it is: %s', async (sentence) => {

@@ -37,7 +37,7 @@ afterAll(async () => {
 async function aCheck(): Promise<SourceCheck> {
   const made: SourceCheck[] = [];
   const gate = testSourceGate(mapping, { executor: serverExecutor() });
-  await checkSource({ store: { hasActiveSource: async () => true, recordSourceCheck: async (check) => void made.push(check) }, clock: Date.now }, source, (request) => gate.system.run(request), 'tr-write', null);
+  await checkSource({ store: { hasActiveSource: async () => true, recordSourceCheck: async (check) => void made.push(check) }, mapping, clock: Date.now }, source, (request) => gate.system.run(request), 'tr-write', null);
   const [check] = made;
   if (check === undefined) throw new Error('the check stored nothing');
   return check;

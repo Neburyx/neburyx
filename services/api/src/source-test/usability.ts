@@ -37,7 +37,12 @@ interface Held {
 type Floors = Map<string, string>;
 
 function cheapOf(degrees: DegreeChecks | undefined): Map<string, Set<string>> {
-  return new Map((degrees?.types ?? []).filter((entry) => entry.result === 'cheap').map((entry) => [entry.entityType, new Set(entry.relationshipTypes)]));
+  const cheap = new Map<string, Set<string>>();
+  // an entity type has more than one entry where its relationship types got different verdicts
+  for (const entry of degrees?.types ?? []) {
+    if (entry.result === 'cheap') cheap.set(entry.entityType, new Set([...(cheap.get(entry.entityType) ?? []), ...entry.relationshipTypes]));
+  }
+  return cheap;
 }
 
 const signatureOf = (cheap: ReadonlyMap<string, ReadonlySet<string>>): string => JSON.stringify([...cheap].map(([entityType, types]) => [entityType, [...types].sort()]).sort());
