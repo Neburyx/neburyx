@@ -33,27 +33,42 @@ export interface PendingEntry extends PendingBinding {
 /** What a claim found: it is the caller's (`claimed`), or why it is not. */
 export type ClaimResult = 'claimed' | 'unknown' | 'used' | 'dropped' | 'expired' | 'other';
 
-/** Where the confirmation that was dropped was waiting. */
+/** The confirmation that was dropped, and where it was waiting. */
 interface Dropped {
+  readonly id: string;
   readonly investigationId: string;
   readonly sourceId: string;
 }
 
+/** Reads the person again. A change runs it with the person's lock held and before anything is written: its refusal is the change's, as it is. */
+export type PendingLook = () => Promise<void> | undefined;
+
+/** What a turn that is not let through gives back: the row it added goes, and the one it dropped or claimed waits again. */
+export interface PendingUndo {
+  readonly added?: string;
+  readonly taken?: string;
+}
+
 export interface AssistantPendingStore {
   /** Keeps a waiting confirmation of a person, replacing the one they had, and deletes their expired rows first; `replaced` is where the one that was waiting was. */
-  add(entry: PendingEntry, now: number): Promise<{ readonly replaced: Dropped | undefined }>;
+  add(entry: PendingEntry, now: number, look?: PendingLook): Promise<{ readonly replaced: Dropped | undefined }>;
   /** Claims a waiting confirmation for the person it is bound to: exactly one claim of an id succeeds. An expired row is deleted when it is found. */
-  claim(id: string, binding: PendingBinding, now: number): Promise<ClaimResult>;
+  claim(id: string, binding: PendingBinding, now: number, look?: PendingLook): Promise<ClaimResult>;
   /** Drops the person's waiting confirmation, for a new message or a cancel; where it was waiting, or nothing when none was. */
-  drop(userId: string, now: number): Promise<Dropped | undefined>;
+  drop(userId: string, now: number, look?: PendingLook): Promise<Dropped | undefined>;
+  /** Puts back what a turn changed. A dropped or claimed row waits again only while it has not expired and no other of the person waits; `restored` says whether one does. */
+  restore(userId: string, undo: PendingUndo, now: number): Promise<{ readonly restored: boolean }>;
   close(): Promise<void>;
 }
 
 const DELETE_EXPIRED = 'DELETE FROM assistant_pending_confirmations WHERE user_id = $1 AND expires_at <= $2 AND id <> $3';
-const DROP_WAITING = "UPDATE assistant_pending_confirmations SET status = 'dropped' WHERE user_id = $1 AND status = 'waiting' RETURNING investigation_id, source_id";
+const DROP_WAITING = "UPDATE assistant_pending_confirmations SET status = 'dropped' WHERE user_id = $1 AND status = 'waiting' RETURNING id, investigation_id, source_id";
+const DELETE_ADDED = 'DELETE FROM assistant_pending_confirmations WHERE id = $1 AND user_id = $2';
+const RESTORE =
+  "UPDATE assistant_pending_confirmations SET status = 'waiting' WHERE id = $1 AND user_id = $2 AND status <> 'waiting' AND expires_at > $3 AND NOT EXISTS (SELECT 1 FROM assistant_pending_confirmations WHERE user_id = $2 AND status = 'waiting') RETURNING id";
 /** Serialises the adds of one person, so two at once replace each other instead of one failing on the one-waiting-row index. */
 const LOCK_PERSON = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
-const droppedOf = (rows: readonly Record<string, unknown>[]): Dropped | undefined => (rows[0] === undefined ? undefined : { investigationId: String(rows[0]['investigation_id']), sourceId: String(rows[0]['source_id']) });
+const droppedOf = (rows: readonly Record<string, unknown>[]): Dropped | undefined => (rows[0] === undefined ? undefined : { id: String(rows[0]['id']), investigationId: String(rows[0]['investigation_id']), sourceId: String(rows[0]['source_id']) });
 const INSERT_WAITING = "INSERT INTO assistant_pending_confirmations (id, user_id, investigation_id, source_id, mask, status, created_at, expires_at) VALUES ($1, $2, $3, $4, $5, 'waiting', $6, $7)";
 const CLAIM =
   "UPDATE assistant_pending_confirmations SET status = 'used' WHERE id = $1 AND user_id = $2 AND investigation_id = $3 AND source_id = $4 AND mask = $5 AND status = 'waiting' AND expires_at > $6 RETURNING id";
@@ -98,24 +113,47 @@ export function createPgAssistantPendingStore(context: StoreContext, deps: Deps 
     }
   }
 
-  return {
-    add: (entry, now) =>
-      withClient(async (client) => {
+  /**
+   * One change of a person's rows, in a transaction that holds the person's lock, so that the changes of one person are made in one order. The look at the person is made once the lock is held: what it
+   * refuses is rolled back before anything is written, and its refusal goes on as it is.
+   */
+  async function locked<T>(userId: string, look: PendingLook | undefined, work: (client: ThreadClient) => Promise<T>): Promise<T> {
+    let refusal: { readonly error: unknown } | undefined;
+    try {
+      return await withClient(async (client) => {
         await client.query('BEGIN');
         try {
-          await client.query(LOCK_PERSON, [entry.userId]);
-          await client.query(DELETE_EXPIRED, [entry.userId, at(now), entry.id]);
-          const dropped = await client.query(DROP_WAITING, [entry.userId]);
-          await client.query(INSERT_WAITING, [entry.id, entry.userId, entry.investigationId, entry.sourceId, entry.mask, at(now), at(entry.expiresAtMs)]);
+          await client.query(LOCK_PERSON, [userId]);
+          try {
+            await look?.();
+          } catch (error) {
+            refusal = { error };
+            throw error;
+          }
+          const made = await work(client);
           await commitTransaction(client);
-          return { replaced: droppedOf(dropped.rows) };
+          return made;
         } catch (error) {
           await client.query('ROLLBACK').catch(() => undefined);
           throw error;
         }
+      });
+    } catch (error) {
+      if (refusal !== undefined) throw refusal.error;
+      throw error;
+    }
+  }
+
+  return {
+    add: (entry, now, look) =>
+      locked(entry.userId, look, async (client) => {
+        await client.query(DELETE_EXPIRED, [entry.userId, at(now), entry.id]);
+        const dropped = await client.query(DROP_WAITING, [entry.userId]);
+        await client.query(INSERT_WAITING, [entry.id, entry.userId, entry.investigationId, entry.sourceId, entry.mask, at(now), at(entry.expiresAtMs)]);
+        return { replaced: droppedOf(dropped.rows) };
       }),
-    claim: (id, binding, now) =>
-      withClient(async (client) => {
+    claim: (id, binding, now, look) =>
+      locked(binding.userId, look, async (client) => {
         // the row asked for is left for the lookup below, so an expired id is told apart from one never known
         await client.query(DELETE_EXPIRED, [binding.userId, at(now), id]);
         const claimed = await client.query(CLAIM, [id, binding.userId, binding.investigationId, binding.sourceId, binding.mask, at(now)]);
@@ -128,20 +166,17 @@ export function createPgAssistantPendingStore(context: StoreContext, deps: Deps 
         await client.query(DELETE_ONE, [id]);
         return 'expired' as const;
       }),
-    drop: (userId, now) =>
-      withClient(async (client) => {
-        // under the lock of the person, so a message and the add of an earlier turn of the same person are decided in one order
-        await client.query('BEGIN');
-        try {
-          await client.query(LOCK_PERSON, [userId]);
-          await client.query(DELETE_EXPIRED, [userId, at(now), randomUUID()]);
-          const dropped = droppedOf((await client.query(DROP_WAITING, [userId])).rows);
-          await commitTransaction(client);
-          return dropped;
-        } catch (error) {
-          await client.query('ROLLBACK').catch(() => undefined);
-          throw error;
-        }
+    drop: (userId, now, look) =>
+      locked(userId, look, async (client) => {
+        await client.query(DELETE_EXPIRED, [userId, at(now), randomUUID()]);
+        return droppedOf((await client.query(DROP_WAITING, [userId])).rows);
+      }),
+    restore: (userId, { added, taken }, now) =>
+      locked(userId, undefined, async (client) => {
+        if (added !== undefined) await client.query(DELETE_ADDED, [added, userId]);
+        if (taken === undefined) return { restored: false };
+        const back = await client.query(RESTORE, [taken, userId, at(now)]);
+        return { restored: (back.rowCount ?? back.rows.length) > 0 };
       }),
     close: () => (closing ??= pool.end()),
   };
@@ -161,48 +196,58 @@ export interface MemoryAssistantPendingStore extends AssistantPendingStore {
 /** The same behaviour in memory, for the tests of the routes and for a build with no database. */
 export function createMemoryAssistantPendingStore(): MemoryAssistantPendingStore {
   const rows = new Map<string, Held>();
+  const reachable = async (look?: PendingLook): Promise<void> => {
+    if (store.failing) throw new AssistantPendingStoreError();
+    await look?.();
+  };
+  /** Drops the one that waits of a person, as a new message or a new confirmation does. */
+  const dropWaiting = (userId: string): Dropped | undefined => {
+    let dropped: Dropped | undefined;
+    for (const held of rows.values()) {
+      if (held.userId === userId && held.status === 'waiting') {
+        held.status = 'dropped';
+        dropped = { id: held.id, investigationId: held.investigationId, sourceId: held.sourceId };
+      }
+    }
+    return dropped;
+  };
   const store: MemoryAssistantPendingStore = {
     rows,
     failing: false,
-    add: (entry, now) => {
-      if (store.failing) return Promise.reject(new AssistantPendingStoreError());
+    add: async (entry, now, look) => {
+      await reachable(look);
       for (const [id, held] of rows) if (held.userId === entry.userId && held.expiresAtMs <= now) rows.delete(id);
-      let replaced: Dropped | undefined;
-      for (const held of rows.values()) {
-        if (held.userId === entry.userId && held.status === 'waiting') {
-          held.status = 'dropped';
-          replaced = { investigationId: held.investigationId, sourceId: held.sourceId };
-        }
-      }
+      const replaced = dropWaiting(entry.userId);
       rows.set(entry.id, { ...entry, status: 'waiting' });
-      return Promise.resolve({ replaced });
+      return { replaced };
     },
-    claim: (id, binding, now) => {
-      if (store.failing) return Promise.reject(new AssistantPendingStoreError());
+    claim: async (id, binding, now, look) => {
+      await reachable(look);
       for (const [heldId, held] of rows) if (heldId !== id && held.userId === binding.userId && held.expiresAtMs <= now) rows.delete(heldId);
       const found = rows.get(id);
-      if (found === undefined) return Promise.resolve('unknown');
-      if (found.userId !== binding.userId || found.investigationId !== binding.investigationId || found.sourceId !== binding.sourceId || found.mask !== binding.mask) return Promise.resolve('other');
-      if (found.status === 'used') return Promise.resolve('used');
-      if (found.status === 'dropped') return Promise.resolve('dropped');
+      if (found === undefined) return 'unknown';
+      if (found.userId !== binding.userId || found.investigationId !== binding.investigationId || found.sourceId !== binding.sourceId || found.mask !== binding.mask) return 'other';
+      if (found.status === 'used') return 'used';
+      if (found.status === 'dropped') return 'dropped';
       if (found.expiresAtMs <= now) {
         rows.delete(id);
-        return Promise.resolve('expired');
+        return 'expired';
       }
       found.status = 'used';
-      return Promise.resolve('claimed');
+      return 'claimed';
     },
-    drop: (userId, now) => {
-      if (store.failing) return Promise.reject(new AssistantPendingStoreError());
+    drop: async (userId, now, look) => {
+      await reachable(look);
       for (const [id, held] of rows) if (held.userId === userId && held.expiresAtMs <= now) rows.delete(id);
-      let dropped: Dropped | undefined;
-      for (const held of rows.values()) {
-        if (held.userId === userId && held.status === 'waiting') {
-          held.status = 'dropped';
-          dropped = { investigationId: held.investigationId, sourceId: held.sourceId };
-        }
-      }
-      return Promise.resolve(dropped);
+      return dropWaiting(userId);
+    },
+    restore: async (userId, { added, taken }, now) => {
+      await reachable();
+      if (added !== undefined && rows.get(added)?.userId === userId) rows.delete(added);
+      const back = taken === undefined ? undefined : rows.get(taken);
+      if (back === undefined || back.userId !== userId || back.status === 'waiting' || back.expiresAtMs <= now || [...rows.values()].some((held) => held.userId === userId && held.status === 'waiting')) return { restored: false };
+      back.status = 'waiting';
+      return { restored: true };
     },
     close: () => Promise.resolve(),
   };

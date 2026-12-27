@@ -90,6 +90,8 @@ interface TurnNotes {
   unconfirmed?: Unconfirmed;
   /** The answer the handler made where that look could not be made: the thread keeps the turn without it. */
   unshown?: AssistantTurnAnswer;
+  /** How to put back what the turn changed of the person's waiting confirmations, newest last: made when the turn is not let through. */
+  readonly undo: (() => Promise<void>)[];
 }
 
 type Unconfirmed = 'changed' | 'unread';
@@ -255,6 +257,9 @@ export const refuseUnrecorded = (error: unknown): ExtensionRefusal => {
 /** Marks the reads that follow as made again to carry on a turn after the analyst's decision (their events say so), or no longer. */
 export const noteReplaying = (replaying: boolean): void => note((notes) => void (notes.replaying = replaying));
 export const isReplaying = (): boolean => scope.getStore()?.replaying === true;
+
+/** Notes how to put back a change of the running turn, made only where the person could be confirmed; a turn that is refused for their access, or whose access cannot be checked, puts it back. */
+export const noteUndo = (undo: () => Promise<void>): void => note((notes) => void notes.undo.push(undo));
 
 /** Notes the record of the waiting turn this turn goes on from. */
 export const noteResumes = (runId: string): void => note((notes) => void (notes.resumes = runId));
@@ -604,12 +609,18 @@ export interface TurnAuditOptions {
   readonly records?: TurnThreadDeps['queue'];
 }
 
+/** Inside the turn, so that what is written of it names its run; one that fails leaves the row as it is. */
+const putBack = (notes: TurnNotes): Promise<void> =>
+  scope.run(notes, async () => {
+    for (const undo of notes.undo.splice(0).reverse()) await undo().catch(() => undefined);
+  });
+
 /** Wraps the handler of a turn: one closing event when the turn that passed its first checks ends, whatever the end. The handler's answer or failure goes on as it was. */
 export function withTurnAudit(options: TurnAuditOptions, handler: (request: ExtensionRequest) => Promise<AssistantTurnAnswer>): (request: ExtensionRequest) => Promise<AssistantTurnAnswer> {
   const runDeps: TurnRunDeps = { runs: options.runs ?? (() => undefined), settings: options.settings ?? (() => undefined), now: options.now ?? Date.now, logger: options.logger };
   const threadDeps: TurnThreadDeps = { threads: options.threads ?? (() => undefined), queue: options.records ?? (() => undefined), now: options.now ?? Date.now, logger: options.logger };
   return async (request) => {
-    const notes: TurnNotes = { request, calls: 0, logger: options.logger, open: (started) => createTurnRun(runDeps, request, started), openThread: (started) => openTurnThread(threadDeps, request, started) };
+    const notes: TurnNotes = { request, calls: 0, undo: [], logger: options.logger, open: (started) => createTurnRun(runDeps, request, started), openThread: (started) => openTurnThread(threadDeps, request, started) };
     let answer: AssistantTurnAnswer;
     try {
       answer = await scope.run(notes, async () => {
@@ -626,10 +637,11 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
       });
     } catch (error) {
       // a turn that failed after a reply still holds the reply for its record, which is a text made from what was read
-      if (notes.unconfirmed === undefined && notes.calls > 0 && !lostAccess(request, { error })) {
+      if (notes.unconfirmed === undefined && (notes.calls > 0 || notes.undo.length > 0) && !lostAccess(request, { error })) {
         const unconfirmed = await request.confirmBeforeKeeping?.().then(() => undefined, unconfirmedBy);
         if (unconfirmed !== undefined) notes.unconfirmed = unconfirmed;
       }
+      if (notes.unconfirmed !== undefined || lostAccess(request, { error })) await putBack(notes);
       // a turn that ended in an error released no data: its event is stored, or counted, and the error goes on as it was
       await close(request, options, notes, { error });
       await refuse(request, options, notes, true);

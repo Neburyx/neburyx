@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { FixtureReply } from '../../../ai-runtime/src/testing/fixture.js';
 import { removeAskFolders, hiddenBeside } from '../testing/ask-folder.js';
 import { BODY, VIEW_BODY, answerOf, heavyResult, nodeOf, offerOf, ok, okResult, rig, routeAsk, sign, zeroResult, type Rig, type RigOptions } from '../testing/assistant-rig.js';
-import { createMemoryAssistantPendingStore } from './pending-store.js';
+import { createMemoryAssistantPendingStore, type MemoryAssistantPendingStore } from './pending-store.js';
 import { openedPayload } from './plan-token.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
 import type { RecordJob, RecordQueue } from '@neburyx/contracts';
@@ -692,5 +692,147 @@ describe('a waiting confirmation and a person whose access is lost', () => {
     expect(r.runs).toHaveLength(3);
     expect(statuses(pending)).toEqual([]);
     expect(events(r).map((event) => event.cause)).not.toContain('shown');
+  });
+});
+
+describe('a waiting confirmation and a person whose access is lost while the turn waits or goes on', () => {
+  const refusal = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+  function looks(gone: Error = refusal) {
+    let lost = false;
+    const look = () => (lost ? Promise.reject(gone) : Promise.resolve());
+    return { lose: () => void (lost = true), regain: () => void (lost = false), over: { confirmPerson: look, confirmBeforeKeeping: look } };
+  }
+  const thrownBy = (call: Promise<unknown>): Promise<unknown> => call.then(() => undefined, (thrown: unknown) => thrown);
+  const statuses = (pending: MemoryAssistantPendingStore) => [...pending.rows.values()].map((row) => row.status);
+  const causes = (r: Rig) => events(r).map((event) => event.cause);
+  type Waits = Extract<AssistantTurnAnswer, { status: 'confirmation' }>;
+  const decisionOf = (first: Waits, decision: 'confirm' | 'skip' | 'cancel') => ({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision } });
+
+  /** The next change of the store stops where it would wait for the lock of the person, until the test lets it go on. */
+  function heldAt(pending: MemoryAssistantPendingStore, method: 'add' | 'claim' | 'drop') {
+    let reach: () => void = () => undefined;
+    let release: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const original = pending[method].bind(pending) as (...args: unknown[]) => Promise<unknown>;
+    pending[method] = (async (...args: unknown[]) => {
+      reach();
+      await gate;
+      return original(...args);
+    }) as never;
+    return { reached, release };
+  }
+
+  it.each(['confirm', 'skip', 'cancel'] as const)('is not claimed by a decision to %s when the access changes while the claim waits', async (decision) => {
+    const { r, first, pending } = await waiting();
+    const person = looks();
+    const claim = heldAt(pending, 'claim');
+    const call = thrownBy(r.route.handler(r.request(decisionOf(first, decision), person.over)));
+    await claim.reached;
+    person.lose();
+    claim.release();
+    expect(await call).toBe(refusal);
+    expect(statuses(pending)).toEqual(['waiting']);
+    expect(causes(r)).toEqual(['shown']);
+    expect(r.runs).toHaveLength(3);
+  });
+
+  it('is not dropped by a new message when the access changes while the drop waits', async () => {
+    const { r, pending } = await waiting();
+    const person = looks();
+    const drop = heldAt(pending, 'drop');
+    const call = thrownBy(r.route.handler(r.request(BODY, person.over)));
+    await drop.reached;
+    person.lose();
+    drop.release();
+    expect(await call).toBe(refusal);
+    expect(statuses(pending)).toEqual(['waiting']);
+    expect(causes(r)).toEqual(['shown']);
+    expect(agentCalls(r)).toBe(3);
+  });
+
+  it('is not stored when the access changes while the row of a heavy step waits to be written', async () => {
+    const pending = createMemoryAssistantPendingStore();
+    const person = looks();
+    const add = heldAt(pending, 'add');
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending, run: runOf() });
+    const call = thrownBy(r.route.handler(r.request(BODY, person.over)));
+    await add.reached;
+    person.lose();
+    add.release();
+    expect(await call).toBe(refusal);
+    expect(statuses(pending)).toEqual([]);
+    expect(causes(r)).toEqual([]);
+  });
+
+  /** A turn that waits, then a person whose access is lost by the time a read of `id` is made. */
+  async function lostAtRead(id: string, gone: Error = refusal) {
+    const person = looks(gone);
+    const read = runOf();
+    let armed = false;
+    const run = (continuing: boolean, asked: unknown) => {
+      if (armed && JSON.stringify(asked).includes(id)) person.lose();
+      return read(continuing, asked);
+    };
+    const made = await waiting({ run, step: sequence(byId('A-2'), byId('A-9'), DONE, DONE) });
+    armed = true;
+    return { ...made, person, disarm: () => void (armed = false) };
+  }
+
+  it.each([
+    ['has changed', refusal],
+    ['cannot be read', new Error('the person could not be read')],
+  ] as const)('waits again, as it did, when the person %s after a new message dropped it', async (_name, gone) => {
+    const { r, first, pending } = await waiting({ step: sequence(byId('A-2'), byId('A-9'), DONE) });
+    const person = looks(gone);
+    const read = runOf();
+    const run = (continuing: boolean, asked: unknown) => (person.lose(), read(continuing, asked));
+    const next = await rig({ reply: SHARED, step: sequence(DONE), answer: GOOD, pending, run });
+    expect(await thrownBy(next.route.handler(next.request(BODY, person.over)))).toBe(gone);
+    expect([...pending.rows.entries()].map(([id, row]) => [id, row.status])).toEqual([[first.pendingId, 'waiting']]);
+    expect(causes(next)).toEqual(['replaced', 'restored']);
+    person.regain();
+    expect(await answerOf(r.route.handler(r.request(decisionOf(first, 'skip'), person.over)))).toMatchObject({ status: 'answered' });
+  });
+
+  it('waits again when the access changes while the confirmed step is being read, and can be confirmed once', async () => {
+    const { r, first, pending, person, disarm } = await lostAtRead('A-9');
+    expect(await thrownBy(r.route.handler(r.request(decisionOf(first, 'confirm'), person.over)))).toBe(refusal);
+    expect(statuses(pending)).toEqual(['waiting']);
+    expect(causes(r)).toEqual(['shown', 'confirm', 'restored']);
+    disarm();
+    person.regain();
+    expect(await answerOf(r.route.handler(r.request(decisionOf(first, 'confirm'), person.over)))).toMatchObject({ status: 'answered' });
+    expect(statuses(pending)).toEqual(['used']);
+  });
+
+  it('waits again in place of the step a new message found, when the access changes once that step is stored', async () => {
+    const { first, pending } = await waiting();
+    const person = looks();
+    const add = pending.add.bind(pending);
+    pending.add = async (...args) => {
+      const stored = await add(...args);
+      person.lose();
+      return stored;
+    };
+    const next = await rig({ reply: SHARED, step: sequence(byId('A-9'), DONE), answer: GOOD, pending, run: runOf() });
+    expect(await thrownBy(next.route.handler(next.request(BODY, person.over)))).toBe(refusal);
+    expect([...pending.rows.entries()].map(([id, row]) => [id, row.status])).toEqual([[first.pendingId, 'waiting']]);
+    expect(causes(next)).toEqual(['replaced', 'shown', 'restored']);
+  });
+
+  it('stays used by a confirmed turn that failed for another reason', async () => {
+    const person = looks();
+    const read = runOf();
+    let armed = false;
+    const run = (continuing: boolean, asked: unknown) => {
+      if (armed && continuing) throw new Error('the source failed');
+      return read(continuing, asked);
+    };
+    const { r, first, pending } = await waiting({ run });
+    armed = true;
+    await thrownBy(r.route.handler(r.request(decisionOf(first, 'confirm'), person.over)));
+    expect(statuses(pending)).toEqual(['used']);
+    expect(causes(r)).toEqual(['shown', 'confirm']);
   });
 });

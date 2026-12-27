@@ -113,7 +113,7 @@ describe('the table of the pending confirmations of the assistant', () => {
       const one = entry();
       const two = entry({ investigationId: SECOND });
       expect(await first.add(one, Date.now())).toEqual({ replaced: undefined });
-      expect(await second.add(two, Date.now())).toEqual({ replaced: { investigationId: FIRST, sourceId: 'alpha' } });
+      expect(await second.add(two, Date.now())).toEqual({ replaced: { id: one.id, investigationId: FIRST, sourceId: 'alpha' } });
       expect(await first.claim(one.id, WHO, Date.now())).toBe('dropped');
       for (const binding of [{ ...WHO, userId: OTHER, investigationId: SECOND }, { ...WHO, investigationId: FIRST }, { ...WHO, investigationId: SECOND, sourceId: 'beta' }, { ...WHO, investigationId: SECOND, mask: true }]) {
         expect(await first.claim(two.id, binding, Date.now())).toBe('other');
@@ -142,7 +142,7 @@ describe('the table of the pending confirmations of the assistant', () => {
     await withStores(database, async (store) => {
       const held = entry();
       await store.add(held, Date.now());
-      expect(await store.drop(OWNER, Date.now())).toEqual({ investigationId: FIRST, sourceId: 'alpha' });
+      expect(await store.drop(OWNER, Date.now())).toEqual({ id: held.id, investigationId: FIRST, sourceId: 'alpha' });
       expect(await store.drop(OWNER, Date.now())).toBeUndefined();
       expect(await store.claim(held.id, WHO, Date.now())).toBe('dropped');
     });
@@ -175,6 +175,63 @@ describe('the table of the pending confirmations of the assistant', () => {
     expect(await insert('waiting')).toBe('allowed');
     expect(await insert('answered')).toBe('allowed');
     expect(await insert('maybe')).not.toBe('allowed');
+  });
+
+  /** Holds the person's lock on a connection of the test's own, as another change of theirs would, while `work` runs. */
+  async function lockedOut<T>(database: TestDatabase, work: () => Promise<T>, meanwhile: () => Promise<void> | void): Promise<PromiseSettledResult<T>> {
+    const holder = new pg.Client({ connectionString: database.ownerUrl });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [OWNER]);
+      const made = Promise.allSettled([work()]);
+      await expect.poll(async () => Number((await holder.query("SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())")).rows[0]?.n)).toBe(1);
+      await meanwhile();
+      await holder.query('COMMIT');
+      const [settled] = await made;
+      return settled as PromiseSettledResult<T>;
+    } finally {
+      await holder.end();
+    }
+  }
+
+  it.each(['add', 'claim', 'drop'] as const)('looks at the person for %s only once their lock is held, and writes nothing where the look then refuses', async (change) => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const held = entry();
+      await store.add(held, Date.now());
+      const refusal = new Error('access has changed');
+      let lost = false;
+      const look = () => (lost ? Promise.reject(refusal) : Promise.resolve());
+      const changes = {
+        add: () => store.add(entry({ investigationId: SECOND }), Date.now(), look),
+        claim: () => store.claim(held.id, WHO, Date.now(), look),
+        drop: () => store.drop(OWNER, Date.now(), look),
+      };
+      const settled = await lockedOut<unknown>(database, changes[change], () => void (lost = true));
+      expect(settled).toEqual({ status: 'rejected', reason: refusal });
+      expect(await rows(database.ownerUrl, 'SELECT id, status FROM assistant_pending_confirmations')).toEqual([{ id: held.id, status: 'waiting' }]);
+      lost = false;
+      expect(await store.claim(held.id, WHO, Date.now(), look)).toBe('claimed');
+    });
+  });
+
+  it('puts a claimed or dropped confirmation back to waiting, unless another of the person waits or it has expired, and removes the one a turn added', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const held = entry();
+      await store.add(held, Date.now());
+      expect(await store.claim(held.id, WHO, Date.now())).toBe('claimed');
+      const added = entry({ investigationId: SECOND });
+      await store.add(added, Date.now());
+      expect(await store.restore(OWNER, { taken: held.id }, Date.now())).toEqual({ restored: false });
+      expect(await store.restore(OWNER, { added: added.id, taken: held.id }, Date.now())).toEqual({ restored: true });
+      expect(await rows(database.ownerUrl, 'SELECT id, status FROM assistant_pending_confirmations')).toEqual([{ id: held.id, status: 'waiting' }]);
+      expect(await store.drop(OWNER, Date.now())).toMatchObject({ id: held.id });
+      expect(await store.restore(OTHER, { taken: held.id }, Date.now())).toEqual({ restored: false });
+      expect(await store.restore(OWNER, { taken: held.id }, Date.now() + 2 * LIFETIME)).toEqual({ restored: false });
+      expect(await store.restore(OWNER, { taken: held.id }, Date.now())).toEqual({ restored: true });
+    });
   });
 
   it('fails closed with the fixed error when the database cannot be reached', async () => {

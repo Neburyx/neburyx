@@ -64,8 +64,8 @@ import type { AssistantThreadStore } from './thread-store.js';
 import type { AssistantSettings } from './settings.js';
 import { verdictRefusal } from './verdict-overview.js';
 import { TURN_CLOSED_ACTION, checkTurnAccess, noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnDecision, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
-import { auditConfirmation, openDecision, waitingAnswer, type WaitContext } from './confirmation.js';
-import type { AssistantPendingStore } from './pending-store.js';
+import { auditConfirmation, noteChanged, openDecision, waitingAnswer, type WaitContext } from './confirmation.js';
+import { AssistantPendingStoreError, type AssistantPendingStore } from './pending-store.js';
 import { countWords } from './words.js';
 import type { ViewInput, ViewOutcome, ViewProgress } from './view-answer.js';
 import { toolRegistryOf, type LoopOutcome } from './turn-outcome.js';
@@ -505,12 +505,15 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   async function dropWaiting(request: ExtensionRequest, body: { readonly sourceId: string; readonly investigationId: string }): Promise<void> {
     const store = options.pending?.();
     if (store === undefined) return;
-    // a message that will be refused leaves the confirmation waiting
-    await request.confirmBeforeKeeping?.();
+    const now = options.now ?? Date.now;
     try {
-      const dropped = await store.drop(request.principalId, (options.now ?? Date.now)());
-      if (dropped !== undefined) await auditConfirmation(request, dropped, 'replaced');
-    } catch {
+      // a message that will be refused leaves the confirmation waiting
+      const dropped = await store.drop(request.principalId, now(), () => request.confirmBeforeKeeping?.());
+      if (dropped === undefined) return;
+      noteChanged(request, store, { taken: dropped.id }, dropped, now);
+      await auditConfirmation(request, dropped, 'replaced');
+    } catch (error) {
+      if (!(error instanceof AssistantPendingStoreError)) throw error;
       // the old row stays until it expires, usable only by the same person
     }
   }

@@ -28,7 +28,7 @@ describe('the pending confirmations', () => {
     const first = entry();
     const second = entry({ investigationId: 'inv-2' });
     expect(await store.add(first, NOW)).toEqual({ replaced: undefined });
-    expect(await store.add(second, NOW + 1)).toEqual({ replaced: { investigationId: 'inv-1', sourceId: 'demo' } });
+    expect(await store.add(second, NOW + 1)).toEqual({ replaced: { id: first.id, investigationId: 'inv-1', sourceId: 'demo' } });
     expect(await store.claim(first.id, WHO, NOW + 2)).toBe('dropped');
     expect(await store.claim(second.id, { ...WHO, investigationId: 'inv-2' }, NOW + 2)).toBe('claimed');
     const other = entry({ userId: 'u-2' });
@@ -53,7 +53,7 @@ describe('the pending confirmations', () => {
     expect(await store.claim(newPendingId(), WHO, NOW)).toBe('unknown');
     const held = entry();
     await store.add(held, NOW);
-    expect(await store.drop('u-1', NOW + 1)).toEqual({ investigationId: 'inv-1', sourceId: 'demo' });
+    expect(await store.drop('u-1', NOW + 1)).toEqual({ id: expect.any(String), investigationId: 'inv-1', sourceId: 'demo' });
     expect(await store.drop('u-1', NOW + 2)).toBeUndefined();
     expect(await store.claim(held.id, WHO, NOW + 3)).toBe('dropped');
   });

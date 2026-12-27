@@ -2,16 +2,16 @@ import { ASSISTANT_CONFIRMATION_INVALID_SENTENCE, type AssistantTurnAnswer, type
 import { screeningNotesOf, type VariantOf } from './screening-notes.js';
 import { ASK_CONTINUE_LIFETIME_MS } from '@neburyx/contracts';
 import type { LoopOutcome, ResumeState } from './turn-outcome.js';
-import { newPendingId, type AssistantPendingStore, type ClaimResult } from './pending-store.js';
+import { AssistantPendingStoreError, newPendingId, type AssistantPendingStore, type ClaimResult, type PendingUndo } from './pending-store.js';
 import { hashKeys, hashText, issuePlan, peekWait, readPlan, type Plan, type PlanBinding } from './plan-token.js';
 import { heavyOf, subjectOf } from './reads.js';
-import { currentRunId } from './turn-audit.js';
+import { currentRunId, noteUndo } from './turn-audit.js';
 import type { ItemAccess } from '../questions/item-access.js';
 
 export const CONFIRMATION_ACTION = 'assistant.confirmation';
 
-/** What happened to a waiting confirmation, as the audit event names it: shown, decided (confirm, skip, cancel), replaced by a new message or a new confirmation, expired when found, or a decision that was refused. */
-export type ConfirmationEvent = 'shown' | 'confirm' | 'skip' | 'cancel' | 'replaced' | 'expired' | 'invalid';
+/** What happened to a waiting confirmation, as the audit event names it: shown, decided (confirm, skip, cancel), replaced by a new message or a new confirmation, restored to waiting by a turn that was not let through, expired when found, or a decision that was refused. */
+export type ConfirmationEvent = 'shown' | 'confirm' | 'skip' | 'cancel' | 'replaced' | 'restored' | 'expired' | 'invalid';
 
 const labelOf = (text: string): string => text.replace(/[^A-Za-z0-9._:/-]/g, '_').slice(0, 100) || 'unknown';
 
@@ -30,6 +30,14 @@ export async function auditConfirmation(request: ExtensionRequest, ids: { readon
       detail: { turn: { route: 'ask', outcome: 'confirmation', cause: labelOf(event === 'invalid' ? `invalid-${detail.cause ?? 'unknown'}` : event), ...(detail.tool === undefined ? {} : { intent: labelOf(detail.tool) }), modelCalls: 0, ...(runId === undefined ? {} : { runId }) } },
     })
     .catch(() => undefined);
+}
+
+/** Keeps how to put back a change of the waiting row, should the turn that made it not be let through. */
+export function noteChanged(request: ExtensionRequest, store: AssistantPendingStore, undo: PendingUndo, where: { readonly sourceId: string; readonly investigationId: string }, now: () => number): void {
+  noteUndo(async () => {
+    const { restored } = await store.restore(request.principalId, undo, now());
+    if (restored) await auditConfirmation(request, where, 'restored');
+  });
 }
 
 type Waiting = Extract<LoopOutcome, { kind: 'waiting' }>;
@@ -87,13 +95,14 @@ export async function waitingAnswer(ctx: WaitContext, outcome: Waiting): Promise
   );
   if (plan === undefined) return UNAVAILABLE;
   const pendingId = newPendingId();
-  // storing this one drops the one that waits: neither happens for access that has gone
-  await request.confirmBeforeKeeping?.();
   try {
-    const { replaced } = await ctx.store.add({ id: pendingId, userId: request.principalId, investigationId: ctx.investigationId, sourceId: ctx.sourceId, mask: ctx.mask, expiresAtMs: now + ASK_CONTINUE_LIFETIME_MS }, now);
+    // storing this one drops the one that waits: neither happens for access that has gone
+    const { replaced } = await ctx.store.add({ id: pendingId, userId: request.principalId, investigationId: ctx.investigationId, sourceId: ctx.sourceId, mask: ctx.mask, expiresAtMs: now + ASK_CONTINUE_LIFETIME_MS }, now, () => request.confirmBeforeKeeping?.());
+    noteChanged(request, ctx.store, { added: pendingId, ...(replaced === undefined ? {} : { taken: replaced.id }) }, replaced ?? ctx, ctx.now);
     // the event names where the dropped confirmation was waiting, and no tool: the row does not hold one
     if (replaced !== undefined) await auditConfirmation(request, replaced, 'replaced');
-  } catch {
+  } catch (error) {
+    if (!(error instanceof AssistantPendingStoreError)) throw error;
     return UNAVAILABLE;
   }
   await auditConfirmation(request, ctx, 'shown', { tool: wait.request.tool.name });
@@ -156,17 +165,18 @@ export async function openDecision(ctx: DecideContext, body: { readonly message:
   if (plan.messageHash !== hashText(body.message)) return refuse('message', tool);
   if (plan.viewHash !== hashKeys(body.viewElementKeys)) return refuse('view', tool);
   let claimed: ClaimResult;
-  // a claim uses the confirmation up, so a request that will be refused leaves it waiting
-  await request.confirmBeforeKeeping?.();
   try {
-    claimed = await ctx.store.claim(body.confirmation.pendingId, { userId: request.principalId, investigationId: ctx.investigationId, sourceId: ctx.sourceId, mask: ctx.mask }, now);
-  } catch {
+    // a claim uses the confirmation up, so a request that will be refused leaves it waiting
+    claimed = await ctx.store.claim(body.confirmation.pendingId, { userId: request.principalId, investigationId: ctx.investigationId, sourceId: ctx.sourceId, mask: ctx.mask }, now, () => request.confirmBeforeKeeping?.());
+  } catch (error) {
+    if (!(error instanceof AssistantPendingStoreError)) throw error;
     return { kind: 'answer', answer: { status: 'unavailable', kind: 'service', readStarted: false } };
   }
   if (claimed !== 'claimed') {
     if (claimed === 'expired') await auditConfirmation(request, ctx, 'expired', { tool });
     return refuse(claimed, tool);
   }
+  noteChanged(request, ctx.store, { taken: body.confirmation.pendingId }, ctx, ctx.now);
   const { decision } = body.confirmation;
   if (decision === 'cancel') {
     await auditConfirmation(request, ctx, 'cancel', { tool });
