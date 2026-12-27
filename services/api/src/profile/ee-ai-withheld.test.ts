@@ -483,7 +483,25 @@ describe('a request with references no read gives back', () => {
     const drive = await driven(hidingVault, theSummaryAndTheAnswerBesideIt, WITHHELD);
     const [hash] = hashesOfSent(drive.kept);
     if (hash === undefined) throw new Error('the trail holds no hash');
-    expect(hashesFoundIn({ ...drive, kept: { ...drive.kept, prompts: [drive.kept.prompts, `{"elementsSha256":"${hash}"}`] } })).toEqual(['prompts']);
+    const planted = { ...drive, kept: { ...drive.kept, prompts: [drive.kept.prompts, `{"elementsSha256":"${hash}"}`] } };
+    expect(holding([hash], { answers: planted.answers, kept: {} }), 'in the answers alone').toEqual([]);
+    expect(hashesFoundIn(planted)).toEqual(['prompts']);
+  });
+
+  it('tells follow-up reads that reach no stored work from reads that do, though two of them compare equal', async () => {
+    const nothingSent: Sent = async () => {};
+    const without = await driven(hidingVault, readBack(nothingSent), []);
+    const beside = await driven(hidingVault, readBack(nothingSent), WITHHELD);
+    expect(differing(without, beside, READ_BACK)).toEqual([]);
+    expect(readAgain(without)).not.toEqual(readAs({ turns: 1, notes: 0, list: false }));
+  });
+
+  it('tells a follow-up read that is refused from one that is answered', async () => {
+    const drive = await driven(hidingVault, readBack(theTurnOnAView), []);
+    const stored = readAs({ turns: 1, notes: 0, list: false });
+    expect(readAgain(drive)).toEqual(stored);
+    const refused = { ...drive, answers: drive.answers.map((answer) => (answer.name === 'the investigation read back' ? { ...answer, status: 404, body: '{"error":{"code":"NOT_FOUND"}}' } : answer)) };
+    expect(readAgain(refused)).not.toEqual(stored);
   });
 
   it.each(PAIRS)('gives back by no route a figure or a hash the trail holds of what was sent: $name', async ({ sent, options, stored, unwritten }) => {
