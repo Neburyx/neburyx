@@ -32,7 +32,7 @@ export function namedElementsOf(nodes: readonly GraphNode[], edges: readonly Gra
   };
 }
 
-/** What a table of entities names: the entities it lists and, where a column is taken from them, the supporting relationships themselves; never the other end of one, which the file does not name. */
+/** What a table of entities names: the entities it lists and the supporting relationships its counted columns were taken from; never the other end of one, which the file does not name. */
 export function namedByEntityTable(listed: readonly GraphNode[], supports: readonly GraphEdge[]): StoredElements {
   return { entities: distinct(listed.map((node) => node.ref)), relationships: distinct(supports.map((edge) => edge.ref)) };
 }

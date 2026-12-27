@@ -531,14 +531,14 @@ describe('what the row of an export keeps of its file', () => {
 
 describe('what the row of a table of entities keeps', () => {
   it.each([
-    ['neighbors', []],
-    ['lastObserved', [linkRef('L-1')]],
-  ] as const)('is the listed entities and never the other end of a support, and the supports only where a column is taken from them (%s)', async (column, relationships) => {
+    ['neighbors'],
+    ['lastObserved'],
+  ] as const)('is the listed entities, never the other end of a support, and the supports a column is taken from (%s)', async (column) => {
     const rig = await startExportRig({ links: ['L-1'] });
     const investigation = await rig.open();
     const response = await rig.create(investigation.id, { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', column], rows: [el('widget', 'W-1')], supporting: { edges: [linkRef('L-1')], aggregates: [], loaded: [] } });
     expect(response.statusCode, response.body).toBe(201);
-    expect(rows(rig)[0]?.heldReferences).toEqual({ entities: [el('widget', 'W-1')], relationships });
+    expect(rows(rig)[0]?.heldReferences).toEqual({ entities: [el('widget', 'W-1')], relationships: [linkRef('L-1')] });
     await rig.stop();
   });
 });

@@ -10,7 +10,7 @@ import { identityHashOf } from '../registry/identity-hash.js';
 import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { communitySeams } from '../seams/community-seams.js';
-import { el, exportWebRoot, idsOf, startExportRig, type ExportRig } from '../testing/export-rig.js';
+import { el, exportWebRoot, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
@@ -862,6 +862,24 @@ describe('the download of a file for a person a type is hidden from', () => {
     const response = await rig.get(record.id);
     expect(response.statusCode, response.body).toBe(503);
     expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    await rig.stop();
+  });
+
+  it.each(['neighbors', 'lastObserved'])('refuses a table of entities once a relationship its %s column was taken from is gone', async (column) => {
+    const after = { gone: false };
+    const rig = await startExportRig({
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }),
+      declaredTypesOf,
+      links: ['L-1'],
+      answer: (call) => (after.gone && call.templateId === 'edge-load-many' ? { status: 'rows', rows: [] } : undefined),
+    });
+    const investigation = await rig.open();
+    const made = await rig.create(investigation.id, { kind: 'table-csv', format: 'csv', tab: 'entities', columns: ['entity', column], rows: [el('widget', 'W-1')], supporting: { edges: [linkRef('L-1')], aggregates: [], loaded: [] } });
+    expect(made.statusCode, made.body).toBe(201);
+    const { id } = exportSchema.parse(made.json());
+    expect((await rig.download(id)).statusCode).toBe(200);
+    after.gone = true;
+    expect((await rig.download(id)).statusCode).toBe(403);
     await rig.stop();
   });
 

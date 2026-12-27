@@ -396,7 +396,7 @@ export function createExportService(deps: Deps): ExportService {
       filename: tableExportFilename(exportedAt),
       masked: plannedFrom.mask,
       maskedFields: read.maskedFields,
-      named: request.tab === 'relationships' ? namedElementsOf(read.nodes, read.edges, { supports: false }) : namedByEntityTable(read.nodes, columns.some((column) => column.kind === 'builtIn' && column.id === 'lastObserved') ? read.edges : []),
+      named: request.tab === 'relationships' ? namedElementsOf(read.nodes, read.edges, { supports: false }) : namedByEntityTable(read.nodes, read.edges),
       restricted: facts.restricted,
       detail: { format: 'csv', kind: 'table-csv', tab: request.tab, rows: built.rows, columns: columns.length, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields },
     });
