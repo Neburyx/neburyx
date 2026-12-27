@@ -8,7 +8,7 @@ import { ApiClientProvider } from '../api/client-context.js';
 import { fakeClient } from '../api/fake-client.js';
 import { BannerProvider } from '../banner/banner-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
-import { PACK_DOWNLOAD_BUSY } from '../exports/copy.js';
+import { clearedFileLine, PACK_DOWNLOAD_BUSY } from '../exports/copy.js';
 import { renderExport, shownState } from '../exports/harness.js';
 import { InvestigationsPage } from '../investigations-page/investigations-page.js';
 import { pagedClient, rowsOf, viewsOf } from '../investigations-page/page-fixtures.js';
@@ -498,6 +498,23 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
     expect(download).toHaveBeenCalledTimes(1);
     expect(clicks).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a press that could not be judged saved nothing, also once the record is back, until a press saves it', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const h = await made({ downloadEvidencePack: () => answer.promise });
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    h.record.fail();
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    await settle();
+    h.record.restore();
+    await h.record.change(TAGS);
+    expect(clicks).not.toHaveBeenCalled();
+    expect(h.box().getByText(clearedFileLine('unresolved'))).toBeTruthy();
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    await settle();
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(h.box().queryByText(clearedFileLine('unresolved'))).toBeNull();
   });
 
   it('saves no pack where the dialog is left while the record is read after it arrived', async () => {

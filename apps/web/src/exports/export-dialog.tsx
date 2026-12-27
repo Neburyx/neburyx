@@ -47,7 +47,7 @@ const FORMATS: readonly Choice[] = ['json', 'csv', 'png', 'pack'];
 const CHOICE_NAMES: Readonly<Record<Choice, string>> = { ...FORMAT_NAMES, pack: PACK_FORMAT };
 
 type Availability = { readonly kind: 'pending' } | { readonly kind: 'available'; readonly keyId?: string } | { readonly kind: 'locked'; readonly reason: Extract<EvidencePackStatus, { available: false }>['reason'] };
-type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readonly kind: 'failed'; readonly title: string; readonly body?: string; readonly retry: boolean };
+type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readonly kind: 'failed'; readonly title: string; readonly body?: string; readonly retry: boolean } | { readonly kind: 'refused'; readonly line: string };
 
 const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
 const lockSentence = (reason: keyof typeof EVIDENCE_REASON_SENTENCES): string => (reason === 'key-not-configured' ? PACK_UNAVAILABLE_KEY : EVIDENCE_REASON_SENTENCES[reason]);
@@ -388,12 +388,15 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const downloadPack = async (): Promise<void> => {
     if (stored === undefined || downloadAbort.current !== undefined) return;
     const made = asked.current ?? askedOnce(state, stored.sourceId ?? sourceId);
+    const controller = new AbortController();
     const settlePack = (released: Released): void => {
+      // an attempt given up settles nothing of the one made after it
+      if (downloadAbort.current !== controller) return;
       keptPack.current = !released.saved && released.why === 'unchecked' ? released.kept : undefined;
       if (released.saved) onDone?.();
-      // one that may not be offered now is left to the watch of what is held: the button goes, or the pack is dropped
+      // said until a press saves it or is cancelled; a pack that may not be offered at all is left to the watch of what is held
+      else if (released.why === 'unchecked') setDownload({ kind: 'refused', line: clearedFileLine('unresolved') });
     };
-    const controller = new AbortController();
     downloadAbort.current = controller;
     // the attempt is given up by cancelling, closing the dialog or changing what it is set to, up to the moment the file is saved
     const waited = stillWanted();
@@ -596,6 +599,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
             {notice === undefined ? null : <PackNotice notice={notice} />}
             {created && !covered && stored !== undefined ? (
               <>
+                {download.kind === 'refused' ? <ClearedLine text={download.line} /> : null}
                 {download.kind === 'failed' ? <PackNotice notice={{ tone: 'error', title: download.title, ...(download.body === undefined ? {} : { body: download.body }) }} /> : null}
                 <div className="export-pack-links">
                   <Link to={`${INVESTIGATIONS_PATH}?tab=evidence`} onClick={onClose}>
