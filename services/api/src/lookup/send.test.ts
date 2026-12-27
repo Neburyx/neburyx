@@ -88,8 +88,8 @@ interface Options {
   readonly policy?: PolicyProvider;
   /** A policy for the checks in front of the gate alone. */
   readonly inFront?: PolicyProvider;
-  /** Who makes the requests; absent, the local person. */
-  readonly person?: () => Principal;
+  /** Who makes the requests; absent, the local person. It answers nobody once the person may no longer make any. */
+  readonly person?: () => Principal | undefined;
   /** What sends an approved lookup, in place of the product's own transport. */
   readonly transport?: LookupTransport;
 }
@@ -114,7 +114,7 @@ async function started(options: Options = {}) {
   const store = options.store ?? seeded();
   const transport = options.transport ?? createLookupTransport({ resolve: options.resolve ?? (() => Promise.resolve(['127.0.0.1'])), ca: standin.ca, permitAddress: (address) => address === '127.0.0.1' });
   const { person } = options;
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: configured, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), current: () => Promise.resolve(person()), again: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void lines.push(line) }), store, mapping: configured, gate, signingKey: deriveSigningKey(KEY), auditPayloadKey: deriveAuditPayloadKey(KEY), seams: { ...communitySeams(), policy: options.inFront ?? policy, audit: queuedSink, readAudit: durableSink, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person() ?? LOCAL_IDENTITY.principal), current: () => Promise.resolve(person()), again: () => Promise.resolve(person()) } }) }, lookup: options.registry ?? registryOf(), lookupTransport: transport });
   return { app, store, queued, durable, lines, executor };
 }
 type Rig = Awaited<ReturnType<typeof started>>;
@@ -416,13 +416,17 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect(rig.durable.filter((event) => event.action === 'lookup.outcome')).toHaveLength(1);
   });
 
-  it('queues the send as unconfirmed when nothing left after a withdrawn grant and that cannot be recorded', async () => {
+  it.each([
+    ['the person is disabled', (): undefined => undefined, [401, 'UNAUTHENTICATED', undefined]],
+    ['the grant is taken away', (person: Principal): Principal => ({ ...person, grantsVersion: 2, grants: [] }), [404, 'NOT_FOUND', undefined]],
+    ['the marked values may no longer be seen', (): Principal => holding(false), [409, 'CONFLICT', { reason: 'lookup-changed' }]],
+  ] as const)('keeps its refusal when %s before the request leaves and what became of it cannot be recorded, and queues the send as unconfirmed', async (_case, changed, refusal) => {
     reset();
-    let person = holding(true);
-    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = holding(false))), durableFails: (event) => event.action === 'lookup.outcome' });
+    let person: Principal | undefined = holding(true);
+    const rig = await started({ policy: revealingPolicy(), person: () => person, onDurable: (event) => void (event.action === 'lookup.send' && (person = changed(holding(true)))), durableFails: (event) => event.action === 'lookup.outcome' });
     const prepared = await prepare(rig);
     const response = await sendOf(rig, prepared.approvalToken, { mask: false });
-    expect([response.statusCode, errorOf(response).details]).toEqual([503, { sent: false }]);
+    expect([response.statusCode, errorOf(response).code, errorOf(response).details]).toEqual(refusal);
     expect(standin.requests).toEqual([]);
     expect(rig.queued.filter((event) => event.action === 'lookup.unconfirmed')).toHaveLength(1);
   });

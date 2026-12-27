@@ -230,7 +230,8 @@ export function createLookupSender(deps: Deps): LookupSender {
           }
         } catch (error) {
           if (refused !== undefined) {
-            if (!(await recordOutcome('cancelled', undefined, 0, 'no'))) throw new AppError('AUDIT_UNAVAILABLE', { sent: false, dispatched: 'no' });
+            // nothing left, so the refusal is the answer whether or not the second record is stored; where it is not, the send is queued as unconfirmed
+            await recordOutcome('cancelled', undefined, 0, 'no');
             // only a changed role or changed grants is the lookup's own refusal: a lost session, a lost source and a failed read answer as they are
             throw refused.error instanceof AppError && refused.error.code === 'CONFLICT' ? changed() : refused.error;
           }
