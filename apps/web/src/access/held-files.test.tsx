@@ -442,6 +442,15 @@ describe('the recent entries of Home, when access changes', () => {
     expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
   });
 
+  it('are not drawn once their source is no longer listed, where the row names the access it was read under', async () => {
+    const state = createClientState();
+    renderApp('/', fakeClient({ listInvestigations: () => read() }), state);
+    const record = heldRecord(state, { sourceId: 'other' });
+    await record.readAgain();
+    expect(await screen.findByRole('button', { name: HELD_RETRY })).toBeTruthy();
+    expect(screen.queryByText(TITLE)).toBeNull();
+  });
+
   it('are drawn only under the access they were read under', async () => {
     const state = createClientState();
     renderApp('/', fakeClient({ listInvestigations: () => read() }), state);

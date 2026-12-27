@@ -76,7 +76,7 @@ function create(): Bound {
       if (unwatched()) return 'current';
       const { me, failed } = record.getState();
       const under = made?.under;
-      // before the first answer only what names an access is known to be of a signed-in person
+      // before the first answer only what names an access is known to be of a signed-in person: where people sign in, the client sends no read until it has one
       if (me === undefined && under === undefined) return 'current';
       const now = tagsOf(made?.sourceId ?? null);
       if (me !== undefined && !failed && now !== undefined && made?.unstamped === true) return 'unresolved';
