@@ -1,18 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readPack } from '@neburyx/ee-evidence';
+import { z } from 'zod';
 import { sentinelsIn } from './masking-sweep.js';
 
-/** One request of a drive and what came of it. */
 export interface Answer {
   readonly name: string;
   readonly status: number;
+  readonly headers: Readonly<Record<string, unknown>>;
   /** The body as text; of a zip, the text of every file it holds. */
   readonly body: string;
   /** How many rows of the source's answers to this request held a hidden record, or would have. */
   readonly hidden: number;
 }
 
-/** Everything a drive gave out or kept: the answers in order, and the logs, events and stores by name. */
 export interface Drive {
   readonly answers: readonly Answer[];
   readonly kept: Readonly<Record<string, unknown>>;
@@ -22,6 +22,7 @@ export interface Drive {
 
 interface Responded {
   readonly statusCode: number;
+  readonly headers: Readonly<Record<string, unknown>>;
   readonly body: string;
   readonly rawPayload: Buffer;
 }
@@ -34,7 +35,6 @@ function textOf(response: Responded): string {
     .join('\n');
 }
 
-/** Records the requests of one drive. */
 export function recorder(returned: () => number) {
   const answers: Answer[] = [];
   return {
@@ -42,7 +42,7 @@ export function recorder(returned: () => number) {
     async asks<T extends Responded>(name: string, request: () => Promise<T>): Promise<T> {
       const before = returned();
       const response = await request();
-      answers.push({ name, status: response.statusCode, body: textOf(response), hidden: returned() - before });
+      answers.push({ name, status: response.statusCode, headers: response.headers, body: textOf(response), hidden: returned() - before });
       return response;
     },
   };
@@ -51,7 +51,7 @@ export function recorder(returned: () => number) {
 /** Where a drive holds any of these texts, as they are or inside the base64 of a cursor or a token. */
 export function holding(known: readonly string[], drive: Drive): string[] {
   const holds = (text: string): boolean => sentinelsIn('', text, known).length > 0;
-  return [...drive.answers.filter((answer) => holds(answer.body)).map((answer) => `the answer of ${answer.name}`), ...Object.entries({ ...drive.kept, ...drive.seen }).filter(([, kept]) => holds(JSON.stringify(kept) ?? '')).map(([where]) => where)];
+  return [...drive.answers.filter((answer) => holds(answer.body) || holds(JSON.stringify(answer.headers))).map((answer) => `the answer of ${answer.name}`), ...Object.entries({ ...drive.kept, ...drive.seen }).filter(([, kept]) => holds(JSON.stringify(kept) ?? '')).map(([where]) => where)];
 }
 
 /** Fields that differ between any two drives: ids, and how long things took. */
@@ -70,7 +70,8 @@ const VOLATILE_TEXT: readonly (readonly [RegExp, string])[] = [
 
 const parsed = (text: string): unknown => {
   try {
-    return JSON.parse(text) as unknown;
+    const value: unknown = JSON.parse(text);
+    return value;
   } catch {
     return undefined;
   }
@@ -99,7 +100,11 @@ function comparable(value: unknown): unknown {
 
 const replaced = (text: string): string => VOLATILE_TEXT.reduce((result, [pattern, by]) => result.replace(pattern, by), text);
 
-const answeredAs = (drive: Drive, among: ReadonlySet<string>) => drive.answers.filter((answer) => among.has(answer.name)).map((answer) => ({ name: answer.name, status: answer.status, body: comparable(answer.body) }));
+/** The headers that say when an answer was sent and how long it is in bytes, which its body is compared for. */
+const UNSTABLE_HEADERS = new Set(['date', 'content-length']);
+const stable = (headers: Readonly<Record<string, unknown>>) => Object.fromEntries(Object.entries(headers).filter(([name]) => !UNSTABLE_HEADERS.has(name)));
+
+const answeredAs = (drive: Drive, among: ReadonlySet<string>) => drive.answers.filter((answer) => among.has(answer.name)).map((answer) => ({ name: answer.name, status: answer.status, headers: comparable(stable(answer.headers)), body: comparable(answer.body) }));
 
 /** What two drives do not have alike: the answers by the name of their request (only the ones `among` names, when it is given), and what was kept. */
 export function differing(one: Drive, other: Drive, among?: ReadonlySet<string>): string[] {
@@ -110,31 +115,36 @@ export function differing(one: Drive, other: Drive, among?: ReadonlySet<string>)
   return [...answers, ...[...places].filter((where) => !isDeepStrictEqual(comparable(one.kept[where]), comparable(other.kept[where])))];
 }
 
-interface Read {
-  readonly error?: { readonly code?: unknown };
-  readonly status?: unknown;
-  readonly state?: unknown;
-  readonly answered?: { readonly outcome?: unknown };
-  /** A group of a search that could not be read, in the first answer and in the next page of one group. */
-  readonly failures?: readonly { readonly group: string; readonly code: string }[];
-  readonly failure?: { readonly group: string; readonly code: string };
-}
+const failureShape = z.looseObject({ group: z.string(), code: z.string() });
+
+const readShape = z.looseObject({
+  error: z.looseObject({ code: z.unknown().optional() }).optional(),
+  status: z.unknown().optional(),
+  state: z.unknown().optional(),
+  answered: z.looseObject({ outcome: z.unknown().optional() }).optional(),
+  /** The groups of a search that could not be read, in the first answer and in the next page of one group. */
+  failures: z.array(failureShape).optional(),
+  failure: failureShape.optional(),
+});
+
+const lastEventShape = z.looseObject({ event: z.string().optional(), code: z.string().optional(), answer: z.looseObject({ status: z.string().optional() }).optional() });
 
 /** What a stream ended with: the code of its error, or the status of its answer. */
 function ending(body: string): string | undefined {
-  const last = parsed(body.trim().split('\n').at(-1) ?? '') as { readonly event?: string; readonly code?: string; readonly answer?: { readonly status?: string } } | undefined;
-  return last?.event === 'error' ? last.code : last?.answer?.status;
+  const last = lastEventShape.safeParse(parsed(body.trim().split('\n').at(-1) ?? ''));
+  if (!last.success) return undefined;
+  return last.data.event === 'error' ? last.data.code : last.data.answer?.status;
 }
 
 /** The status of each request in order, with what says how far it got: the code of a refusal, the state an answer names, and the groups of a search that failed. */
 export function outcomes(drive: Drive): string[] {
   return drive.answers.map(({ name, status, body }) => {
-    const read = parsed(body) as Read | null | undefined;
-    if (typeof read !== 'object' || read === null) return [`${name}: ${status}`, ending(body)].filter((part) => part !== undefined).join(' ');
+    const shaped = readShape.safeParse(parsed(body));
+    if (!shaped.success) return [`${name}: ${status}`, ending(body)].filter((part) => part !== undefined).join(' ');
+    const read = shaped.data;
     const failed = [...(read.failures ?? []), ...(read.failure === undefined ? [] : [read.failure])].map(({ group, code }) => `without ${group} ${code}`);
     return [`${name}: ${status}`, read.error?.code, read.status, read.state, read.answered?.outcome, ...failed].filter((part) => typeof part === 'string').join(' ');
   });
 }
 
-/** The requests the source answered with a hidden record. */
 export const given = (drive: Drive): string[] => drive.answers.filter((answer) => answer.hidden > 0).map((answer) => answer.name);

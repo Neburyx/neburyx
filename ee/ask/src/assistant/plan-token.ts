@@ -59,7 +59,8 @@ export function issuePlan(sign: (text: string) => string, binding: PlanBinding, 
 export function peekWait(sign: (text: string) => string, token: string): { readonly tool: string; readonly values: Readonly<Record<string, string>> } | undefined {
   try {
     const [, payload = ''] = token.split('.');
-    const parsed = assistantPlanSchema.shape.wait.safeParse((JSON.parse(openedPayload(sign, payload)) as { wait?: unknown }).wait);
+    const held: unknown = JSON.parse(openedPayload(sign, payload));
+    const parsed = assistantPlanSchema.shape.wait.safeParse(typeof held === 'object' && held !== null && 'wait' in held ? held.wait : undefined);
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;

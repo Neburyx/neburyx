@@ -71,7 +71,7 @@ export function routeOfRequest(routes: ReturnType<typeof registeredRoutesOf>, op
 /** The request with `mask` as given, or with none, in the body or in the query as its route takes it. */
 function askedWith(routes: ReturnType<typeof registeredRoutesOf>, options: InjectOptions, mask: boolean | undefined): InjectOptions {
   const where = MASKED_ROUTES[routeOfRequest(routes, options)];
-  if (where === 'body') return { ...options, payload: JSON.stringify({ ...(JSON.parse(String(options.payload)) as object), mask }) };
+  if (where === 'body') return { ...options, payload: JSON.stringify({ ...z.record(z.string(), z.unknown()).parse(JSON.parse(String(options.payload))), mask }) };
   if (where !== 'query') return options;
   const url = new URL(String(options.url), 'http://sweep.invalid');
   if (mask === undefined) url.searchParams.delete('mask');
@@ -81,7 +81,7 @@ function askedWith(routes: ReturnType<typeof registeredRoutesOf>, options: Injec
 
 /** Sends every request of the application that takes `mask` with the given one. */
 export function askingWith(app: FastifyInstance, mask: boolean | undefined): void {
-  const inject = app.inject.bind(app) as (options: InjectOptions) => Promise<LightMyRequestResponse>;
+  const inject: (options: InjectOptions) => Promise<LightMyRequestResponse> = app.inject.bind(app);
   const routes = registeredRoutesOf(app);
   Reflect.set(app, 'inject', (options: InjectOptions) => inject(askedWith(routes, options, mask)));
 }

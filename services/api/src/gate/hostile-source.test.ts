@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { AGENT_RUN_ENDED_STATES, ERROR_TABLE, agentRunStartResponseSchema, agentRunStatusResponseSchema, communityDecision, edgeRefSegmentOf, entityViewKey, type PolicyProvider } from '@neburyx/contracts';
 import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
+import { parseScreeningList } from '@neburyx-kit/screening';
 import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { AuditEvent, AuditSink, Seams } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { PATHS, SUMMARY, type Path } from '../testing/ai-delivery-paths.js';
@@ -39,12 +41,35 @@ function logsOf(lines: readonly string[]): Record<string, unknown> {
   return { 'a log line': lines.filter((line) => !refusal(line)), [WARNINGS]: lines.filter(refusal) };
 }
 
+/** The line a status poll leaves. How many polls a run is waited for with is a matter of time, so these lines are searched and not compared. */
+const isPollLine = (line: string): boolean => line.includes('"event":"request.completed","method":"GET","route":"/v1/agent/investigations/:id/runs/:runId","statusCode":200');
+
 const without = (drive: Drive, place: string): Drive => ({ ...drive, kept: Object.fromEntries(Object.entries(drive.kept).filter(([where]) => where !== place)) });
 
 async function driven(drive: (answering: Answering) => Promise<Drive>): Promise<Record<Answering, Drive>> {
   const drives: [Answering, Drive][] = [];
   for (const answering of ANSWERINGS) drives.push([answering, await drive(answering)]);
   return Object.fromEntries(drives) as Record<Answering, Drive>;
+}
+
+function once<K, V>(make: (key: K) => Promise<V>): (key: K) => Promise<V> {
+  const made = new Map<K, Promise<V>>();
+  return (key) => {
+    const next = made.get(key) ?? make(key);
+    made.set(key, next);
+    return next;
+  };
+}
+
+interface Part {
+  readonly requests: readonly string[];
+  readonly kept?: readonly string[];
+}
+
+function shownBy(record: HiddenRecord, drive: Drive, { requests, kept = [] }: Part): string[] {
+  const own = drive.answers.filter((answer) => requests.includes(answer.name));
+  expect(own.map((answer) => answer.name)).not.toEqual([]);
+  return holding(knownBy(record), { answers: own, kept: Object.fromEntries(Object.entries(drive.kept).filter(([where]) => kept.includes(where))) });
 }
 
 /** How the requests of a drive over the source with hidden records differ from those over an honest one. */
@@ -59,32 +84,25 @@ interface Changes {
 
 const nameOf = (line: string): string => line.slice(0, line.lastIndexOf(': '));
 
-/** A request answered with nothing but the refusal of a read. */
 const REFUSED = '500 INTERNAL_ERROR';
 const refused = (...requests: readonly string[]): Record<string, string> => Object.fromEntries(requests.map((request) => [request, REFUSED]));
-/** A search that answers without the groups it could not read. */
 const withoutGroups = (...groups: readonly string[]): string => ['200', ...groups.map((group) => `without ${group} INTERNAL_ERROR`)].join(' ');
 
 /** What a refused read is answered with, whatever the source returned. */
 const REFUSAL = { code: 'INTERNAL_ERROR', message: ERROR_TABLE.INTERNAL_ERROR.message, retryable: ERROR_TABLE.INTERNAL_ERROR.retryable };
 const GATE_WARNING = { event: 'gate.hidden_record', templateId: expect.any(String), msg: 'gate read returned a record its statement should have left out' };
 
-interface Group {
-  readonly hits?: unknown;
-  readonly nodes?: unknown;
-  readonly count?: unknown;
-  readonly nextCursor?: unknown;
-}
+const groupShape = z.looseObject({ hits: z.unknown().optional(), nodes: z.unknown().optional(), count: z.unknown().optional(), nextCursor: z.unknown().optional() });
 
-interface Searched extends Group {
-  readonly exact?: unknown;
-  readonly counts?: { readonly exact: unknown };
-  readonly exactNextCursor?: unknown;
-  readonly startsWith?: Group;
-  readonly evidence?: Group;
-  readonly failures?: readonly { readonly group: 'exact' | 'startsWith' | 'evidence' }[];
-  readonly failure?: { readonly group: string };
-}
+const searchedShape = groupShape.extend({
+  exact: z.unknown().optional(),
+  counts: z.looseObject({ exact: z.unknown().optional() }).optional(),
+  exactNextCursor: z.unknown().optional(),
+  startsWith: groupShape.optional(),
+  evidence: groupShape.optional(),
+  failures: z.array(z.looseObject({ group: z.enum(['exact', 'startsWith', 'evidence']) })).optional(),
+  failure: z.looseObject({ group: z.string() }).optional(),
+});
 
 /** A refusal holds no more than the refusal: no detail beside an error, and no row, count or cursor for a group of a search that could not be read. */
 function expectBare({ status, body }: Answer): void {
@@ -92,7 +110,7 @@ function expectBare({ status, body }: Answer): void {
   const last = body.trim().split('\n').at(-1) ?? '';
   if (last.includes('"event":"error"')) return void expect(JSON.parse(last)).toEqual({ event: 'error', ...REFUSAL, traceId: expect.any(String) });
   if (!body.startsWith('{') || !body.includes('"failure')) return;
-  const read = JSON.parse(body) as Searched;
+  const read = searchedShape.parse(JSON.parse(body));
   const unread = (rows: unknown, count: unknown, cursor: unknown): void => {
     expect([rows, cursor]).toEqual([[], undefined]);
     expect(count).toEqual({ quality: 'unknown', scope: expect.any(String) });
@@ -118,13 +136,12 @@ function showsNothing(record: HiddenRecord, { honestly, failing, hidden }: Recor
   expect(outcomes(honestly)).toEqual(delivers);
   expect(outcomes(hidden)).toEqual(gets);
   expect(given(hidden)).toEqual(delivers.map(nameOf).filter((name) => name in refusals));
-  // every other request is answered as by the honest source
   const untouched = new Set(delivers.map(nameOf).filter((name) => ![...Object.keys(refusals), ...Object.keys(follows), ...notMade].includes(name)));
   expect(differing(honestly, hidden, untouched)).toEqual([]);
   expect(differing(honestly, hidden, new Set(Object.keys(follows)))).toHaveLength(Object.keys(follows).length);
   for (const answer of hidden.answers) if (answer.hidden > 0) expectBare(answer);
   // the gate says that it refused a row, and by which statement, and nothing of the row
-  const warnings = (drive: Drive): unknown[] => ((drive.kept[WARNINGS] ?? []) as readonly string[]).map((line) => JSON.parse(line) as unknown);
+  const warnings = (drive: Drive): unknown[] => z.array(z.string()).parse(drive.kept[WARNINGS] ?? []).map((line): unknown => JSON.parse(line));
   expect([warnings(honestly), warnings(failing)]).toEqual([[], []]);
   expect(warnings(hidden).length).toBeGreaterThanOrEqual(given(hidden).length);
   for (const warning of warnings(hidden)) expect(warning).toEqual(GATE_WARNING);
@@ -169,13 +186,12 @@ const STORED_READS = ['reopen the investigation', 'open it as oversight', 'save 
 const madeFrom = (what: string): readonly string[] => [`read the export of ${what}`, `download ${what}`];
 const NOT_CAPTURED = ['read the evidence pack', 'download the evidence pack'];
 
-/** The requests of each AI path, and what each gets from an honest source. */
 const AI_DELIVERS: Readonly<Record<string, readonly string[]>> = {
   ...Object.fromEntries(['1 thread history', '2 thread list', '9 AI notes read', '10 AI notes copy', 'the thread of a turn over the view', 'a stored screening'].map((name) => [name, [`${name}: 200`]])),
   ...Object.fromEntries(['5 assistant turn, JSON', '5 assistant turn, NDJSON', '6 confirmation resume', '7 stored answer text as agent context'].map((name) => [name, [`${name}: 200 answered`]])),
   ...Object.fromEntries(['8 ask', '8 ask continue'].map((name) => [name, [`${name}: 200 complete`]])),
   'a case summary': ['a case summary: 200 ok'],
-  'an agent run': ['a run to its end: 200 found-nothing', 'the result of the run: 200 found-nothing', 'the checked list of the run: 200', 'save the checked list: 201', 'the saved checked list: 200'],
+  'an agent run': ['start a run: 200', 'a run to its end: 200 found-nothing', 'the result of the run: 200 found-nothing', 'the checked list of the run: 200', 'save the checked list: 201', 'the saved checked list: 200'],
   'a screening': ['a turn that screens: 200 answered', 'the screening of the turn: 200'],
 };
 
@@ -235,6 +251,24 @@ const RECORDS: readonly Hostile[] = [
   },
 ];
 
+const GRAPH_PARTS: Readonly<Record<string, Part>> = {
+  search: { requests: ['search', 'type-ahead search', 'more of the search: exact', 'more of the search: evidence'] },
+  'an entity or edge read': { requests: ['entity by path', 'entity by reference', 'entity by value', 'read by references', 'source link', 'stored edge', 'aggregate edge', 'read by references with an edge'] },
+  'an expansion': { requests: ['degree preview', 'expand'] },
+  'a derived link': { requests: ['derived neighbors', 'derived edge'] },
+  'a path search': { requests: ['shortest paths'] },
+  'a pattern or template': {
+    requests: ['validate a pattern', 'preview a pattern', 'run the template shared-gadgets', 'run the template linked-gadgets', 'run the template linked-widgets', 'run a pattern', 'run a saved pattern'],
+  },
+};
+
+const SAVED_PARTS: Readonly<Record<string, Part>> = {
+  'an export': { requests: EXPORTS.flatMap((what) => [`export ${what}`, `read the export of ${what}`, `download ${what}`]), kept: ['an export row', 'a file on disk'] },
+  'an evidence pack': { requests: ['capture an evidence pack', 'read the evidence pack', 'download the evidence pack'], kept: ['a stored evidence pack'] },
+};
+
+const partsOf = (parts: Readonly<Record<string, Part>>) => RECORDS.flatMap((record) => Object.entries(parts).map(([name, part]) => ({ ...record, name, part })));
+
 const found = (widgetId: string): StoredNode => ({ elementId: `4:h:${widgetId}`, label: 'Widget', properties: { widgetId, nickname: FUZZ_TEXT } });
 const madeOf: StoredNode = { elementId: '4:h:g1', label: 'Gadget', properties: { gadgetId: 'GD-1', region: 'north' } };
 const recordOf = (linkId: string, widgetId: string): StoredRelationship => ({ elementId: `5:h:${linkId}`, type: 'MADE_FROM', from: found(widgetId), to: madeOf, properties: { linkId, recordId: FUZZ_TEXT } });
@@ -259,17 +293,16 @@ function fuzzAnswers(): (call: ExecuteCall) => Promise<ExecuteOutcome> {
   };
 }
 
-/** The cursor of each group of a search answer that has more. */
 function nextCursorsOf(body: string): Readonly<Record<string, string>> {
-  const answer = JSON.parse(body) as Readonly<Record<string, unknown>>;
+  const answer = z.record(z.string(), z.unknown()).parse(JSON.parse(body));
   const groups = ['exact', 'startsWith', 'evidence', 'related'] as const;
   return Object.fromEntries(groups.flatMap((group) => {
-    const cursor = answer[`${group}NextCursor`] ?? (answer[group] as { readonly nextCursor?: unknown } | undefined)?.nextCursor;
+    const own = groupShape.safeParse(answer[group]);
+    const cursor = answer[`${group}NextCursor`] ?? (own.success ? own.data.nextCursor : undefined);
     return typeof cursor === 'string' ? [[group, cursor]] : [];
   }));
 }
 
-/** Every read of the graph, each once. */
 async function graphReads(record: HiddenRecord, answering: Answering): Promise<Drive> {
   const events: AuditEvent[] = [];
   const logs: string[] = [];
@@ -294,7 +327,7 @@ async function graphReads(record: HiddenRecord, answering: Answering): Promise<D
   // what a later request needs is made while the source still does as it is asked: a cursor of each group of a search, and a saved pattern
   const cursors = nextCursorsOf((await rig.post('/v1/search/entities', { sourceId: FUZZ_SOURCE, text: FUZZ_TEXT })).body);
   const saved = await rig.post('/v1/patterns', { sourceId: FUZZ_SOURCE, kind: 'definition', name: 'Made', definition: made });
-  const patternId = (JSON.parse(saved.body) as { readonly id: string }).id;
+  const patternId = z.looseObject({ id: z.string() }).parse(JSON.parse(saved.body)).id;
   events.length = 0;
   logs.length = 0;
   armed = true;
@@ -319,7 +352,6 @@ async function graphReads(record: HiddenRecord, answering: Answering): Promise<D
   return { answers, kept: { ...logsOf(logs), 'an audit event': events } };
 }
 
-/** Every file under a folder, as text. */
 const filesIn = (folder: string): string[] => readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8')).sort();
 
 const VIEW = { entities: [el('widget', 'W-1'), el('widget', 'W-2')], edges: [linkRef('L-1')] };
@@ -438,10 +470,19 @@ async function savedWork(record: HiddenRecord, answering: Answering): Promise<Dr
 type Delivery = Awaited<ReturnType<typeof startDeliveryRig>>;
 type Asks = ReturnType<typeof recorder>['asks'];
 
+interface AiHarness {
+  readonly rig: Delivery;
+  readonly writer: ReturnType<typeof selectiveWriter>;
+  readonly polled: { readonly statusCode: number; readonly body: string }[];
+  /** The status answered as each read of the run is, which is at the same points of every drive over the same source. */
+  readonly atReads: { readonly statusCode: number; readonly body: string }[];
+  readonly beforeRead: (does: () => Promise<void>) => void;
+}
+
 interface AiPath {
   readonly name: string;
   /** Makes what the path needs while the source does as it is asked, and returns the requests to record. */
-  readonly prepare: (harness: { readonly rig: Delivery; readonly writer: ReturnType<typeof selectiveWriter>; readonly polled: string[] }) => Promise<(asks: Asks) => Promise<void>>;
+  readonly prepare: (harness: AiHarness) => Promise<(asks: Asks) => Promise<void>>;
 }
 
 const single = (path: Path): AiPath => ({
@@ -452,10 +493,10 @@ const single = (path: Path): AiPath => ({
   },
 });
 
+const AT_READS = 'a status answered as a read of the run was';
 const ENDED: readonly string[] = AGENT_RUN_ENDED_STATES;
 const VIEW_KEYS = ['W-1', 'W-2'].map((stableId) => entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId }));
 
-/** A turn that reads the elements in view and screens them against the lists. */
 function screens(rig: Delivery) {
   rig.stub.script('{"route":"view"}', '{"tool":"view","values":{}}', '{"tool":"screen_list","values":{"elements":["n1","n2"]}}', '{"done":true}', JSON.stringify({ sentences: [{ text: 'Widget W-1 is in view.', cites: ['n1'] }] }));
   return () => rig.turn('Screen what is in view', { viewElementKeys: VIEW_KEYS });
@@ -476,20 +517,23 @@ const MORE: readonly AiPath[] = [
   }),
   {
     name: 'an agent run',
-    prepare: ({ rig, writer, polled }) =>
+    prepare: ({ rig, writer, polled, atReads, beforeRead }) =>
       Promise.resolve(async (asks) => {
         const runs = `/v1/agent/investigations/${rig.investigationId}/runs`;
         const lists = `/v1/investigations/${rig.investigationId}`;
         let run = '';
+        beforeRead(async () => {
+          const [id] = rig.agentRuns.rows.keys();
+          if (id !== undefined) atReads.push(await rig.get(`${runs}/${id}`));
+        });
+        const begun = await asks('start a run', () => rig.post(runs, { sourceId: 'demo', selection: VIEW_KEYS.slice(0, 1) }, { 'idempotency-key': randomUUID() }));
+        run = `${runs}/${agentRunStartResponseSchema.parse(begun.json()).runId}`;
         await asks('a run to its end', async () => {
-          const begun = await rig.post(runs, { sourceId: 'demo', selection: VIEW_KEYS.slice(0, 1) }, { 'idempotency-key': randomUUID() });
-          polled.push(begun.body);
-          run = `${runs}/${agentRunStartResponseSchema.parse(begun.json()).runId}`;
           await expect
             .poll(
               async () => {
                 const status = await rig.get(run);
-                polled.push(status.body);
+                polled.push(status);
                 return ENDED.includes(agentRunStatusResponseSchema.parse(status.json()).state);
               },
               { timeout: 10_000 },
@@ -534,39 +578,61 @@ const MORE: readonly AiPath[] = [
   },
 ];
 
+function screeningList() {
+  const list = parseScreeningList(fixtureList());
+  if (!list.ok) throw new Error('the fixture is a list');
+  return list.value;
+}
+
 async function aiPath(record: HiddenRecord, path: AiPath, answering: Answering): Promise<Drive> {
   const source = hostileSource(record, answering);
   let armed = false;
   const logs: string[] = [];
   const writer = selectiveWriter();
   const queued: AuditEvent[] = [];
-  const polled: string[] = [];
+  const polled: AiHarness['polled'] = [];
+  const atReads: AiHarness['atReads'] = [];
+  let beforeRead = (): Promise<void> => Promise.resolve();
   const rig = await startDeliveryRig(writer, {
     vault: true,
     agent: true,
     widgetMapping: { screening: { names: ['ownerName'] } },
-    watchlists: createWatchlistRegistry([{ list: fixtureList() as never, sha256: 'c'.repeat(64) }], new Date('2026-01-15T00:00:00.000Z')),
+    watchlists: createWatchlistRegistry([{ list: screeningList(), sha256: 'c'.repeat(64) }], new Date('2026-01-15T00:00:00.000Z')),
     queued: { record: async (event) => void queued.push(event) },
     logLines: logs,
     gateLogLines: logs,
     principals: { resolve: () => Promise.resolve({ ...LOCAL_IDENTITY.principal, role: 'administrator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] }) },
     policy: savedWorkPolicy(),
     declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']) }),
-    tamper: (outcome, call) => (armed ? source.answer(outcome, call) : outcome),
+    tamper: async (outcome, call) => {
+      if (!armed) return outcome;
+      await beforeRead();
+      return source.answer(outcome, call);
+    },
   });
   try {
-    const perform = await path.prepare({ rig, writer, polled });
+    const perform = await path.prepare({
+      rig,
+      writer,
+      polled,
+      atReads,
+      beforeRead: (does) => {
+        beforeRead = does;
+      },
+    });
     logs.length = 0;
     armed = true;
     const { answers, asks } = recorder(source.returned);
     await perform(asks);
     // what a turn keeps is written after its answer
     expect(await rig.recordsWritten()).toBe(0);
+    expect([...polled, ...atReads].filter((status) => status.statusCode !== 200)).toEqual([]);
     return {
       answers,
-      seen: { 'a polled status': polled },
+      seen: { 'a polled status': polled.map((status) => status.body), 'the log line of a status poll': logs.filter(isPollLine) },
       kept: {
-        ...logsOf(logs),
+        ...logsOf(logs.filter((line) => !isPollLine(line))),
+        [AT_READS]: atReads.map((status) => status.body),
         'an audit event': [...rig.events, ...writer.stored, ...queued],
         'what was sent to the model': rig.stub.bodies,
         'what the threads hold': rig.threadsKept(),
@@ -583,56 +649,100 @@ async function aiPath(record: HiddenRecord, path: AiPath, answering: Answering):
 const AI_PATHS = [...PATHS.map(single), ...MORE];
 const DELIVERED = RECORDS.flatMap(({ of, app, ai }) => AI_PATHS.map((path) => ({ of, app, name: path.name, path, changes: ai[path.name] ?? { refused: {} } })));
 
-/** An answer of a drive with its JSON body changed. */
-const planted = <T>(drive: Drive, name: string, change: (body: T) => unknown): Drive => ({ ...drive, answers: drive.answers.map((answer) => (answer.name === name ? { ...answer, body: JSON.stringify(change(JSON.parse(answer.body) as T)) } : answer)) });
+const planted = <T>(drive: Drive, name: string, shape: z.ZodType<T>, change: (body: T) => unknown): Drive => ({
+  ...drive,
+  answers: drive.answers.map((answer) => (answer.name === name ? { ...answer, body: JSON.stringify(change(shape.parse(JSON.parse(answer.body)))) } : answer)),
+});
+const anyObject = z.record(z.string(), z.unknown());
 
 /** A cursor that says one more row was held than it does, under the same signature. */
 function advanced(cursor: string): string {
   const [version, payload = '', signature] = cursor.split('.');
-  const held = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { readonly d: { readonly held: number } };
+  const held = z.looseObject({ d: z.looseObject({ held: z.number() }) }).parse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')));
   return [version, Buffer.from(JSON.stringify({ ...held, d: { ...held.d, held: held.d.held + 1 } })).toString('base64url'), signature].join('.');
 }
 
 describe('a source that answers with hidden records whatever a statement asks', () => {
+  const graphDrives = once((record: HiddenRecord) => driven((answering) => graphReads(record, answering)));
+  const savedDrives = once((record: HiddenRecord) => driven((answering) => savedWork(record, answering)));
+
   it.each(RECORDS)('shows nothing of $of in an answer, a log or an event of a graph read', async ({ fuzz, graph }) => {
-    showsNothing(fuzz, await driven((answering) => graphReads(fuzz, answering)), GRAPH_DELIVERS, graph);
+    showsNothing(fuzz, await graphDrives(fuzz), GRAPH_DELIVERS, graph);
+  });
+
+  it.each(partsOf(GRAPH_PARTS))('shows nothing of $of in what $name answers', async ({ fuzz, part }) => {
+    expect(shownBy(fuzz, (await graphDrives(fuzz)).hidden, part)).toEqual([]);
   });
 
   it.each(RECORDS)('shows nothing of $of in an export, an evidence pack or a reopened investigation', async ({ app, saved }) => {
-    showsNothing(app, await driven((answering) => savedWork(app, answering)), SAVED_DELIVERS, saved);
+    showsNothing(app, await savedDrives(app), SAVED_DELIVERS, saved);
+  }, 30_000);
+
+  it.each(partsOf(SAVED_PARTS))('shows nothing of $of in what $name answers or keeps', async ({ app, part }) => {
+    expect(shownBy(app, (await savedDrives(app)).hidden, part)).toEqual([]);
   }, 30_000);
 
   it.each(DELIVERED)('shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept', async ({ app, path, name, changes }) => {
     showsNothing(app, await driven((answering) => aiPath(app, path, answering)), AI_DELIVERS[name] ?? [], changes);
   }, 60_000);
 
-  it('reports a count, a label and a cursor planted in what a graph read answered', async () => {
-    const [{ fuzz, graph }] = RECORDS.slice(1) as [Hostile];
-    const drives = await driven((answering) => graphReads(fuzz, answering));
+  const relationshipRecord = (): Hostile => {
+    const found = RECORDS.find(({ of }) => of === 'a hidden relationship');
+    if (found === undefined) throw new Error('a relationship is among the records');
+    return found;
+  };
+
+  it('reports a count, a label, a cursor and a header planted in what a graph read answered', async () => {
+    const { fuzz, graph } = relationshipRecord();
+    const drives = await graphDrives(fuzz);
     const holds = (hidden: Drive) => () => showsNothing(fuzz, { ...drives, hidden }, GRAPH_DELIVERS, graph);
     const unlike = (hidden: Drive): string[] => differing(without(drives.failing, WARNINGS), without(hidden, WARNINGS));
     expect(holds(drives.hidden)).not.toThrow();
 
-    // the rows of the group that could not be read, counted
-    const counted = planted<{ readonly evidence: object }>(drives.hidden, 'search', (body) => ({ ...body, evidence: { ...body.evidence, count: { value: 25, quality: 'lowerBound', scope: 'search:evidence' } } }));
+    const counted = planted(drives.hidden, 'search', z.looseObject({ evidence: anyObject }), (body) => ({ ...body, evidence: { ...body.evidence, count: { value: 25, quality: 'lowerBound', scope: 'search:evidence' } } }));
     expect(holding(knownBy(fuzz), counted)).toEqual([]);
     expect(unlike(counted)).toEqual(['the answer of search']);
     expect(holds(counted)).toThrow();
 
-    // the hidden type named, and nothing else of the record
-    const labelled = planted<object>(drives.hidden, 'degree preview', (body) => ({ ...body, leftOut: ['USES'] }));
+    const labelled = planted(drives.hidden, 'degree preview', anyObject, (body) => ({ ...body, leftOut: ['USES'] }));
     expect(holding(knownBy(fuzz), labelled)).toEqual(['the answer of degree preview']);
     expect(holds(labelled)).toThrow('the answer of degree preview');
+    expect(Object.entries(GRAPH_PARTS).filter(([, part]) => shownBy(fuzz, labelled, part).length > 0).map(([name]) => name)).toEqual(['an expansion']);
 
-    // the next page of a group moved on by a row
-    const paged = planted<{ readonly nextCursor: string }>(drives.hidden, 'more of the search: exact', (body) => ({ ...body, nextCursor: advanced(body.nextCursor) }));
+    const located = (to: (location: string) => string): Drive => ({
+      ...drives.hidden,
+      answers: drives.hidden.answers.map((answer) => (answer.name === 'source link' ? { ...answer, headers: { ...answer.headers, location: to(String(answer.headers['location'])) } } : answer)),
+    });
+    expect(unlike(located((location) => `${location}/more`))).toEqual(['the answer of source link']);
+    expect(holds(located((location) => `${location}/more`))).toThrow();
+    expect(holding(knownBy(fuzz), located((location) => `${location}/USES`))).toEqual(['the answer of source link']);
+
+    const paged = planted(drives.hidden, 'more of the search: exact', z.looseObject({ nextCursor: z.string() }), (body) => ({ ...body, nextCursor: advanced(body.nextCursor) }));
     expect(holding(knownBy(fuzz), paged)).toEqual([]);
     expect(unlike(paged)).toEqual(['the answer of more of the search: exact']);
     expect(holds(paged)).toThrow();
   });
 
+  it('reports a count planted in a status answered while a run was reading', async () => {
+    const { app } = relationshipRecord();
+    const path = AI_PATHS.find(({ name }) => name === 'an agent run');
+    if (path === undefined) throw new Error('an agent run is among the paths');
+    const [failing, hidden] = [await aiPath(app, path, 'failing'), await aiPath(app, path, 'hidden')];
+    const statuses = z.array(z.string()).parse(hidden.kept[AT_READS]);
+    expect(statuses.map((body) => agentRunStatusResponseSchema.parse(JSON.parse(body)).state)).toContain('running');
+    expect(differing(without(failing, WARNINGS), without(hidden, WARNINGS))).toEqual([]);
+
+    const [first = '', ...rest] = statuses;
+    const status = agentRunStatusResponseSchema.parse(JSON.parse(first));
+    const rows = status.usage.rows;
+    const counted = JSON.stringify({ ...status, usage: { ...status.usage, rows: { ...rows, used: (rows.used ?? 0) + 1 } } });
+    const planted: Drive = { ...hidden, kept: { ...hidden.kept, [AT_READS]: [counted, ...rest] } };
+    expect(holding(knownBy(app), planted)).toEqual([]);
+    expect(differing(without(failing, WARNINGS), without(planted, WARNINGS))).toEqual([AT_READS]);
+  }, 60_000);
+
   it('reports a hidden relationship that is shown by its type and its ends alone', () => {
     const body = JSON.stringify({ aggregate: { type: 'USES', from: { entityType: 'widget', stableId: 'W-1' }, to: { entityType: 'phone', stableId: 'P-1' } } });
-    expect(holding(knownBy({ relationshipType: 'USES' }), { answers: [{ name: 'planted', status: 200, body, hidden: 0 }], kept: {} })).toEqual(['the answer of planted']);
+    expect(holding(knownBy({ relationshipType: 'USES' }), { answers: [{ name: 'planted', status: 200, headers: {}, body, hidden: 0 }], kept: {} })).toEqual(['the answer of planted']);
   });
 });

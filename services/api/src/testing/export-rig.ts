@@ -145,7 +145,7 @@ export interface ExportRigOptions {
   readonly auditCounts?: () => AuditCounts;
   readonly answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined;
   /** What the source makes of an answer before it sends it, for a source that does not do as a statement asks. */
-  readonly tamper?: (outcome: ExecuteOutcome, call: ExecuteCall) => ExecuteOutcome;
+  readonly tamper?: (outcome: ExecuteOutcome, call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome>;
   /** With it the mapping declares a third type, `vault`, and a relationship type to it, `STORED_IN`, which no other case reads, for a policy to hide. */
   readonly vault?: boolean;
   /** The approved lists a screening compares against; none without it. */

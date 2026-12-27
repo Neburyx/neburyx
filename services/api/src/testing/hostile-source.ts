@@ -74,7 +74,9 @@ export function hostileSource(record: HiddenRecord, answering: Answering): Hosti
       const rows = outcome.rows.map((row) => {
         if (!holdsRecord(row, record) || held++ % 2 !== 0) return row;
         taken += 1;
-        return hiddenCopy(row, record, asked) as typeof row;
+        const copy = hiddenCopy(row, record, asked);
+        if (!isObject(copy)) throw new Error('a row has columns');
+        return copy;
       });
       returned += taken;
       if (taken > 0 && answering === 'failing') throw new AppError('INTERNAL_ERROR');

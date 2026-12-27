@@ -171,7 +171,7 @@ export interface DeliveryRigOptions {
   /** More of the second entity type's mapping. */
   readonly gadgetMapping?: Readonly<Record<string, unknown>>;
   /** What the source makes of an answer before it sends it, once the investigation is open. */
-  readonly tamper?: (outcome: ExecuteOutcome, call: ExecuteCall) => ExecuteOutcome;
+  readonly tamper?: (outcome: ExecuteOutcome, call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome>;
   /** The mapping declares the types `vault` and `STORED_IN` beside its own. */
   readonly vault?: boolean;
   /** Answers a read of the source in place of the scripted answer, once the investigation is open. */
@@ -323,7 +323,6 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     kept: (): Readonly<Record<string, unknown>> => ({ assistantRuns: assistantRuns.runs, pendingSteps: [...pending.rows.values()], summaryRuns: summaryRuns.runs, savedList: savedList?.document }),
     /** The assistant's threads as stored. */
     threadsKept: (): string => JSON.stringify([...threads.threads.values()]),
-    /** How many turns the threads hold. */
     turnsKept: (): number => [...threads.threads.values()].reduce((sum, thread) => sum + thread.turns.length, 0),
     post,
     get,

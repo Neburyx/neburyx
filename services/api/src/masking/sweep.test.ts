@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { degreePreviewSchema, MASK_FLOOR_HEADER, type DegreePreview } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
@@ -76,7 +77,7 @@ const recording = (): Recorded => ({ answers: [], logs: [], events: [], kept: []
 
 /** The list each page cursor in an answer pages. A cursor is signed, not encrypted, and the sweep reads what it holds as it reads any other text of base64. */
 const pagedBy = (answers: readonly Answer[]): Set<string> =>
-  new Set(answers.flatMap((answer) => [...answer.body.matchAll(/\bv1\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+/g)].map(([, payload = '']) => String((JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { t: unknown }).t))));
+  new Set(answers.flatMap((answer) => [...answer.body.matchAll(/\bv1\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+/g)].map(([, payload = '']) => String(z.looseObject({ t: z.unknown().optional() }).parse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))).t))));
 
 /** Everything that left the application, and everything it kept, that holds a sentinel. */
 function leaksOf(recorded: Recorded): string[] {

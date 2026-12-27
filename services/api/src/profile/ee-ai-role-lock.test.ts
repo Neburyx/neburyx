@@ -205,7 +205,8 @@ describe('Ask, the assistant and the case summary for a person with no grant for
     };
     await expect.poll(named).toEqual([[rig.investigationId], [rig.investigationId]]);
     person.granted = false;
-    expect(await named()).toEqual([[], []]);
+    // the lengths, so that a failure reads the same whatever id the investigation drew: the list first, then the lookup
+    expect((await named()).map((ids) => ids.length)).toEqual([0, 0]);
   });
 });
 

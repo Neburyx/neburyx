@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,9 +64,13 @@ async function started(masked = true) {
       name: () => NAME,
       tamper: (outcome, call) => {
         // the rows of the rig's paged read name their widgets themselves, so the marked value is put in place of that name
-        const text = JSON.stringify(outcome).replaceAll('Ana Silva', NAME);
-        if (text.includes(NAME)) reached.add(call.templateId);
-        return JSON.parse(text) as typeof outcome;
+        if (outcome.status !== 'rows') return outcome;
+        const rows = outcome.rows.map((row) => {
+          const text = JSON.stringify(row).replaceAll('Ana Silva', NAME);
+          if (text.includes(NAME)) reached.add(call.templateId);
+          return z.record(z.string(), z.unknown()).parse(JSON.parse(text));
+        });
+        return { ...outcome, rows };
       },
     });
     if (!masked) askingWith(rig.app, false);

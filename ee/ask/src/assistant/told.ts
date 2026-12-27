@@ -44,8 +44,8 @@ export function holdSentBack(request: ExtensionRequest, values: Readonly<Record<
 /** Holds every element of what the view, the thread or the gate gave: whatever names a source, a type and an id. */
 export function holdElements(request: ExtensionRequest, given: unknown): void {
   if (typeof given !== 'object' || given === null) return;
-  const { sourceId, entityType, stableId } = given as Record<string, unknown>;
-  if (typeof sourceId === 'string' && typeof entityType === 'string' && typeof stableId === 'string') {
+  if ('sourceId' in given && 'entityType' in given && 'stableId' in given && typeof given.sourceId === 'string' && typeof given.entityType === 'string' && typeof given.stableId === 'string') {
+    const { sourceId, entityType, stableId } = given;
     const { elements } = heldBy(request);
     elements.set(stableId, [...(elements.get(stableId) ?? []), { sourceId, entityType }]);
     return;

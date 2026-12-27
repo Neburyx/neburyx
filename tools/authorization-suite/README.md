@@ -68,7 +68,12 @@ check that a second one repeats may only turn an answer into a refusal, which sa
 with the gate called directly or the service over a stand-in gate. Where no test can reach one layer without the
 other, one mutant takes both out and says why.
 
-The check of the rows a source returns has a case for each half on a search and an entity read, and for the node half also on the graph reads, an export, a question and a case summary, over a source that answers hidden records whatever a statement asks. For the relationship half that source has a case on the run of a pattern only, where this check alone keeps a relationship of a hidden type out of the answer; the other reads it drives answer nothing of one with the check gone, since normalization drops it there too. An agent run over it also answers nothing of a hidden record with the check gone, so no mutant names that case.
+The check of the rows a source returns has a case for each half on a search and an entity read. Over a source that
+answers hidden records whatever a statement asks, it also has a case for each part of the application that then gives
+out something of the record: for a node the reads of the graph, an export, an evidence pack, a question, a case summary
+and an agent run; for a relationship a search, the run of a pattern, the resume of a confirmation and a question that
+continues one. Each of those cases holds one part's own requests, so a record one part gives out earns another nothing.
+The other parts give out nothing of a hidden relationship with the check gone, since normalization drops it there too.
 
 Every cell the register fills needs a mutant: `pnpm test` in this package fails and names a cell none of whose tests a
 mutant makes fail.
@@ -103,7 +108,7 @@ that are there.
 | search | hidden types | `services/api/src/search/search-hidden-types.test.ts` | refuses a next page asked with an exact match of a hidden type, before any read |
 | search | hidden types | `services/api/src/search/search-policy.test.ts` | records as denied a context read that names a record of a hidden type, and reads no data |
 | search | hidden types | `services/api/src/search/search-policy.test.ts` | answers a filter on the other type as one on a type the source does not declare, and reads nothing |
-| search | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in an answer, a log or an event of a graph read |
+| search | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | search | hidden types | `services/api/src/gate/hidden-read-register.test.ts` | %s, %s: refuses the hidden label on every node before it is chosen, counted or returned |
 | search | derived links | `services/api/src/search/search-hidden-types.test.ts` | names with a hit that stays shown no derived rule that ends at a hidden type |
 | search | counts | `services/api/src/search/search-hidden-types.test.ts` | leaves a restricted relationship type out of the evidence search, its pages, the counts and the context |
@@ -141,7 +146,7 @@ that are there.
 | expand | hidden types | `services/api/src/graph/expand-hidden-types.test.ts` | answers a restricted relationship type as an undeclared one |
 | expand | hidden types | `services/api/src/graph/read-degree-hidden-types.test.ts` | answers %s with nothing of it, where a person nothing is hidden from gets it |
 | expand | hidden types | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
-| expand | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in an answer, a log or an event of a graph read |
+| expand | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | expand | counts | `services/api/src/graph/read-degree-hidden-types.test.ts` | answers %s with nothing of it, where a person nothing is hidden from gets it |
 | expand | counts | `services/api/src/graph/expand-hidden-types.test.ts` | refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit |
 | expand | counts | `services/api/src/masking/counts.test.ts` | refuses an expansion %s by a masked property before any read, a count and a degree read included |
@@ -207,7 +212,7 @@ that are there.
 | derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a hidden label on every node of the chain, in the run and in the support read |
 | derived-links | hidden types | `services/api/src/graph/derived-neighbors-route.test.ts` | answers NOT_FOUND, with one body, for an unknown source, an unknown entity type and a source the person may not read, and audits the denial |
 | derived-links | hidden types | `services/api/src/graph/derived-hidden-types.test.ts` | are listed from the supports judged, each once those can all be seen, with no limit before that |
-| derived-links | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in an answer, a log or an event of a graph read |
+| derived-links | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | answer no rules and no error, and run nothing, when every rule goes through a restricted type |
 | derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are listed from the supports judged, each once those can all be seen, with no limit before that |
 | derived-links | derived links | `services/api/src/graph/derived-neighbors-route.test.ts` | neither counts nor returns a derived edge whose end the person cannot see, nor its other end, middle entity or supporting edges, and says nothing of it: no warning, no count of what was left out |
@@ -236,7 +241,7 @@ that are there.
 | entity-and-edge-reads | hidden types | `services/api/src/gate/hidden-types.test.ts` | answers nothing from a row that holds %s |
 | entity-and-edge-reads | hidden types | `services/api/src/gate/hidden-refusals.test.ts` | is answered %s as for a type the source does not declare |
 | entity-and-edge-reads | hidden types | `services/api/src/graph/read-refs.test.ts` | lists as missing an aggregate that the gate takes one end out of after the read |
-| entity-and-edge-reads | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in an answer, a log or an event of a graph read |
+| entity-and-edge-reads | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | entity-and-edge-reads | derived links | `services/api/src/graph/read-refs-hidden-types.test.ts` | asks nothing about a restricted reference and answers it as missing, in its place |
 | entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are read without the hidden labels, at most one over the cap, and answer only when all can be seen |
 | entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | refuse a read that gives more rows than the cap, before a row is used or the read is logged |
@@ -274,7 +279,7 @@ that are there.
 | paths | hidden types | `services/api/src/graph/paths-hidden-types.test.ts` | answers %s as a missing one |
 | paths | hidden types | `services/api/src/graph/read-degree-hidden-types.test.ts` | answers %s with nothing of it, where a person nothing is hidden from gets it |
 | paths | hidden types | `services/api/src/graph/paths-hidden-types.test.ts` | counts the ends of the heavy probe to nodes that may be seen only |
-| paths | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in an answer, a log or an event of a graph read |
+| paths | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | paths | counts | `services/api/src/graph/paths-hidden-types.test.ts` | counts the ends of the heavy probe to nodes that may be seen only |
 | paths | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | paths | masked values | `services/api/src/graph/paths-route.test.ts` | masks the pii properties of the nodes when the request asks |
@@ -307,7 +312,7 @@ that are there.
 | patterns-and-templates | hidden types | `services/api/src/patterns/saved-pattern-withheld.test.ts` | has the store refuse a pattern that is withheld by the time it is copied, and answers it as not found |
 | patterns-and-templates | hidden types | `services/api/src/graph/template-run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
 | patterns-and-templates | hidden types | `services/api/src/patterns/run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
-| patterns-and-templates | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in an answer, a log or an event of a graph read |
+| patterns-and-templates | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | patterns-and-templates | counts | `services/api/src/graph/template-hidden-types.test.ts` | refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included |
 | patterns-and-templates | counts | `services/api/src/graph/template-run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
 | patterns-and-templates | counts | `services/api/src/patterns/run-route.test.ts` | leaves a hidden match out of the matches and out of the count |
@@ -388,7 +393,7 @@ that are there.
 | exports | role | `services/api/src/exports/table-export.test.ts` | may still read the state of an export made before the requester became a Viewer |
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers %s as it answers one the source never declared, and asks nothing about it |
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | refuses a column of a property only a hidden type has as one no type has |
-| exports | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in an export, an evidence pack or a reopened investigation |
+| exports | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |
 | exports | derived links | `services/api/src/exports/export-hidden-types.test.ts` | leave it out of a %s export of a view and keep the other |
 | exports | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into a %s export of a view |
 | exports | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
@@ -416,7 +421,7 @@ that are there.
 | evidence-packs | role | `services/api/src/evidence/pack-read-route.test.ts` | answers the %s of a pack to a Viewer with a refusal, before any byte is read |
 | evidence-packs | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
 | evidence-packs | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers an evidence capture of a hidden type as one of a type the source never declared |
-| evidence-packs | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in an export, an evidence pack or a reopened investigation |
+| evidence-packs | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |
 | evidence-packs | derived links | `services/api/src/exports/export-hidden-types.test.ts` | capture a derived link only from supports judged for what is hidden from the person |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
