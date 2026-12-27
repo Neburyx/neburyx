@@ -219,6 +219,8 @@ async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | '
     try {
       const request = { sourceId, ...(call.mask === undefined ? {} : { mask: call.mask }), entities: chunk.entities, edges: chunk.stored, aggregates: chunk.aggregates, derived: chunk.derived };
       const { nodes: found, missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom, presenceOnly: true });
+      // an answer that comes after the deadline or the client's cancellation is not taken
+      if (signal.aborted) continue;
       nodes.push(...found);
       for (const ref of missing.entities) gone.add(entityKey(ref.entityType, ref.stableId));
       for (const ref of missing.edges) goneEdges.add(refKey(ref));
