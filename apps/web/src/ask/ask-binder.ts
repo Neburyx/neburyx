@@ -36,7 +36,7 @@ export function bindAskPanel(state: ClientState, panels: PanelRegistry): () => v
   const access = heldAccessOf(state);
   const unsubscribeAccess = access.record.subscribe(() => {
     const held = session.getState();
-    const next = askSessionAfterAccess(held, access.standing(held.made));
+    const next = askSessionAfterAccess(held, (made) => access.standing(made));
     if (next !== held) session.setState(next);
   });
   const unregister = registerAiAction('ask', () => {

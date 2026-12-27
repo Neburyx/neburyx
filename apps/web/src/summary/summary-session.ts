@@ -1,22 +1,40 @@
 import { createContext, useContext } from 'react';
 import type { ApiFailure } from '../api/client.js';
 import { createStore, type Store } from '../state/store.js';
+import { madeOf, type Held } from '../access/gate.js';
 import { isOutOfDate, type Standing } from '../access/held-access.js';
-import type { Made } from '../access/held-made.js';
+import type { Made, OutOfDate } from '../access/held-made.js';
 import { stillSayable } from '../access/check-refs.js';
 import type { CitationEntry, DraftResponse, SummaryOutcome } from './summary-model.js';
 
-/** A draft the panel holds: the answer, the citation numbers and labels fixed when it arrived, and the edits of the person, which live nowhere else. */
-export interface SummaryDraft {
+export type UnsupportedResponse = Extract<SummaryOutcome, { kind: 'unsupported' }>['response'];
+export type TooLargeResponse = Extract<SummaryOutcome, { kind: 'too-large' }>['response'];
+
+/** What of a draft was read from the source: the answer, the citation numbers and labels fixed when it arrived, and the scope line of the view as it was then. */
+export interface DraftContent {
   readonly response: DraftResponse;
   readonly entries: readonly CitationEntry[];
+  readonly viewLine: string;
+}
+
+/** A draft the panel holds: what was read, held by the gate, and the edits of the person, which live nowhere else. */
+export interface SummaryDraft {
+  readonly held: Held<DraftContent>;
+  /** The token the draft carried; it is good for `SUMMARY_TOKEN_LIFETIME_MS` from `arrivedAt`, in milliseconds. */
+  readonly token: string;
+  readonly arrivedAt: number;
   /** The edited text of a sentence, by its position in the response. */
   readonly edits: ReadonlyMap<number, string>;
-  /** The scope line of the view as it was when the draft arrived. */
-  readonly viewLine: string;
-  /** When the draft arrived, in milliseconds: the token it carries is good for `SUMMARY_TOKEN_LIFETIME_MS` from then. */
-  readonly arrivedAt: number;
 }
+
+/** A draft as the panel may draw it now. */
+export type DrawnDraft = DraftContent & Pick<SummaryDraft, 'edits' | 'arrivedAt'>;
+
+/** An outcome as it is kept: what one holds of the source is held by the gate. */
+export type StoredOutcome =
+  | Exclude<SummaryOutcome, { kind: 'unsupported' | 'too-large' }>
+  | { readonly kind: 'unsupported'; readonly held: Held<UnsupportedResponse> }
+  | { readonly kind: 'too-large'; readonly held: Held<TooLargeResponse> };
 
 /** What Copy to notes has come to for the draft on screen. */
 export type CopyStage =
@@ -28,7 +46,7 @@ export type CopyStage =
   | { readonly kind: 'conflict' }
   | { readonly kind: 'failed'; readonly failure: ApiFailure | undefined };
 
-type SummaryAttempt = { readonly kind: 'idle' } | { readonly kind: 'generating' } | { readonly kind: 'outcome'; readonly outcome: SummaryOutcome };
+type SummaryAttempt = { readonly kind: 'idle' } | { readonly kind: 'generating' } | { readonly kind: 'outcome'; readonly outcome: StoredOutcome };
 
 /** What the panel keeps while it is closed, for one investigation and one masking: the draft on screen and the outcome of the latest attempt, which may sit beside an earlier draft. */
 export interface SummarySessionState {
@@ -39,8 +57,6 @@ export interface SummarySessionState {
   readonly copy: CopyStage;
   /** How many copies stored something, so a part of the panel that shows the notes knows to read them again. */
   readonly copies: number;
-  /** What the draft on screen was made from and under. */
-  readonly made?: Made | undefined;
 }
 
 export const EMPTY_SUMMARY_SESSION: SummarySessionState = { investigationId: null, mask: false, draft: undefined, attempt: { kind: 'idle' }, copy: { kind: 'idle' }, copies: 0 };
@@ -55,31 +71,34 @@ export function summarySessionAfterMaskChange(held: SummarySessionState, mask: b
 }
 
 /** What an outcome on screen holds of the source: the text that was sent for a draft with no support, or the figures of one that was too large. */
-export function heldOutcomeOf({ attempt }: SummarySessionState): object | undefined {
-  return attempt.kind === 'outcome' && (attempt.outcome.kind === 'unsupported' || attempt.outcome.kind === 'too-large') ? attempt.outcome.response : undefined;
+export function heldOutcomeOf({ attempt }: SummarySessionState): Held<UnsupportedResponse> | Held<TooLargeResponse> | undefined {
+  return attempt.kind === 'outcome' && (attempt.outcome.kind === 'unsupported' || attempt.outcome.kind === 'too-large') ? attempt.outcome.held : undefined;
 }
 
-const holdsSomething = (held: SummarySessionState): boolean => held.draft !== undefined || heldOutcomeOf(held) !== undefined;
+const heldIn = (held: SummarySessionState): readonly Held<unknown>[] => [held.draft?.held, heldOutcomeOf(held)].filter((one) => one !== undefined);
 
-/** The session once the record has been read: a draft, or an outcome that holds something, made under other access or against another source is gone, and the person is told why. */
-export function summarySessionAfterAccess(held: SummarySessionState, standing: Standing): SummarySessionState {
-  if (!holdsSomething(held) || !isOutOfDate(standing)) return held;
-  return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask: held.mask, copies: held.copies, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: standing } } };
+/** The session once what it holds may never be shown again: a draft goes with its edits, and the person is told why. */
+export function summarySessionCleared(held: SummarySessionState, why: OutOfDate): SummarySessionState {
+  if (heldIn(held).length === 0) return held;
+  return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask: held.mask, copies: held.copies, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: why } } };
 }
 
-/** The session once something the draft names was found to be no longer there: the draft is gone with its edits. */
-export function summarySessionAfterRecheck(held: SummarySessionState): SummarySessionState {
-  if (!holdsSomething(held)) return held;
-  return { ...EMPTY_SUMMARY_SESSION, investigationId: held.investigationId, mask: held.mask, copies: held.copies, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } };
+/** The session once the record has been read: what was made under other access or against another source is gone. */
+export function summarySessionAfterAccess(held: SummarySessionState, judge: (made: Made) => Standing): SummarySessionState {
+  for (const one of heldIn(held)) {
+    const standing = judge(madeOf(one));
+    if (isOutOfDate(standing)) return summarySessionCleared(held, standing);
+  }
+  return held;
 }
 
-/** The session once an outcome that holds something can no longer be checked: it is gone, and a draft beside it stays. */
-export function summarySessionWithoutOutcome(held: SummarySessionState): SummarySessionState {
-  return heldOutcomeOf(held) === undefined ? held : { ...held, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } };
+/** The session once an outcome that holds something may never be shown again: it is gone, and a draft beside it stays. */
+export function summarySessionWithoutOutcome(held: SummarySessionState, why: OutOfDate): SummarySessionState {
+  return heldOutcomeOf(held) === undefined ? held : { ...held, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: why } } };
 }
 
 /** The sentences, by position, that may not be said again where a type is restricted: each is judged as it reads now, an edit included. */
-export function leftOutOf({ response, entries, edits }: SummaryDraft): ReadonlySet<number> {
+export function leftOutOf({ response, entries, edits }: DrawnDraft): ReadonlySet<number> {
   return new Set(
     response.sentences.flatMap((sentence, index) => {
       const refs = response.citations.filter((citation) => sentence.cites.includes(citation.key)).map((citation) => citation.ref);

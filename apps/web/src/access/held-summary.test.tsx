@@ -7,6 +7,8 @@ import { fakeClient } from '../api/fake-client.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { edge, key, node, ref } from '../state/test-data.js';
+import { createAssistantSession, registerAssistantSession } from '../assistant/assistant-session.js';
+import { draftSyncOf } from '../draft/draft-sync.js';
 import { bindSummaryPanel } from '../summary/summary-binder.js';
 import { createPanelRegistry, type PanelEntry } from '../workspace/panel-registry.js';
 import { SUMMARY_COPY } from '../summary/copy.js';
@@ -45,6 +47,7 @@ function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: 
   let registered: PanelEntry | undefined;
   unbind.push(bindSummaryPanel(state, { ...panels, register: (panel) => ((registered = panel), () => (registered = undefined)) }));
   let sent = 0;
+  let copies = 0;
   let tags = TAGS;
   const client = fakeClient({
     summarize: async () => {
@@ -53,7 +56,14 @@ function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: 
       return { ok: true, value: under(answer, tags) };
     },
     readRefs: reads.readRefs,
+    copyToNotes: async () => {
+      copies += 1;
+      return { ok: true, value: { copied: 1, notCopied: 0, alreadyCopied: false, version: 2, save: { state: 'unsaved', savedAt: null } } };
+    },
   });
+  draftSyncOf(state, client).adopt('inv-1', { version: 1, notes: null, basedOnViewId: null, writable: true });
+  const assistant = createAssistantSession();
+  unbind.push(registerAssistantSession(state, assistant));
   const Content = () => {
     const Panel = registered?.content;
     return Panel === undefined ? null : <Panel />;
@@ -63,6 +73,8 @@ function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: 
     record: held,
     reads,
     sent: () => sent,
+    copies: () => copies,
+    attached: () => assistant.store.getState().summary,
     answerUnder: (next: typeof TAGS) => (tags = next),
     async open(): Promise<void> {
       await act(async () => state.presentation.setSummaryOpen(true));
@@ -95,6 +107,56 @@ const openWithDraft = async () => {
   fireEvent.change(sentence() as HTMLTextAreaElement, { target: { value: 'My own wording.' } });
   return h;
 };
+
+const storable = { ...DRAFT, sentences: [{ text: 'ent-1 and ent-2 are linked.', cites: ['e1'], storable: true }] } as unknown as SummaryResponse;
+
+describe('using a drafted summary after access changed without the page knowing', () => {
+  const stale = async () => {
+    const h = harness({ draft: storable });
+    await h.open();
+    await draftIt();
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    return h;
+  };
+
+  it('reads the record before Copy to notes and sends nothing', async () => {
+    const h = await stale();
+    await act(async () => void (await userEvent.click(screen.getByRole('button', { name: SUMMARY_COPY.copyToNotes }))));
+    expect(h.copies()).toBe(0);
+    expect(sentence()).toBeNull();
+    expect(note(CLEARED_LINE)).toBeTruthy();
+  });
+
+  it('reads the record before Ask about it and attaches nothing', async () => {
+    const h = await stale();
+    await act(async () => void (await userEvent.click(screen.getByRole('button', { name: SUMMARY_COPY.askAbout }))));
+    expect(h.attached()).toBeUndefined();
+    expect(sentence()).toBeNull();
+    expect(note(CLEARED_LINE)).toBeTruthy();
+  });
+
+  it('sends nothing while the record cannot be read, and keeps the draft', async () => {
+    const h = harness({ draft: storable });
+    await h.open();
+    await draftIt();
+    h.record.fail();
+    await act(async () => void (await userEvent.click(screen.getByRole('button', { name: SUMMARY_COPY.copyToNotes }))));
+    expect(h.copies()).toBe(0);
+    expect(sentence()).toBeNull();
+    expect(note(UNCHECKED_LINE)).toBeTruthy();
+    h.record.restore();
+    await act(async () => void (await userEvent.click(screen.getByRole('button', { name: 'Try again' }))));
+    expect(sentence()?.value).toBe('ent-1 and ent-2 are linked.');
+  });
+
+  it('copies when the record allows the same', async () => {
+    const h = harness({ draft: storable });
+    await h.open();
+    await draftIt();
+    await act(async () => void (await userEvent.click(screen.getByRole('button', { name: SUMMARY_COPY.copyToNotes }))));
+    expect(h.copies()).toBe(1);
+  });
+});
 
 describe('a drafted summary held on the page when access changes', () => {
   it('goes with its edits when the source allows something else now, and nothing is drafted again', async () => {

@@ -5,10 +5,9 @@ import { AnswerCard, countSpoken, HeavyCard } from './answer-card.js';
 import { ASK_COPY, CANCELLED_TEXT, FAILURE_TITLES, limitSpoken, limitText, READ_STOPPED_TITLE } from './copy.js';
 import { RefusalCard } from './refusal-card.js';
 import { resultView } from './result-model.js';
-import { askSessionAfterRecheck, holdsAnswer, useAskSession, type Answered } from './ask-session.js';
-import { useStanding } from '../access/held-access.js';
-import { namedRefs } from '../access/check-refs.js';
-import { useRecheck } from '../access/use-recheck.js';
+import { askSessionCleared, heldOf, useAskSession, type Answered, type Refused } from './ask-session.js';
+import { madeOf } from '../access/gate.js';
+import { useRunOnScreen } from '../access/use-run-on-screen.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useClientState } from '../state/context.js';
 import { codePointsOf, useAsk } from './use-ask.js';
@@ -72,14 +71,34 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
   const used = codePointsOf(model.state.question);
   const atLimit = used >= ASK_QUESTION_MAX_CODE_POINTS;
   const asking = stage.kind === 'asking';
+  const clientState = useClientState();
+  const session = useAskSession();
+  const item = heldOf(stage);
+  const shown = useRunOnScreen<Answered | Refused | ApiFailure, Answered>(clientState, {
+    made: item === undefined ? undefined : madeOf(item),
+    result: stage.kind === 'answered' || stage.kind === 'refused' || stage.kind === 'failed' ? stage.held : undefined,
+    heavy: stage.kind === 'heavy' ? stage.held : undefined,
+    drop: (why) => session.setState(askSessionCleared(session.getState(), why)),
+  });
+  // nothing held is drawn before the record is read again and, under a restricted type, what it names with it, nor while either cannot be checked
+  const unchecked = shown.unchecked || shown.failed;
+  const answer = stage.kind === 'answered' ? (shown.result as Answered | undefined) : undefined;
+  const refused = stage.kind === 'refused' ? (stage.refused ?? (shown.result as Refused | undefined)) : undefined;
   const spoken = asking
     ? stage.call === 'continue'
       ? ASK_COPY.continuing
       : ASK_COPY.asking
     : stage.kind === 'answered'
-      ? answeredWords(stage.answer)
+      ? // a result drawn without its figures is not spoken with them either
+        answer === undefined
+        ? ''
+        : shown.checked
+          ? ASK_COPY.ready
+          : answeredWords(answer)
       : stage.kind === 'heavy'
-        ? ASK_COPY.stoppedSpoken
+        ? shown.heavy === undefined
+          ? ''
+          : ASK_COPY.stoppedSpoken
         : stage.kind === 'cancelled'
           ? CANCELLED_TEXT
           : stage.kind === 'masking-cleared'
@@ -87,29 +106,8 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
             : stage.kind === 'access-cleared'
               ? heldLine(stage.why)
               : '';
-  const words = stage.kind === 'failed' ? askFailureWords(stage.failure, model.sourceId ?? '') : undefined;
-  const holds = holdsAnswer(stage);
-  const clientState = useClientState();
-  const held = useStanding(clientState, model.state.made, holds);
-  const session = useAskSession();
-  // what the stage holds of the source, the same object for as long as it is held; a heavy stop's holds nothing that can be read by reference
-  const heavy = stage.kind === 'heavy' ? stage.answer : stage.kind === 'failed' ? stage.heavy : undefined;
-  // a failed continue draws no figure, so each failure is one that arrived: the stage is what is held then
-  const item = !holds ? undefined : stage.kind === 'answered' ? stage.answer : stage.kind === 'refused' ? stage.refused : stage.kind === 'heavy' ? stage.answer : stage;
-  const { recheck, again } = useRecheck(clientState, {
-    result: item,
-    made: model.state.made,
-    standing: held.standing,
-    mask: model.state.mask,
-    uncheckable: heavy !== undefined,
-    refs: () => namedRefs(item),
-    drop: () => session.setState(askSessionAfterRecheck(session.getState())),
-  });
-  const failed = recheck === 'failed';
-  // nothing held is drawn before the record is read again and, under a restricted type, what it names with it, nor while either cannot be checked
-  const withheld = !holds ? undefined : held.standing !== 'current' ? held.standing : failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined;
-  // a result drawn without its figures is not spoken with them either
-  const announced = recheck === 'passed' && stage.kind === 'answered' ? ASK_COPY.ready : spoken;
+  // the failure of a continue stands where the stop stood, so it is drawn as the stop would be
+  const words = stage.kind === 'failed' && (stage.held === undefined || shown.result !== undefined) ? askFailureWords(stage.failure, model.sourceId ?? '') : undefined;
 
   return (
     <div
@@ -176,7 +174,7 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
         {model.sourceChanged ? <p className="ask-note">{ASK_COPY.sourceChanged}</p> : null}
       </form>
       <p className="visually-hidden" role="status" aria-live="polite">
-        {withheld === undefined ? announced : withheld === 'unchecked' ? heldLine(withheld) : ''}
+        {unchecked ? heldLine('unchecked') : spoken}
       </p>
       <div className="ask-body" ref={body}>
         {stage.kind === 'idle' ? <p className="ask-intro">{ASK_COPY.intro}</p> : null}
@@ -190,11 +188,11 @@ export function AskPanel({ onClose }: { readonly onClose: () => void }) {
             <p className="ask-note">{ASK_COPY.askingNote}</p>
           </section>
         ) : null}
-        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={failed ? again : held.again} focus={{ 'data-ask-focus': 'note' }} /> : null}
-        {withheld === undefined && stage.kind === 'answered' ? <AnswerCard answer={stage.answer} added={stage.added} canAdd={model.canAdd} onAdd={model.addToGraph} checked={recheck === 'passed'} /> : null}
-        {withheld === undefined && stage.kind === 'heavy' ? <HeavyCard answer={stage.answer} onContinue={model.continueRun} /> : null}
-        {withheld === undefined && stage.kind === 'refused' ? <RefusalCard refused={stage.refused} question={model.state.asked} /> : null}
-        {withheld === undefined && stage.kind === 'failed' && words !== undefined ? (
+        {unchecked ? <HeldNotice why="unchecked" onRetry={shown.retry} focus={{ 'data-ask-focus': 'note' }} /> : null}
+        {stage.kind === 'answered' && answer !== undefined ? <AnswerCard answer={answer} added={stage.added} canAdd={model.canAdd} onAdd={() => shown.use((content) => model.addToGraph(content as Answered))} checked={shown.checked} /> : null}
+        {stage.kind === 'heavy' && shown.heavy !== undefined ? <HeavyCard answer={shown.heavy} onContinue={model.continueRun} /> : null}
+        {refused !== undefined ? <RefusalCard refused={refused} question={model.state.asked} /> : null}
+        {stage.kind === 'failed' && words !== undefined ? (
           <section className={isContinueInvalid(stage.failure) ? 'ask-failure ask-failure-caution' : 'ask-failure'} aria-labelledby="ask-failure-title" role="alert">
             <h3 id="ask-failure-title" tabIndex={-1} data-ask-focus="failure">
               {failureTitle(stage.failure)}

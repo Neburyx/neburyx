@@ -1,5 +1,6 @@
 import { summaryResponseSchema } from '@neburyx/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { contentOf, hold, madeBy } from '../access/gate.js';
 import { createClientState } from '../state/client-state.js';
 import { ref } from '../state/test-data.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
@@ -41,10 +42,12 @@ function completed() {
     summaryToken: 'tok',
   });
   if (response.status !== 'ok') throw new Error('not a draft');
-  return { response, entries: [{ key: 'n1', number: 1, kind: 'entity' as const, graphKey: 'k', label: SENTINEL }], edits: new Map([[0, `${SENTINEL} edited`]]), viewLine: `${SENTINEL} view`, arrivedAt: 0 };
+  const content = { response, entries: [{ key: 'n1', number: 1, kind: 'entity' as const, graphKey: 'k', label: SENTINEL }], viewLine: `${SENTINEL} view` };
+  return { held: hold(madeBy('source-a', response), content), token: response.summaryToken, edits: new Map([[0, `${SENTINEL} edited`]]), arrivedAt: 0 };
 }
 
-const heldText = (value: unknown): string => JSON.stringify(value, (_key, held: unknown) => (held instanceof Map ? [...held] : held));
+// what the gate holds is opaque to a serialiser, so it is opened to be read for the sentinel
+const heldText = (value: { readonly draft?: { readonly held: Parameters<typeof contentOf>[0] } | undefined }): string => JSON.stringify([value, value.draft === undefined ? undefined : contentOf(value.draft.held)], (_key, held: unknown) => (held instanceof Map ? [...held] : held));
 
 describe('the summary session while its panel is closed', () => {
   it('is cleared by a lock of the source of its investigation while another source is shown, and by no lock of another', () => {

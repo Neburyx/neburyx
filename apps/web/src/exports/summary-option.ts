@@ -1,11 +1,12 @@
 import { SUMMARY_TOKEN_LIFETIME_MS } from '@neburyx/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { ROLE_REASON, UNAVAILABLE_REASON } from '../ai/copy.js';
+import { madeOf } from '../access/gate.js';
 import { heldAccessOf } from '../access/held-access.js';
 import { useAiAvailabilityWhenProvided } from '../shell/shell-data.js';
 import { useClientState } from '../state/context.js';
 import { createStore, useStoreSelector } from '../state/store.js';
-import { editedOf } from '../summary/summary-model.js';
+import { draftEdited } from '../access/summary-held.js';
 import { EMPTY_SUMMARY_SESSION, summarySessionOf } from '../summary/summary-session.js';
 import { SUMMARY_EDITED, SUMMARY_EXPIRED, SUMMARY_NOT_FOR_PICTURE, SUMMARY_NO_DRAFT, type PictureFormat } from './copy.js';
 
@@ -40,9 +41,9 @@ export function useSummaryOption(format: PictureFormat, now: () => number = Date
   if (!available) return { kind: 'disabled', reason: availability === 'locked' ? ROLE_REASON : UNAVAILABLE_REASON };
   const { draft } = session;
   // a draft that may not be drawn is not offered either
-  if (draft === undefined || session.investigationId !== investigationId || investigationId === null || access.standing(session.made) !== 'current') return { kind: 'disabled', reason: SUMMARY_NO_DRAFT };
+  if (draft === undefined || session.investigationId !== investigationId || investigationId === null || access.standing(madeOf(draft.held)) !== 'current') return { kind: 'disabled', reason: SUMMARY_NO_DRAFT };
   if (format === 'png') return { kind: 'disabled', reason: SUMMARY_NOT_FOR_PICTURE };
-  if (editedOf(draft)) return { kind: 'disabled', reason: SUMMARY_EDITED };
+  if (draftEdited(draft.held, draft.edits)) return { kind: 'disabled', reason: SUMMARY_EDITED };
   if (now() - draft.arrivedAt >= SUMMARY_TOKEN_LIFETIME_MS) return { kind: 'disabled', reason: SUMMARY_EXPIRED };
-  return { kind: 'offered', token: draft.response.summaryToken };
+  return { kind: 'offered', token: draft.token };
 }

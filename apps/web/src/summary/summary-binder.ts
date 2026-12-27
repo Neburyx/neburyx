@@ -41,7 +41,7 @@ export function bindSummaryPanel(state: ClientState, panels: PanelRegistry): () 
   const access = heldAccessOf(state);
   const unsubscribeAccess = access.record.subscribe(() => {
     const held = session.getState();
-    const next = summarySessionAfterAccess(held, access.standing(held.made));
+    const next = summarySessionAfterAccess(held, (made) => access.standing(made));
     if (next !== held) session.setState(next);
   });
   const unregister = registerAiAction('summarize', () => {

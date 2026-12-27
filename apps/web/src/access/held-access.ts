@@ -7,7 +7,7 @@ import { useStoreSelector, type ReadableStore } from '../state/store.js';
 import { askedNow, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type Bound, type Standing } from './held-record.js';
 import type { HeldUnder, Made } from './held-made.js';
 
-export { askedOnce, heldAccessOf, heldUnderOf, isOutOfDate, markUntagged, tagsKeyOf, UNREAD, type HeldAccess, type Standing } from './held-record.js';
+export { askedOnce, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type HeldAccess, type Standing } from './held-record.js';
 
 /** Gives the holders of results each reading of the person's record. */
 export function bindHeldAccess(state: ClientState, shell: ReadableStore<ShellData>): void {
@@ -86,3 +86,7 @@ export function useOffers(): { readonly offerable: (sourceId: string) => boolean
   useStoreSelector(access?.record ?? UNREAD, (record) => record);
   return { offerable: (sourceId) => access?.offerable(sourceId) ?? true, reread: () => access?.reread() };
 }
+
+/** Whether a type is restricted for the person on the source; a source that gives no tag for now is not judged. */
+export const useRestricted = (state: ClientState | undefined, sourceId: string | null | undefined): boolean =>
+  useStoreSelector(state === undefined ? UNREAD : heldAccessOf(state).record, ({ me }) => me?.sources.some((source) => source.sourceId === sourceId && (source as { readonly reusable?: boolean }).reusable === false && heldUnderOf(source) !== undefined) ?? false);

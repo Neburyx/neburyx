@@ -1,7 +1,5 @@
-import { useStanding } from '../access/held-access.js';
-import { namedRefs } from '../access/check-refs.js';
-import { useRecheck } from '../access/use-recheck.js';
-import { leftOutOf, summarySessionAfterRecheck, useSummarySession, heldOutcomeOf, summarySessionWithoutOutcome } from './summary-session.js';
+import { useSummaryShown } from '../access/use-summary-shown.js';
+import { leftOutOf, summarySessionCleared, useSummarySession, heldOutcomeOf, summarySessionWithoutOutcome, type DraftContent, type DrawnDraft, type StoredOutcome, type TooLargeResponse, type UnsupportedResponse } from './summary-session.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useClientState } from '../state/context.js';
 import { useEffect, useRef, useMemo } from 'react';
@@ -11,6 +9,13 @@ import { DraftCard } from './draft-card.js';
 import { NotesSection } from './notes-section.js';
 import { OutcomeCard } from './outcome-card.js';
 import { useSummary } from './use-summary.js';
+import type { SummaryOutcome } from './summary-model.js';
+
+/** The outcome as it may be drawn: none while what it holds of the source may not be. */
+function drawnOutcome(outcome: StoredOutcome | undefined, content: UnsupportedResponse | TooLargeResponse | undefined): SummaryOutcome | undefined {
+  if (outcome?.kind !== 'unsupported' && outcome?.kind !== 'too-large') return outcome;
+  return content === undefined ? undefined : ({ kind: outcome.kind, response: content } as SummaryOutcome);
+}
 
 function focusSummarizeControl(fromMenu: boolean): void {
   if (fromMenu) {
@@ -45,21 +50,22 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
   const generating = attempt.kind === 'generating';
   const outcome = attempt.kind === 'outcome' ? attempt.outcome : undefined;
   const session = useSummarySession();
-  const heldOutcome = heldOutcomeOf(model.state);
-  const holds = draft !== undefined || heldOutcome !== undefined;
   const clientState = useClientState();
-  const held = useStanding(clientState, model.state.made, holds);
-  const judged = { made: model.state.made, standing: held.standing, mask: model.state.mask };
-  const { recheck, again } = useRecheck(clientState, { ...judged, result: draft?.response, refs: () => namedRefs(draft?.response.citations), drop: () => session.setState(summarySessionAfterRecheck(session.getState())) });
-  // the text sent and the figures of an outcome hold no reference
-  const outcomeCheck = useRecheck(clientState, { ...judged, result: heldOutcome, uncheckable: true, refs: () => namedRefs(undefined), drop: () => session.setState(summarySessionWithoutOutcome(session.getState())) });
-  const failed = recheck === 'failed';
-  const standing = held.standing !== 'current' ? held.standing : undefined;
+  const shown = useSummaryShown<DraftContent, UnsupportedResponse | TooLargeResponse>(clientState, draft?.held, heldOutcomeOf(model.state), {
+    draft: (why) => session.setState(summarySessionCleared(session.getState(), why)),
+    outcome: (why) => session.setState(summarySessionWithoutOutcome(session.getState(), why)),
+  });
   // a held draft is not drawn before the record is read again and, under a restricted type, what it cites with it, nor while either cannot be checked
-  const withheld = !holds ? undefined : (standing ?? (failed ? 'unchecked' : recheck === 'checking' ? 'checking' : undefined));
-  const outcomeWithheld = heldOutcome !== undefined && (standing !== undefined || outcomeCheck.recheck === 'checking');
+  const unchecked = shown.draft.why === 'unchecked' || shown.outcome.why === 'unchecked';
+  const content = shown.draft.content;
+  const drawn: DrawnDraft | undefined = draft === undefined || content === undefined ? undefined : { ...content, edits: draft.edits, arrivedAt: draft.arrivedAt };
+  const drawnAttempt = drawnOutcome(outcome, shown.outcome.content);
   // judged when the check passes: what is typed after that is the person's own
-  const leftOut = useMemo(() => (recheck !== 'passed' || draft === undefined ? undefined : leftOutOf(draft)), [recheck, draft?.response]);
+  const leftOut = useMemo(() => (!shown.draft.checked || drawn === undefined ? undefined : leftOutOf(drawn)), [shown.draft.checked, content?.response]);
+  const retry = (): void => {
+    shown.draft.retry();
+    shown.outcome.retry();
+  };
   const begin = useRef(model.begin);
   useEffect(() => {
     begin.current = model.begin;
@@ -73,7 +79,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
     const target = model.focus.target;
     if (target !== undefined) body.current?.querySelector<HTMLElement>(`[data-summary-focus="${target}"]`)?.focus();
   }, [model.focus]);
-  const announced = generating ? SUMMARY_COPY.generating : outcome !== undefined ? '' : withheld === 'unchecked' ? heldLine(withheld) : draft !== undefined && withheld === undefined ? `${SUMMARY_COPY.drafted}, ${sentencesText(draft.response.sentences.length - (leftOut?.size ?? 0))}` : '';
+  const announced = generating ? SUMMARY_COPY.generating : outcome !== undefined ? '' : unchecked ? heldLine('unchecked') : drawn !== undefined ? `${SUMMARY_COPY.drafted}, ${sentencesText(drawn.response.sentences.length - (leftOut?.size ?? 0))}` : '';
 
   return (
     <div
@@ -128,9 +134,9 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
             </div>
           </section>
         ) : null}
-        {outcome !== undefined && !outcomeWithheld ? <OutcomeCard outcome={outcome} sourceId={model.sourceId ?? ''} onTryAgain={model.generate} onReturn={returnToGraph} /> : null}
-        {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={failed ? again : held.again} focus={{ 'data-summary-focus': 'title' }} /> : null}
-        {draft !== undefined && withheld === undefined ? <DraftCard draft={draft} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={model.copy} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={model.askAbout} leftOut={leftOut} /> : null}
+        {drawnAttempt === undefined ? null : <OutcomeCard outcome={drawnAttempt} sourceId={model.sourceId ?? ''} onTryAgain={model.generate} onReturn={returnToGraph} />}
+        {unchecked ? <HeldNotice why="unchecked" onRetry={retry} focus={{ 'data-summary-focus': 'title' }} /> : null}
+        {drawn !== undefined ? <DraftCard draft={drawn} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={() => model.copy(drawn)} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={() => model.askAbout(shown.draft.retry)} leftOut={leftOut} /> : null}
       </div>
       <div className="summary-body">
         <NotesSection copies={model.state.copies} sourceId={model.sourceId ?? ''} request={model.notesRequests} />

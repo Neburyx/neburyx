@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ASK_QUESTION_MAX_CODE_POINTS, ASK_REFUSAL_SENTENCES, type AskAnswer } from '@neburyx/contracts';
+import { ASK_QUESTION_MAX_CODE_POINTS, ASK_REFUSAL_SENTENCES } from '@neburyx/contracts';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiResult } from '../api/client.js';
 import { addResultToGraph } from '../patterns/add-to-graph.js';
@@ -9,7 +9,8 @@ import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
 import { isNotInThisEdition } from './ask-failure.js';
-import { heldAccessOf, heldUnderOf, isOutOfDate, markUntagged } from '../access/held-access.js';
+import { askHeld, continueHeld, failureOf, type AskReply, type ContinueAsk } from '../access/ask-held.js';
+import { droppedOf, type Held } from '../access/gate.js';
 import { EMPTY_SESSION, askSessionAfterMaskChange, useAskSession, type Answered, type AskCall, type AskSessionState, type AskStage } from './ask-session.js';
 import { addableOf } from './result-model.js';
 
@@ -29,7 +30,8 @@ export interface AskModel {
   /** Where the focus is to go and when: the tick makes the same target move the focus again. */
   readonly focus: { readonly target: FocusTarget | undefined; readonly tick: number };
   readonly canAdd: boolean;
-  addToGraph(): void;
+  /** Adds what was read of the answer on screen, which the gate has just judged. */
+  addToGraph(answer: Answered): void;
   /** Escape: the first one cancels a question that is out, a second (or the first when none is out) closes. */
   escape(): void;
   setQuestion(text: string): void;
@@ -42,6 +44,12 @@ export interface AskModel {
 }
 
 const seconds = (began: number): number => (performance.now() - began) / 1000;
+
+/** The stop a continue goes on from, and what it sends. */
+interface GoingOn {
+  readonly from: Held<unknown>;
+  readonly next: ContinueAsk;
+}
 
 /** The Ask panel's whole behaviour: what it asks, what it shows and the calls behind its buttons. The state is kept outside the panel, so closing it keeps the question and the answer. */
 export function useAsk(onClose: () => void): AskModel {
@@ -93,31 +101,28 @@ export function useAsk(onClose: () => void): AskModel {
   }, [investigationId, mask, session, setFocus]);
 
   const settle = useCallback(
-    async (call: AskCall, signal: AbortSignal, pending: Promise<ApiResult<AskAnswer>>, heavy: { readonly answer: Answered; readonly token: string } | undefined): Promise<void> => {
+    async (call: AskCall, signal: AbortSignal, pending: Promise<ApiResult<AskReply>>, goingOn: GoingOn | undefined): Promise<void> => {
       const began = performance.now();
       const result = await pending;
       if (signal.aborted) return;
       controller.current = undefined;
       if (result.ok) {
-        // an answer made under other access than the record says now stores nothing, and the record is read again; so does a refusal that names what the source holds
-        const made = markUntagged({ sourceId, under: heldUnderOf(result.value) });
-        const access = heldAccessOf(state);
-        const standing = access.standing(made);
-        const holdsNothing = 'refused' in result.value && result.value.refused.valueNotFit === undefined;
-        if (!holdsNothing && isOutOfDate(standing)) {
-          patch({ made: undefined, stage: { kind: 'access-cleared', why: standing } });
-          setFocus('note');
-          access.reread();
-          return;
-        }
-        if (!holdsNothing) patch({ made });
-        if ('refused' in result.value) {
-          setStage({ kind: 'refused', refused: result.value.refused });
+        const reply = result.value;
+        if (reply.kind === 'refused') {
+          setStage({ kind: 'refused', refused: reply.refused });
           setFocus('title');
           return;
         }
-        const { answered } = result.value;
-        setStage(answered.continueToken === undefined ? { kind: 'answered', answer: answered, seconds: seconds(began), added: undefined } : { kind: 'heavy', answer: answered, token: answered.continueToken, seconds: seconds(began) });
+        // what was made under other access than the record, read once more, gives stores nothing
+        const behind = droppedOf(reply.held);
+        if (behind !== undefined) {
+          setStage({ kind: 'access-cleared', why: behind });
+          setFocus('note');
+          return;
+        }
+        if (reply.kind === 'refused-value') setStage({ kind: 'refused', refused: undefined, held: reply.held });
+        else if (reply.kind === 'heavy') setStage({ kind: 'heavy', held: reply.held, next: reply.next, seconds: seconds(began) });
+        else setStage({ kind: 'answered', held: reply.held, seconds: seconds(began), added: undefined });
         setFocus('title');
         return;
       }
@@ -130,10 +135,10 @@ export function useAsk(onClose: () => void): AskModel {
         setFocus('title');
         return;
       }
-      setStage({ kind: 'failed', call, failure: result.failure, heavy });
+      setStage({ kind: 'failed', call, failure: result.failure, next: goingOn?.next, held: goingOn === undefined ? undefined : failureOf(goingOn.from, result.failure) });
       setFocus('failure');
     },
-    [patch, setFocus, setStage, sourceId, state],
+    [setFocus, setStage],
   );
 
   const sendText = useCallback(
@@ -144,29 +149,29 @@ export function useAsk(onClose: () => void): AskModel {
       const open = new AbortController();
       controller.current = open;
       session.setState({ ...held, asked: text, stage: { kind: 'asking', call: 'ask' } });
-      void settle('ask', open.signal, client.ask({ sourceId, question: text, ...(mask ? { mask: true as const } : {}) }, open.signal), undefined);
+      void settle('ask', open.signal, askHeld({ state, client, sourceId, mask }, text, open.signal), undefined);
     },
-    [client, mask, session, settle, sourceId],
+    [client, mask, session, settle, sourceId, state],
   );
 
   const continueWith = useCallback(
-    (heavy: { readonly answer: Answered; readonly token: string }): void => {
+    (goingOn: GoingOn): void => {
       const held = session.getState();
       if (sourceId === null || held.stage.kind === 'asking') return;
       controller.current?.abort();
       const open = new AbortController();
       controller.current = open;
       session.setState({ ...held, stage: { kind: 'asking', call: 'continue' } });
-      void settle('continue', open.signal, client.askContinue({ sourceId, intent: heavy.answer.intent, entities: heavy.answer.entities, continueToken: heavy.token, ...(mask ? { mask: true as const } : {}) }, open.signal), heavy);
+      void settle('continue', open.signal, continueHeld({ state, client, sourceId, mask }, goingOn.next, open.signal), goingOn);
     },
-    [client, mask, session, settle, sourceId],
+    [client, mask, session, settle, sourceId, state],
   );
 
   const stage = view.stage;
-  const addToGraph = useCallback((): void => {
+  const addToGraph = useCallback((answer: Answered): void => {
     const held = session.getState().stage;
     if (held.kind !== 'answered' || held.added !== undefined || sourceId === null || principalId === undefined || sourceChanged) return;
-    const addable = addableOf(held.answer.result);
+    const addable = addableOf(answer.result);
     if (addable === undefined) return;
     const added = addResultToGraph(state, addable, { sourceId, principalId, mask: session.getState().mask, expansions });
     setStage({ ...held, added });
@@ -195,7 +200,7 @@ export function useAsk(onClose: () => void): AskModel {
     escape: () => (session.getState().stage.kind === 'asking' ? cancelAsking() : onClose()),
     setQuestion: (text) => patch({ question: truncated(text) }),
     send: () => sendText(session.getState().question),
-    continueRun: () => (stage.kind === 'heavy' ? continueWith({ answer: stage.answer, token: stage.token }) : undefined),
+    continueRun: () => (stage.kind === 'heavy' ? continueWith({ from: stage.held, next: stage.next }) : undefined),
     cancel: cancelAsking,
     askAgain: () => {
       patch({ question: session.getState().asked });
@@ -204,7 +209,7 @@ export function useAsk(onClose: () => void): AskModel {
     retry: () => {
       const held = session.getState().stage;
       if (held.kind !== 'failed') return;
-      if (held.call === 'continue' && held.heavy !== undefined) continueWith(held.heavy);
+      if (held.call === 'continue' && held.next !== undefined && held.held !== undefined) continueWith({ from: held.held, next: held.next });
       else sendText(session.getState().asked === '' ? session.getState().question : session.getState().asked);
     },
     close: () => {

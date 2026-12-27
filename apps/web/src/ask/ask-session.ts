@@ -3,8 +3,10 @@ import type { AskAnswer } from '@neburyx/contracts';
 import type { ApiFailure } from '../api/client.js';
 import type { AddedOutcome } from '../patterns/add-to-graph.js';
 import { createStore, type Store } from '../state/store.js';
+import type { ContinueAsk } from '../access/ask-held.js';
+import { madeOf, type Held } from '../access/gate.js';
 import { isOutOfDate, type Standing } from '../access/held-access.js';
-import type { Made } from '../access/held-made.js';
+import type { OutOfDate } from '../access/held-made.js';
 
 export type Answered = Extract<AskAnswer, { answered: unknown }>['answered'];
 export type Refused = Extract<AskAnswer, { refused: unknown }>['refused'];
@@ -14,13 +16,13 @@ export type AskCall = 'ask' | 'continue';
 export type AskStage =
   | { readonly kind: 'idle' }
   | { readonly kind: 'asking'; readonly call: AskCall }
-  | { readonly kind: 'answered'; readonly answer: Answered; readonly seconds: number; readonly added: AddedOutcome | undefined }
-  | { readonly kind: 'heavy'; readonly answer: Answered; readonly token: string; readonly seconds: number }
-  | { readonly kind: 'refused'; readonly refused: Refused }
-  | { readonly kind: 'failed'; readonly call: AskCall; readonly failure: ApiFailure; readonly heavy: { readonly answer: Answered; readonly token: string } | undefined }
+  | { readonly kind: 'answered'; readonly held: Held<Answered>; readonly seconds: number; readonly added: AddedOutcome | undefined }
+  | { readonly kind: 'heavy'; readonly held: Held<Answered>; readonly next: ContinueAsk; readonly seconds: number }
+  | { readonly kind: 'refused'; readonly refused: Refused | undefined; /** Set where the refusal names something of the source. */ readonly held?: Held<Refused> | undefined }
+  | { readonly kind: 'failed'; readonly call: AskCall; readonly failure: ApiFailure; /** Set for a continue: what it asks with again. */ readonly next: ContinueAsk | undefined; readonly held: Held<ApiFailure> | undefined }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'masking-cleared' }
-  | { readonly kind: 'access-cleared'; readonly why: 'changed' | 'repointed' | 'unresolved' };
+  | { readonly kind: 'access-cleared'; readonly why: OutOfDate };
 
 /** What the panel keeps while it is closed: the question, the one that produced the stage, and the stage, for one investigation and one masking. */
 export interface AskSessionState {
@@ -29,8 +31,6 @@ export interface AskSessionState {
   readonly question: string;
   readonly asked: string;
   readonly stage: AskStage;
-  /** What the answer on screen was made from and under. */
-  readonly made?: Made | undefined;
 }
 
 export const EMPTY_SESSION: AskSessionState = { investigationId: null, mask: false, question: '', asked: '', stage: { kind: 'idle' } };
@@ -41,21 +41,24 @@ export type AskSession = Store<AskSessionState>;
 export function askSessionAfterMaskChange(held: AskSessionState, mask: boolean): AskSessionState {
   if (held.mask === mask) return held;
   const { stage } = held;
-  const cleared = stage.kind === 'answered' || stage.kind === 'heavy' || stage.kind === 'asking' || (stage.kind === 'failed' && stage.heavy !== undefined);
+  const cleared = stage.kind === 'answered' || stage.kind === 'heavy' || stage.kind === 'asking' || (stage.kind === 'failed' && stage.next !== undefined);
   return { ...held, mask, stage: cleared ? { kind: 'masking-cleared' } : stage };
 }
 
-/** Whether the stage draws something read under the person's access, which is judged again before it is drawn. */
-export const holdsAnswer = (stage: AskStage): boolean => stage.kind === 'answered' || stage.kind === 'heavy' || (stage.kind === 'failed' && stage.heavy !== undefined) || (stage.kind === 'refused' && stage.refused.valueNotFit !== undefined);
+/** What the stage holds of the source, if anything. */
+export const heldOf = (stage: AskStage): Held<Answered> | Held<Refused> | Held<ApiFailure> | undefined =>
+  stage.kind === 'answered' || stage.kind === 'heavy' || stage.kind === 'refused' || stage.kind === 'failed' ? stage.held : undefined;
 
-/** The session once the record has been read: an answer, or a hold, made under other access or against another source is gone, and its line stands in its place. */
-export function askSessionAfterAccess(held: AskSessionState, standing: Standing): AskSessionState {
-  if (!holdsAnswer(held.stage) || !isOutOfDate(standing)) return held;
-  return { ...held, made: undefined, stage: { kind: 'access-cleared', why: standing } };
+/** The session once what it holds may never be shown again: nothing of it is kept, and its line stands in its place. */
+export const askSessionCleared = (held: AskSessionState, why: OutOfDate): AskSessionState => (heldOf(held.stage) === undefined ? held : { ...held, stage: { kind: 'access-cleared', why } });
+
+/** The session once the record has been read: an answer, or a hold, made under other access or against another source is gone. */
+export function askSessionAfterAccess(held: AskSessionState, judge: (made: ReturnType<typeof madeOf>) => Standing): AskSessionState {
+  const holds = heldOf(held.stage);
+  if (holds === undefined) return held;
+  const standing = judge(madeOf(holds));
+  return isOutOfDate(standing) ? askSessionCleared(held, standing) : held;
 }
-
-/** The session once something the answer names was found to be no longer there: nothing of the answer is kept. */
-export const askSessionAfterRecheck = (held: AskSessionState): AskSessionState => (holdsAnswer(held.stage) ? { ...held, made: undefined, stage: { kind: 'access-cleared', why: 'unresolved' } } : held);
 
 export const createAskSession = (): AskSession => createStore<AskSessionState>(EMPTY_SESSION);
 

@@ -8,6 +8,7 @@ import { aiStatus, me } from '../test-utils.js';
 import { createShellData, type ShellData } from '../shell/shell-data.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { createStore, type ReadableStore } from '../state/store.js';
+import { hold, madeBy } from '../access/gate.js';
 import type { DraftResponse } from '../summary/summary-model.js';
 import { createSummarySession, registerSummarySession, type SummaryDraft, type SummarySession } from '../summary/summary-session.js';
 import { renderExport, shownState } from './harness.js';
@@ -26,7 +27,8 @@ const summaryStatus = (summary: 'available' | 'unavailable'): ReadableStore<Shel
 const response = { status: 'ok', sentences: [{ text: 'The record is listed.', cites: ['n1'], storable: false }], citations: [], coverage: { retrieval: 'r', summary: 's' }, removedCount: 0, sent: 'x', model: 'm', calls: 1, summaryToken: 'sealed-token' } as unknown as DraftResponse;
 
 function draftOf(arrivedAt: number, over: Partial<SummaryDraft> = {}): SummaryDraft {
-  return { response, entries: [], edits: new Map(), viewLine: 'line', arrivedAt, ...over };
+  const held = hold(madeBy('open', response), { response, entries: [], viewLine: 'line' });
+  return { held, token: response.summaryToken, edits: new Map(), arrivedAt, ...over };
 }
 
 function withDraft(draft: SummaryDraft | undefined, id: string = ID): { readonly state: ClientState; readonly session: SummarySession } {

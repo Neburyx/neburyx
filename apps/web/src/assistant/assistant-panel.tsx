@@ -1,5 +1,4 @@
-import { useStanding, heldAccessOf, useOffers } from '../access/held-access.js';
-import { useRestricted } from '../access/use-recheck.js';
+import { useStanding, heldAccessOf, useOffers, useRestricted } from '../access/held-access.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { useApiClient } from '../api/client-context.js';

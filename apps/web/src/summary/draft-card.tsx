@@ -6,7 +6,7 @@ import { failureWords } from '../failure-words.js';
 import { callsText, copiedText, noneStoredText, notCopiedText, notStoredReasons, removedText, SUMMARY_COPY } from './copy.js';
 import { LEFT_OUT_LINE } from '../access/copy.js';
 import { editedOf, storableCountOf, type CitationEntry, type DraftResponse } from './summary-model.js';
-import { leftOutOf, type CopyStage, type SummaryDraft } from './summary-session.js';
+import { leftOutOf, type CopyStage, type DrawnDraft } from './summary-session.js';
 
 const labelOf = (entry: CitationEntry): string => entry.label ?? `${entry.kind === 'entity' ? SUMMARY_COPY.entity : SUMMARY_COPY.relationship} ${entry.key}`;
 
@@ -55,7 +55,7 @@ function copyWords(copy: CopyStage, sentences: DraftResponse['sentences'], sourc
 }
 
 interface DraftCardProps {
-  readonly draft: SummaryDraft;
+  readonly draft: DrawnDraft;
   readonly previous: boolean;
   readonly busy: boolean;
   readonly note: string;

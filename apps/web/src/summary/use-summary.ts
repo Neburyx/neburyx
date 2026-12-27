@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../api/client-context.js';
-import { heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, markUntagged } from '../access/held-access.js';
+import { madeOf, useAtOnce, useIn } from '../access/gate.js';
+import { heldAccessOf, tagsKeyOf } from '../access/held-access.js';
+import { summarizeHeld } from '../access/summary-held.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -8,11 +10,11 @@ import { heldKeysOf } from '../api/merge-into-loaded.js';
 import { drawnKeys } from '../state/loaded-graph.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { reasonOf as invalidReasonOf } from '../failure-words.js';
-import { citationEntries, editedOf, pressOf, settledOf, storableCountOf, summaryRequestOf, type CitationEntry } from './summary-model.js';
+import { citationEntries, editedOf, pressOf, storableCountOf, summaryRequestOf, type CitationEntry, type DraftResponse } from './summary-model.js';
 import { loadedLine } from '../workspace/scope-text.js';
 import { SUMMARY_COPY } from './copy.js';
 import { assistantSessionOf } from '../assistant/assistant-session.js';
-import { EMPTY_SUMMARY_SESSION, summarySessionAfterMaskChange, useSummarySession, type SummarySessionState } from './summary-session.js';
+import { EMPTY_SUMMARY_SESSION, summarySessionAfterMaskChange, useSummarySession, type DrawnDraft, type SummarySessionState } from './summary-session.js';
 
 type FocusTarget = 'title' | 'start' | 'draft' | 'cancel';
 
@@ -31,7 +33,7 @@ export interface SummaryModel {
   begin(): void;
   generate(): void;
   /** Copies the storable sentences of the unedited draft into the AI notes of the view, with the draft's version held by draft sync. */
-  copy(): void;
+  copy(drawn: DrawnDraft): void;
   cancel(): void;
   discard(): void;
   /** Escape: the first one cancels a draft that is being made, else it closes. */
@@ -40,8 +42,8 @@ export interface SummaryModel {
   press(entry: CitationEntry): void;
   close(): void;
   /** Hands the draft to the Assistant as context for this thread and opens it; the summary panel closes as the Assistant opens. */
-  /** `leftOut` are the sentences the panel does not show, by position; they are not attached. */
-  askAbout(): void;
+  /** `refused` is told where the draft may not be used now. */
+  askAbout(refused: () => void): void;
 }
 
 const newKey = (): string => crypto.randomUUID();
@@ -102,49 +104,42 @@ export function useSummary(onClose: () => void): SummaryModel {
     patch({ attempt: { kind: 'generating' } });
     setFocus('cancel');
     const request = summaryRequestOf(state.visibleGraph(), investigationId, sourceId, mask);
-    void client.summarize(request, newKey(), open.signal).then((result) => {
+    const contentOfDraft = (draft: DraftResponse) => ({ response: draft, entries: citationEntries(draft, state.loadedGraph()), viewLine: loadedLine(state.visibleGraph()) });
+    void summarizeHeld({ state, client }, request, newKey(), open.signal, contentOfDraft).then((reply) => {
       if (open.signal.aborted) return;
       controller.current = undefined;
-      const settled = settledOf(result);
-      const carried = 'draft' in settled ? settled.draft : settled.outcome.kind === 'unsupported' || settled.outcome.kind === 'too-large' ? settled.outcome.response : undefined;
-      const made = carried === undefined ? undefined : markUntagged({ sourceId, under: heldUnderOf(carried) });
-      if (made !== undefined) {
-        // what was made under other access than the record says now stores nothing, and the record is read again; so does what names no access for a source the record tags, as an answer replayed can
-        const access = heldAccessOf(state);
-        const standing = access.standing(made);
-        if (isOutOfDate(standing)) {
-          patch({ draft: undefined, made: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: standing } } });
-          setFocus('title');
-          access.reread();
-          return;
-        }
+      // what was made under other access than the record says now stores nothing
+      if (reply.kind === 'behind') {
+        patch({ draft: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: reply.why } } });
+        setFocus('title');
+        return;
       }
-      // an outcome beside a draft made under other access is not stored under the draft's: the draft stays, and nothing of the outcome
-      const beside = session.getState();
-      if (made !== undefined && !('draft' in settled) && beside.draft !== undefined && tagsKeyOf(beside.made?.under) !== tagsKeyOf(made.under)) {
+      if (reply.kind === 'draft') {
+        session.setState({ ...session.getState(), draft: { held: reply.held, token: reply.token, edits: new Map(), arrivedAt: Date.now() }, attempt: { kind: 'idle' }, copy: { kind: 'idle' } });
+        setFocus('draft');
+        return;
+      }
+      // an outcome beside a draft made under other access is not stored beside it: the draft stays, and nothing of the outcome
+      const beside = session.getState().draft;
+      const { outcome } = reply;
+      if ((outcome.kind === 'unsupported' || outcome.kind === 'too-large') && beside !== undefined && tagsKeyOf(madeOf(beside.held).under) !== tagsKeyOf(madeOf(outcome.held).under)) {
         patch({ attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } });
         setFocus('title');
         heldAccessOf(state).reread();
         return;
       }
-      if ('draft' in settled) {
-        session.setState({ ...session.getState(), made, draft: { response: settled.draft, entries: citationEntries(settled.draft, state.loadedGraph()), edits: new Map(), viewLine: loadedLine(state.visibleGraph()), arrivedAt: Date.now() }, attempt: { kind: 'idle' }, copy: { kind: 'idle' } });
-        setFocus('draft');
-        return;
-      }
-      // a draft on screen keeps the access it was made under
-      patch({ attempt: { kind: 'outcome', outcome: settled.outcome }, ...(made !== undefined && session.getState().draft === undefined ? { made } : {}) });
+      patch({ attempt: { kind: 'outcome', outcome } });
       setFocus('title');
     });
   }, [client, investigationId, mask, patch, session, setFocus, sourceChanged, sourceId, state]);
 
-  const copy = useCallback(async (): Promise<void> => {
+  const copy = useCallback(async (drawn: DrawnDraft): Promise<void> => {
     const held = session.getState();
     const { draft } = held;
-    if (draft === undefined || investigationId === null || held.copy.kind === 'copying' || editedOf(draft) || storableCountOf(draft.response) === 0) return;
-    const token = draft.response.summaryToken;
+    if (draft === undefined || investigationId === null || held.copy.kind === 'copying' || editedOf(drawn) || storableCountOf(drawn.response) === 0) return;
+    const { token } = draft;
     patch({ copy: { kind: 'copying' } });
-    const current = (): boolean => session.getState().draft?.response.summaryToken === token && session.getState().investigationId === investigationId;
+    const current = (): boolean => session.getState().draft?.token === token && session.getState().investigationId === investigationId;
     const sync = draftSyncOf(state, client);
     const outcome = await sync.hold();
     if (outcome.kind !== 'held') {
@@ -157,7 +152,15 @@ export function useSummary(onClose: () => void): SummaryModel {
       return;
     }
     const before = sync.stateOf(investigationId);
-    const result = await client.copyToNotes(investigationId, { summaryToken: token, version: outcome.hold.version });
+    const { version } = outcome.hold;
+    // the last thing before the request: the draft is judged as the record stands now
+    const sent = await useIn(state, client, draft.held, () => client.copyToNotes(investigationId, { summaryToken: token, version }));
+    if (!sent.done) {
+      outcome.hold.release();
+      if (current()) patch({ copy: { kind: 'failed', failure: undefined } });
+      return;
+    }
+    const result = await sent.value;
     if (!result.ok) {
       if (result.failure.code === 'CONFLICTED_VIEW_VERSION') outcome.hold.conflict();
       else outcome.hold.release();
@@ -199,7 +202,7 @@ export function useSummary(onClose: () => void): SummaryModel {
       if (held.draft === undefined && held.attempt.kind !== 'generating' && !cleared && !state.presentation.view.getState().summaryNotesOnly) generate();
     },
     generate,
-    copy: () => void copy(),
+    copy: (drawn) => void copy(drawn),
     cancel,
     discard: () => {
       controller.current?.abort();
@@ -224,12 +227,15 @@ export function useSummary(onClose: () => void): SummaryModel {
       state.presentation.select([entry.graphKey]);
     },
     close: onClose,
-    askAbout: () => {
+    askAbout: (refused) => {
       const draft = session.getState().draft;
       const assistant = assistantSessionOf(state);
       if (draft === undefined || assistant === undefined) return;
-      assistant.store.setState({ ...assistant.store.getState(), made: session.getState().made, summary: { token: draft.response.summaryToken, sentences: draft.response.sentences.map((sentence) => sentence.text), model: draft.response.model, arrivedAt: draft.arrivedAt, status: 'attached' } });
-      state.presentation.setAssistantOpen(true);
+      useAtOnce(state, client, draft.held, ({ response }) => {
+        if (session.getState().draft?.token !== draft.token) return;
+        assistant.store.setState({ ...assistant.store.getState(), made: madeOf(draft.held), summary: { token: draft.token, sentences: response.sentences.map((sentence) => sentence.text), model: response.model, arrivedAt: draft.arrivedAt, status: 'attached' } });
+        state.presentation.setAssistantOpen(true);
+      }, refused);
     },
   };
 }

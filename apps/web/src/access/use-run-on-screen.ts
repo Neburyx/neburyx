@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useApiClientWhenProvided } from '../api/client-context.js';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
-import { contentOf, standingOf, useIn, type Held } from './gate.js';
+import { contentOf, standingOf, useAtOnce, type Held } from './gate.js';
 import { heldAccessOf, isOutOfDate, UNREAD } from './held-record.js';
 import type { Made, OutOfDate } from './held-made.js';
 import { useDisplay } from './use-display.js';
@@ -15,7 +15,7 @@ export interface HeldRun<R, H> {
   /** The result is not the one this view shows. */
   readonly other?: boolean;
   /** Takes what was dropped out of the store. */
-  drop(): void;
+  drop(why: OutOfDate): void;
 }
 
 export interface RunOnScreen<R, H> {
@@ -48,7 +48,7 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
   useEffect(() => {
     if (gone === undefined) return;
     setCleared(gone);
-    drop();
+    drop(gone);
   }, [gone]);
   // the stop waits while the result beside it is judged
   const judging = !other && result !== undefined && (shown.why === 'checking' || shown.failed);
@@ -66,14 +66,12 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
     },
     use: (effect) => {
       if (result === undefined) return;
-      if (state === undefined || !heldAccessOf(state).watched()) {
-        const content = contentOf(result);
-        if (content !== undefined) effect(content);
+      if (state !== undefined) {
+        useAtOnce(state, client, result, effect, shown.retry);
         return;
       }
-      void useIn(state, client, result, effect).then((done) => {
-        if (!done.done) shown.retry();
-      });
+      const content = contentOf(result);
+      if (content !== undefined) effect(content);
     },
   };
 }

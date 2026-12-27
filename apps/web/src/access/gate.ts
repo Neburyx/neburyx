@@ -131,3 +131,15 @@ export async function useIn<C, T>(state: ClientState, client: ApiClient | undefi
   }
   return { done: true, value: effect(entry.content as C) };
 }
+
+/** `useIn` for a press that draws nothing itself: run at once where nobody's record is read; `refused` is told where it may not be used. */
+export function useAtOnce<C>(state: ClientState, client: ApiClient | undefined, held: Held<C>, effect: (content: C) => void, refused: () => void): void {
+  if (!heldAccessOf(state).watched()) {
+    const content = contentOf(held);
+    if (content !== undefined) effect(content);
+    return;
+  }
+  void useIn(state, client, held, effect).then((done) => {
+    if (!done.done) refused();
+  });
+}
