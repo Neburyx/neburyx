@@ -6,6 +6,7 @@ import { BODY, VIEW_BODY, answerOf, heavyResult, ok, okResult, rig, routeAsk, ty
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
+import { queuedAssistantRunStore } from './queued-run-store.js';
 import { TURN_BOOKKEEPING_FIELDS, bookkeepingAnswerOf } from './turn-classification.js';
 import { presentThread } from './thread-present.js';
 import { TURN_CLOSED_ACTION, noteTurnStarted, withTurnAudit } from './turn-audit.js';
@@ -60,6 +61,7 @@ describe('the closing event of an assistant turn, stored before the answer is re
     expect(store.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
     release();
     await call;
+    await settle();
     expect(store.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(true);
   });
 
@@ -138,6 +140,7 @@ describe('the closing event of an assistant turn, stored before the answer is re
     const runs = createMemoryAssistantRunStore();
     const r = await rig({ reply: SHARED, runThrows: new Error('boom'), runStore: runs });
     await failure(r.route.handler(r.request(BODY, { confirmBeforeKeeping: () => Promise.resolve() })));
+    await settle();
     expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(true);
   });
 
@@ -180,6 +183,85 @@ describe('the closing event of an assistant turn, stored before the answer is re
     expect(await failure(r.route.handler(r.request()))).toMatchObject({ code: 'AUDIT_UNAVAILABLE' });
     expect(closedEvents(r).map((event) => [event.result, event.detail !== undefined])).toEqual([['failed', true]]);
     expect(rows.map((event) => [event.action, event.result, event.detail !== undefined])).toEqual([[TURN_CLOSED_ACTION, 'refused', false]]);
+  });
+});
+
+describe('a change of access while what a turn keeps is being written', () => {
+  const changedAccess = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+  const unreadable = new Error('the person could not be read');
+  const body = { ...BODY, investigationId: INVESTIGATION };
+
+  /** A turn whose person is as they were until `change` is called, from when on every look rejects with `refusal`. */
+  const changing = () => {
+    let refusal: Error | undefined;
+    const confirmBeforeKeeping = () => (refusal === undefined ? Promise.resolve() : Promise.reject(refusal));
+    return { confirmBeforeKeeping, change: (made: Error) => void (refusal = made) };
+  };
+
+  const heldClosing = async (made: Error) => {
+    const threads = createMemoryAssistantThreadStore();
+    const runs = createMemoryAssistantRunStore();
+    const person = changing();
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const r = await rig({ reply: SHARED, threadStore: threads, records: immediate, runStore: runs, sinkHolds: (event) => (isClosing(event) ? held : undefined) });
+    const call = failure(r.route.handler(r.request(body, { principalId: PERSON, confirmBeforeKeeping: person.confirmBeforeKeeping })));
+    await settle();
+    person.change(made);
+    release();
+    const thrown = await call;
+    await settle();
+    return { thrown, runs, turns: (await threads.read(INVESTIGATION, PERSON, 10)).turns };
+  };
+
+  it('keeps no reply text and no turn where access changed while the closing event waited for its writer', async () => {
+    const { thrown, runs, turns } = await heldClosing(changedAccess);
+    expect(thrown).toBe(changedAccess);
+    expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+    expect(turns).toEqual([]);
+  });
+
+  it('keeps the turn without its answer where the person could not be read once the closing event was stored', async () => {
+    const { thrown, runs, turns } = await heldClosing(unreadable);
+    expect(thrown).toBe(unreadable);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+    expect(turns).toEqual([expect.objectContaining({ cause: 'access-unchecked', held: { entities: [], citationRefs: [] } })]);
+    expect(turns[0]?.stored).not.toHaveProperty('answer');
+  });
+
+  /** A turn answered while its records wait in the queue, which is run after `made`, when there is one, has happened. */
+  const queuedWrites = async (made: Error | undefined) => {
+    const threads = createMemoryAssistantThreadStore();
+    const runs = createMemoryAssistantRunStore();
+    const waiting: Parameters<RecordQueue['enqueue']>[0][] = [];
+    const records: RecordQueue = { enqueue: (job) => void waiting.push(job) };
+    const person = changing();
+    const r = await rig({ reply: SHARED, threadStore: threads, records, runStore: queuedAssistantRunStore(runs, () => records) });
+    expect(await r.route.handler(r.request(body, { principalId: PERSON, confirmBeforeKeeping: person.confirmBeforeKeeping }))).toMatchObject({ status: 'answered' });
+    if (made !== undefined) person.change(made);
+    for (const job of waiting.splice(0)) await job.write(new AbortController().signal);
+    return { runs, turns: (await threads.read(INVESTIGATION, PERSON, 10)).turns };
+  };
+
+  it('writes the reply text and the answered turn when the queue reaches them and nothing has changed', async () => {
+    const { runs, turns } = await queuedWrites(undefined);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(true);
+    expect(turns).toEqual([expect.objectContaining({ outcome: 'answered', stored: expect.objectContaining({ answer: expect.anything() }) })]);
+  });
+
+  it('writes neither where access changed while the writes waited in the queue', async () => {
+    const { runs, turns } = await queuedWrites(changedAccess);
+    expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+    expect(turns).toEqual([]);
+  });
+
+  it('writes the turn without its answer where the person cannot be read when the queue reaches it', async () => {
+    const { runs, turns } = await queuedWrites(unreadable);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+    expect(turns).toEqual([expect.objectContaining({ cause: 'access-unchecked', held: { entities: [], citationRefs: [] } })]);
+    expect(turns[0]?.stored).not.toHaveProperty('answer');
   });
 });
 

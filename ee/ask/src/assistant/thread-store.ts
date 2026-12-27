@@ -67,11 +67,14 @@ export interface ThreadListRow {
   readonly lastQuestion: string | null;
 }
 
+/** Asked once the write has its locks, just before the turn is inserted: gives the turn to insert, or undefined to insert none, which answers `refused`. */
+export type AppendLook = () => Promise<AssistantThreadTurnWrite | undefined>;
+
 export interface AssistantThreadStore {
   /** How many times the investigation has been cleared plus how many times this person has cleared their own thread of it; 0 when neither. Both only grow, so the sum never repeats a value a turn holds. Read before a turn does any other work. */
   epoch(investigationId: string, userId: string): Promise<number>;
   /** Appends a turn to the person's thread, created if there is none, for the epoch the turn read; safe to write twice. */
-  append(turn: AssistantThreadTurnWrite, epoch: number): Promise<AppendResult>;
+  append(turn: AssistantThreadTurnWrite, epoch: number, look?: AppendLook): Promise<AppendResult>;
   /** Whether an id a panel gave a turn is free for this person's thread of this investigation: it is not when a turn of another person's thread, or of another investigation, already has it. A turn of the same thread with the id is the same turn tried again. */
   turnIdTaken(turnId: string, investigationId: string, userId: string): Promise<boolean>;
   /** The caller's own thread of the investigation, its most recent `limit` turns and how many older ones there are, and when the caller's previous thread was cleared if they have no thread since. */
@@ -212,9 +215,9 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
         const result = await client.query(READ_EPOCH, [investigationId, userId]);
         return result.rows[0] === undefined ? 0 : numberOf(result.rows[0]['epoch']);
       }),
-    append: (turn, epoch) =>
+    append: (turn, epoch, look) =>
       withClient(async (client) => {
-        const checked = assistantThreadTurnWriteSchema.parse(turn);
+        let checked = assistantThreadTurnWriteSchema.parse(turn);
         await client.query('BEGIN');
         try {
           const investigation = (await client.query(LOCK_INVESTIGATION, [checked.investigationId])).rows[0];
@@ -230,6 +233,14 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
           const thread = (await client.query(UPSERT_THREAD, [randomUUID(), checked.investigationId, checked.userId, checked.at])).rows[0];
           const threadId = thread?.['id'];
           const seq = numberOf((await client.query(NEXT_SEQ, [threadId])).rows[0]?.['seq']);
+          if (look !== undefined) {
+            const looked = await look();
+            if (looked === undefined) {
+              await client.query('ROLLBACK');
+              return 'refused' as const;
+            }
+            checked = assistantThreadTurnWriteSchema.parse(looked);
+          }
           const inserted = await client.query(INSERT_TURN, [checked.id, threadId, seq, checked.at, checked.route, checked.outcome, orNull(checked.cause), checked.questionHash, orNull(checked.intent), orNull(checked.templateId), JSON.stringify(checked.entities), JSON.stringify(checked.citationRefs), checked.steps, orNull(checked.modelRef), orNull(checked.promptVersion), orNull(checked.tokensIn), orNull(checked.tokensOut), orNull(checked.runId), orNull(checked.question), orNull(checked.maskOn), checked.answer === undefined ? null : JSON.stringify(checked.answer), orNull(checked.sensitivityVersion), orNull(checked.policyVersion)]);
           await commitTransaction(client);
           return (inserted.rowCount ?? 0) === 0 ? ('duplicate' as const) : ('stored' as const);
@@ -401,14 +412,19 @@ export function createMemoryAssistantThreadStore(options: { readonly failOn?: 'e
       fail('epoch');
       return state(investigationId).epoch + (personal.get(key(investigationId, userId)) ?? 0);
     },
-    async append(turn, epoch) {
+    async append(turn, epoch, look) {
       fail('append');
-      const checked = assistantThreadTurnWriteSchema.parse(turn);
+      let checked = assistantThreadTurnWriteSchema.parse(turn);
       const held = state(checked.investigationId);
       if (!held.open || held.deleted || held.epoch + (personal.get(key(checked.investigationId, checked.userId)) ?? 0) !== epoch) return 'refused';
       const name = key(checked.investigationId, checked.userId);
       const thread = threads.get(name) ?? { id: randomUUID(), investigationId: turn.investigationId, userId: turn.userId, turns: [] };
       if ([...threads.values()].some((other) => other.turns.some((held) => held.id === checked.id))) return 'duplicate';
+      if (look !== undefined) {
+        const looked = await look();
+        if (looked === undefined) return 'refused';
+        checked = assistantThreadTurnWriteSchema.parse(looked);
+      }
       thread.turns.push(checked);
       threads.set(name, thread);
       return 'stored';

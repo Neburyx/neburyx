@@ -43,7 +43,7 @@ export interface TurnRun {
   readonly id: string;
   startCall(call: CallStart): CallRecord;
   finish(outcome: string, calls: number): void;
-  settle(keep: boolean): void;
+  settle(keep: boolean, mayKeepText?: () => Promise<boolean>): void;
 }
 
 type CallStatus = 'answered' | 'refused' | 'failed' | 'cancelled';
@@ -144,10 +144,10 @@ export function createTurnRun(base: TurnRunDeps, request: ExtensionRequest, star
         },
       };
     },
-    settle(keep) {
+    settle(keep, mayKeepText) {
       const ended = held.splice(0, held.length);
       if (store === undefined) return;
-      for (const { row, replyText } of ended) quietly(deps, { runId: id, step: 'endCall' }, () => store.endCall(keep ? { ...row, replyText } : row));
+      for (const { row, replyText } of ended) quietly(deps, { runId: id, step: 'endCall' }, () => store.endCall(keep ? { ...row, replyText, ...(mayKeepText === undefined ? {} : { mayKeepText }) } : row));
     },
     finish(outcome, count) {
       if (store !== undefined) quietly(deps, { runId: id, step: 'finish' }, () => store.finish(id, outcome, count, new Date(deps.now())));

@@ -90,6 +90,8 @@ interface TurnNotes {
   unconfirmed?: Unconfirmed;
   /** The answer the handler made where that look could not be made: the thread keeps the turn without it. */
   unshown?: AssistantTurnAnswer;
+  /** What the look threw where it was the one after the closing event: the answer is not released. */
+  late?: { readonly error: unknown };
   /** How to put back what the turn changed of the person's waiting confirmations, newest last: made when the turn is not let through. */
   readonly undo: (() => Promise<void>)[];
 }
@@ -521,7 +523,7 @@ function storeThread(request: ExtensionRequest, notes: TurnNotes, ending: Ending
     ...(known === undefined || notes.calls === 0 ? {} : { tokensIn: known.inputTokens, tokensOut: known.outputTokens }),
     ...(notes.run === undefined ? {} : { runId: notes.run.id }),
     ...text,
-  });
+  }, unread ? undefined : async () => void (await request.confirmBeforeKeeping?.()));
 }
 
 /** A turn that had its answer when the person could not be read keeps its question and says the answer was not checked. */
@@ -544,7 +546,16 @@ function lostAccess(request: ExtensionRequest, outcome: { readonly answer: Assis
   return isAccessRefusal(request.signal.reason instanceof ExtensionRefusal ? request.signal.reason : 'error' in outcome ? outcome.error : undefined);
 }
 
-/** Whether the closing event of the turn is stored on the durable writer; the turn's thread text and the reply texts of its record are written only when it is. */
+/** Looks at the person once more and gives what the look threw, or nothing where they are as they were. */
+const lookedAgain = (request: ExtensionRequest): Promise<{ readonly error: unknown } | undefined> =>
+  Promise.resolve()
+    .then(() => request.confirmBeforeKeeping?.())
+    .then(
+      () => undefined,
+      (error: unknown) => ({ error }),
+    );
+
+/** Whether the closing event of the turn is stored on the durable writer; the turn's thread text and the reply texts of its record are written only when it is, for the person as they are then. */
 async function close(request: ExtensionRequest, options: TurnAuditOptions, notes: TurnNotes, outcome: { readonly answer: AssistantTurnAnswer } | { readonly error: unknown }): Promise<boolean> {
   const { started } = notes;
   if (started === undefined) return true;
@@ -582,11 +593,21 @@ async function close(request: ExtensionRequest, options: TurnAuditOptions, notes
     notes.eventLost ??= TURN_CLOSED_ACTION;
     return false;
   }
-  // the replies were made from what was read: none is kept unless the person's access was checked, nor for access that has changed or ended, whether a check of the turn, the look at its person or a read of its own found it
+  // nothing of the turn is kept for access that has changed or ended, whether a check of the turn, the look at its person or a read of its own found it
   const lost = notes.access?.differs === true || ending?.cause === 'read-access-changed' || lostAccess(request, outcome) || ('error' in outcome && gateCodeOf(outcome.error) === 'NOT_FOUND');
-  notes.run?.settle(notes.unconfirmed === undefined && !lost);
-  if (notes.unconfirmed === 'unread' && notes.unshown !== undefined && 'error' in outcome) storeUnchecked(request, notes, notes.unshown, outcome.error);
-  else if (ending !== undefined) storeThread(request, notes, ending, outcome);
+  // the event may have waited for its writer, so the person is looked at again before anything else of the turn is kept
+  const late = notes.unconfirmed === undefined && !lostAccess(request, outcome) && ('answer' in outcome || notes.calls > 0) ? await lookedAgain(request) : undefined;
+  if (late !== undefined) {
+    notes.late = late;
+    notes.unconfirmed = unconfirmedBy(late.error);
+    await putBack(notes);
+  }
+  // the replies were made from what was read: none is kept unless the person's access was checked, and again where the write has waited
+  notes.run?.settle(notes.unconfirmed === undefined && !lost, () => lookedAgain(request).then((refused) => refused === undefined));
+  const unshown = late !== undefined && 'answer' in outcome ? outcome.answer : 'error' in outcome ? notes.unshown : undefined;
+  const failed = late?.error ?? ('error' in outcome ? outcome.error : undefined);
+  if (notes.unconfirmed === 'unread' && unshown !== undefined) storeUnchecked(request, notes, unshown, failed);
+  else if (late === undefined && ending !== undefined) storeThread(request, notes, ending, outcome);
   return true;
 }
 
@@ -653,6 +674,8 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
     }
     const closed = await close(request, options, notes, { answer });
     await refuse(request, options, notes, false);
+    // access that changed, or could not be read, after the event was stored releases nothing
+    if (notes.late !== undefined) throw notes.late.error;
     if (closed) return answer;
     // the answer is released only when it is one of the classified bookkeeping answers; every other one is withheld
     const released = bookkeepingAnswerOf(answer);

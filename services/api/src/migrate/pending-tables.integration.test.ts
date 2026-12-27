@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { stringify } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPgAssistantPendingStore, createPgAssistantThreadStore, type AssistantPendingStore } from '@neburyx/ee-ask';
+import { createPgAssistantPendingStore, createPgAssistantRunStore, createPgAssistantThreadStore, type AssistantPendingStore } from '@neburyx/ee-ask';
 import { changeInvestigationStatus } from '../db/investigations-repository.js';
 import { clearRegisteredExtension, type ExtensionLoader } from '../profile/extension.js';
 import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
@@ -242,5 +242,63 @@ describe('the table of the pending confirmations of the assistant', () => {
     const store = createPgAssistantPendingStore({ ...contextOf(database), databaseUrl: 'postgres://nobody@127.0.0.1:1/none', connectionTimeoutMs: 300 });
     await expect(store.add(entry(), Date.now())).rejects.toMatchObject({ code: 'ASSISTANT_PENDING_STORE_FAILED' });
     await store.close();
+  });
+});
+
+describe('a queued write of a turn that waits for the row of its investigation', () => {
+  /** Holds the investigation row as a clearing does while `write` runs, changes access once the write waits for it, and lets the row go. */
+  async function changedWhileWaiting(database: TestDatabase, write: (look: () => boolean) => Promise<unknown>): Promise<{ readonly result: unknown; readonly looksWhileHeld: number }> {
+    const holder = new pg.Client({ connectionString: database.ownerUrl });
+    await holder.connect();
+    let lost = false;
+    let looks = 0;
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM investigations WHERE id = $1 FOR UPDATE', [FIRST]);
+      const writing = write(() => ((looks += 1), lost));
+      await expect.poll(async () => (await rows(database.adminUrl, "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).length).toBe(1);
+      const looksWhileHeld = looks;
+      lost = true;
+      await holder.query('COMMIT');
+      return { result: await writing, looksWhileHeld };
+    } finally {
+      await holder.end();
+    }
+  }
+
+  const turn = () => ({ id: randomUUID(), investigationId: FIRST, userId: OWNER, at: new Date(), route: 'ask' as const, outcome: 'answered' as const, questionHash: HASH_ONE, entities: [], citationRefs: [], steps: 0, question: 'A question', maskOn: false });
+
+  it('looks at the person for a turn of the thread only once the lock is held, and stores nothing where access has changed by then', async () => {
+    const database = await seeded();
+    const store = createPgAssistantThreadStore(contextOf(database));
+    try {
+      const made = turn();
+      const answered = await changedWhileWaiting(database, (lost) => store.append(made, 0, () => Promise.resolve(lost() ? undefined : made)));
+      expect(answered).toEqual({ result: 'refused', looksWhileHeld: 0 });
+      expect(await rows(database.ownerUrl, 'SELECT id FROM assistant_turns')).toEqual([]);
+      expect(await rows(database.ownerUrl, 'SELECT id FROM assistant_threads')).toEqual([]);
+      expect(await store.append(made, 0, () => Promise.resolve(made))).toBe('stored');
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('looks at the person for a reply text only once the lock is held, and writes the end of the call without the text where access has changed by then', async () => {
+    const database = await seeded();
+    const store = createPgAssistantRunStore(contextOf(database));
+    const id = randomUUID();
+    const call = { runId: id, number: 1, status: 'answered' as const, durationMs: 1, replyText: 'A reply' };
+    const stored = () => rows(database.ownerUrl, 'SELECT status, reply_text FROM assistant_run_calls');
+    try {
+      await store.begin({ id, actorId: OWNER, investigationId: FIRST, sourceId: 'alpha', traceId: 'trace', startedAt: new Date(), settings: {}, threadEpoch: 0 });
+      await store.beginCall({ runId: id, number: 1, startedAt: new Date(), instructionsSha256: HASH_ONE, instructionsText: 'Instructions', valuesText: 'Values' });
+      const answered = await changedWhileWaiting(database, (lost) => store.endCall({ ...call, mayKeepText: () => Promise.resolve(!lost()) }));
+      expect(answered.looksWhileHeld).toBe(0);
+      expect(await stored()).toEqual([{ status: 'answered', reply_text: null }]);
+      await store.endCall({ ...call, mayKeepText: () => Promise.resolve(true) });
+      expect(await stored()).toEqual([{ status: 'answered', reply_text: 'A reply' }]);
+    } finally {
+      await store.close();
+    }
   });
 });

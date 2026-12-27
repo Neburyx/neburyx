@@ -6,7 +6,7 @@ import { recordLostAccess } from '../agent-run/lost-access.js';
 import { THREAD_CONTEXT_ACTION } from './thread-delivery.js';
 import { holdsUnmaskedTurns, presentThread, type TurnChecks } from './thread-present.js';
 import { checkTurns } from './thread-route.js';
-import { AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadRead, type AssistantThreadStore } from './thread-store.js';
+import { ACCESS_UNCHECKED_CAUSE, AssistantThreadStoreError, type AssistantContextTurn, type AssistantThreadRead, type AssistantThreadStore } from './thread-store.js';
 
 /** What stands for a check that could not be made: every turn counts as made under other access, so only its question is given. */
 const nothingChecked = (): TurnChecks => ({ sourceChanged: true, restricted: true, of: new Map() });
@@ -39,8 +39,11 @@ export interface TurnThread {
   readonly epoch: number | undefined;
   /** The guard of a write of the turn's run record could not be read: nothing of the turn is stored in its thread from now on (the failure is counted as a failed record write). */
   suppress(): void;
-  /** Builds the write through the strict schema and hands it to the queue of the records; it never waits and never throws. */
-  write(input: TurnThreadInput): void;
+  /**
+   * Builds the write through the strict schema and hands it to the queue of the records; it never waits and never throws. `look` is asked where the write has waited, with its locks held: a refusal of it
+   * keeps nothing, and a look that could not be made keeps the turn without what was read for it.
+   */
+  write(input: TurnThreadInput, look?: () => Promise<void>): void;
   /** A write that was refused before it was built (a binding the classifier could not have approved): nothing is stored, and the failure is counted as a failed record write. */
   refused(step: string): void;
   /**
@@ -50,6 +53,19 @@ export interface TurnThread {
   context(limit: number): Promise<readonly AssistantContextTurn[]>;
   /** The person's last `limit` turns of the thread as a read of it presents them for this mask and sensitivity version, for the loop's text context; it gives none, or rejects, as `context` does. */
   text(limit: number, maskNow: boolean, sensitivityVersion: () => string | undefined): Promise<AssistantThreadResponse | undefined>;
+}
+
+/** The turn as it may be inserted once the person was looked at again: itself, without its answer and what it names where the look could not be made, and none where access has changed. */
+async function looked(turn: AssistantThreadTurnWrite, look: () => Promise<void>): Promise<AssistantThreadTurnWrite | undefined> {
+  try {
+    await look();
+    return turn;
+  } catch (error) {
+    // a waiting turn has no form without its subject
+    if (error instanceof ExtensionRefusal || turn.outcome === 'waiting') return undefined;
+    const { answer: _answer, ...rest } = turn;
+    return { ...rest, cause: ACCESS_UNCHECKED_CAUSE, entities: [], citationRefs: [] };
+  }
 }
 
 /**
@@ -166,7 +182,7 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
         return undefined;
       }
     },
-    write(input) {
+    write(input, look) {
       if (epoch === undefined) return;
       if (suppressed) {
         failed('guard');
@@ -182,7 +198,7 @@ export async function openTurnThread(deps: TurnThreadDeps, request: ExtensionReq
       }
       const write = async (): Promise<void> => {
         if (suppressed) throw new AssistantThreadStoreError();
-        await store.append(turn, known);
+        await store.append(turn, known, look === undefined ? undefined : () => looked(turn, look));
       };
       const queue = deps.queue();
       if (queue !== undefined) {

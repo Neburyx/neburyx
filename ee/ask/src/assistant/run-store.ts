@@ -66,6 +66,8 @@ interface AssistantCallEnd {
   readonly errorType?: string;
   /** The text the provider returned, where it returned any. */
   readonly replyText?: string;
+  /** Asked once the write has its lock, just before the reply text is written: false leaves the text out. It never rejects. */
+  readonly mayKeepText?: () => Promise<boolean>;
   readonly tokensIn?: number;
   readonly tokensOut?: number;
   readonly durationMs: number;
@@ -153,7 +155,7 @@ export function createPgAssistantRunStore(context: StoreContext, deps: Deps = de
   }
 
   /** One write of the text of a call: with the text when the guard holds, without it when the count has moved, and without it when the guard cannot be read (the text is suppressed, never written, when the guard cannot be established). */
-  async function guarded(runId: string, statement: (withText: boolean) => { readonly text: string; readonly values: readonly unknown[]; readonly rows?: number }): Promise<void> {
+  async function guarded(runId: string, statement: (withText: boolean) => { readonly text: string; readonly values: readonly unknown[]; readonly rows?: number }, mayKeepText?: () => Promise<boolean>): Promise<void> {
     let client: AssistantClient;
     try {
       client = await pool.connect();
@@ -163,7 +165,7 @@ export function createPgAssistantRunStore(context: StoreContext, deps: Deps = de
     let established = false;
     try {
       await client.query('BEGIN');
-      const withText = await textMayBeWritten(client, runId);
+      const withText = (await textMayBeWritten(client, runId)) && (mayKeepText === undefined || (await mayKeepText()));
       established = true;
       const made = statement(withText);
       const result = await client.query(made.text, made.values);
@@ -186,7 +188,7 @@ export function createPgAssistantRunStore(context: StoreContext, deps: Deps = de
       await write(INSERT_RUN, [run.id, run.actorId, run.investigationId ?? null, run.sourceId, run.traceId, run.startedAt, JSON.stringify(run.settings), run.threadEpoch ?? null]);
     },
     beginCall: (call) => guarded(call.runId, (withText) => ({ text: INSERT_CALL, values: [call.runId, call.number, call.startedAt, call.instructionsSha256, call.instructionsText, withText ? call.valuesText : '', call.toolsOffered ?? null] })),
-    endCall: (call) => guarded(call.runId, (withText) => ({ text: UPDATE_CALL, values: [call.runId, call.number, call.status, call.failureKind ?? null, withText ? (call.replyText ?? null) : null, call.tokensIn ?? null, call.tokensOut ?? null, call.durationMs, call.errorClass ?? null, call.errorCode ?? null, call.errorType ?? null], rows: 1 })),
+    endCall: (call) => guarded(call.runId, (withText) => ({ text: UPDATE_CALL, values: [call.runId, call.number, call.status, call.failureKind ?? null, withText ? (call.replyText ?? null) : null, call.tokensIn ?? null, call.tokensOut ?? null, call.durationMs, call.errorClass ?? null, call.errorCode ?? null, call.errorType ?? null], rows: 1 }), call.mayKeepText),
     async finish(runId, outcome, calls, finishedAt) {
       await write(UPDATE_RUN, [runId, outcome, calls, finishedAt], 1);
     },
@@ -243,13 +245,13 @@ export function createMemoryAssistantRunStore(options: { readonly failOn?: 'begi
       if (!starts.some((held) => held.number === call.number)) starts.push(textAllowed(run) ? call : { ...call, valuesText: '' });
       if (options.failOn === 'guard') throw new AssistantRunGuardError();
     },
-    async endCall({ onGuardLost: _told, ...call }) {
+    async endCall({ onGuardLost: _told, mayKeepText, ...call }) {
       check('endCall');
       const run = find(call.runId);
       if (!run.callStarts.some((held) => held.number === call.number)) throw new AssistantRunStoreError();
       const ends = run.callEnds;
       const held = ends.findIndex((end) => end.number === call.number);
-      const kept = textAllowed(run) ? call : (({ replyText: _text, ...rest }) => rest)(call);
+      const kept = textAllowed(run) && (mayKeepText === undefined || (await mayKeepText())) ? call : (({ replyText: _text, ...rest }) => rest)(call);
       if (held < 0) ends.push(kept);
       else ends[held] = kept;
       if (options.failOn === 'guard') throw new AssistantRunGuardError();
