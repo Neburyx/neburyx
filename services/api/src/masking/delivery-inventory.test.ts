@@ -62,7 +62,8 @@ describe('the delivery inventory of the reveal', () => {
       const url = `${template.replace(':id', base === undefined ? '' : (ids[base] ?? ''))}${['/v1/templates', '/v1/patterns'].includes(template) ? '?sourceId=demo' : ''}`;
       asking = template.endsWith('/oversight') ? overseer : person;
       const answer = await rig.app.inject({ method: 'GET', url, headers: { [REVEAL_MARKER_HEADER]: '6f1c3a52-9d2e-4a58-9a57-0f4a1c2b3d4e' } });
-      expect(answer.statusCode, `${url} ${answer.body}`).toBe(200);
+      // the record of a file made with values is refused wherever its download without mask=false is
+      expect(answer.statusCode, `${url} ${answer.body}`).toBe(template === '/v1/exports/:id' ? 403 : 200);
       expect(answer.body, url).not.toContain(value);
     }
     expect(events.filter((event) => event.action === SENSITIVE_ACCESS_ACTION)).toEqual([]);

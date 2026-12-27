@@ -201,8 +201,8 @@ describe('every entry point asks the one resolver', () => {
   });
 
   it('the export download and the source check of an extension', async () => {
-    let lost = false;
-    const policy = roles(() => (lost ? onSource({ policyVersion: 'none' }) : onSource({ policyVersion: 'investigator.g3.s0.m0', maskSensitive: false })), () => person({ maskSensitive: false }));
+    let unreadable = false;
+    const policy = roles(() => (unreadable ? onSource({ policyVersion: 'none' }) : onSource({ policyVersion: 'investigator.g3.s0.m0', maskSensitive: false })), () => person({ maskSensitive: false }));
     const extension: ProfileExtension = {
       name: 'readable',
       routeGroups: [{ routes: [{ method: 'GET', url: '/v1/test/readable', permission: 'principal', responseSchema: z.strictObject({ readable: z.boolean() }), handler: async (request) => ({ readable: (await request.sourceReadable?.('demo')) === true }) }] }],
@@ -214,10 +214,13 @@ describe('every entry point asks the one resolver', () => {
     const id = (made.json() as { id: string }).id;
     expect((await rig.download(id)).statusCode).toBe(200);
     expect((await rig.app.inject({ url: '/v1/test/readable' })).json()).toEqual({ readable: true });
-    lost = true;
+    unreadable = true;
     const refused = await rig.download(id);
-    expect([refused.statusCode, refused.json()]).toMatchObject([403, { error: { code: 'ACCESS_DENIED' } }]);
+    // an answer the application cannot honor is no loss of access, so the file stays
+    expect([refused.statusCode, refused.json()]).toMatchObject([500, { error: { code: 'INTERNAL_ERROR' } }]);
     expect((await rig.app.inject({ url: '/v1/test/readable' })).json()).toEqual({ readable: false });
+    unreadable = false;
+    expect((await rig.download(id)).statusCode).toBe(200);
     await rig.stop();
   });
 });
