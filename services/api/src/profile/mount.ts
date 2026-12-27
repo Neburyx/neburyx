@@ -16,7 +16,7 @@ import { hasRevealPermit, revealedSourceOf } from '../masking/reveal-permit.js';
 import { communityAskClassifier, communityCaseSummarizer } from '../seams/community-seams.js';
 import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { confirmedStream, createStreamWriter, wantsStream } from './stream.js';
-import { sourceDecisionOf, sourceVersionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 import type { RouteCatalogs } from '../registry/route-catalogs.js';
 
 /** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
@@ -397,29 +397,39 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
 
 const policyMasksOf = (policy: PolicyProvider, principal: Principal) => async (): Promise<boolean> => !hasRevealPermit(principal) && masksByPolicy(policy, principal);
 
+/** The decision the source members of an extension answer from. Whatever the policy throws is a fault, so that no code of a thrown error reads as a decision about the person. */
+const decisionFor = (idempotency: ExtensionIdempotency, principal: Principal, sourceId: string): ReturnType<typeof sourceDecisionOf> =>
+  sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf).catch(() => {
+    throw new AppError('INTERNAL_ERROR');
+  });
+
 /** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
 function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
   return async (sourceId) => {
     // asked first, so that a policy that fails is a fault for a source no longer configured too
-    const decision = await sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf);
+    const decision = await decisionFor(idempotency, principal, sourceId);
     return decision.allowed && (await idempotency.stillReadable(sourceId));
   };
 }
 
 function mayRevealOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
   return async (sourceId) => {
-    const decision = await sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf);
+    const decision = await decisionFor(idempotency, principal, sourceId);
     // a person nothing masks reads the values with no grant to reveal them
     return decision.allowed && (!decision.maskSensitive || decision.mayReveal === true);
   };
 }
 
 function sourceGrantedOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
-  return async (sourceId) => (await sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf)).allowed;
+  return async (sourceId) => (await decisionFor(idempotency, principal, sourceId)).allowed;
 }
 
 function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<string> {
-  return (sourceId) => sourceVersionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf);
+  return async (sourceId) => {
+    const decision = await decisionFor(idempotency, principal, sourceId);
+    if (!decision.allowed) throw new AppError('ACCESS_DENIED');
+    return decision.policyVersion;
+  };
 }
 
 /** The details a refusal names: only the reason and the figures it holds, which `errorResponse` then cuts to what the error model allows for its code. */

@@ -103,14 +103,15 @@ const refuses = (error: unknown): boolean => typeof error === 'object' && error 
 async function resolveRunScope(request: StartRequest, investigationId: string): Promise<ScopeResolution> {
   const bound = request.investigation;
   if (bound === undefined || bound.id !== investigationId || request.policyVersion === undefined || request.mappingVersion === undefined || request.investigationReadable === undefined || request.sourceReadable === undefined) return { status: 'not-available' };
+  let policyVersion: string;
   try {
     await request.investigationReadable(investigationId, bound.sourceId);
     if (!(await request.sourceReadable(bound.sourceId))) return { status: 'not-available' };
+    // the grant can go between the look at the source and the look at its version: the refusal is then the decision it is
+    policyVersion = await request.policyVersion(bound.sourceId);
   } catch (error) {
     return refuses(error) ? { status: 'not-available' } : { status: 'not-available', fault: true };
   }
-  const policyVersion = await sourceVersionNow(request, bound.sourceId);
-  if (policyVersion === undefined) return { status: 'not-available', fault: true };
   const body = request.body;
   const mask = typeof body === 'object' && body !== null && Object.getOwnPropertyDescriptor(body, 'mask')?.value === true;
   return { status: 'ok', scope: { sourceId: bound.sourceId, mask, policyVersion, mappingVersion: request.mappingVersion(bound.sourceId), patternListVersion: request.packPatterns?.(bound.sourceId).version ?? NO_PATTERN_LIST } };

@@ -175,7 +175,7 @@ export interface ExtensionRequest {
   readonly askClassifier: AskClassifier;
   /** The application's `CaseSummarizer`: the Community default unless the application was given another. */
   readonly caseSummarizer: CaseSummarizer;
-  /** The caller's policy version for a source, from the decision for that person and source; it rejects when the person has no such decision. Absent, a route that binds a record to it refuses. */
+  /** The caller's policy version for a source, from the decision for that person and source; it rejects with `ACCESS_DENIED` when the person has no such decision, and with `INTERNAL_ERROR` when the policy throws, as `sourceReadable`, `sourceGranted` and `mayReveal` do. Absent, a route that binds a record to it refuses. */
   readonly policyVersion?: (sourceId: string) => Promise<string>;
   /** The version of the mapping of a source as the application holds it now (its configuration hash); absent, no version is readable. */
   readonly mappingVersion?: (sourceId: string) => string;

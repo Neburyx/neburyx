@@ -177,6 +177,29 @@ describe('every entry point asks the one resolver', () => {
     await expect(replay).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('the source members of an extension, which answer a policy that throws as a fault whatever it throws', async () => {
+    const denial = Object.assign(new Error('the policy threw'), { code: 'ACCESS_DENIED' });
+    const policy = roles(() => {
+      throw denial;
+    }, () => person({ maskSensitive: false }));
+    const codeOf = (answer: Promise<unknown> | undefined): Promise<unknown> => (answer ?? Promise.resolve('absent')).then(() => 'answered', (error: unknown) => (error as { code?: unknown }).code ?? 'none');
+    const extension: ProfileExtension = {
+      name: 'members',
+      routeGroups: [{
+        routes: [{
+          method: 'GET',
+          url: '/v1/test/members',
+          permission: 'principal',
+          responseSchema: z.strictObject({ codes: z.array(z.string()) }),
+          handler: async (request) => ({ codes: (await Promise.all([codeOf(request.sourceReadable?.('demo')), codeOf(request.policyVersion?.('demo')), codeOf(request.sourceGranted?.('demo')), codeOf(request.mayReveal?.('demo'))])).map(String) }),
+        }],
+      }],
+    };
+    const rig = await startExportRig({ policy, extension });
+    expect((await rig.app.inject({ url: '/v1/test/members' })).json()).toEqual({ codes: ['INTERNAL_ERROR', 'INTERNAL_ERROR', 'INTERNAL_ERROR', 'INTERNAL_ERROR'] });
+    await rig.stop();
+  });
+
   it('the export download and the source check of an extension', async () => {
     let lost = false;
     const policy = roles(() => (lost ? onSource({ policyVersion: 'none' }) : onSource({ policyVersion: 'investigator.g3.s0.m0', maskSensitive: false })), () => person({ maskSensitive: false }));
