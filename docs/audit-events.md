@@ -241,7 +241,7 @@ Events written by earlier releases keep their names. Then, `ask.question` also n
 
 Where people sign in, the person of a request is read once more before anything is released, and before each call to a model, the send of an outside lookup and each part of a streamed answer. A request in which their access changed records the refusal of that look, beside the events of what it had already done:
 
-- A source the request read that is no longer theirs is answered as one that is not there, with one `denied` event on the durable writer under the action of the route that asked (`lookup.send` for a lookup), and the source. When it cannot be stored the answer is `AUDIT_UNAVAILABLE`.
+- A source the request read that is no longer theirs is answered as one that is not there, with one `denied` event on the durable writer under the action of the route that asked (`lookup.send` for a lookup), and the source. The answer is the same when the event cannot be stored: it is then queued, and when the queue will not take it either the application logs that it was not recorded.
 - Every other change (a role, a grant elsewhere, the person disabled or signed out), and a lost source on a route that answers `ACCESS_DENIED`, records `request.withheld`.
 - A stored answer given again for an `Idempotency-Key` is a read of its source by `request.replay`: a source lost while it is given records that action `denied`.
 - The download of an export records `export.download` `denied` in place of either.

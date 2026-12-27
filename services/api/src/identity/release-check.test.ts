@@ -20,7 +20,7 @@ interface Person {
 }
 
 /** A server with one route of each kind, whose person is `started` when the request arrives and `person.now` whenever they are read again. */
-function served(options: { readonly withoutAgain?: boolean; readonly policy?: PolicyProvider; readonly durable?: AuditSink; readonly handled?: (check: ReleaseCheck, request: FastifyRequest) => Promise<void> } = {}) {
+function served(options: { readonly withoutAgain?: boolean; readonly policy?: PolicyProvider; readonly durable?: AuditSink; readonly queued?: AuditSink; readonly handled?: (check: ReleaseCheck, request: FastifyRequest) => Promise<void> } = {}) {
   const person: Person = { now: STARTED, reads: 0 };
   const events: AuditEvent[] = [];
   const sink: AuditSink = { record: (event) => (events.push(event), Promise.resolve()) };
@@ -32,7 +32,7 @@ function served(options: { readonly withoutAgain?: boolean; readonly policy?: Po
       };
   const app = Fastify();
   resolvePrincipals(app, { resolve: () => Promise.resolve(STARTED) }, sink);
-  const check = createReleaseCheck(app, { again, policy: options.policy ?? createRolePolicy(), audit: sink, durableAudit: options.durable ?? sink });
+  const check = createReleaseCheck(app, { again, policy: options.policy ?? createRolePolicy(), audit: options.queued ?? sink, durableAudit: options.durable ?? sink });
   app.setErrorHandler(async (thrown, request, reply) => {
     const error = await check.of(request).refusedInPlaceOf(thrown);
     const code = error instanceof AppError ? error.code : 'INTERNAL_ERROR';
@@ -111,6 +111,17 @@ describe('the look at the person before an answer is released', () => {
     const answer = await held.get();
     expect([answer.statusCode, answer.json()]).toEqual([404, { code: 'NOT_FOUND' }]);
     expect(held.actions()).toEqual(['entity.search:denied']);
+  });
+
+  it('keeps that answer when the queue will not take the event either, after one attempt on each writer', async () => {
+    const asked: string[] = [];
+    const down = (writer: string): AuditSink => ({ record: (event) => (asked.push(`${writer}:${event.action}:${event.result}`), Promise.reject(new Error('down'))) });
+    const held = served({ durable: down('durable'), queued: down('queued') });
+    held.person.now = WITHDRAWN;
+    const answer = await held.get();
+    expect([answer.statusCode, answer.json()]).toEqual([404, { code: 'NOT_FOUND' }]);
+    expect(asked).toEqual(['durable:entity.search:denied', 'queued:entity.search:denied']);
+    expect(held.events).toEqual([]);
   });
 
   it('answers the conflict the request says is its own for a change, and still not for a lost source', async () => {
