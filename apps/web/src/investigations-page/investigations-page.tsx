@@ -132,7 +132,13 @@ export function InvestigationsPage() {
     reloadMe();
     reloadSources();
   }, [reloadMe, reloadSources]);
-  const list = useInvestigationList(client, filters, awaitingPerson, readGrantsAgain);
+  // what the investigations are told holds for the saved views read earlier too: their tab starts over
+  const [viewsReadOver, setViewsReadOver] = useState(0);
+  const listInvalidated = useCallback(() => {
+    readGrantsAgain();
+    setViewsReadOver((held) => held + 1);
+  }, [readGrantsAgain]);
+  const list = useInvestigationList(client, filters, awaitingPerson, listInvalidated);
   const { invalidate } = list;
   // what the saved views are told holds for the investigations read earlier too
   const viewsInvalidated = useCallback(() => {
@@ -406,7 +412,7 @@ export function InvestigationsPage() {
           onSelect={selectTab}
           tabs={[
             { id: TABS.investigations, label: tabWithCount(TAB_INVESTIGATIONS, notGranted ? 0 : items === undefined || filters.deleted === true ? undefined : state.matching), panel: investigationsPanel },
-            { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, notGranted ? 0 : savedViews), panel: <SavedViewsTab onCount={countViews} onInvalidated={viewsInvalidated} /> },
+            { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, notGranted ? 0 : savedViews), panel: <SavedViewsTab key={viewsReadOver} onCount={countViews} onInvalidated={viewsInvalidated} /> },
             viewOnly
               ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, panel: <EvidencePacksRolePanel /> }
               : packs.state.status?.available === false

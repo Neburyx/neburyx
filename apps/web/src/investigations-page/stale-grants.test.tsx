@@ -171,6 +171,78 @@ describe('the other list when the saved views say what a person may read has cha
   });
 });
 
+describe('the saved views when the investigations say what a person may read has changed', () => {
+  it('keeps none of them, also when the person is on their tab by then and the read in their place fails', async () => {
+    const parts = signedInClient(rowsOf(60));
+    const views = viewsOf(3);
+    let lost = false;
+    let settle: () => void = () => undefined;
+    const client: ApiClient = {
+      ...parts.client,
+      listInvestigationPage: async (query, signal) => {
+        if (query.cursor !== undefined)
+          return new Promise((resolve) => {
+            settle = () => {
+              lost = true;
+              resolve(invalidated);
+            };
+          });
+        return lost ? unreachable : parts.client.listInvestigationPage(query, signal);
+      },
+      listOwnedViews: async () => (lost ? unreachable : { ok: true, value: { items: views, nextCursor: null, count: { value: 3, quality: 'exact', scope: 'named-views' } } }),
+    };
+    renderApp('/investigations', client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await user.click(screen.getByRole('tab', { name: /^Saved views/ }));
+    await screen.findByRole('button', { name: /Open “View 1”/ });
+    await act(async () => settle());
+    await screen.findByText('The saved views could not be read.');
+    expect(screen.queryByRole('button', { name: /Open “View 1”/ })).toBeNull();
+    expect(tabLabels()[1]).toBe('Saved views');
+  });
+});
+
+describe('a recount of the saved views that is under way when what may be read changes', () => {
+  it('is let go', async () => {
+    const parts = signedInClient(rowsOf(30));
+    let lost = false;
+    let release: () => void = () => undefined;
+    const client: ApiClient = {
+      ...parts.client,
+      listInvestigationPage: async (query, signal) => {
+        if (query.cursor !== undefined) {
+          lost = true;
+          return invalidated;
+        }
+        return lost ? unreachable : parts.client.listInvestigationPage(query, signal);
+      },
+      listOwnedViews: async () => new Promise((resolve) => (release = () => resolve({ ok: true, value: { items: [], nextCursor: null, count: { value: 7, quality: 'exact', scope: 'named-views' } } }))),
+    };
+    renderApp('/investigations', client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(screen.getByLabelText('Actions for Case 1'));
+    await user.click(within(screen.getByRole('menu')).getByText('Delete'));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete investigation' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Case 1' })).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await screen.findByText('The investigations could not be read.');
+    await act(async () => release());
+    expect(tabLabels()[1]).toBe('Saved views');
+  });
+
+  it('is asked for after a restore too, and stands on the tab', async () => {
+    const parts = signedInClient(rowsOf(2, () => ({ deletedAt: '2026-11-01T10:00:00.000Z', purgeAfter: '2026-12-01T10:00:00.000Z' })));
+    const client: ApiClient = { ...parts.client, listOwnedViews: async () => ({ ok: true, value: { items: [], nextCursor: null, count: { value: 7, quality: 'exact', scope: 'named-views' } } }) };
+    renderApp('/investigations?deleted=1', client);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Restore Case 1' }));
+    await waitFor(() => expect(tabLabels()[1]).toBe('Saved views (7)'));
+  });
+});
+
 describe('a record that comes after a newer list', () => {
   it('is read again where it names no source, so that a grant given back is not shown as missing', async () => {
     const parts = signedInClient(rowsOf(1, () => ({ status: 'closed' })));
