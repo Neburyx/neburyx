@@ -4,6 +4,7 @@ import type { Plugin, ViteUserConfig } from 'vitest/config';
 import { z } from 'zod';
 import { sourceAliasesOf } from './aliases.ts';
 import { edited } from './edit.ts';
+import { APPLIED } from './outside.ts';
 import type { Mutant } from './types.ts';
 
 const mutantSchema = z.object({ id: z.string(), edits: z.array(z.object({ file: z.string(), find: z.string(), replace: z.string() })) });
@@ -21,7 +22,7 @@ function mutation(repository: string, mutant: Pick<Mutant, 'id' | 'edits'>): Plu
       const [first] = edits;
       if (first === undefined) return undefined;
       const changed = edited(code, edits, mutant.id);
-      process.stdout.write(`[mutant-applied] ${first.file}\n`);
+      process.stdout.write(`\n${APPLIED}${first.file}\n`);
       return { code: changed, map: null };
     },
   };

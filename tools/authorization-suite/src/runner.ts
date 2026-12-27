@@ -7,7 +7,7 @@ import { stripVTControlCharacters } from 'node:util';
 import ts from 'typescript';
 import { declaresCase } from './declared.ts';
 import { edited } from './edit.ts';
-import { OUTSIDE } from './outside.ts';
+import { APPLIED, OUTSIDE, OUTSIDE_SAID, outputOfRun } from './outside.ts';
 import { resultsIn } from './reported.ts';
 import type { Case, Mutant } from './types.ts';
 
@@ -115,10 +115,10 @@ const nameOf = (each: Case) => `${each.suite} > ${each.title}`;
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Starts one test run in a process group of its own, so that stopping it stops its workers too. */
-function start(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, options: Options): Promise<{ output: string; timedOut: boolean; failed: boolean }> {
+function start(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, options: Options): Promise<{ output: string; marked: readonly string[]; timedOut: boolean; failed: boolean }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = '';
+    const kept = outputOfRun();
     let timedOut = false;
     const stop = () => {
       try {
@@ -132,14 +132,14 @@ function start(command: string, args: readonly string[], cwd: string, env: NodeJ
       stop();
     }, options.timeoutMs ?? 180_000);
     options.signal?.addEventListener('abort', stop, { once: true });
-    const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-200_000));
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
+    child.stdout.setEncoding('utf8').on('data', kept.stream());
+    child.stderr.setEncoding('utf8').on('data', kept.stream());
     child.on('error', reject);
     child.on('close', (code) => {
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', stop);
-      resolve({ output, timedOut, failed: code !== 0 });
+      const { end: output, marked } = kept.closed();
+      resolve({ output, marked, timedOut, failed: code !== 0 });
     });
   });
 }
@@ -166,12 +166,13 @@ async function run(cases: readonly Case[], mutant: Mutant | undefined, options: 
       const ran = await start(join(repository, root, 'node_modules/.bin/vitest'), args, join(repository, root), env, options);
       options.signal?.throwIfAborted();
       timedOut ||= ran.timedOut;
-      for (const edit of mutant?.edits ?? []) if (ran.output.includes(`[mutant-applied] ${edit.file}\n`)) applied.add(edit.file);
-      for (const line of ran.output.split('\n')) if (line.startsWith(OUTSIDE)) broken.push(`${root}: failed outside its tests: ${stripVTControlCharacters(line.slice(OUTSIDE.length))}`);
+      for (const edit of mutant?.edits ?? []) if (ran.marked.includes(`${APPLIED}${edit.file}`)) applied.add(edit.file);
+      for (const line of ran.marked) if (line.startsWith(OUTSIDE)) broken.push(`${root}: failed outside its tests: ${stripVTControlCharacters(line.slice(OUTSIDE.length))}`);
       if (!existsSync(report)) {
         broken.push(`${root}: no report\n${ran.output.slice(-2000)}`);
         continue;
       }
+      if (!ran.timedOut && !ran.marked.includes(OUTSIDE_SAID)) broken.push(`${root}: the run did not say what failed outside its tests`);
       const reported = resultsIn(report);
       // a run that fails unchanged proves nothing, even where every case passed: a teardown or a rejection nothing handled fails the process and no case
       if (mutant === undefined && ran.failed) broken.push(`${root}: the unchanged run failed\n${ran.output.slice(-2000)}`);
@@ -191,7 +192,7 @@ async function run(cases: readonly Case[], mutant: Mutant | undefined, options: 
 }
 
 /** How an answer that is an internal error reads in the message of an assertion. */
-const INTERNAL = /INTERNAL_ERROR|status(Code)?: 500\b|expected 500 to |[[,] 500\b/;
+const INTERNAL = /INTERNAL_ERROR|status(Code)?: 500\b|expected 500 to |answered 500\b|[[,] 500\b/;
 
 function verdict(each: Case, mutant: Mutant, ran: Ran): { readonly status: Outcome['status']; readonly note?: string } {
   const found = ran.results.get(keyOf(each.file, nameOf(each))) ?? [];

@@ -104,6 +104,8 @@ describe('a run of the mutants', () => {
     const at = (point: string): Case => ({ ...guardCase, suite: 'two askings', title: 'are both refused', failure: `${point}: expected 200 to be 404` });
     expect((await outcomeOf(guard('', {}, [at('the second asking')]))).notes).toContain('failed another way: AssertionError: the first asking');
     expect((await outcomeOf(guard('', {}, [at('the first asking')]))).status).toBe('caught');
+    const other = await outcomeOf(guard('return 409;', {}, [at('the first asking')]));
+    expect(other.notes).toContain('failed another way: AssertionError: the first asking: expected 409 to be 404');
   });
 
   it.each([
@@ -116,12 +118,33 @@ describe('a run of the mutants', () => {
     expect(outcome.notes).toContain(also);
   });
 
+  it('is an error when what failed outside a test is said before far more output than is kept', async () => {
+    fixture.write('noisy.setup.ts', "export default () => () => { process.stdout.write(`${'x'.repeat(1_000)}\\n`.repeat(400)); };\n");
+    const config = fixture.write(
+      'noisy.config.ts',
+      [`import config from ${JSON.stringify(CONFIG)};`, `export default { ...config, test: { ...config.test, globalSetup: [${JSON.stringify(join(fixture.repository, 'noisy.setup.ts'))}] } };`].join('\n'),
+    );
+    const torn: Case = { ...guardCase, suite: 'a refusal whose suite is torn down', failure: 'suite torn down: expected 200 to be 404' };
+    const [outcome] = await runMutants([guard('', {}, [torn])], { repository: fixture.repository, config });
+    expect(outcome?.status).toBe('error');
+    expect(outcome?.notes.join('\n')).toContain('the suite teardown failed');
+  });
+
   it('is an error when a case is answered by an internal error, unless the mutant names the backstop', async () => {
     const cases: readonly Case[] = [{ ...guardCase, failure: 'expected 500 to be 404' }];
     const crashed = await outcomeOf(guard('return 500;', {}, cases));
     expect(crashed.status).toBe('error');
     expect(crashed.notes).toContain('internal error');
     expect((await outcomeOf(guard('return 500;', { backstop: true }, cases))).status).toBe('caught');
+  });
+
+  it('is an error when the route a sweep names answers with an internal error instead', async () => {
+    const swept: Case = { ...guardCase, suite: 'a sweep of routes', title: 'lets nothing through', failure: '[GET /thing answered 200]' };
+    expect((await outcomeOf(guard('', {}, [swept]))).status).toBe('caught');
+    const crashed = await outcomeOf(guard('return 500;', {}, [swept]));
+    expect(crashed.status).toBe('error');
+    expect(crashed.notes).toContain('failed another way');
+    expect((await outcomeOf(guard('return 500;', {}, [{ ...swept, failure: '[GET /thing answered' }]))).notes).toContain('internal error');
   });
 
   it('is not caught by a nested internal error that a shortened message would hide', async () => {

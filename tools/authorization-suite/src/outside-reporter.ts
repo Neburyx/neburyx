@@ -1,5 +1,5 @@
 import type { Reporter, TestModule } from 'vitest/node';
-import { OUTSIDE } from './outside.ts';
+import { OUTSIDE, OUTSIDE_SAID } from './outside.ts';
 
 type Failures = ReturnType<TestModule['errors']>;
 
@@ -8,5 +8,6 @@ export default class OutsideReporter implements Reporter {
   onTestRunEnd(modules: readonly TestModule[], unhandled: readonly { readonly message: string }[]): void {
     const within: Failures[number][] = modules.flatMap((module) => [...module.errors(), ...[...module.children.allSuites()].flatMap((suite) => suite.errors())]);
     for (const { message } of [...unhandled, ...within]) process.stdout.write(`\n${OUTSIDE}${message.split('\n')[0] ?? ''}\n`);
+    process.stdout.write(`\n${OUTSIDE_SAID}\n`);
   }
 }
