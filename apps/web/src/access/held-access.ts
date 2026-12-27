@@ -91,13 +91,14 @@ export function useOffers(): { readonly offerable: (sourceId: string) => boolean
 }
 
 /** Whether something read by reference under an access may still be drawn: the record still gives its source that access. Current wherever nobody's record is read. */
-export function useReadUnder(): { readonly given: (sourceId: string, access: string | undefined) => boolean; readonly moved: (sourceId: string, access: string | undefined) => boolean; readonly reread: () => void; readonly record: HeldRecord } {
+export function useReadUnder(): { readonly given: (sourceId: string, access: string | undefined) => boolean; readonly moved: (sourceId: string, access: string | undefined) => boolean; readonly now: (sourceId: string) => string | undefined; readonly reread: () => void; readonly record: HeldRecord } {
   const state = useClientStateWhenProvided();
   const held = state === undefined ? undefined : heldAccessOf(state);
   const record = useStoreSelector(held?.record ?? UNREAD, (value) => value);
   return {
-    given: (sourceId, access) => held === undefined || !held.watched() || (held.offerable(sourceId) && held.accessOf(sourceId) === access),
+    given: (sourceId, access) => held === undefined || !held.watched() || (access !== undefined && held.offerable(sourceId) && held.accessOf(sourceId) === access),
     moved: (sourceId, access) => held !== undefined && held.watched() && record.me !== undefined && held.accessOf(sourceId) !== access,
+    now: (sourceId) => held?.accessOf(sourceId),
     reread: () => held?.reread(),
     record,
   };

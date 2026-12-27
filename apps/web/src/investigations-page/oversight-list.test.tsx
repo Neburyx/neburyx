@@ -5,6 +5,7 @@ import type { InvestigationListItem, OversightListItem, OversightListResponse } 
 import type { ApiClient, ApiResult, InvestigationPageQuery } from '../api/client.js';
 import { me, renderApp } from '../test-utils.js';
 import { rowsOf, signedInClient, pagedClient } from './page-fixtures.js';
+import { reviewer, tagsOfSource } from '../investigations/oversight-test-data.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
 afterAll(() => configure({ reactStrictMode: false }));
@@ -133,16 +134,33 @@ describe('the oversight list: what it shows', () => {
   it('reads the labels of the rows as the reader\'s own masked reads, and none for a row with no entity to show or a source that is gone', async () => {
     const route = oversight(everyone(4, (index) => (index === 1 ? { startingEntity: null } : index === 2 ? { sourceState: 'removed' } : {})));
     const asked: { mask: boolean | undefined; ids: string[] }[] = [];
+    const person = reviewer();
     const { client } = administrator([], route, {
+      getMe: async () => ({ ok: true, value: { ...person, sources: person.sources.map((source) => ({ ...source, access: `access-of-${source.sourceId}` })) } }),
       readRefs: async (request) => {
         asked.push({ mask: request.mask, ids: request.entities.map((ref) => ref.stableId) });
-        return { ok: true, value: { nodes: [], edges: [], missing: { entities: [], edges: [] } } };
+        return { ok: true, value: { nodes: [], edges: [], missing: { entities: [], edges: [] }, access: `access-of-${request.sourceId}`, ...tagsOfSource(request.sourceId) } };
       },
     });
     renderApp('/investigations?oversight=1', client);
     await screen.findByText('Theirs 1');
     await waitFor(() => expect(asked.flatMap((call) => call.ids).sort()).toEqual(['E-1', 'E-4']));
     expect(asked.every((call) => call.mask === true)).toBe(true);
+  });
+
+  it('asks no source the record gives no tags for about a row, and still lists the row', async () => {
+    const route = oversight(everyone(2));
+    const asked: string[] = [];
+    const person = reviewer();
+    const { client } = administrator([], route, {
+      getMe: async () => ({ ok: true, value: { ...person, sources: person.sources.filter((source) => source.sourceId !== 'source-a') } }),
+      readRefs: async (request) => (asked.push(request.sourceId), { ok: true, value: { nodes: [], edges: [], missing: { entities: [], edges: [] } } }),
+    });
+    renderApp('/investigations?oversight=1', client);
+    await screen.findByText('Theirs 1');
+    expect(screen.getByText('Theirs 2')).toBeTruthy();
+    await waitFor(() => expect(asked).toContain('source-b'));
+    expect(asked).not.toContain('source-a');
   });
 
   it('goes off when Deleted is pressed, and shows the open ones when pressed on Deleted', async () => {

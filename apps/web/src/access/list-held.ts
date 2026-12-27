@@ -73,20 +73,26 @@ export function useSavedRows(
     if (state === undefined) return;
     const access = heldAccessOf(state);
     if (!access.watched()) return;
-    for (const row of rows ?? []) {
+    const out = (rows ?? []).flatMap((row) => {
       const now = tagsKeyOf(access.tagsOf(row.sourceId));
       const read = tagsKeyOf(heldUnderOf(row));
-      const mismatch = `${row.sourceId}\u0000${now ?? ''}\u0000${read ?? ''}`;
-      if ('access' in row || now === undefined || now === read || late.current.has(mismatch)) continue;
-      late.current.add(mismatch);
-      latest.current.readAgain();
-      return;
-    }
+      return 'access' in row || now === undefined || now === read ? [] : [`${row.sourceId}\u0000${now}\u0000${read ?? ''}`];
+    });
+    if (out.length === 0) late.current.clear();
+    if (out.every((pair) => late.current.has(pair))) return;
+    for (const pair of out) late.current.add(pair);
+    // either side may be the one that is behind
+    access.reread();
+    latest.current.readAgain();
   }, [state, rows]);
   return {
     mayDraw: (row) => 'access' in row || listed.mayDraw(row, true),
-    // a read of a source about a row is the person's own, whoever's the row is
-    mayAsk: (row) => state === undefined || ('access' in row ? heldAccessOf(state).offerable(row.sourceId) : listed.mayDraw(row, true)),
+    // a read of a source about a row is the person's own, whoever's the row is: where people sign in, only of a source the record gives tags for
+    mayAsk: (row) => {
+      const access = state === undefined ? undefined : heldAccessOf(state);
+      if (access?.watched() === true && !(access.offerable(row.sourceId) && access.tagsOf(row.sourceId) !== undefined)) return false;
+      return 'access' in row || listed.mayDraw(row, true);
+    },
     reread: () => {
       listed.reread();
       latest.current.readAgain();

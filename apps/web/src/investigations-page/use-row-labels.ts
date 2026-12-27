@@ -28,7 +28,8 @@ interface ReadLabel {
 export function useRowLabels<Row extends Labelled>(client: ApiClient, items: readonly Row[] | undefined, listKey: string, grantsLost: number, mayAsk: (item: Row) => boolean): Labels {
   const [labels, setLabels] = useState<ReadonlyMap<string, ReadLabel & { readonly sourceId: string }>>(new Map());
   const [dropped, setDropped] = useState(0);
-  const asked = useRef(new Set<string>());
+  /** What was asked for, and under which access. */
+  const asked = useRef(new Map<string, string | undefined>());
   const abort = useRef(new AbortController());
   const current = useRef(listKey);
   current.current = listKey;
@@ -37,8 +38,6 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
   under.current = readUnder;
   const admitted = useRef<(item: Row) => boolean>(mayAsk);
   admitted.current = mayAsk;
-  const known = useRef(labels);
-  known.current = labels;
   /** The answers the record was read again for, each once: a server that goes on answering otherwise is not asked about for ever. */
   const behind = useRef(new Set<string>());
 
@@ -57,11 +56,10 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
       const start = item.startingEntity;
       if (start === null || item.sourceState !== 'available') continue;
       const key = keyOf(item);
-      const read = known.current.get(key);
-      // a label read under another access is asked for again
-      if (read !== undefined && under.current.moved(read.sourceId, read.access)) asked.current.delete(key);
+      // asked under another access, it is asked again: what was not there then may be now
+      if (asked.current.has(key) && under.current.moved(item.sourceId, asked.current.get(key))) asked.current.delete(key);
       if (asked.current.has(key) || !admitted.current(item)) continue;
-      asked.current.add(key);
+      asked.current.set(key, under.current.now(item.sourceId));
       bySource.set(item.sourceId, [...(bySource.get(item.sourceId) ?? []), item]);
     }
     for (const [sourceId, rows] of bySource) {
@@ -80,8 +78,10 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
           for (const item of rows) asked.current.delete(keyOf(item));
           return;
         }
+        for (const item of rows) asked.current.set(keyOf(item), result.value.access);
         setLabels((held) => {
           const next = new Map(held);
+          for (const item of rows) next.delete(keyOf(item));
           for (const node of result.value.nodes) next.set(`${node.ref.sourceId}\u0000${node.ref.entityType}\u0000${node.ref.stableId}`, { title: shownTitle(node.display), access: result.value.access, sourceId: node.ref.sourceId });
           return next;
         });
