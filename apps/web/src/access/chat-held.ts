@@ -8,7 +8,7 @@ import { namedRefs } from './check-refs.js';
 import { writeAllowed } from './clipboard-held.js';
 import type { ApiClient } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
-import { judge, type Withheld } from './gate.js';
+import { judge, pressedHere, type Withheld } from './gate.js';
 import { heldAccessOf, useOffers, useRestricted, useStanding, type Standing } from './held-access.js';
 import type { Made } from './held-made.js';
 import { askedNow } from './held-record.js';
@@ -93,18 +93,22 @@ export function stepsOf(state: ClientState, sourceId: string): () => boolean {
 
 type ChatUse = (content: object, effect: () => void, refused?: () => void) => void;
 
-async function mayUse(state: Parameters<typeof judge>[0], client: Parameters<typeof judge>[1], session: AssistantSession, content: object): Promise<boolean> {
-  const { made, mask, investigationId } = session.store.getState();
-  if (made === undefined) return false;
+/** `left` where the chat was cleared, or the person went elsewhere, while it was judged: nothing is done and nothing is said. */
+async function mayUse(state: Parameters<typeof judge>[0], client: Parameters<typeof judge>[1], session: AssistantSession, content: object): Promise<'yes' | 'no' | 'left'> {
+  const { made, mask, investigationId, epoch } = session.store.getState();
+  if (made === undefined) return 'no';
+  const here = pressedHere(state);
   const refs = namedRefs(content);
   const named = Object.values(refs).some((list) => list.length > 0) ? { refs, mask } : undefined;
   const { withheld } = await judge(state, client, made, named);
+  // what the person pressed may be gone with the chat by now
+  const now = session.store.getState();
+  if (!here() || now.epoch !== epoch || now.investigationId !== investigationId) return 'left';
   // the server judges each stored turn when the chat is read
   if (withheld === 'unresolved') readChatAgain(session);
-  // what the person pressed may be gone with the chat by now: the chat says why nothing was done
-  const now = session.store.getState();
-  if (withheld !== undefined && withheld !== 'unchecked' && now.investigationId === investigationId) session.store.setState({ ...now, notice: { kind: 'access-changed', why: withheld } });
-  return withheld === undefined;
+  // the chat says why nothing was done
+  if (withheld !== undefined && withheld !== 'unchecked') session.store.setState({ ...session.store.getState(), notice: { kind: 'access-changed', why: withheld } });
+  return withheld === undefined ? 'yes' : 'no';
 }
 
 /** Does something with what the chat holds, only after judging it now. */
@@ -117,7 +121,10 @@ export function useChatUse(): ChatUse {
       effect();
       return;
     }
-    void mayUse(state, client, session, content).then((allowed) => (allowed ? effect() : refused?.()));
+    void mayUse(state, client, session, content).then((may) => {
+      if (may === 'yes') effect();
+      else if (may === 'no') refused?.();
+    });
   };
 }
 
@@ -126,5 +133,5 @@ export function useChatCopy(): (content: object, text: string) => Promise<void> 
   const session = useAssistantSession();
   const state = useClientState();
   const client = useApiClientWhenProvided();
-  return (content, text) => writeAllowed(state, text, () => mayUse(state, client, session, content));
+  return (content, text) => writeAllowed(state, text, async () => (await mayUse(state, client, session, content)) === 'yes');
 }

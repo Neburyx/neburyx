@@ -1,6 +1,7 @@
 import type { ElementRefs } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
+import { workspaceOf } from '../state/investigation-state.js';
 import { checkRefs } from './check-refs.js';
 import { heldAccessOf, heldUnderOf, isOutOfDate, type Standing } from './held-record.js';
 import type { Made, OutOfDate } from './held-made.js';
@@ -119,17 +120,28 @@ export async function judge(state: ClientState, client: ApiClient | undefined, m
   return { withheld: 'unchecked', checked: false };
 }
 
-/** Does something with what is held, only after judging it now; `effect` is the last thing to run before the side effect. */
+/** Marks where a press was made, and says later whether the person is still there: the same workspace, source and mask. */
+export function pressedHere(state: ClientState): () => boolean {
+  const where = (): string => {
+    const investigation = state.investigation.getState();
+    return JSON.stringify([workspaceOf(investigation), investigation.sourceId, state.mask.getState()]);
+  };
+  const pressed = where();
+  return () => where() === pressed;
+}
+
+/** Does something with what is held, only after judging it now and only where the person still is where they pressed; `effect` is the last thing to run before the side effect. */
 export async function useIn<C, T>(state: ClientState, client: ApiClient | undefined, held: Held<C>, effect: (content: C) => T): Promise<{ readonly done: true; readonly value: T } | { readonly done: false; readonly withheld: Withheld }> {
   const entry = entryOf(held);
   if (entry.dropped !== undefined) return { done: false, withheld: entry.dropped };
+  const here = pressedHere(state);
   const { withheld } = await judge(state, client, entry.made, entry.named);
   if (entry.dropped !== undefined) return { done: false, withheld: entry.dropped };
   if (withheld !== undefined) {
     if (withheld !== 'unchecked') dropContent(held, withheld);
     return { done: false, withheld };
   }
-  return { done: true, value: effect(entry.content as C) };
+  return here() ? { done: true, value: effect(entry.content as C) } : { done: false, withheld: 'unchecked' };
 }
 
 /** `useIn` for a press that draws nothing itself: run at once where nobody's record is read; `refused` is told where it may not be used. */
@@ -139,7 +151,9 @@ export function useAtOnce<C>(state: ClientState, client: ApiClient | undefined, 
     if (content !== undefined) effect(content);
     return;
   }
+  const here = pressedHere(state);
   void useIn(state, client, held, effect).then((done) => {
-    if (!done.done) refused();
+    // a refusal is told only to who pressed, where they pressed
+    if (!done.done && here()) refused();
   });
 }
