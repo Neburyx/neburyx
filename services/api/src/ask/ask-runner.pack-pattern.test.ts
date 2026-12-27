@@ -76,7 +76,7 @@ describe('the run of a pack pattern whose access changes between the checks made
 });
 
 describe('the run of a pack pattern that the look at the person refuses once it is planned', () => {
-  it.each(['reach-one', 'shared-one'])('answers as the look did and reads nothing (%s)', async (patternId) => {
+  it.each(['reach-one', 'shared-one'])('throws the refusal of the look and reads nothing (%s)', async (patternId) => {
     const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) });
     const views = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: communitySeams(), declaredTypesOf, logger: { warn: () => undefined } });
     const run = vi.fn(() => Promise.reject(new Error('the source was read')));
@@ -84,7 +84,7 @@ describe('the run of a pack pattern that the look at the person refuses once it 
     const services = { patternRuns: createPatternRunService({ gate, access: views }), templateRuns: createTemplateRunService({ gate, mapping, access: views }), mapping, views } as unknown as AskRunnerServices;
     const confirmPerson = vi.fn(() => Promise.reject(new AppError('CONFLICT', { reason: 'read-access-changed' })));
     const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', confirmPerson })({ sourceId: SOURCE, mask: true });
-    expect(await refusalOf(runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion: VERSION, ref: REF } }))).toEqual({ code: 'CONFLICT', reason: 'read-access-changed' });
+    await expect(runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion: VERSION, ref: REF } })).rejects.toMatchObject({ name: 'ExtensionRefusal', code: 'CONFLICT', reason: 'read-access-changed' });
     expect(confirmPerson).toHaveBeenCalledTimes(1);
     expect(run).not.toHaveBeenCalled();
   });

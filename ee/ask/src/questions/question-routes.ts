@@ -341,16 +341,23 @@ export async function execute(run: Execution): Promise<AskAnswer> {
   const started = (options.now ?? Date.now)();
   // a run that repeats one that resolved does not look its values up again; every other value the person (or the model on their behalf) wrote is looked up through the gate before anything runs
   let unfit: AskAnswer | undefined;
+  const detail = { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash };
+  const elapsedSince = (): number => Math.max(0, (options.now ?? Date.now)() - started);
+  // the look at the values is the run's first read, so the person is read again ahead of it
+  if (!run.continuing && (prepared.bindings ?? []).length > 0) {
+    try {
+      await request.confirmPerson?.();
+    } catch (error) {
+      await thrownRun(run, error, detail, elapsedSince(), logger);
+      throw error;
+    }
+  }
   try {
-    // the look at the values is the run's first read, so the person is read again ahead of it
-    if (!run.continuing && (prepared.bindings ?? []).length > 0) await request.confirmPerson?.();
     unfit = run.continuing ? undefined : await refusalForUnfitValues(run, prepared.bindings ?? []);
   } catch (error) {
     // a lookup that fails (a source error, a timeout, the gate's refusal) is a run that failed: one event with the outcome and the cause of the error, never a value, and the error goes on as it was
-    const elapsed = Math.max(0, (options.now ?? Date.now)() - started);
-    const detail = { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash };
-    if (isAccessChanged(error)) await changedRun(run, detail, elapsed, logger);
-    else await failedRun(run, error, detail, elapsed, logger);
+    if (isAccessChanged(error)) await changedRun(run, detail, elapsedSince(), logger);
+    else await failedRun(run, error, detail, elapsedSince(), logger);
     throw error;
   }
   if (unfit !== undefined) {
@@ -364,8 +371,8 @@ export async function execute(run: Execution): Promise<AskAnswer> {
   try {
     outcome = await capabilities.askRunner({ sourceId, mask: run.mask }).run(input, run.continuing ? { continue: true } : undefined);
   } catch (error) {
-    // a failure that is not one of the gate's refusals (a source failure, a timeout, the refusal of a read transaction): the run is audited as failed with the code of the error, never a value, and the error goes on as it was
-    await failedRun(run, error, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash }, Math.max(0, (options.now ?? Date.now)() - started), logger);
+    // a failure that is not one of the gate's refusals (a source failure, a timeout, the refusal of a read transaction): the run is audited as failed with the code of the error, never a value, and the error goes on as it was; the look at the person before a read throws its refusal here too
+    await thrownRun(run, error, detail, elapsedSince(), logger);
     throw error;
   }
   const elapsedMs = Math.max(0, (options.now ?? Date.now)() - started);
@@ -403,6 +410,29 @@ function causeOfError(error: unknown): NonNullable<AskRunAuditDetail['cause']> {
 /** A question whose access changed while it ran: nothing of it is answered; the event says refused, and the row of the run is one the gate failed. */
 async function changedRun(run: Execution, detail: AskRunAuditDetail, elapsedMs: number, logger: ExtensionLogger | undefined): Promise<void> {
   await writeEvent(run.options, run.request, run.action, 'refused', run.sourceId, { ...detail, outcome: 'refused', cause: 'read-access-changed' });
+  await writeRow(run.options.runs(), logger, { actorId: run.request.principalId, intent: run.intent, outcome: 'failed', rowCount: 0, elapsedMs });
+}
+
+/** What the event of a question says it was refused for, when the look at its person refused it. */
+const causeOfLook = (error: unknown): NonNullable<AskRunAuditDetail['cause']> => (isAccessChanged(error) ? 'read-access-changed' : causeOfError(error));
+
+/** The look at the person before the question has an intent. A refusal keeps its answer when its event cannot be stored; a look that could not be made goes on as it was. */
+async function lookAtPerson(options: QuestionRouteOptions, request: ExtensionRequest, action: string, sourceId: string): Promise<void> {
+  try {
+    await request.confirmPerson?.();
+  } catch (error) {
+    if (error instanceof ExtensionRefusal) await bookkeepEvent(options, request, action, sourceId, { kind: 'template', outcome: 'refused', cause: causeOfLook(error) });
+    throw error;
+  }
+}
+
+/** The refusals a look at the person answers with besides changed access: signed out or disabled, a source lost, a right lost. */
+const LOST_ACCESS_CODES: readonly string[] = ['UNAUTHENTICATED', 'NOT_FOUND', 'ACCESS_DENIED'];
+
+/** A run that threw: refused where the look at its person refused it before a read, failed otherwise; the row of the run is one that failed either way. */
+async function thrownRun(run: Execution, error: unknown, detail: AskRunAuditDetail, elapsedMs: number, logger: ExtensionLogger | undefined): Promise<void> {
+  if (!(error instanceof ExtensionRefusal && (isAccessChanged(error) || LOST_ACCESS_CODES.includes(error.code)))) return failedRun(run, error, detail, elapsedMs, logger);
+  await bookkeepEvent(run.options, run.request, run.action, run.sourceId, { ...detail, outcome: 'refused', cause: causeOfLook(error) });
   await writeRow(run.options.runs(), logger, { actorId: run.request.principalId, intent: run.intent, outcome: 'failed', rowCount: 0, elapsedMs });
 }
 
@@ -479,7 +509,7 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
       // the application's classifier: the one it was given, or the extension's own, or the Community default that says it is not available
       const { askClassifier: classifier } = request;
       // the question is sent to the model only for the access the request began with, each try of the call included
-      const look = (): Promise<void> => beforeRun(options, request, ASK_QUESTION_ACTION, body.sourceId, async () => request.confirmPerson?.());
+      const look = (): Promise<void> => lookAtPerson(options, request, ASK_QUESTION_ACTION, body.sourceId);
       await look();
       let classified;
       try {

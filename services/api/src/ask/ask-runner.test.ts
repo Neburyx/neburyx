@@ -262,6 +262,8 @@ describe('the run of shortest-paths', () => {
 
 describe('the look at the person before a run reads', () => {
   const changed = () => Promise.reject(new AppError('CONFLICT', { reason: 'read-access-changed' }));
+  const refusal = { name: 'ExtensionRefusal', code: 'CONFLICT', reason: 'read-access-changed' };
+  const handed = (request: unknown): Promise<void> | undefined => (request as { readonly confirmPerson?: () => Promise<void> }).confirmPerson?.();
   const OTHER_END = { entityType: 'node_a', stableId: 'a-2' };
 
   it.each([
@@ -273,26 +275,32 @@ describe('the look at the person before a run reads', () => {
     ['the support of a derived edge', { templateId: 'derived-edge-support', params: { ruleId: 'rule_one', ends: [REF, OTHER_END] } }],
     ['a search', { templateId: 'search', params: { entityTypes: ['node_a'], text: 'ref 77' } }],
     ['the shortest paths', { templateId: 'shortest-paths', params: { ends: [REF, OTHER_END], relTypes: ['link_a'], maxHops: 3, limit: 5 } }],
-  ] as const)('refuses %s as the look did, a continued run too, and reads nothing', async (_name, asked) => {
+  ] as const)('throws the refusal of the look for %s, a continued run too, and reads nothing', async (_name, asked) => {
     const { calls, runnerFor } = rig({}, changed);
-    for (const options of [undefined, { continue: true }]) expect(await refusedWith(runnerFor().run(asked, options))).toEqual({ code: 'CONFLICT', reason: 'read-access-changed' });
+    for (const options of [undefined, { continue: true }]) await expect(runnerFor().run(asked, options)).rejects.toMatchObject(refusal);
+    expect(calls).toEqual([]);
+  });
+
+  it('throws an error the look could not be made with as it was', async () => {
+    const failure = new AppError('INTERNAL_ERROR');
+    const { calls, runnerFor } = rig({}, () => Promise.reject(failure));
+    await expect(runnerFor().run({ templateId: 'entity', params: { ref: REF } })).rejects.toBe(failure);
     expect(calls).toEqual([]);
   });
 
   it.each(['shared-attribute', 'linked-entities'] as const)('hands the look to the run of %s, which takes it once it is planned', async (templateId) => {
-    const look = () => Promise.resolve();
-    const { calls, runnerFor } = rig({}, look);
+    const { calls, runnerFor } = rig({}, changed);
     await runnerFor().run({ templateId, params: templateId === 'shared-attribute' ? { ref: REF } : { ref: REF, targetType: 'node_b' } });
-    expect(calls).toMatchObject([{ service: 'templateRuns', request: { confirmPerson: look } }]);
+    expect(calls).toMatchObject([{ service: 'templateRuns' }]);
+    await expect(handed(calls[0]?.request)).rejects.toMatchObject(refusal);
   });
 
   it('hands the look to the run of a saved pattern', async () => {
-    const look = () => Promise.resolve();
-    const run = vi.fn(async () => ({ status: 'ok' }));
+    const run = vi.fn(async (_request: unknown) => ({ status: 'ok' }));
     // asserted, because only the services a saved pattern run reaches are given
     const services = { savedRuns: { find: vi.fn(async () => ({ sourceId: SOURCE, version: 1 })), run }, mapping, views: wholeViewsOf(mapping) } as unknown as AskRunnerServices;
-    const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', confirmPerson: look })({ sourceId: SOURCE, mask: true });
+    const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', confirmPerson: changed })({ sourceId: SOURCE, mask: true });
     await runner.run({ templateId: SAVED_PATTERN_TEMPLATE_ID, params: { patternId: '0192f000-0000-7000-8000-000000000001', patternVersion: 1, ref: REF } });
-    expect(run).toHaveBeenCalledWith(expect.objectContaining({ confirmPerson: look }));
+    await expect(handed(run.mock.calls[0]?.[0])).rejects.toMatchObject(refusal);
   });
 });

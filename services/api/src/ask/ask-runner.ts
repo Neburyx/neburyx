@@ -1,7 +1,7 @@
 import { searchExactTemplate } from '../gate/templates/search-exact.js';
 import { derivedRuleRunTemplate } from '../gate/templates/derived-rule-run.js';
 import { patternTemplate } from '../gate/templates/pattern.js';
-import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, FILE_QUERY_RESULT_ID, PACK_PATTERN_TEMPLATE_ID, packPatternParamsSchema, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskCallOptions, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunOptions, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
+import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, ExtensionRefusal, FILE_QUERY_RESULT_ID, PACK_PATTERN_TEMPLATE_ID, packPatternParamsSchema, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskCallOptions, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunOptions, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { AppError, detailsOf, errorResponse, RequestCancelled } from '../errors.js';
@@ -125,6 +125,19 @@ export function refusalOfError(error: unknown): ExtensionRefusalFields | undefin
   return parseExtensionRefusal({ name: 'ExtensionRefusal', code: error.code, ...fields });
 }
 
+/** The look at the person, refusing as an extension does: a person who has changed is no refusal of the run, so it is thrown and not given back as one. */
+function lookOf({ confirmPerson }: AskRunContext): AskRunContext['confirmPerson'] {
+  if (confirmPerson === undefined) return undefined;
+  return async () => {
+    try {
+      await confirmPerson();
+    } catch (error) {
+      const refusal = refusalOfError(error);
+      throw refusal === undefined ? error : new ExtensionRefusal(refusal);
+    }
+  };
+}
+
 /**
  * The runner for one request: it runs the template a question's intent names with the services of the manual routes, on the one source of its scope, as the caller, with the request's abort signal. A refusal of
  * the gate comes back as a refusal and never with part of a result; a failure that is not one of the gate's is thrown.
@@ -135,11 +148,12 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
   const { access } = services;
   return (context) => (scope) => ({
     async run(asked, options?: AskRunOptions): Promise<AskRun> {
+      const confirmPerson = lookOf(context);
       const call = callOf(context, options, ['continue']);
       if (call === undefined) return { status: 'refused', refusal: invalidRun };
       const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(call.signal === undefined ? {} : { signal: call.signal }) };
       try {
-        const result = await runOf(services, base, asked, options?.continue === true, context.confirmPerson);
+        const result = await runOf(services, base, asked, options?.continue === true, confirmPerson);
         return settled<AskRun>(call, result === undefined ? { status: 'refused', refusal: invalidRun } : { status: 'ok', result });
       } catch (error) {
         const refusal = refusalOfError(error);
