@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { askAnswerSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { AuditEvent, AuditSink, Principal } from '../seams/seams.js';
 import { ANSWER, DONE, ROUTE_TO_W1 } from '../testing/ai-delivery-paths.js';
 import { startDeliveryRig } from '../testing/ai-delivery-rig.js';
@@ -17,6 +17,15 @@ const QUESTIONS = {
   'a template': '{"intent":"sharedGadget","entities":{"id":"W-1"}}',
 } as const;
 
+/** Whether the person is being read for a line of a stream: the writer of the stream is then on the call stack. */
+const calledFromTheStream = (): boolean => {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 60;
+  const { stack } = new Error();
+  Error.stackTraceLimit = limit;
+  return stack?.includes('/profile/stream.ts') === true;
+};
+
 /** The application with Ask and the assistant, and one person the test can change while a request runs. */
 async function started() {
   const person: { now: Principal | undefined } = { now: STARTED };
@@ -29,7 +38,8 @@ async function started() {
       return Promise.resolve();
     },
   };
-  const look = () => Promise.resolve(person.now);
+  const delivery: { look: () => Promise<Principal | undefined> | undefined } = { look: () => undefined };
+  const look = () => delivery.look() ?? Promise.resolve(person.now);
   const principals = { resolve: () => Promise.resolve(STARTED), current: look, again: look };
   const rig = await startDeliveryRig({ sink }, { policy: createRolePolicy(), principals, auditMember: sink, queued: sink });
   events.length = 0;
@@ -45,9 +55,22 @@ async function started() {
       if (event.action === action && (seen += 1) === nth) person.now = undefined;
     };
   };
+  /** Holds the look before the `nth` line of a stream until the test lets it go: the person it finds is the one given then, and a failure is a person who could not be read. */
+  const holdDelivery = (nth: number) => {
+    let seen = 0;
+    let found: (person: Principal | undefined) => void = () => undefined;
+    let failed: (error: Error) => void = () => undefined;
+    const held = new Promise<Principal | undefined>((resolve, reject) => {
+      found = resolve;
+      failed = reject;
+    });
+    held.catch(() => undefined);
+    delivery.look = () => (calledFromTheStream() && (seen += 1) === nth ? held : undefined);
+    return { find: found, fail: () => failed(new Error('the person could not be read')) };
+  };
   const readsBefore = rig.executor.calls.length;
   // the reads of data: what the source's indexes are is read for no person
-  return { rig, person, events, changeAfter, changeWhen, signOutAfter, reads: () => rig.executor.calls.slice(readsBefore).filter((call) => !call.cypher.startsWith('SHOW ')), of: (action: string) => events.filter((event) => event.action === action) };
+  return { rig, person, events, changeAfter, changeWhen, signOutAfter, holdDelivery, reads: () => rig.executor.calls.slice(readsBefore).filter((call) => !call.cypher.startsWith('SHOW ')), of: (action: string) => events.filter((event) => event.action === action) };
 }
 type Held = Awaited<ReturnType<typeof started>>;
 
@@ -226,5 +249,44 @@ describe('a question to Ask by a person whose grant was withdrawn once it was pl
     expectLost(held, answer, 'ask.continue');
     expect(held.reads()).toHaveLength(reads);
     await held.rig.stop();
+  });
+});
+
+describe('a streamed assistant turn whose look before a line is still being made when its answer is ready', () => {
+  /** The turn's three model calls are over, and the handler has had time to close the turn if nothing makes it wait for the look. */
+  const answered = async (held: Held) => {
+    await vi.waitFor(() => expect(held.of('assistant.agent')).toHaveLength(3));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  };
+  const turn = async () => {
+    const held = await started();
+    const line = held.holdDelivery(2);
+    held.rig.stub.script(ROUTE_TO_W1, DONE, ANSWER);
+    const request = held.rig.turn('Which accounts are shown?', {}, true);
+    await answered(held);
+    return { held, line, request };
+  };
+  const linesOf = (body: string) => body.trim().split('\n').map((text) => JSON.parse(text) as { readonly event: string; readonly code?: string });
+
+  it('is not closed until the look has answered', async () => {
+    const { held, line, request } = await turn();
+    expect(held.of('assistant.turn.closed')).toEqual([]);
+    line.find(STARTED);
+    const answer = await request;
+    expect(linesOf(answer.body).at(-1)?.event).toBe('answer');
+    expect(held.of('assistant.turn.closed').map((event) => event.result)).toEqual(['refused']);
+    await held.rig.threadWritten(1);
+    await held.rig.stop();
+  });
+
+  it('is closed once, as failed, keeps nothing and sends no further part when that look refuses', async () => {
+    const { held, line, request } = await turn();
+    line.find(CHANGED);
+    const answer = await request;
+    expect(linesOf(answer.body).map((each) => each.event)).toEqual(['step', 'error']);
+    expect(linesOf(answer.body).at(-1)).toMatchObject({ code: 'CONFLICT' });
+    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict' }) }) })]);
+    await held.rig.stop();
+    expect(held.rig.threadsKept()).not.toContain('questionHash');
   });
 });

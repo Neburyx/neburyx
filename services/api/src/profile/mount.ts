@@ -295,10 +295,10 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(investigation === undefined ? {} : { investigation }),
             };
           };
-          const produce = async (emit?: (name: string, members: unknown) => void): Promise<unknown> => {
+          const produce = async (emit?: (name: string, members: unknown) => void, delivered?: () => Promise<unknown>): Promise<unknown> => {
           let reply: unknown;
           try {
-            const handle = () => route.handler(emit === undefined ? build() : { ...build(), emit });
+            const handle = () => route.handler(emit === undefined ? build() : streamedRequest(build(), emit, delivered));
             reply = await (route.oneDecision === true ? underOneDecision(handle) : handle());
           } catch (error) {
             const refusal = parseExtensionRefusal(error);
@@ -354,7 +354,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             // a stream is past the check of an answer, so each of its parts is checked as it is delivered
             const confirmed = release?.applies() === true ? confirmedStream(writer, () => release.confirm(), (refused) => mount.abortOf?.(request, extensionRefusalOf(refused))) : undefined;
             try {
-              const answer = await produce(confirmed?.emit ?? writer.emit);
+              const answer = await produce(confirmed?.emit ?? writer.emit, confirmed?.flushed);
               await confirmed?.settled();
               writer.finish(answer);
             } catch (thrown) {
@@ -498,6 +498,21 @@ function personChecksOf(release: RequestRelease): Pick<ExtensionRequest, 'confir
     confirmBeforeKeeping: (changedAs) => {
       if (changedAs !== undefined) release.answersChanged(changedAs);
       return confirmPerson();
+    },
+  };
+}
+
+/** The request of a streamed answer: nothing is kept before the parts given so far have had their look, and nothing at all once one of them was refused. */
+function streamedRequest(request: ExtensionRequest, emit: (name: string, members: unknown) => void, delivered: (() => Promise<unknown>) | undefined): ExtensionRequest {
+  const { confirmBeforeKeeping } = request;
+  if (delivered === undefined || confirmBeforeKeeping === undefined) return { ...request, emit };
+  return {
+    ...request,
+    emit,
+    confirmBeforeKeeping: async (changedAs) => {
+      const refused = await delivered();
+      if (refused !== undefined) throw extensionRefusalOf(refused);
+      await confirmBeforeKeeping(changedAs);
     },
   };
 }
