@@ -357,7 +357,7 @@ describe('an action on a run by a person whose access changed while the request 
   it('starts no run and stops none for them', async () => {
     const held = heldReads();
     let changed = false;
-    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(changed ? { ...LOCAL_PRINCIPAL, role: 'viewer' } : LOCAL_PRINCIPAL), again: () => Promise.resolve(LOCAL_PRINCIPAL) } });
+    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(changed ? { ...LOCAL_PRINCIPAL, role: 'viewer' } : LOCAL_PRINCIPAL), again: () => Promise.resolve(changed ? { ...LOCAL_PRINCIPAL, role: 'viewer' } : LOCAL_PRINCIPAL) } });
     try {
       const key = newKey();
       changed = true;
