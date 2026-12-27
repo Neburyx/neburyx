@@ -204,6 +204,39 @@ describe('the saved views when the investigations say what a person may read has
   });
 });
 
+describe('the investigations when a tab that was left is told what a person may read has changed', () => {
+  it('keeps none of them or their count, also when the read in their place fails', async () => {
+    const parts = signedInClient(rowsOf(30));
+    let lost = false;
+    let settle: () => void = () => undefined;
+    const client: ApiClient = {
+      ...parts.client,
+      listInvestigationPage: async (query, signal) => (lost ? unreachable : parts.client.listInvestigationPage(query, signal)),
+      listOwnedViews: async (page) => {
+        if (page.cursor === undefined) return { ok: true, value: { items: viewsOf(40).slice(0, 25), nextCursor: '25', count: { value: 40, quality: 'exact', scope: 'named-views' } } };
+        return new Promise((resolve) => {
+          settle = () => {
+            lost = true;
+            resolve(invalidated);
+          };
+        });
+      },
+    };
+    renderApp('/investigations', client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(screen.getByRole('tab', { name: /^Saved views/ }));
+    await screen.findByRole('button', { name: /Open “View 1”/ });
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await user.click(screen.getByRole('tab', { name: /^Investigations/ }));
+    await screen.findByRole('link', { name: 'Case 1' });
+    await act(async () => settle());
+    await screen.findByText('The investigations could not be read.');
+    expect(bodyRows()).toHaveLength(0);
+    expect(tabLabels().slice(0, 2)).toEqual(['Investigations', 'Saved views']);
+  });
+});
+
 describe('a recount of the saved views that is under way when what may be read changes', () => {
   it('is let go', async () => {
     const parts = signedInClient(rowsOf(30));
@@ -269,6 +302,36 @@ describe('a record that comes after a newer list', () => {
     await waitFor(() => expect(reads).toBe(3));
     await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));
     expect(screen.getByRole('region', { name: 'Source' }).textContent).not.toContain('No source granted');
+  });
+});
+
+describe('a record asked for before the list that came after it', () => {
+  it('is told to no one, so that no source lost since is named and the filter stays', async () => {
+    const parts = signedInClient(rowsOf(1, () => ({ status: 'closed', sourceId: 'source-b' })));
+    let reads = 0;
+    let settle: () => void = () => undefined;
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async (signal) => {
+        reads += 1;
+        if (reads === 1) return personOf('source-a', 'source-b');
+        if (reads > 2) return personOf('source-b');
+        // answered with what held when it was asked, and late; a read that was given up is not answered at all
+        return new Promise((resolve) => (settle = () => resolve(signal?.aborted === true ? { ok: false, failure: { code: 'ABORTED' } } : personOf('source-a'))));
+      },
+      listInvestigationPage: async (query, signal) => {
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        if (!answer.ok || query.status === 'closed') return answer;
+        return { ok: true, value: { ...answer.value, counts: { ...answer.value.counts, all: { value: 0, quality: 'exact', scope: 'all-investigations' } } } };
+      },
+    };
+    const view = renderApp('/investigations', client);
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => void (await view.router.navigate('/investigations?status=closed&source=source-b')));
+    await screen.findByRole('link', { name: 'Case 1' });
+    await act(async () => settle());
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-b']));
+    expect(view.router.state.location.search).toBe('?status=closed&source=source-b');
   });
 });
 

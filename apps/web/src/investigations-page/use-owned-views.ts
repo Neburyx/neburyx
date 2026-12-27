@@ -114,12 +114,13 @@ export function useOwnedViews(client: ApiClient, onInvalidated?: () => void): Ow
     dispatch({ type: 'more-started' });
     const cursor = held.nextCursor;
     void boundedRead((signal) => client.listOwnedViews({ cursor }, signal)).then((result) => {
+      // that what may be read has changed holds for the whole page, also once this tab was left
+      if (!result.ok && result.failure.code === 'CURSOR_INVALIDATED') onInvalidated?.();
       if (generation.current !== mine) return;
       moreInFlight.current = false;
       if (result.ok) dispatch({ type: 'more-answered', items: result.value.items, count: result.value.count.value, nextCursor: result.value.nextCursor });
       else if (result.failure.code === 'CURSOR_INVALIDATED') {
         dispatch({ type: 'invalidated' });
-        onInvalidated?.();
         loadFirst();
       }
       else dispatch({ type: 'failed', where: 'more', failure: result.failure });

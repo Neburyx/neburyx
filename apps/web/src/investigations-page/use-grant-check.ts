@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ApiFailure } from '../api/client.js';
-import { useReadMeWhenProvided } from '../shell/shell-data.js';
+import { useReadMeWhenProvided, useReloadMeWhenProvided } from '../shell/shell-data.js';
 
 export type GrantCheck =
   | { readonly status: 'not-needed' | 'reading' | 'read' }
@@ -8,25 +8,27 @@ export type GrantCheck =
 
 /**
  * Reads the person's record again for `answer`, the number of a list answer that counted nothing of theirs: it can be so because their last grant was removed while the page was open. What the record
- * then names is read from the shell data. An answer to an earlier list, or one that arrives after the page is left, changes nothing here; one that names no source is checked by
- * a second read, since a later list may have been answered under a grant it does not name.
+ * then names is read from the shell data. A record still on its way when another list answers, or the page is left, is asked for anew and never published.
  */
 export function useGrantCheck(answer: number | undefined): GrantCheck {
   const readMe = useReadMeWhenProvided();
+  const reloadMe = useReloadMeWhenProvided();
   const [done, setDone] = useState<{ readonly answer: number; readonly failure?: ApiFailure } | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (answer === undefined || readMe === undefined) return undefined;
     let superseded = false;
+    let reading = true;
     void readMe().then((result) => {
+      reading = false;
       if (!superseded) setDone(result.ok ? { answer } : { answer, failure: result.failure });
-      // the record has been told to everyone already, and a list read since may show a grant it does not name: it is asked for once more
-      else if (result.ok && result.value.sources.length === 0) void readMe();
     });
     return () => {
       superseded = true;
+      // a record still on its way was asked for before what came since, and may name a grant lost meanwhile: asking anew drops it, so it is told to no one
+      if (reading) reloadMe();
     };
-  }, [answer, attempt, readMe]);
+  }, [answer, attempt, readMe, reloadMe]);
   const retry = useCallback(() => {
     setDone(undefined);
     setAttempt((held) => held + 1);

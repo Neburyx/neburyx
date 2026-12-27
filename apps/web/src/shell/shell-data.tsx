@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode, useEffect, useMemo } from 'react';
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useMemo } from 'react';
 import type { AiStatusResponse, MeResponse, SourcesResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
 import { peopleSignIn } from '../session/identity-mode.js';
@@ -130,7 +130,7 @@ export function usePatternRoleWhenProvided(): PatternRole {
 /** Reads who the person is again, for an answer that says their role no longer allows what was offered; nothing on a page without shell data. */
 export function useReloadMeWhenProvided(): () => void {
   const store = useContext(ShellDataContext);
-  return () => store?.getState().reloadMe();
+  return useCallback(() => store?.getState().reloadMe(), [store]);
 }
 
 /** Asks for the person's record again and answers once it is here, after everyone who follows the shell data has been told. */
