@@ -13,6 +13,8 @@ import { hiddenSource } from '../testing/hidden-types-fixtures.js';
 import { largestTypeRules } from '../testing/largest-type-rules.js';
 import { baseSource, type Json } from '../testing/mapping.js';
 import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
+import { runMigrateCommand } from '../migrate/command.js';
+import { runTestSourceCommand } from '../source-test/command.js';
 import { runTypeRulesCommand, type TypeRulesIo } from './command.js';
 import { ensureAuditPartitionWithin } from '../db/audit-partitions-repository.js';
 
@@ -101,6 +103,26 @@ describe('a file the load refuses', () => {
     const result = await run(environment(fileText(RULE, {}, {})));
     expect(result).toMatchObject({ code: 1, out: '', opened: 0 });
     expect(result.err).toContain('needs a sign-in mode: set auth.mode, or remove the rule');
+  });
+
+  it.each(
+    [
+      ['a type the source does not declare', fileText({ viewer: { entities: ['unknown_type'] } })],
+      ['a rule and no auth.mode', fileText(RULE, {}, {})],
+    ].flatMap(([what, text]) => [[what, 'compares', [], text] as const, [what, 'records', ['record'], text] as const]),
+  )('prints of %s, where it %s, word for word what test-source and migrate print of the same file', async (_what, _does, args, text) => {
+    const env = { ...environment(text as string), DATABASE_MIGRATION_URL: DATABASE_URL, DATABASE_APP_ROLE: 'app' };
+    const said = async (command: (stderr: { write(chunk: string): void }) => Promise<number>) => {
+      let err = '';
+      const code = await command({ write: (chunk) => void (err += chunk) });
+      return { code, err };
+    };
+    const stdout = { write: () => true };
+    const here = await said((stderr) => runTypeRulesCommand(args, env, { stdout, stderr }));
+    expect(here).toMatchObject({ code: 1 });
+    expect(here.err).toContain('sources[0].hidden_types');
+    expect(await said((stderr) => runTestSourceCommand(['--name', 'demo'], env, { stdout, stderr }))).toEqual(here);
+    expect(await said((stderr) => runMigrateCommand(env, { stdout, stderr, directory: folder }))).toEqual(here);
   });
 
   it('says of a file that cannot be read that it cannot', async () => {
