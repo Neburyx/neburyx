@@ -189,21 +189,20 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
 
   useEffect(() => {
     if (!isOutOfDate(held)) return;
-    downloadAbort.current?.abort();
-    downloadAbort.current = undefined;
-    keptPack.current = undefined;
+    dropDownload();
     setStored(undefined);
-    setDownload({ kind: 'idle' });
     clear(held);
   }, [held]);
 
   const pickChoice = (next: Choice): void => {
+    dropDownload();
     key.current = newExportKey();
     setOutcome({ kind: 'none' });
     setChoice(next);
   };
 
   const toggleMask = (): void => {
+    dropDownload();
     key.current = newExportKey();
     setChosen((held) => !held);
   };
@@ -427,6 +426,12 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     downloadAbort.current?.abort();
     downloadAbort.current = undefined;
     setDownload({ kind: 'idle' });
+  };
+
+  /** A pack left behind takes its download with it: the one on its way, what was kept of it and what was said. */
+  const dropDownload = (): void => {
+    cancelDownload();
+    keptPack.current = undefined;
   };
 
   const send = async (): Promise<void> => {
