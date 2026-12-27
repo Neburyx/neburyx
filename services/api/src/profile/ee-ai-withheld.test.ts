@@ -381,7 +381,6 @@ const screened = (): DeliveryRigOptions => ({
 
 const RUN_READ = ['the start: 200', 'the run: 200 finished', 'the run/result: 200 finished', 'the run/checked-list: 200'];
 
-/** `reached` is text only the behavior itself puts in an answer, so that two requests that stop early alike do not pass. */
 /** What the request left for the person to read again: the turns of the thread, the notes of the draft and a saved checked list. */
 interface Stored {
   readonly turns: number;
@@ -395,6 +394,7 @@ interface Pair {
   readonly stored: Stored;
   readonly options?: () => DeliveryRigOptions;
   readonly ends: readonly string[];
+  /** Text only the behavior itself puts in an answer, so that two requests that stop early alike do not pass. */
   readonly reached: string;
   readonly ofTheRead?: readonly string[];
   readonly unwritten?: readonly string[];
