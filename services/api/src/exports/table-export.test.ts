@@ -211,6 +211,15 @@ describe('Neighbors (loaded) and Last observed (UTC) in a table export', () => {
     await rig.stop();
   });
 
+  it('refuses the same when the writer rejects the event of the refusal', async () => {
+    const rig = await startExportRig({ ...SUPPORTED, directAudit: true, failAudit: (action) => action === 'export.create' });
+    const investigation = await rig.open();
+    const response = await rig.create(investigation.id, supported({ supporting: { edges: [linkRef('L-1')], loaded: [el('gadget', 'GT-1'), el('widget', 'W-7')] } }));
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.code).toBe('INVALID_REQUEST');
+    await rig.stop();
+  });
+
   it('refuses an end named as loaded that no supporting relationship has, with no file, and records the refusal', async () => {
     const rig = await startExportRig(SUPPORTED);
     const investigation = await rig.open();

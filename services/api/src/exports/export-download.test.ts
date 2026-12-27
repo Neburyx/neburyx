@@ -162,7 +162,7 @@ describe('GET /v1/exports/{id}/download', () => {
     });
 
     it('still refuses when the audit sink is down', async () => {
-      const rig = await startExportRig({ failAudit: (action) => action === 'export.download' });
+      const rig = await startExportRig({ directAudit: true, failAudit: (action) => action === 'export.download' });
       const { record } = await ready(rig);
       rig.store.exports.rows.splice(0, 1, { ...firstRow(rig), sourceIdentityHash: 'another-database' });
       const refused = await rig.download(record.id);
@@ -185,7 +185,7 @@ describe('GET /v1/exports/{id}/download', () => {
 
   it('still refuses for changed access when the audit sink is down', async () => {
     let denied = false;
-    const rig = await startExportRig({ deny: () => denied, failAudit: (action) => action === 'export.download' });
+    const rig = await startExportRig({ directAudit: true, deny: () => denied, failAudit: (action) => action === 'export.download' });
     const { record } = await ready(rig);
     denied = true;
     const refused = await rig.download(record.id);

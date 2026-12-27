@@ -59,8 +59,8 @@ const fileOf = async (rig: ExportRig, response: { json(): unknown }) => {
   return JSON.parse(bytes.toString('utf8')) as unknown;
 };
 
-async function rigOf(options: { readonly previewOn?: boolean; readonly available?: boolean; readonly widgets?: string[]; readonly grantsVersion?: () => number } = {}) {
-  const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: options.previewOn ?? true, caseSummarizer: summarizer(options.available === undefined ? {} : { available: options.available }), widgets: options.widgets ?? ['W-1', 'W-2'], ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }) });
+async function rigOf(options: { readonly previewOn?: boolean; readonly available?: boolean; readonly widgets?: string[]; readonly grantsVersion?: () => number; readonly refusesEvents?: boolean } = {}) {
+  const rig = await startExportRig({ ...(options.refusesEvents === true ? { directAudit: true, failAudit: (action: string) => action === 'export.create' } : {}), extension: { name: 'summary', routeGroups: [] }, previewOn: options.previewOn ?? true, caseSummarizer: summarizer(options.available === undefined ? {} : { available: options.available }), widgets: options.widgets ?? ['W-1', 'W-2'], ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }) });
   const investigation = await rig.open();
   return { rig, id: investigation.id };
 }
@@ -194,6 +194,17 @@ describe('the summary in a CSV export, the absence everywhere else, the audit an
     ]);
     expect(JSON.stringify(rig.events)).not.toMatch(/Widget one|AI-drafted|summaryToken/u);
     await rig.stop();
+  });
+
+  it('refuses a token the same when the writer rejects the event of the refusal', async () => {
+    const answers = [];
+    for (const refusesEvents of [false, true]) {
+      const { rig, id } = await rigOf({ refusesEvents });
+      const refused = await rig.create(id, { ...two, summaryToken: tokenOf(id, { generatedBy: 'someone-else' }) });
+      answers.push([refused.statusCode, refused.json().error.code]);
+      await rig.stop();
+    }
+    expect(answers[1]).toEqual(answers[0]);
   });
 
   it('answers a repeat of the same key and body from the stored result, and refuses another token under the same key as a reuse of the key', async () => {

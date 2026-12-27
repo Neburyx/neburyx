@@ -27,6 +27,18 @@ const madeWithValues = async (rig: ExportRig, id: string, body: unknown) => {
   return exportSchema.parse(response.json());
 };
 
+describe('a file with values asked for without them, with a writer that rejects', () => {
+  it('is refused the same, and stays', async () => {
+    const { rig, id } = await started({ directAudit: true, failAudit: (action) => action === 'export.download' });
+    const made = await madeWithValues(rig, id, view('json', { mask: false }));
+    const refused = await rig.download(made.id, true);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'ready' });
+    await rig.stop();
+  });
+});
+
 describe.each([
   ['a JSON export', view('json', { mask: false })],
   ['a CSV export', view('csv', { mask: false })],
