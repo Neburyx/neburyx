@@ -52,7 +52,7 @@ interface ListState {
 type Action =
   | { readonly type: 'first-started'; readonly oversight: boolean }
   | { readonly type: 'first-answered'; readonly items: readonly ListRow[]; readonly matching: number; readonly savedViews: number; readonly all: number | undefined; readonly nextCursor: string | null; readonly retentionDays: number }
-  | { readonly type: 'invalidated' }
+  | { readonly type: 'invalidated'; readonly refocus: boolean }
   | { readonly type: 'more-started' }
   | { readonly type: 'more-answered'; readonly items: readonly ListRow[]; readonly matching: number; readonly nextCursor: string | null }
   | { readonly type: 'failed'; readonly where: 'first' | 'more'; readonly failure: ApiFailure }
@@ -75,8 +75,8 @@ function reduceList(state: ListState, action: Action): ListState {
     case 'first-answered':
       return { oversight: state.oversight, items: action.items, matching: action.matching, savedViews: action.savedViews, all: action.all, answer: state.answer + 1, nextCursor: action.nextCursor, retentionDays: action.retentionDays, loading: false, loadingMore: false, failure: undefined, focusId: state.refocusFirst ? action.items[0]?.id : undefined, note: state.refocusFirst ? state.note : undefined, refocusFirst: false };
     case 'invalidated':
-      // what may be read has changed: nothing read before stands, and the first row of what comes in its place takes the focus
-      return { ...INITIAL, oversight: state.oversight, answer: state.answer, retentionDays: state.retentionDays, refocusFirst: true };
+      // what may be read has changed: nothing read before stands; where the person was in the list, the first row of what comes in its place takes the focus
+      return { ...INITIAL, oversight: state.oversight, answer: state.answer, retentionDays: state.retentionDays, refocusFirst: action.refocus };
     case 'more-started':
       return { ...state, loadingMore: true, failure: undefined };
     case 'more-answered':
@@ -111,6 +111,8 @@ export interface InvestigationList {
   readonly replaceRow: (item: InvestigationListItem) => void;
   readonly removeRow: (id: string, note: string) => void;
   readonly focusTaken: () => void;
+  /** Drops what is held and reads the first page again, for another list's answer that what may be read has changed. */
+  readonly invalidate: () => void;
 }
 
 /** The pages of the caller's investigations for the filters given. A change of the filters reads the first page again and ignores what an earlier read answers late; the rows on screen stay until the new ones come, unless the server says the pages are no longer good, which `onInvalidated` is told of too. */
@@ -160,6 +162,14 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
     if (state.refocusFirst && state.items?.length === 0 && !state.loading) loadFirst();
   }, [state.refocusFirst, state.items, state.loading, loadFirst]);
 
+  const startOver = useCallback(
+    (refocus: boolean) => {
+      dispatch({ type: 'invalidated', refocus });
+      loadFirst();
+    },
+    [loadFirst],
+  );
+
   const showMore = useCallback(() => {
     const shown = latest.current;
     if (moreInFlight.current || shown.loadingMore || shown.loading || shown.nextCursor === null) return;
@@ -172,19 +182,19 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
       moreInFlight.current = false;
       if (result.ok) dispatch({ type: 'more-answered', items: result.value.items, matching: result.value.matching.value, nextCursor: result.value.nextCursor });
       else if (result.failure.code === 'CURSOR_INVALIDATED') {
-        dispatch({ type: 'invalidated' });
         onInvalidated?.();
-        loadFirst();
+        startOver(true);
       }
       else dispatch({ type: 'failed', where: 'more', failure: result.failure });
     });
-  }, [readPage, loadFirst, onInvalidated]);
+  }, [readPage, startOver, onInvalidated]);
 
   return {
     // the rows of the other list are never drawn, not even before the new read starts
     state: switchedTo(state, oversight),
     showMore,
     retry: loadFirst,
+    invalidate: useCallback(() => startOver(false), [startOver]),
     replaceRow: useCallback((item) => dispatch({ type: 'replace-row', item }), []),
     removeRow: useCallback((id, note) => dispatch({ type: 'remove-row', id, note }), []),
     focusTaken: useCallback(() => dispatch({ type: 'focus-taken' }), []),

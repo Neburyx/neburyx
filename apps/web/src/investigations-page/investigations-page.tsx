@@ -127,11 +127,18 @@ export function InvestigationsPage() {
   const awaitingPerson = asked.oversight === true && person === undefined;
   const { reloadMe, reloadSources } = shell;
   const readGrantsAgain = useCallback(() => {
+    countRequest.current += 1;
     setCounted(undefined);
     reloadMe();
     reloadSources();
   }, [reloadMe, reloadSources]);
   const list = useInvestigationList(client, filters, awaitingPerson, readGrantsAgain);
+  const { invalidate } = list;
+  // what the saved views are told holds for the investigations read earlier too
+  const viewsInvalidated = useCallback(() => {
+    readGrantsAgain();
+    invalidate();
+  }, [readGrantsAgain, invalidate]);
   // the list of everyone is held until who is asking is known; where that read failed, the page says so instead of waiting
   const unidentified = awaitingPerson ? retainedFailure(shell.me) : undefined;
   const [onlySource, ...otherSources] = sources;
@@ -139,7 +146,12 @@ export function InvestigationsPage() {
   // a count of saved views read since the list's answer numbered `answer`, which it stands in front of until the list answers again
   const [counted, setCounted] = useState<{ readonly answer: number; readonly count: number | undefined } | undefined>(undefined);
   const listAnswer = useRef(0);
-  const countViews = useCallback((count: number | undefined) => setCounted({ answer: listAnswer.current, count }), []);
+  // a recount answered after a later count, or after what may be read changed, is let go
+  const countRequest = useRef(0);
+  const countViews = useCallback((count: number | undefined, answer = listAnswer.current) => {
+    countRequest.current += 1;
+    setCounted({ answer, count });
+  }, []);
   const navigate = useNavigate();
   const [arrival, setArrival] = useState<string | undefined>(() => arrivalNoteOf(location.state));
   // said once: a reload or Back must not announce it again
@@ -158,7 +170,12 @@ export function InvestigationsPage() {
   const savedViews = counted?.answer === state.answer ? counted.count : state.savedViews;
   // a deleted investigation takes its views with it, and a restored one brings them back
   const countViewsAgain = useCallback(() => {
-    void boundedRead((signal) => client.listOwnedViews({ limit: 1 }, signal)).then((result) => countViews(result.ok ? result.value.count.value : undefined));
+    countRequest.current += 1;
+    const mine = countRequest.current;
+    const answer = listAnswer.current;
+    void boundedRead((signal) => client.listOwnedViews({ limit: 1 }, signal)).then((result) => {
+      if (countRequest.current === mine) countViews(result.ok ? result.value.count.value : undefined, answer);
+    });
   }, [client, countViews]);
   const profiles = useSourceProfiles(client, state.items);
   // a deleted investigation is not read from its source, so its row carries no label
@@ -389,7 +406,7 @@ export function InvestigationsPage() {
           onSelect={selectTab}
           tabs={[
             { id: TABS.investigations, label: tabWithCount(TAB_INVESTIGATIONS, notGranted ? 0 : items === undefined || filters.deleted === true ? undefined : state.matching), panel: investigationsPanel },
-            { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, notGranted ? 0 : savedViews), panel: <SavedViewsTab onCount={countViews} onInvalidated={readGrantsAgain} /> },
+            { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, notGranted ? 0 : savedViews), panel: <SavedViewsTab onCount={countViews} onInvalidated={viewsInvalidated} /> },
             viewOnly
               ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, panel: <EvidencePacksRolePanel /> }
               : packs.state.status?.available === false

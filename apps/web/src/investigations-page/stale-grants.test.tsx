@@ -19,24 +19,32 @@ const unreachable = { ok: false as const, failure: { code: 'INTERNAL_ERROR' as c
 describe('the Investigations page when the list says what a person may read has changed', () => {
   it('reads the person and their sources again, offers only the granted ones and lets go of a filter on a lost one', async () => {
     let granted = ['source-a', 'source-b'];
-    const parts = signedInClient(rowsOf(60));
+    let sourceReads = 0;
+    const rows = rowsOf(60);
+    const parts = signedInClient(rows);
     const client: ApiClient = {
       ...parts.client,
       getMe: async () => personOf(...granted),
-      getSources: async () => ({ ok: true, value: { items: granted.map((id) => source(id)), nextCursor: null } }),
+      // a later read names the source anew, so that a source list read earlier cannot pass for it
+      getSources: async () => ({ ok: true, value: { items: granted.map((id) => source(id, (sourceReads += 1) > 2 ? { alias: `Renamed ${id}` } : {})), nextCursor: null } }),
       listInvestigationPage: async (query, signal) => {
-        if (query.cursor === undefined) return parts.client.listInvestigationPage(query, signal);
-        granted = ['source-b'];
-        return invalidated;
+        if (query.cursor !== undefined) {
+          granted = ['source-b'];
+          return invalidated;
+        }
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        return answer.ok ? { ok: true, value: { ...answer.value, items: answer.value.items.filter((item) => granted.includes(item.sourceId)) } } : answer;
       },
     };
     const view = renderApp('/investigations?source=source-a', client);
     await screen.findByRole('link', { name: 'Case 1' });
     expect(sourceOptions()).toEqual(['All sources', 'Source source-a', 'Source source-b']);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-b']));
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Renamed source-b']));
     await waitFor(() => expect(view.router.state.location.search).toBe(''));
-    expect(underHeading()).toContain('Source source-b');
+    expect(underHeading()).toContain('Renamed source-b');
+    await screen.findByRole('link', { name: 'Case 2' });
+    expect(screen.queryByRole('link', { name: 'Case 1' })).toBeNull();
   });
 
   it('offers no source the person\'s record does not name, whatever the source list read earlier holds', async () => {
@@ -80,6 +88,7 @@ describe('the Investigations page when the list says what a person may read has 
     const client: ApiClient = {
       ...parts.client,
       listInvestigationPage: async (query, signal) => {
+        if (lost) return unreachable;
         const answer = await parts.client.listInvestigationPage(query, signal);
         return answer.ok ? { ok: true, value: { ...answer.value, counts: { ...answer.value.counts, savedViews: { count: { value: 40, quality: 'exact', scope: 'named-views' }, lastEditedAt: null } } } } : answer;
       },
@@ -99,6 +108,95 @@ describe('the Investigations page when the list says what a person may read has 
     expect(screen.queryByRole('button', { name: /Open “View 1”/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
     expect(tabLabels()[1]).toBe('Saved views');
+  });
+});
+
+describe('the other list when the saved views say what a person may read has changed', () => {
+  const views = viewsOf(40);
+  const pageOfViews = { ok: true as const, value: { items: views.slice(0, 25), nextCursor: '25', count: { value: 40, quality: 'exact' as const, scope: 'named-views' as const } } };
+
+  it('keeps none of the investigations or their count, also when the page read in their place fails', async () => {
+    const parts = signedInClient(rowsOf(30));
+    let lost = false;
+    const client: ApiClient = {
+      ...parts.client,
+      listInvestigationPage: async (query, signal) => (lost ? unreachable : parts.client.listInvestigationPage(query, signal)),
+      listOwnedViews: async (page) => {
+        if (page.cursor === undefined) return lost ? unreachable : pageOfViews;
+        lost = true;
+        return invalidated;
+      },
+    };
+    renderApp('/investigations', client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(screen.getByRole('tab', { name: /^Saved views/ }));
+    await screen.findByRole('button', { name: /Open “View 1”/ });
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await screen.findByText('The saved views could not be read.');
+    expect(tabLabels().slice(0, 2)).toEqual(['Investigations', 'Saved views']);
+    await user.click(screen.getByRole('tab', { name: 'Investigations' }));
+    await screen.findByText('The investigations could not be read.');
+    expect(bodyRows()).toHaveLength(0);
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Investigations' }));
+  });
+
+  it('says that no source is granted when that is what both lists then come to', async () => {
+    const parts = signedInClient(rowsOf(30));
+    let lost = false;
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async () => (lost ? personOf() : personOf('source-a', 'source-b')),
+      listInvestigationPage: async (query, signal) => {
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        if (!answer.ok || !lost) return answer;
+        return { ok: true, value: { ...answer.value, items: [], nextCursor: null, matching: { ...answer.value.matching, value: 0 }, counts: { ...answer.value.counts, all: { value: 0, quality: 'exact', scope: 'all-investigations' }, savedViews: { count: { value: 0, quality: 'exact', scope: 'named-views' }, lastEditedAt: null } } } };
+      },
+      listOwnedViews: async (page) => {
+        if (page.cursor === undefined) return lost ? { ok: true, value: { items: [], nextCursor: null, count: { value: 0, quality: 'exact', scope: 'named-views' } } } : pageOfViews;
+        lost = true;
+        return invalidated;
+      },
+    };
+    renderApp('/investigations', client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(screen.getByRole('tab', { name: /^Saved views/ }));
+    await screen.findByRole('button', { name: /Open “View 1”/ });
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(tabLabels().slice(0, 2)).toEqual(['Investigations (0)', 'Saved views (0)']));
+    await user.click(screen.getByRole('tab', { name: 'Investigations (0)' }));
+    await screen.findByText('No source is granted to you');
+    expect(bodyRows()).toHaveLength(0);
+  });
+});
+
+describe('a record that comes after a newer list', () => {
+  it('is read again where it names no source, so that a grant given back is not shown as missing', async () => {
+    const parts = signedInClient(rowsOf(1, () => ({ status: 'closed' })));
+    let reads = 0;
+    let settle: () => void = () => undefined;
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async () => {
+        reads += 1;
+        if (reads !== 2) return personOf('source-a');
+        return new Promise((resolve) => (settle = () => resolve(personOf())));
+      },
+      listInvestigationPage: async (query, signal) => {
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        if (!answer.ok || query.status === 'closed') return answer;
+        return { ok: true, value: { ...answer.value, counts: { ...answer.value.counts, all: { value: 0, quality: 'exact', scope: 'all-investigations' } } } };
+      },
+    };
+    const view = renderApp('/investigations', client);
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => void (await view.router.navigate('/investigations?status=closed')));
+    await screen.findByRole('link', { name: 'Case 1' });
+    await act(async () => settle());
+    await waitFor(() => expect(reads).toBe(3));
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));
+    expect(screen.getByRole('region', { name: 'Source' }).textContent).not.toContain('No source granted');
   });
 });
 
@@ -144,6 +242,28 @@ describe('the count on the Saved views tab', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete investigation' }));
     await waitFor(() => expect(tabLabels()[1]).toBe('Saved views (2)'));
     expect(status()).toContain('Investigation deleted');
+  });
+});
+
+describe('a recount of the saved views that is answered late', () => {
+  it('does not stand in front of a later one', async () => {
+    const parts = signedInClient(rowsOf(3));
+    const counted = (value: number) => ({ ok: true as const, value: { items: [], nextCursor: null, count: { value, quality: 'exact' as const, scope: 'named-views' as const } } });
+    const recounts: ((value: number) => void)[] = [];
+    const client: ApiClient = { ...parts.client, listOwnedViews: async () => new Promise((resolve) => void recounts.push((value) => resolve(counted(value)))) };
+    renderApp('/investigations', client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    for (const name of ['Case 1', 'Case 2']) {
+      await user.click(screen.getByLabelText(`Actions for ${name}`));
+      await user.click(within(screen.getByRole('menu')).getByText('Delete'));
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete investigation' }));
+      await waitFor(() => expect(screen.queryByRole('link', { name })).toBeNull());
+    }
+    await waitFor(() => expect(recounts).toHaveLength(2));
+    await act(async () => recounts[1]?.(2));
+    await act(async () => recounts[0]?.(5));
+    expect(tabLabels()[1]).toBe('Saved views (2)');
   });
 });
 
