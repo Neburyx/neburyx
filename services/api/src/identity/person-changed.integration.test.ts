@@ -61,8 +61,9 @@ const shapeOf = (answer: LightMyRequestResponse): unknown => {
 };
 const CHANGED = [409, 'CONFLICT', 'read-access-changed'];
 const GONE = [404, 'NOT_FOUND', undefined];
-/** The answers of a route with none of its own: a lost source is as one that is not there, and every other change is a conflict. */
-const USUAL: Readonly<Record<Change, unknown>> = { withdrawn: GONE, role: CHANGED, disabled: CHANGED };
+const SIGNED_OUT = [401, 'UNAUTHENTICATED', undefined];
+/** The answers of a route with none of its own: a lost source is as one that is not there, a person who can no longer act is as one not signed in, and every other change is a conflict. */
+const USUAL: Readonly<Record<Change, unknown>> = { withdrawn: GONE, role: CHANGED, disabled: SIGNED_OUT };
 
 interface Held {
   readonly installation: Installation;
@@ -201,7 +202,7 @@ describe('the exports and evidence packs of a person who changes while one is ma
       await of.change('export.download', change);
       const answer = await of.call({ method: 'GET', url: `/v1/exports/${made.id}/download` });
       expect(await of.changed()).toBe(true);
-      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual([403, 'ACCESS_DENIED', 'access-changed']);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'disabled' ? SIGNED_OUT : [403, 'ACCESS_DENIED', 'access-changed']);
       expect(answer.headers['content-disposition']).toBeUndefined();
       await of.restore();
     }
@@ -219,7 +220,7 @@ describe('the exports and evidence packs of a person who changes while one is ma
       await of.change('graph.read_refs', change);
       const answer = await of.call(capture());
       expect(await of.changed()).toBe(true);
-      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'withdrawn' ? GONE : changed);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'withdrawn' ? GONE : change === 'disabled' ? SIGNED_OUT : changed);
       expect(await packs(), change).toBe(before);
       await of.restore();
     }
@@ -242,7 +243,8 @@ const summaryOf = (of: WithModel): Sent => post('/v1/summary', { investigationId
 const turnOf = (of: WithModel, over: object = {}): Sent => post('/v1/assistant/turns', { sourceId: 'demo', investigationId: of.investigation, message: 'Which widgets are shown?', viewElementKeys: [], ...over });
 /** How the turn of a request was closed on record. */
 const closingOf = (of: Held, answer: LightMyRequestResponse) => of.installation.sql("SELECT result, detail->'turn'->>'failureKind' AS kind FROM audit_events WHERE trace_id = $1 AND action = 'assistant.turn.closed'", [String(answer.headers['x-trace-id'])]);
-const kindOf = (change: Change): string => (change === 'withdrawn' ? 'not-found' : 'conflict');
+const KIND: Readonly<Record<Change, string>> = { withdrawn: 'not-found', role: 'conflict', disabled: 'unauthenticated' };
+const STREAMED: Readonly<Record<Change, string>> = { withdrawn: 'NOT_FOUND', role: 'CONFLICT', disabled: 'UNAUTHENTICATED' };
 
 describe('the AI answers of a person who changes while one is made', () => {
   it('send the model nothing more of a case summary, and keep no draft', async () => {
@@ -273,8 +275,8 @@ describe('the AI answers of a person who changes while one is made', () => {
       await of.change('ai.case-summary.copy_attempted', change);
       const answer = await of.call(post(`/v1/investigations/${of.investigation}/draft/ai-notes`, { summaryToken: drafted.summaryToken, version: before }));
       expect(await of.changed()).toBe(true);
-      // a copy answers any lost right as access denied
-      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual([403, 'ACCESS_DENIED', undefined]);
+      // a copy answers any lost right of a person who can still act as access denied
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'disabled' ? SIGNED_OUT : [403, 'ACCESS_DENIED', undefined]);
       await of.restore();
       expect(await version(), change).toBe(before);
     }
@@ -298,7 +300,7 @@ describe('the AI answers of a person who changes while one is made', () => {
       expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
       expect(answer.body).not.toContain(ANSWER_TEXT);
       expect(of.stub.bodies.length, change).toBe(sent + 1);
-      expect(await closingOf(of, answer), change).toEqual([{ result: 'failed', kind: kindOf(change) }]);
+      expect(await closingOf(of, answer), change).toEqual([{ result: 'failed', kind: KIND[change] }]);
       await of.restore();
       // records are written in the order they were queued, so once the row of a later turn is there nothing of the refused one is still to come
       expect((await turn()).statusCode).toBe(200);
@@ -321,7 +323,7 @@ describe('the AI answers of a person who changes while one is made', () => {
       await of.change('assistant.turn.closed', change);
       const late = await streamed();
       expect(await of.changed()).toBe(true);
-      expect(lastOf(late), `${change}: ${late.body}`).toMatchObject({ event: 'error', code: change === 'withdrawn' ? 'NOT_FOUND' : 'CONFLICT' });
+      expect(lastOf(late), `${change}: ${late.body}`).toMatchObject({ event: 'error', code: STREAMED[change] });
       expect(late.body).not.toContain(ANSWER_TEXT);
       await vi.waitFor(async () => expect(await of.denied(late), change).toHaveLength(1));
       await of.restore();
@@ -332,7 +334,7 @@ describe('the AI answers of a person who changes while one is made', () => {
       expect(await of.changed()).toBe(true);
       expect(early.body).not.toContain(ANSWER_TEXT);
       expect(of.stub.bodies.length, change).toBe(sent + 1);
-      expect(await closingOf(of, early), change).toEqual([{ result: 'failed', kind: kindOf(change) }]);
+      expect(await closingOf(of, early), change).toEqual([{ result: 'failed', kind: KIND[change] }]);
       await of.restore();
     }
   });
@@ -364,7 +366,7 @@ describe('the outside lookup of a person who changes while it is sent', () => {
       await of.change('entity.load', change);
       const answer = await of.call(send);
       expect(await of.changed()).toBe(true);
-      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'withdrawn' ? GONE : [409, 'CONFLICT', 'lookup-changed']);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'withdrawn' ? GONE : change === 'disabled' ? SIGNED_OUT : [409, 'CONFLICT', 'lookup-changed']);
       expect(standin.requests.length, change).toBe(received);
       await of.restore();
     }
@@ -378,7 +380,7 @@ describe('the outside lookup of a person who changes while it is sent', () => {
       await of.change('lookup.send', change);
       const answer = await of.call(send);
       expect(await of.changed()).toBe(true);
-      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'withdrawn' ? GONE : [409, 'CONFLICT', 'lookup-changed']);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'withdrawn' ? GONE : change === 'disabled' ? SIGNED_OUT : [409, 'CONFLICT', 'lookup-changed']);
       expect(standin.requests.length, change).toBe(received);
       await of.restore();
     }
@@ -392,7 +394,7 @@ describe('the outside lookup of a person who changes while it is sent', () => {
       await of.change('lookup.outcome', change);
       const answer = await of.call(send);
       expect(await of.changed()).toBe(true);
-      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual([403, 'ACCESS_DENIED', 'lookup-result-withheld']);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(change === 'disabled' ? SIGNED_OUT : [403, 'ACCESS_DENIED', 'lookup-result-withheld']);
       expect(standin.requests.length, change).toBe(received + 1);
       await of.restore();
     }
@@ -422,7 +424,7 @@ describe('values shown without the mask to a person who changes while the answer
     }
   });
 
-  it('are released to nobody whose access changed, as access denied', async () => {
+  it('are released to nobody whose access changed: access denied, or not signed in once they can no longer act', async () => {
     const of = await withModel({ identity: revealing });
     await of.installation.sql('UPDATE source_grants SET view_sensitive = true WHERE user_id = $1', [of.person.userId]);
     of.stub.script(ROUTE_TO_W1, DONE, ANSWER);
@@ -433,7 +435,7 @@ describe('values shown without the mask to a person who changes while the answer
       of.stub.script(ROUTE_TO_W1, DONE, ANSWER);
       const answer = await of.call(turnOf(of, { mask: false }));
       expect(await of.changed()).toBe(true);
-      expect([answer.statusCode, (answer.json() as { readonly error?: { readonly code: string } }).error?.code], `${change}: ${answer.body}`).toEqual([403, 'ACCESS_DENIED']);
+      expect([answer.statusCode, (answer.json() as { readonly error?: { readonly code: string } }).error?.code], `${change}: ${answer.body}`).toEqual(change === 'disabled' ? [401, 'UNAUTHENTICATED'] : [403, 'ACCESS_DENIED']);
       expect(answer.body).not.toContain(ANSWER_TEXT);
       await of.restore();
       await of.installation.sql('UPDATE source_grants SET view_sensitive = true WHERE user_id = $1', [of.person.userId]);
