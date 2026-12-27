@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import type { EvidencePackStatus, EvidencePackSummary } from '@neburyx/contracts';
-import type { ApiClient, ApiFailure } from '../api/client.js';
+import type { ApiClient, ApiFailure, DownloadedFile } from '../api/client.js';
 import type { PictureCapture } from '../canvas/masked-picture.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from '../lifecycle/dialog-behind.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
@@ -24,8 +24,10 @@ import { MaskButton, type MaskLock } from './mask-button.js';
 import { useSummaryOption } from './summary-option.js';
 import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
-import { saveFile } from './save-file.js';
-import { judge } from '../access/gate.js';
+import { releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
+import { judge, type Held } from '../access/gate.js';
+import { useRows } from '../access/list-held.js';
+import { readPackSummary } from '../access/packs-held.js';
 import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
 import type { Made, OutOfDate } from '../access/held-made.js';
 import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
@@ -49,7 +51,7 @@ type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readon
 const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
 const lockSentence = (reason: keyof typeof EVIDENCE_REASON_SENTENCES): string => (reason === 'key-not-configured' ? PACK_UNAVAILABLE_KEY : EVIDENCE_REASON_SENTENCES[reason]);
 
-type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: OutOfDate } | { readonly kind: 'unsent' } | { readonly kind: 'withheld'; readonly file: Parameters<typeof saveFile>[0] };
+type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: OutOfDate } | { readonly kind: 'unsent' } | { readonly kind: 'withheld'; readonly file: Held<DownloadedFile>; readonly settings: string };
 
 function failureText(failure: ApiFailure): string {
   if (!('message' in failure)) return failure.code === 'SCHEMA_MISMATCH' ? SCHEMA_FAILURE : NETWORK_FAILURE;
@@ -77,12 +79,11 @@ export interface ExportDialogProps {
   readonly onSourceChanged: () => void;
   /** Called when the file was handed to the browser. */
   readonly onDone?: () => void;
-  readonly save?: typeof saveFile;
   readonly now?: () => Date;
 }
 
 /** "Export current view": the format, the lines every export starts with, and the file. */
-export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged, onDone, save = saveFile, now = () => new Date() }: ExportDialogProps) {
+export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged, onDone, now = () => new Date() }: ExportDialogProps) {
   const state = useClientState();
   const investigationId = useStoreSelector(state.investigation, (held) => held.id);
   const notRetrieved = useNotRetrieved();
@@ -96,13 +97,16 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const sessionMask = useStoreSelector(state.mask, (held) => held);
   const profile = useProfileWhenProvided();
   const [availability, setAvailability] = useState<Availability>({ kind: 'pending' });
-  const [stored, setStored] = useState<{ readonly packId: string; readonly sourceId: string | undefined; readonly figures: string | undefined } | undefined>(undefined);
+  const [stored, setStored] = useState<{ readonly packId: string; readonly sourceId: string | undefined; readonly summary: Held<EvidencePackSummary> | undefined } | undefined>(undefined);
   const [download, setDownload] = useState<Download>({ kind: 'idle' });
   const downloadAbort = useRef<AbortController | undefined>(undefined);
+  // the bytes of the pack made here that could not be checked as they arrived
+  const keptPack = useRef<Held<DownloadedFile> | undefined>(undefined);
   const [chosen, setChosen] = useState(false);
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'none' });
   const access = heldAccessOf(state);
+  const rows = useRows(state);
   // the access the file or pack now held or on its way was asked for under
   const asked = useRef<Made | undefined>(undefined);
   const held = useHeld(state, stored !== undefined || outcome.kind === 'withheld' ? asked.current : undefined);
@@ -121,6 +125,11 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const policyHolds = useStoreSelector(state.maskLocked, (held) => held);
   const lock: MaskLock | undefined = policyHolds || isLockedByPolicy(view) ? 'policy' : sessionMask ? 'switch' : undefined;
   const maskOn = lock !== undefined || chosen;
+  // a file that was kept is one of these settings: under any other it is gone
+  const settings = `${choice} ${maskOn} ${include}`;
+  useEffect(() => {
+    setOutcome((held) => (held.kind === 'withheld' && held.settings !== settings ? { kind: 'none' } : held));
+  }, [settings]);
 
   useEffect(() => {
     const behind = document.querySelectorAll(`[${KEY_SCOPE_ATTRIBUTE}="workspace"], [${DIALOG_BEHIND_ATTRIBUTE}]`);
@@ -153,6 +162,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     if (!isOutOfDate(held)) return;
     downloadAbort.current?.abort();
     downloadAbort.current = undefined;
+    keptPack.current = undefined;
     setStored(undefined);
     setDownload({ kind: 'idle' });
     clear(held);
@@ -180,17 +190,15 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     stopSending({ kind: 'cleared', why });
   };
 
-  /** Saves a file that arrived, if it may still be offered: one made under other access is dropped, one that cannot be judged now is kept. */
-  const release = (file: Parameters<typeof save>[0]): boolean => {
-    const standing = access.standing(asked.current);
-    if (isOutOfDate(standing)) clear(standing);
-    else if (standing === 'unchecked') stopSending({ kind: 'withheld', file });
-    else {
-      save(file);
-      return true;
-    }
+  /** Says what became of a file that was to be saved: one made under other access is dropped, one that cannot be judged now is kept or asked for again. */
+  const settle = (released: Released): boolean => {
+    if (released.saved) return true;
+    if (released.why === 'unchecked') stopSending(releasesKept(state, sourceId) ? { kind: 'withheld', file: released.kept, settings } : { kind: 'unsent' });
+    else if (released.why !== 'not-wanted') clear(released.why);
     return false;
   };
+
+  const release = async (file: DownloadedFile): Promise<boolean> => settle(await saveArrived(state, asked.current ?? askedOnce(state, sourceId), file));
 
   /** The picture of the canvas as it is, when it shows the values the file is to show; with the mask added by the button it is drawn from masked data instead, after the server has agreed to the export. */
   const sendPicture = async (refs: ReturnType<typeof exportRequestOf>, id: string, apart: PictureCapture | undefined): Promise<void> => {
@@ -226,7 +234,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       const picture = await composePicture(drawing, created.value.header.lines);
       // the floor arrived meanwhile: a drawing of the canvas made without the mask is not saved
       if (apart === undefined && !canvasMasked && !late && state.maskLocked.getState()) throw new Error('the drawing shows what the file must not');
-      if (!release({ blob: picture, filename: created.value.filename })) return;
+      if (!(await release({ blob: picture, filename: created.value.filename }))) return;
     } catch {
       key.current = newExportKey();
       stopSending({ kind: 'picture-failed' });
@@ -307,17 +315,25 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     }
     key.current = newExportKey();
     const packSource = investigationId === null ? undefined : state.sourceOfInvestigation(investigationId);
-    setStored({ packId: created.value.packId, sourceId: packSource, figures: undefined });
+    setStored({ packId: created.value.packId, sourceId: packSource, summary: undefined });
     stopSending({ kind: 'pack-created' });
-    void client.evidencePackSummary(created.value.packId, undefined, packSource).then((read) => {
-      if (!read.ok) return;
-      const { captured, absent } = read.value.detail;
-      setStored((held) => (held?.packId === created.value.packId ? { ...held, figures: packFiguresLine(captured, absent.map((item) => item.count), EVIDENCE_NOTHING_ABSENT, EVIDENCE_ABSENT_INTRO) } : held));
+    void readPackSummary(client, created.value.packId, undefined, packSource).then((read) => {
+      if (read.ok) setStored((held) => (held?.packId === created.value.packId ? { ...held, summary: read.value } : held));
     });
   };
 
   const downloadPack = async (): Promise<void> => {
     if (stored === undefined || downloadAbort.current !== undefined) return;
+    const made = asked.current ?? askedOnce(state, stored.sourceId ?? sourceId);
+    const settlePack = (released: Released): void => {
+      keptPack.current = !released.saved && released.why === 'unchecked' ? released.kept : undefined;
+      if (released.saved) onDone?.();
+      // one that may not be offered now is left to the watch of what is held: the button goes, or the pack is dropped
+    };
+    if (keptPack.current !== undefined && releasesKept(state, made.sourceId)) {
+      settlePack(await saveKept(state, keptPack.current));
+      return;
+    }
     const controller = new AbortController();
     downloadAbort.current = controller;
     setDownload({ kind: 'busy' });
@@ -326,10 +342,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     downloadAbort.current = undefined;
     if (result.ok) {
       setDownload({ kind: 'idle' });
-      // a pack that may not be offered now is left to the watch of what is held: the button goes, or the pack is dropped
-      if (access.standing(asked.current) !== 'current') return;
-      save(result.value);
-      onDone?.();
+      settlePack(await saveArrived(state, made, result.value, () => !controller.signal.aborted));
       return;
     }
     setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, retry: true });
@@ -376,14 +389,15 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       return;
     }
     const downloaded = await client.downloadExport(created.value.id, undefined, state.sourceOfInvestigation(investigationId));
-    sendingNow.current = false;
-    setSending(false);
     if (downloaded.ok) {
-      if (!release(downloaded.value)) return;
+      if (!(await release(downloaded.value))) return;
+      stopSending({ kind: 'none' });
       onDone?.();
       onClose();
       return;
     }
+    sendingNow.current = false;
+    setSending(false);
     if (isAccessChanged(downloaded.failure)) {
       onClose();
       onAccessChanged();
@@ -422,8 +436,12 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const failure = outcome.kind === 'failed' ? outcome.failure : undefined;
   const problem = outcome.kind === 'cleared' || outcome.kind === 'withheld' || outcome.kind === 'unsent' ? '' : outcome.kind === 'picture-failed' ? PICTURE_FAILURE : outcome.kind === 'summary-refused' ? SUMMARY_REFUSED : failure === undefined ? '' : failureText(failure);
   const failed = outcome.kind !== 'none';
-  const notice: PackNoticeContent | undefined = !isPack ? undefined : sending ? CREATING_NOTICE : outcome.kind === 'pack-created' ? { tone: 'done', title: PACK_CREATED, ...(stored?.figures === undefined ? {} : { body: stored.figures }) } : outcome.kind === 'pack-failed' ? packFailureNotice(outcome.failure, viewCountsOf(view)) : undefined;
+  const summary = stored?.summary === undefined ? undefined : rows.content(stored.summary);
+  const figures = summary === undefined ? undefined : packFiguresLine(summary.detail.captured, summary.detail.absent.map((item) => item.count), EVIDENCE_NOTHING_ABSENT, EVIDENCE_ABSENT_INTRO);
   const created = outcome.kind === 'pack-created';
+  // what the pack holds is said only while it may be offered
+  const covered = created && held !== 'current';
+  const notice: PackNoticeContent | undefined = !isPack || covered ? undefined : sending ? CREATING_NOTICE : outcome.kind === 'pack-created' ? { tone: 'done', title: PACK_CREATED, ...(figures === undefined ? {} : { body: figures }) } : outcome.kind === 'pack-failed' ? packFailureNotice(outcome.failure, viewCountsOf(view)) : undefined;
   // counted as the file counts them: the masked properties of what is exported
   const masked = lock === 'policy' ? maskedFieldCountOf(view.nodes, view.edges) : undefined;
   const maskLine = !maskOn ? 'masking: off' : format === 'png' ? PICTURE_MASKED_LINE : masked !== undefined && masked > 0 ? policyMaskedLine(masked) : FILE_MASKED_LINE;
@@ -460,7 +478,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
             {lockSentence(availability.reason)}
           </p>
         ) : null}
-        {notice === undefined ? (
+        {notice === undefined && !covered ? (
           <>
           <div id={previewId} className="export-preview">
             <p className="export-preview-heading">{isPack ? PACK_PREVIEW_HEADING : PREVIEW_HEADING}</p>
@@ -492,14 +510,16 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           {outcome.kind === 'cleared' ? <ClearedLine text={clearedFileLine(outcome.why)} /> : null}
           {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
           {outcome.kind === 'unsent' ? <HeldUnavailable onRetry={() => void send()} /> : null}
-          {outcome.kind === 'withheld' && held === 'current' ? (
+          {outcome.kind === 'withheld' && held === 'current' && outcome.settings === settings ? (
             <button
               type="button"
               className="secondary"
               onClick={() => {
-                if (!release(outcome.file)) return;
-                onDone?.();
-                onClose();
+                void saveKept(state, outcome.file).then((released) => {
+                  if (!settle(released)) return;
+                  onDone?.();
+                  onClose();
+                });
               }}
             >
               {downloadLabel(format, maskOn)}
@@ -508,15 +528,15 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           </>
         ) : (
           <>
-            <PackNotice notice={notice} />
-            {created && stored !== undefined ? (
+            {notice === undefined ? null : <PackNotice notice={notice} />}
+            {created && !covered && stored !== undefined ? (
               <>
                 {download.kind === 'failed' ? <PackNotice notice={{ tone: 'error', title: download.title, ...(download.body === undefined ? {} : { body: download.body }) }} /> : null}
                 <div className="export-pack-links">
                   <Link to={`${INVESTIGATIONS_PATH}?tab=evidence`} onClick={onClose}>
                     {PACK_OPEN}
                   </Link>
-                  {download.kind === 'busy' || held !== 'current' ? null : (
+                  {download.kind === 'busy' ? null : (
                     <button type="button" disabled={download.kind === 'failed' && !download.retry} onClick={() => void downloadPack()}>
                       {PACK_DOWNLOAD}
                     </button>

@@ -81,8 +81,11 @@ export function standingOf(state: ClientState, made: Made): Exclude<Standing, 'c
 
 const PASSED: Judged = { withheld: undefined, checked: false };
 
-/** Reads the record again and, where a type is restricted for the person, everything named, and says whether what was made so may be used now. */
-export async function judge(state: ClientState, client: ApiClient | undefined, made: Made, named: NamedRefs | undefined): Promise<Judged> {
+/**
+ * Reads the record again and, where a type is restricted for the person, everything named, and says whether what was made so may be used now.
+ * `arrived` is for what has just come back from the server: its answer to this request is the check by reference.
+ */
+export async function judge(state: ClientState, client: ApiClient | undefined, made: Made, named: NamedRefs | undefined, { arrived = false } = {}): Promise<Judged> {
   const access = heldAccessOf(state);
   if (!access.watched()) return PASSED;
   // one whole retry where the access moves under the reads
@@ -91,7 +94,7 @@ export async function judge(state: ClientState, client: ApiClient | undefined, m
     if (!me.ok) return { withheld: 'unchecked', checked: false };
     const standing = standingOf(state, made);
     if (standing !== undefined) return { withheld: standing, checked: false };
-    if (!access.restricted(made.sourceId)) return PASSED;
+    if (arrived || !access.restricted(made.sourceId)) return PASSED;
     if (named === undefined || made.sourceId === null) return { withheld: 'unresolved', checked: false };
     if (client === undefined) return { withheld: 'unchecked', checked: false };
     const tag = me.value.sources.find((source) => source.sourceId === made.sourceId)?.access;

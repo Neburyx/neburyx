@@ -17,8 +17,8 @@ import { FilterBar } from './filter-bar.js';
 import { InvestigationsTable } from './investigations-table.js';
 import { EvidencePackDrawer } from './evidence-pack-drawer.js';
 import { EvidencePacksRolePanel, EvidencePacksTab } from './evidence-packs-tab.js';
-import { saveFile } from '../exports/save-file.js';
-import { onTagsChanged, useOffers } from '../access/held-access.js';
+import { useRows } from '../access/list-held.js';
+import { downloadListedPack } from '../access/packs-held.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { SavedViewsTab } from './saved-views-tab.js';
 import { useEvidencePacks } from './use-evidence-packs.js';
@@ -65,6 +65,8 @@ export function InvestigationsPage() {
   const [openPack, setOpenPack] = useState<{ readonly packId: string; readonly opener: HTMLElement | undefined } | undefined>(undefined);
   const [downloadFailure, setDownloadFailure] = useState<ApiFailure | undefined>(undefined);
   const { markChanged } = packs;
+  const clientState = useClientStateWhenProvided();
+  const access = useRows(clientState);
   const [downloading, setDownloading] = useState<string | undefined>(undefined);
   const downloadAbort = useRef<AbortController | undefined>(undefined);
   const { retry: reloadPacks } = packs;
@@ -80,37 +82,20 @@ export function InvestigationsPage() {
       downloadAbort.current = controller;
       setDownloadFailure(undefined);
       setDownloading(packId);
-      const sourceId = packs.state.items?.find((item) => item.packId === packId)?.sourceId;
-      void client.downloadEvidencePack(packId, controller.signal, sourceId).then((result) => {
+      const sourceId = packs.state.rows?.find((row) => row.id === packId)?.held.sourceId ?? undefined;
+      void downloadListedPack(clientState, client, packId, sourceId, controller.signal).then((result) => {
         if (controller.signal.aborted) return;
         downloadAbort.current = undefined;
         setDownloading(undefined);
-        // a file that may not be offered now is not saved: the row says the source is unavailable, and Download asks again
-        if (result.ok) {
-          if (sourceId === undefined || offered.current(sourceId)) saveFile(result.value);
-        }
-        else if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') markChanged(packId);
+        if (result.ok) return;
+        if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') markChanged(packId);
         else if (result.failure.code === 'NOT_FOUND') packGone();
         else setDownloadFailure(result.failure);
       });
     },
-    [client, markChanged, packGone, packs.state.items],
+    [clientState, client, markChanged, packGone, packs.state.rows],
   );
   useEffect(() => () => downloadAbort.current?.abort(), []);
-  // a download out when a source's access changes is cut off: what would arrive is not saved
-  const clientState = useClientStateWhenProvided();
-  const offers = useOffers();
-  const offered = useRef(offers.offerable);
-  offered.current = offers.offerable;
-  useEffect(() => {
-    if (clientState === undefined) return undefined;
-    return onTagsChanged(clientState, () => {
-      downloadAbort.current?.abort();
-      downloadAbort.current = undefined;
-      setDownloading(undefined);
-      setDownloadFailure(undefined);
-    });
-  }, [clientState]);
   const closePack = useCallback(() => {
     setOpenPack(undefined);
     setDownloadFailure(undefined);
@@ -118,7 +103,7 @@ export function InvestigationsPage() {
   // the page is inert while the drawer is open: the focus goes back to the row once the drawer has gone
   const lastOpener = useRef<HTMLElement | undefined>(undefined);
   // a list read again may no longer hold the open pack
-  const drawerGone = openPack !== undefined && packs.state.items !== undefined && !packs.state.items.some((item) => item.packId === openPack.packId);
+  const drawerGone = openPack !== undefined && packs.state.rows !== undefined && !packs.state.rows.some((row) => row.id === openPack.packId);
   useEffect(() => {
     if (drawerGone) setOpenPack(undefined);
   }, [drawerGone]);
@@ -132,8 +117,10 @@ export function InvestigationsPage() {
       lastOpener.current = undefined;
     }
   }, [openPack]);
-  const drawerPack = openPack === undefined ? undefined : packs.state.items?.find((item) => item.packId === openPack.packId);
-  const packsCount = packs.state.count === undefined ? undefined : `${packs.state.count.value}${packs.state.count.quality === 'exact' ? '' : '+'}`;
+  const drawerRow = openPack === undefined ? undefined : packs.state.rows?.find((row) => row.id === openPack.packId);
+  // a total counts rows that may not be shown, and where a type is restricted it is not said at all
+  const uncounted = access.restricted || packs.state.rows?.some((row) => access.content(row.held) === undefined) === true;
+  const packsCount = packs.state.count === undefined || uncounted ? undefined : `${packs.state.count.value}${packs.state.count.quality === 'exact' ? '' : '+'}`;
   const shell = useShellData();
   const person = answeredData(shell.me);
   const listedSources = answeredData(shell.sources)?.items ?? [];
@@ -479,13 +466,13 @@ export function InvestigationsPage() {
               : { id: TABS.evidence, label: packsCount === undefined ? TAB_EVIDENCE_PACKS : `${TAB_EVIDENCE_PACKS} (${packsCount})`, panel: <EvidencePacksTab packs={packs} onOpen={(packId, opener) => setOpenPack({ packId, opener })} onDownload={downloadPack} downloading={downloading} /> },
           ]}
         />
-      {drawerPack === undefined && downloadFailure !== undefined ? (
+      {drawerRow === undefined && downloadFailure !== undefined ? (
         <div className="investigations-failure">
           <p>{COULD_NOT_DOWNLOAD_PACK}</p>
           <FailureNotice failure={downloadFailure} />
         </div>
       ) : null}
-      {drawerPack === undefined ? null : <EvidencePackDrawer client={client} pack={drawerPack} onClose={closePack} onChanged={markChanged} onGone={packGone} onDownload={downloadPack} downloading={downloading} downloadFailure={downloadFailure} />}
+      {drawerRow === undefined ? null : <EvidencePackDrawer client={client} row={drawerRow} found={packs.state.changed.has(drawerRow.id)} onClose={closePack} onChanged={markChanged} onGone={packGone} onDownload={downloadPack} downloading={downloading} downloadFailure={downloadFailure} />}
     </section>
   );
 }

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import type { EvidencePackListItem, EvidencePackStatus } from '@neburyx/contracts';
-import { onTagsChanged } from '../access/held-access.js';
+import type { EvidencePackStatus } from '@neburyx/contracts';
+import { heldAccessOf } from '../access/held-access.js';
+import { onRowsOutOfDate } from '../access/list-held.js';
+import { madeOf } from '../access/gate.js';
+import { readPacks, type PackRow } from '../access/packs-held.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { boundedRead } from '../api/read-wait.js';
@@ -9,7 +12,9 @@ interface EvidencePacksState {
   /** Whether packs can be used: undefined while the status is read, `failure` when it could not be. */
   readonly status: EvidencePackStatus | undefined;
   readonly statusFailure: ApiFailure | undefined;
-  readonly items: readonly EvidencePackListItem[] | undefined;
+  readonly rows: readonly PackRow[] | undefined;
+  /** The packs a download or a read found changed since the list was read. */
+  readonly changed: ReadonlySet<string>;
   /** The count of the first page, kept while later pages are read so that it never goes down. */
   readonly count: { readonly value: number; readonly quality: string } | undefined;
   readonly nextCursor: string | null;
@@ -25,14 +30,14 @@ type Action =
   | { readonly type: 'status-failed'; readonly failure: ApiFailure }
   | { readonly type: 'first-started' }
   | { readonly type: 'dropped' }
-  | { readonly type: 'first-answered'; readonly items: readonly EvidencePackListItem[]; readonly count: EvidencePacksState['count']; readonly nextCursor: string | null }
+  | { readonly type: 'first-answered'; readonly rows: readonly PackRow[]; readonly count: EvidencePacksState['count']; readonly nextCursor: string | null }
   | { readonly type: 'more-started' }
-  | { readonly type: 'more-answered'; readonly items: readonly EvidencePackListItem[]; readonly nextCursor: string | null }
+  | { readonly type: 'more-answered'; readonly rows: readonly PackRow[]; readonly nextCursor: string | null }
   | { readonly type: 'failed'; readonly where: 'first' | 'more'; readonly failure: ApiFailure }
   | { readonly type: 'mark-changed'; readonly packId: string }
   | { readonly type: 'focus-taken' };
 
-const INITIAL: EvidencePacksState = { status: undefined, statusFailure: undefined, items: undefined, count: undefined, nextCursor: null, loading: false, loadingMore: false, failure: undefined, focusId: undefined };
+const INITIAL: EvidencePacksState = { status: undefined, statusFailure: undefined, rows: undefined, changed: new Set(), count: undefined, nextCursor: null, loading: false, loadingMore: false, failure: undefined, focusId: undefined };
 
 function reduce(state: EvidencePacksState, action: Action): EvidencePacksState {
   switch (action.type) {
@@ -45,15 +50,15 @@ function reduce(state: EvidencePacksState, action: Action): EvidencePacksState {
     case 'first-started':
       return { ...state, loading: true, loadingMore: false, failure: undefined };
     case 'first-answered':
-      return { ...state, items: action.items, count: action.count ?? state.count, nextCursor: action.nextCursor, loading: false, loadingMore: false, failure: undefined, focusId: undefined };
+      return { ...state, rows: action.rows, changed: new Set(), count: action.count ?? state.count, nextCursor: action.nextCursor, loading: false, loadingMore: false, failure: undefined, focusId: undefined };
     case 'more-started':
       return { ...state, loadingMore: true, failure: undefined };
     case 'more-answered':
-      return { ...state, items: [...(state.items ?? []), ...action.items], nextCursor: action.nextCursor, loadingMore: false, failure: undefined, focusId: action.items[0]?.packId };
+      return { ...state, rows: [...(state.rows ?? []), ...action.rows], nextCursor: action.nextCursor, loadingMore: false, failure: undefined, focusId: action.rows[0]?.id };
     case 'failed':
       return { ...state, loading: false, loadingMore: false, failure: { where: action.where, failure: action.failure } };
     case 'mark-changed':
-      return { ...state, items: state.items?.map((item) => (item.packId === action.packId ? { ...item, signature: 'stored-copy-changed' } : item)) };
+      return { ...state, changed: new Set([...state.changed, action.packId]) };
     case 'focus-taken':
       return { ...state, focusId: undefined };
     default: {
@@ -98,23 +103,32 @@ export function useEvidencePacks(client: ApiClient, shown: boolean): EvidencePac
     const mine = generation.current;
     moreInFlight.current = false;
     dispatch({ type: 'first-started' });
-    void boundedRead((signal) => client.listEvidencePacks({}, signal)).then((result) => {
+    void boundedRead((signal) => readPacks(client, {}, signal)).then((result) => {
       if (generation.current !== mine) return;
-      if (result.ok) dispatch({ type: 'first-answered', items: result.value.items, count: result.value.count === undefined ? undefined : { value: result.value.count.value ?? 0, quality: result.value.count.quality }, nextCursor: result.value.nextCursor });
+      if (result.ok) dispatch({ type: 'first-answered', rows: result.value.rows, count: result.value.count === undefined ? undefined : { value: result.value.count.value ?? 0, quality: result.value.count.quality }, nextCursor: result.value.nextCursor });
       else dispatch({ type: 'failed', where: 'first', failure: result.failure });
     });
   }, [client]);
 
-  // a change of what a source allows drops the list, its count and the row an open pack is read from, and the list is asked for again
+  // a change of what a listed source allows drops the list, its count and the row an open pack is read from, and the list is asked for again
   const clientState = useClientStateWhenProvided();
+  const reload = useCallback(() => {
+    if (!requested.current) return;
+    dispatch({ type: 'dropped' });
+    loadFirst();
+  }, [loadFirst]);
   useEffect(() => {
     if (clientState === undefined) return undefined;
-    return onTagsChanged(clientState, () => {
-      if (!requested.current) return;
-      dispatch({ type: 'dropped' });
-      loadFirst();
-    });
-  }, [clientState, loadFirst]);
+    return onRowsOutOfDate(clientState, () => latest.current.rows?.map((row) => row.held) ?? [], reload);
+  }, [clientState, reload]);
+  // where a type is restricted, equal tags are not enough to show the rows again: coming back to the tab reads them anew
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    const returned = shown && !wasShown.current;
+    wasShown.current = shown;
+    const access = clientState === undefined ? undefined : heldAccessOf(clientState);
+    if (returned && latest.current.rows?.some((row) => access?.restricted(madeOf(row.held).sourceId) === true) === true) reload();
+  }, [shown, clientState, reload]);
 
   const available = state.status?.available === true;
   useEffect(() => {
@@ -137,10 +151,10 @@ export function useEvidencePacks(client: ApiClient, shown: boolean): EvidencePac
     const mine = generation.current;
     dispatch({ type: 'more-started' });
     const cursor = held.nextCursor;
-    void boundedRead((signal) => client.listEvidencePacks({ cursor }, signal)).then((result) => {
+    void boundedRead((signal) => readPacks(client, { cursor }, signal)).then((result) => {
       if (generation.current !== mine) return;
       moreInFlight.current = false;
-      if (result.ok) dispatch({ type: 'more-answered', items: result.value.items, nextCursor: result.value.nextCursor });
+      if (result.ok) dispatch({ type: 'more-answered', rows: result.value.rows, nextCursor: result.value.nextCursor });
       else if (result.failure.code === 'CURSOR_INVALIDATED') loadFirst();
       else dispatch({ type: 'failed', where: 'more', failure: result.failure });
     });

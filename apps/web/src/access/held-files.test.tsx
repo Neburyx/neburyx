@@ -20,7 +20,7 @@ import { packEdge, packNode, packOf, PACKS } from '../table/table-kit.js';
 import type { ListedTable } from '../table/table-csv.js';
 import { TableCsvAnnouncer, TableCsvSection } from '../table/table-csv-section.js';
 import { CLEARED_LINE, HELD_RETRY, UNCHECKED_LINE } from './copy.js';
-import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS } from './held-kit.js';
+import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 import { refReads } from './held-restricted-kit.js';
 
 const UNREACHABLE = 'The source did not answer. Try again shortly.';
@@ -119,7 +119,9 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     const box = within(screen.getByRole('dialog'));
     await userEvent.click(box.getByRole('button', { name: 'Mask critical fields' }));
     await userEvent.click(box.getAllByRole('button', { name: /^Download/ })[0] as HTMLElement);
-    expect(clicks).not.toHaveBeenCalled();
+    await settle();
+    // the file under the new setting is asked for: nothing kept is saved
+    expect(h.downloads).toHaveBeenCalledTimes(2);
   });
 
   it('offers nothing while the record cannot be read', async () => {
@@ -225,7 +227,8 @@ describe('the evidence packs listed, when access changes', () => {
   async function page({ untagged = false, download = undefined as (() => Promise<ApiResult<DownloadedFile>>) | undefined } = {}) {
     savingSpy();
     const state = createClientState();
-    const lists = vi.fn(() => ok<EvidencePackList>({ items: [item], nextCursor: null, count: { value: 1, quality: 'exact', scope: 'evidence-packs' } }));
+    // a row carries the tags it was read under, and none while the source has none
+    const lists = vi.fn(() => ok<EvidencePackList>({ items: [untagged && lists.mock.calls.length === 1 ? item : under(item, TAGS)], nextCursor: null, count: { value: 1, quality: 'exact', scope: 'evidence-packs' } }));
     const client = { ...pagedClient(rowsOf(1), viewsOf(1)).client, evidencePackStatus: () => ok({ available: true as const }), listEvidencePacks: lists, ...(download === undefined ? {} : { downloadEvidencePack: download }) };
     const record = heldRecord(state, { second: 'b' });
     await settle();
@@ -278,7 +281,7 @@ describe('the evidence packs listed, when access changes', () => {
     expect(h.lists).toHaveBeenCalledTimes(2);
   });
 
-  it('keep the file of a download that arrives while the source has no tag', async () => {
+  it('keep nothing of a listed pack that arrives while the source has no tag: the next press asks again', async () => {
     const answer = deferred<ApiResult<DownloadedFile>>();
     const download = vi.fn(() => answer.promise);
     const h = await page({ download });
@@ -288,7 +291,8 @@ describe('the evidence packs listed, when access changes', () => {
     expect(clicks).not.toHaveBeenCalled();
     await h.record.change(TAGS);
     await h.press();
-    expect(download).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(download).toHaveBeenCalledTimes(2);
     expect(clicks).toHaveBeenCalledTimes(1);
   });
 

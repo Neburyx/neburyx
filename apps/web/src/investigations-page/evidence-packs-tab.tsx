@@ -37,7 +37,9 @@ import {
   evidenceOpenLabel,
   evidenceRetentionUntil,
 } from './copy.js';
-import { useOffers } from '../access/held-access.js';
+import { madeOf } from '../access/gate.js';
+import { useRows } from '../access/list-held.js';
+import { useClientStateWhenProvided } from '../state/context.js';
 import { HeldUnavailable } from '../access/held-notice.js';
 import { packSize, utcDate } from './evidence-format.js';
 import type { EvidencePacks } from './use-evidence-packs.js';
@@ -96,7 +98,7 @@ function UnavailablePanel({ reason }: { readonly reason: string }) {
 export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { readonly downloading?: string | undefined; readonly packs: EvidencePacks; readonly onOpen?: ((packId: string, opener: HTMLElement) => void) | undefined; readonly onDownload?: ((packId: string) => void) | undefined }) {
   const { state, showMore, retry, retryStatus, focusTaken } = packs;
   const table = useRef<HTMLTableElement>(null);
-  const access = useOffers();
+  const access = useRows(useClientStateWhenProvided());
 
   useEffect(() => {
     if (state.focusId === undefined) return;
@@ -120,7 +122,7 @@ export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { r
   if (state.status === undefined) return <WaitingLine word={EVIDENCE_LOADING} />;
   if (!state.status.available) return <UnavailablePanel reason={state.status.reason} />;
 
-  const items = state.items;
+  const items = state.rows;
   return (
     <div className="investigations-views">
       {state.failure === undefined ? null : (
@@ -178,18 +180,25 @@ export function EvidencePacksTab({ packs, onOpen, onDownload, downloading }: { r
                     </td>
                   </tr>
                 ) : (
-                  items.map((pack) => {
-                    const changed = pack.signature === 'stored-copy-changed';
+                  items.map((row) => {
+                    const pack = access.content(row.held);
                     // the row's words are the source's: while it may not be offered the row says only that
-                    if (!access.offerable(pack.sourceId)) {
+                    if (pack === undefined) {
                       return (
-                        <tr key={pack.packId}>
+                        <tr key={row.id}>
                           <td colSpan={7}>
-                            <HeldUnavailable onRetry={access.reread} />
+                            <HeldUnavailable
+                              onRetry={() => {
+                                access.reread();
+                                // a row that came without tags can only be read again
+                                if (madeOf(row.held).under === undefined) retry();
+                              }}
+                            />
                           </td>
                         </tr>
                       );
                     }
+                    const changed = pack.signature === 'stored-copy-changed' || state.changed.has(row.id);
                     return (
                       <tr key={pack.packId}>
                         <td>

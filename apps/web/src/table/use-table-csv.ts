@@ -1,10 +1,11 @@
 import { useCallback, useEffect } from 'react';
 import type { TableTab } from '@neburyx/contracts';
-import type { ApiClient } from '../api/client.js';
+import type { ApiClient, DownloadedFile } from '../api/client.js';
 import type { BannerController } from '../banner/banner-controller.js';
 import { keyAfter, newExportKey } from '../exports/export-attempt.js';
 import { showDownloadRefused, showDownloadSourceChanged } from '../exports/refused-banner.js';
-import { saveFile } from '../exports/save-file.js';
+import { releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
+import type { Held } from '../access/gate.js';
 import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
 import type { Made, OutOfDate } from '../access/held-made.js';
 import type { ClientState } from '../state/client-state.js';
@@ -26,6 +27,8 @@ interface ReadyFile {
   readonly expiresAt: number;
   /** The access it was asked for under. */
   readonly made: Made;
+  /** The bytes of a download that could not be checked as they arrived. */
+  readonly kept?: Held<DownloadedFile>;
 }
 
 /** The copy and export of the open investigation's table: kept while the menu is closed, so the ready file is offered again when it opens. */
@@ -90,7 +93,6 @@ interface Deps {
   /** Export cannot be used now (a Viewer, no listed row, no investigation): Export again then only opens the menu. */
   readonly blocked: boolean;
   readonly writeText?: (text: string) => Promise<void>;
-  readonly save?: typeof saveFile;
 }
 
 const clipboardWrite = (text: string): Promise<void> => navigator.clipboard.writeText(text);
@@ -102,7 +104,6 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
   const csv = useStoreSelector(store, (held) => held);
   const menuOpen = useStoreSelector(state.presentation.view, (view) => view.tableColumnsOpen);
   const write = deps.writeText ?? clipboardWrite;
-  const save = deps.save ?? saveFile;
 
   const copy = useCallback(async () => {
     if (listed === undefined) return;
@@ -172,12 +173,20 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     // a download starting ends the line of the last one that failed
     update(store, (held) => (held.exporting.kind === 'ready' && held.exporting.downloadFailed === true ? { exporting: { ...held.exporting, downloadFailed: false } } : {}));
     const { investigationId } = store.getState();
+    const wanted = (): boolean => store.getState().ready === ready;
+    // a file made under other access is dropped with its line; one that cannot be judged now stays, not offered
+    const settle = (released: Released): void => {
+      if (released.saved || released.why === 'not-wanted' || !wanted()) return;
+      if (released.why === 'unchecked') update(store, () => ({ ready: { ...ready, kept: released.kept } }));
+      else dropFile(store, released.why);
+    };
+    if (ready.kept !== undefined && releasesKept(state, ready.made.sourceId)) {
+      settle(await saveKept(state, ready.kept, wanted));
+      return;
+    }
     const file = await client.downloadExport(ready.id, undefined, investigationId === null ? undefined : state.sourceOfInvestigation(investigationId));
     if (file.ok) {
-      // a file made under other access is dropped with its line; one that cannot be judged now stays, not offered
-      const standing = heldAccessOf(state).standing(ready.made);
-      if (standing === 'current') save(file.value);
-      else if (isOutOfDate(standing)) dropFile(store, standing);
+      settle(await saveArrived(state, ready.made, file.value, wanted));
       return;
     }
     const { failure } = file;
@@ -198,7 +207,7 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
     }
     // any other failure leaves the file kept: the box stays with Download CSV, which tries again, and says so
     update(store, (held) => (held.ready === ready && held.exporting.kind === 'ready' ? { exporting: { ...held.exporting, downloadFailed: true }, ...say(held, CSV_WORDS.downloadFailed.join(' ')) } : {}));
-  }, [store, client, save, banner, exportAgain]);
+  }, [state, store, client, banner, exportAgain]);
 
   // Export again opened the menu: export what is listed now, once, unless Export cannot be used now
   useEffect(() => {

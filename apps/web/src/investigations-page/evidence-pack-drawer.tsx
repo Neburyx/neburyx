@@ -37,7 +37,10 @@ import {
   evidenceValuesNotShown,
 } from './copy.js';
 import { utcDate } from './evidence-format.js';
-import { useOffers } from '../access/held-access.js';
+import type { Held } from '../access/gate.js';
+import { useRows } from '../access/list-held.js';
+import { readPackSummary, type PackRow } from '../access/packs-held.js';
+import { useClientStateWhenProvided } from '../state/context.js';
 import { HeldUnavailable } from '../access/held-notice.js';
 
 const FOCUSABLE = 'button:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
@@ -51,11 +54,13 @@ function countLabel(count: Count): string {
   return count.quality === 'estimated' ? `~${count.value} · estimated` : `≥ ${count.value} · lower bound`;
 }
 
-type Read = { readonly state: 'loading' } | { readonly state: 'failed'; readonly failure: ApiFailure } | { readonly state: 'done'; readonly summary: EvidencePackSummary };
+type Read = { readonly state: 'loading' } | { readonly state: 'failed'; readonly failure: ApiFailure } | { readonly state: 'done'; readonly summary: Held<EvidencePackSummary> };
 
 export interface EvidencePackDrawerProps {
   readonly client: ApiClient;
-  readonly pack: EvidencePackListItem;
+  readonly row: PackRow;
+  /** A download or a read found the stored copy changed. */
+  readonly found: boolean;
   readonly onClose: () => void;
   /** The stored copy was found changed by this read: the list marks the pack. */
   readonly onChanged: (packId: string) => void;
@@ -68,14 +73,16 @@ export interface EvidencePackDrawerProps {
 }
 
 /** The detail of one pack in a drawer from the right: what it captured, what it does not hold and how to check it; a pack whose stored copy changed shows the record only. */
-export function EvidencePackDrawer({ client, pack, onClose, onChanged, onGone, onDownload, downloading, downloadFailure }: EvidencePackDrawerProps) {
+export function EvidencePackDrawer({ client, row, found, onClose, onChanged, onGone, onDownload, downloading, downloadFailure }: EvidencePackDrawerProps) {
   const drawer = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const [read, setRead] = useState<Read>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const changed = pack.signature === 'stored-copy-changed';
-  const access = useOffers();
-  const offered = access.offerable(pack.sourceId);
+  const access = useRows(useClientStateWhenProvided());
+  const pack = access.content(row.held);
+  const offered = pack !== undefined;
+  const changed = found || pack?.signature === 'stored-copy-changed';
+  const { id: packId, held } = row;
 
   useEffect(() => {
     const behind = document.querySelectorAll(`[${KEY_SCOPE_ATTRIBUTE}="workspace"], [${DIALOG_BEHIND_ATTRIBUTE}]`);
@@ -96,15 +103,15 @@ export function EvidencePackDrawer({ client, pack, onClose, onChanged, onGone, o
     }
     const controller = new AbortController();
     setRead({ state: 'loading' });
-    void client.evidencePackSummary(pack.packId, controller.signal, pack.sourceId).then((result) => {
+    void readPackSummary(client, packId, controller.signal, held.sourceId ?? undefined).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) setRead({ state: 'done', summary: result.value });
-      else if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') onChanged(pack.packId);
+      else if (result.failure.code === 'EVIDENCE_PACK_DAMAGED') onChanged(packId);
       else if (result.failure.code === 'NOT_FOUND') onGone();
       else setRead({ state: 'failed', failure: result.failure });
     });
     return () => controller.abort();
-  }, [client, pack.packId, changed, offered, onChanged, onGone, attempt]);
+  }, [client, packId, held, changed, offered, onChanged, onGone, attempt]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') {
@@ -127,7 +134,7 @@ export function EvidencePackDrawer({ client, pack, onClose, onChanged, onGone, o
     }
   };
 
-  const summary = read.state === 'done' ? read.summary : undefined;
+  const summary = read.state === 'done' && offered ? access.content(read.summary) : undefined;
   return createPortal(
     <div className="evidence-drawer-scrim" onClick={(event) => (event.target === event.currentTarget ? onClose() : undefined)}>
       <div ref={drawer} className="evidence-drawer" role="dialog" aria-modal="true" aria-labelledby={headingId} tabIndex={-1} onKeyDown={onKeyDown}>
@@ -135,9 +142,9 @@ export function EvidencePackDrawer({ client, pack, onClose, onChanged, onGone, o
           <div>
             <p className="evidence-drawer-kind">{EVIDENCE_DRAWER_KIND}</p>
             <h2 id={headingId} className="evidence-drawer-title">
-              {offered ? pack.title : null}
+              {pack?.title}
             </h2>
-            {offered ? <p className="evidence-drawer-sub">{evidenceCreatedLine(pack.ref, utcDateTime(pack.createdAtUtc), pack.createdBy)}</p> : null}
+            {pack === undefined ? null : <p className="evidence-drawer-sub">{evidenceCreatedLine(pack.ref, utcDateTime(pack.createdAtUtc), pack.createdBy)}</p>}
           </div>
           <button type="button" className="sheet-close evidence-drawer-close" aria-label={EVIDENCE_DRAWER_CLOSE} onClick={onClose}>
             <UiIcon name="close" />
@@ -166,7 +173,7 @@ export function EvidencePackDrawer({ client, pack, onClose, onChanged, onGone, o
               ) : null}
             </div>
           ) : null}
-          {summary === undefined ? null : (
+          {summary === undefined || pack === undefined ? null : (
             <>
               <p className="evidence-drawer-signing">
                 <span className="evidence-packs-chip evidence-packs-chip-signed">{EVIDENCE_SIGNED}</span> {evidenceSigningLine(summary.manifest.signingKeyId, summary.sourceId, summary.detail.serverVersion)}
@@ -222,7 +229,7 @@ export function EvidencePackDrawer({ client, pack, onClose, onChanged, onGone, o
             <button type="button" className="secondary" onClick={onClose}>
               {EVIDENCE_DRAWER_CLOSE}
             </button>
-            <button type="button" className="primary" disabled={changed || !offered || read.state !== 'done' || downloading !== undefined} aria-busy={downloading === pack.packId ? true : undefined} onClick={() => onDownload(pack.packId)}>
+            <button type="button" className="primary" disabled={changed || !offered || read.state !== 'done' || downloading !== undefined} aria-busy={downloading === packId ? true : undefined} onClick={() => onDownload(packId)}>
               {EVIDENCE_DRAWER_DOWNLOAD}
             </button>
           </div>
