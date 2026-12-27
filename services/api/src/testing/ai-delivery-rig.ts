@@ -170,6 +170,8 @@ export interface DeliveryRigOptions {
   readonly watchlists?: WatchlistRegistry;
   /** More of the second entity type's mapping. */
   readonly gadgetMapping?: Readonly<Record<string, unknown>>;
+  /** Waited for after each change of a run that is kept in memory. */
+  readonly runWritten?: () => Promise<void>;
   /** What the source makes of an answer before it sends it, once the investigation is open. */
   readonly tamper?: (outcome: ExecuteOutcome, call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome>;
   /** The mapping declares the types `vault` and `STORED_IN` beside its own. */
@@ -192,6 +194,27 @@ export interface DeliveryRigOptions {
   readonly instructions?: string;
   /** Settings of the extension beside the rig's own, or in place of them. */
   readonly env?: Readonly<Record<string, string>>;
+}
+
+/** The store of runs, telling after each call that changed what a run holds; a renewed lease changes nothing a person is answered. */
+function watched<T extends { readonly rows: ReadonlyMap<string, unknown> }>(store: T, written: (() => Promise<void>) | undefined): T {
+  if (written === undefined) return store;
+  let seen = '';
+  return new Proxy(store, {
+    get: (target, key) => {
+      const value: unknown = Reflect.get(target, key);
+      if (typeof value !== 'function') return value;
+      return async (...args: unknown[]) => {
+        const result: unknown = await Reflect.apply(value, target, args);
+        const held = JSON.stringify([...target.rows.values()], (name, field: unknown) => (name === 'leaseUntilMs' ? undefined : field));
+        if (held !== seen) {
+          seen = held;
+          await written();
+        }
+        return result;
+      };
+    },
+  });
 }
 
 /** The real application, mounted through the real profile mount with the real enterprise extension (Ask, the summary and the assistant on), a stub provider, and the writer the test gives as the durable writer of the extension. */
@@ -246,7 +269,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     summaryRunStore: () => summaryRuns,
     runStore: () => ({ record: async (run: unknown) => void askRuns.push(run), close: async () => undefined }),
     agentStores: {
-      runStore: () => ({ ...agentRuns, close: async () => undefined }),
+      runStore: () => ({ ...watched(agentRuns, options.runWritten), close: async () => undefined }),
       auditReader: () => ({ read: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }), close: async () => undefined }),
     },
   };

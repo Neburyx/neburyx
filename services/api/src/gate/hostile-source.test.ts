@@ -22,7 +22,7 @@ import { FUZZ_ENTITIES, FUZZ_MAPPING, FUZZ_RELATIONSHIPS, FUZZ_SOURCE, FUZZ_TEXT
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { ANSWERINGS, hostileSource, knownBy, type Answering, type HiddenRecord } from '../testing/hostile-source.js';
 import { READ_CASES } from '../testing/masking-sweep.js';
-import { differing, given, holding, outcomes, recorder, type Answer, type Drive } from '../testing/observed.js';
+import { differing, given, holding, outcomes, recorder, stable, type Answer, type Drive } from '../testing/observed.js';
 import { fixtureList } from '../testing/watchlists.js';
 import { createWatchlistRegistry } from '../watchlists/registry.js';
 
@@ -40,9 +40,6 @@ function logsOf(lines: readonly string[]): Record<string, unknown> {
   const refusal = (line: string): boolean => line.includes('"event":"gate.hidden_record"');
   return { 'a log line': lines.filter((line) => !refusal(line)), [WARNINGS]: lines.filter(refusal) };
 }
-
-/** The line a status poll leaves. How many polls a run is waited for with is a matter of time, so these lines are searched and not compared. */
-const isPollLine = (line: string): boolean => line.includes('"event":"request.completed","method":"GET","route":"/v1/agent/investigations/:id/runs/:runId","statusCode":200');
 
 const without = (drive: Drive, place: string): Drive => ({ ...drive, kept: Object.fromEntries(Object.entries(drive.kept).filter(([where]) => where !== place)) });
 
@@ -473,10 +470,9 @@ type Asks = ReturnType<typeof recorder>['asks'];
 interface AiHarness {
   readonly rig: Delivery;
   readonly writer: ReturnType<typeof selectiveWriter>;
-  readonly polled: { readonly statusCode: number; readonly body: string }[];
-  /** The status answered as each read of the run is, which is at the same points of every drive over the same source. */
-  readonly atReads: { readonly statusCode: number; readonly body: string }[];
-  readonly beforeRead: (does: () => Promise<void>) => void;
+  /** The status answered after each change of the run, which is every status the drive's run can be answered with. */
+  readonly atWrites: { readonly status: number; readonly headers: Readonly<Record<string, unknown>>; readonly body: string }[];
+  readonly onWrite: (does: () => Promise<void>) => void;
 }
 
 interface AiPath {
@@ -493,7 +489,7 @@ const single = (path: Path): AiPath => ({
   },
 });
 
-const AT_READS = 'a status answered as a read of the run was';
+const AT_WRITES = 'a status answered after a change of the run';
 const ENDED: readonly string[] = AGENT_RUN_ENDED_STATES;
 const VIEW_KEYS = ['W-1', 'W-2'].map((stableId) => entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId }));
 
@@ -517,29 +513,21 @@ const MORE: readonly AiPath[] = [
   }),
   {
     name: 'an agent run',
-    prepare: ({ rig, writer, polled, atReads, beforeRead }) =>
+    prepare: ({ rig, writer, atWrites, onWrite }) =>
       Promise.resolve(async (asks) => {
         const runs = `/v1/agent/investigations/${rig.investigationId}/runs`;
         const lists = `/v1/investigations/${rig.investigationId}`;
         let run = '';
-        beforeRead(async () => {
+        onWrite(async () => {
           const [id] = rig.agentRuns.rows.keys();
-          if (id !== undefined) atReads.push(await rig.get(`${runs}/${id}`));
+          if (id === undefined) return;
+          const { statusCode, headers, body } = await rig.get(`${runs}/${id}`);
+          atWrites.push({ status: statusCode, headers: stable(headers), body });
         });
         const begun = await asks('start a run', () => rig.post(runs, { sourceId: 'demo', selection: VIEW_KEYS.slice(0, 1) }, { 'idempotency-key': randomUUID() }));
         run = `${runs}/${agentRunStartResponseSchema.parse(begun.json()).runId}`;
         await asks('a run to its end', async () => {
-          await expect
-            .poll(
-              async () => {
-                const status = await rig.get(run);
-                polled.push(status);
-                return ENDED.includes(agentRunStatusResponseSchema.parse(status.json()).state);
-              },
-              { timeout: 10_000 },
-            )
-            .toBe(true);
-          await expect.poll(() => [...rig.events, ...writer.stored].some((event) => event.action === 'agent.run.closed')).toBe(true);
+          await expect.poll(() => [...rig.events, ...writer.stored].some((event) => event.action === 'agent.run.closed'), { timeout: 10_000 }).toBe(true);
           return rig.get(run);
         });
         const runId = run.slice(run.lastIndexOf('/') + 1);
@@ -590,9 +578,8 @@ async function aiPath(record: HiddenRecord, path: AiPath, answering: Answering):
   const logs: string[] = [];
   const writer = selectiveWriter();
   const queued: AuditEvent[] = [];
-  const polled: AiHarness['polled'] = [];
-  const atReads: AiHarness['atReads'] = [];
-  let beforeRead = (): Promise<void> => Promise.resolve();
+  const atWrites: AiHarness['atWrites'] = [];
+  let onWrite = (): Promise<void> => Promise.resolve();
   const rig = await startDeliveryRig(writer, {
     vault: true,
     agent: true,
@@ -604,20 +591,16 @@ async function aiPath(record: HiddenRecord, path: AiPath, answering: Answering):
     principals: { resolve: () => Promise.resolve({ ...LOCAL_IDENTITY.principal, role: 'administrator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] }) },
     policy: savedWorkPolicy(),
     declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']) }),
-    tamper: async (outcome, call) => {
-      if (!armed) return outcome;
-      await beforeRead();
-      return source.answer(outcome, call);
-    },
+    runWritten: () => onWrite(),
+    tamper: (outcome, call) => (armed ? source.answer(outcome, call) : outcome),
   });
   try {
     const perform = await path.prepare({
       rig,
       writer,
-      polled,
-      atReads,
-      beforeRead: (does) => {
-        beforeRead = does;
+      atWrites,
+      onWrite: (does) => {
+        onWrite = does;
       },
     });
     logs.length = 0;
@@ -626,13 +609,14 @@ async function aiPath(record: HiddenRecord, path: AiPath, answering: Answering):
     await perform(asks);
     // what a turn keeps is written after its answer
     expect(await rig.recordsWritten()).toBe(0);
-    expect([...polled, ...atReads].filter((status) => status.statusCode !== 200)).toEqual([]);
+    // a run is not found until it is released, and from then on every status of it is answered
+    const released = atWrites.findIndex((answered) => answered.status === 200);
+    expect(atWrites.slice(released).filter((answered) => answered.status !== 200)).toEqual([]);
     return {
       answers,
-      seen: { 'a polled status': polled.map((status) => status.body), 'the log line of a status poll': logs.filter(isPollLine) },
       kept: {
-        ...logsOf(logs.filter((line) => !isPollLine(line))),
-        [AT_READS]: atReads.map((status) => status.body),
+        ...logsOf(logs),
+        [AT_WRITES]: atWrites,
         'an audit event': [...rig.events, ...writer.stored, ...queued],
         'what was sent to the model': rig.stub.bodies,
         'what the threads hold': rig.threadsKept(),
@@ -723,22 +707,27 @@ describe('a source that answers with hidden records whatever a statement asks', 
     expect(holds(paged)).toThrow();
   });
 
-  it('reports a count planted in a status answered while a run was reading', async () => {
+  it('reports a count or a header planted in one status answered while a run was running', async () => {
     const { app } = relationshipRecord();
     const path = AI_PATHS.find(({ name }) => name === 'an agent run');
     if (path === undefined) throw new Error('an agent run is among the paths');
     const [failing, hidden] = [await aiPath(app, path, 'failing'), await aiPath(app, path, 'hidden')];
-    const statuses = z.array(z.string()).parse(hidden.kept[AT_READS]);
-    expect(statuses.map((body) => agentRunStatusResponseSchema.parse(JSON.parse(body)).state)).toContain('running');
+    const statuses = z.array(z.strictObject({ status: z.number(), headers: z.record(z.string(), z.unknown()), body: z.string() })).parse(hidden.kept[AT_WRITES]);
+    const states = statuses.map(({ status, body }) => (status === 200 ? agentRunStatusResponseSchema.parse(JSON.parse(body)) : undefined));
     expect(differing(without(failing, WARNINGS), without(hidden, WARNINGS))).toEqual([]);
 
-    const [first = '', ...rest] = statuses;
-    const status = agentRunStatusResponseSchema.parse(JSON.parse(first));
-    const rows = status.usage.rows;
-    const counted = JSON.stringify({ ...status, usage: { ...status.usage, rows: { ...rows, used: (rows.used ?? 0) + 1 } } });
-    const planted: Drive = { ...hidden, kept: { ...hidden.kept, [AT_READS]: [counted, ...rest] } };
-    expect(holding(knownBy(app), planted)).toEqual([]);
-    expect(differing(without(failing, WARNINGS), without(planted, WARNINGS))).toEqual([AT_READS]);
+    const at = states.findIndex((each) => each?.state === 'running');
+    const running = states[at];
+    const answered = statuses[at];
+    if (running === undefined || answered === undefined) throw new Error('a status of the run while it ran is among them');
+    const rows = running.usage.rows;
+    const counted = { ...answered, body: JSON.stringify({ ...running, usage: { ...running.usage, rows: { ...rows, used: (rows.used ?? 0) + 1 } } }) };
+    const headed = { ...answered, headers: { ...answered.headers, 'x-left-out': '1' } };
+    for (const planted of [counted, headed]) {
+      const changed: Drive = { ...hidden, kept: { ...hidden.kept, [AT_WRITES]: statuses.with(at, planted) } };
+      expect(holding(knownBy(app), changed)).toEqual([]);
+      expect(differing(without(failing, WARNINGS), without(changed, WARNINGS))).toEqual([AT_WRITES]);
+    }
   }, 60_000);
 
   it('reports a hidden relationship that is shown by its type and its ends alone', () => {

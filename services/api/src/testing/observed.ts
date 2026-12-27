@@ -102,7 +102,7 @@ const replaced = (text: string): string => VOLATILE_TEXT.reduce((result, [patter
 
 /** The headers that say when an answer was sent and how long it is in bytes, which its body is compared for. */
 const UNSTABLE_HEADERS = new Set(['date', 'content-length']);
-const stable = (headers: Readonly<Record<string, unknown>>) => Object.fromEntries(Object.entries(headers).filter(([name]) => !UNSTABLE_HEADERS.has(name)));
+export const stable = (headers: Readonly<Record<string, unknown>>) => Object.fromEntries(Object.entries(headers).filter(([name]) => !UNSTABLE_HEADERS.has(name)));
 
 const answeredAs = (drive: Drive, among: ReadonlySet<string>) => drive.answers.filter((answer) => among.has(answer.name)).map((answer) => ({ name: answer.name, status: answer.status, headers: comparable(stable(answer.headers)), body: comparable(answer.body) }));
 
