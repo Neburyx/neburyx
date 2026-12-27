@@ -158,7 +158,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'ee/ask/src/assistant/screening-offer.ts': view(1, api('registry/route-catalogs.test.ts', 'offer screening for the types the person may see and for no other')),
   'ee/ask/src/assistant/screening-route.ts': stored(1, STORED_SCREENING),
   'ee/ask/src/assistant/starter-production.ts': view(1, CATALOGS),
-  'ee/ask/src/assistant/told.ts': view(4, CATALOGS, PROGRESS, ee('assistant/follow-up.test.ts', 'offers no choice that names a type hidden from the person'), ee('assistant/told.test.ts', 'leaves out a record of a hidden type')),
+  'ee/ask/src/assistant/told.ts': view(4, CATALOGS, PROGRESS, ee('assistant/follow-up.test.ts', 'offers no choice that names a type hidden from the person'), ee('assistant/told.test.ts', 'keeps only what a read returns')),
   'ee/ask/src/assistant/tool-answer.ts': view(7, CATALOGS, DRAFTS),
   'ee/ask/src/assistant/tool-step.ts': view(5, CATALOGS, TYPOLOGY, PROGRESS, ee('assistant/summary-tool.test.ts', 'gives the summarizer the names of the hidden types of the person, and no name when nothing is hidden')),
   'ee/ask/src/assistant/turn-outcome.ts': view(1, CATALOGS, TYPOLOGY),

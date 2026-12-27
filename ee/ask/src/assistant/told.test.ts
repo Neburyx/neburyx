@@ -1,7 +1,7 @@
-import { entityViewKey, type AskIntent, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes, type SummaryReading } from '@neburyx/contracts';
+import { describe, expect, it, vi } from 'vitest';
 import { hiddenBeside } from '../testing/ask-folder.js';
-import { holdElements, holdMessage, shownKeys, subjectSeen, toldValues } from './told.js';
+import { holdElements, holdMessage, readBackView, subjectSeen, toldValues } from './told.js';
 
 // the intents and requests below are stand-ins that hold only what the rule of a told value reads, hence the casts
 const INTENT = { kind: 'template', parameters: ['id', 'kind'], settings: { ref: { entityType: 'widget', stableId: '$id' }, neighborTypes: ['$kind'] } } as unknown as AskIntent;
@@ -66,37 +66,28 @@ describe('the values a line about a read may tell', () => {
   });
 });
 
-describe('the keys of a view that holds what the person no longer sees', () => {
-  const hidden = hiddenBeside({ entityTypes: ['gadget'], relationshipTypes: ['MADE_FROM'], names: ['gadget'] });
-  const seen: HiddenTypes = { ...hidden, shown: { entityTypes: ['widget'], relationshipTypes: ['LINKS'], derivedRules: ['shares-shape'] } };
-  const node = (entityType: string, stableId: string) => entityViewKey({ sourceId: 'demo', entityType, stableId });
-  const stored = (type: string) => JSON.stringify(['edge', 'demo', 'stored', type, 'W-1', 'W-2', 'R-1']);
-  const aggregate = (type: string, to = 'widget') => JSON.stringify(['edge', 'demo', 'aggregate', type, node('widget', 'W-1'), node(to, 'W-2')]);
-  const derived = (rule: string, to = 'widget') => JSON.stringify(['edge', 'demo', 'derived', rule, node('widget', 'W-1'), node(to, 'W-2')]);
-  const kept = (...keys: string[]) => shownKeys(request(seen), 'demo', keys);
+describe('what a prompt may name of a view, for a person a type is hidden from', () => {
+  const restricted = hiddenBeside({ entityTypes: ['vault'], relationshipTypes: [], names: ['vault'] });
+  const widget = (stableId: string) => ({ sourceId: 'demo', entityType: 'widget', stableId });
+  const link = (stableId: string) => ({ sourceId: 'demo', type: 'LINKS', from: 'widget', to: 'widget', stableId });
+  const pooled = { sourceId: 'demo', aggregate: { type: 'LINKS', from: widget('W-1'), to: widget('W-2') } };
+  const shared = { sourceId: 'demo', derived: { ruleId: 'shares-shape', from: widget('W-1'), to: widget('W-2') } };
+  const view: ElementRefs = { entities: [widget('W-1'), widget('W-2')], edges: [link('R-1'), link('R-2')], aggregates: [pooled], derived: [shared] };
+  const nothing: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
+  const reading = (...refs: readonly object[]) => ({ nodes: refs.filter((ref) => 'entityType' in ref).map((ref) => ({ ref })), edges: refs.filter((ref) => !('entityType' in ref)).map((ref) => ({ ref })) }) as unknown as SummaryReading;
 
-  it('leaves out a record of a hidden type', () => {
-    expect(kept(node('widget', 'W-1'), node('gadget', 'GT-1'))).toEqual([node('widget', 'W-1')]);
+  it('keeps only what a read returns', async () => {
+    const read = async (): Promise<SummaryReading> => reading(widget('W-1'), link('R-2'), { derived: shared.derived, sourceId: 'demo' });
+    expect(await readBackView(request(restricted), 'demo', view, read)).toEqual({ entities: [widget('W-1')], edges: [link('R-2')], aggregates: [], derived: [shared] });
   });
 
-  it('leaves out a relationship of a hidden type', () => {
-    expect(kept(stored('LINKS'), stored('MADE_FROM'))).toEqual([stored('LINKS')]);
+  it('keeps nothing where the application gives no reader', async () => {
+    expect(await readBackView(request(restricted), 'demo', view, undefined)).toEqual(nothing);
   });
 
-  it('leaves out an aggregate of a hidden relationship type', () => {
-    expect(kept(aggregate('LINKS'), aggregate('MADE_FROM'))).toEqual([aggregate('LINKS')]);
-  });
-
-  it('leaves out a derived link of a rule the view does not declare', () => {
-    expect(kept(derived('shares-shape'), derived('gadget-sharers'))).toEqual([derived('shares-shape')]);
-  });
-
-  it('leaves out an aggregate or a derived link that ends at a hidden type, whatever its own type', () => {
-    expect(kept(aggregate('LINKS', 'gadget'), derived('shares-shape', 'gadget'))).toEqual([]);
-  });
-
-  it('keeps every key for a person nothing is hidden from, and keeps one it cannot read, which is then refused', () => {
-    expect(shownKeys(request(), 'demo', [node('gadget', 'GT-1')])).toEqual([node('gadget', 'GT-1')]);
-    expect(kept('not a key', node('widget', 'W-1'))).toEqual(['not a key', node('widget', 'W-1')]);
+  it('reads nothing and keeps the view for a person nothing is hidden from', async () => {
+    const read = vi.fn<(refs: ElementRefs) => Promise<SummaryReading>>();
+    expect(await readBackView(request(), 'demo', view, read)).toBe(view);
+    expect(read).not.toHaveBeenCalled();
   });
 });

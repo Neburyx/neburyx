@@ -13,7 +13,7 @@ const HIDDEN = /gadget|made_from/i;
 const node = (entityType: string, stableId: string) => entityViewKey({ sourceId: 'demo', entityType, stableId });
 const VIEW = [node('widget', 'W-1')];
 /** What a view made before a type was hidden still holds: a record of it, a relationship to it and a derived link through it. */
-const STALE = [node('gadget', 'GT-1'), JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'W-1', 'GT-1', 'M-1']), JSON.stringify(['edge', 'demo', 'derived', 'gadget-sharers', node('widget', 'W-1'), node('widget', 'W-2')])];
+const STALE = [node('gadget', 'GT-1'), JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'widget', 'gadget', 'M-1']), JSON.stringify(['edge', 'demo', 'derived', 'gadget-sharers', node('widget', 'W-1'), node('widget', 'W-2')])];
 const OF_STALE = /gadget|made_from|GT-1|M-1/i;
 const SEEN = { text: 'W-1 is a widget.', cites: ['n1'] };
 const SAID = { text: 'W-1 is a gadget.', cites: ['n1'] };
@@ -101,6 +101,19 @@ describe('a person a type is hidden from, over instructions that name no type', 
     expect(foundIn(response.body, OF_STALE)).toBeUndefined();
   });
 
+  it('is refused a view that repeats a reference, in the same words whether or not the person sees it, with no request to the model', async () => {
+    const before = rig.stub.bodies.length;
+    const refused: unknown[] = [];
+    for (const key of [node('widget', 'W-1'), node('gadget', 'GT-1')]) {
+      const response = await rig.turn('What is in view?', { viewElementKeys: [key, JSON.stringify(JSON.parse(key), null, 1)] });
+      const { traceId: _traceId, ...error } = response.json<{ error: Record<string, unknown> }>().error;
+      refused.push([response.statusCode, error]);
+    }
+    expect(refused[0]).toMatchObject([400, { code: 'INVALID_REQUEST' }]);
+    expect(refused[1]).toEqual(refused[0]);
+    expect(rig.stub.bodies.length).toBe(before);
+  });
+
   it('gets a case summary with no name of it in the answer or any request to the model', async () => {
     rig.stub.script(JSON.stringify({ sentences: [SEEN] }));
     const before = rig.stub.bodies.length;
@@ -118,6 +131,67 @@ describe('a person a type is hidden from, over instructions that name no type', 
     expect(response.statusCode).toBe(200);
     expect(foundIn(rig.stub.bodies.slice(before).join(''), /gadget|made_from|GT-1/i)).toBeUndefined();
     expect(foundIn(response.body, /gadget|made_from|GT-1/i)).toBeUndefined();
+  });
+});
+
+/** A widget, a gadget and the relationship between them, all of shown types when the view was made. */
+const LINKED = [node('widget', 'W-1'), node('widget', 'W-2'), node('gadget', 'GT-1'), JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'widget', 'gadget', 'L-1'])];
+const SINCE = /W-2|GT-1|L-1/;
+
+/** The source once the second widget and the gadget have each gained the label of the hidden type: the statements of a restricted read leave out every row that holds one. */
+const gainedVault: NonNullable<DeliveryRigOptions['tamper']> = (outcome) =>
+  outcome.status !== 'rows' ? outcome : { ...outcome, rows: outcome.rows.filter((row) => !/"4:s:(?:W-2|GT-1)"/.test(JSON.stringify(row))) };
+
+describe('an element of a shown type that has become hidden since the view was made', () => {
+  const startWithVault = (options: DeliveryRigOptions = {}) =>
+    start({
+      ...options,
+      vault: true,
+      policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: ['vault'] } }),
+      declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']) }),
+    });
+
+  it('is named to the model while a read still returns it, so that the case beside it says something', async () => {
+    const rig = await startWithVault();
+    await turnOnTheView(rig, [sentences(SEEN)], LINKED);
+    const [router = ''] = rig.stub.bodies;
+    for (const name of ['W-1', 'W-2', 'GT-1', 'L-1']) expect(router).toContain(name);
+    await rig.stop();
+  });
+
+  it('is left out of the view until a read returns it, by its own ID and by a relationship to it', async () => {
+    const rig = await startWithVault({ tamper: gainedVault });
+    const response = await turnOnTheView(rig, [sentences(SEEN)], LINKED);
+    expect(response.json<{ status: string }>().status).toBe('answered');
+    const [router = '', ...others] = rig.stub.bodies;
+    expect(router).toContain('W-1');
+    expect(others.length).toBeGreaterThan(0);
+    expect(foundIn([router, ...others].join(''), SINCE)).toBeUndefined();
+    expect(foundIn(response.body, SINCE)).toBeUndefined();
+    await rig.stop();
+  });
+
+  it('is in no request of a case summary asked for by its reference', async () => {
+    const rig = await startWithVault({ tamper: gainedVault });
+    rig.stub.script(JSON.stringify({ blocks: [sentences(SEEN)] }));
+    const response = await rig.post('/v1/summary', { investigationId: rig.investigationId, sourceId: 'demo', entities: [el('widget', 'W-1'), el('widget', 'W-2'), el('gadget', 'GT-1')], mask: false }, { 'idempotency-key': 'gained-label-0000000001' });
+    expect(rig.stub.bodies.length).toBeGreaterThan(0);
+    expect(foundIn(rig.stub.bodies.join(''), SINCE)).toBeUndefined();
+    expect(foundIn(response.body, SINCE)).toBeUndefined();
+    await rig.stop();
+  });
+
+  it('is in no part of an agent run started from its reference, which reaches no model', async () => {
+    const rig = await startWithVault({ tamper: gainedVault, agent: true });
+    const runs = `/v1/agent/investigations/${rig.investigationId}/runs`;
+    const started = await rig.post(runs, { sourceId: 'demo', selection: LINKED }, { 'idempotency-key': 'gained-label-run-000001' });
+    const { runId } = started.json<{ runId: string }>();
+    for (let wait = 0; wait < 500 && (await rig.get(`${runs}/${runId}`)).body.includes('"running"'); wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    const answers = [(await rig.get(`${runs}/${runId}`)).body, (await rig.get(`${runs}/${runId}/result`)).body, (await rig.get(`${runs}/${runId}/checked-list`)).body];
+    expect(answers[2]).toContain('"unit":"entities","count":{"quality":"exact","value":1}');
+    expect(rig.stub.bodies).toEqual([]);
+    expect(foundIn(answers.join(''), SINCE)).toBeUndefined();
+    await rig.stop();
   });
 });
 

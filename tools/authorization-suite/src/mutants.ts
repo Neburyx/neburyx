@@ -1976,6 +1976,29 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-view-element-of-a-hidden-type-reaches-the-model',
+    edits: [{ file: 'ee/ask/src/assistant/told.ts', find: 'if (request.hiddenTypes?.(sourceId) === undefined) return view;', replace: 'return view;' }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'services/api/src/profile/ee-ai-withheld.test.ts',
+      suite: 'a person a type is hidden from, over instructions that name no type',
+      title: 'has what is of it left out of the view it sends, before any request to the model',
+      failure: "expected 'gadget' to be undefined",
+    }, {
+      path: 'assistant-and-summary',
+      file: 'services/api/src/profile/ee-ai-withheld.test.ts',
+      suite: 'an element of a shown type that has become hidden since the view was made',
+      title: 'is left out of the view until a read returns it, by its own ID and by a relationship to it',
+      failure: "expected 'W-2' to be undefined",
+    }, {
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/told.test.ts',
+      suite: 'what a prompt may name of a view, for a person a type is hidden from',
+      title: 'keeps only what a read returns',
+      failure: "expected { entities: [ { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }, { sourceId: 'demo'",
+    }],
+  },
+  {
     id: 'a-view-may-change-its-hidden-types-after-the-plan',
     edits: [{
       file: 'services/api/src/gate/planned-from.ts',
@@ -4524,7 +4547,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-turn-does-not-ask-about-the-source',
     edits: [{
       file: 'ee/ask/src/assistant/turn-route.ts',
-      find: 'await sourceReadable(asked.sourceId);',
+      find: 'await sourceReadable(body.sourceId);',
       replace: 'void sourceReadable;',
     }],
     cases: [{
@@ -6422,21 +6445,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'Ask, the assistant and the case summary for a person with no grant for the source',
       title: 'names the investigation in neither the list of chats nor the lookup',
       failure: "expected [ [], [ '",
-    }],
-  },
-  {
-    id: 'a-view-element-of-a-hidden-type-reaches-the-model',
-    edits: [{
-      file: 'ee/ask/src/assistant/told.ts',
-      find: 'if (shown === undefined) return [...keys];',
-      replace: 'return [...keys];',
-    }],
-    cases: [{
-      path: 'assistant-and-summary',
-      file: 'services/api/src/profile/ee-ai-withheld.test.ts',
-      suite: 'a person a type is hidden from, over instructions that name no type',
-      title: 'has what is of it left out of the view it sends, before any request to the model',
-      failure: "expected 'gadget' to be undefined",
     }],
   },
   {

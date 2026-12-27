@@ -541,6 +541,9 @@ that are there.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | holds nothing a step the gate refused was given |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/model-text.test.ts` | shows nothing of %s to whoever holds it |
 | assistant-and-summary | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is left out of the view until a read returns it, by its own ID and by a relationship to it |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is in no request of a case summary asked for by its reference |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | keeps only what a read returns |
 | assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
@@ -572,6 +575,7 @@ that are there.
 | agent-runs-lists-and-notes | hidden types | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/profile/ee-notes.test.ts` | leaves out each sentence that cites an element of the type, and holds no name or value of it |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept |
+| agent-runs-lists-and-notes | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is in no part of an agent run started from its reference, which reaches no model |
 | agent-runs-lists-and-notes | derived links | `ee/ask/src/agent/plan.test.ts` | reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat |
 | agent-runs-lists-and-notes | derived links | `services/api/src/profile/ee-notes.test.ts` | leaves out a sentence that cites a derived link through the type |
 | agent-runs-lists-and-notes | counts | `services/api/src/profile/ee-notes.test.ts` | are rebuilt through the mounted route with their sentences and no coverage line |

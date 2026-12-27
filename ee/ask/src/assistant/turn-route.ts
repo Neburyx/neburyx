@@ -44,7 +44,7 @@ import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
 import { readOfAnswer } from './reads.js';
-import { choiceValues, holdElements, holdMessage, holdSentBack, shownKeys, toldValues } from './told.js';
+import { choiceValues, holdElements, holdMessage, holdSentBack, readBackView, toldValues } from './told.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
@@ -591,11 +591,10 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const startedAt = (options.now ?? Date.now)();
     const total = options.totalTimeoutMs?.();
     const deadline = total === undefined ? new AbortController().signal : (options.turnDeadline ?? AbortSignal.timeout)(total);
-    const asked = assistantTurnRequestSchema.parse(request.body);
-    bindStepDelivery(request, { durable: options.durable, scope: { id: asked.investigationId, sourceId: asked.sourceId } });
-    await noteTurnDecision(asked.sourceId);
-    await sourceReadable(asked.sourceId);
-    const body = { ...asked, viewElementKeys: shownKeys(request, asked.sourceId, asked.viewElementKeys) };
+    const body = assistantTurnRequestSchema.parse(request.body);
+    bindStepDelivery(request, { durable: options.durable, scope: { id: body.investigationId, sourceId: body.sourceId } });
+    await noteTurnDecision(body.sourceId);
+    await sourceReadable(body.sourceId);
     await investigationReadable(body.investigationId, body.sourceId);
     // read before anything of the source is: what this turn is asked to use, or seals for later, is compared with it
     const usesWaiting = 'choice' in body || 'confirmation' in body || 'continue' in body;
@@ -632,11 +631,16 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     }
     const listing = patterns === undefined ? undefined : await patterns(body.sourceId);
     const built = listing === undefined ? undefined : buildPatternCatalog(listing);
+    const viewRead = readViewKeys(body.viewElementKeys, body.sourceId);
     let context: TurnContext | undefined;
+    let named: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
     try {
       holdMessage(request, body.message);
       stepsOf(request).routing();
-      context = await contextOf(body, readElements, AbortSignal.any([request.signal, deadline]));
+      const signal = AbortSignal.any([request.signal, deadline]);
+      context = await contextOf(body, readElements, signal);
+      const scope = { investigationId: body.investigationId, sourceId: body.sourceId, mask: body.mask === true, signal };
+      if (viewRead.ok) named = await readBackView(request, body.sourceId, viewRead.refs, readElements === undefined ? undefined : (refs) => readElements(scope, refs));
     } catch (error) {
       if (request.signal.aborted) throw new Error('the request was cancelled');
       const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
@@ -644,7 +648,6 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       return unavailable;
     }
     // the elements in view get keys of the same table as the thread's context, so that "this account" can be named; a key resolves only to a reference of the view or the thread
-    const viewRead = readViewKeys(body.viewElementKeys, body.sourceId);
     // the elements the analyst has selected on the canvas that are in the view: a hint, marked on their lines for the router
     const selectedKeys = viewRead.ok ? selectedKeysOf(body.viewElementKeys, 'selectionKeys' in body ? body.selectionKeys : undefined) : [];
     const selectedRead = selectedKeys.length === 0 ? undefined : readViewKeys(selectedKeys, body.sourceId);
@@ -658,7 +661,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       options.logger()?.warn({ event: 'assistant.anchor_unavailable' }, 'the entity the investigation started from could not be read, so the view carries no anchor');
       anchor = undefined;
     }
-    const routed = withView(context, viewRead.ok ? viewRead.refs : { entities: [], edges: [], aggregates: [], derived: [] }, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined, anchor);
+    const routed = withView(context, named, body.sourceId, selectedRead?.ok === true ? selectedRead.refs : undefined, anchor);
     holdElements(request, [...routed.keys.values()]);
     let outcome: RouterOutcome;
     try {

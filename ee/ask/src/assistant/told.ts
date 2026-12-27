@@ -1,4 +1,6 @@
-import { readViewKeys, type AskIntent, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
+import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes, type SummaryReading } from '@neburyx/contracts';
+import { canonicalText } from '../questions/canonical.js';
+import { chunksOf } from './analysis-input.js';
 import { roleEntityType } from './clarification.js';
 import { tellableValues, typeParametersOf } from './permitted-folder.js';
 
@@ -60,28 +62,6 @@ function declared(request: ExtensionRequest, sourceId: string, kind: keyof Hidde
   return kind === 'derivedRules' ? view.derivedRules?.includes(name) === true : view[kind].some(({ type }) => type === name);
 }
 
-/**
- * The keys of the view whose elements the person's view of the source declares. The client's view may be older than what the person may see, so a key of a hidden type is left out before anything is made
- * of it. A key that cannot be read stays, and is refused as before.
- */
-export function shownKeys(request: ExtensionRequest, sourceId: string, keys: readonly string[]): string[] {
-  const shown = request.hiddenTypes?.(sourceId)?.shown;
-  if (shown === undefined) return [...keys];
-  const entity = ({ entityType }: { readonly entityType: string }) => shown.entityTypes.includes(entityType);
-  const ends = ({ from, to }: { readonly from: { readonly entityType: string }; readonly to: { readonly entityType: string } }) => entity(from) && entity(to);
-  return keys.filter((key) => {
-    const read = readViewKeys([key], sourceId);
-    if (!read.ok) return true;
-    const { entities, edges, aggregates, derived } = read.refs;
-    return (
-      entities.every(entity) &&
-      edges.every(({ type }) => shown.relationshipTypes.includes(type)) &&
-      aggregates.every(({ aggregate }) => shown.relationshipTypes.includes(aggregate.type) && ends(aggregate)) &&
-      derived.every((edge) => shown.derivedRules.includes(edge.derived.ruleId) && ends(edge.derived))
-    );
-  });
-}
-
 /** The values a line may tell: the others are left out. A saved pattern's key is no part of a subject and stays. */
 export function toldValues(request: ExtensionRequest, sourceId: string, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): Record<string, string> {
   const { message, sentBack, elements } = heldBy(request);
@@ -119,4 +99,20 @@ export function choiceValues(request: ExtensionRequest, sourceId: string, intent
 export function subjectSeen(request: ExtensionRequest, sourceId: string, intent: AskIntent | undefined, values: Readonly<Record<string, string>>): boolean {
   const told = toldValues(request, sourceId, intent, values);
   return Object.keys(values).every((name) => name in told || isPatternKey(intent, name));
+}
+
+/**
+ * With a type hidden from the person, what a prompt may name of the view. The client's view may be older than what the person may see, and a key's types say nothing of a node that has since gained a hidden label, so a reference stays only when a read returns it.
+ */
+export async function readBackView(request: ExtensionRequest, sourceId: string, view: ElementRefs, read: ((refs: ElementRefs) => Promise<SummaryReading>) | undefined): Promise<ElementRefs> {
+  if (request.hiddenTypes?.(sourceId) === undefined) return view;
+  const returned = new Set<string>();
+  if (read !== undefined) {
+    for (const refs of chunksOf(view)) {
+      const { nodes, edges } = await read(refs);
+      for (const { ref } of [...nodes, ...edges]) returned.add(canonicalText(ref));
+    }
+  }
+  const kept = <T>(refs: readonly T[]): T[] => refs.filter((ref) => returned.has(canonicalText(ref)));
+  return { entities: kept(view.entities), edges: kept(view.edges), aggregates: kept(view.aggregates), derived: kept(view.derived) };
 }
