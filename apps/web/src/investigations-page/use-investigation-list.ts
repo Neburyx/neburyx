@@ -79,7 +79,7 @@ function reduceList(state: ListState, action: Action): ListState {
       // what may be read has changed: nothing read before stands; where the person was in the list, the first row of what comes in its place takes the focus
       return { ...INITIAL, oversight: state.oversight, answer: state.answer, retentionDays: state.retentionDays, refocusFirst: action.refocus };
     case 'rows-dropped':
-      return { ...state, items: state.items === undefined ? undefined : [], matching: undefined, nextCursor: null, loadingMore: false, failure: undefined, focusId: undefined, note: undefined, refocusFirst: false };
+      return { ...state, items: state.items === undefined ? undefined : [], matching: undefined, nextCursor: null, loadingMore: false, failure: state.failure?.where === 'first' ? state.failure : undefined, focusId: undefined, note: undefined, refocusFirst: false };
     case 'more-started':
       return { ...state, loadingMore: true, failure: undefined };
     case 'more-answered':

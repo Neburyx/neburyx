@@ -542,6 +542,31 @@ describe('a record that loses the last grant', () => {
     expect(signals[1]?.aborted).toBe(true);
   });
 
+  it('leaves the failure and the way to try again where the read asked for with the record had failed', async () => {
+    let reads = 0;
+    let record: () => void = () => undefined;
+    let lost = false;
+    const parts = signedInClient(rowsOf(60));
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async () => ((reads += 1) === 1 ? personOf('source-a', 'source-b') : new Promise((resolve) => (record = () => resolve(personOf())))),
+      listInvestigationPage: async (query, signal) => {
+        if (query.cursor !== undefined) {
+          lost = true;
+          return invalidated;
+        }
+        return lost ? unreachable : parts.client.listInvestigationPage(query, signal);
+      },
+    };
+    renderApp('/investigations', client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show more' }));
+    await screen.findByText('The investigations could not be read.');
+    await act(async () => record());
+    expect(screen.getByText('The investigations could not be read.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
   it('has the list read again once a grant is given back', async () => {
     let granted = ['source-a'];
     let lists = 0;
@@ -576,7 +601,10 @@ describe('what was read for the rows of a source whose grant was lost and given 
     let granted = ['source-a', 'source-b'];
     let reads = 0;
     let profiles = 0;
-    let late: () => void = () => undefined;
+    const late: (() => void)[] = [];
+    const fresh: (() => void)[] = [];
+    // an answer of the source: at once, or when the test lets it go
+    const answered = <T,>(value: T, first: boolean): Promise<T> => (first && when === 'had been answered' ? Promise.resolve(value) : new Promise((resolve) => (first ? late : fresh).push(() => resolve(value))));
     const rows = rowsOf(60);
     const parts = signedInClient(rows);
     const client: ApiClient = {
@@ -586,16 +614,14 @@ describe('what was read for the rows of a source whose grant was lost and given 
       getProfile: async (sourceId) => {
         const base = testProfile(sourceId);
         if (sourceId !== 'source-b') return { ok: true, value: base };
-        const name = (profiles += 1) === 1 ? 'Old type' : 'New type';
-        return { ok: true, value: { ...base, entityTypes: base.entityTypes.map((entry) => ({ ...entry, displayName: name })) } };
+        const first = (profiles += 1) === 1;
+        return answered({ ok: true as const, value: { ...base, entityTypes: base.entityTypes.map((entry) => ({ ...entry, displayName: first ? 'Old type' : 'New type' })) } }, first);
       },
       readRefs: async (request, signal) => {
         const answer = await parts.client.readRefs(request, signal);
         if (request.sourceId !== 'source-b' || !answer.ok) return answer;
-        const name = (reads += 1) === 1 ? 'Old label' : 'New label';
-        const value = { ...answer, value: { ...answer.value, nodes: answer.value.nodes.map((node) => ({ ...node, display: { ...node.display, title: name } })) } };
-        if (reads > 1 || when === 'had been answered') return value;
-        return new Promise((resolve) => (late = () => resolve(value)));
+        const first = (reads += 1) === 1;
+        return answered({ ...answer, value: { ...answer.value, nodes: answer.value.nodes.map((node) => ({ ...node, display: { ...node.display, title: first ? 'Old label' : 'New label' } })) } }, first);
       },
       listInvestigationPage: async (query, signal) => {
         if (query.cursor !== undefined) {
@@ -614,9 +640,14 @@ describe('what was read for the rows of a source whose grant was lost and given 
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Case 2' })).toBeNull());
     await screen.findByRole('link', { name: 'Case 3' });
     await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));
-    await act(async () => late());
+    await act(async () => late.forEach((answer) => answer()));
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     await screen.findByRole('link', { name: 'Case 2' });
+    // nothing of the source has been answered since the grant came back
+    await waitFor(() => expect(fresh).toHaveLength(2));
+    expect(rowOf('Case 2')).not.toContain('Old label');
+    expect(rowOf('Case 2')).not.toContain('Old type');
+    await act(async () => fresh.forEach((answer) => answer()));
     await waitFor(() => expect(rowOf('Case 2')).toContain('New label'));
     await waitFor(() => expect(rowOf('Case 2')).toContain('New type'));
     expect(document.body.textContent).not.toContain('Old label');
