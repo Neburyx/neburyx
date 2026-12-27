@@ -1,4 +1,4 @@
-import { storedAiNotesEntrySchema, type EdgeRef, type ElementRef, type ElementRefs, type GraphEdge, type GraphNode, type StoredAiNotesEntry, type SummaryReading } from '@neburyx/contracts';
+import { sameAllowance, storedAiNotesEntrySchema, type EdgeRef, type ElementRef, type ElementRefs, type GraphEdge, type GraphNode, type StoredAiNotesEntry, type SummaryReading } from '@neburyx/contracts';
 import { EXPORT_HIDDEN_NOTE } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import { countPhrase } from './assemble.js';
@@ -95,7 +95,8 @@ const shownEndTitle = (nodes: ReadonlyMap<string, GraphNode>, ref: ElementRef): 
 /**
  * Rebuilds the sentences of an entry from what the viewer's own re-read returned: each placeholder is resolved for the viewer, with their masking, their member-count phrase and their quality label. A sentence that cites or names
  * an element the viewer cannot see, or whose count is not known or whose time field is absent for them, is left out, silently. The coverage line counts the elements this summary was made from that the viewer is shown.
- * Where the viewer's access hides a type, a sentence that states a member count is left out too and there is no coverage line: neither figure can be checked against what they are shown.
+ * Where the viewer's access hides a type, a sentence that states a member count is left out too and there is no coverage line: neither figure can be checked against what they are shown. An entry made under other access, or
+ * that records none, then shows no sentence: its words may tell of what they are no longer shown.
  */
 export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): RebuiltEntry {
   const restricted = reading.readUnder?.hiddenTypes !== undefined;
@@ -143,7 +144,8 @@ export function rebuildEntry(entry: StoredEntry, reading: SummaryReading): Rebui
     }
   };
   const sentences: RebuiltSentence[] = [];
-  for (const sentence of entry.sentences) {
+  const otherAccess = restricted && !sameAllowance(entry.policyVersion, reading.readUnder?.policyVersion);
+  for (const sentence of otherAccess ? [] : entry.sentences) {
     if (restricted && sentence.placeholders.some(({ descriptor }) => descriptor.kind === 'count')) continue;
     let rebuilt = sentence.text;
     let whole = !comparesPolicyMasked(sentence.placeholders);

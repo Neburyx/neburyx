@@ -189,9 +189,15 @@ describe('rebuilding a stored sentence for a viewer something is hidden from', (
   const under = (hidden: boolean): SummaryReading => ({ ...reading([ANA, BO], [edge(count('exact', 3), '2026-03-04T10:00:00Z')]), readUnder: { policyVersion: 'p1', ...(hidden ? { hiddenTypes: { entityTypes: ['gadget'], relationshipTypes: [], names: ['gadget'], shown: { entityTypes: ['widget'], relationshipTypes: ['USES'], derivedRules: [] } } } : {}) } });
 
   it('leaves out, silently, a sentence that states a member count, and sends no coverage line', () => {
-    const rebuilt = rebuildEntry(entry(), under(true));
+    const rebuilt = rebuildEntry({ ...entry(), policyVersion: 'p1' }, under(true));
     expect(texts(rebuilt)).toEqual(['Ana Silva is linked to Bo Chen.', 'The link was recorded 2026-03-04T10:00:00Z.']);
     expect(rebuilt.coverage).toBeUndefined();
+  });
+
+  it.each([['made under other access', 'p0'], ['that records no access', undefined]])('shows no sentence of an entry %s', (_case, policyVersion) => {
+    const rebuilt = rebuildEntry({ ...entry(), ...(policyVersion === undefined ? {} : { policyVersion }) }, under(true));
+    expect(rebuilt.sentences).toEqual([]);
+    expect(rebuilt).not.toHaveProperty('coverage');
   });
 
   it('is as before where the decision hides no type', () => {
