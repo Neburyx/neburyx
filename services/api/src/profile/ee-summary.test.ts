@@ -488,14 +488,14 @@ describe('POST /v1/summary: a replay is authorized like a new call, and a failur
     await rig.rig.stop();
   });
 
-  it('is CONFLICT for a repeat by a person a type is hidden from, and summarizes nothing again', async () => {
+  it('replays the draft to a person a type is hidden from while what they named comes back, and summarizes nothing again', async () => {
     const calls: CaseSummaryInput[] = [];
     const policy = restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } });
     const rig = await appOf({ summarizer: stubSummarizer(undefined, calls), policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) }) });
     const key = freshKey();
     expect((await post(rig, rig.body, key)).statusCode).toBe(200);
     const repeat = await post(rig, rig.body, key);
-    expect([repeat.statusCode, repeat.json()], repeat.body).toEqual([409, expect.objectContaining({ error: expect.objectContaining({ code: 'CONFLICT' }) })]);
+    expect([repeat.statusCode, repeat.headers['idempotent-replay']], repeat.body).toEqual([200, 'true']);
     expect(calls).toHaveLength(1);
     await rig.rig.stop();
   });

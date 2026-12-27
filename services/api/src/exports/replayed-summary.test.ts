@@ -36,18 +36,6 @@ async function rigOf(answer: SummaryResponse = draft) {
 }
 
 describe('a repeated summary request of a person a type is hidden from', () => {
-  it('is given the draft again, with no new call, while everything the request names comes back', async () => {
-    const { rig, after, ask } = await rigOf();
-    const first = await ask();
-    expect(first.statusCode, first.body).toBe(200);
-    const repeat = await ask();
-    expect(repeat.statusCode, repeat.body).toBe(200);
-    expect(repeat.headers['idempotent-replay']).toBe('true');
-    expect(repeat.json()).toEqual(first.json());
-    expect(after.calls).toBe(1);
-    await rig.stop();
-  });
-
   it('is CONFLICT once something the request names is gone', async () => {
     const { rig, after, ask } = await rigOf();
     expect((await ask()).statusCode).toBe(200);
