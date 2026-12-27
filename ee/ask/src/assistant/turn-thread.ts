@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ASSISTANT_EPOCH_HEADER, COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy, isAccessChanged } from '@neburyx/contracts';
+import { ASSISTANT_EPOCH_HEADER, COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy, isAccessChanged, rulesFailureOf } from '@neburyx/contracts';
 import { gateCodeOf } from '@neburyx/ee-assistant-agent';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { recordLostAccess } from '../agent-run/lost-access.js';
@@ -11,8 +11,8 @@ import { ACCESS_UNCHECKED_CAUSE, AssistantThreadStoreError, type AssistantContex
 /** What stands for a check that could not be made: every turn counts as made under other access, so only its question is given. */
 const nothingChecked = (): TurnChecks => ({ sourceChanged: true, restricted: true, of: new Map() });
 
-/** A failure of a read of earlier turns or of their elements that is the turn's own: a change of access, a lost grant or an event that could not be stored. Any other leaves the turn to go on without them. */
-export const endsTheTurn = (error: unknown): boolean => isAccessChanged(error) || isAuditUnavailableError(error) || gateCodeOf(error) !== undefined;
+/** A failure of a read of earlier turns or of their elements that is the turn's own: a change of access, a lost grant, a failure of the type rules or an event that could not be stored. Any other leaves the turn to go on without them. */
+export const endsTheTurn = (error: unknown): boolean => isAccessChanged(error) || rulesFailureOf(error) !== undefined || isAuditUnavailableError(error) || gateCodeOf(error) !== undefined;
 
 /** The earlier turns as the store holds them and what may be drawn of them now. */
 interface Standing {

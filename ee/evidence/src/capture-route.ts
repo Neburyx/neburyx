@@ -17,6 +17,7 @@ import {
   type ExtensionLogger,
   type ExtensionRequest,
   type ExtensionRoute,
+  rethrowRulesFailure,
 } from '@neburyx/contracts';
 import { assemblePack } from './assemble-pack.js';
 import type { PackSigner } from './signer.js';
@@ -110,7 +111,8 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
         try {
           await request.investigationReadable(request.investigation.id, request.investigation.sourceId);
           return true;
-        } catch {
+        } catch (error) {
+          rethrowRulesFailure(error);
           // the source was judged before this: what is left is an investigation gone or changed, which is no refusal of access
           return 'unavailable';
         }

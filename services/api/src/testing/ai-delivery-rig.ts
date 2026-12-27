@@ -86,13 +86,15 @@ interface ModelStub {
   failNext(count: number): void;
   /** Does this once, while the next request waits for its reply. */
   duringNext(work: () => Promise<unknown>): void;
+  /** Forgets the agent loop it is answering, for a resumed turn that is sent again. */
+  restartLoop(): void;
   close(): Promise<void>;
 }
 
 /** A stand-in for the model service on the loopback address, which answers with the replies a test scripts. */
 export async function startModelStub(): Promise<ModelStub> {
   const bodies: string[] = [];
-  const agent = createAgentScript();
+  let agent = createAgentScript();
   let replies: string[] = ['{"done":true}'];
   let next = 0;
   let failing = 0;
@@ -134,6 +136,7 @@ export async function startModelStub(): Promise<ModelStub> {
     duringNext: (work) => {
       meanwhile = work;
     },
+    restartLoop: () => void (agent = createAgentScript()),
     close: () => {
       server.closeAllConnections();
       return new Promise<void>((resolve) => server.close(() => resolve()));

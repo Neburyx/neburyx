@@ -1,4 +1,4 @@
-import { ExtensionRefusal, summaryRequestSchema, summaryResponseSchema, type CaseSummaryAuditDetail, type ExtensionRequest, type ExtensionRoute, type SummaryRequest, type SummaryResponse, sourceVersionNow } from '@neburyx/contracts';
+import { ExtensionRefusal, summaryRequestSchema, summaryResponseSchema, type CaseSummaryAuditDetail, type ExtensionRequest, type ExtensionRoute, type SummaryRequest, type SummaryResponse, sourceVersionNow, rethrowRulesFailure } from '@neburyx/contracts';
 import { shownRefs } from '../shown-refs.js';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
@@ -55,7 +55,8 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
         try {
           await investigationReadable(body.investigationId, body.sourceId);
           return true;
-        } catch {
+        } catch (error) {
+          rethrowRulesFailure(error);
           // the source was judged before this: what is left is an investigation gone or changed, which is no refusal of access
           return 'unavailable';
         }
@@ -99,7 +100,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       };
       // a source the person may not read is left to the read, which refuses it as it always has and reads nothing
       if (policyVersion === undefined) {
-        // asked again: a refusal by the rules of the source, or another fault of the check, is let through as it is, so that neither is told as a lost grant
+        // asked again: a fault of the check is let through as it is, so that it is not told as a lost grant
         const readable = await request.sourceReadable?.(body.sourceId).catch(async (error: unknown) => {
           await closeEarly(request, role, body, 'read-failed', options.tokenKeys?.());
           throw error;

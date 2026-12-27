@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import type { ExecuteCall } from '../gate/executor.js';
 import { packMappingText, PACKS } from '../testing/pack-fixtures.js';
-import { SUMMARY } from '../testing/ai-delivery-paths.js';
+import { DONE as DELIVERY_DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
 import { startDeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
 import { packRig, type PackRig } from '../testing/agent-pack-rig.js';
 import { createAgentScript } from '../testing/agent-script.js';
@@ -611,5 +611,109 @@ describe('a case summary while the record of the rules changes', () => {
     expect(repeated.statusCode, repeated.body).toBe(503);
     expect(repeated.json()).toMatchObject(UNREACHABLE);
     await rig.stop();
+  });
+});
+
+const HEAVY_MESSAGE = 'Show W-1 and the widgets that share a gadget with it';
+/** An answer that names no property of an element, so masking takes nothing from it. */
+const PLAIN_ANSWER = JSON.stringify({ sentences: [{ text: 'Widget W-1 is listed.', cites: ['r1'] }] });
+
+/** The application with the assistant, the summary and the notes, whose shared-gadget read stops and asks; its record goes wrong when a test says so. */
+async function decidingRig() {
+  const record = changingRecord();
+  const events: AuditEvent[] = [];
+  const sink = { record: async (event: AuditEvent) => void events.push(event) };
+  const rig = await startDeliveryRig(
+    { sink },
+    {
+      policy: createRolePolicy({ typeRestrictionsOf: () => undefined }),
+      declaredTypesOf: declaredTypesIn(exportMapping(), TEST_REFERENCE_KEYS.ruleVersion, record.read),
+      principals: { resolve: () => Promise.resolve({ ...LOCAL_PRINCIPAL, id: LOCAL_IDENTITY.principal.id, role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }) },
+      queued: sink,
+    },
+  );
+  const all = () => [...events, ...rig.events];
+  // the masking of a person without the sensitive-properties grant is recorded as denied, whatever the rules
+  const refusals = () => all().filter((event) => (event.result === 'denied' || event.result === 'refused') && event.action !== 'sensitive.access').map((event) => `${event.action}:${event.result}`);
+  return { record, rig, all, refusals };
+}
+
+describe.each(['fail', 'differ'] as const)('a request while one read of the record of the rules goes wrong (%s)', (how) => {
+  const refused = (answer: { statusCode: number; body: string; json: () => unknown }, nth: number) => {
+    expect(answer.statusCode, `read ${nth}: ${answer.body}`).toBe(DISTURBED[how].status);
+    expect(answer.json()).toMatchObject({ error: { code: DISTURBED[how].code } });
+  };
+  /** For a route that names no type of the source: the read behind the catalog of names goes wrong with nothing to tell, and that request is answered as any other. No other read may. */
+  const refusedButForTheCatalog = () => {
+    let unnoticed = 0;
+    return (answer: { statusCode: number; body: string; json: () => unknown }, nth: number) => {
+      if (answer.statusCode === 200 && (unnoticed += 1) === 1) return;
+      refused(answer, nth);
+    };
+  };
+
+  it('refuses a decision on a waiting confirmation as that failure, never as an invalid plan, and leaves the confirmation to be decided again', async () => {
+    const { record, rig, all, refusals } = await decidingRig();
+    rig.stub.script(ROUTE_TO_W1, '{"tool":"sharedGadget","values":{"id":"W-1"}}', DELIVERY_DONE, PLAIN_ANSWER);
+    const waiting = (await rig.turn(HEAVY_MESSAGE)).json<{ status: string; pendingId: string; plan: string }>();
+    expect(waiting.status).toBe('confirmation');
+    const confirm = () => {
+      rig.stub.restartLoop();
+      rig.stub.script(DELIVERY_DONE, PLAIN_ANSWER);
+      return rig.turn(HEAVY_MESSAGE, { confirmation: { pendingId: waiting.pendingId, plan: waiting.plan, decision: 'confirm' } });
+    };
+
+    const confirmed = await disturbingEachRead(record, how, confirm, refused);
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(confirmed.json()).toMatchObject({ status: 'answered' });
+    expect(refusals()).toEqual([]);
+    // the audit says of a confirmation it had claimed that it waits again
+    expect(all().filter((event) => event.action === 'assistant.confirmation').map((event) => (event.detail as { turn: { cause: string } }).turn.cause)).toContain('restored');
+    await rig.stop();
+  }, 60_000);
+
+  it('refuses the thread of an investigation and the list of threads as that failure', async () => {
+    const { record, rig, refusals } = await decidingRig();
+    rig.stub.script(ROUTE_TO_W1, DELIVERY_DONE, PLAIN_ANSWER);
+    expect((await rig.turn('Show W-1')).json()).toMatchObject({ status: 'answered' });
+    // a list over several sources keeps the rows of a source whose rules differ, so only a record that cannot be read refuses it
+    for (const url of [`/v1/assistant/investigations/${rig.investigationId}/thread`, ...(how === 'fail' ? ['/v1/assistant/threads'] : [])]) {
+      const shown = await disturbingEachRead(record, how, () => rig.get(url), refusedButForTheCatalog());
+      expect(shown.statusCode, shown.body).toBe(200);
+      expect(shown.body).toContain('Show W-1');
+    }
+    expect(refusals()).toEqual([]);
+    await rig.stop();
+  });
+
+  it('refuses a case summary and a copy of it to the notes as that failure, records no denial and takes both again', async () => {
+    const { record, rig, refusals } = await decidingRig();
+    const summarise = () => {
+      rig.stub.script(SUMMARY);
+      return rig.summary('summary-key-0000000000000003');
+    };
+    const drafted = await disturbingEachRead(record, how, summarise, refused);
+    expect(drafted.json()).toMatchObject({ status: 'ok' });
+    const { summaryToken } = drafted.json<{ summaryToken: string }>();
+
+    const copied = await disturbingEachRead(record, how, () => rig.copy(summaryToken, 1), refusedButForTheCatalog());
+    expect(copied.statusCode, copied.body).toBe(200);
+    // the request whose catalog read went unnoticed made the copy
+    expect(copied.json()).toMatchObject({ alreadyCopied: true });
+    expect(refusals()).toEqual([]);
+    await rig.stop();
+  }, 60_000);
+
+  it('refuses the read and the download of an evidence pack as that failure and records no refusal of the person', async () => {
+    const made = await filesRig();
+    const captured = await made.capture();
+    const url = `/v1/evidence-packs/${captured.json<{ packId: string }>().packId}`;
+    const before = made.events().length;
+    for (const each of [url, `${url}/download`]) {
+      const answered = await disturbingEachRead(made.record, how, () => made.rig.app.inject({ url: each }), refusedButForTheCatalog());
+      expect(answered.statusCode, answered.body).toBe(200);
+    }
+    expect(made.events().slice(before).filter((event) => event.result !== 'success' && event.result !== 'failed')).toEqual([]);
+    await made.rig.stop();
   });
 });

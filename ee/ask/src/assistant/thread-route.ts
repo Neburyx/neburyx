@@ -1,4 +1,4 @@
-import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sameAllowance, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
+import { COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadResponseSchema, copyToNotesParamsSchema, type AssistantThreadResponse, type AuditSink, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, sameAllowance, sourceVersionNow, withheldByPolicy, rethrowRulesFailure } from '@neburyx/contracts';
 import { z } from 'zod';
 import { recordLostAccess } from '../agent-run/lost-access.js';
 import { elementsOfTurn, holdsUnmaskedTurns, presentThread, questionsOnly, type TurnChecks } from './thread-present.js';
@@ -57,7 +57,8 @@ export function createAssistantThreadRoute(options: ThreadRouteOptions): Extensi
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
       await requireThreadSource(request, THREAD_READ_ACTION, investigation);
       const maskNow = (request.query as z.infer<typeof threadQuerySchema> | undefined)?.mask === 'true';
-      const failed = (): never => {
+      const failed = (error?: unknown): never => {
+        rethrowRulesFailure(error);
         try {
           options.logger()?.warn({ event: THREAD_READ_FAILED, investigationId: investigation.id }, 'the thread of an investigation could not be read');
         } catch {

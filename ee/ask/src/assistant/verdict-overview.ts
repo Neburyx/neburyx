@@ -1,4 +1,4 @@
-import { ASSISTANT_REFUSAL_SENTENCES, assistantTurnAnswerSchema, ExtensionRefusal, readViewKeys, listsOfBlocks, sentencesOfBlocks, type AssistantTurnAnswer, type ExtensionRequest } from '@neburyx/contracts';
+import { ASSISTANT_REFUSAL_SENTENCES, assistantTurnAnswerSchema, ExtensionRefusal, readViewKeys, listsOfBlocks, sentencesOfBlocks, type AssistantTurnAnswer, type ExtensionRequest, rethrowRulesFailure } from '@neburyx/contracts';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refuseUnrecorded } from './turn-audit.js';
 import { stepsOf } from './steps.js';
@@ -72,6 +72,7 @@ export async function verdictRefusal(input: VerdictOverviewInput): Promise<Assis
     if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
     if (request.signal.aborted) throw new Error('the request was cancelled');
     if (lost !== undefined) throw lost.error;
+    rethrowRulesFailure(error);
     // the gate's own refusal of the read, or the time of the turn spent, leaves the plain refusal; anything else is a failure to be seen, as on the view path
     if (error instanceof ExtensionRefusal || input.deadline.aborted) return plain();
     throw error;

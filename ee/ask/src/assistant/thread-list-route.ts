@@ -15,6 +15,7 @@ import {
   type ExtensionLogger,
   type ExtensionRequest,
   type ExtensionRoute,
+  rethrowRulesFailure,
 } from '@neburyx/contracts';
 import { z } from 'zod';
 import { THREAD_LISTED_ACTION, storeThreadDelivery } from './thread-delivery.js';
@@ -158,6 +159,7 @@ export function createAssistantThreadListRoute(options: ThreadListRouteOptions):
         page = { items: shown, nextCursor: nextPosition === undefined ? null : mint(signText, binding, nextPosition) };
       } catch (error) {
         if (error instanceof ExtensionRefusal) throw error;
+        rethrowRulesFailure(error);
         try {
           options.logger()?.warn({ event: LIST_FAILED }, 'the chats of a person could not be listed');
         } catch {

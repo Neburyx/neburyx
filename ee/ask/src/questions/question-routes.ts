@@ -32,6 +32,7 @@ import {
   type ExtensionRequest,
   type ExtensionRoute,
   isAccessChanged,
+  rethrowRulesFailure,
 } from '@neburyx/contracts';
 import { gateClientOf, type GateClient } from '@neburyx/ee-ai-runtime';
 import { createHash, randomUUID } from 'node:crypto';
@@ -538,13 +539,14 @@ export function createAskQuestionRoute(options: QuestionRouteOptions): Extension
   };
 }
 
-/** The saved pattern a continue names by its id, as the application offers it to the caller; anything that is not that, a refusal of the application included, is undefined. */
+/** The saved pattern a continue names by its id, as the application offers it to the caller; anything that is not that, a refusal of the application included, is undefined; a failure of the type rules is thrown. */
 export async function patternOf(find: NonNullable<GateClient['findPattern']>, sourceId: string, entities: Entities): Promise<AskPatternOffer | undefined> {
   const id = entities['pattern'];
   if (id === undefined || !PATTERN_ID_TEXT.test(id)) return undefined;
   try {
     return await find(sourceId, id);
-  } catch {
+  } catch (error) {
+    rethrowRulesFailure(error);
     return undefined;
   }
 }

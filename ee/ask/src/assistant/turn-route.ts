@@ -31,6 +31,7 @@ import {
   type ExtensionRoute,
   type RecordQueue,
   sourceVersionNow,
+  rethrowRulesFailure,
 } from '@neburyx/contracts';
 import { tellableValues } from './permitted-folder.js';
 import { screeningNotesOf, type VariantOf } from './screening-notes.js';
@@ -677,7 +678,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     let anchor: Awaited<ReturnType<NonNullable<typeof investigationAnchor>>>;
     try {
       anchor = await investigationAnchor?.(body.investigationId, body.sourceId);
-    } catch {
+    } catch (error) {
+      rethrowRulesFailure(error);
       if (request.signal.aborted) throw new Error('the request was cancelled');
       options.logger()?.warn({ event: 'assistant.anchor_unavailable' }, 'the entity the investigation started from could not be read, so the view carries no anchor');
       anchor = undefined;

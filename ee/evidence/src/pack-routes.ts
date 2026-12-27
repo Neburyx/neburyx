@@ -142,11 +142,7 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
   }
   if (record.sourceIdentityHash === null || record.sourceIdentityHash !== identity) return refuse('source-changed', record);
   const livePolicy = await sourceVersionNow(request, record.sourceId);
-  if (livePolicy === undefined) {
-    // a version that cannot be had may be a refusal by the rules of the source, which is no decision about the person: asked again, it is let through and no denial is recorded
-    await sourceReadable(record.sourceId);
-    return refuse('access-unchecked', record);
-  }
+  if (livePolicy === undefined) return refuse('access-unchecked', record);
   if (record.policyVersion === null || record.policyVersion !== livePolicy) return refuse('policy-version', record);
   // a row from before the whole-file hash was kept cannot be proved whole, so it is not served
   if (record.zipSha256 === null) return refuse('legacy-record', record);

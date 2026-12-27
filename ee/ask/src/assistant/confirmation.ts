@@ -10,7 +10,7 @@ import type { ItemAccess } from '../questions/item-access.js';
 
 export const CONFIRMATION_ACTION = 'assistant.confirmation';
 
-/** What happened to a waiting confirmation, as the audit event names it: shown, decided (confirm, skip, cancel), replaced by a new message or a new confirmation, restored to waiting by a turn that was not let through, expired when found, or a decision that was refused. */
+/** What happened to a waiting confirmation, as the audit event names it: shown, decided (confirm, skip, cancel), replaced by a new message or a new confirmation, restored to waiting by a turn that was not let through or that failed for the type rules, expired when found, or a decision that was refused. */
 export type ConfirmationEvent = 'shown' | 'confirm' | 'skip' | 'cancel' | 'replaced' | 'restored' | 'expired' | 'invalid';
 
 const labelOf = (text: string): string => text.replace(/[^A-Za-z0-9._:/-]/g, '_').slice(0, 100) || 'unknown';

@@ -17,6 +17,7 @@ import {
   type ExtensionLogger,
   type ExtensionRequest,
   isAccessChanged,
+  rulesFailureOf,
 } from '@neburyx/contracts';
 import { gateClientOf, type ModelAnswer } from '@neburyx/ee-ai-runtime';
 import { gateCodeOf } from '@neburyx/ee-assistant-agent';
@@ -92,7 +93,7 @@ interface TurnNotes {
   unshown?: AssistantTurnAnswer;
   /** What the look threw where it was the one after the closing event: the answer is not released. */
   late?: { readonly error: unknown };
-  /** How to put back what the turn changed of the person's waiting confirmations, newest last: made when the turn is not let through. */
+  /** How to put back what the turn changed of the person's waiting confirmations, newest last: made when the turn is not let through or fails for the type rules. */
   readonly undo: (() => Promise<void>)[];
 }
 
@@ -279,7 +280,7 @@ export const refuseUnrecorded = (error: unknown): ExtensionRefusal => {
 export const noteReplaying = (replaying: boolean): void => note((notes) => void (notes.replaying = replaying));
 export const isReplaying = (): boolean => scope.getStore()?.replaying === true;
 
-/** Notes how to put back a change of the running turn, made only where the person could be confirmed; a turn that is refused for their access, or whose access cannot be checked, puts it back. */
+/** Notes how to put back a change of the running turn, made only where the person could be confirmed; a turn that is refused for their access, or whose access cannot be checked, puts it back, and so does one that fails for the type rules, which is no decision about what it changed. */
 export const noteUndo = (undo: () => Promise<void>): void => note((notes) => void notes.undo.push(undo));
 
 /** Notes the record of the waiting turn this turn goes on from. */
@@ -691,7 +692,7 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
         const unconfirmed = await request.confirmBeforeKeeping?.().then(() => undefined, unconfirmedBy);
         if (unconfirmed !== undefined) notes.unconfirmed = unconfirmed;
       }
-      if (notes.unconfirmed !== undefined || lostAccess(request, { error })) await putBack(notes);
+      if (notes.unconfirmed !== undefined || lostAccess(request, { error }) || rulesFailureOf(error) !== undefined) await putBack(notes);
       // a turn that ended in an error released no data: its event is stored, or counted, and the error goes on as it was
       await close(request, options, notes, { error });
       await refuse(request, options, notes, true);
