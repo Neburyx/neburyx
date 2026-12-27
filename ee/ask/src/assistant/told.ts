@@ -1,4 +1,4 @@
-import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes, type SummaryReading } from '@neburyx/contracts';
+import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import { chunksOf } from './analysis-input.js';
 import { roleEntityType } from './clarification.js';
@@ -101,10 +101,12 @@ export function subjectSeen(request: ExtensionRequest, sourceId: string, intent:
   return Object.keys(values).every((name) => name in told || isPatternKey(intent, name));
 }
 
+type ReturnedRefs = { readonly nodes: readonly { readonly ref: object }[]; readonly edges: readonly { readonly ref: object }[] };
+
 /**
  * With a type hidden from the person, what a prompt may name of the view. The client's view may be older than what the person may see, and a key's types say nothing of a node that has since gained a hidden label, so a reference stays only when a read returns it.
  */
-export async function readBackView(request: ExtensionRequest, sourceId: string, view: ElementRefs, read: ((refs: ElementRefs) => Promise<SummaryReading>) | undefined): Promise<ElementRefs> {
+export async function readBackView(request: ExtensionRequest, sourceId: string, view: ElementRefs, read: ((refs: ElementRefs) => Promise<ReturnedRefs>) | undefined): Promise<ElementRefs> {
   if (request.hiddenTypes?.(sourceId) === undefined) return view;
   const returned = new Set<string>();
   if (read !== undefined) {

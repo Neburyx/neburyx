@@ -62,7 +62,6 @@ async function turn(options: RigOptions) {
 
 const loop = (step: unknown, over: Partial<RigOptions> = {}): RigOptions => ({ reply: SHARED, step: sequence(json(step), DONE), answer: SAID, ...over });
 
-/** What shows that a field's case got as far as its branch: the turn's status and route, the row it stored, the steps it took and the sentence that survived. */
 type Ran = readonly [status: string, route: string | undefined, stored: readonly string[], steps?: number | undefined, seen?: string];
 
 /** Every field of a reply that the model fills, beside the values a read runs with. */

@@ -196,7 +196,6 @@ describe('Ask, the assistant and the case summary for a person with no grant for
   it('names the investigation in neither the list of chats nor the lookup', async () => {
     rig.stub.script('{"route":"refuse"}');
     expect((await rig.turn('What is in view?')).statusCode).toBe(200);
-    /** Both answers, read as what they are: an error would name nothing and prove nothing. */
     const named = async (): Promise<readonly string[][]> => {
       const list = await rig.get('/v1/assistant/threads');
       const lookup = await rig.post('/v1/assistant/threads/lookup', { investigationIds: [rig.investigationId] });

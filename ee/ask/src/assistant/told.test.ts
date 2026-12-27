@@ -1,4 +1,4 @@
-import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes, type SummaryReading } from '@neburyx/contracts';
+import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { hiddenBeside } from '../testing/ask-folder.js';
 import { holdElements, holdMessage, readBackView, subjectSeen, toldValues } from './told.js';
@@ -74,10 +74,10 @@ describe('what a prompt may name of a view, for a person a type is hidden from',
   const shared = { sourceId: 'demo', derived: { ruleId: 'shares-shape', from: widget('W-1'), to: widget('W-2') } };
   const view: ElementRefs = { entities: [widget('W-1'), widget('W-2')], edges: [link('R-1'), link('R-2')], aggregates: [pooled], derived: [shared] };
   const nothing: ElementRefs = { entities: [], edges: [], aggregates: [], derived: [] };
-  const reading = (...refs: readonly object[]) => ({ nodes: refs.filter((ref) => 'entityType' in ref).map((ref) => ({ ref })), edges: refs.filter((ref) => !('entityType' in ref)).map((ref) => ({ ref })) }) as unknown as SummaryReading;
+  const reading = (...refs: readonly object[]) => ({ nodes: refs.filter((ref) => 'entityType' in ref).map((ref) => ({ ref })), edges: refs.filter((ref) => !('entityType' in ref)).map((ref) => ({ ref })) });
 
   it('keeps only what a read returns', async () => {
-    const read = async (): Promise<SummaryReading> => reading(widget('W-1'), link('R-2'), { derived: shared.derived, sourceId: 'demo' });
+    const read = async () => reading(widget('W-1'), link('R-2'), { derived: shared.derived, sourceId: 'demo' });
     expect(await readBackView(request(restricted), 'demo', view, read)).toEqual({ entities: [widget('W-1')], edges: [link('R-2')], aggregates: [], derived: [shared] });
   });
 
@@ -86,7 +86,7 @@ describe('what a prompt may name of a view, for a person a type is hidden from',
   });
 
   it('reads nothing and keeps the view for a person nothing is hidden from', async () => {
-    const read = vi.fn<(refs: ElementRefs) => Promise<SummaryReading>>();
+    const read = vi.fn(async () => reading());
     expect(await readBackView(request(), 'demo', view, read)).toBe(view);
     expect(read).not.toHaveBeenCalled();
   });
