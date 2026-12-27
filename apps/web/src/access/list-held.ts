@@ -48,8 +48,8 @@ function onMadeOutOfDate(state: ClientState, rows: () => readonly Made[], heed: 
 }
 
 /**
- * Whether a row of a list of saved work may be drawn: its title is its source's words. The list is asked for again once the access a row was read under is no longer given. The list of everyone's work names no
- * access on its rows, so one of those goes only while its source gives no tag.
+ * Whether a row of a list of saved work may be drawn: its title is its source's words. The list is asked for again once the access a row was read under is no longer given. A row of the list of everyone's work
+ * names no access and is not read under the person's own, so it is drawn as the server answers it.
  */
 export function useSavedRows(rows: readonly { readonly sourceId: string }[] | undefined, readAgain: () => void): { readonly mayDraw: (row: { readonly sourceId: string }) => boolean; readonly reread: () => void } {
   const state = useClientStateWhenProvided();
@@ -65,7 +65,7 @@ export function useSavedRows(rows: readonly { readonly sourceId: string }[] | un
     );
   }, [state]);
   return {
-    mayDraw: (row) => ('access' in row ? state === undefined || !heldAccessOf(state).untagged(row.sourceId) : listed.mayDraw(row, true)),
+    mayDraw: (row) => 'access' in row || listed.mayDraw(row, true),
     reread: () => {
       listed.reread();
       latest.current.readAgain();
