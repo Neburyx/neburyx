@@ -79,7 +79,6 @@ interface CommandRun extends RunExpectation {
 
 interface JobWorld extends Trail {
   readonly task: () => Promise<unknown>;
-  /** Gives the job something to do. */
   readonly arrange: () => Promise<unknown>;
   /** How much waits for the job now. */
   readonly due: () => Promise<number>;

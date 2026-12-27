@@ -1,12 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { evidencePackCreatedSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import type { Sent } from '../../../services/api/src/testing/installation.js';
 import { useMarkedInstallations } from './marked-installations.js';
-import { callsOf, durable, privileged, proveCall, queued, unsigned, type Call, type Calls } from './route-calls.js';
-import { eventProblems, type Expected } from './route-events.js';
+import { callsOf, durable, privileged, proveCall, proveWaits, waitedOn, queued, unsigned, type Call, type Calls } from './route-calls.js';
+import { documentProblems, eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
+
+const GUIDE = readFileSync(new URL('../../../docs/audit-events.md', import.meta.url), 'utf8');
 
 const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
@@ -37,9 +40,21 @@ const call = (what: string, status: number, events: readonly Expected[], request
   events,
 });
 
-const onPack = (status: number, events: readonly Expected[], request: (held: Held) => Sent, refused: readonly Expected[] = []): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
+/** The same request by the person whose pack it is, after their grant on the source was taken away. */
+const lostGrant = (request: (held: Held) => Sent, events: readonly Expected[], status: number): Call => ({
+  what: 'after the grant on the source was lost',
+  arrange: async (app) => {
+    const sent = await call('arranged', 404, events, request).arrange(app);
+    await app.sql('DELETE FROM source_grants');
+    return sent;
+  },
+  status,
+  events,
+});
+
+const onPack = (status: number, events: readonly Expected[], request: (held: Held) => Sent, refused: readonly Expected[] = [], withoutGrant: readonly Expected[] = [queued('investigation.open', 'denied')], lostStatus = 404): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
   success: [call('by its owner', status, events, request)],
-  refusal: [call('by another person', 404, refused, request, 'another')],
+  refusal: [call('by another person', 404, refused, request, 'another'), lostGrant(request, withoutGrant, lostStatus)],
 });
 
 /** A capture reads what it takes by reference and records it: its own reads stand beside the one the table names. */
@@ -74,13 +89,13 @@ const CALLS: Calls = {
     success: [call('of a signed-in person', 200, [], () => ({ method: 'GET', url: '/v1/evidence-packs' }))],
     refusal: [unsigned('GET', '/v1/evidence-packs')],
   },
-  'GET /v1/investigations/:id/evidence-packs': onPack(200, [], ({ investigation }) => ({ method: 'GET', url: `/v1/investigations/${investigation}/evidence-packs` })),
+  'GET /v1/investigations/:id/evidence-packs': onPack(200, [], ({ investigation }) => ({ method: 'GET', url: `/v1/investigations/${investigation}/evidence-packs` }), [], []),
   'POST /v1/investigations/:id/evidence-packs': {
     success: [...onPack(201, CAPTURED, ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey())).success, repeated()],
-    refusal: [...onPack(201, CAPTURED, ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey())).refusal, byViewer()],
+    refusal: [...onPack(201, CAPTURED, ({ investigation }) => post(`/v1/investigations/${investigation}/evidence-packs`, CAPTURE, newKey()), [], [queued('graph.read_refs', 'denied')]).refusal, byViewer()],
   },
-  'GET /v1/evidence-packs/:id': onPack(200, [durable('evidence.pack.read')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}` }), [queued('evidence.pack.read', 'refused')]),
-  'GET /v1/evidence-packs/:id/download': onPack(200, [durable('evidence.pack.download')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}/download` }), [queued('evidence.pack.download', 'refused')]),
+  'GET /v1/evidence-packs/:id': onPack(200, [durable('evidence.pack.read')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}` }), [queued('evidence.pack.read', 'refused')], [queued('evidence.pack.read', 'denied')], 403),
+  'GET /v1/evidence-packs/:id/download': onPack(200, [durable('evidence.pack.download')], ({ pack }) => ({ method: 'GET', url: `/v1/evidence-packs/${pack}/download` }), [queued('evidence.pack.download', 'refused')], [queued('evidence.pack.download', 'denied')], 403),
 };
 
 describe('the evidence pack routes', () => {
@@ -88,7 +103,15 @@ describe('the evidence pack routes', () => {
     expect(eventProblems(ROUTE_GROUPS.evidence.rows, CALLS, ROUTE_RULES)).toEqual([]);
   });
 
+  it('expect, refusals included, only what the events table says, and are refused at each row', () => {
+    expect(documentProblems(ROUTE_GROUPS.evidence.rows, CALLS, GUIDE)).toEqual([]);
+  });
+
   it.each(callsOf(ROUTE_GROUPS.evidence.rows, CALLS))('$row adds the rows expected: $what', async ({ call: one }) => {
     await proveCall(await install('user_based', INSTALL), one);
+  });
+
+  it.each(waitedOn(ROUTE_GROUPS.evidence.rows, CALLS))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
+    await proveWaits(await install('user_based', INSTALL), call, written);
   });
 });

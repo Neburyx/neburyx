@@ -14,4 +14,10 @@ export const CLAIMS: readonly string[] = [
   'A view event that cannot be stored fails no action',
   'Every route and command writes the events its rule says',
   'No stored event holds a value, query text or an address',
+  'A request for values without the mask is recorded, shown or not',
+  'The list of other people’s investigations and each open of one are recorded',
+  'Events are stored by month, in partitions bounded in UTC',
+  'A sealed window is checked against its events',
+  'A sink that refuses a pattern event fails no change of the pattern',
+  'The write probe of a source test is recorded',
 ];

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentRunStartResponseSchema, agentRunStatusResponseSchema, deleteInvestigationResponseSchema, entityViewKey, errorResponseSchema, exportSchema, lookupPrepareResponseSchema, namedViewSchema, readyResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
+import { agentRunStartResponseSchema, agentRunStatusResponseSchema, deleteInvestigationResponseSchema, entityViewKey, errorResponseSchema, exportSchema, lookupPrepareResponseSchema, namedViewSchema, readyResponseSchema, savedPatternSchema, summaryResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import { CLASSIFY_ONE, DONE, ROUTE_TO_W1 } from '../../../services/api/src/testing/ai-delivery-paths.js';
@@ -91,6 +91,8 @@ interface Step {
   readonly done?: (answer: Answer) => void;
   /** False where the action keeps nothing that would show in a table or a file. */
   readonly changes?: false;
+  /** The model calls of one send, refused or not: how many, text of the scripted reply that no refused answer may hold, and that a stored one keeps it. */
+  readonly model?: { readonly calls: number; readonly said: string; readonly kept: () => Promise<void> };
 }
 type Refusal = 'every append' | 'its own event';
 
@@ -129,7 +131,7 @@ async function waitingRun(world: World, finished: string): Promise<{ readonly ru
   return { runId, waitId };
 }
 
-const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_READS)[number], Case>> = {
+const CASES: Readonly<Record<keyof typeof ROUTE_CASES | (typeof MODEL_CALL_READS)[number], Case>> = {
   'POST /v1/ask': {
     steps: async (world) => [
       {
@@ -137,6 +139,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
         arm: async () => stub.script(CLASSIFY_ONE),
         send: () => world.app.call(world.session, post('/v1/ask', { sourceId: 'demo', question: QUESTION })),
         left: async () => expect(await world.app.sql('SELECT id FROM ask_runs')).toEqual([]),
+        model: { calls: 1, said: 'widgetById', kept: async () => expect(await world.app.sql('SELECT id FROM ask_runs')).toHaveLength(1) },
         done: (answer) => {
           succeeded(answer);
           expect(answer.json()).toMatchObject({ answered: { intent: 'widgetById' } });
@@ -157,6 +160,11 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
           // the record of the model call is kept for a summary that could not be recorded, without the reply
           may: ['public.summary_runs', 'public.summary_run_calls', 'public.summary_run_removals'],
           left: async () => expect(await world.app.sql('SELECT run_id FROM summary_run_calls WHERE reply_text IS NOT NULL')).toEqual([]),
+          model: {
+            calls: 1,
+            said: 'One widget is listed',
+            kept: async () => expect(await world.app.sql('SELECT reply_text FROM summary_run_calls WHERE reply_text IS NOT NULL')).toEqual([{ reply_text: MARKED_SUMMARY }]),
+          },
           done: (answer) => expect(summaryResponseSchema.parse(answer.json()).status).toBe('ok'),
           changes: false,
         },
@@ -388,6 +396,11 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
           },
           // the record of the model calls is kept for a turn that could not be recorded, without the reply
           may: ['public.assistant_runs', 'public.assistant_run_calls'],
+          model: {
+            calls: 3,
+            said: 'Widget W-1 is listed',
+            kept: async () => expect(await world.app.sql('SELECT reply_text FROM assistant_run_calls WHERE reply_text IS NOT NULL')).toContainEqual({ reply_text: expect.stringContaining('Widget W-1 is listed') }),
+          },
           left: async () => {
             expect(await world.app.sql('SELECT id FROM assistant_threads')).toEqual([]);
             expect(await world.app.sql('SELECT id FROM assistant_turns')).toEqual([]);
@@ -401,9 +414,7 @@ const CASES: Readonly<Record<(typeof ROUTE_CASES)[number] | (typeof MODEL_CALL_R
 
 /** Every table but the trail, and every file the application keeps. */
 async function stored(app: Installation) {
-  // names and rows, as the helper writes them
-  const tables = JSON.parse(await app.tables()) as readonly (readonly [string, unknown])[];
-  return { tables: new Map(tables.map(([name, held]) => [name, JSON.stringify(held)])), files: app.files() };
+  return { tables: await app.tableContents(), files: app.files() };
 }
 
 const changedTables = (before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): readonly string[] => [...after].filter(([name, held]) => before.get(name) !== held).map(([name]) => name);
@@ -422,9 +433,15 @@ async function prove(app: Installation, step: Step): Promise<void> {
     const restore = await refusals[what]();
     const before = await stored(app);
     const recorded = await countOfEvents(app.database, step.events);
+    const asked = stub.bodies.length;
     const answer = await step.send();
     (step.refused ?? unrecorded)(answer);
     await settled(app);
+    if (step.model !== undefined) {
+      // with every append refused the route is stopped at its first event, which may come before the model is called
+      if (what === 'its own event') expect(stub.bodies.length - asked, 'calls to the model with its own event refused').toBe(step.model.calls);
+      expect(answer.body).not.toContain(step.model.said);
+    }
     await step.left?.(what);
     const after = await stored(app);
     expect(kept(before, after), `changed with ${what} refused`).toEqual([]);
@@ -436,8 +453,13 @@ async function prove(app: Installation, step: Step): Promise<void> {
   await settled(app);
   const before = await stored(app);
   const counts = await Promise.all(step.events.map((event) => countOfEvents(app.database, [event])));
+  const asked = stub.bodies.length;
   (step.done ?? succeeded)(await step.send());
   await settled(app);
+  if (step.model !== undefined) {
+    expect(stub.bodies.length - asked, 'calls to the model').toBe(step.model.calls);
+    await step.model.kept();
+  }
   for (const [at, event] of step.events.entries()) expect(await countOfEvents(app.database, [event]), event).toBeGreaterThan(counts[at] ?? 0);
   const after = await stored(app);
   // the comparison that holds a refused action still can see this action
@@ -451,16 +473,21 @@ describe('a route whose event the database refuses', () => {
     const app = await install(mode, { env, modelUrl: stub.url, ...(answers === undefined ? {} : { answers }) });
     // under single sign-on the case signs in itself, so the person here is another
     const session = await app.signIn(app.people.first);
-    for (const step of await steps({ app, session })) await prove(app, step);
+    const built = await steps({ app, session });
+    // two steps may refuse the same event, one for each kind of the thing made, and a step refuses one
+    if (row in ROUTE_CASES) expect([...new Set(built.map((step) => step.events.join()))], 'the events the register says this case refuses, each in a step of its own').toEqual(ROUTE_CASES[row as keyof typeof ROUTE_CASES]);
+    for (const step of built) await prove(app, step);
   };
 
-  it.each(ROUTE_CASES)('changes nothing for %s, and does it once the event is stored', each);
+  it.each(Object.keys(ROUTE_CASES) as (keyof typeof ROUTE_CASES)[])('changes nothing for %s, and does it once the event is stored', each);
 
   it.each(MODEL_CALL_READS)('releases nothing the model gave for %s, and answers once the event is stored', each);
 });
 
 describe('a queued event the database refuses', () => {
   const VIEW_EVENTS = ['investigation.view.save', 'investigation.view.rename', 'investigation.view.delete'];
+  const PATTERN_EVENTS = ['pattern.save', 'pattern.share', 'pattern.change', 'pattern.delete'];
+  const PATTERN = { sourceId: 'demo', kind: 'definition', name: marked('a pattern name'), definition: { anchorType: 'widget', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'gizmo' }] } };
 
   it('fails no save, rename or delete of a named view, and is only missing from the trail', async () => {
     const app = await install('user_based', { env, modelUrl: stub.url });
@@ -480,6 +507,30 @@ describe('a queued event the database refuses', () => {
     await saveView(world, id);
     await settled(app);
     expect(await countOfEvents(app.database, VIEW_EVENTS)).toBe(1);
+    await expectNothingMarked(app.database);
+  });
+
+  it('fails no save, share, change or delete of a saved pattern, and counts each event it loses', async () => {
+    const app = await install('user_based', { env, modelUrl: stub.url });
+    const world: World = { app, session: await app.signIn(app.people.first) };
+    const failed = async () => readyResponseSchema.parse((await app.call(undefined, { method: 'GET', url: '/readyz' })).json()).audit.failed;
+    await settled(app);
+    const before = await failed();
+    const restore = await refuseEvents(app.database, PATTERN_EVENTS);
+
+    const saved = savedPatternSchema.parse((await ok(world, post('/v1/patterns', PATTERN))).json());
+    const shared = savedPatternSchema.parse((await ok(world, { method: 'PUT', url: `/v1/patterns/${saved.id}`, payload: { expectedVersion: saved.version, visibility: 'shared' } })).json());
+    const renamed = savedPatternSchema.parse((await ok(world, { method: 'PUT', url: `/v1/patterns/${saved.id}`, payload: { expectedVersion: shared.version, name: marked('second pattern name') } })).json());
+    await ok(world, { method: 'DELETE', url: `/v1/patterns/${saved.id}`, headers: ifMatch(renamed.version) });
+
+    await settled(app);
+    await restore();
+    expect(await countOfEvents(app.database, PATTERN_EVENTS)).toBe(0);
+    expect((await failed()) - before).toBe(PATTERN_EVENTS.length);
+    // the count sees these events when they are stored
+    await ok(world, post('/v1/patterns', PATTERN));
+    await settled(app);
+    expect(await countOfEvents(app.database, PATTERN_EVENTS)).toBe(1);
     await expectNothingMarked(app.database);
   });
 });

@@ -9,9 +9,16 @@ export interface Expected {
 
 /** What the calls of one row expect: each call that succeeds, and each that is refused. */
 export interface RowExpectations {
-  readonly success: readonly { readonly events: readonly Expected[] }[];
-  readonly refusal?: readonly { readonly events: readonly Expected[] }[];
+  readonly success: readonly CallExpectations[];
+  readonly refusal?: readonly CallExpectations[];
 }
+
+interface CallExpectations {
+  readonly events: readonly Expected[];
+  readonly later?: readonly Expected[];
+}
+
+const allOf = (call: CallExpectations): readonly Expected[] => [...call.events, ...(call.later ?? [])];
 
 /**
  * Events written only for a person something is hidden from, for whom stored elements are read again. No type can be hidden in the application as it starts, so no call reaches them; a test of the
@@ -25,6 +32,7 @@ export const HIDDEN_ONLY: Readonly<Record<string, readonly string[]>> = {
   'PUT /v1/investigations/:id/draft': ['graph.read_refs durable'],
   'POST /v1/investigations/:id/restore': ['graph.read_refs durable'],
   'POST /v1/investigations/:id/views/:viewId/restore': ['graph.read_refs durable'],
+  'GET /v1/assistant/investigations/:id/thread': ['graph.read_refs durable'],
 };
 
 /** What a read by references writes of its own, for which the `graph.read_refs` of its row stands. */
@@ -98,10 +106,10 @@ export function eventProblems(rows: readonly string[], calls: Readonly<Record<st
     const found = calls[row];
     if (rule === undefined || found === undefined) return [];
     const listed = 'events' in rule ? rule.events.map((event) => `${event.name} ${event.path}`) : [];
-    const expected = found.success.flatMap((call) => call.events);
+    const expected = found.success.flatMap(allOf);
     const follows = rules[FOLLOWS[row] ?? ''];
     const unsaid = found.success.flatMap((call) =>
-      call.events.filter((event) => !says(event, call.events, rule, rules) && !(follows !== undefined && !STARTS_ONLY.includes(event.action) && says(event, call.events, follows, rules))),
+      allOf(call).filter((event) => !says(event, allOf(call), rule, rules) && !(follows !== undefined && !STARTS_ONLY.includes(event.action) && says(event, allOf(call), follows, rules))),
     );
     const reached = expected.map((event) => `${event.action} ${event.path}`);
     const beyond = unreached[row] ?? [];
@@ -112,4 +120,41 @@ export function eventProblems(rows: readonly string[], calls: Readonly<Record<st
     ];
   });
   return [...uncalled, ...unknown, ...differing];
+}
+
+/** The words that end a paragraph of the guide which lists the actions of the refusals it says are queued, outside the table. */
+const LISTED_OUTSIDE = 'are listed here and not in the table above';
+
+/**
+ * The events `docs/audit-events.md` says, each action with a result, or `any`, and the path it takes: the rows of its events table, and a queued `denied` for each action a paragraph names among the
+ * refusals it keeps outside the table.
+ */
+export function documentedEvents(guide: string): readonly { readonly action: string; readonly result: string; readonly path: string }[] {
+  const table = [...guide.matchAll(/^\| `([a-z0-9_.-]+)` \| (success|denied|refused|failed|partial|any) \| (durable|privileged|queued) \|/gmu)].flatMap(([, action, result, path]) =>
+    action === undefined || result === undefined || path === undefined ? [] : [{ action, result, path }],
+  );
+  const listed = guide
+    .split('\n')
+    .filter((paragraph) => paragraph.includes(LISTED_OUTSIDE))
+    .flatMap((paragraph) => [...paragraph.matchAll(/`([a-z0-9_-]+(?:\.[a-z0-9_-]+)+)`/gu)].flatMap(([, action]) => (action === undefined ? [] : [{ action, result: 'denied', path: 'queued' }])));
+  return [...table, ...listed];
+}
+
+/**
+ * Where the calls of a group and the events table disagree, the calls that are refused included: an expected event with no row of its action, result and path, and a row of the group with no call that
+ * is refused and no reason given for that.
+ */
+export function documentProblems(rows: readonly string[], calls: Readonly<Record<string, RowExpectations>>, guide: string, notRefused: Readonly<Record<string, string>> = {}): readonly string[] {
+  const table = documentedEvents(guide);
+  return rows.flatMap((row) => {
+    const found = calls[row];
+    const refusals = found?.refusal ?? [];
+    const unsaid = [...(found?.success ?? []), ...refusals]
+      .flatMap(allOf)
+      .filter((event) => !table.some((listed) => listed.action === event.action && listed.path === event.path && (listed.result === event.result || listed.result === 'any')))
+      .map((event) => `${row}: expects ${event.action} ${event.result} ${event.path}, which the events table does not say`);
+    const missing = refusals.length === 0 && notRefused[row] === undefined ? [`${row}: no call that is refused`] : [];
+    const excused = refusals.length > 0 && notRefused[row] !== undefined ? [`${row}: is said to have no refusal, and has a call that is refused`] : [];
+    return [...new Set(unsaid), ...missing, ...excused];
+  });
 }

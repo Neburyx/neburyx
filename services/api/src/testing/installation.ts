@@ -284,17 +284,21 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       /** Every file the application keeps outside its database. */
       files: () => [filesUnder(exportFolder), filesUnder(evidenceFolder)],
       /** Every row of every table of every schema of the application's database but the audit events. */
-      tables: async (): Promise<string> => {
-        const names = (await running.sql(`SELECT format('%I.%I', table_schema, table_name) AS name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type = 'BASE TABLE' AND table_name !~ '^audit_events(_y[0-9]{4}m[0-9]{2})?$' ORDER BY 1`)).map((row) => String(row['name']));
-        const held = await Promise.all(names.map((table) => running.sql(`SELECT * FROM ${table} t ORDER BY t::text`)));
-        return JSON.stringify(
-          names.map((table, index) => [table, held[index]]),
-          (_key, value: unknown) => (isBytes(value) ? `bytes:${Buffer.from(value.data).toString('hex')}:${Buffer.from(value.data).toString('utf8')}` : value),
-        );
-      },
+      tables: async (): Promise<string> => asText(await heldTables(running)),
+      /** As `tables`, by table, so that a caller can compare them one by one or leave one out. */
+      tableContents: async (): Promise<ReadonlyMap<string, string>> => new Map((await heldTables(running)).map(([name, held]) => [name, asText(held)])),
     };
   };
 }
+
+/** Every table of the application's database with its rows, in one order. */
+async function heldTables(running: Pick<Awaited<ReturnType<ReturnType<typeof useSignInRig>['running']>>, 'sql'>): Promise<readonly (readonly [string, unknown])[]> {
+  const names = (await running.sql(`SELECT format('%I.%I', table_schema, table_name) AS name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') AND table_type = 'BASE TABLE' AND table_name !~ '^audit_events(_y[0-9]{4}m[0-9]{2})?$' ORDER BY 1`)).map((row) => String(row['name']));
+  const held = await Promise.all(names.map((table) => running.sql(`SELECT * FROM ${table} t ORDER BY t::text`)));
+  return names.map((table, index) => [table, held[index]] as const);
+}
+
+const asText = (value: unknown): string => JSON.stringify(value, (_key, held: unknown) => (isBytes(held) ? `bytes:${Buffer.from(held.data).toString('hex')}:${Buffer.from(held.data).toString('utf8')}` : held));
 
 const isBytes = (value: unknown): value is { readonly type: 'Buffer'; readonly data: number[] } => typeof value === 'object' && value !== null && 'type' in value && value.type === 'Buffer' && 'data' in value && Array.isArray(value.data);
 

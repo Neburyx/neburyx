@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { edgeRefSegmentOf, openInvestigationResponseSchema, savedPatternSchema, searchResultSchema, sourceLinkSegmentOf, lookupPrepareResponseSchema, type EdgeRef, type SourceLinkRef } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
@@ -24,10 +25,12 @@ import { facetRowOf } from '../../../services/api/src/testing/search-fixtures.js
 import { SERVER_ROW } from '../../../services/api/src/testing/source-tester.js';
 import { expectNothingMarked } from './marked-events.js';
 import { RECORDS_HOST, useMarkedInstallations } from './marked-installations.js';
-import { besideTheAnswer, callsOf, DENIED, durable, proveCall, proveQueuedBeside, queued, settled, unsigned, type Call, type Calls } from './route-calls.js';
-import { eventProblems, type Expected } from './route-events.js';
+import { callsOf, DENIED, durable, proveCall, waitedOn, proveWaits, queued, settled, unsigned, type Call, type Calls } from './route-calls.js';
+import { documentProblems, eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
+
+const GUIDE = readFileSync(new URL('../../../docs/audit-events.md', import.meta.url), 'utf8');
 
 /** What the two mocks below are told by a test: the certificate of the stand-in of the lookup destination, and whether the policy lets a holder of the sensitive-properties grant reveal. */
 const switches = vi.hoisted(() => ({ ca: '', reveals: false }));
@@ -531,13 +534,17 @@ describe('the source read routes', () => {
     expect(eventProblems(ROUTE_GROUPS['source reads'].rows, CALLS, ROUTE_RULES)).toEqual([]);
   });
 
+  it('expect, refusals included, only what the events table says, and are refused at each row', () => {
+    expect(documentProblems(ROUTE_GROUPS['source reads'].rows, CALLS, GUIDE)).toEqual([]);
+  });
+
   it.each([...callsOf(ROUTE_GROUPS['source reads'].rows, CALLS), ...callsOf(Object.keys(BESIDE_THE_TABLE), BESIDE_THE_TABLE)])('$row adds the rows expected: $what', async ({ row: route, call }) => {
     const app = await install('user_based', setupOf(NEEDS.get(call)));
     await proveCall(app, call);
   });
 
-  it.each(besideTheAnswer(ROUTE_GROUPS['source reads'].rows, CALLS))('$row ($what) answers the same when the database refuses its queued $action', async ({ call, action }) => {
-    await proveQueuedBeside(await install('user_based', setupOf(NEEDS.get(call))), call, action);
+  it.each(waitedOn(ROUTE_GROUPS['source reads'].rows, CALLS))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
+    await proveWaits(await install('user_based', setupOf(NEEDS.get(call))), call, written);
   });
 });
 

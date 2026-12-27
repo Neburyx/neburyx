@@ -111,7 +111,7 @@ describe('a recovery link issued on the host', () => {
     expect(await liveLinks(api)).toEqual([]);
   });
 
-  it('changes nothing and prints no link when its event cannot be written', async () => {
+  it.each(['password', 'authenticator'])('changes nothing and prints no link for a new %s when its event cannot be written', async (reset) => {
     const api = await running(FILE);
     const sam = await api.account('sam');
     await signedIn(api, 'sam', sam.key);
@@ -119,7 +119,7 @@ describe('a recovery link issued on the host', () => {
     const before = await state(api);
     await api.sql(`REVOKE EXECUTE ON FUNCTION public.audit_append(uuid, uuid, text, text, text, text, uuid, text, text, text, jsonb) FROM "${api.database.appRole}"`);
 
-    const run = await issue(api, 'sam');
+    const run = await issue(api, 'sam', reset);
 
     expect([run.code, run.stdout]).toEqual([1, '']);
     expect(run.stderr).not.toContain('/recover');

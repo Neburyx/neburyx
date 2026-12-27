@@ -47,6 +47,8 @@ describe('the client address of a sign-in of the break-glass account', () => {
     const challenge = await person.login(account.login, account.password);
     const before = loggedCount();
     expect((await person.mfa(challenge, wrongCodeOf(account.key))).statusCode).toBe(400);
+    // the account takes one password step from an address in ten seconds, and a challenge is good for one code
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
     await account.signIn();
     await settled(app);
 

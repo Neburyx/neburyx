@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { openedInviteSchema, openedLinkSchema } from '@neburyx/contracts';
 import { totpStepAt } from '@neburyx/ee-auth/testing';
@@ -9,9 +10,11 @@ import { codeAt, codeOf, LOGIN, PASSWORD, WRONG_PASSWORD, wrongCodeOf } from '..
 import { expectNothingMarked } from './marked-events.js';
 import { useMarkedInstallations } from './marked-installations.js';
 import { refuseEvents } from './refusing.js';
-import { addedSince, callsOf, DENIED, privileged, proveCall, queued, settled, storedIds, unsigned, type Answer, type Call, type Calls } from './route-calls.js';
-import { eventProblems, type Expected } from './route-events.js';
+import { callsOf, DENIED, privileged, proveCall, proveWaits, waitedOn, queued, settled, unsigned, type Answer, type Call, type Calls } from './route-calls.js';
+import { documentProblems, eventProblems, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
+
+const GUIDE = readFileSync(new URL('../../../docs/audit-events.md', import.meta.url), 'utf8');
 
 const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
@@ -288,9 +291,21 @@ const CALLS: Calls = {
   'GET /v1/evidence-packs/status': { success: [signedCall('GET', '/v1/evidence-packs/status')], refusal: [unsigned('GET', '/v1/evidence-packs/status')] },
 };
 
+/** Rows that write nothing and turn nobody away. */
+const NOT_REFUSED = {
+  'GET /healthz': 'a probe that asks for no session and takes no input',
+  'GET /readyz': 'a probe that asks for no session and takes no input',
+  'GET /v1/auth/sign-in': 'answered to anyone, signed in or not',
+  'GET /v1/auth/oidc/logout': 'a redirect answered to anyone',
+};
+
 describe('the sign-in, account and status routes', () => {
   it('have a call for each row, which expects what the table says', () => {
     expect(eventProblems(ROUTE_GROUPS.account.rows, CALLS, ROUTE_RULES)).toEqual([]);
+  });
+
+  it('expect, refusals included, only what the events table says, and are refused at each row', () => {
+    expect(documentProblems(ROUTE_GROUPS.account.rows, CALLS, GUIDE, NOT_REFUSED)).toEqual([]);
   });
 
   it.each(callsOf(ROUTE_GROUPS.account.rows, CALLS))('$row adds the rows expected: $what', async ({ call }) => {
@@ -298,22 +313,39 @@ describe('the sign-in, account and status routes', () => {
     await proveCall(app, call);
   });
 
-  // the first sign-in writes privileged events beside a queued one, so holding the trail would hold them all
-  it('signs a person in for the first time when the database refuses the team change, so that event is not part of the sign-in', async () => {
-    const app = await install('sso', INSTALL);
-    const present = (await app.returnedFromProvider(app.people.first)).present;
-    await settled(app);
-    const before = await storedIds(app);
-    const release = await refuseEvents(app.database, ['team.membership.changed']);
-    try {
-      const answer = await present();
-      expect(answer.statusCode, answer.body).toBe(303);
-      expect(cookieOf(answer, 'nbx_session')).not.toBe('');
+  it.each(waitedOn(ROUTE_GROUPS.account.rows, CALLS))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
+    await proveWaits(await install(call.mode ?? 'user_based', { ...INSTALL, ...(call.breakGlass === true ? { breakGlass: true } : {}) }), call, written);
+  });
+});
+
+describe('the check of when a row is written', () => {
+  const signedOut = (request: (app: Installation, signOut: () => Promise<Answer>) => Promise<Answer>): Call => ({
+    what: 'a sign-out',
+    arrange: async (app) => {
+      const session = await app.signIn(app.people.first);
+      return () => request(app, () => app.call(session, { method: 'POST', url: '/v1/auth/logout' }));
+    },
+    status: 204,
+    events: [queued('auth.signout')],
+  });
+
+  it('fails a call whose answer waits for a queued row', async () => {
+    const waitsForIt = signedOut(async (app, signOut) => {
+      const answer = await signOut();
       await settled(app);
-      expect(await addedSince(app, before)).toEqual(['auth.signin success', 'user.role.changed success']);
-    } finally {
-      await release();
-    }
-    await expectNothingMarked(app.database);
+      return answer;
+    });
+    await expect(proveCall(await install('user_based', INSTALL), waitsForIt)).rejects.toThrow('the answer waits for a row that is only queued');
+  });
+
+  it('fails a call whose answer does not wait for the row it says is written first', async () => {
+    let behind: Promise<unknown> = Promise.resolve();
+    const doesNotWait = signedOut(async (app, signOut) => {
+      behind = signOut();
+      return app.call(undefined, { method: 'GET', url: '/readyz' });
+    });
+    const app = await install('user_based', INSTALL);
+    await expect(proveWaits(app, { ...doesNotWait, status: 200 }, 'auth.signout success')).rejects.toThrow('answered before auth.signout success was stored');
+    await behind;
   });
 });

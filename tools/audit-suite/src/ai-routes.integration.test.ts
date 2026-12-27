@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentRunContinuationResponseSchema, agentRunStartResponseSchema, agentRunStatusResponseSchema, askAnswerSchema, assistantTurnAnswerSchema, copyToNotesResponseSchema, entityViewKey, HEAVY_STEP_PERCENT_VARIABLE, summaryResponseSchema } from '@neburyx/contracts';
@@ -15,11 +15,13 @@ import { MARKER, marked } from '../../../services/api/src/testing/audit-markers.
 import type { Sent } from '../../../services/api/src/testing/installation.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import { fixtureList, makeWatchlistsFolder, NAMES_OF_THE_FIXTURE, removeWatchlistsFolders } from '../../../services/api/src/testing/watchlists.js';
-import { useMarkedInstallations } from './marked-installations.js';
-import { callsOf, DENIED, durable, privileged, proveCall, queued, settled, unsigned, type Call, type Calls, type Request, besideTheAnswer, proveQueuedBeside } from './route-calls.js';
-import { eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
+import { MARKED_PROPERTY, useMarkedInstallations } from './marked-installations.js';
+import { callsOf, DENIED, durable, privileged, proveCall, waitedOn, queued, settled, unsigned, type Call, type Calls, type Request, proveWaits } from './route-calls.js';
+import { documentProblems, eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
+
+const GUIDE = readFileSync(new URL('../../../docs/audit-events.md', import.meta.url), 'utf8');
 
 const install = useMarkedInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
@@ -173,6 +175,25 @@ const signed = (what: string, status: number, events: readonly Expected[], arran
   ...(answered === undefined ? {} : { answered }),
 });
 
+/** A call whose work goes on after the answer: the rows the answer comes with, those added later, and what sees the work to its end. */
+const running = (what: string, status: number, events: readonly Expected[], later: readonly Expected[], arrange: (world: World) => Promise<{ readonly request: Request; readonly ran: NonNullable<Call['ran']> }>): Call => {
+  let follow: NonNullable<Call['ran']> = async () => {
+    throw new Error(`${what}: not arranged`);
+  };
+  return {
+    what,
+    status,
+    events,
+    later,
+    arrange: async (app) => {
+      const made = await arrange({ app, session: await app.signIn(app.people.first) });
+      follow = made.ran;
+      return made.request;
+    },
+    ran: (answer) => follow(answer),
+  };
+};
+
 const sending =
   (arrange: (world: World) => Promise<Sent>): Arrange =>
   async (world) => {
@@ -200,6 +221,19 @@ const off = (need: 'ask off' | 'summary off' | 'assistant off', arrange: (world:
 const agentOff = (arrange: (world: World) => Promise<Sent>): Call => needing('agent off', signed('with the agent off', 404, [], sending(arrange)));
 
 const ask: Sent = post('/v1/ask', { sourceId: 'demo', question: QUESTION });
+
+/** A request by the person whose work it is, made after their grant on the source was taken away. */
+const lost = (status: number, events: readonly Expected[], arrange: (world: World) => Promise<Sent>, what = 'after the grant on the source was lost'): Call =>
+  signed(
+    what,
+    status,
+    events,
+    sending(async (world) => {
+      const sent = await arrange(world);
+      await world.app.sql('DELETE FROM source_grants WHERE user_id = $1', [world.session.userId]);
+      return sent;
+    }),
+  );
 
 /** The call, and what has to hold once it was made: the marked text it sends on reached the model or the source. */
 const reaching =
@@ -312,9 +346,10 @@ const saveOf = async (world: World): Promise<Sent> => {
 };
 
 /** A route of one run, called on a finished one, and the calls it refuses. */
-const ofRun = (part: string, events: readonly Expected[]): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
+const ofRun = (part: string, events: readonly Expected[], refused: string): { readonly success: readonly Call[]; readonly refusal: readonly Call[] } => ({
   success: [signed('of a finished run', 200, events, sending(async (world) => get(`${(await finished(world)).url}${part}`)))],
   refusal: [
+    lost(404, [queued(refused, 'denied')], async (world) => get(`${(await finished(world)).url}${part}`)),
     signed('of a run that is not there', 404, [], sending(async (world) => get(`${runsUrl(await openInvestigation(world))}/${NO_ID}${part}`))),
     unsigned('GET', `${runsUrl(NO_ID)}/${NO_ID}${part}`),
     agentOff(async (world) => get(`${runsUrl(await openInvestigation(world))}/${NO_ID}${part}`)),
@@ -333,6 +368,7 @@ const CALLS: Calls = {
       signed('a question that names a query of the folder', 200, [durable('ask.classify'), durable('ask.file_query'), durable('ask.question')], reaching(sending(async () => (stub.script(CLASSIFY_QUERY), post('/v1/ask', { sourceId: 'demo', question: QUESTION }))), sourceGivenTheQuery)),
     ],
     refusal: [
+      lost(404, [queued('ask.question', 'denied')], async () => ask),
       unsigned('POST', '/v1/ask', { sourceId: 'demo', question: QUESTION }),
       off('ask off', async () => ask),
       signed('by a Viewer', 403, [queued('ai.route_refused', 'denied')], sending(async (world) => {
@@ -379,6 +415,7 @@ const CALLS: Calls = {
       ),
     ],
     refusal: [
+      lost(404, [queued('ai.case-summary.read', 'denied'), queued('ai.case-summary.closed', 'failed')], async (world) => summaryOf(await openInvestigation(world))),
       unsigned('POST', '/v1/summary', { investigationId: NO_ID, sourceId: 'demo', entities: [ANCHOR] }),
       off('summary off', async (world) => summaryOf(await openInvestigation(world))),
       needing(
@@ -449,6 +486,7 @@ const CALLS: Calls = {
       ),
     ],
     refusal: [
+      lost(404, [queued('assistant.turn.closed', 'denied')], async (world) => turnOf(await openInvestigation(world))),
       unsigned('POST', '/v1/assistant/turns', { sourceId: 'demo', investigationId: NO_ID, message: MESSAGE, viewElementKeys: [] }),
       off('assistant off', async (world) => turnOf(await openInvestigation(world))),
       needing('model down', signed('with the model failing', 200, [durable('assistant.route', 'failed'), durable('assistant.turn.closed', 'failed')], sending(async (world) => turnOf(await openInvestigation(world))))),
@@ -456,7 +494,9 @@ const CALLS: Calls = {
   },
   'GET /v1/assistant/investigations/:id/thread': {
     success: [signed('of a thread with one turn', 200, [durable('assistant.thread.read')], sending(async (world) => get(threadUrl(await threaded(world)))))],
-    refusal: [unsigned('GET', threadUrl(NO_ID)), off('assistant off', async (world) => get(threadUrl(await openInvestigation(world))))],
+    refusal: [
+      lost(404, [queued('assistant.thread.read', 'denied')], async (world) => get(threadUrl(await threaded(world)))),
+      unsigned('GET', threadUrl(NO_ID)), off('assistant off', async (world) => get(threadUrl(await openInvestigation(world))))],
   },
   'GET /v1/assistant/threads': {
     success: [signed('with one chat', 200, [durable('assistant.thread.listed')], sending(async (world) => (await threaded(world), get('/v1/assistant/threads'))))],
@@ -476,11 +516,14 @@ const CALLS: Calls = {
   },
   'POST /v1/assistant/investigations/:id/thread/clear': {
     success: [signed('of a thread with one turn', 200, [queued('assistant.thread.cleared')], sending(async (world) => post(`${threadUrl(await threaded(world))}/clear`, {})), (answer) => expect(answer.json()).toEqual({ cleared: true }))],
-    refusal: [unsigned('POST', `${threadUrl(NO_ID)}/clear`, {}), off('assistant off', async (world) => post(`${threadUrl(await openInvestigation(world))}/clear`, {}))],
+    refusal: [
+      lost(404, [queued('assistant.thread.cleared', 'denied')], async (world) => post(`${threadUrl(await threaded(world))}/clear`, {})),
+      unsigned('POST', `${threadUrl(NO_ID)}/clear`, {}), off('assistant off', async (world) => post(`${threadUrl(await openInvestigation(world))}/clear`, {}))],
   },
   'GET /v1/investigations/:id/screenings/:screeningId': {
     success: [needing('screened source', signed('of a screening a turn ran', 200, [...FIRST_READ, durable('screening.read')], sending(async (world) => get(await screened(world)))))],
     refusal: [
+      needing('screened source', lost(404, [queued('screening.read', 'denied')], async (world) => get(await screened(world)))),
       signed('of a screening that is not there', 404, [], sending(async (world) => get(screeningUrl(await openInvestigation(world), NO_ID)))),
       unsigned('GET', screeningUrl(NO_ID, NO_ID)),
       off('assistant off', async (world) => get(screeningUrl(await openInvestigation(world), NO_ID))),
@@ -502,7 +545,9 @@ const CALLS: Calls = {
         (answer) => expect(answer.json()).toMatchObject({ entries: [expect.anything()] }),
       ),
     ],
-    refusal: [unsigned('GET', notesUrl(NO_ID)), off('summary off', async (world) => get(notesUrl(await openInvestigation(world))))],
+    refusal: [
+      lost(404, [queued('investigation.open', 'denied')], async (world) => get(notesUrl(await openInvestigation(world)))),
+      unsigned('GET', notesUrl(NO_ID)), off('summary off', async (world) => get(notesUrl(await openInvestigation(world))))],
   },
   'POST /v1/investigations/:id/draft/ai-notes': {
     success: [
@@ -518,6 +563,10 @@ const CALLS: Calls = {
       ),
     ],
     refusal: [
+      lost(403, [queued('ai.case-summary.copied', 'denied')], async (world) => {
+        const id = await openInvestigation(world);
+        return copyOf(id, await drafted(world, id));
+      }),
       signed('with a token that was not issued', 403, [queued('ai.case-summary.copied', 'denied')], sending(async (world) => copyOf(await openInvestigation(world), 'not-a-token'))),
       unsigned('POST', notesUrl(NO_ID), { summaryToken: 'not-a-token', version: 1 }),
       off('summary off', async (world) => copyOf(await openInvestigation(world), 'not-a-token')),
@@ -529,15 +578,20 @@ const CALLS: Calls = {
   },
   'POST /v1/agent/investigations/:id/runs': {
     success: [
-      signed('a whole run with each of its rows and no other', 200, [durable('agent.run.started'), ...FIRST_READ, durable('assistant.turn.step'), durable('graph.expand'), durable('entity.load'), durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), durable('agent.run.closed')], async (world) => {
-        const id = await openInvestigation(world);
-        const start = startOf(id);
-        return async () => {
-          const answer = await world.app.call(world.session, start);
-          await reaches(world, id, agentRunStartResponseSchema.parse(answer.json()).runId, ENDED);
-          return answer;
-        };
-      }),
+      running(
+        'a whole run with each of its rows and no other',
+        200,
+        [durable('agent.run.started')],
+        [...FIRST_READ, durable('assistant.turn.step'), durable('graph.expand'), durable('entity.load'), durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), durable('agent.run.closed')],
+        async (world) => {
+          const id = await openInvestigation(world);
+          const start = startOf(id);
+          return {
+            request: () => world.app.call(world.session, start),
+            ran: (answer) => reaches(world, id, agentRunStartResponseSchema.parse(answer.json()).runId, ENDED),
+          };
+        },
+      ),
       signed('repeated under its key', 200, [durable('request.replay')], async (world) => {
         const id = await openInvestigation(world);
         const start = startOf(id);
@@ -548,21 +602,29 @@ const CALLS: Calls = {
       // a run that ends with no result has its record removed there and then
       needing(
         'heavy step',
-        signed('a run stopped while it waits', 200, [durable('agent.run.started'), ...FIRST_READ, durable('assistant.turn.step'), durable('graph.expand'), durable('entity.load'), durable('assistant.turn.step'), durable('agent.run.closed', 'partial'), durable('agent.run.expired')], async (world) => {
-          const id = await openInvestigation(world);
-          const start = startOf(id);
-          return async () => {
-            const answer = await world.app.call(world.session, start);
-            const { runId } = agentRunStartResponseSchema.parse(answer.json());
-            await reaches(world, id, runId, /^waiting$/u);
-            await ok(world, post(`${runsUrl(id)}/${runId}/cancel`, {}));
-            await reaches(world, id, runId, /^cancelled$/u);
-            return answer;
-          };
-        }),
+        running(
+          'a run stopped while it waits',
+          200,
+          [durable('agent.run.started')],
+          [...FIRST_READ, durable('assistant.turn.step'), durable('graph.expand'), durable('entity.load'), durable('assistant.turn.step'), durable('agent.run.closed', 'partial'), durable('agent.run.expired')],
+          async (world) => {
+            const id = await openInvestigation(world);
+            const start = startOf(id);
+            return {
+              request: () => world.app.call(world.session, start),
+              ran: async (answer) => {
+                const { runId } = agentRunStartResponseSchema.parse(answer.json());
+                await reaches(world, id, runId, /^waiting$/u);
+                await ok(world, post(`${runsUrl(id)}/${runId}/cancel`, {}));
+                await reaches(world, id, runId, /^cancelled$/u);
+              },
+            };
+          },
+        ),
       ),
     ],
     refusal: [
+      lost(503, [queued('agent.run.refused', 'denied')], async (world) => startOf(await openInvestigation(world))),
       unsigned('POST', runsUrl(NO_ID), { sourceId: 'demo', selection: [entityViewKey(ANCHOR)] }),
       signed(
         'in a closed investigation',
@@ -577,25 +639,25 @@ const CALLS: Calls = {
       agentOff(async (world) => startOf(await openInvestigation(world))),
     ],
   },
-  [`GET ${AGENT_RUN}`]: ofRun('', []),
-  [`GET ${AGENT_RUN}/result`]: ofRun('/result', [...FIRST_READ, durable('agent.run.result.read')]),
-  [`GET ${AGENT_RUN}/checked-list`]: ofRun('/checked-list', [...FIRST_READ, durable('checked-list.read')]),
+  [`GET ${AGENT_RUN}`]: ofRun('', [], 'agent.run.status.read'),
+  [`GET ${AGENT_RUN}/result`]: ofRun('/result', [...FIRST_READ, durable('agent.run.result.read')], 'agent.run.result.read'),
+  [`GET ${AGENT_RUN}/checked-list`]: ofRun('/checked-list', [...FIRST_READ, durable('checked-list.read')], 'checked-list.read'),
   [`POST ${AGENT_RUN}/cancel`]: {
     success: [
       signed('of a finished run', 200, [], sending(async (world) => post(`${(await finished(world)).url}/cancel`, {})), (answer) => expect(answer.json()).toMatchObject({ outcome: 'already-ended' })),
       needing(
         'heavy step',
-        signed('of a run that waits', 200, [durable('agent.run.closed', 'partial'), durable('agent.run.expired')], async (world) => {
+        running('of a run that waits', 200, [durable('agent.run.closed', 'partial'), durable('agent.run.expired')], [], async (world) => {
           const run = await waiting(world);
-          return async () => {
-            const answer = await world.app.call(world.session, post(`${run.url}/cancel`, {}));
-            await reaches(world, run.id, run.runId, /^cancelled$/u);
-            return answer;
+          return {
+            request: () => world.app.call(world.session, post(`${run.url}/cancel`, {})),
+            ran: () => reaches(world, run.id, run.runId, /^cancelled$/u),
           };
         }),
       ),
     ],
     refusal: [
+      lost(404, [queued('agent.run.cancel', 'denied')], async (world) => post(`${(await finished(world)).url}/cancel`, {})),
       signed('of a run that is not there', 404, [], sending(async (world) => post(`${runsUrl(await openInvestigation(world))}/${NO_ID}/cancel`, {}))),
       unsigned('POST', `${runsUrl(NO_ID)}/${NO_ID}/cancel`, {}),
       agentOff(async (world) => post(`${runsUrl(await openInvestigation(world))}/${NO_ID}/cancel`, {})),
@@ -604,6 +666,7 @@ const CALLS: Calls = {
   [`GET ${AGENT_RUN}/continuation`]: {
     success: [needing('heavy step', signed('of a run that waits', 200, [], sending(async (world) => get(`${(await waiting(world)).url}/continuation`))))],
     refusal: [
+      needing('heavy step', lost(404, [queued('agent.run.continuation.read', 'denied')], async (world) => get(`${(await waiting(world)).url}/continuation`))),
       signed('of a run that is not there', 404, [], sending(async (world) => get(`${runsUrl(await openInvestigation(world))}/${NO_ID}/continuation`))),
       unsigned('GET', `${runsUrl(NO_ID)}/${NO_ID}/continuation`),
       agentOff(async (world) => get(`${runsUrl(await openInvestigation(world))}/${NO_ID}/continuation`)),
@@ -613,18 +676,25 @@ const CALLS: Calls = {
     success: [
       needing(
         'heavy step',
-        signed('a decline', 202, [durable('agent.run.decision'), ...READ_AGAIN, durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), durable('agent.run.closed')], async (world) => {
+        running('a decline', 202, [durable('agent.run.decision')], [...READ_AGAIN, durable('assistant.turn.step'), ...READ_AGAIN, durable('assistant.turn.step'), durable('agent.run.closed')], async (world) => {
           const run = await waiting(world);
           const { waitId } = agentRunContinuationResponseSchema.parse((await ok(world, get(`${run.url}/continuation`))).json());
-          return async () => {
-            const answer = await world.app.call(world.session, post(`${run.url}/continuation`, { waitId, decision: 'decline' }));
-            await reaches(world, run.id, run.runId, ENDED);
-            return answer;
+          return {
+            request: () => world.app.call(world.session, post(`${run.url}/continuation`, { waitId, decision: 'decline' })),
+            ran: () => reaches(world, run.id, run.runId, ENDED),
           };
         }),
       ),
     ],
     refusal: [
+      needing(
+        'heavy step',
+        {
+          ...lost(404, [durable('agent.run.decision-refused', 'denied')], async (world) => post(`${(await waiting(world)).url}/continuation`, { waitId: NO_ID, decision: 'decline' })),
+          // the run that waited ends with the access, and its record goes
+          later: [durable('agent.run.closed', 'partial'), durable('agent.run.expired')],
+        },
+      ),
       needing(
         'heavy step',
         signed('of another wait', 409, [durable('agent.run.decision-refused', 'refused')], sending(async (world) => post(`${(await waiting(world)).url}/continuation`, { waitId: NO_ID, decision: 'decline' }))),
@@ -636,6 +706,7 @@ const CALLS: Calls = {
   'POST /v1/investigations/:id/checked-lists': {
     success: [signed('of a finished run', 201, [...FIRST_READ, privileged('checked-list.save')], sending(saveOf))],
     refusal: [
+      lost(409, [queued('checked-list.save.refused', 'denied')], saveOf),
       signed(
         'of a list that is already saved',
         409,
@@ -664,6 +735,15 @@ const CALLS: Calls = {
       ),
     ],
     refusal: [
+      // a list saved before the grant was lost is still shown, as a stale one with nothing read, and the loss is recorded beside it
+      {
+        ...lost(200, [queued('checked-list.read', 'denied'), durable('checked-list.read')], async (world) => {
+          const save = await saveOf(world);
+          await ok(world, save);
+          return get(save.url.slice(0, -1));
+        }),
+        answered: (answer) => expect(answer.body).not.toContain(MARKED_PROPERTY),
+      },
       signed('of an investigation with no list', 404, [], sending(async (world) => get(listUrl(await openInvestigation(world))))),
       unsigned('GET', listUrl(NO_ID)),
       agentOff(async (world) => get(listUrl(await openInvestigation(world)))),
@@ -677,12 +757,16 @@ describe('the AI routes', () => {
     expect(eventProblems(ROUTE_GROUPS.ai.rows, CALLS, ROUTE_RULES, unreached)).toEqual([]);
   });
 
+  it('expect, refusals included, only what the events table says, and are refused at each row', () => {
+    expect(documentProblems(ROUTE_GROUPS.ai.rows, CALLS, GUIDE)).toEqual([]);
+  });
+
   it.each(callsOf(ROUTE_GROUPS.ai.rows, CALLS))('$row adds the rows expected: $what', async ({ row: route, call }) => {
     const app = await install('user_based', setupOf(NEEDS.get(call)));
     await proveCall(app, call);
   });
 
-  it.each(besideTheAnswer(ROUTE_GROUPS.ai.rows, CALLS))('$row ($what) answers the same when the database refuses its queued $action', async ({ call, action }) => {
-    await proveQueuedBeside(await install('user_based', setupOf(NEEDS.get(call))), call, action);
+  it.each(waitedOn(ROUTE_GROUPS.ai.rows, CALLS))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
+    await proveWaits(await install('user_based', setupOf(NEEDS.get(call))), call, written);
   });
 });

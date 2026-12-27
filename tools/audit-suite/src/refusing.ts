@@ -1,11 +1,10 @@
-import { rows } from '../../../services/api/src/testing/database.js';
+import { rows, testPool } from '../../../services/api/src/testing/database.js';
 import type { TestDatabase } from '../../../services/api/src/testing/postgres.js';
 import { asOwner } from '../../../services/api/src/testing/verify-fixtures.js';
 
 const NO_HASH = '\\x' + '00'.repeat(32);
 const LATER = 1_000_000;
 
-/** Ends the refusal it came from. */
 export type Restore = () => Promise<void>;
 
 /** The database refuses every append: a seal that ends an hour ahead, which also stops the events written inside functions of the database. */
@@ -28,6 +27,57 @@ export async function refuseEvents(database: TestDatabase, actions: readonly str
     await asOwner(database, 'DROP TRIGGER refuse_these ON audit_events');
     await asOwner(database, 'DROP FUNCTION refuse_these()');
   };
+}
+
+const HELD = 7_301_944;
+const REACHED = 7_301_945;
+
+export interface Held {
+  /** Whether a writer is now waiting to store one of the rows held. */
+  readonly reached: () => Promise<boolean>;
+  readonly release: () => Promise<void>;
+}
+
+/**
+ * The database keeps a writer of one of these rows, each an action and a result, waiting until the release, and stores every other row as before.
+ * The writer asks again and again instead of waiting for the lock: an append gives up a lock wait long before an answer could be looked for.
+ */
+export async function holdRows(database: TestDatabase, held: readonly string[]): Promise<Held> {
+  for (const row of held) if (!/^[a-z0-9_.-]+ [a-z]+$/u.test(row)) throw new Error(`not an action and a result: ${row}`);
+  const pool = testPool(database.ownerUrl);
+  const drop = async () => {
+    await asOwner(database, 'DROP TRIGGER IF EXISTS hold_these ON audit_events');
+    await asOwner(database, 'DROP FUNCTION IF EXISTS hold_these()');
+  };
+  try {
+    const keeper = await pool.connect();
+    try {
+      await keeper.query('SELECT pg_advisory_lock($1)', [HELD]);
+      await asOwner(database, `CREATE FUNCTION hold_these() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action || ' ' || NEW.result = ANY (TG_ARGV) THEN PERFORM pg_advisory_xact_lock_shared(${REACHED}); WHILE NOT pg_try_advisory_xact_lock_shared(${HELD}) LOOP PERFORM pg_sleep(0.02); END LOOP; END IF; RETURN NEW; END $$`);
+      await asOwner(database, `CREATE TRIGGER hold_these BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION hold_these(${held.map((row) => `'${row}'`).join(', ')})`);
+    } catch (error) {
+      keeper.release(true);
+      throw error;
+    }
+    return {
+      reached: async () => {
+        const [found] = await rows(database.ownerUrl, `SELECT count(*)::int AS waiting FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`, [REACHED]);
+        return Number(found?.['waiting']) > 0;
+      },
+      release: async () => {
+        try {
+          // ending the connection that holds the lock lets every waiting writer go on
+          keeper.release(true);
+          await drop();
+        } finally {
+          await pool.end();
+        }
+      },
+    };
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
 }
 
 /** The stored events of these names for actions that went through: a refusal or a failure is not one. */

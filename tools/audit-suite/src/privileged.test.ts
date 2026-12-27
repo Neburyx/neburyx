@@ -48,15 +48,15 @@ describe('what a refused event must leave unchanged', () => {
 describe('the check of those lists', () => {
   const sound: Held = {
     rows: {
-      'DELETE /v1/things/:id': { releases: 'application', events: [{ name: 'thing.delete', path: 'privileged' }] },
+      'DELETE /v1/things/:id': { releases: 'application', events: [{ name: 'thing.delete', path: 'privileged' }, { name: 'thing.unlink', path: 'privileged' }] },
       'POST /v1/things': { releases: 'application', events: [{ name: 'thing.make', path: 'durable' }] },
       'POST /v1/things/find': { releases: 'source', events: [{ name: 'thing.find', path: 'durable' }] },
       api: { releases: 'nothing', events: [{ name: 'thing.purge', path: 'privileged' }] },
     },
     changes: { 'POST /v1/things': ['thing.make'] },
     reads: ['POST /v1/things/find'],
-    cases: ['POST /v1/things'],
-    named: { 'DELETE /v1/things/:id': [{ file: 'a.test.ts', title: 'changes nothing' }] },
+    cases: { 'POST /v1/things': ['thing.make'] },
+    named: { 'DELETE /v1/things/:id': { 'thing.delete': [{ file: 'a.test.ts', title: 'changes nothing' }], 'thing.unlink': [{ file: 'a.test.ts', title: 'keeps the link' }] } },
     jobs: { 'purge-things': { events: ['thing.purge'] } },
   };
 
@@ -65,13 +65,16 @@ describe('the check of those lists', () => {
   });
 
   it.each<[string, Partial<Held>, string]>([
-    ['a marked row with neither a case nor a named test', { named: {} }, 'DELETE /v1/things/:id changes what is stored and has no case and no named test'],
-    ['a listed change with neither', { cases: [] }, 'POST /v1/things changes what is stored and has no case'],
+    ['a marked row with neither a case nor a named test', { named: {} }, 'DELETE /v1/things/:id writes thing.delete with no case and no named test'],
+    ['one event of a row that has lost its proof', { named: { 'DELETE /v1/things/:id': { 'thing.delete': [{ file: 'a.test.ts', title: 'changes nothing' }] } } }, 'DELETE /v1/things/:id writes thing.unlink with no case'],
+    ['an event of a row whose list of tests is empty', { named: { 'DELETE /v1/things/:id': { 'thing.delete': [{ file: 'a.test.ts', title: 'changes nothing' }], 'thing.unlink': [] } } }, 'writes thing.unlink with no case'],
+    ['a listed change with neither', { cases: {} }, 'POST /v1/things writes thing.make with no case'],
+    ['a proof of an event the row does not have', { cases: { 'POST /v1/things': ['thing.make', 'thing.other'] } }, 'POST /v1/things has a case or a named test for thing.other'],
     ['a row that is classed nowhere', { reads: [] }, 'POST /v1/things/find is listed neither as a change nor as a read'],
     ['a row that is classed twice', { reads: ['POST /v1/things/find', 'POST /v1/things'] }, 'POST /v1/things is listed as a change and as a read'],
     ['a listed row that is gone', { reads: ['POST /v1/things/find', 'POST /v1/gone'] }, 'POST /v1/gone is listed and is not a row'],
     ['an event the row does not have', { changes: { 'POST /v1/things': ['thing.other'] } }, 'thing.other'],
-    ['a case for a row that is not marked', { cases: ['POST /v1/things', 'POST /v1/things/find'] }, 'POST /v1/things/find has a case or a named test and is not marked'],
+    ['a case for a row that is not marked', { cases: { 'POST /v1/things': ['thing.make'], 'POST /v1/things/find': ['thing.find'] } }, 'POST /v1/things/find has a case or a named test and is not marked'],
     ['a scheduled removal that no listed job writes', { jobs: {} }, 'no listed job writes thing.purge'],
   ])('reports %s', (_case, changed, words) => {
     expect(markedProblems({ ...sound, ...changed })).toEqual(expect.arrayContaining([expect.stringContaining(words)]));
@@ -89,5 +92,8 @@ describe('the check of those lists', () => {
     expect(declaresNamed(named, () => "  it.skip('changes nothing', () => {});\n")).toBe(false);
     expect(declaresNamed(named, () => "  it('changes something', () => {});\n")).toBe(false);
     expect(declaresNamed(named, () => undefined)).toBe(false);
+    const row = { ...named, holds: "'thing.delete'" };
+    expect(declaresNamed(row, () => "  it('changes nothing', () => refuse('thing.delete'));\n")).toBe(true);
+    expect(declaresNamed(row, () => "  it('changes nothing', () => refuse('thing.make'));\n")).toBe(false);
   });
 });

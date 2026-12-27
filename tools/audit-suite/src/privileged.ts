@@ -3,8 +3,9 @@ import { declares } from '@neburyx/test-register';
 
 /**
  * A row of the rule table, a route or a host command, is marked when its action must not take effect unless its event is stored: every row with an
- * event written in the change's transaction, and every row listed in {@link DURABLE_CHANGES}. Each marked row has a case in this suite, in which the
- * database refuses the event, or a named test that does so; so has each scheduled job marked in {@link JOBS}. Two rows are an exception to that, stated at their entry in {@link NAMED}.
+ * event written in the change's transaction, and every row listed in {@link DURABLE_CHANGES}. Each of those events of a marked row has a case in this
+ * suite, in which the database refuses it, or a named test that does so; so has each scheduled job marked in {@link JOBS}. Two rows are an exception
+ * to that, stated at their entry in {@link NAMED}.
  */
 const RULE_ROWS: Readonly<Record<string, AuditRule>> = { ...ROUTE_RULES, ...COMMAND_RULES };
 
@@ -50,56 +51,77 @@ const DURABLE_READS: readonly string[] = [
   'POST /v1/summary',
 ];
 
-/** The routes the route cases of this suite run. */
-export const ROUTE_CASES = [
-  'GET /v1/auth/oidc/callback',
-  'DELETE /v1/investigations/:id',
-  'POST /v1/investigations/:id/status',
-  'POST /v1/investigations/:id/restore',
-  'POST /v1/investigations/:id/views/:viewId/restore',
-  'POST /v1/investigations/:id/exports',
-  'GET /v1/exports/:id/download',
-  'POST /v1/investigations/:id/evidence-packs',
-  'POST /v1/investigations/:id/checked-lists',
-  'POST /v1/investigations',
-  'POST /v1/sources/:id/test',
-  'POST /v1/lookup/send',
-  'POST /v1/agent/investigations/:id/runs',
-  'POST /v1/agent/investigations/:id/runs/:runId/continuation',
-  'POST /v1/investigations/:id/draft/ai-notes',
-  'POST /v1/assistant/turns',
-] as const;
+/** The routes the route cases of this suite run, each with the events its case has the database refuse, one at a time. */
+export const ROUTE_CASES = {
+  'GET /v1/auth/oidc/callback': ['auth.signin'],
+  'DELETE /v1/investigations/:id': ['investigation.delete'],
+  'POST /v1/investigations/:id/status': ['investigation.close', 'investigation.archive', 'investigation.reopen'],
+  'POST /v1/investigations/:id/restore': ['investigation.restore'],
+  'POST /v1/investigations/:id/views/:viewId/restore': ['investigation.view.restore'],
+  'POST /v1/investigations/:id/exports': ['export.create'],
+  'GET /v1/exports/:id/download': ['export.download'],
+  'POST /v1/investigations/:id/evidence-packs': ['evidence.pack.create'],
+  'POST /v1/investigations/:id/checked-lists': ['checked-list.save'],
+  'POST /v1/investigations': ['entity.load'],
+  'POST /v1/sources/:id/test': ['source.capabilities'],
+  'POST /v1/lookup/send': ['lookup.send'],
+  'POST /v1/agent/investigations/:id/runs': ['agent.run.started'],
+  'POST /v1/agent/investigations/:id/runs/:runId/continuation': ['agent.run.decision'],
+  'POST /v1/investigations/:id/draft/ai-notes': ['ai.case-summary.copy_attempted'],
+  'POST /v1/assistant/turns': ['assistant.turn.closed'],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
 
-/** The host commands the command cases of this suite run. */
-export const COMMAND_CASES = ['grant', 'revoke', 'test-source', 'test-source --write-probe'] as const;
+/** The host commands the command cases of this suite run, each with the events its case has the database refuse. */
+export const COMMAND_CASES = {
+  grant: ['admin.grants.update'],
+  revoke: ['admin.grants.update'],
+  'test-source': ['source.capabilities'],
+  'test-source --write-probe': ['source.write_probe'],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export interface NamedTest {
   readonly file: string;
   readonly title: string;
+  /** Text of the file that must stay in it: the row of a table-driven test that refuses this event. */
+  readonly holds?: string;
 }
 
-const identity = (file: string, title: string): NamedTest => ({ file: `services/api/src/identity/${file}.integration.test.ts`, title });
-const LOCAL_SIGN_IN = identity('local-sign-in', 'leaves no session and no cookie when its event cannot be written');
-const BREAK_GLASS_SIGN_IN = identity('break-glass', 'leaves no session when its event cannot be stored');
+const identity = (file: string, title: string, holds?: string): NamedTest => ({ file: `services/api/src/identity/${file}.integration.test.ts`, title, ...(holds === undefined ? {} : { holds }) });
+const recoveryLink = identity('recovery-link', 'changes nothing and prints no link for a new %s when its event cannot be written', "it.each(['password', 'authenticator'])('changes nothing and prints no link for a new %s");
+const disabledNothing = (row: string) => identity('account-commands', 'changes nothing of %s', row);
 
-/** Rows that need no case here: a test of their own has the database refuse the event. */
-const NAMED: Readonly<Record<string, readonly NamedTest[]>> = {
-  'POST /v1/auth/local/mfa': [LOCAL_SIGN_IN, BREAK_GLASS_SIGN_IN],
-  'POST /v1/auth/local/links/redeem': [
-    identity('redeem', 'stores nothing when the event cannot be written, and the link stays usable'),
-    identity('recovery', 'changes nothing and keeps the link and the code when its event cannot be written'),
-  ],
-  'POST /v1/me/password': [identity('password-change', 'changes nothing, and uses no code, where the change %s')],
-  'admin invite': [identity('invite', 'leaves no invite and prints no link when the audit event cannot be written')],
-  'admin recovery-link': [identity('recovery-link', 'changes nothing and prints no link when its event cannot be written')],
-  'admin disable': [identity('account-service', 'leaves the account active when its event cannot be written'), identity('account-commands', 'changes nothing of %s')],
-  'admin enable': [identity('account-service', 'leaves the account disabled when its event cannot be written')],
-  'admin break-glass': [identity('break-glass', 'saves nothing when its event cannot be stored'), identity('break-glass', 'leaves the limit when its event cannot be stored')],
-  'source rebind': [{ file: 'services/api/src/source-rebind/rebind.integration.test.ts', title: 'changes no investigation and exits 1 when the event cannot be written' }],
+/** The events that need no case here, by row and event: a test of their own has the database refuse that event. */
+const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[]>>>> = {
+  'GET /v1/auth/oidc/callback': {
+    'user.role.changed': [identity('sso-sign-in', 'leaves everything as it was when %s cannot be stored', "WHEN (NEW.action = 'user.role.changed')")],
+  },
+  'POST /v1/auth/local/mfa': {
+    'auth.signin': [identity('local-sign-in', 'leaves no session and no cookie when its event cannot be written')],
+    'auth.break_glass.signin': [identity('break-glass', 'leaves no session when its event cannot be stored')],
+  },
+  'POST /v1/auth/local/links/redeem': {
+    'user.invite.redeem': [identity('redeem', 'stores nothing when the event cannot be written, and the link stays usable')],
+    'user.password_reset.redeem': [identity('recovery', 'changes nothing and keeps the link and the code when its event cannot be written')],
+    'user.authenticator_reset.redeem': [identity('recovery', 'is a dead link when expired or the account is disabled, succeeds once of two, and stays when its event cannot be written')],
+  },
+  'POST /v1/me/password': { 'user.password.change': [identity('password-change', 'changes nothing, and uses no code, where the change %s')] },
+  'admin invite': { 'user.invite': [identity('invite', 'leaves no invite and prints no link when the audit event cannot be written')] },
+  'admin recovery-link': { 'user.password_reset': [recoveryLink], 'user.authenticator_reset': [recoveryLink] },
+  'admin disable': {
+    'user.disable': [identity('account-service', 'leaves the account active when its event cannot be written'), disabledNothing("refusing the event of the account', true, 'user.disable'")],
+    'user.invite.revoke': [disabledNothing("['the invite alone', false, 'user.invite.revoke']")],
+  },
+  'admin enable': { 'user.enable': [identity('account-service', 'leaves the account disabled when its event cannot be written')] },
+  'admin break-glass': {
+    'user.break_glass.create': [identity('break-glass', 'saves nothing when its event cannot be stored')],
+    'user.break_glass.replace': [identity('break-glass', 'leaves the sessions and a sign-in in progress usable when it cannot be recorded')],
+    'user.break_glass.unlock': [identity('break-glass', 'leaves the limit when its event cannot be stored')],
+  },
+  'source rebind': { 'source.rebind': [{ file: 'services/api/src/source-rebind/rebind.integration.test.ts', title: 'changes no investigation and exits 1 when the event cannot be written' }] },
   // The two named tests in which the writer refuses and not the database. The reads of a rename and of a save have an event only for a person something is hidden from, and the application as it starts
   // hides no type from anyone, so no case can reach them over the built application (nor the same read of a view restore). Once a type can be hidden, these routes get their cases here.
-  'PUT /v1/investigations/:id': [{ file: 'services/api/src/investigations/hidden-types-reopen.test.ts', title: 'sends nothing and writes nothing when a read cannot be recorded' }],
-  'PUT /v1/investigations/:id/draft': [{ file: 'services/api/src/investigations/restricted-save.test.ts', title: 'is refused with AUDIT_UNAVAILABLE, and stores nothing, where the event of its read cannot be stored' }],
+  'PUT /v1/investigations/:id': { 'graph.read_refs': [{ file: 'services/api/src/investigations/hidden-types-reopen.test.ts', title: 'sends nothing and writes nothing when a read cannot be recorded' }] },
+  'PUT /v1/investigations/:id/draft': { 'graph.read_refs': [{ file: 'services/api/src/investigations/restricted-save.test.ts', title: 'is refused with AUDIT_UNAVAILABLE, and stores nothing, where the event of its read cannot be stored' }] },
 };
 
 export interface Job {
@@ -151,18 +173,23 @@ export interface Held {
   readonly rows: Readonly<Record<string, AuditRule>>;
   readonly changes: Readonly<Record<string, readonly string[]>>;
   readonly reads: readonly string[];
-  readonly cases: readonly string[];
-  readonly named: Readonly<Record<string, readonly NamedTest[]>>;
+  readonly cases: Readonly<Record<string, readonly string[]>>;
+  readonly named: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[]>>>>;
   readonly jobs: Readonly<Record<string, Job>>;
 }
 
-export const HELD: Held = { rows: RULE_ROWS, changes: DURABLE_CHANGES, reads: DURABLE_READS, cases: [...ROUTE_CASES, ...COMMAND_CASES], named: NAMED, jobs: JOBS };
+export const HELD: Held = { rows: RULE_ROWS, changes: DURABLE_CHANGES, reads: DURABLE_READS, cases: { ...ROUTE_CASES, ...COMMAND_CASES }, named: NAMED, jobs: JOBS };
 
 /** What is wrong with the lists beside the rule table, one sentence each, naming the row. */
 export function markedProblems({ rows, changes, reads, cases, named, jobs }: Held): string[] {
   const found: string[] = [];
   const marked = markedRows(rows, changes).filter((row) => row !== RUNS_THE_JOBS);
-  for (const row of marked) if (!cases.includes(row) && (named[row] ?? []).length === 0) found.push(`${row} changes what is stored and has no case and no named test`);
+  const stopped = (row: string): readonly string[] => [...new Set([...(rows[row] === undefined ? [] : eventsOn(rows[row], 'privileged')), ...(changes[row] ?? [])])];
+  const proved = (row: string): readonly string[] => [...(cases[row] ?? []), ...Object.entries(named[row] ?? {}).flatMap(([event, tests]) => (tests.length === 0 ? [] : [event]))];
+  for (const row of marked) {
+    for (const event of stopped(row)) if (!proved(row).includes(event)) found.push(`${row} writes ${event} with no case and no named test that has it refused`);
+    for (const event of proved(row)) if (!stopped(row).includes(event)) found.push(`${row} has a case or a named test for ${event}, which is not an event that has to stop it`);
+  }
   for (const [row, rule] of Object.entries(rows)) {
     if (row.startsWith('GET ') || eventsOn(rule, 'durable').length === 0 || eventsOn(rule, 'privileged').length > 0) continue;
     if (row in changes && reads.includes(row)) found.push(`${row} is listed as a change and as a read`);
@@ -174,7 +201,7 @@ export function markedProblems({ rows, changes, reads, cases, named, jobs }: Hel
     if (rule === undefined) continue;
     for (const event of events) if (!eventsOn(rule, 'durable').includes(event)) found.push(`${row} names an event its row does not have: ${event}`);
   }
-  for (const row of [...cases, ...Object.keys(named)]) if (!marked.includes(row)) found.push(`${row} has a case or a named test and is not marked`);
+  for (const row of new Set([...Object.keys(cases), ...Object.keys(named)])) if (!marked.includes(row)) found.push(`${row} has a case or a named test and is not marked`);
   const removals = rows[RUNS_THE_JOBS];
   if (removals !== undefined) {
     const jobEvents = Object.values(jobs).flatMap((job) => job.events);
@@ -186,7 +213,7 @@ export function markedProblems({ rows, changes, reads, cases, named, jobs }: Hel
 /** The tests named for rows and jobs, with what each is named for. */
 export function namedTests({ named, jobs }: Held): readonly (NamedTest & { readonly name: string })[] {
   return [
-    ...Object.entries(named).flatMap(([name, tests]) => tests.map((test) => ({ name, ...test }))),
+    ...Object.entries(named).flatMap(([row, events]) => Object.entries(events).flatMap(([event, tests]) => tests.map((test) => ({ name: `${row}, ${event}`, ...test })))),
     ...Object.entries(jobs).flatMap(([name, job]) => (job.named === undefined ? [] : [{ name, ...job.named }])),
   ];
 }
@@ -204,5 +231,5 @@ export function jobProblems(registered: readonly string[], jobs: Readonly<Record
 /** Whether the file declares the named test where it runs. */
 export function declaresNamed(test: NamedTest, read: (file: string) => string | undefined): boolean {
   const source = read(test.file);
-  return source !== undefined && declares(source, test.title);
+  return source !== undefined && declares(source, test.title) && (test.holds === undefined || source.includes(test.holds));
 }

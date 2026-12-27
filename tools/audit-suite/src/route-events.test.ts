@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ROUTE_RULES, type AuditRule } from '../../../services/api/src/audit/route-rules.js';
 import { declaresNamed } from './privileged.js';
-import { eventProblems, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
+import { documentedEvents, documentProblems, eventProblems, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { groupProblems, ROUTE_GROUPS, type RouteGroup } from './route-groups.js';
 
 const RULES: Readonly<Record<string, AuditRule>> = {
@@ -113,5 +113,45 @@ describe('the groups of the route rows', () => {
     const files = Object.values<RouteGroup>(ROUTE_GROUPS).flatMap((group) => (group.calls === 'pending' ? [] : [group.calls]));
     expect(files.length).toBeGreaterThan(0);
     expect(files.filter((file) => !existsSync(fileURLToPath(new URL(file, import.meta.url))))).toEqual([]);
+  });
+});
+
+describe('the check of the calls against the events table', () => {
+  const guide = ['| `a.done` | success | privileged | `a.ts` | Why. |', '| `a.refused` | denied | queued | `a.ts` | Why. |', '| `a.read` | any | durable | `a.ts` | Why. |'].join('\n');
+  const refused: Expected = { action: 'a.refused', result: 'denied', path: 'queued' };
+  const calls = (refusal: readonly Expected[]) => ({ 'POST /a': { success: [{ events: [done] }], refusal: [{ events: refusal }] } });
+  const unsaid = (event: Expected) => [`POST /a: expects ${event.action} ${event.result} ${event.path}, which the events table does not say`];
+
+  it('accepts refusals the table says, a row of any result included', () => {
+    expect(documentProblems(['POST /a'], calls([refused, { action: 'a.read', result: 'failed', path: 'durable' }]), guide)).toEqual([]);
+  });
+
+  it.each([
+    ['a refusal on another path', { ...refused, path: 'durable' as const }],
+    ['a refusal of another result', { ...refused, result: 'refused' as const }],
+    ['a refusal of another action', { ...refused, action: 'a.other' }],
+  ])('names %s', (_what, event) => {
+    expect(documentProblems(['POST /a'], calls([event]), guide)).toEqual(unsaid(event));
+  });
+
+  it('names a row with no refusal, unless a reason is given, and a reason given for a row that has one', () => {
+    const successOnly = { 'POST /a': { success: [{ events: [done] }] } };
+    expect(documentProblems(['POST /a'], successOnly, guide)).toEqual(['POST /a: no call that is refused']);
+    expect(documentProblems(['POST /a'], successOnly, guide, { 'POST /a': 'why' })).toEqual([]);
+    expect(documentProblems(['POST /a'], calls([]), guide, { 'POST /a': 'why' })).toEqual(['POST /a: is said to have no refusal, and has a call that is refused']);
+  });
+
+  it('takes the refusals a paragraph keeps outside the table as queued and denied, and no name of another paragraph', () => {
+    const said = documentedEvents('Recorded under `a.read` and `b.read`: these are listed here and not in the table above.\n\nAnother paragraph names `c.read`.');
+    expect(said).toEqual([
+      { action: 'a.read', result: 'denied', path: 'queued' },
+      { action: 'b.read', result: 'denied', path: 'queued' },
+    ]);
+  });
+
+  it('reads the events table of the public guide', () => {
+    const table = documentedEvents(readFileSync(fileURLToPath(new URL('../../../docs/audit-events.md', import.meta.url)), 'utf8'));
+    expect(table).toContainEqual({ action: 'access.denied', result: 'denied', path: 'queued' });
+    expect(table.length).toBeGreaterThan(150);
   });
 });

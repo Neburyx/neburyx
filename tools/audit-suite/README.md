@@ -105,9 +105,27 @@ file, when a test of the trail is run by no CI job or by two, or when a claim ha
 | No stored event holds a value, query text or an address | `tools/audit-suite/src/privileged-commands.integration.test.ts` | %s removes nothing while its event is refused, and removes it once the event is stored |
 | No stored event holds a value, query text or an address | `tools/audit-suite/src/command-runs.integration.test.ts` | $row ($what) adds the rows expected and no other |
 | No stored event holds a value, query text or an address | `tools/audit-suite/src/command-runs.integration.test.ts` | $name adds its rows with something to do, and none with nothing to do |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/account-routes.integration.test.ts` | $row adds the rows expected: $what |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/account-routes.integration.test.ts` | $row ($what) does not answer before $written is stored |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/source-routes.integration.test.ts` | $row adds the rows expected: $what |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/source-routes.integration.test.ts` | $row ($what) does not answer before $written is stored |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/saved-work-routes.integration.test.ts` | $row adds the rows expected: $what |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/saved-work-routes.integration.test.ts` | $row ($what) does not answer before $written is stored |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/evidence-routes.integration.test.ts` | $row adds the rows expected: $what |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/evidence-routes.integration.test.ts` | $row ($what) does not answer before $written is stored |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/ai-routes.integration.test.ts` | $row adds the rows expected: $what |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/ai-routes.integration.test.ts` | $row ($what) does not answer before $written is stored |
+| Every route and command writes the events its rule says | `tools/audit-suite/src/command-runs.integration.test.ts` | $row ($what) adds the rows expected and no other |
+| A request for values without the mask is recorded, shown or not | `tools/audit-suite/src/source-routes.integration.test.ts` | $row adds the rows expected: $what |
+| The list of other people’s investigations and each open of one are recorded | `tools/audit-suite/src/saved-work-routes.integration.test.ts` | $row adds the rows expected: $what |
+| The list of other people’s investigations and each open of one are recorded | `tools/audit-suite/src/refused-read.integration.test.ts` | lists and opens nothing of another person’s investigation for an Administrator |
+| Events are stored by month, in partitions bounded in UTC | `services/api/src/migrate/audit-partitions.integration.test.ts` | bounds every partition at 00:00 UTC on the first of a month |
+| Events are stored by month, in partitions bounded in UTC | `services/api/src/audit/audit-append.integration.test.ts` | stores the event with the database time, in the partition of the current UTC month, every other column as given |
+| A sealed window is checked against its events | `services/api/src/audit/verify-months.integration.test.ts` | is checked against its events, also when the partition was replaced by an empty one made for the month |
+| A sink that refuses a pattern event fails no change of the pattern | `tools/audit-suite/src/privileged-routes.integration.test.ts` | fails no save, share, change or delete of a saved pattern, and counts each event it loses |
+| The write probe of a source test is recorded | `tools/audit-suite/src/command-runs.integration.test.ts` | $row ($what) adds the rows expected and no other |
 
 ## Pending
 
 | Claim | Missing |
 |---|---|
-| Every route and command writes the events its rule says | one call of each, with the events it has to leave |

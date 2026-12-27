@@ -37,11 +37,7 @@ async function ok(app: Installation, session: Session, request: Sent): Promise<A
   return answer;
 }
 
-const tablesBut = async (app: Installation, ...left: readonly string[]): Promise<string> => {
-  // names and rows, as the helper writes them
-  const tables = JSON.parse(await app.tables()) as readonly (readonly [string, unknown])[];
-  return JSON.stringify(tables.filter(([name]) => !left.includes(name)));
-};
+const tablesBut = async (app: Installation, ...left: readonly string[]): Promise<string> => JSON.stringify([...(await app.tableContents())].filter(([name]) => !left.includes(name)));
 
 /** Runs the action under each way of refusing its events, holding the database and the files still, then with both accepted. */
 async function prove(app: Installation, events: readonly string[], action: () => Promise<boolean>, ...left: readonly string[]): Promise<void> {
@@ -101,28 +97,28 @@ describe('the scheduled jobs', () => {
   });
 });
 
-const COMMANDS: Readonly<Record<(typeof COMMAND_CASES)[number], () => Promise<void>>> = {
+const COMMANDS: Readonly<Record<keyof typeof COMMAND_CASES, () => Promise<void>>> = {
   grant: async () => {
     const { app } = await installed();
     await app.account(CAL);
-    await prove(app, ['admin.grants.update'], async () => (await app.hostCommand('grant', CAL, 'demo')).code === 0);
+    await prove(app, COMMAND_CASES.grant, async () => (await app.hostCommand('grant', CAL, 'demo')).code === 0);
   },
   revoke: async () => {
     const { app } = await installed();
     await app.account(CAL);
     expect((await app.hostCommand('grant', CAL, 'demo')).code).toBe(0);
-    await prove(app, ['admin.grants.update'], async () => (await app.hostCommand('revoke', CAL, 'demo')).code === 0);
+    await prove(app, COMMAND_CASES.revoke, async () => (await app.hostCommand('revoke', CAL, 'demo')).code === 0);
   },
   'test-source': async () => {
     const { app } = await installed();
     const { run } = sourceTestCommand(app, folder);
-    await prove(app, ['source.capabilities'], async () => (await run()) === 0);
+    await prove(app, COMMAND_CASES['test-source'], async () => (await run()) === 0);
   },
   // what must not happen here is the write transaction, which no table shows
   'test-source --write-probe': async () => {
     const { app } = await installed();
     const { run, probe } = sourceTestCommand(app, folder);
-    for (const refuse of [() => refuseEveryAppend(app.database), () => refuseEvents(app.database, ['source.write_probe'])]) {
+    for (const refuse of [() => refuseEveryAppend(app.database), () => refuseEvents(app.database, COMMAND_CASES['test-source --write-probe'])]) {
       const restore = await refuse();
       expect(await run('--write-probe')).toBe(1);
       expect(probe.sessions, 'a write transaction was opened with its event refused').toEqual([]);
@@ -139,7 +135,7 @@ const COMMANDS: Readonly<Record<(typeof COMMAND_CASES)[number], () => Promise<vo
 };
 
 describe('a host command whose event the database refuses', () => {
-  it.each(COMMAND_CASES)('%s ends in failure and changes nothing, and does it once the event is stored', async (name) => {
+  it.each(Object.keys(COMMAND_CASES) as (keyof typeof COMMAND_CASES)[])('%s ends in failure and changes nothing, and does it once the event is stored', async (name) => {
     await COMMANDS[name]();
   });
 });

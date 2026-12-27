@@ -1,10 +1,9 @@
 import { readyResponseSchema } from '@neburyx/contracts';
 import { expect, vi } from 'vitest';
-import { rows, testPool } from '../../../services/api/src/testing/database.js';
+import { rows } from '../../../services/api/src/testing/database.js';
 import type { Installation, Mode } from '../../../services/api/src/testing/installation.js';
-import type { TestDatabase } from '../../../services/api/src/testing/postgres.js';
 import { expectNothingMarked, loggedCount, loggedSince } from './marked-events.js';
-import { refuseEvents } from './refusing.js';
+import { holdRows } from './refusing.js';
 import type { Expected } from './route-events.js';
 
 export type Answer = Awaited<ReturnType<Installation['call']>>;
@@ -19,7 +18,12 @@ export interface Call {
   /** Makes what the call needs, and gives the call itself, whose events are the ones counted. */
   readonly arrange: (app: Installation) => Promise<Request>;
   readonly status: number;
+  /** The rows the call adds by the time it is answered, but for the queued ones, which follow it. */
   readonly events: readonly Expected[];
+  /** The rows added by work that goes on after the answer. */
+  readonly later?: readonly Expected[];
+  /** Sees that work to its end. */
+  readonly ran?: (answer: Answer) => Promise<void>;
   /** What else the answer has to be. */
   readonly answered?: (answer: Answer) => void;
 }
@@ -43,30 +47,32 @@ export const unsigned = (method: 'GET' | 'PUT' | 'POST' | 'DELETE', url: string,
 /** Every call of the rows, for one test each. */
 export const callsOf = (group: readonly string[], calls: Calls) => group.flatMap((row) => [...(calls[row]?.success ?? []), ...(calls[row]?.refusal ?? [])].map((call) => ({ row, call, what: call.what })));
 
-/** Keeps every writer of the trail waiting until the returned release is called. */
-async function holdTrail(database: TestDatabase): Promise<() => Promise<void>> {
-  const pool = testPool(database.ownerUrl);
-  const held = await pool.connect();
-  await held.query('BEGIN');
-  await held.query('LOCK TABLE audit_events IN EXCLUSIVE MODE');
-  return async () => {
-    await held.query('COMMIT');
-    held.release(true);
-    await pool.end();
-  };
-}
-
 /** Waits until the application, whose readiness `ready` reads, has no event left in its queue. */
 export const drained = (ready: () => Promise<{ readonly json: () => unknown }>) => vi.waitFor(async () => expect(readyResponseSchema.parse((await ready()).json()).audit.queued).toBe(0), { timeout: 10_000, interval: 50 });
 
 export const settled = (app: Installation) => drained(() => app.call(undefined, { method: 'GET', url: '/readyz' }));
 
-const named = (events: readonly { readonly action: unknown; readonly result: unknown }[]): readonly string[] => events.map((event) => `${String(event.action)} ${String(event.result)}`).sort();
+const nameOf = (event: { readonly action: unknown; readonly result: unknown }): string => `${String(event.action)} ${String(event.result)}`;
+const named = (events: readonly { readonly action: unknown; readonly result: unknown }[]): readonly string[] => events.map(nameOf).sort();
+
+/** How long an answer that waits on no held row is given: under the write timeout, after which a waited write fails and the answer comes anyway. */
+const ANSWERS_WITHIN_MS = 4_000;
+/** How long an answer is watched once a writer of a held row is waiting. */
+const WATCHED_MS = 500;
+
+async function within<T>(promise: Promise<T>, ms: number, otherwise: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([promise, new Promise<never>((_resolve, reject) => (timer = setTimeout(() => reject(new Error(otherwise)), ms)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** The ids of the rows stored now. */
-export const storedIds = async (app: Installation): Promise<readonly unknown[]> => (await rows(app.database.ownerUrl, 'SELECT id FROM audit_events')).map((row) => row['id']);
+const storedIds = async (app: Installation): Promise<readonly unknown[]> => (await rows(app.database.ownerUrl, 'SELECT id FROM audit_events')).map((row) => row['id']);
 
-export async function addedSince(app: Installation, before: readonly unknown[]): Promise<readonly string[]> {
+async function addedSince(app: Installation, before: readonly unknown[]): Promise<readonly string[]> {
   const added = await rows(app.database.ownerUrl, 'SELECT action, result FROM audit_events WHERE NOT (id = ANY ($1::uuid[]))', [before]);
   return named(added.map((row) => ({ action: row['action'], result: row['result'] })));
 }
@@ -82,49 +88,73 @@ export function missingFrom(stored: readonly string[], wanted: readonly string[]
   });
 }
 
-/** Makes one call on a new installation and holds the rows it adds to the ones expected: with the answer where the table says the event goes first, and once the writer is let go where it is queued. */
+/**
+ * Makes one call on a new installation and holds the rows it adds to the ones expected. The queued rows are kept from being stored until the answer
+ * is in, so an answer that waits for one of them does not arrive; the rest are looked for at the answer, and all of them once the work has ended.
+ */
 export async function proveCall(app: Installation, call: Call): Promise<void> {
   const request = await call.arrange(app);
   await settled(app);
   const before = await storedIds(app);
   const logged = loggedCount();
-  const onlyQueued = call.events.length > 0 && call.events.every((event) => event.path === 'queued');
-  const release = onlyQueued ? await holdTrail(app.database) : undefined;
+  const first = call.events.filter((event) => event.path !== 'queued');
+  const queuedRows = named(call.events.filter((event) => event.path === 'queued')).filter((row) => !named(first).includes(row));
+  const hold = queuedRows.length === 0 ? undefined : await holdRows(app.database, queuedRows);
+  const asked = Promise.resolve().then(request);
+  asked.catch(() => undefined);
+  let answer: Answer;
   try {
-    const answer = await request();
+    answer = await within(asked, hold === undefined ? 30_000 : ANSWERS_WITHIN_MS, `the answer waits for a row that is only queued: ${queuedRows.join(', ')}`);
     expect(answer.statusCode, answer.body).toBe(call.status);
+    expect(missingFrom(await addedSince(app, before), named(first)), 'not stored with the answer').toEqual([]);
     call.answered?.(answer);
-    const withTheAnswer = await addedSince(app, before);
-    if (release === undefined) expect(missingFrom(withTheAnswer, named(call.events.filter((event) => event.path !== 'queued'))), 'not stored with the answer').toEqual([]);
-    else expect(withTheAnswer).toEqual([]);
   } finally {
-    await release?.();
+    await hold?.release();
+    // an answer that was waiting arrives once its row is stored, and ends before the installation does
+    await within(asked, 30_000, 'no answer').catch(() => undefined);
   }
+  await call.ran?.(answer);
   await settled(app);
-  expect(await addedSince(app, before)).toEqual(named(call.events));
+  const all = [...call.events, ...(call.later ?? [])];
+  expect(await addedSince(app, before)).toEqual(named(all));
   // a queued event has a line in the log sink too, so the lines searched below are the ones this call wrote
-  expect(loggedSince(logged)).toEqual(expect.arrayContaining(call.events.filter((event) => event.path === 'queued').map((event) => event.action)));
+  expect(loggedSince(logged)).toEqual(expect.arrayContaining(all.filter((event) => event.path === 'queued').map((event) => event.action)));
   await expectNothingMarked(app.database);
 }
 
-/** Each queued event written beside one that goes with the answer, which `proveCall` cannot hold back without holding the others. */
-export const besideTheAnswer = (group: readonly string[], calls: Calls) =>
-  callsOf(group, calls).flatMap(({ row, what, call }) => (call.events.every((event) => event.path === 'queued') ? [] : call.events.filter((event) => event.path === 'queued').map((event) => ({ row, what, call, action: event.action }))));
+/** Each row a group's calls write before their answer on the durable writer or inside a change, once for each route: with the first call that writes it. */
+export function waitedOn(group: readonly string[], calls: Calls) {
+  const seen = new Set<string>();
+  return callsOf(group, calls).flatMap(({ row, what, call }) =>
+    call.events.flatMap((event) => {
+      const written = nameOf(event);
+      if (event.path === 'queued' || seen.has(`${row} ${written}`)) return [];
+      seen.add(`${row} ${written}`);
+      return [{ row, what, call, written }];
+    }),
+  );
+}
 
-/** Makes the call while the database refuses its queued event: the answer is the same and that event alone is missing, so it is not one the answer waits on. */
-export async function proveQueuedBeside(app: Installation, call: Call, action: string): Promise<void> {
+/** Makes the call while the database keeps one row waiting that is written before the answer: the answer does not arrive until the row is let go. */
+export async function proveWaits(app: Installation, call: Call, written: string): Promise<void> {
   const request = await call.arrange(app);
   await settled(app);
-  const before = await storedIds(app);
-  const release = await refuseEvents(app.database, [action]);
+  const hold = await holdRows(app.database, [written]);
+  let answered = false;
+  const asked = Promise.resolve()
+    .then(request)
+    .finally(() => (answered = true));
+  asked.catch(() => undefined);
   try {
-    const answer = await request();
-    expect(answer.statusCode, answer.body).toBe(call.status);
-    call.answered?.(answer);
-    await settled(app);
-    expect(await addedSince(app, before)).toEqual(named(call.events.filter((event) => event.action !== action)));
+    await vi.waitFor(async () => expect(answered || (await hold.reached()), `no writer of ${written} was seen`).toBe(true), { timeout: 30_000, interval: 25 });
+    await new Promise((resolve) => setTimeout(resolve, WATCHED_MS));
+    expect(answered, `answered before ${written} was stored`).toBe(false);
   } finally {
-    await release();
+    await hold.release();
+    await within(asked, 30_000, 'no answer').catch(() => undefined);
   }
-  await expectNothingMarked(app.database);
+  const answer = await asked;
+  expect(answer.statusCode, answer.body).toBe(call.status);
+  await call.ran?.(answer);
+  await settled(app);
 }
