@@ -8,7 +8,7 @@ import { StateError } from '../state/errors.js';
 import { elementKey } from '../state/keys.js';
 import { edge } from '../state/test-data.js';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, openedOf, type KnownInvestigation } from './test-data.js';
-import { openById, openEntity, openedKey } from './open-flow.js';
+import { openById, openEntity, openedKey, openOversight } from './open-flow.js';
 import { me } from '../test-utils.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
 import { bindAssistantPanel } from '../assistant/assistant-binder.js';
@@ -323,6 +323,30 @@ describe('opening again an investigation the session holds, for a signed-in pers
     expect(sync.status.getState()).toEqual({ kind: 'idle' });
     expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown' });
     expect(sync.status.getState()).toEqual({ kind: 'conflict' });
+  });
+
+  it('keeps the person\'s own work the server would not keep when the oversight route is asked for it and refuses', async () => {
+    const { client: base } = knowing([A], {
+      saveDraft: async () => ({ ok: false, failure: { code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 'tr-9', details: { reason: 'draft-over-read-limit' } } }),
+      readRefs: readingBack,
+    });
+    const answering = tagged(base, () => ({ access: 'first', reusable: false }));
+    const client: ApiClient = {
+      ...answering,
+      readOversight: async () => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'No such investigation.', retryable: false, traceId: 'tr-3' } }),
+      getInvestigation: async (id, signal) => {
+        const read = await answering.getInvestigation(id, signal);
+        return read.ok ? { ok: true, value: { ...read.value, basis: 'b1' } } : read;
+      },
+    };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    state.conceal(INVESTIGATION_A);
+    await draftSyncOf(state, client).written(INVESTIGATION_A);
+    expect(await openOversight(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'failed' });
+    expect(await openById(client, state, INVESTIGATION_A, SIGNED)).toMatchObject({ kind: 'shown' });
+    expect(state.presentation.view.getState().hidden.size).toBe(1);
   });
 
   it('shows work the server would not keep also once what the session held of it is gone', async () => {

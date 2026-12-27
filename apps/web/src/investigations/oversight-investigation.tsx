@@ -30,10 +30,12 @@ function useLeftBehind(client: ApiClient, investigationId: string | undefined): 
   useLayoutEffect(() => {
     if (investigationId === undefined) return undefined;
     return () => {
-      // a refused open leaves the person's own work as it was: only what oversight showed is left behind
+      // only another person's work is left behind: one's own, on screen or held, stays as it was
+      if (state.holdsOversight(investigationId)) {
+        draftSyncOf(state, client).discard(investigationId);
+        state.forget(investigationId);
+      }
       if (ownWorkShown(state)) return;
-      draftSyncOf(state, client).discard(investigationId);
-      state.forget(investigationId);
       dropOutsideReads(state);
       state.unbindSource();
     };

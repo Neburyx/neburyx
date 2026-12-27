@@ -68,6 +68,8 @@ export interface ClientState {
   unbindSource(): void;
   /** Whether the session holds the investigation as read with the setting its source has, as the one shown or as one set aside. */
   holds(id: string): boolean;
+  /** Whether what the session holds under this ID is another person's work, read through oversight, as the one shown, one set aside or one taken off the workspace. */
+  holdsOversight(id: string): boolean;
   /** Brings back an investigation the session holds as read with the setting its source has, as it was left; the one shown is set aside whole. Nothing is read: results are kept, not dropped. Undefined when the session holds no such investigation, or holds it read for the other mask. */
   resume(id: string): Exclude<Activation, 'fresh'> | undefined;
   /** Shows an investigation that is already read, all at once: the one shown is set aside, the result is stored under its key, and the investigation, its source and its graph change together. An investigation the session holds that was read for the same mask is shown as it was left and `loaded` is ignored; one read for the other mask is replaced. */
@@ -390,6 +392,10 @@ export function createClientState(): ClientState {
       investigation.load(numbered(loaded));
       rereading.setState(false);
       presentation.reset();
+    },
+    holdsOversight(id) {
+      const shown = investigation.view.getState();
+      return (shown.id === id ? shown : setAside.get(id)?.investigation)?.record?.oversight === true;
     },
     accessOf: (id) => (investigation.view.getState().id === id ? investigation.view.getState() : setAside.get(id)?.investigation)?.access,
     forget(id, options) {

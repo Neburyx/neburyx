@@ -287,16 +287,18 @@ export function ownWorkShown(state: ClientState): boolean {
  * written. Where the access changed while it was read it is read once more, as an open by ID is.
  */
 export async function openOversight(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
+  const dropHeld = (): void => {
+    draftSyncOf(state, client).discard(id);
+    state.forget(id);
+  };
   const reading = async (): Promise<OpenOutcome> => {
-    // an Administrator may follow this address for their own investigation: its changes are written, not dropped
-    if (!(ownWorkShown(state) && state.investigation.getState().id === id)) {
-      draftSyncOf(state, client).discard(id);
-      state.forget(id);
-    }
+    // one's own work under this ID stays until the answer: the server refuses this route for it, and what is held may be the only copy
+    if (state.holdsOversight(id)) dropHeld();
     if (!(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
     if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
     const answer = await client.readOversight(id, signal);
     if (!answer.ok) return { kind: 'failed', failure: answer.failure };
+    dropHeld();
     const { investigation, layout, queryContext, unmapped, mappingChange, access, reusable } = answer.value;
     const { owner: _owner, access: _kind, ...rest } = investigation;
     // the answer holds no version, note or view: what stands for them is never written
