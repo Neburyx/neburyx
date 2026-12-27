@@ -371,7 +371,8 @@ describe('a request with references no read gives back', () => {
     expect(outcomes(without)).toEqual(ends);
     expect(outcomes(beside)).toEqual(ends);
     expect(bodiesOf(without)).toContain(reached);
-    expect(differing(without, beside), 'what differs from the same request without the references').toEqual(ofTheRead);
+    const moved = differing(without, beside);
+    expect(moved, `differs without the references in: ${moved.join(', ')};`).toEqual(ofTheRead);
   });
 
   it.each([

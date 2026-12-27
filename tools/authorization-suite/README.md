@@ -555,7 +555,7 @@ that are there.
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
 | assistant-and-summary | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
-| assistant-and-summary | counts | `services/api/src/profile/ee-ai-withheld.test.ts` | leaves, for a person a type is hidden from, what the same request without them leaves: %s |
+| assistant-and-summary | counts | `services/api/src/profile/ee-ai-withheld.test.ts` | leaves, for a person a type is hidden from, what the same request without them leaves: $name |
 | assistant-and-summary | counts | `ee/ask/src/agent/agent-widen.test.ts` | counts as selected, for a person a type is hidden from, the entities the read returned |
 | assistant-and-summary | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets no marked value from the assistant, and none is sent to the model or stored |
 | assistant-and-summary | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary with no marked value in it or in what was sent for it |

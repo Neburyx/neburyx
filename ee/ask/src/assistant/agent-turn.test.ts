@@ -570,7 +570,7 @@ describe('a heavy read of the agent waits for the analyst', () => {
     if (first.status !== 'confirmation') throw new Error(`not waiting: ${JSON.stringify(first).slice(0, 200)}`);
     gone = true;
     await answerOf(r.route.handler(r.request({ ...view, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, offering)));
-    expect(summarize).not.toHaveBeenCalled();
+    expect(summarize, 'a summary of a view no read gives back').not.toHaveBeenCalled();
     expect(model.calls.at(-1)?.messages.map((message) => message.content)).toContain('This tool is not available now.');
   });
 

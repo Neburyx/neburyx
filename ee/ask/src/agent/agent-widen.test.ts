@@ -223,7 +223,7 @@ describe('the widening', () => {
       const run = budgeted(plenty());
       const two: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }, { sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-2' }], relationships: [] };
       await lookForMePlan(two, [], UNCAPPED, scope(WHOLE), undefined, undefined, true)(run.handle);
-      expect(widened(run.notes)).toBe(true);
+      expect(widened(run.notes), 'widened to none by the entities the read returned').toBe(true);
     });
   });
 
