@@ -233,6 +233,22 @@ describe('the look at the person before an answer is released', () => {
     expect(held.actions()).toEqual(['request.withheld:denied']);
   });
 
+  it('keeps a failed read of the person as the fault it was at every later look, and records no refusal', async () => {
+    const fault = new Error('the store is down');
+    const thrown: unknown[] = [];
+    const held = served({ handled: async (check, request) => {
+      held.person.now = fault;
+      await check.of(request).confirm().catch((error: unknown) => thrown.push(error));
+      held.person.now = STARTED;
+      await check.of(request).confirm().catch((error: unknown) => thrown.push(error));
+      await check.of(request).unchangedForRelease().catch((error: unknown) => thrown.push(error));
+    } });
+    const answer = await held.get();
+    expect([answer.statusCode, answer.json()]).toEqual([500, { code: 'INTERNAL_ERROR' }]);
+    expect(thrown).toEqual([fault, fault, fault]);
+    expect([held.person.reads, held.events]).toEqual([1, []]);
+  });
+
   it('answers as access denied, a lost source included, where the route says so', async () => {
     const held = served({ handled: async (check, request) => check.of(request).answersDenied('pack-access-changed', 'demo') });
     held.person.now = WITHDRAWN;

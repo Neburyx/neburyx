@@ -13,8 +13,8 @@ import { sourceDecisionOf, type DeclaredTypesOf } from './source-decision.js';
 type WithheldAs = Partial<Pick<AuditEvent, 'resourceType' | 'resourceRef' | 'sourceId' | 'investigationId'>>;
 
 /**
- * Reads the person of a request again, so that nothing is released, kept or sent for access they no longer have. With no one to read again, every member answers as if nothing changed. A person who cannot be read rejects,
- * and a refusal stands for the rest of the request.
+ * Reads the person of a request again, so that nothing is released, kept or sent for access they no longer have. With no one to read again, every member answers as if nothing changed. A person who cannot be read rejects
+ * with the fault of that read, at that look and every later one of the request, and a refusal stands for the rest of the request.
  */
 export interface RequestRelease {
   /** Whether there is a person to read again for this request. */
@@ -58,6 +58,8 @@ interface State {
   now: Principal | undefined;
   /** Whether the last read found nobody: signed out or disabled. */
   gone: boolean;
+  /** What a read of the person failed with: nothing is known of them since, which is not a change of their access. */
+  fault?: { readonly error: unknown };
   released: boolean;
   changedAs?: 'pack-binding-changed';
   denied?: { readonly reason: AccessDeniedReason | undefined; readonly sourceId: string | undefined };
@@ -88,7 +90,10 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
     const read = deps.again;
     if (principal === undefined || read === undefined) return undefined;
     const person = unchangedPerson(principal, async (id) => {
-      const now = await read(request);
+      const now = await read(request).catch((error: unknown) => {
+        state.fault = { error };
+        throw error;
+      });
       // another person under what the request arrived with is as good as nobody
       state.now = now?.id === id ? now : undefined;
       state.gone = state.now === undefined;
@@ -100,8 +105,10 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
   }
 
   async function unchanged(request: FastifyRequest): Promise<boolean> {
+    const state = stateOf(request);
+    if (state?.fault !== undefined) throw state.fault.error;
     try {
-      await stateOf(request)?.person();
+      await state?.person();
       return true;
     } catch (error) {
       if (error instanceof AppError && error.code === 'ACCESS_DENIED') return false;

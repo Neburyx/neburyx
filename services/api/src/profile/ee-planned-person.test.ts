@@ -56,6 +56,17 @@ async function started() {
     };
     return { readable: () => void (delivery.look = () => undefined) };
   };
+  /** The first look after that event fails, and every later one reads the person again. */
+  const unreadableOnceAfter = (stored: (event: AuditEvent) => boolean): void => {
+    hooks.onStored = (event) => {
+      if (!stored(event)) return;
+      hooks.onStored = () => undefined;
+      delivery.look = () => {
+        delivery.look = () => undefined;
+        return Promise.reject(new Error('the person could not be read'));
+      };
+    };
+  };
   const refuseEvents = (rejects: (event: AuditEvent) => boolean): void => void (hooks.rejects = rejects);
   const changeAfter = (action: string): void => changeWhen((event) => event.action === action);
   const signOutAfter = (action: string, nth = 1): void => {
@@ -79,7 +90,7 @@ async function started() {
   };
   const readsBefore = rig.executor.calls.length;
   // the reads of data: what the source's indexes are is read for no person
-  return { rig, person, events, changeAfter, changeWhen, signOutAfter, holdDelivery, unreadableWhen, refuseEvents, reads: () => rig.executor.calls.slice(readsBefore).filter((call) => !call.cypher.startsWith('SHOW ')), of: (action: string) => events.filter((event) => event.action === action) };
+  return { rig, person, events, changeAfter, changeWhen, signOutAfter, holdDelivery, unreadableWhen, unreadableOnceAfter, refuseEvents, reads: () => rig.executor.calls.slice(readsBefore).filter((call) => !call.cypher.startsWith('SHOW ')), of: (action: string) => events.filter((event) => event.action === action) };
 }
 type Held = Awaited<ReturnType<typeof started>>;
 
@@ -196,6 +207,32 @@ describe('an assistant turn whose access cannot be confirmed after its last repl
     const kept = (await held.rig.get(held.rig.threadUrl)).json() as { readonly turns: readonly Record<string, unknown>[] };
     expect(kept.turns).toEqual([expect.objectContaining({ question: 'Which accounts are shown?', unchecked: true })]);
     expect(kept.turns[0]).not.toHaveProperty('answer');
+    await held.rig.stop();
+  });
+
+  const errorOf = (held: Held) => held.of('assistant.turn.closed').map((event) => (event.detail !== undefined && 'turn' in event.detail ? event.detail.turn?.failureKind : undefined));
+
+  it('is a fault and no change of access where a look after a model call fails and the next one reads the person', async () => {
+    const held = await started();
+    held.unreadableOnceAfter((event) => event.action === 'assistant.agent');
+    const answer = await turn(held);
+    expect(answer.statusCode, answer.body).toBe(500);
+    expect(held.of('request.withheld')).toEqual([]);
+    expect(errorOf(held)).not.toEqual(['conflict']);
+    // the turn had no answer yet, so there is no turn to keep without one
+    await held.rig.stop();
+    expect(held.rig.threadsKept()).not.toContain('questionHash');
+  });
+
+  it('is a fault and no change of access where the one look that fails is that of a read of the turn', async () => {
+    const held = await started();
+    held.unreadableOnceAfter((event) => event.action === 'assistant.route');
+    held.rig.stub.script(ROUTE_TO_W1, DONE, ANSWER);
+    const answer = await held.rig.turn('Which accounts are shown?');
+    expect(answer.statusCode, answer.body).toBe(500);
+    expect(held.of('request.withheld')).toEqual([]);
+    expect(errorOf(held)).not.toEqual(['conflict']);
+    expect(held.reads()).toEqual([]);
     await held.rig.stop();
   });
 
