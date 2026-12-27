@@ -153,7 +153,7 @@ function createRunDispatch(durable: () => AuditSink | undefined, analysis: Analy
     const request = runRequestOf(context.request);
     // the run's read record admits only what the gate returned to a step; the analyses read their input from it and from nothing else
     const record = createReadRecord();
-    const elements = getElementsTool({ sourceId, record: createEvidenceStore(durable).record });
+    const elements = getElementsTool({ sourceId, record: createEvidenceStore(durable).record, countsReturned: request.hiddenTypes?.(sourceId) !== undefined });
     // the widening's one read: one hop of one neighbour type, one page of the plan's size, over the names the mapping lists
     const coverage = createCoverageStore(durable);
     const expand = expandTool({ sourceId, names: expandNamesOf(context.request.typeDescriptions?.(sourceId)), record: coverage.record, pageSize: PLAN_CONSTANTS.widenPage });
@@ -219,7 +219,7 @@ const planOfWith = (heavyStepPercent: number) => (selection: readonly string[], 
   const list = request.packPatterns?.(sourceId);
   const patterns = list?.patterns ?? [];
   const widen = widenScopeOf(request.analysisRoles?.(sourceId), request.typeDescriptions?.(sourceId), request.relationshipEnds?.(sourceId), patterns, new Date().toISOString().slice(0, 10));
-  return { plan: lookForMePlan(read, patterns, PLAN_CONSTANTS, widen, undefined, heavyStepPercent), patterns: consideredPatterns(patterns, PLAN_CONSTANTS), patternListVersion: list?.version ?? NO_PATTERN_LIST };
+  return { plan: lookForMePlan(read, patterns, PLAN_CONSTANTS, widen, undefined, heavyStepPercent, request.hiddenTypes?.(sourceId) !== undefined), patterns: consideredPatterns(patterns, PLAN_CONSTANTS), patternListVersion: list?.version ?? NO_PATTERN_LIST };
 };
 
 /** Opens the agent's own stores (the run store and the run audit reader, each with its pool), composes the lifecycle over the attached audit writers and builds the start, status and Cancel routes. */

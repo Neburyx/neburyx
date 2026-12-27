@@ -1,4 +1,4 @@
-import { type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
+import { readViewKeys, type AskIntent, type ElementRefs, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import { chunksOf } from './analysis-input.js';
 import { roleEntityType } from './clarification.js';
@@ -103,9 +103,17 @@ export function subjectSeen(request: ExtensionRequest, sourceId: string, intent:
 
 type ReturnedRefs = { readonly nodes: readonly { readonly ref: object }[]; readonly edges: readonly { readonly ref: object }[] };
 
-/**
- * With a type hidden from the person, what a prompt may name of the view. The client's view may be older than what the person may see, and a key's types say nothing of a node that has since gained a hidden label, so a reference stays only when a read returns it.
- */
+/** The keys of the view a turn goes on with: with a type hidden from the person, those that name an element the read returned. */
+export function keysReadBack(request: ExtensionRequest, sourceId: string, keys: readonly string[], view: ElementRefs): string[] {
+  if (request.hiddenTypes?.(sourceId) === undefined) return [...keys];
+  const listsOf = (refs: ElementRefs): readonly (readonly object[])[] => [refs.entities, refs.edges, refs.aggregates, refs.derived];
+  const returned = new Set(listsOf(view).flat().map((ref) => canonicalText(ref)));
+  return keys.filter((key) => {
+    const one = readViewKeys([key], sourceId);
+    return one.ok && listsOf(one.refs).flat().some((ref) => returned.has(canonicalText(ref)));
+  });
+}
+
 export async function readBackView(request: ExtensionRequest, sourceId: string, view: ElementRefs, read: ((refs: ElementRefs) => Promise<ReturnedRefs>) | undefined): Promise<ElementRefs> {
   if (request.hiddenTypes?.(sourceId) === undefined) return view;
   const returned = new Set<string>();

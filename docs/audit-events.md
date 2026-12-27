@@ -222,6 +222,10 @@ When the event cannot be stored, these answer as something that is not there ans
 
 A refusal that answers `INVALID_REQUEST` keeps that answer whether or not its event is stored. So do the requests that are answered without the type, and their events, like the one for a preset the person may not see, are queued and not waited for: only a hidden name has an event there, and waiting for it would let the time taken tell it from a name that is not there.
 
+## Counts for a person a type is hidden from
+
+For a person a type is hidden from, a figure in an event or a step of an AI feature counts what the gate returned, so that a reference of a hidden record counts as one of a record that is gone: the selected elements of an assistant turn, the elements of a case summary's closing record, the references of an agent run's read of its selection and the unresolved references of an analysis, which are 0. A summary refused before its elements are read counts the references it was sent, and `elementsSha256` is a hash of them. The event of a read (`graph.read_refs`) says how many references were asked for and not found: it is the record of the read, and is not an answer to the person.
+
 ## A refused read of an AI route
 
 A source or its elements refused to the person are recorded `denied` under the action of the route that asked, so that a filter on an action finds that action and no other: `ask.question`, `ask.continue`, `ai.case-summary.read`, `ai.notes.read`, `assistant.turn.closed`, `screening.read`, `agent.run.result.read`, `checked-list.read` and `checked-list.save`. A route that names none records `graph.read_refs`, and so do the reads of an agent run, whose own events are only those of the run. These refusals are queued and carry no detail, and are listed here and not in the table above. A run of a template the source does not have, refused because the person may not read the source, is `entity.template_run`.

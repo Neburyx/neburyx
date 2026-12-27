@@ -102,7 +102,7 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
       // an observer that fails changes nothing of the click
     }
   };
-  type Who = { readonly actorId: string; readonly actorRole: CaseSummaryInput['actorRole']; readonly traceId: string; readonly request: CaseSummaryInput['request']; readonly hiddenNames?: CaseSummaryInput['hiddenNames'] };
+  type Who = { readonly actorId: string; readonly actorRole: CaseSummaryInput['actorRole']; readonly traceId: string; readonly request: CaseSummaryInput['request']; readonly hiddenNames?: CaseSummaryInput['hiddenNames']; readonly reading?: CaseSummaryInput['reading'] };
   /** Queues the run row of a click, with an id made here before any call, and answers what ends it: the run row first, then the closing event. The records are written after the click has gone on, and a failure to write one never fails the click. */
   async function openRun(input: Who) {
     const instructions = instructionsOf(input.request.sourceId, input.hiddenNames);
@@ -129,7 +129,8 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
       if (sink === undefined) throw new AuditUnavailableError();
       const keys = options.tokenKeys();
       const detail: CaseSummaryAuditDetail = {
-        elements: elementCountOf(input.request),
+        // for a person a type is hidden from, the event counts what the read returned
+        elements: input.hiddenNames === undefined || input.reading === undefined ? elementCountOf(input.request) : input.reading.nodes.length + input.reading.edges.length,
         ...(keys === undefined ? {} : { elementsSha256: elementsHashOf(keys, input.request) }),
         calls,
         modelRef: settings.model,

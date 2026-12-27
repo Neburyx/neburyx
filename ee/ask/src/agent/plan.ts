@@ -171,6 +171,7 @@ export function lookForMePlan(
   widen: WidenScope = NO_WIDENING,
   boundOf: (position: number) => PatternBound | undefined = defaultBound(constants),
   heavyStepPercent: number = DEFAULT_HEAVY_STEP_PERCENT,
+  countsReturned = false,
 ): RunPlan {
   const named = selection.entities.length + selection.relationships.length;
   if (named === 0 || named > constants.selectionMax) throw new RangeError(`a selection names from 1 to ${constants.selectionMax} elements`);
@@ -183,8 +184,11 @@ export function lookForMePlan(
     const answer = await run.step(READ_SELECTION, { callId: READ_SELECTION, name: 'get_elements', args });
     const hops = new Map<string, number>();
     for (const key of answer.ok ? answer.references : []) hops.set(key, 0);
+    // for a person a type is hidden from, the selected entities are those the read returned
+    const returned = new Set(entitiesOf(answer.ok ? answer.references : [], sourceId).map((entity) => JSON.stringify(entity)));
+    const selected = countsReturned ? selection.entities.filter((entity) => returned.has(JSON.stringify(entity))).length : selection.entities.length;
     // with no pattern to run, the widening may also spend the patterns' share; the run's admission and the reads reserved after it still bind
-    const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered, hops, considered === 0 ? Number.POSITIVE_INFINITY : constants.widenReads, selection.entities.length);
+    const read = await widenFrom(run, answer.ok ? answer.references : [], sourceId, widen, constants, ANALYSIS_STEPS + considered, hops, considered === 0 ? Number.POSITIVE_INFINITY : constants.widenReads, selected);
     if (read === STOPPED) return 'finished';
     if (patterns.length === 0) await run.note(RUN_PATTERNS, { code: 'no-pattern-defined' });
     else if (patterns.length > considered) await run.note(RUN_PATTERNS, { code: 'over-plan-limit', count: { quality: 'exact', value: patterns.length - considered } });

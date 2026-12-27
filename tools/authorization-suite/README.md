@@ -505,7 +505,7 @@ that are there.
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | has what is of it left out of the view it sends, before any request to the model |
 | assistant-and-summary | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | is refused, with no read, where it counts what a type hidden from the person adds to |
 | assistant-and-summary | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | are those of the types they may see, and no hidden type is named |
-| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary that takes a reference of it as one that could not be read |
+| assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary that says nothing of a reference of it |
 | assistant-and-summary | hidden types | `tools/summary-suite/src/hidden-names.test.ts` | keeps no sentence that names it, and sends its name in no request to the model |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/restricted-registry.test.ts` | name no intent, label, parameter or type that is hidden, in any request to a model |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out every query and each intent that names the hidden entity type %s |
@@ -550,10 +550,13 @@ that are there.
 | assistant-and-summary | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is in no request of a case summary asked for by its reference |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | keeps only what a read returns |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | holds, on a confirmation, %s |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person |
 | assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
 | assistant-and-summary | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
+| assistant-and-summary | counts | `services/api/src/profile/ee-ai-withheld.test.ts` | leaves, for a person a type is hidden from, what the same request without them leaves: %s |
+| assistant-and-summary | counts | `ee/ask/src/agent/agent-widen.test.ts` | counts as selected, for a person a type is hidden from, the entities the read returned |
 | assistant-and-summary | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets no marked value from the assistant, and none is sent to the model or stored |
 | assistant-and-summary | masked values | `services/api/src/profile/ee-ai-withheld.test.ts` | gets a case summary with no marked value in it or in what was sent for it |
 | assistant-and-summary | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |

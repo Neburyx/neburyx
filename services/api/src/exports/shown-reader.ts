@@ -184,7 +184,8 @@ export function createShownReader(deps: Deps): ShownReader {
       const omitted = exportable.length !== nodes.length || relationships.length !== items.length;
 
       const unresolved = nodes.length < entities.length || items.length < edges.length + aggregates.length + derived.length;
-      const unresolvedCount = Math.max(0, entities.length - nodes.length) + Math.max(0, edges.length + aggregates.length + derived.length - items.length);
+      // no figure of what was not returned for a person a type is hidden from: it would count what is hidden with what is gone
+      const unresolvedCount = plannedFrom.restriction !== undefined ? 0 : Math.max(0, entities.length - nodes.length) + Math.max(0, edges.length + aggregates.length + derived.length - items.length);
 
       let notRetrieved = EMPTY_COUNT;
       let uncounted = 0;

@@ -7,8 +7,8 @@ import { AGENT_PLAN_DESCRIPTOR, lookForMePlan, packPatternToolName, PLAN_CONSTAN
 const selection: PlanSelection = { entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], relationships: [] };
 
 describe('the plan of a start', () => {
-  it('is built by a factory of the selection, the patterns, the constants, the widening, the bounds and the heavy share, and the plan takes the run handle as its only parameter', () => {
-    expectTypeOf(lookForMePlan).parameters.toEqualTypeOf<[PlanSelection, readonly PlanPattern[], PlanConstants, (WidenScope | undefined)?, (((position: number) => PatternBound | undefined) | undefined)?, (number | undefined)?]>();
+  it('is built by a factory of the selection, the patterns, the constants, the widening, the bounds, the heavy share and whether the selection is counted by what was read, and the plan takes the run handle as its only parameter', () => {
+    expectTypeOf(lookForMePlan).parameters.toEqualTypeOf<[PlanSelection, readonly PlanPattern[], PlanConstants, (WidenScope | undefined)?, (((position: number) => PatternBound | undefined) | undefined)?, (number | undefined)?, (boolean | undefined)?]>();
     expectTypeOf(lookForMePlan).returns.toEqualTypeOf<RunPlan>();
     expectTypeOf<RunPlan>().parameters.toEqualTypeOf<[RunHandle]>();
     // the plan's constants hold no limit of the run, and the selection bound is the contract's

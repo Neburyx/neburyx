@@ -44,7 +44,7 @@ import { selectedKeysOf } from './selection.js';
 import { buildPatternCatalog } from '../patterns/index.js';
 import { coverageOf } from './coverage.js';
 import { readOfAnswer } from './reads.js';
-import { choiceValues, holdElements, holdMessage, holdSentBack, readBackView, toldValues } from './told.js';
+import { choiceValues, holdElements, holdMessage, holdSentBack, keysReadBack, readBackView, toldValues } from './told.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
 import { verifyContinueToken } from '../questions/continue-token.js';
@@ -473,12 +473,12 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   }
 
   /** The turn answered by the deepagents turn from the start; undefined when none is configured or it cannot start, and the route goes on as it did before it. */
-  async function agentAnswer(request: ExtensionRequest, access: ItemAccess, body: Extract<AssistantTurnRequest, { message: string }>, run: { readonly route: 'ask' | 'view'; readonly callsUsed: number; readonly startedAt: number; readonly deadline: AbortSignal; readonly context: TurnContext | undefined; readonly patterns: StepScope['patterns']; readonly form?: 'table'; readonly askedTypes?: readonly string[] }): Promise<AssistantTurnAnswer | undefined> {
+  async function agentAnswer(request: ExtensionRequest, access: ItemAccess, body: Extract<AssistantTurnRequest, { message: string }>, run: { readonly viewKeys: readonly string[]; readonly route: 'ask' | 'view'; readonly callsUsed: number; readonly startedAt: number; readonly deadline: AbortSignal; readonly context: TurnContext | undefined; readonly patterns: StepScope['patterns']; readonly form?: 'table'; readonly askedTypes?: readonly string[] }): Promise<AssistantTurnAnswer | undefined> {
     const agent = options.agentTurn?.();
     if (agent === undefined) return undefined;
     if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
     const contextTypes = run.context === undefined ? undefined : [...new Set([...run.context.keys.values()].map((ref) => ref.entityType))];
-    const scope = { request, capabilities: capabilitiesOf(request), options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask: body.mask === true, investigationId: body.investigationId, viewElementKeys: body.viewElementKeys, ...(run.form === undefined ? {} : { form: run.form }), ...(run.askedTypes === undefined ? {} : { askedTypes: run.askedTypes }), ...(contextTypes === undefined ? {} : { contextTypes }), ...(run.patterns === undefined ? {} : { patterns: run.patterns }) };
+    const scope = { request, capabilities: capabilitiesOf(request), options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask: body.mask === true, investigationId: body.investigationId, viewElementKeys: run.viewKeys, ...(run.form === undefined ? {} : { form: run.form }), ...(run.askedTypes === undefined ? {} : { askedTypes: run.askedTypes }), ...(contextTypes === undefined ? {} : { contextTypes }), ...(run.patterns === undefined ? {} : { patterns: run.patterns }) };
     try {
       const stored = await storedTextOf(request, body, AbortSignal.any([request.signal, run.deadline]));
       const context = run.context === undefined ? stored : stored === undefined ? contextForAgent(run.context) : `${contextForAgent(run.context)}\n\n${stored}`;
@@ -553,7 +553,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const read = readElements === undefined ? undefined : (refs: ElementRefs) => readElements({ investigationId: body.investigationId, sourceId: body.sourceId, mask, signal: signalOfReads }, refs);
       const view = viewed.ok ? await readBackView(request, body.sourceId, viewed.refs, read).catch(unread) : undefined;
       holdElements(request, [view ?? {}, ...(context?.keys.values() ?? [])]);
-      const resumeScope = { ...scope, ...(plan.form === undefined ? {} : { form: plan.form }), ...(await askedBeforeOf(request, body)) };
+      const viewElementKeys = keysReadBack(request, body.sourceId, body.viewElementKeys, view ?? { entities: [], edges: [], aggregates: [], derived: [] });
+      const resumeScope = { ...scope, viewElementKeys, ...(plan.form === undefined ? {} : { form: plan.form }), ...(await askedBeforeOf(request, body)) };
       const resumed = { scope: resumeScope, route, message: body.message, deadline: AbortSignal.any([deadline, signal]), startedAt, callsUsed: plan.counters.calls, resume: decided.resume };
       const looped = await agent(resumed);
       if (looped === undefined) return { status: 'unavailable', kind: 'service', readStarted: true };
@@ -653,7 +654,9 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     }
     // the elements in view get keys of the same table as the thread's context, so that "this account" can be named; a key resolves only to a reference of the view or the thread
     // the elements the analyst has selected on the canvas that are in the view: a hint, marked on their lines for the router
-    const selectedKeys = viewRead.ok ? selectedKeysOf(body.viewElementKeys, 'selectionKeys' in body ? body.selectionKeys : undefined) : [];
+    // the keys as sent serve validation and the binding of a confirmation; what the turn goes on with is what the read gave back
+    const viewKeys = keysReadBack(request, body.sourceId, body.viewElementKeys, named);
+    const selectedKeys = viewRead.ok ? selectedKeysOf(viewKeys, 'selectionKeys' in body ? body.selectionKeys : undefined) : [];
     const selectedRead = selectedKeys.length === 0 ? undefined : readViewKeys(selectedKeys, body.sourceId);
     noteTurn({ selectedElements: selectedKeys.length });
     // the entity the investigation was opened on, from its record: a hint for the router's view, never a gate, so a read that fails leaves the view as it was
@@ -669,7 +672,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     holdElements(request, [...routed.keys.values()]);
     let outcome: RouterOutcome;
     try {
-      outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: body.viewElementKeys, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));
+      outcome = await router({ sourceId: body.sourceId, investigationId: body.investigationId, message, viewElementKeys: viewKeys, ...(routed.viewText === undefined ? {} : { viewText: routed.viewText }), actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, ...(context === undefined && summary === undefined ? {} : { context: [context?.text, summary === undefined ? undefined : ATTACHED_SUMMARY_LINE].filter((part) => part !== undefined).join('\n\n') }), accepts: (reply) => reply.route !== 'clarify' || candidatesOfReply(reply, routed, options.folder(), body.sourceId) !== undefined, ...(built === undefined ? {} : { patternCatalog: built.catalog.text }) }, AbortSignal.any([request.signal, deadline]));
     } catch (error) {
       // the model returned a prompt other than the one sent, so nothing of the call is kept
       if (isAuditUnavailableError(error)) throw refuseUnrecorded(error);
@@ -681,14 +684,14 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       case 'failed':
         return { status: 'unavailable', kind: kindOf(outcome.code), readStarted: false };
       case 'unplaced':
-        return (await agentAnswer(request, access, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
+        return (await agentAnswer(request, access, body, { viewKeys, route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
       case 'routed': {
         const { reply } = outcome;
         if (reply.route === 'refuse' && reply.cause === 'unplaced') {
           // a message the router could not place goes to the agent, as one the router never answered does; only the agent's own end is the refusal
-          return (await agentAnswer(request, access, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
+          return (await agentAnswer(request, access, body, { viewKeys, route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } })) ?? refused('unplaced');
         }
-        if (reply.route === 'refuse') return reply.cause === 'verdict' ? verdictRefusal({ overview: options.overview?.(), request, body, readElements, deadline, startedAt, callsUsed: outcome.calls }) : refused(reply.cause);
+        if (reply.route === 'refuse') return reply.cause === 'verdict' ? verdictRefusal({ overview: options.overview?.(), request, body: { ...body, viewElementKeys: viewKeys }, readElements, deadline, startedAt, callsUsed: outcome.calls }) : refused(reply.cause);
         if (reply.route === 'meaning') {
           // the names are matched by the server, which writes the answer; a name that matches no type is a question for the view
           // the same roles may ask as for the view route, whichever way the question is routed
@@ -733,16 +736,16 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
           if (readElements === undefined || (answerView === undefined && options.agentTurn?.() === undefined)) return { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
           if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
           // an attached summary is read beside the view by the view answer, which holds the rules for it; the agent is not given it
-          const agented = summary !== undefined ? undefined : await agentAnswer(request, access, body, { route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing }, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }) });
+          const agented = summary !== undefined ? undefined : await agentAnswer(request, access, body, { viewKeys, route: 'view', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing }, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }) });
           if (agented !== undefined) return agented;
           if (answerView === undefined) return { status: 'not-answered', route: 'view', sentence: ASSISTANT_NOT_ANSWERED_SENTENCE };
           const progress: ViewProgress = { calls: 0, read: 0, readStarted: false };
           try {
             const capabilities = capabilitiesOf(request);
-            const scope = { request, capabilities, options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask: body.mask === true, investigationId: body.investigationId, viewElementKeys: body.viewElementKeys, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }), ...(contextTypes === undefined ? {} : { contextTypes }), ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
+            const scope = { request, capabilities, options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask: body.mask === true, investigationId: body.investigationId, viewElementKeys: viewKeys, ...(form === undefined ? {} : { form }), ...(askedTypes === undefined ? {} : { askedTypes }), ...(contextTypes === undefined ? {} : { contextTypes }), ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
             stepsOf(request).readingView();
             const earlier = await askedBeforeOf(request, body);
-            const viewed = await answerView({ ...earlier, onAnswering: () => stepsOf(request).answering(), sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: body.viewElementKeys, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, readElements, signal: request.signal, deadline, callsUsed: outcome.calls, startedAt, progress, ...(summary === undefined ? {} : { summary }), ...(selectedKeys.length === 0 ? {} : { selection: selectedKeys }), ...(context === undefined ? {} : { context: context.text }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }), hiddenNames: request.hiddenTypes?.(body.sourceId)?.names, ...(askedTypes === undefined ? {} : { askedTypes }), ...(form === undefined ? {} : { form }), ...(contextTypes === undefined ? {} : { contextTypes }) });
+            const viewed = await answerView({ ...earlier, onAnswering: () => stepsOf(request).answering(), sourceId: body.sourceId, investigationId: body.investigationId, mask: body.mask === true, message, viewElementKeys: viewKeys, actorId: request.principalId, actorRole: request.principalRole, traceId: request.traceId, readElements, signal: request.signal, deadline, callsUsed: outcome.calls, startedAt, progress, ...(summary === undefined ? {} : { summary }), ...(selectedKeys.length === 0 ? {} : { selection: selectedKeys }), ...(context === undefined ? {} : { context: context.text }), ...(typeDescriptions === undefined ? {} : { typeDescriptions }), hiddenNames: request.hiddenTypes?.(body.sourceId)?.names, ...(askedTypes === undefined ? {} : { askedTypes }), ...(form === undefined ? {} : { form }), ...(contextTypes === undefined ? {} : { contextTypes }) });
             if (viewed.summary !== undefined) noteTurn({ summary: viewed.summary });
             return viewTurn(viewed);
           } catch (error) {
@@ -769,7 +772,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
           const unfit = await writtenValuesRefusal(request, body, reply.intent, reply.entities, AbortSignal.any([request.signal, deadline]), deadline);
           if (unfit !== undefined) return unfit;
           try {
-            return await clarifyUnheld(request, access, reply, resolved.unheld, kept, routed, body, readElements, AbortSignal.any([request.signal, deadline]));
+            return await clarifyUnheld(request, access, reply, resolved.unheld, kept, routed, { ...body, viewElementKeys: viewKeys }, readElements, AbortSignal.any([request.signal, deadline]));
           } catch (error) {
             if (request.signal.aborted) throw new Error('the request was cancelled');
             const unavailable = unavailableOf(error) ?? (deadline.aborted ? ({ status: 'unavailable', kind: 'timeout', readStarted: true } as const) : undefined);
@@ -777,7 +780,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
             return unavailable;
           }
         }
-        const agentedAsk = await agentAnswer(request, access, body, { route: 'ask', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } });
+        const agentedAsk = await agentAnswer(request, access, body, { viewKeys, route: 'ask', callsUsed: outcome.calls, startedAt, deadline, context, patterns: built === undefined || listing === undefined ? undefined : { built, listing } });
         if (agentedAsk !== undefined) return agentedAsk;
         const execution: Execution = { request, capabilities, options: runOptions, sourceId: body.sourceId, mask: body.mask === true, intent: reply.intent, entities: resolved.entities, keyedRoles: Object.keys(reply.elements ?? {}), continuing: false, action: ASK_ACTION, investigationId: body.investigationId, access, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
         return runAndAnswer(execution, followUpsFor(request, access, body));

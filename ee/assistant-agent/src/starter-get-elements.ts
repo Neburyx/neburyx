@@ -143,6 +143,23 @@ function withSourceCheck(inner: ToolImplementation, sourceId: string): ToolImple
   };
 }
 
+/** For a person a type is hidden from: a reference that was not returned leaves no figure and no mark of a partial read, so that one of a hidden element reads as one never named. */
+function withoutNotAvailable(inner: ToolImplementation): ToolImplementation {
+  return {
+    ...inner,
+    run: async (args, ...rest) => {
+      const result = await inner.run(args, ...rest);
+      if (result.status !== 'partial' || !result.omitted.some((entry) => entry.code === NOT_AVAILABLE_CODE)) return result;
+      const omitted = result.omitted.filter((entry) => entry.code !== NOT_AVAILABLE_CODE);
+      const { status: _status, omitted: _omitted, ...read } = result;
+      const parsed = parseToolResult(omitted.length === 0 ? { ...read, status: 'ok' } : { ...read, status: 'partial', omitted });
+      return parsed.ok ? parsed.value : INVALID_RESULT;
+    },
+  };
+}
+
+const returnedOf = (result: ToolResult | undefined): number => (result?.status === 'ok' || result?.status === 'partial' ? result.citations.filter((citation) => citation.kind === 'element').length : 0);
+
 /**
  * The `get_elements` operation over the investigation-scoped element read. A reference the caller may not read or that does not exist is left out and counted in one figure, so a probe learns nothing about what exists.
  * A link through an intermediary is read as the intermediary and both legs, and is returned only when all three are.
@@ -241,12 +258,14 @@ export function createEvidenceStore(durable: () => AuditSink | undefined) {
   return { record, records: (): readonly (typeof records)[number][] => [...records] };
 }
 
-export function getElementsTool(options: { readonly sourceId: string; readonly record: GetElementsRecorder }) {
+export function getElementsTool(options: { readonly sourceId: string; readonly record: GetElementsRecorder; readonly countsReturned?: boolean }) {
+  const countsReturned = options.countsReturned === true;
+  const namedOf = (args: Readonly<Record<string, unknown>>): number => (Array.isArray(args.entities) ? args.entities.length : 0) + (Array.isArray(args.relationships) ? args.relationships.length : 0);
   return {
     spec: getElementsSpec({ record: options.record }),
-    wrap: (implementation: ToolImplementation): ToolImplementation => withSourceCheck(implementation, options.sourceId),
+    wrap: (implementation: ToolImplementation): ToolImplementation => withSourceCheck(countsReturned ? withoutNotAvailable(implementation) : implementation, options.sourceId),
     /** The keys asked for: an element read by reference is one row at most. */
-    rowsAtMost: ((args) => (Array.isArray(args.entities) ? args.entities.length : 0) + (Array.isArray(args.relationships) ? args.relationships.length : 0)) satisfies NonNullable<HostTool['rowsAtMost']>,
-    counts: ((args) => ({ references: (Array.isArray(args.entities) ? args.entities.length : 0) + (Array.isArray(args.relationships) ? args.relationships.length : 0) })) satisfies NonNullable<HostTool['counts']>,
+    rowsAtMost: namedOf satisfies NonNullable<HostTool['rowsAtMost']>,
+    counts: ((args, result) => ({ references: countsReturned ? returnedOf(result) : namedOf(args) })) satisfies NonNullable<HostTool['counts']>,
   };
 }

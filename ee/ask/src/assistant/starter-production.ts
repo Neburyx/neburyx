@@ -23,7 +23,7 @@ export function productStarterOffer(parts: { readonly settings: () => AssistantS
       if (elementsRead === undefined || gate.sourceReadable === undefined || (scope.investigationId !== undefined && gate.investigationReadable === undefined)) return [];
       // each turn keeps its own evidence of what the tool read, and the tool refuses to read when the turn's audit writer is gone
       const store = createEvidenceStore(parts.durable);
-      const elements = getElementsTool({ sourceId: scope.sourceId, record: store.record });
+      const elements = getElementsTool({ sourceId: scope.sourceId, record: store.record, countsReturned: scope.request.hiddenTypes?.(scope.sourceId) !== undefined });
       return [{ spec: elements.spec, wrap: elements.wrap, counts: elements.counts, operation: 'get_elements', rowsAtMost: elements.rowsAtMost }];
     },
     analysis: ({ scope, dispatch, held }) => {

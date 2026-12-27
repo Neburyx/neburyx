@@ -218,6 +218,13 @@ describe('the widening', () => {
       await lookForMePlan(two, [], UNCAPPED, scope(WHOLE))(run.handle);
       expect(widened(run.notes)).toBe(false);
     });
+
+    it('counts as selected, for a person a type is hidden from, the entities the read returned', async () => {
+      const run = budgeted(plenty());
+      const two: PlanSelection = { entities: [{ sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-1' }, { sourceId: SOURCE, entityType: 'Alpha', stableId: 'alpha-2' }], relationships: [] };
+      await lookForMePlan(two, [], UNCAPPED, scope(WHOLE), undefined, undefined, true)(run.handle);
+      expect(widened(run.notes)).toBe(true);
+    });
   });
 
   it('with the plan\'s own constants makes no windowed read on a mapping whose relationship types carry a time, so no read counts back from the run\'s day', async () => {

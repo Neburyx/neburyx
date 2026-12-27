@@ -553,6 +553,27 @@ describe('a heavy read of the agent waits for the analyst', () => {
     expect(told).toEqual(held ? { one: 'A-3', other: 'A-4' } : { other: 'A-4' });
   });
 
+  it('offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person', async () => {
+    const view = { ...BODY, viewElementKeys: [JSON.stringify(['node', 'demo', V.anchor, 'A-4'])] };
+    const still = { ref: { sourceId: 'demo', entityType: V.anchor, stableId: 'A-4' }, display: { title: 'A-4', type: V.anchor }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: 'allowed' as const };
+    let gone = false;
+    const summarize = vi.fn(async () => ({ status: 'failed' as const, kind: 'provider' as const, calls: 1 }));
+    const offering = { ...hidden, caseSummarizer: { availability: () => ({ available: true as const }), summarize } };
+    const model = fakeModel()
+      .respondWithTools([{ name: 'shared', args: { id: 'A-2' } }])
+      .respondWithTools([{ name: 'shared', args: { id: heavyFor } }])
+      .respondWithTools([{ name: 'ai-summary', args: {} }])
+      .respondWithTools([{ name: 'answer', args: { blocks: [{ kind: 'sentences', sentences: [{ text: `${V.title} A-2 is listed.`, cites: ['r1'] }] }] } }])
+      .respond(new AIMessage('Done.'));
+    const r = await rig({ reply: ASK, agent: { model }, pending: createMemoryAssistantPendingStore(), run: runOf, readNodes: () => (gone ? [] : [still]) });
+    const first = await answerOf(r.route.handler(r.request(view, offering)));
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${JSON.stringify(first).slice(0, 200)}`);
+    gone = true;
+    await answerOf(r.route.handler(r.request({ ...view, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, offering)));
+    expect(summarize).not.toHaveBeenCalled();
+    expect(model.calls.at(-1)?.messages.map((message) => message.content)).toContain('This tool is not available now.');
+  });
+
   it('leaves the step out on skip and reads nothing on cancel', async () => {
     const skipped = await waitingTurn();
     const afterSkip = await decide(skipped.r, skipped.first, 'skip');
