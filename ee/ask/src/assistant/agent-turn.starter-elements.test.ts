@@ -131,10 +131,10 @@ describe('get_elements in the live turn', () => {
         request: hidden,
         over: { readNodes: () => (gone ? [node('A-1')] : [node('A-1'), node('A-2')]), sinkHolds: (event) => { gone ||= event.action === STEP_ACTION; return undefined; } },
       });
-      return stepsOf(r.events).map((step) => ({ tool: step?.tool, outcome: step?.outcome, counts: step?.counts }));
+      return stepsOf(r.events).map((step) => ({ tool: step?.tool, outcome: step?.outcome, references: step?.parameters?.find((parameter) => parameter.name === 'references')?.count }));
     };
     const [beside, without] = [await left(['n1', 'n2']), await left(['n1'])];
-    expect(without.map((step) => step.tool)).toEqual(['view', 'get_elements']);
+    expect(without.map((step) => [step.tool, step.references])).toEqual([['view', undefined], ['get_elements', 1]]);
     expect(beside, 'counted the key the read did not give back').toEqual(without);
   });
 });
