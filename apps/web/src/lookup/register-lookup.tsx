@@ -22,8 +22,8 @@ interface Parts {
   readonly store?: LookupStore;
 }
 
-export function registerLookup({ menus, panels, state, navigation, client, access, store = createLookupStore() }: Parts): () => void {
-  const removals = [registerLookupMenu(menus, store, client, access), bindLookupPanel(panels, store), mountLookupHost(state, client, store, access), bindLookupLifetime(state, navigation, client, store, access)];
+export function registerLookup({ menus, panels, state, navigation, client, access, store = createLookupStore(Date.now, state) }: Parts): () => void {
+  const removals = [registerLookupMenu(menus, store, client, access, state), bindLookupPanel(panels, store), mountLookupHost(state, client, store, access), bindLookupLifetime(state, navigation, client, store, access)];
   return () => {
     for (const remove of removals.reverse()) remove();
   };

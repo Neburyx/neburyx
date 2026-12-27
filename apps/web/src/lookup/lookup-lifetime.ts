@@ -1,3 +1,4 @@
+import { withoutSubject } from '../access/lookup-held.js';
 import type { ApiClient } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import type { LookupAccess } from './lookup-access.js';
@@ -16,10 +17,10 @@ export function bindLookupLifetime(state: ClientState, navigation: Navigation, c
   /** For a role that stopped allowing lookups: a result is dropped; a panel that only says whether a lookup left stays, without the subject. */
   const keepOnlyWhatBecameOfIt = (): void => {
     const panel = store.panel.getState();
-    if (panel?.outcome.kind === 'answer') store.closePanel();
-    else if (panel?.subject !== undefined) {
-      const { subject: _subject, ...rest } = panel;
-      store.showPanel(rest);
+    if (panel?.kind === 'answer') store.closePanel();
+    else if (panel !== undefined) {
+      const without = withoutSubject(panel);
+      if (without !== panel) store.showPanel(without);
     }
   };
   let shown = state.investigation.getState().id;

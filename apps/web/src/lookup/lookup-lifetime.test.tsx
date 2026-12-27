@@ -7,9 +7,9 @@ import type { ApiResult } from '../api/client.js';
 import { configured, found, prepared, REGISTRY } from './lookup-fixtures.js';
 import { LookupHost } from './lookup-host.js';
 import { bindLookupLifetime } from './lookup-lifetime.js';
-import type { PanelState } from './lookup-flow.js';
+import type { LookupResult } from './lookup-flow.js';
 import { createLookupStore } from './lookup-store.js';
-import { accessOf, deferred, refusal } from './lookup-test-rig.js';
+import { accessOf, deferred, refusal, panelOf, resultOf } from './lookup-test-rig.js';
 import { ClientStateProvider } from '../state/context.js';
 
 /** The source of the investigation the harness shows. */
@@ -17,13 +17,14 @@ const SOURCE = shownState('open').investigation.getState().sourceId ?? '';
 
 afterEach(cleanup);
 
-const held: PanelState = {
+const looked: LookupResult = {
   subject: 'Jordan Lee (synthetic)',
   destination: { id: REGISTRY.id, label: REGISTRY.label, host: REGISTRY.host },
   confirmedAt: '2026-12-05T22:21:30.000Z',
   parameterNames: ['name', 'country'],
   outcome: { kind: 'answer', answer: found() },
 };
+const held = panelOf(looked);
 
 function navigation(start = '/explore/a') {
   let path = start;
@@ -116,8 +117,8 @@ describe('what a lookup holds, and where it is held', () => {
     expect(screen.getByRole('alert').textContent).toContain('You will be told whether the lookup you confirmed was sent.');
     await act(async () => answer.resolve({ ok: true, value: found() }));
     expect(store.dialog.getState()).toBeUndefined();
-    expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: found().dispatched, byRole: true });
-    expect(store.panel.getState()?.subject).toBeUndefined();
+    expect(resultOf(store.panel.getState())?.outcome).toEqual({ kind: 'withheld', dispatched: found().dispatched, byRole: true });
+    expect(resultOf(store.panel.getState())?.subject).toBeUndefined();
     // the dialog held this one back itself, so the source's masking is left as the person's record has it
     expect(state.maskRuleOf(state.investigation.getState().sourceId ?? '')).not.toBe('locked');
   });
@@ -143,18 +144,18 @@ describe('what a lookup holds, and where it is held', () => {
     const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
     await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
     await act(async () => fireEvent.click(send));
-    await waitFor(() => expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes' }));
+    await waitFor(() => expect(resultOf(store.panel.getState())?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes' }));
     act(() => access.allowed.setState(false));
-    expect(store.panel.getState()?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes' });
-    expect(store.panel.getState()).not.toHaveProperty('subject');
+    expect(resultOf(store.panel.getState())?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes' });
+    expect(resultOf(store.panel.getState())).not.toHaveProperty('subject');
   });
 
   it('takes the subject off a panel that only says what became of a lookup when the person may no longer look up', () => {
     const { store, access } = setup();
-    act(() => store.showPanel({ ...held, outcome: { kind: 'no-answer' } }));
+    act(() => store.showPanel(panelOf({ ...looked, outcome: { kind: 'no-answer' } })));
     act(() => access.allowed.setState(false));
-    expect(store.panel.getState()?.outcome).toEqual({ kind: 'no-answer' });
-    expect(store.panel.getState()).not.toHaveProperty('subject');
+    expect(resultOf(store.panel.getState())?.outcome).toEqual({ kind: 'no-answer' });
+    expect(resultOf(store.panel.getState())).not.toHaveProperty('subject');
   });
 
   it('keeps the dialog that says why when masking comes on with the same change of role', () => {
@@ -253,7 +254,7 @@ describe('what a lookup holds, and where it is held', () => {
     const send = await screen.findByRole('button', { name: 'Send to lookup.example.test' });
     await waitFor(() => expect(send.hasAttribute('disabled')).toBe(false));
     await act(async () => void fireEvent.click(send));
-    await waitFor(() => expect(store.panel.getState()?.outcome.kind).toBe('withheld'));
+    await waitFor(() => expect(resultOf(store.panel.getState())?.outcome.kind).toBe('withheld'));
     expect(state.maskRuleOf(sourceId)).toBe('locked');
     expect(state.answerLocks.getState()).toBe(locks + 1);
   });

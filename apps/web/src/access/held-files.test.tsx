@@ -21,6 +21,7 @@ import type { ListedTable } from '../table/table-csv.js';
 import { TableCsvAnnouncer, TableCsvSection } from '../table/table-csv-section.js';
 import { CLEARED_LINE, HELD_RETRY, UNCHECKED_LINE } from './copy.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS } from './held-kit.js';
+import { refReads } from './held-restricted-kit.js';
 
 const UNREACHABLE = 'The source did not answer. Try again shortly.';
 const SOURCE_LINE = 'The source of this export changed since it was made. The file is no longer available.';
@@ -342,10 +343,10 @@ describe('the recent entries of Home, when access changes', () => {
 });
 
 describe('an evidence pack the export dialog made, when access changes', () => {
-  async function made(overrides: Partial<ApiClient> = {}, snapshot = () => Promise.resolve(new Blob(['drawing'], { type: 'image/png' }))) {
+  async function made(overrides: Partial<ApiClient> = {}, snapshot = () => Promise.resolve(new Blob(['drawing'], { type: 'image/png' })), { restricted = false } = {}) {
     savingSpy();
     const state = shownState('open');
-    const record = heldRecord(state, { sourceId: 'demo' });
+    const record = heldRecord(state, { sourceId: 'demo', restricted });
     await settle();
     const create = vi.fn(() => ok({ packId: 'pack-1', sha256: 'a'.repeat(64), sizeBytes: 1200, createdAtUtc: '2026-12-11T10:15:00.000Z' }));
     renderExport(state, { evidencePackStatus: () => ok({ available: true as const }), createEvidencePack: create, ...overrides }, snapshot, record.shell);
@@ -379,6 +380,18 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     expect(clicks).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['every item of the view is still there', false, 1],
+    ['an item of the view is gone for them', true, 0],
+  ])('reads the view by reference for a restricted person before it sends, where %s', async (_name, gone, sent) => {
+    const reads = refReads();
+    if (gone) reads.remove(shownState('open').visibleGraph().nodes[0]?.ref.stableId ?? '');
+    const h = await made({ readRefs: reads.readRefs }, undefined, { restricted: true });
+    await settle();
+    expect(reads.calls.length).toBeGreaterThan(0);
+    expect(h.create).toHaveBeenCalledTimes(sent);
+  });
+
   it('sends nothing when the access changes while the picture is being drawn', async () => {
     const drawn = deferred<Blob>();
     const h = await made({}, () => drawn.promise);
@@ -387,5 +400,22 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     await act(async () => drawn.resolve(new Blob(['drawing'], { type: 'image/png' })));
     await settle();
     expect(h.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the source has no tag', async (record: ReturnType<typeof heldRecord>) => record.change(undefined)],
+    ['the record cannot be read', async (record: ReturnType<typeof heldRecord>) => record.fail()],
+  ])('sends nothing while %s after the drawing, says so, and sends on a later press', async (_name, lose) => {
+    const drawn = deferred<Blob>();
+    const h = await made({}, () => drawn.promise);
+    await lose(h.record);
+    await act(async () => drawn.resolve(new Blob(['drawing'], { type: 'image/png' })));
+    await settle();
+    expect(h.create).not.toHaveBeenCalled();
+    h.record.restore();
+    await h.record.change(TAGS);
+    await userEvent.click(h.box().getByRole('button', { name: HELD_RETRY }));
+    await settle();
+    expect(h.create).toHaveBeenCalledTimes(1);
   });
 });

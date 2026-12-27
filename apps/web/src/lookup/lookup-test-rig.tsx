@@ -8,6 +8,8 @@ import { LookupDialog } from './lookup-dialog.js';
 import { found, prepared, REGISTRY } from './lookup-fixtures.js';
 import type { PanelState } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
+import { contentOf, hold } from '../access/gate.js';
+import type { LookupResult } from './lookup-flow.js';
 
 export const ok = <T,>(value: T): Promise<ApiResult<T>> => Promise.resolve({ ok: true, value });
 export const fail = (failure: ApiFailure): Promise<ApiResult<never>> => Promise.resolve({ ok: false, failure });
@@ -102,3 +104,9 @@ export const deferred = <T,>() => {
 /** A send that waits for the answer until the person stops waiting, as a request that is aborted ends. */
 export const hangs: NonNullable<Behaviour['send']> = (_token, signal) =>
   new Promise((resolve) => signal?.addEventListener('abort', () => resolve({ ok: false, failure: { code: 'ABORTED' } })));
+
+/** A result as the panel is given it, held as one that just arrived. */
+export const panelOf = (result: LookupResult, returnTo?: HTMLElement): PanelState => ({ kind: result.outcome.kind, ...(returnTo === undefined ? {} : { returnTo }), held: hold({ sourceId: 'a', under: undefined }, result, { fresh: true }) });
+
+/** What a panel holds; nothing once it was dropped. */
+export const resultOf = (panel: PanelState | undefined): LookupResult | undefined => (panel === undefined ? undefined : contentOf(panel.held));

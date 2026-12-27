@@ -134,7 +134,7 @@ export function useReloadMeWhenProvided(): () => void {
 }
 
 /** Asks for the person's record again and answers once it is here, after everyone who follows the shell data has been told. */
-function readMeNow(store: ReadableStore<ShellData>): Promise<ApiResult<MeResponse>> {
+export function readMeNow(store: ReadableStore<ShellData>): Promise<ApiResult<MeResponse>> {
   return new Promise((resolve) => {
     const unsubscribe = store.subscribe(() => {
       const { me } = store.getState();

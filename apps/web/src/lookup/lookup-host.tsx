@@ -28,13 +28,14 @@ export function LookupHost({ client, store, access }: { readonly client: ApiClie
       client={client}
       request={request}
       destinations={destinationsFor(known, request.sourceId, request.ref.entityType)}
+      listedAs={known.status === 'ready' ? known : undefined}
       access={access}
       finish={(panel) => {
         // a dialog that was dropped (another investigation, another page) has no result to publish, even if its request settles before it is unmounted
         const dropped = store.dialog.getState() !== request;
         if (!dropped) store.close();
         // access was lost while it ran: masking is held on for the source, which drops the values read and has the person's record read again. Before the panel is shown, which turning masked would drop
-        if (panel?.outcome.kind === 'withheld' && panel.outcome.byRole !== true) applyMaskFloor(state, client, request.sourceId);
+        if (panel?.withheldByServer === true) applyMaskFloor(state, client, request.sourceId);
         if (!dropped && panel !== undefined) store.showPanel(panel);
       }}
     />

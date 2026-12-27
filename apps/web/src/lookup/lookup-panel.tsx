@@ -3,8 +3,7 @@ import { LOOKUP_MAX_STRING_CHARACTERS, type LookupSendResponse } from '@neburyx/
 import { UiIcon } from '../shell/ui-icon.js';
 import { cutAt, itemHeading, itemsLabel, OUTCOME_NOTICES, PANEL_COPY, type NoticeText } from './copy.js';
 import { bytesText, durationText } from './format-limit.js';
-import { ClearedLine, HeldUnavailable, clearedLine } from '../access/held-notice.js';
-import type { PanelState } from './lookup-flow.js';
+import type { LookupResult } from './lookup-flow.js';
 
 type Item = NonNullable<LookupSendResponse['items']>[number];
 
@@ -76,10 +75,7 @@ function Notice({ notice }: { readonly notice: NoticeText }) {
 }
 
 /** What an outcome that holds no text says; the figures are the response's. */
-function noticeOf(state: PanelState): NoticeText {
-  const { outcome } = state;
-  // a dropped result has its own line in place of the body
-  if (outcome.kind === 'cleared') return OUTCOME_NOTICES.unavailable;
+function noticeOf(outcome: LookupResult['outcome']): NoticeText {
   if (outcome.kind === 'unconfirmed') return OUTCOME_NOTICES.unconfirmed;
   if (outcome.kind === 'withheld') return OUTCOME_NOTICES.withheld[outcome.dispatched];
   if (outcome.kind === 'cancelled-unknown') return OUTCOME_NOTICES.cancelledUnknown;
@@ -93,17 +89,19 @@ function noticeOf(state: PanelState): NoticeText {
 }
 
 interface Props {
-  readonly state: PanelState;
+  /** What the access check gives to draw; none while it is read, covered or dropped. */
+  readonly result: LookupResult | undefined;
+  readonly returnTo?: HTMLElement | null | undefined;
   readonly onClose: () => void;
-  /** Set while the result is kept and may not be offered: asks for the person's record again. */
-  readonly onRetry?: (() => void) | undefined;
-  /** Given where the result is kept and may not be drawn yet: what stands in its place. */
+  /** What stands in place of the result while there is none to draw. */
   readonly instead?: ReactNode;
+  /** Set where the result was dropped: the panel says so and nothing of it. */
+  readonly dropped?: boolean;
   /** Shown again where a type is restricted: no figure of what was returned. */
   readonly checked?: boolean;
 }
 
-export function LookupPanel({ state, onClose, onRetry, instead, checked = false }: Props) {
+export function LookupPanel({ result, returnTo, onClose, instead, dropped = false, checked = false }: Props) {
   const close = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const closing = useRef(onClose);
@@ -128,36 +126,32 @@ export function LookupPanel({ state, onClose, onRetry, instead, checked = false 
     covered?.setAttribute('inert', '');
     return () => {
       covered?.removeAttribute('inert');
-      const back = state.returnTo;
+      const back = returnTo;
       queueMicrotask(() => {
         if (back?.isConnected === true && (document.activeElement === document.body || document.activeElement === null)) back.focus();
       });
     };
     // the panel of one result: a new result is a new panel
   }, []);
-  const { outcome } = state;
-  const answer = outcome.kind === 'answer' ? outcome.answer : undefined;
+  const outcome = result?.outcome;
+  const answer = outcome?.kind === 'answer' ? outcome.answer : undefined;
   const items = answer?.outcome === 'found' ? answer.items : undefined;
   // the Sent row is only for a request the host says had left; every other outcome says only what was confirmed
-  const confirmedRow = (outcome.kind === 'withheld' && outcome.dispatched !== 'yes') || outcome.kind === 'no-answer' || outcome.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable' || (answer !== undefined && answer.dispatched !== 'yes');
-  const moment = utcTime(answer?.retrievedAt ?? state.confirmedAt);
+  const confirmedRow = (outcome?.kind === 'withheld' && outcome.dispatched !== 'yes') || outcome?.kind === 'no-answer' || outcome?.kind === 'cancelled-unknown' || answer?.outcome === 'unavailable' || (answer !== undefined && answer.dispatched !== 'yes');
+  const moment = result === undefined ? '' : utcTime(answer?.retrievedAt ?? result.confirmedAt);
   return (
     <div ref={root} className="lookup-panel" role="region" aria-label={PANEL_COPY.title}>
       <header className="lookup-panel-head">
         <div>
           <h2 className="lookup-panel-title">{PANEL_COPY.title}</h2>
-          {state.subject === undefined || onRetry !== undefined || instead !== undefined ? null : <p className="lookup-panel-subject">{state.subject}</p>}
+          {result?.subject === undefined ? null : <p className="lookup-panel-subject">{result.subject}</p>}
         </div>
         <button type="button" className="sheet-close" aria-label={PANEL_COPY.close} onClick={onClose}>
           <UiIcon name="close-large" />
         </button>
       </header>
       <div className="lookup-panel-body">
-        {outcome.kind === 'cleared' ? (
-          <ClearedLine text={clearedLine(outcome.why)} />
-        ) : onRetry !== undefined ? (
-          <HeldUnavailable onRetry={onRetry} />
-        ) : instead !== undefined ? (
+        {result === undefined || outcome === undefined ? (
           instead
         ) : (
           <>
@@ -174,18 +168,18 @@ export function LookupPanel({ state, onClose, onRetry, instead, checked = false 
           <div>
             <dt>{PANEL_COPY.from}</dt>
             <dd>
-              <code className="lookup-chip lookup-host">{state.destination.host}</code>{' '}
+              <code className="lookup-chip lookup-host">{result.destination.host}</code>{' '}
               {outcome.kind === 'unconfirmed' ? `${moment} · ${PANEL_COPY.unconfirmed.toLowerCase()}` : checked || answer === undefined || (answer.outcome !== 'found' && answer.outcome !== 'not-found') ? moment : `${moment} · ${bytesText(answer.sizeBytes)}`}
             </dd>
           </div>
           <div>
             <dt>{confirmedRow ? PANEL_COPY.confirmed : PANEL_COPY.sent}</dt>
-            <dd>{confirmedRow ? `${state.parameterNames.join(', ')} · ${utcTime(state.confirmedAt)}` : `${state.parameterNames.join(', ')} · confirmed ${utcTime(state.confirmedAt)}`}</dd>
+            <dd>{confirmedRow ? `${result.parameterNames.join(', ')} · ${utcTime(result.confirmedAt)}` : `${result.parameterNames.join(', ')} · confirmed ${utcTime(result.confirmedAt)}`}</dd>
           </div>
         </dl>
         {outcome.kind === 'unconfirmed' ? <span className="lookup-marker lookup-unconfirmed">{PANEL_COPY.unconfirmed}</span> : null}
         {items === undefined ? (
-          <Notice notice={noticeOf(state)} />
+          <Notice notice={noticeOf(outcome)} />
         ) : (
           <>
             <p className="lookup-label">{checked ? PANEL_COPY.returnedLabel : itemsLabel(items.length)}</p>
@@ -199,7 +193,7 @@ export function LookupPanel({ state, onClose, onRetry, instead, checked = false 
         )}
       </div>
       <footer className="lookup-panel-foot">
-        {outcome.kind === 'cleared' ? null : <p className="lookup-label">{PANEL_COPY.footer}</p>}
+        {dropped ? null : <p className="lookup-label">{PANEL_COPY.footer}</p>}
         <button ref={close} type="button" className="lookup-close" onClick={onClose}>
           {PANEL_COPY.close}
         </button>

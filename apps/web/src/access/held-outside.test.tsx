@@ -5,18 +5,19 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import type { ApiResult } from '../api/client.js';
 import { LookupDialog } from '../lookup/lookup-dialog.js';
-import { found, REGISTRY } from '../lookup/lookup-fixtures.js';
+import { configured, found, prepared, REGISTRY } from '../lookup/lookup-fixtures.js';
 import type { PanelState } from '../lookup/lookup-flow.js';
 import { LookupPanelContent } from '../lookup/lookup-panel-content.js';
 import { createLookupStore } from '../lookup/lookup-store.js';
-import { accessOf, backend, deferred, REQUEST, type Behaviour } from '../lookup/lookup-test-rig.js';
+import { accessOf, backend, deferred, REQUEST, resultOf, type Behaviour } from '../lookup/lookup-test-rig.js';
 import { definitionOk, settle, heavyRun, okRun, openBuiltIn, patternsWorkspace, selectAccount, setNumber, choosePreset } from '../patterns/patterns-kit.js';
 import { ran, runWorkspace } from '../patterns/run/run-kit.js';
 import { createClientState } from '../state/client-state.js';
+import type { HeldUnder } from './held-made.js';
 import { ClientStateProvider } from '../state/context.js';
 import { me } from '../test-utils.js';
 import { CLEARED_LINE, HELD_RETRY, UNCHECKED_LINE } from './copy.js';
-import { askedNow } from './held-access.js';
+import { hold } from './gate.js';
 import { ACCESS, heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 import { refReads } from './held-restricted-kit.js';
 
@@ -29,7 +30,7 @@ describe('an outside lookup on the page, when access changes', () => {
     const state = createClientState();
     const record = heldRecord(state);
     await flush();
-    const made = backend([REGISTRY], behaviour);
+    const made = backend([REGISTRY], { prepare: () => Promise.resolve({ ok: true, value: under(prepared(), TAGS) }), ...behaviour });
     const finished = vi.fn<(panel: PanelState | undefined) => void>();
     render(
       <ClientStateProvider state={state}>
@@ -54,7 +55,7 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(h.calls.filter((call) => call.startsWith('prepare:'))).toHaveLength(1);
   });
 
-  it('keeps what was prepared and offers no send while the source has no tag', async () => {
+  it('covers what was prepared and offers no send while the source has no tag, and prepares nothing again', async () => {
     const h = await dialog();
     await h.record.change(undefined);
     expect(h.send()).toBeNull();
@@ -81,7 +82,9 @@ describe('an outside lookup on the page, when access changes', () => {
     await flush();
     const store = createLookupStore();
     const answer = found();
-    store.showPanel({ subject: 'Jordan Lee (synthetic)', destination: answer.destination, confirmedAt: '2026-12-05T10:00:00.000Z', parameterNames: ['name'], made: askedNow(state, 'a'), named: { refs: { entities: [{ sourceId: 'a', entityType: 'Registrant', stableId: 'r-1' }], edges: [], aggregates: [], derived: [] }, mask: false }, outcome: { kind: 'answer', answer } });
+    const result = { subject: 'Jordan Lee (synthetic)', destination: answer.destination, confirmedAt: '2026-12-05T10:00:00.000Z', parameterNames: ['name'], outcome: { kind: 'answer' as const, answer } };
+    const named = { refs: { entities: [{ sourceId: 'a', entityType: 'Registrant', stableId: 'r-1' }], edges: [], aggregates: [], derived: [] }, mask: false };
+    store.showPanel({ kind: 'answer', held: hold({ sourceId: 'a', under: TAGS }, result, { named, fresh: true }) });
     const view = () =>
       render(
         <ApiClientProvider client={fakeClient({ readRefs: reads.readRefs })}>
@@ -108,14 +111,15 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(screen.getByText(CLEARED_LINE)).toBeTruthy();
     expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
     expect(screen.queryByText('This result is not saved. Closing discards it.')).toBeNull();
-    expect(h.store.panel.getState()).toMatchObject({ parameterNames: [], outcome: { kind: 'cleared', why: 'changed' } });
-    expect(h.store.panel.getState()?.subject).toBeUndefined();
+    expect(resultOf(h.store.panel.getState())).toBeUndefined();
   });
 
-  it('keeps the result on screen while the source has no tag, and does not draw it when shown again until the tag is back', async () => {
+  it('covers the result while the source has no tag, keeps it, and draws it again once the tag is back', async () => {
     const h = await panel();
     await h.record.change(undefined);
-    expect(h.item()).not.toBeNull();
+    expect(h.item()).toBeNull();
+    expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
+    expect(screen.getByRole('button', { name: HELD_RETRY })).toBeTruthy();
     await h.reopen();
     expect(h.item()).toBeNull();
     expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
@@ -150,7 +154,7 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(h.item()).toBeNull();
     expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
     expect(screen.queryByText('Jordan Lee (synthetic)')).toBeNull();
-    expect(h.store.panel.getState()).toMatchObject({ parameterNames: [], outcome: { kind: 'cleared', why: 'unresolved' } });
+    expect(resultOf(h.store.panel.getState())).toBeUndefined();
   });
 
   it('keeps a result it cannot check and draws it after Try again', async () => {
@@ -162,6 +166,26 @@ describe('an outside lookup on the page, when access changes', () => {
     h.reads.fail(undefined);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(h.item()).not.toBeNull();
+  });
+});
+
+describe('the destinations of a lookup, which are cut to what the person may read', () => {
+  async function loaded(tags: HeldUnder | undefined) {
+    const state = createClientState();
+    heldRecord(state);
+    await flush();
+    const store = createLookupStore(Date.now, state);
+    await store.loadDestinations(fakeClient({ lookupDestinations: async () => ({ ok: true, value: under(configured(REGISTRY), tags) }) }), 'a');
+    return store.destinations.getState().status;
+  }
+
+  it.each([
+    ['under the access the record gives', TAGS, 'ready'],
+    ['under another allowance', OTHER_ALLOWANCE, 'failed'],
+    ['under another source', OTHER_IDENTITY, 'failed'],
+    ['with no access named', undefined, 'failed'],
+  ] as const)('keeps a list made %s only where it may be offered', async (_name, tags, status) => {
+    expect(await loaded(tags)).toBe(status);
   });
 });
 

@@ -1,12 +1,16 @@
 import type { LookupDestination, LookupDestinationsResponse } from '@neburyx/contracts';
+import type { Made } from '../access/held-made.js';
+import { readDestinations } from '../access/lookup-held.js';
 import type { ApiClient } from '../api/client.js';
+import type { ClientState } from '../state/client-state.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
 import type { PanelState } from './lookup-flow.js';
 
 export type Destinations =
   | { readonly status: 'unknown' }
   | { readonly status: 'failed'; readonly sourceId: string }
-  | { readonly status: 'ready'; readonly sourceId: string; readonly value: LookupDestinationsResponse };
+  /** `made` is the access the list was cut to; it is offered while the record still gives it. */
+  | { readonly status: 'ready'; readonly sourceId: string; readonly value: LookupDestinationsResponse; readonly made: Made };
 
 export interface DialogOpening {
   readonly investigationId: string;
@@ -39,7 +43,7 @@ export interface LookupStore {
 /** How long a list read stays current for a menu that opens. */
 const DESTINATIONS_STALE_MS = 30_000;
 
-export function createLookupStore(now: () => number = Date.now): LookupStore {
+export function createLookupStore(now: () => number = Date.now, state?: ClientState): LookupStore {
   const destinations = createStore<Destinations>({ status: 'unknown' });
   const dialog = createStore<DialogOpening | undefined>(undefined);
   const panel = createStore<PanelState | undefined>(undefined);
@@ -63,10 +67,10 @@ export function createLookupStore(now: () => number = Date.now): LookupStore {
     wanted = sourceId;
     forget();
   };
-  const read = (client: ApiClient, sourceId: string, settle: (answer: Awaited<ReturnType<ApiClient['lookupDestinations']>>, newest: boolean) => void): Promise<void> => {
+  const read = (client: ApiClient, sourceId: string, settle: (answer: Awaited<ReturnType<typeof readDestinations>>, newest: boolean) => void): Promise<void> => {
     const asked = held;
     const mine = (sent += 1);
-    return client.lookupDestinations(sourceId).then((answer) => {
+    return readDestinations(state, client, sourceId).then((answer) => {
       if (asked === held) settle(answer, mine === sent);
     });
   };
@@ -84,7 +88,7 @@ export function createLookupStore(now: () => number = Date.now): LookupStore {
       const open = dialog.getState();
       const offered = (): string => (open === undefined ? '' : JSON.stringify(destinationsFor(destinations.getState(), open.sourceId, open.ref.entityType)));
       const before = offered();
-      destinations.setState({ status: 'ready', sourceId, value: answer.value });
+      destinations.setState({ status: 'ready', sourceId, ...answer.value });
       // a dialog that offers other destinations or fields than the list now does could send what is no longer allowed
       if (offered() !== before) dialog.setState(undefined);
     });
@@ -102,7 +106,7 @@ export function createLookupStore(now: () => number = Date.now): LookupStore {
         loading = undefined;
         if (!newest) return;
         if (answer.ok) readAt = now();
-        destinations.setState(answer.ok ? { status: 'ready', sourceId, value: answer.value } : { status: 'failed', sourceId });
+        destinations.setState(answer.ok ? { status: 'ready', sourceId, ...answer.value } : { status: 'failed', sourceId });
       });
       return loading;
     },

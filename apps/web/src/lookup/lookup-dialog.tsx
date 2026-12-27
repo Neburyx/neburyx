@@ -7,6 +7,8 @@ import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { expiredNotice, LOOKUP_COPY, NOTICES, sendLabel, type NoticeText } from './copy.js';
 import type { LookupAccess } from './lookup-access.js';
 import { HeldUnavailable, clearedLine } from '../access/held-notice.js';
+import { useIsListed, type LookupList } from '../access/lookup-held.js';
+import { useClientStateWhenProvided } from '../state/context.js';
 import { elapsedText, namesFor, rowsOf, type PanelState, type Step } from './lookup-flow.js';
 import type { DialogOpening } from './lookup-store.js';
 import { useLookupFlow } from './use-lookup-flow.js';
@@ -57,12 +59,15 @@ interface Props {
   readonly client: ApiClient;
   readonly request: DialogOpening;
   readonly destinations: readonly LookupDestination[];
+  /** The read the destinations came from: none of them is drawn once the record gives other access. */
+  readonly listedAs?: LookupList | undefined;
   readonly access: LookupAccess;
   readonly finish: (panel: PanelState | undefined) => void;
   readonly now?: () => number;
 }
 
-export function LookupDialog({ client, request, destinations, access, finish, now = Date.now }: Props) {
+export function LookupDialog({ client, request, destinations, listedAs, access, finish, now = Date.now }: Props) {
+  const listed = useIsListed(useClientStateWhenProvided(), listedAs);
   const flow = useLookupFlow({ client, request, destinations, access, finish, now });
   const { step, chosen } = flow;
   const dialog = useRef<HTMLDivElement>(null);
@@ -71,7 +76,7 @@ export function LookupDialog({ client, request, destinations, access, finish, no
   const destinationId = useId();
   const [tick, setTick] = useState(0);
   const severalDestinations = destinations.length > 1;
-  const prepared = step.kind === 'ready' || step.kind === 'sending' ? step.prepared : undefined;
+  const prepared = flow.prepared;
   const label = prepared?.subject.label ?? request.subject.title;
 
   useEffect(() => {
@@ -121,9 +126,9 @@ export function LookupDialog({ client, request, destinations, access, finish, no
   const sending = step.kind === 'sending';
   // a role that stopped allowing lookups while a request is out leaves nothing of the lookup on screen but the way to close it
   const withdrawn = flow.lost && sending;
-  const ended = flow.lost || step.kind === 'not-allowed' || step.kind === 'cleared' || flow.unchecked;
+  const ended = flow.lost || step.kind === 'not-allowed' || step.kind === 'cleared' || flow.unchecked || flow.waiting;
   const notice = withdrawn ? NOTICES.notAllowedWhileSending : noticeOf(step);
-  const bare = BARE.has(step.kind) || withdrawn || flow.unchecked;
+  const bare = BARE.has(step.kind) || withdrawn || flow.unchecked || flow.waiting || !listed;
   const names = namesFor(chosen, request.ref.entityType);
   const rows = bare ? [] : rowsOf(names, prepared);
   const showsTable = !bare && (prepared !== undefined || names.length > 0);
@@ -205,9 +210,9 @@ export function LookupDialog({ client, request, destinations, access, finish, no
             </table>
           </div>
         ) : null}
-        {step.kind === 'sending' && !withdrawn ? (
+        {step.kind === 'sending' && prepared !== undefined && !withdrawn ? (
           <div className="lookup-progress" role="status">
-            <p className="lookup-progress-title">{`Sending to ${step.prepared.destination.host}…`}</p>
+            <p className="lookup-progress-title">{`Sending to ${prepared.destination.host}…`}</p>
             <div className="lookup-bar" aria-hidden="true" />
             <p className="lookup-progress-wait">{`${LOOKUP_COPY.waiting} · ${elapsedText(elapsed)}`}</p>
           </div>
@@ -218,7 +223,7 @@ export function LookupDialog({ client, request, destinations, access, finish, no
             <p>{notice.text}</p>
           </div>
         )}
-        {flow.unchecked ? <HeldUnavailable onRetry={flow.reread} /> : null}
+        {flow.unchecked ? <HeldUnavailable onRetry={flow.retry} /> : null}
         {someNotSent && !flow.unchecked ? <p className="lookup-note">{LOOKUP_COPY.someNotSent}</p> : null}
         {sending && !withdrawn ? <p className="lookup-note">{LOOKUP_COPY.cancelNote}</p> : bare ? null : LOOKUP_COPY.notes.map((note) => <p key={note} className="lookup-note">{note}</p>)}
         <div className="lookup-actions">

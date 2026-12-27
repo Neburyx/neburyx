@@ -1,14 +1,15 @@
-import type { LookupDestination, LookupPrepareResponse, LookupSendResponse, ElementRefs } from '@neburyx/contracts';
+import type { LookupDestination, LookupPrepareResponse, LookupSendResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiFailure } from '../api/client.js';
-import type { Made, OutOfDate } from '../access/held-made.js';
+import type { Held } from '../access/gate.js';
+import type { OutOfDate } from '../access/held-made.js';
 
 export type Step =
   | { readonly kind: 'preparing' }
-  | { readonly kind: 'ready'; readonly prepared: LookupPrepareResponse }
+  | { readonly kind: 'ready'; readonly held: Held<LookupPrepareResponse> }
   | { readonly kind: 'prepare-failed'; readonly sentence?: string }
   | { readonly kind: 'nothing-to-send' }
   | { readonly kind: 'running' }
-  | { readonly kind: 'sending'; readonly prepared: LookupPrepareResponse; readonly startedAt: number }
+  | { readonly kind: 'sending'; readonly held: Held<LookupPrepareResponse>; readonly startedAt: number }
   | { readonly kind: 'not-recorded' }
   | { readonly kind: 'expired'; readonly minutes: number }
   | { readonly kind: 'used' }
@@ -23,23 +24,25 @@ export type PanelOutcome =
   | { readonly kind: 'unconfirmed' }
   /** `byRole` marks the answer this dialog held back itself; without it the server withheld it because access changed. */
   | { readonly kind: 'withheld'; readonly dispatched: LookupSendResponse['dispatched']; readonly byRole?: true }
-  | { readonly kind: 'no-answer' }
-  /** The result was dropped because the person's access changed, or its source did. */
-  | { readonly kind: 'cleared'; readonly why: 'changed' | 'repointed' | 'unresolved' };
+  | { readonly kind: 'no-answer' };
 
-export interface PanelState {
+/** What a lookup read and was answered: held, and drawn only through the access check. */
+export interface LookupResult {
   /** The title of what was looked up; left out of a result the person may no longer see. */
   readonly subject?: string;
   readonly destination: { readonly id: string; readonly label: string; readonly host: string };
   readonly confirmedAt: string;
   readonly parameterNames: readonly string[];
+  readonly outcome: PanelOutcome;
+}
+
+export interface PanelState {
+  readonly kind: PanelOutcome['kind'];
+  /** The server withheld it because access changed, which masking is then held on for. */
+  readonly withheldByServer?: true;
   /** Where the focus goes back to when the panel is closed: the control that opened the lookup, if it is still on the page. */
   readonly returnTo?: HTMLElement | null;
-  /** The access the lookup was asked for under. */
-  readonly made?: Made;
-  /** What a result names, and the mask it was asked under, for the check before it is shown again. */
-  readonly named?: { readonly refs: ElementRefs; readonly mask: boolean };
-  readonly outcome: PanelOutcome;
+  readonly held: Held<LookupResult>;
 }
 
 const reasonOf = (failure: ApiFailure): string | undefined => (isServerFailure(failure) ? failure.details?.reason : undefined);

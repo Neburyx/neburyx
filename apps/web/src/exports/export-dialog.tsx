@@ -25,6 +25,7 @@ import { useSummaryOption } from './summary-option.js';
 import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
 import { saveFile } from './save-file.js';
+import { judge } from '../access/gate.js';
 import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
 import type { Made, OutOfDate } from '../access/held-made.js';
 import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
@@ -48,7 +49,7 @@ type Download = { readonly kind: 'idle' } | { readonly kind: 'busy' } | { readon
 const REASONS = Object.keys(EVIDENCE_REASON_SENTENCES);
 const lockSentence = (reason: keyof typeof EVIDENCE_REASON_SENTENCES): string => (reason === 'key-not-configured' ? PACK_UNAVAILABLE_KEY : EVIDENCE_REASON_SENTENCES[reason]);
 
-type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: OutOfDate } | { readonly kind: 'withheld'; readonly file: Parameters<typeof saveFile>[0] };
+type Outcome = { readonly kind: 'none' } | { readonly kind: 'pack-created' } | { readonly kind: 'pack-failed'; readonly failure: ApiFailure } | { readonly kind: 'summary-refused' } | { readonly kind: 'failed'; readonly failure: ApiFailure } | { readonly kind: 'picture-failed' } | { readonly kind: 'cleared'; readonly why: OutOfDate } | { readonly kind: 'unsent' } | { readonly kind: 'withheld'; readonly file: Parameters<typeof saveFile>[0] };
 
 function failureText(failure: ApiFailure): string {
   if (!('message' in failure)) return failure.code === 'SCHEMA_MISMATCH' ? SCHEMA_FAILURE : NETWORK_FAILURE;
@@ -272,9 +273,19 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     return image;
   };
 
-  const sendPack = async (id: string): Promise<void> => {
+  const sendPack = async (id: string, made: Made): Promise<void> => {
     const request = packRequestOf(state.visibleGraph(), maskOn);
     const image = await pictureOf(request);
+    // judged after the drawing, which takes as long as the canvas needs: nothing drawn under other access leaves
+    const { withheld } = await judge(state, client, made, { refs: request, mask: maskOn });
+    if (withheld === 'unchecked') {
+      stopSending({ kind: 'unsent' });
+      return;
+    }
+    if (withheld !== undefined) {
+      clear(withheld);
+      return;
+    }
     const created = await client.createEvidencePack(id, image === undefined ? request : { ...request, viewImage: image }, key.current);
     if (!created.ok) {
       key.current = keyAfter(created.failure, key.current);
@@ -335,9 +346,10 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     sendingNow.current = true;
     setSending(true);
     setOutcome({ kind: 'none' });
-    asked.current = askedOnce(state, state.sourceOfInvestigation(investigationId) ?? sourceId);
+    const made = askedOnce(state, state.sourceOfInvestigation(investigationId) ?? sourceId);
+    asked.current = made;
     if (isPack) {
-      await sendPack(investigationId);
+      await sendPack(investigationId, made);
       return;
     }
     const refs = exportRequestOf(state.visibleGraph(), format, maskOn, summaryToken);
@@ -408,7 +420,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   };
 
   const failure = outcome.kind === 'failed' ? outcome.failure : undefined;
-  const problem = outcome.kind === 'cleared' || outcome.kind === 'withheld' ? '' : outcome.kind === 'picture-failed' ? PICTURE_FAILURE : outcome.kind === 'summary-refused' ? SUMMARY_REFUSED : failure === undefined ? '' : failureText(failure);
+  const problem = outcome.kind === 'cleared' || outcome.kind === 'withheld' || outcome.kind === 'unsent' ? '' : outcome.kind === 'picture-failed' ? PICTURE_FAILURE : outcome.kind === 'summary-refused' ? SUMMARY_REFUSED : failure === undefined ? '' : failureText(failure);
   const failed = outcome.kind !== 'none';
   const notice: PackNoticeContent | undefined = !isPack ? undefined : sending ? CREATING_NOTICE : outcome.kind === 'pack-created' ? { tone: 'done', title: PACK_CREATED, ...(stored?.figures === undefined ? {} : { body: stored.figures }) } : outcome.kind === 'pack-failed' ? packFailureNotice(outcome.failure, viewCountsOf(view)) : undefined;
   const created = outcome.kind === 'pack-created';
@@ -479,6 +491,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           </p>
           {outcome.kind === 'cleared' ? <ClearedLine text={clearedFileLine(outcome.why)} /> : null}
           {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
+          {outcome.kind === 'unsent' ? <HeldUnavailable onRetry={() => void send()} /> : null}
           {outcome.kind === 'withheld' && held === 'current' ? (
             <button
               type="button"

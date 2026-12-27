@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import { LookupDialog } from './lookup-dialog.js';
 import { ADDRESS, COMPANY, destination, prepared, REGISTRY } from './lookup-fixtures.js';
-import { accessOf, deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server } from './lookup-test-rig.js';
+import { accessOf, deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server, resultOf } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const sendButton = (host: string) => screen.getByRole('button', { name: `Send to ${host}` });
@@ -72,7 +72,7 @@ describe('what the dialog claims about a send', () => {
     expect(dialog().textContent).not.toMatch(/has been sent|already been sent;/);
     fireEvent.keyDown(dialog(), { key: 'Escape' });
     await waitFor(() => expect(finished).toHaveBeenCalled());
-    expect(finished.mock.calls[0]?.[0]?.outcome).toEqual({ kind: 'cancelled-unknown' });
+    expect(resultOf(finished.mock.calls[0]?.[0])?.outcome).toEqual({ kind: 'cancelled-unknown' });
   });
 
   it('shows the answer of a send the server confirmed as cancelled as that answer', async () => {
@@ -80,7 +80,7 @@ describe('what the dialog claims about a send', () => {
     await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
     await userEvent.setup().click(sendButton('lookup.example.test'));
     await waitFor(() => expect(finished).toHaveBeenCalled());
-    expect(finished.mock.calls[0]?.[0]?.outcome.kind).toBe('answer');
+    expect(resultOf(finished.mock.calls[0]?.[0])?.outcome.kind).toBe('answer');
   });
 });
 
@@ -91,7 +91,7 @@ describe('a result the server withholds because the person’s access changed', 
     await userEvent.setup().click(sendButton('lookup.example.test'));
     await waitFor(() => expect(finished).toHaveBeenCalled());
     const panel = finished.mock.calls[0]?.[0];
-    expect(panel?.outcome).toEqual({ kind: 'withheld', dispatched });
+    expect(resultOf(panel)?.outcome).toEqual({ kind: 'withheld', dispatched });
     expect(JSON.stringify(panel)).not.toContain('Jordan Lee');
   });
 });
@@ -106,7 +106,7 @@ describe('what an unrecorded send says about dispatch', () => {
     await waitFor(() => expect(sendButton('lookup.example.test').hasAttribute('disabled')).toBe(false));
     await userEvent.setup().click(sendButton('lookup.example.test'));
     await waitFor(() => expect(finished).toHaveBeenCalled());
-    expect(finished.mock.calls[0]?.[0]?.outcome.kind).toBe(kind);
+    expect(resultOf(finished.mock.calls[0]?.[0])?.outcome.kind).toBe(kind);
   });
 });
 
@@ -166,7 +166,7 @@ describe('cancelling a send in flight', () => {
     if (how === 'Escape') fireEvent.keyDown(dialog(), { key: 'Escape' });
     else fireEvent.click(screen.getByRole('button', { name: how }));
     await waitFor(() => expect(finished).toHaveBeenCalled());
-    expect(finished.mock.calls[0]?.[0]?.outcome).toEqual({ kind: 'cancelled-unknown' });
+    expect(resultOf(finished.mock.calls[0]?.[0])?.outcome).toEqual({ kind: 'cancelled-unknown' });
     unmount();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(calls.filter((call) => call.startsWith('deny:'))).toEqual([]);

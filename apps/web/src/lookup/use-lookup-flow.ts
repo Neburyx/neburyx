@@ -1,7 +1,7 @@
 import type { LookupDestination, LookupPrepareResponse } from '@neburyx/contracts';
 import { useEffect, useRef, useState } from 'react';
-import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
-import type { Made } from '../access/held-made.js';
+import { heldAccessOf } from '../access/held-access.js';
+import { holdResult, preparedOf, prepareLookup, sendLookup, usePrepared } from '../access/lookup-held.js';
 import { isServerFailure, type ApiClient } from '../api/client.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import type { LookupAccess } from './lookup-access.js';
@@ -57,10 +57,9 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
   const lost = useRef(false);
   const [isLost, setLost] = useState(false);
   const state = useClientStateWhenProvided();
-  const record = state === undefined ? undefined : heldAccessOf(state);
-  // the access the approval now held or on its way was asked for under
-  const asked = useRef<Made | undefined>(undefined);
-  const standing = useHeld(state, step.kind === 'ready' || step.kind === 'sending' ? asked.current : undefined);
+  const display = usePrepared(state, client, step.kind === 'ready' || step.kind === 'sending' ? step.held : undefined);
+  /** The send could not be checked as it was pressed: it did not leave, and what was prepared is kept. */
+  const [unsent, setUnsent] = useState(false);
   const chosen = destinations.find((destination) => destination.id === chosenId) ?? destinations[0];
 
   const enqueue = (task: () => Promise<unknown>): void => {
@@ -82,14 +81,16 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
       return;
     }
     if (mine !== generation.current || gone.current || lost.current) return;
-    asked.current = state === undefined ? undefined : askedOnce(state, request.sourceId);
-    const done = await client.lookupPrepare({ investigationId: request.investigationId, destinationId: destination.id, ref: request.ref, mask: request.mask });
-    if (done.ok) held.add(done.value.approvalToken);
+    const named = { refs: { entities: [{ sourceId: request.sourceId, ...request.ref }], edges: [], aggregates: [], derived: [] }, mask: request.mask };
+    const done = await prepareLookup(state, client, { investigationId: request.investigationId, destinationId: destination.id, ref: request.ref, mask: request.mask }, named, request.sourceId);
+    if (done.approvalToken !== undefined) held.add(done.approvalToken);
     if (mine !== generation.current || gone.current) {
       await retire();
       return;
     }
-    setStep(done.ok ? { kind: 'ready', prepared: done.value } : prepareFailure(done.failure));
+    setUnsent(false);
+    setStep(done.ok ? { kind: 'ready', held: done.held } : 'cleared' in done ? { kind: 'cleared', why: done.cleared } : prepareFailure(done.failure));
+    if (!done.ok && 'cleared' in done) await retire();
   };
 
   const start = (destination: LookupDestination): void => {
@@ -143,11 +144,11 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
 
   // what was prepared under other access is dropped and declined; a send on its way is left to answer and its answer is not kept
   useEffect(() => {
-    if (!isOutOfDate(standing)) return;
+    if (display.why === undefined || display.why === 'checking' || display.why === 'unchecked') return;
     generation.current += 1;
     if (sending.current === undefined) enqueue(retire);
-    setStep({ kind: 'cleared', why: standing });
-  }, [standing]);
+    setStep({ kind: 'cleared', why: display.why });
+  }, [display.why]);
 
   const choose = (id: string): void => {
     const next = destinations.find((destination) => destination.id === id);
@@ -163,27 +164,47 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
   const send = async (): Promise<void> => {
     // the latch is read here, not only the rendered step: the role can change before the dialog is drawn again
     if (step.kind !== 'ready' || sending.current !== undefined || lost.current) return;
-    const prepared: LookupPrepareResponse = step.prepared;
-    const made = asked.current;
-    if (made !== undefined && record?.standing(made) !== 'current') return;
+    if (display.content === undefined) return;
+    const holding = step.held;
     const mine = generation.current;
     const controller = new AbortController();
     sending.current = controller;
-    maybeUsed.current = true;
-    const confirmedAt = new Date(now()).toISOString();
-    setStep({ kind: 'sending', prepared, startedAt: now() });
-    const done = await client.lookupSend(prepared.approvalToken, request.mask, controller.signal, request.sourceId);
-    sending.current = undefined;
+    setUnsent(false);
+    let left: LookupPrepareResponse | undefined;
+    let confirmedAt = '';
+    const sent = await sendLookup(state, client, holding, {
+      mask: request.mask,
+      sourceId: request.sourceId,
+      signal: controller.signal,
+      leaving: (prepared) => {
+        if (gone.current || mine !== generation.current || lost.current || controller.signal.aborted) return false;
+        left = prepared;
+        maybeUsed.current = true;
+        confirmedAt = new Date(now()).toISOString();
+        setStep({ kind: 'sending', held: holding, startedAt: now() });
+        return true;
+      },
+    });
+    const done = sent.done && left !== undefined ? await sent.value : undefined;
+    if (sending.current === controller) sending.current = undefined;
+    if (done === undefined || left === undefined) {
+      // nothing left: a change of access clears the preparation, and one that cannot be read keeps it
+      if (sent.done || gone.current || mine !== generation.current) return;
+      if (sent.withheld === 'unchecked') setUnsent(true);
+      else {
+        generation.current += 1;
+        enqueue(retire);
+        setStep({ kind: 'cleared', why: sent.withheld });
+      }
+      return;
+    }
+    const prepared = left;
     if (done.ok) {
       held.delete(prepared.approvalToken);
       maybeUsed.current = false;
     }
     if (gone.current || mine !== generation.current) return;
-    const since = made === undefined ? 'current' : (record?.standing(made) ?? 'current');
-    if (isOutOfDate(since)) {
-      setStep({ kind: 'cleared', why: since });
-      return;
-    }
+    if (preparedOf(holding) === undefined) return;
     const failed = done.ok ? undefined : sendFailure(done.failure, prepared.approvalMinutes);
     if (failed !== undefined) {
       // only these say the server used the approval up; any other refusal, an unknown answer and an abort leave it tracked, and the next preparation or a Close declines it
@@ -204,13 +225,16 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
     else outcome = lost.current ? { kind: 'withheld', dispatched: done.value.dispatched, byRole: true } : { kind: 'answer', answer: done.value };
     // the title was read with values the person may no longer be shown
     const subject = lost.current || outcome.kind === 'withheld' ? {} : { subject: prepared.subject.label };
-    const named = outcome.kind === 'answer' ? { refs: { entities: [{ sourceId: request.sourceId, ...request.ref }], edges: [], aggregates: [], derived: [] }, mask: request.mask } : undefined;
-    finish({ ...(made === undefined ? {} : { made }), ...(named === undefined ? {} : { named }), destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), returnTo: request.returnTo, ...subject, outcome });
+    const result = { destination: prepared.destination, confirmedAt, parameterNames: prepared.payload.map((entry) => entry.parameter), ...subject, outcome };
+    const keeping = await holdResult(state, client, holding, result, done.ok ? done.value : undefined, !gone.current);
+    if (gone.current || mine !== generation.current) return;
+    const byServer = outcome.kind === 'withheld' && outcome.byRole !== true ? { withheldByServer: true as const } : {};
+    finish({ kind: outcome.kind, ...byServer, returnTo: request.returnTo, held: keeping });
   };
 
   /** Cancel, Escape and the ×: before the confirmation a denial of the approval held; after it, a stop of the wait. */
   const cancel = (): void => {
-    if (sending.current !== undefined) {
+    if (sending.current !== undefined && step.kind === 'sending') {
       sending.current.abort();
       return;
     }
@@ -218,5 +242,10 @@ export function useLookupFlow({ client, request, destinations, access, finish, n
     finish(undefined);
   };
 
-  return { chosen, step, lost: isLost, choose, again, send, cancel, isSending: step.kind === 'sending', unchecked: standing === 'unchecked', reread: () => record?.reread() };
+  const unchecked = display.why === 'unchecked' || unsent;
+  const retry = (): void => {
+    setUnsent(false);
+    display.retry();
+  };
+  return { chosen, step, lost: isLost, choose, again, send, cancel, isSending: step.kind === 'sending', prepared: display.content, waiting: display.why === 'checking', unchecked, retry };
 }

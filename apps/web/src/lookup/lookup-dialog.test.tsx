@@ -6,7 +6,7 @@ import type { ApiResult } from '../api/client.js';
 import { ADDRESS, COMPANY, destination, found, prepared, REGISTRY } from './lookup-fixtures.js';
 import type { PanelState } from './lookup-flow.js';
 import { LookupDialog } from './lookup-dialog.js';
-import { accessOf, backend, type Behaviour, deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server } from './lookup-test-rig.js';
+import { accessOf, backend, type Behaviour, deferred, fail, hangs, ok, refusal, renderDialog, REQUEST, server, resultOf } from './lookup-test-rig.js';
 
 const dialog = () => screen.getByRole('dialog', { name: 'Look this up outside?' });
 const ready = async () => waitFor(() => expect(screen.getByRole('button', { name: 'Send to lookup.example.test' }).hasAttribute('disabled')).toBe(false));
@@ -423,7 +423,7 @@ describe('a person whose role does not allow lookups', () => {
     expectOnlyTheReason(WHILE_SENDING);
     await act(async () => answer.resolve({ ok: true, value: found() }));
     const panel = finished.mock.calls[0]?.[0];
-    expect(panel?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes', byRole: true });
+    expect(resultOf(panel)?.outcome).toEqual({ kind: 'withheld', dispatched: 'yes', byRole: true });
     expect(panel).not.toHaveProperty('subject');
   });
 
@@ -448,7 +448,7 @@ describe('a person whose role does not allow lookups', () => {
     role(access, false);
     await act(async () => answer.resolve({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }));
     const panel = finished.mock.calls[0]?.[0];
-    expect(panel?.outcome).toEqual({ kind: 'no-answer' });
+    expect(resultOf(panel)?.outcome).toEqual({ kind: 'no-answer' });
     expect(panel).not.toHaveProperty('subject');
   });
 
@@ -470,7 +470,7 @@ describe('a person whose role does not allow lookups', () => {
     await act(async () => fireEvent.click(within(dialog()).getAllByRole('button', { name: 'Close' })[1] as HTMLElement));
     await waitFor(() => expect(finished).toHaveBeenCalledTimes(1));
     const panel = finished.mock.calls[0]?.[0];
-    expect(panel?.outcome).toEqual({ kind: 'cancelled-unknown' });
+    expect(resultOf(panel)?.outcome).toEqual({ kind: 'cancelled-unknown' });
     expect(panel).not.toHaveProperty('subject');
   });
 });

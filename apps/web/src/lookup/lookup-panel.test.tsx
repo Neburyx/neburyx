@@ -5,23 +5,20 @@ import { createPanelRegistry, usePanels } from '../workspace/panel-registry.js';
 import { PanelsProvider } from '../workspace/panel-registry.js';
 import { found, REGISTRY } from './lookup-fixtures.js';
 import { bindLookupPanel } from './lookup-binder.js';
-import type { PanelOutcome, PanelState } from './lookup-flow.js';
+import type { LookupResult, PanelOutcome, PanelState } from './lookup-flow.js';
+import { panelOf, resultOf } from './lookup-test-rig.js';
 import { LookupPanel } from './lookup-panel.js';
 import { createLookupStore } from './lookup-store.js';
 import { LOOKUP_MAX_STRING_CHARACTERS, type LookupSendResponse } from '@neburyx/contracts';
 
 const answer = (over: Partial<LookupSendResponse> = {}): LookupSendResponse => ({ ...found(), ...over }) as LookupSendResponse;
-const state = (outcome: PanelOutcome): PanelState => ({
-  subject: 'Jordan Lee (synthetic)',
-  destination: { id: REGISTRY.id, label: REGISTRY.label, host: REGISTRY.host },
-  confirmedAt: '2026-12-05T22:21:30.000Z',
-  parameterNames: ['name', 'country'],
-  outcome,
-});
+const state = (outcome: PanelOutcome): PanelState =>
+  panelOf({ subject: 'Jordan Lee (synthetic)', destination: { id: REGISTRY.id, label: REGISTRY.label, host: REGISTRY.host }, confirmedAt: '2026-12-05T22:21:30.000Z', parameterNames: ['name', 'country'], outcome });
+const propsOf = (panel: PanelState) => ({ result: resultOf(panel), returnTo: panel.returnTo });
 const joined = (row: { label: string; value: string }): string => (row.label === '' ? row.value : row.value === '' ? `${row.label}:` : `${row.label}: ${row.value}`);
 const item = (number: number, of: number, rows: { indent: number; label: string; value: string }[], truncated: string[] = []) => ({ number, of, origin: 'external' as const, provenance: { provider: 'x', retrievedAt: '2026-12-05T22:21:00.000Z' }, lines: rows.map((row) => ({ indent: row.indent, text: joined(row) })), rows, truncated });
 const show = (panel: PanelState, onClose = vi.fn()) => {
-  render(<LookupPanel state={panel} onClose={onClose} />);
+  render(<LookupPanel {...propsOf(panel)} onClose={onClose} />);
   return onClose;
 };
 const text = () => document.body.textContent ?? '';
@@ -82,7 +79,7 @@ describe('a found answer', () => {
 
   it('shows the size as the exact number of bytes with thousands separators, and one byte in the singular', () => {
     for (const [bytes, shown] of [[0, '0 bytes'], [1, '1 byte'], [312, '312 bytes'], [1180, '1,180 bytes']] as const) {
-      const { unmount } = render(<LookupPanel state={state({ kind: 'answer', answer: answer({ sizeBytes: bytes, retrievedAt: '2026-12-05T22:21:00.000Z' }) })} onClose={() => undefined} />);
+      const { unmount } = render(<LookupPanel {...propsOf(state({ kind: 'answer', answer: answer({ sizeBytes: bytes, retrievedAt: '2026-12-05T22:21:00.000Z' }) }))} onClose={() => undefined} />);
       expect(text()).toContain(`22:21 UTC · ${shown}`);
       unmount();
     }
@@ -260,7 +257,7 @@ describe('the inspector under the panel', () => {
     const inspector = document.createElement('div');
     inspector.setAttribute('data-panel', 'inspector');
     document.body.append(inspector);
-    const { unmount } = render(<LookupPanel state={state({ kind: 'cancelled-unknown' })} onClose={() => undefined} />);
+    const { unmount } = render(<LookupPanel {...propsOf(state({ kind: 'cancelled-unknown' }))} onClose={() => undefined} />);
     expect(inspector.hasAttribute('inert')).toBe(true);
     unmount();
     expect(inspector.hasAttribute('inert')).toBe(false);
@@ -272,7 +269,7 @@ describe('the inspector under the panel', () => {
     frame.className = 'panel-frame';
     frame.innerHTML = '<div class="panel" data-panel="inspector"><button>inside</button></div><div role="separator" tabindex="0" id="handle"></div><button id="toggle">collapse</button>';
     document.body.append(frame);
-    const { unmount } = render(<LookupPanel state={state({ kind: 'cancelled-unknown' })} onClose={() => undefined} />);
+    const { unmount } = render(<LookupPanel {...propsOf(state({ kind: 'cancelled-unknown' }))} onClose={() => undefined} />);
     for (const id of ['handle', 'toggle']) expect(frame.querySelector(`#${id}`)?.closest('[inert]')).toBe(frame);
     unmount();
     expect(frame.hasAttribute('inert')).toBe(false);
@@ -290,7 +287,7 @@ describe('the inspector under the panel', () => {
     const onClose = vi.fn();
     const outer = vi.fn();
     document.addEventListener('keydown', outer);
-    const { unmount } = render(<LookupPanel state={state({ kind: 'cancelled-unknown' })} onClose={onClose} />, { container: host });
+    const { unmount } = render(<LookupPanel {...propsOf(state({ kind: 'cancelled-unknown' }))} onClose={onClose} />, { container: host });
     fireEvent.keyDown(handle, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(outer).not.toHaveBeenCalled();
@@ -302,7 +299,7 @@ describe('the inspector under the panel', () => {
   it('gives the focus back to the control that opened the lookup when the panel goes, and announces an outcome that holds no text', async () => {
     const trigger = document.createElement('button');
     document.body.append(trigger);
-    const { unmount } = render(<LookupPanel state={{ ...state({ kind: 'cancelled-unknown' }), returnTo: trigger }} onClose={() => undefined} />);
+    const { unmount } = render(<LookupPanel {...propsOf({ ...state({ kind: 'cancelled-unknown' }), returnTo: trigger })} onClose={() => undefined} />);
     expect(screen.getByRole('region', { name: 'Outside lookup' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('Cancelled. The lookup may already have been sent.');
     unmount();
@@ -314,8 +311,8 @@ describe('the inspector under the panel', () => {
 
 describe('a result withheld because the person’s access changed', () => {
   const withheld = (dispatched: 'no' | 'unknown' | 'yes'): PanelState => {
-    const { subject: _left, ...without } = state({ kind: 'withheld', dispatched });
-    return without;
+    const { subject: _left, ...without } = resultOf(state({ kind: 'withheld', dispatched })) as LookupResult;
+    return panelOf(without);
   };
 
   it.each([

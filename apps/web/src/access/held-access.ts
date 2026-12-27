@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MeResponse } from '@neburyx/contracts';
-import { answeredData, retainedFailure, useReadMeWhenProvided, type ShellData } from '../shell/shell-data.js';
+import type { ApiResult } from '../api/client.js';
+import { answeredData, readMeNow, retainedFailure, useReadMeWhenProvided, type ShellData } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
 import { useClientStateWhenProvided } from '../state/context.js';
 import { createStore, readable, useStoreSelector, type ReadableStore } from '../state/store.js';
@@ -38,9 +39,16 @@ export interface HeldAccess {
   tagsOf(sourceId: string | null): HeldUnder | undefined;
   /** Reads the record again, for an answer that shows it is behind. */
   reread(): void;
+  /** Whether there is a record to judge by: not where nobody's is read, and not with no sign-in, where access never changes. */
+  watched(): boolean;
+  /** Reads the record now and answers once it is here. */
+  read(): Promise<ApiResult<MeResponse>>;
+  /** Whether a type is restricted for the person on the source. */
+  restricted(sourceId: string | null): boolean;
 }
 
 interface Bound extends HeldAccess {
+  bind(read: () => Promise<ApiResult<MeResponse>>): void;
   follow(me: MeResponse, reread: () => void): void;
   lose(): void;
 }
@@ -52,6 +60,7 @@ export const UNREAD: ReadableStore<HeldRecord> = readable(createStore<HeldRecord
 function create(): Bound {
   const record = createStore<HeldRecord>({ me: undefined, failed: false });
   let again: (() => void) | undefined;
+  let readNow: (() => Promise<ApiResult<MeResponse>>) | undefined;
   const listed = (sourceId: string | null): MeResponse['sources'][number] | undefined => record.getState().me?.sources.find((source) => source.sourceId === sourceId);
   const tagsOf = (sourceId: string | null): HeldUnder | undefined => heldUnderOf(listed(sourceId));
   // nothing is bound where nobody's record is read, and with no sign-in access never changes
@@ -74,6 +83,15 @@ function create(): Bound {
       return under.allowance === now.allowance ? 'current' : 'changed';
     },
     reread: () => again?.(),
+    watched: () => readNow !== undefined && record.getState().me?.identityMode !== 'none',
+    read: () => readNow?.() ?? Promise.resolve({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } }),
+    restricted(sourceId) {
+      const source = listed(sourceId) as { readonly reusable?: boolean } | undefined;
+      return source?.reusable === false && heldUnderOf(source) !== undefined;
+    },
+    bind(read) {
+      readNow = read;
+    },
     follow(me, reread) {
       again = reread;
       record.setState({ me, failed: false });
@@ -96,6 +114,7 @@ export function heldAccessOf(state: ClientState): HeldAccess {
 /** Gives the holders of results each reading of the person's record. */
 export function bindHeldAccess(state: ClientState, shell: ReadableStore<ShellData>): void {
   const held = heldAccessOf(state) as Bound;
+  held.bind(() => readMeNow(shell));
   let followed: MeResponse | undefined;
   const check = (): void => {
     const request = shell.getState().me;

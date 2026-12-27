@@ -3,16 +3,21 @@ import { elementKey, nodeRefOfKey } from '../state/keys.js';
 import { LOOKUP_COPY } from './copy.js';
 import type { ApiClient } from '../api/client.js';
 import { derived } from '../state/store.js';
+import { isListed } from '../access/lookup-held.js';
+import { heldAccessOf } from '../access/held-access.js';
+import type { ClientState } from '../state/client-state.js';
 import type { LookupAccess } from './lookup-access.js';
 import { destinationsFor, type LookupStore } from './lookup-store.js';
 
 /** After the copy group of the node menu, which the frames separate from it. */
 const LOOKUP_GROUP = 50;
 
-export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, client: ApiClient, access: LookupAccess): () => void {
+export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, client: ApiClient, access: LookupAccess, held?: ClientState): () => void {
   /** The newest start: a slower earlier one that finishes after it opens nothing. */
   let newest = 0;
   const refOf = (key: string | undefined) => (key === undefined ? undefined : nodeRefOfKey(key));
+  // the record is read again while a menu is open: the item follows it
+  const record = held === undefined ? undefined : heldAccessOf(held).record;
   return registry.register('node', {
     id: 'look-up-outside',
     label: LOOKUP_COPY.menuItem,
@@ -25,11 +30,11 @@ export function registerLookupMenu(registry: MenuRegistry, store: LookupStore, c
       const ref = refOf(context.key);
       // another person's investigation: offered greyed, whatever is configured, and nothing is asked about it
       if (context.state.investigation.getState().record?.oversight === true) return ref === undefined ? 'hidden' : 'disabled';
-      if (known.status !== 'ready' || ref === undefined || known.sourceId !== context.state.investigation.getState().sourceId) return 'hidden';
+      if (known.status !== 'ready' || ref === undefined || known.sourceId !== context.state.investigation.getState().sourceId || !isListed(context.state, known)) return 'hidden';
       if (known.value.configured && destinationsFor(known, ref.sourceId, ref.entityType).length === 0) return 'hidden';
       return access.allowed.getState() && known.value.configured ? 'enabled' : 'disabled';
     },
-    watches: derived(() => [store.destinations.getState(), access.allowed.getState()], [store.destinations, access.allowed]),
+    watches: derived(() => [store.destinations.getState(), access.allowed.getState(), record?.getState()], [store.destinations, access.allowed, ...(record === undefined ? [] : [record])]),
     onMenuOpen: (context) => {
       const { sourceId, record } = context.state.investigation.getState();
       if (sourceId !== null && record?.oversight !== true) void store.revalidateDestinations(client, sourceId);
