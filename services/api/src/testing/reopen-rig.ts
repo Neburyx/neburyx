@@ -63,8 +63,8 @@ export function graphOf(words: Words) {
 }
 
 /** Answers as the source would: a node or a relationship comes back only while the statement refuses none of the labels of the nodes it holds. */
-function answering(words: Words, graph: ReadonlyMap<string, readonly string[]>) {
-  const node = (id: string) => ({ ...plainNode(graph.get(id) ?? [], { id }), elementId: `4:s:${id}` });
+function answering(words: Words, graph: ReadonlyMap<string, readonly string[]>, properties: Options['properties'] = {}) {
+  const node = (id: string) => ({ ...plainNode(graph.get(id) ?? [], { id, ...properties[id] }), elementId: `4:s:${id}` });
   const relationship = (type: string, from: string, to: string, id: string, property: string) => plainRelationship(type, node(from), node(to), { [property]: id }, `5:s:${id}`);
   const stored: Readonly<Record<string, readonly [string, string, string, string]>> = { k1: [words.knows, 'P-1', 'P-2', 'linkId'], o1: [words.owns, 'P-1', 'I-1', 'ownId'] };
   return (call: ExecuteCall): Promise<ExecuteOutcome> => {
@@ -90,6 +90,8 @@ function answering(words: Words, graph: ReadonlyMap<string, readonly string[]>) 
 
 export interface Options {
   readonly graph?: ReadonlyMap<string, readonly string[]>;
+  /** More properties of a node, by its ID. */
+  readonly properties?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly mapping?: MappingModel;
   /** The source answers this in place of every read by reference. */
   readonly outcome?: ExecuteOutcome;
@@ -105,7 +107,7 @@ export interface Options {
 
 export async function started(words: Words, hidden: Hidden, store: MemoryAppStore, options: Options = {}) {
   const mapping = options.mapping ?? mappingFor(words);
-  const source = answering(words, options.graph ?? graphOf(words));
+  const source = answering(words, options.graph ?? graphOf(words), options.properties);
   const executor = new TestExecutor(withOnlineIndexes(firstSource(mapping), (call) => (call.templateId.endsWith('-load-many') ? (options.readBy?.(call, () => source(call)) ?? (options.outcome === undefined ? source(call) : Promise.resolve(options.outcome))) : source(call))));
   const declaredTypesOf = () => ({ entityTypes: new Set([words.plain, words.item, words.hidden]), relationshipTypes: new Set([words.knows, words.owns, words.keptIn, words.opens]) });
   const community = communitySeams();

@@ -1,5 +1,6 @@
 import type { LayoutDocument, QueryContextDocument } from '@neburyx/contracts';
 import { sourceViewOf } from '../gate/source-view.js';
+import { isKeyed } from '../mapping/model.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { entityProjection, relationshipProjection } from '../mapping/projection.js';
@@ -18,6 +19,8 @@ export interface RestrictedView {
   /** The mapping of the source without what the person does not see. */
   readonly source: SourceModel;
   seesEntityType(type: string): boolean;
+  /** The plain name of a keyed type whose display title holds something the person is not given, such as a precomputed number of relationships: what stands for a title generated from it. None for any other type. */
+  plainNameOf(type: string): string | undefined;
   layout(document: LayoutDocument): LayoutDocument;
   queryContext(document: QueryContextDocument): QueryContextDocument;
 }
@@ -77,6 +80,11 @@ function restrictedViewOf(full: SourceModel, restriction: Restriction): Restrict
   return {
     source,
     seesEntityType: (type) => entityTypes.has(type),
+    plainNameOf(type) {
+      const whole = full.entities.find((entity) => entity.type === type);
+      const narrowed = source.entities.find((entity) => entity.type === type);
+      return whole !== undefined && narrowed !== undefined && isKeyed(whole) && narrowed.title !== whole.title ? (whole.display.name ?? whole.label) : undefined;
+    },
     layout(document) {
       const groups = document.groups.flatMap((group) => {
         const members = group.members.filter((member) => entityTypes.has(member.t));

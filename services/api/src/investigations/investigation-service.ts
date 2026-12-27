@@ -124,16 +124,17 @@ export function sourceStateOf(mapping: MappingModel, row: InvestigationRow): Inv
   return identityHashOf(source) === row.sourceIdentityHash ? 'available' : 'repointed';
 }
 
-/** The investigation as it is answered: without its starting entity, and with a plain title where the generated one would name it, when the person does not get an answer for that entity. */
+/** The investigation as it is answered: without its starting entity, and with a plain title where the generated one would name it, when the person does not get an answer for that entity; and with its type's plain name where the generated title holds something a person with a restriction is not given. */
 export function shown(mapping: MappingModel, references: StoredReferences, row: InvestigationRow, restricted?: RestrictedView, seen?: StillSeen): Investigation {
   const { startingEntityType: type, startingStableId: stored } = row;
   const start = type === null || stored === null ? null : { entityType: type, stableId: references.entityId(row.sourceId, type, stored) };
   const startHidden =
     start !== null && ((restricted !== undefined && !restricted.seesEntityType(start.entityType)) || (seen !== undefined && (seen === 'withheld' || !seen.entity(start.entityType, start.stableId))));
+  const plainName = type === null || row.titleSource === 'typed' ? undefined : restricted?.plainNameOf(type);
   return {
     id: row.id,
     sourceId: row.sourceId,
-    title: (startHidden || seen === 'withheld') && row.titleSource !== 'typed' ? WITHHELD_TITLE : references.title(row),
+    title: (startHidden || seen === 'withheld') && row.titleSource !== 'typed' ? WITHHELD_TITLE : (plainName ?? references.title(row)),
     caseRef: row.caseRef,
     status: row.status,
     startingEntity: startHidden ? null : start,
@@ -438,7 +439,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         if (existing !== undefined) break;
       }
       if (existing === undefined) return create(call, source, entityTypeOf(source, request), allowedUnder, held);
-      const investigation = shown(deps.mapping, deps.references, existing);
+      const investigation = shown(deps.mapping, deps.references, existing, restrictedViewFor(deps.mapping, existing.sourceId, view.restriction));
       // an investigation whose source now points at another database is returned as it is: nothing is read from the new database under the old investigation, and the mapping that replaced the old one need not hold the type
       if (investigation.sourceState !== 'available') {
         // nothing stored can be read again here, so a signed-in person, and one something is hidden from, is answered without its starting entity and generated title
