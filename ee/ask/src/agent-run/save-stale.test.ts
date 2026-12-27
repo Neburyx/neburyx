@@ -1,5 +1,5 @@
 import type { ExtensionRefusal } from '@neburyx/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { key } from './checked-list-test-support.js';
 import { saveRig, type SaveRigOptions } from './save-route-test-support.js';
 
@@ -31,5 +31,18 @@ describe('a save whose list is no longer what the saver saw', () => {
     await hidden.refusal();
     expect(hidden.reads.keys).toBeGreaterThan(0);
     expect(hidden.log).not.toContain('begin');
+  });
+
+  it('answers the same conflict when the queued writer rejects the denied event, which it tries once and reports lost', async () => {
+    const rig = saveRig({ scope: { policyVersion: 'p2' } });
+    const record = vi.fn(() => Promise.reject(new Error('the queue is down')));
+    const failed = vi.fn();
+    Object.assign(rig.request.audit, { record, failed });
+    expect(answerOf(await rig.refusal())).toEqual(answerOf(await saveRig({ scope: { policyVersion: 'p2' } }).refusal()));
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    expect(record).toHaveBeenCalledOnce();
+    expect(failed.mock.calls[0]).toEqual(record.mock.calls[0]);
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ result: 'denied' }));
+    expect(rig.rows.size).toBe(0);
   });
 });
