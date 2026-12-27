@@ -2248,6 +2248,18 @@ export const mutants: readonly Mutant[] = [
       title: 'names neither a source nor a destination for a Viewer who sends an approval that is not theirs or not one',
       failure: 'expected 400 to be 403',
     }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an outside lookup and the Viewer role',
+      title: 'refuses a Viewer a preparation before anything is read, and records what was asked',
+      failure: 'the preparation of a Viewer: expected',
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an outside lookup and the Viewer role',
+      title: 'refuses a person who became a Viewer the send of what they approved, sends nothing, and still lets them decline it',
+      failure: 'the send of a person who became a Viewer: expected',
+    }, {
       path: 'exports',
       file: 'services/api/src/exports/export-download.test.ts',
       suite: 'GET /v1/exports/{id}/download',
@@ -2276,6 +2288,18 @@ export const mutants: readonly Mutant[] = [
       suite: 'an outside lookup and the Viewer role',
       title: 'names neither a source nor a destination for a Viewer who sends an approval that is not theirs or not one',
       failure: 'expected 400 to be 403',
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an outside lookup and the Viewer role',
+      title: 'refuses a Viewer a preparation before anything is read, and records what was asked',
+      failure: 'the preparation of a Viewer: expected',
+    }, {
+      path: 'outside-lookups',
+      file: 'services/api/src/lookup/send.test.ts',
+      suite: 'an outside lookup and the Viewer role',
+      title: 'refuses a person who became a Viewer the send of what they approved, sends nothing, and still lets them decline it',
+      failure: 'the send of a person who became a Viewer: expected',
     }, {
       path: 'exports',
       file: 'services/api/src/exports/table-export.test.ts',

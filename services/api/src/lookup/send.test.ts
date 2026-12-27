@@ -844,7 +844,8 @@ describe('an outside lookup and the Viewer role', () => {
     reset();
     const rig = await started({ policy: revealingPolicy(), person: () => as('viewer') });
     const response = await prepareRaw(rig, asked);
-    expect([response.statusCode, errorOf(response).code, errorOf(response).details]).toEqual([403, 'ACCESS_DENIED', { reason: 'lookup-not-allowed' }]);
+    expect(response.statusCode, 'the preparation of a Viewer').toBe(403);
+    expect([errorOf(response).code, errorOf(response).details]).toEqual(['ACCESS_DENIED', { reason: 'lookup-not-allowed' }]);
     expect(rig.executor.calls).toEqual([]);
     expect(lookupEvents(rig.queued)).toEqual([refusedAs('lookup.prepare', { sourceId: 'demo' })]);
     expect(lookupEvents(rig.queued)[0]?.traceId).toBe(errorResponseSchema.parse(response.json()).error.traceId);
@@ -889,7 +890,8 @@ describe('an outside lookup and the Viewer role', () => {
     const reads = rig.executor.calls.length;
     person = as('viewer');
     const response = await sendOf(rig, prepared.approvalToken);
-    expect([response.statusCode, errorOf(response).details]).toEqual([403, { reason: 'lookup-not-allowed' }]);
+    expect(response.statusCode, 'the send of a person who became a Viewer').toBe(403);
+    expect(errorOf(response).details).toEqual({ reason: 'lookup-not-allowed' });
     expect(requestsToStandin()).toBe(0);
     expect(rig.executor.calls).toHaveLength(reads);
     expect(rig.durable).toEqual([]);
