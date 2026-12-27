@@ -35,13 +35,13 @@ async function started() {
   extension.attachDurableAudit?.(audit);
   extension.openStores?.({ databaseUrl: 'postgres://app@db.example.test:5432/neburyx', poolSize: 1, connectionTimeoutMs: 100, statementTimeoutMs: 100, queryTimeoutMs: 100, newId: () => randomUUID(), onConnectionError: () => undefined });
   const element = (entityType: string, stableId: string) => (held.unreadable && entityType === 'widget' ? plainNode(['Other'], { widgetId: stableId }, `4:s:${stableId}`) : undefined);
-  const rig = await startSearchApp({ rows: [widget(1)], held: ['widget/W-001'], element, policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }), appOptions: { extension, previewOn: true, seams: { ...communitySeams(), audit, readAudit: audit, policy } } });
+  const rig = await startSearchApp({ rows: [widget(1)], held: ['widget/W-001'], element, policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>(), ruleDigestOf: () => '0123456789abcdef' }), appOptions: { extension, previewOn: true, seams: { ...communitySeams(), audit, readAudit: audit, policy } } });
   const opened = await rig.app.inject({ method: 'POST', url: '/v1/investigations', payload: JSON.stringify({ sourceId: 'demo', entity: widgetRef('W-001') }), headers: { 'content-type': 'application/json' } });
   expect(opened.statusCode).toBeLessThan(300);
   const investigationId = opened.json<{ investigation: { id: string } }>().investigation.id;
   const person = await rig.store.localPrincipal();
   const append = async (refs: readonly ElementRef[], text: string) => {
-    const turn = { id: randomUUID(), investigationId, userId: person.id, at: new Date('2026-12-01T10:00:00Z'), route: 'view' as const, outcome: 'answered' as const, questionHash: 'a'.repeat(64), entities: [], citationRefs: [...refs], steps: 1, question: 'What is here?', maskOn: false, policyVersion: UNDER, answer: { blocks: [{ kind: 'sentences' as const, items: [{ form: 'frozen' as const, text, cites: [...refs] }] }] } };
+    const turn = { id: randomUUID(), investigationId, userId: person.id, at: new Date('2026-12-01T10:00:00Z'), route: 'view' as const, outcome: 'answered' as const, questionHash: 'a'.repeat(64), entities: [], citationRefs: [...refs], steps: 1, question: 'What is here?', maskOn: false, policyVersion: held.hidden ? `${UNDER}.r0123456789abcdef` : UNDER, answer: { blocks: [{ kind: 'sentences' as const, items: [{ form: 'frozen' as const, text, cites: [...refs] }] }] } };
     expect(await threads.append(turn, await threads.epoch(investigationId, person.id))).toBe('stored');
   };
   const read = () => rig.app.inject({ url: `/v1/assistant/investigations/${investigationId}/thread` });

@@ -331,9 +331,9 @@ describe('an export that includes the summary, made by a person something is hid
   };
 
   it.each(['json', 'csv'] as const)('holds the sentences and no coverage line, as %s', async (format) => {
-    const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: true, caseSummarizer: summarizer(), widgets: ['W-1', 'W-2'], policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }) });
+    const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: true, caseSummarizer: summarizer(), widgets: ['W-1', 'W-2'], policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>(), ruleDigestOf: () => '0123456789abcdef' }) });
     const { id } = await rig.open();
-    const response = await rig.create(id, { kind: 'view', format, entities: [W1, W2], summaryToken: tokenOf(id, { policyVersion: UNDER, sentences: [{ text: 'The records are linked.', cites: ['n1', 'n2'] }, { text: 'The record is listed.', cites: ['n2'] }] }) });
+    const response = await rig.create(id, { kind: 'view', format, entities: [W1, W2], summaryToken: tokenOf(id, { policyVersion: `${UNDER}.r0123456789abcdef`, sentences: [{ text: 'The records are linked.', cites: ['n1', 'n2'] }, { text: 'The record is listed.', cites: ['n2'] }] }) });
     expect(response.statusCode).toBe(201);
     const bytes = (await rig.download(exportSchema.parse(response.json()).id)).rawPayload;
     if (format === 'json') {

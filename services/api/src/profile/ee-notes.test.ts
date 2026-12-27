@@ -198,9 +198,9 @@ describe('AI notes read by a person something is hidden from', () => {
   };
 
   it('are rebuilt through the mounted route with their sentences and no coverage line', async () => {
-    const rig = await startExportRig({ extension, previewOn: true, caseSummarizer: summarizer, widgets: ['W-1', 'W-2'], name: (id) => `Widget ${id}`, policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }) });
+    const rig = await startExportRig({ extension, previewOn: true, caseSummarizer: summarizer, widgets: ['W-1', 'W-2'], name: (id) => `Widget ${id}`, policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>(), ruleDigestOf: () => '0123456789abcdef' }) });
     const h = { rig, investigationId: (await rig.open()).id };
-    expect((await copy(h, tokenOf(h.investigationId, LOCAL_IDENTITY.principal.id, { policyVersion: UNDER }))).statusCode).toBe(200);
+    expect((await copy(h, tokenOf(h.investigationId, LOCAL_IDENTITY.principal.id, { policyVersion: `${UNDER}.r0123456789abcdef` }))).statusCode).toBe(200);
     const read = aiNotesResponseSchema.parse((await notes(h)).json());
     expect(read.entries.map((entry) => entry.sentences.length)).toEqual([2]);
     expect(read.entries[0]?.coverage).toBeUndefined();

@@ -152,7 +152,7 @@ describe('a question whose access changes while it runs', () => {
     };
     return { held, policy };
   }
-  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() });
+  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>(), ruleDigestOf: () => '0123456789abcdef' });
   const refusedAsChanged = (answer: { statusCode: number; json(): { error: { code: string; details: unknown } } }) => expect([answer.statusCode, answer.json().error.code, answer.json().error.details]).toEqual([409, 'CONFLICT', { reason: 'read-access-changed' }]);
 
   it.each([

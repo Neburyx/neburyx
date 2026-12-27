@@ -81,7 +81,7 @@ async function started(options: Options = {}) {
       options.read?.(call) ?? Promise.resolve(Array.isArray(call.parameters['refs']) ? { status: 'rows', rows: call.parameters['refs'].map((_ref, i) => ({ i, dup: false, n: found })) } : entityRows(found)),
     ),
   );
-  const declared = options.declares === true ? { declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKS']) }) } : {};
+  const declared = options.declares === true ? { declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKS']), ruleDigestOf: () => '0123456789abcdef' }) } : {};
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, ...declared, gate: testSourceGate(mapping, { executor, seams, ...declared }).gate });
   async function save({ ownerId = OTHER, sourceId = 'open', properties = [], typedTitle, nodes = [node('widget', 'W-1')] }: Saved = {}): Promise<void> {
     const source = mapping.sources.find((candidate) => candidate.id === sourceId);

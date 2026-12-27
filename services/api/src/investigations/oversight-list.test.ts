@@ -76,7 +76,7 @@ async function started(rows: readonly InvestigationRow[] = [], options: Options 
     readAudit: { record: async (event) => (asked.push(event), options.failAudit === true ? Promise.reject(new Error('the store is down')) : void events.push(event)) },
   };
   const executor = new TestExecutor();
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: counted, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate, ...(options.declares === true ? { declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKS']) }) } : {}) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: counted, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate, ...(options.declares === true ? { declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKS']), ruleDigestOf: () => '0123456789abcdef' }) } : {}) });
   const get = async (query = '') => {
     const response = await app.inject({ method: 'GET', url: `/v1/investigations?oversight=true${query}` });
     return { status: response.statusCode, text: response.body, body: response.json() as { error?: { code: string }; nextCursor?: string | null } };

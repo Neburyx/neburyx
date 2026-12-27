@@ -104,7 +104,7 @@ function hidingPolicy(hidden: readonly string[]): PolicyProvider {
   };
 }
 
-const DECLARED = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) });
+const DECLARED = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: () => '0123456789abcdef' });
 const revealEvents = (events: readonly AuditEvent[]) => events.filter((event) => event.action === SENSITIVE_ACCESS_ACTION).map((event) => [event.result, event.detail]);
 const fields = (...names: string[]) => ({ sensitiveAccess: { fields: names } });
 
