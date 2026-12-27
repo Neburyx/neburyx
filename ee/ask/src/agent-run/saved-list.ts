@@ -21,7 +21,7 @@ import {
 } from '@neburyx/contracts';
 import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { checkedListOf, savedListOf, type SavedListDisplay } from './checked-list.js';
-import type { RunRow } from './model.js';
+import { recordedMappingVersion, type RunRow } from './model.js';
 import type { RunRecordAnswer } from './record.js';
 import { readableKeys } from './result.js';
 import type { AgentRunStore } from './run-store.js';
@@ -206,7 +206,7 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
             listId: document.listId,
             runId: row.id,
             ...(replaced === undefined ? {} : { replaced }),
-            versions: { policy: bindings.policyVersion, mask: bindings.mask, mapping: bindings.mappingVersion, plan: bindings.planVersion },
+            versions: { policy: bindings.policyVersion, mask: bindings.mask, mapping: recordedMappingVersion(request, bindings.mappingVersion), plan: bindings.planVersion },
             checks: checksOf(document),
           };
           const transaction = work.audit;

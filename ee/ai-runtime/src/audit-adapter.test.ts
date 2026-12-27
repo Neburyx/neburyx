@@ -113,6 +113,14 @@ describe('a neutral model-call event mapped to the product event', () => {
   });
 });
 
+describe('the error type of a failed call', () => {
+  it('stores a documented error type, and any other word as unrecognized: a server chooses it', () => {
+    const stored = (errorType: string) => productEventOf(neutral({ outcome: 'failed' }), SCOPE, { errorClass: 'APIError', errorCode: '400', errorType }).detail?.ai?.failure;
+    for (const type of ['invalid_request_error', 'authentication_error', 'rate_limit_error', 'api_error', 'overloaded_error', 'unrecognized']) expect(stored(type)).toEqual({ errorClass: 'APIError', errorCode: '400', errorType: type });
+    expect(stored('QuietHarbour')).toEqual({ errorClass: 'APIError', errorCode: '400', errorType: 'unrecognized' });
+  });
+});
+
 describe('the sink of one call', () => {
   it('hands one mapped event to the product sink and resolves only after it accepts it', async () => {
     const events: AuditEvent[] = [];

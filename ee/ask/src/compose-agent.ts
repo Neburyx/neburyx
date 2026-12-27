@@ -94,6 +94,11 @@ export interface AgentRuntime {
 /** The version a run is bound to when the application gives no pattern list. */
 const NO_PATTERN_LIST = 'none';
 
+/** The codes with which the application's checks refuse a person; anything else they throw is a fault. */
+const REFUSAL_CODES: ReadonlySet<unknown> = new Set(['NOT_FOUND', 'CONFLICT', 'ACCESS_DENIED', 'UNAUTHENTICATED']);
+
+const refuses = (error: unknown): boolean => typeof error === 'object' && error !== null && 'code' in error && REFUSAL_CODES.has(error.code);
+
 /** The scope of a run from its start request: the investigation the route bound, the caller's policy and the mapping's versions now, and the mask the start asked for; an investigation or a source the caller may no longer read, and any part that cannot be read, is the one identical not-available. */
 async function resolveRunScope(request: StartRequest, investigationId: string): Promise<ScopeResolution> {
   const bound = request.investigation;
@@ -101,11 +106,11 @@ async function resolveRunScope(request: StartRequest, investigationId: string): 
   try {
     await request.investigationReadable(investigationId, bound.sourceId);
     if (!(await request.sourceReadable(bound.sourceId))) return { status: 'not-available' };
-  } catch {
-    return { status: 'not-available' };
+  } catch (error) {
+    return refuses(error) ? { status: 'not-available' } : { status: 'not-available', fault: true };
   }
   const policyVersion = await sourceVersionNow(request, bound.sourceId);
-  if (policyVersion === undefined) return { status: 'not-available' };
+  if (policyVersion === undefined) return { status: 'not-available', fault: true };
   const body = request.body;
   const mask = typeof body === 'object' && body !== null && Object.getOwnPropertyDescriptor(body, 'mask')?.value === true;
   return { status: 'ok', scope: { sourceId: bound.sourceId, mask, policyVersion, mappingVersion: request.mappingVersion(bound.sourceId), patternListVersion: request.packPatterns?.(bound.sourceId).version ?? NO_PATTERN_LIST } };

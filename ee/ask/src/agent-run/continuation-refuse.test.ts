@@ -65,6 +65,29 @@ describe('a decision on a waiting step refused (failure cases first)', () => {
     }
   });
 
+  it('records a decision whose access could not be checked as failed, and ends nothing for it', async () => {
+    const faults: readonly ScopeResolution[] = [{ status: 'not-available', fault: true }];
+    for (const scope of faults) {
+      const r = await rigWith();
+      await r.waiting();
+      r.now.scope = scope;
+      const answer = await refusalOf(r.route.handler(routeRequest(r.runId, { waitId: r.row().wait?.id, decision: 'confirm' })));
+      expect(answer).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'run-source-unavailable', message: '' });
+      expect(r.events.find((event) => event.action === RUN_DECISION_REFUSED_ACTION)?.result).toBe('failed');
+      expect(r.decide).not.toHaveBeenCalled();
+      expect(r.accessLost).not.toHaveBeenCalled();
+    }
+  });
+
+  it('records a refusal for a source that is not available as denied, and ends the run', async () => {
+    const r = await rigWith();
+    await r.waiting();
+    r.now.scope = { status: 'not-available' };
+    await refusalOf(r.route.handler(routeRequest(r.runId, { waitId: r.row().wait?.id, decision: 'confirm' })));
+    expect(r.events.find((event) => event.action === RUN_DECISION_REFUSED_ACTION)?.result).toBe('denied');
+    expect(r.accessLost).toHaveBeenCalledOnce();
+  });
+
   it('ends the run through the owner\'s own bindings check at its heartbeat when the route\'s copy does not own it', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
     const r = await rigWith({}, { owner: false });

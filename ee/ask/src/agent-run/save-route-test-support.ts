@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import {
   ExtensionRefusal,
   savedCheckedListDocumentSchema,
@@ -149,6 +150,7 @@ export function saveRig(options: SaveRigOptions = {}) {
     principalRole: 'investigator',
     traceId: 'trace-1',
     policyMasks: async () => false,
+    signText: (text: string) => createHmac('sha256', 'a-test-key').update(text).digest('hex'),
     params: { id: INVESTIGATION },
     body: { runId: options.runId ?? row.id },
     investigation: { id: INVESTIGATION, sourceId: SOURCE },

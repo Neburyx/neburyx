@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { auditDetailSchema, savedCheckedListDocumentSchema, saveCheckedListRequestSchema, type ElementRefs, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { checkedListOf } from './checked-list.js';
@@ -73,7 +74,7 @@ describe('saving a run\'s checked list', () => {
     await save();
     const event = writer.events[0]?.event;
     expect(event).toMatchObject({ action: CHECKED_LIST_SAVE_ACTION, result: 'success', actorId: PERSON, sourceId: SOURCE, investigationId: INVESTIGATION, traceId: 'trace-1' });
-    expect(event?.detail).toEqual({ savedList: { phase: 'saved', listId: LIST_ID, runId: RUN, versions: { policy: 'p1', mask: false, mapping: 'm1', plan: 'plan.1' }, checks: { completed: 3, partial: 1, failed: 1, 'not-run': 2 } } });
+    expect(event?.detail).toEqual({ savedList: { phase: 'saved', listId: LIST_ID, runId: RUN, versions: { policy: 'p1', mask: false, mapping: createHmac('sha256', 'a-test-key').update(JSON.stringify(['audit-mapping-version', 1, 'm1'])).digest('hex'), plan: 'plan.1' }, checks: { completed: 3, partial: 1, failed: 1, 'not-run': 2 } } });
     expect(auditDetailSchema.safeParse(event?.detail).success).toBe(true);
     const text = JSON.stringify(event);
     for (const stepId of ['step-1', 'step-2', 'step-3']) expect(text).not.toContain(key(stepId));

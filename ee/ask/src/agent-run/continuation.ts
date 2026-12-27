@@ -15,15 +15,15 @@ export interface AgentRunContinuationOptions {
 /** Why a waiting step cannot be described or decided for the owner of an answerable run: `access` when the person may no longer read the source, `binding` when what the run was bound to changed, `unavailable` when the run does not wait on an open, undecided-by-Cancel wait now. */
 type ContinuationRefusal = 'access' | 'binding' | 'unavailable';
 
-type ContinuationCheck = { readonly ok: true; readonly row: RunRow & { readonly wait: NonNullable<RunRow['wait']> }; readonly nowMs: number } | { readonly ok: false; readonly refusal: ContinuationRefusal };
+type ContinuationCheck = { readonly ok: true; readonly row: RunRow & { readonly wait: NonNullable<RunRow['wait']> }; readonly nowMs: number } | { readonly ok: false; readonly refusal: ContinuationRefusal; readonly fault?: true };
 
 /**
  * The checks of a waiting step, in order, for a run already known to be the caller's on the investigation: the source readable now (with the run's bound mask), the policy, mapping and pattern-list versions, mask and source unchanged, and the run
  * waiting on a wait whose window is open on the store's clock, held by a live owner and not decided by Cancel. Nothing is written.
  */
 async function checkContinuation(request: StartRequest, row: RunRow, resolveScope: AgentRunContinuationOptions['resolveScope'], store: AgentRunStore): Promise<ContinuationCheck> {
-  const current = await resolveScope(request, row.investigationId, row.mask).catch((): ScopeResolution => ({ status: 'not-available' }));
-  if (current.status !== 'ok') return { ok: false, refusal: 'access' };
+  const current = await resolveScope(request, row.investigationId, row.mask).catch((): ScopeResolution => ({ status: 'not-available', fault: true }));
+  if (current.status !== 'ok') return { ok: false, refusal: 'access', ...(current.status === 'not-available' && current.fault === true ? { fault: true as const } : {}) };
   const { scope } = current;
   if (scope.policyVersion !== row.policyVersion || scope.mappingVersion !== row.mappingVersion || (scope.patternListVersion ?? '') !== row.patternListVersion || scope.mask !== row.mask || scope.sourceId !== row.sourceId) return { ok: false, refusal: 'binding' };
   const nowMs = await store.now();
@@ -142,20 +142,20 @@ export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): E
       const { runId } = request.params as AgentRunStatusParams;
       const { waitId, decision } = request.body as AgentRunDecisionRequest;
       const row = await ownedRun(options.store, request, runId);
-      const refuse = async (refusal: ContinuationRefusal, answer = refusalOf(refusal)): Promise<never> => {
+      const refuse = async (refusal: ContinuationRefusal, answer = refusalOf(refusal), fault = false): Promise<never> => {
         // the refusal is recorded before it is answered; when it cannot be, nothing is written to the run
         try {
-          await record(eventOf(request, row, RUN_DECISION_REFUSED_ACTION, refusal === 'unavailable' ? 'refused' : 'denied', { phase: 'decision-refused', runId, cause: refusal }));
+          await record(eventOf(request, row, RUN_DECISION_REFUSED_ACTION, refusal === 'unavailable' ? 'refused' : fault ? 'failed' : 'denied', { phase: 'decision-refused', runId, cause: refusal }));
         } catch {
           throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         }
-        if (refusal !== 'unavailable') await options.accessLost(runId).catch(() => false);
+        if (refusal !== 'unavailable' && !fault) await options.accessLost(runId).catch(() => false);
         throw answer;
       };
       if (request.sourceGranted === undefined) throw new Error('the request cannot tell whether the source is granted');
       if (!(await request.sourceGranted(row.sourceId))) return refuse('access', new ExtensionRefusal({ code: 'NOT_FOUND' }));
       const checked = await checkContinuation(request, row, options.resolveScope, options.store);
-      if (!checked.ok) return refuse(checked.refusal);
+      if (!checked.ok) return refuse(checked.refusal, refusalOf(checked.refusal), checked.fault);
       if (checked.row.wait.id !== waitId || checked.row.waitDecision !== undefined) return refuse('unavailable');
       const event = eventOf(request, row, RUN_DECISION_ACTION, 'success', { phase: 'decision', runId, waitId, stepKey: checked.row.wait.stepKey, decision });
       let written: DecisionWrite;

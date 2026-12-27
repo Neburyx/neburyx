@@ -28,6 +28,7 @@ import {
   type StepCount,
   type StepState,
   type SummaryEntry,
+  recordedMappingVersion,
 } from './model.js';
 import { isAuditComplete, runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
@@ -133,7 +134,7 @@ export interface StartInput {
 }
 
 /** The scope a run is bound to now; a scope with no pattern list version has the empty one. */
-export type ScopeResolution = { readonly status: 'ok'; readonly scope: Omit<RunBinding, 'userId' | 'investigationId' | 'patternListVersion'> & { readonly patternListVersion?: string } } | { readonly status: 'not-available' } | { readonly status: 'closed' };
+export type ScopeResolution = { readonly status: 'ok'; readonly scope: Omit<RunBinding, 'userId' | 'investigationId' | 'patternListVersion'> & { readonly patternListVersion?: string } } | /** `fault`: the checks could not be made, which says nothing of the person. */ { readonly status: 'not-available'; readonly fault?: true } | { readonly status: 'closed' };
 
 /** What the run gives the code that builds the dispatch: the request with the run's own signal, the scope, the run's limits as ceilings and its usage. */
 export interface RunDispatchContext {
@@ -463,7 +464,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
     await expire();
     const resolved = await deps.resolveScope(request, input.investigationId);
     if (resolved.status !== 'ok') {
-      deps.queue(resolved.status === 'closed' ? refusedEvent(request, 'closed') : refusedEvent(request, 'not-available', undefined, 'denied'));
+      deps.queue(resolved.status === 'closed' ? refusedEvent(request, 'closed') : refusedEvent(request, 'not-available', undefined, resolved.fault === true ? 'failed' : 'denied'));
       return { ok: false, code: resolved.status === 'closed' ? 'INVESTIGATION_CLOSED' : 'NOT_AVAILABLE' };
     }
     if (input.patternListVersion !== undefined && input.patternListVersion !== (resolved.scope.patternListVersion ?? '')) {
@@ -502,7 +503,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
       else await writer.record(event, { transaction });
     };
     try {
-      await record({ run: { phase: 'started', runId: id, planVersion: descriptor.version, limits: deps.limits, versions: { policy: binding.policyVersion, mapping: binding.mappingVersion, mask: binding.mask, ...(binding.patternListVersion === '' ? {} : { patternList: binding.patternListVersion }) } } }, RUN_STARTED_ACTION, 'success');
+      await record({ run: { phase: 'started', runId: id, planVersion: descriptor.version, limits: deps.limits, versions: { policy: binding.policyVersion, mapping: recordedMappingVersion(request, binding.mappingVersion), mask: binding.mask, ...(binding.patternListVersion === '' ? {} : { patternList: binding.patternListVersion }) } } }, RUN_STARTED_ACTION, 'success');
     } catch {
       await store.remove(id, ownerId).catch(() => false);
       schemaReads?.release();

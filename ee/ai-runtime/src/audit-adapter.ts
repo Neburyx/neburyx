@@ -69,6 +69,9 @@ export function isAuditUnavailable(error: unknown): boolean {
 }
 
 /** The product event of a neutral model-call event, as the audited call builds it; a detail the product does not allow throws `AuditDetailRefusedError`. */
+/** The error types the model services document, with the mark for any other. The server of a call chooses this word, so no other one is stored. */
+const DOCUMENTED_ERROR_TYPES: ReadonlySet<string> = new Set(['invalid_request_error', 'authentication_error', 'billing_error', 'permission_error', 'not_found_error', 'request_too_large', 'rate_limit_error', 'api_error', 'timeout_error', 'overloaded_error', 'server_error', 'unrecognized']);
+
 export function productEventOf(event: NeutralAuditEvent, scope: ProductAuditScope, failure?: FailureDetail): AuditEvent {
   if (event.detail.kind !== 'model-call') throw new AuditDetailRefusedError();
   const { record } = event.detail;
@@ -83,6 +86,7 @@ export function productEventOf(event: NeutralAuditEvent, scope: ProductAuditScop
         }
       : { tokensIn: 'unknown' as const, tokensOut: 'unknown' as const, cacheReadTokens: 'unknown' as const, cacheWriteTokens: 'unknown' as const };
   let ai: AiAuditDetail;
+  const stored = failure?.errorType === undefined || DOCUMENTED_ERROR_TYPES.has(failure.errorType) ? failure : { ...failure, errorType: 'unrecognized' };
   try {
     ai = parseAiAuditDetail({
       modelRef: record.model,
@@ -92,7 +96,7 @@ export function productEventOf(event: NeutralAuditEvent, scope: ProductAuditScop
       ...(scope.runId === undefined ? {} : { runId: scope.runId }),
       ...(scope.patternCatalog === undefined ? {} : { patternCatalog: scope.patternCatalog }),
       ...counts,
-      ...(failure === undefined || (record.outcome !== 'failed' && record.outcome !== 'cancelled') ? {} : { failure }),
+      ...(failure === undefined || (record.outcome !== 'failed' && record.outcome !== 'cancelled') ? {} : { failure: stored }),
     });
   } catch {
     throw new AuditDetailRefusedError();

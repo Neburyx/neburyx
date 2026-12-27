@@ -212,3 +212,6 @@ export function sumCounts(counts: readonly (StepCount | undefined)[]): StepCount
 
 /** Whether a run holds a result: it finished, found nothing, or reached a limit after completed work. Decided from stored facts only, so a record that was not yet physically cleared is still withheld from a run that has none. */
 export const hasResultOf = (row: Pick<RunRow, 'state' | 'usage'>): boolean => row.state === 'finished' || row.state === 'found-nothing' || (row.state === 'limit-reached' && row.usage.completedCalls > 0);
+
+/** The mapping's version as an event holds it. The version is a plain hash of the source's configuration, address included, so a guess could be confirmed from it: what is stored is keyed by the application. */
+export const recordedMappingVersion = (request: { readonly signText?: (canonical: string) => string }, version: string): string => request.signText?.(JSON.stringify(['audit-mapping-version', 1, version])) ?? 'unkeyed';

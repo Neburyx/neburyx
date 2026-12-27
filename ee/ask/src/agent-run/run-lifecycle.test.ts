@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { agentRunStepSchema, ExtensionRefusal, type AuditEvent, type AuditSink } from '@neburyx/contracts';
@@ -11,7 +12,7 @@ const PERSON = '0192f000-0000-7000-8000-000000000001';
 const OTHER = '0192f000-0000-7000-8000-000000000002';
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
 const DESCRIPTOR: PlanDescriptor = { version: 'plan.1', steps: [{ key: 'look', producesLeads: false }, { key: 'rank', producesLeads: true }] };
-const request = (principalId = PERSON): StartRequest => ({ principalId, principalRole: 'investigator', previewOn: true, traceId: 'trace-1', audit: { record: () => undefined } as unknown as AuditSink, askClassifier: undefined as never, caseSummarizer: undefined as never });
+const request = (principalId = PERSON): StartRequest => ({ principalId, principalRole: 'investigator', previewOn: true, traceId: 'trace-1', audit: { record: () => undefined } as unknown as AuditSink, askClassifier: undefined as never, caseSummarizer: undefined as never, signText: (text: string) => createHmac('sha256', 'a-test-key').update(text).digest('hex') });
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => undefined;
   const promise = new Promise<T>((done) => {
@@ -96,6 +97,13 @@ describe('a start that is refused', () => {
     expect(r.queued[0]?.detail).toEqual({ run: { phase: 'refused', reason } });
     expect(r.queued[0]?.result).toBe(result);
     expect(r.contexts).toEqual([]);
+  });
+
+  it('records a start whose access could not be checked as failed, with the same answer', async () => {
+    const r = rig({ resolveScope: () => Promise.resolve({ status: 'not-available', fault: true }) });
+    const started = await createAgentRuns(r.deps).start(input(finishes));
+    expect(started).toEqual({ ok: false, code: 'NOT_AVAILABLE' });
+    expect(r.queued.map((event) => [event.detail, event.result])).toEqual([[{ run: { phase: 'refused', reason: 'not-available' } }, 'failed']]);
   });
 
   it('records a start from a pattern list that changed as refused, which says nothing of access', async () => {
@@ -403,7 +411,15 @@ describe('a run that starts and takes steps', () => {
     expect(row?.usage).toMatchObject({ steps: 2, reads: 2, rows: 6, refusedSteps: 0, modelCalls: 0 });
     expect(r.contexts[0]?.scope).toEqual({ sourceId: 'src-1', investigationId: INVESTIGATION, mask: false, patternListVersion: '' });
     expect(r.durable.map((event) => event.action)).toEqual(['agent.run.started', 'agent.run.closed']);
-    expect(r.durable[0]?.detail).toMatchObject({ run: { phase: 'started', planVersion: 'plan.1', versions: { policy: 'p1', mapping: 'm1', mask: false } } });
+    expect(r.durable[0]?.detail).toMatchObject({ run: { phase: 'started', planVersion: 'plan.1', versions: { policy: 'p1', mapping: createHmac('sha256', 'a-test-key').update(JSON.stringify(['audit-mapping-version', 1, 'm1'])).digest('hex'), mask: false } } });
+  });
+
+  it('records no plain mapping version where the application signs nothing', async () => {
+    const r = rig();
+    const started = await createAgentRuns(r.deps).start({ ...input(finishes), request: { ...request(), signText: undefined } as unknown as StartRequest });
+    if (!started.ok) throw new Error('start');
+    await started.settled;
+    expect(r.durable[0]?.detail).toMatchObject({ run: { phase: 'started', versions: { mapping: 'unkeyed' } } });
   });
 
   it('refuses a start input that carries a limit or a usage field: the input has no such field', async () => {
