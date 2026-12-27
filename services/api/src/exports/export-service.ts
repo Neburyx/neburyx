@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, TransactionNotCommittedError, type SourceProfile, type StoredElements, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
+import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, type PolicyDecision, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, TransactionNotCommittedError, type SourceProfile, type StoredElements, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
 import type { ExportRow, ExportStore } from '../db/exports-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
@@ -16,7 +16,7 @@ import { retentionOf } from '../mapping/retention.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { buildSourceProfile } from '../registry/profile.js';
 import { hasRevealPermit, isRevealPermitted } from '../masking/reveal-permit.js';
-import { personDecisionOf, type AuditEvent, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
+import { type AuditEvent, type AuditSink, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { entitiesCsvOf, relationshipsCsvOf, summaryCsvOf } from './csv.js';
 import { contentTypeOf, exportFilename, tableExportFilename } from './filename.js';
 import { checkableReferencesOf, namedByEntityTable, namedElementsOf, rowReferencesOf } from './held-references.js';
@@ -29,7 +29,7 @@ import type { ExportFileStore } from './store.js';
 import type { ShownReader } from './shown-reader.js';
 import { checkEnds, checkSupporting, checkedTableColumns, edgesInRequestOrder, endsOfRead, entitiesTableFileOf, entityRefsOf, inRequestOrder, relationshipsTableFileOf, tableLineOf, touchesListed } from './table-file.js';
 import { zipOf } from './zip.js';
-import { sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { personAnswerOf, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
 import { UUID } from '../investigations/investigation-service.js';
 
 const EXPORT_CREATE_AUDIT_ACTION = 'export.create';
@@ -100,6 +100,9 @@ interface Refusal {
   readonly keepsFile: boolean;
   readonly result: 'denied' | 'refused';
 }
+
+/** Whether the policy gave no decision: its answer is then neither an allowance nor a refusal. */
+const undecided = (decision: PolicyDecision): boolean => !decision.allowed && decision.reason === 'policy-unavailable';
 
 function exportRecordOf(row: ExportRow): ExportRecord {
   if (row.format === 'png') throw new AppError('INTERNAL_ERROR');
@@ -245,13 +248,16 @@ export function createExportService(deps: Deps): ExportService {
     const { decision, person } = await Promise.resolve()
       .then(async () => ({
         decision: await sourceDecisionOf(deps.policy, { principal, sourceId: investigation.sourceId }, deps.declaredTypesOf),
-        person: await personDecisionOf(deps.policy, { principal }),
+        person: await personAnswerOf(deps.policy, principal),
       }))
       .catch(() => {
         deps.logger.warn({ event: 'identity.capability_check_failed' }, 'what the person may do could not be read; the request is not run');
         throw new AppError('INTERNAL_ERROR');
       });
-    if (investigation.ownerId !== principal.id || !decision.allowed) return deletes('access-changed');
+    if (investigation.ownerId !== principal.id) return deletes('access-changed');
+    // a decision that could not be made is no loss of access, so it costs no file
+    if (undecided(decision) || (decision.allowed && undecided(person))) throw new AppError('INTERNAL_ERROR');
+    if (!decision.allowed) return deletes('access-changed');
     // a person who has lost the Export capability since the file was made may not take it
     if (!person.allowed || !person.capabilities.includes('export')) return deletes('export-not-allowed');
     if (decision.policyVersion !== row.policyVersion) return deletes('access-changed');
@@ -290,10 +296,13 @@ export function createExportService(deps: Deps): ExportService {
 
   /** Why the download of a file would be refused now, asked of the download and of the file's own record alike; a check that ends without an answer is recorded and rejects. */
   async function downloadRefusal(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, row: ExportRow & { readonly format: 'json' | 'csv' }, investigation: { readonly sourceId: string; readonly ownerId: string }): Promise<Refusal | undefined> {
-    const judged = await judge(call.principal, row, investigation);
-    if ('reason' in judged) return judged;
-    if (judged.restriction === undefined || row.filename === null) return undefined;
-    return heldRefusal(call, row.heldReferences, investigation.sourceId, judged.restriction, judged.policyVersion).catch(async (error: unknown) => {
+    const answered = async (): Promise<Refusal | undefined> => {
+      const judged = await judge(call.principal, row, investigation);
+      if ('reason' in judged) return judged;
+      if (judged.restriction === undefined || row.filename === null) return undefined;
+      return heldRefusal(call, row.heldReferences, investigation.sourceId, judged.restriction, judged.policyVersion);
+    };
+    return answered().catch(async (error: unknown) => {
       await recordDownloadRefusal(call, row, investigation.sourceId, 'refused');
       throw error;
     });

@@ -517,6 +517,60 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
   });
 });
 
+describe('a decision on the person or the source that the policy cannot make', () => {
+  interface Fault {
+    source?: unknown;
+    person?: unknown;
+  }
+  /** Answers as usual until the test sets a fault; the person's fault is given from the ask that judges the file. */
+  const faultyPolicy = (fault: Fault, asked: { person: number }, judgingAsk: number): PolicyProvider => {
+    const person = { ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1', capabilities: [...CAPABILITIES] };
+    return {
+      authorizeSource: () => Promise.resolve({ allowed: true }),
+      decidePerson: () => {
+        asked.person += 1;
+        return Promise.resolve(fault.person !== undefined && asked.person >= judgingAsk ? (fault.person as typeof person) : person);
+      },
+      decideSource: () => Promise.resolve((fault.source ?? { ...person, policyVersion: 'investigator.g1.s0.m0' }) as typeof person),
+    };
+  };
+  const faults: readonly (readonly [string, Fault])[] = [
+    ['the source decision is unavailable', { source: { allowed: false, reason: 'policy-unavailable' } }],
+    ['the source decision has no readable answer', { source: {} }],
+    ['the person decision is unavailable', { person: { allowed: false, reason: 'policy-unavailable' } }],
+    ['the person decision has no readable answer', { person: {} }],
+  ];
+
+  describe.each(['status', 'download'] as const)('asked for the %s', (route) => {
+    it.each(faults)('refuses and keeps the file when %s, records it once, and serves it once the policy answers', async (_name, broken) => {
+      const fault: Fault = {};
+      const asked = { person: 0 };
+      // a download is also checked for the Export capability before the file is judged
+      const rig = await startExportRig({ policy: faultyPolicy(fault, asked, route === 'status' ? 2 : 3) });
+      const record = exportSchema.parse((await made(rig)).response.json());
+      const ask = () => {
+        asked.person = 0;
+        return route === 'status' ? rig.get(record.id) : rig.download(record.id);
+      };
+      Object.assign(fault, broken);
+      const kept = { ...rows(rig)[0] };
+      const files = await rig.files.list();
+      const events = rig.events.length;
+      const refused = await ask();
+      expect(refused.statusCode, refused.body).toBe(500);
+      expect(refused.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+      expect(refused.body).not.toContain(record.filename);
+      expect(rows(rig)[0]).toEqual(kept);
+      expect(await rig.files.list()).toEqual(files);
+      expect(rig.events.slice(events).filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'refused', sourceId: 'demo', detail: { export: { format: 'json' } } })]);
+      delete fault.source;
+      delete fault.person;
+      expect((await ask()).statusCode).toBe(200);
+      await rig.stop();
+    });
+  });
+});
+
 describe('what the row of an export keeps of its file', () => {
   it.each(['json', 'csv'])('is the references the %s file holds, both ends of a relationship among them, and no value', async (format) => {
     const rig = await startExportRig({ name: (id) => `Ana Silva ${id}`, widgetMapping: { display: { key_properties: ['widgetId', 'ownerName'] } }, links: ['L-1'] });
