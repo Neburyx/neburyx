@@ -34,7 +34,7 @@ import { AGENT_PLAN_DESCRIPTOR, packPatternToolName, PLAN_CONSTANTS } from '../a
 import type { RunListBindings } from './record.js';
 import { codeOf, listKeysNow, type ListKeys } from './list-access.js';
 import type { AgentRunStore } from './run-store.js';
-import { answerable, shownLabel } from './status.js';
+import { answerable, seesRunPatterns, shownLabel } from './status.js';
 import { asShownToOthers, isLimitShownToOthers, isShownToOthers, type SavedListAudience } from './shown-to-others.js';
 import { recordLostAccess, requireRunGrant } from './lost-access.js';
 
@@ -321,6 +321,13 @@ const countsOf = (items: readonly AgentCheckedListItem[]): AgentCheckedListRespo
     return count === 0 ? [] : [[state, count]];
   }));
 
+/** The list without the checks that number the pack's patterns, with the counts of what is left: for a reader who may not be shown them. Nothing says any was left out. */
+export function withoutPatternChecks(list: AgentCheckedListResponse): AgentCheckedListResponse {
+  const { patternsChanged: _, ...rest } = list;
+  const items = list.items.filter((item) => item.checkId !== AGENT_CHECK_PAST_LIMIT && !item.checkId.startsWith(`${RUN_PATTERNS}:`));
+  return { ...rest, counts: countsOf(items), items };
+}
+
 /** A saved check as the display allows, and whether a figure was withheld from it because of what the reader may read. */
 function shownSavedCheck(document: SavedCheckedListDocument, { check, refs }: SavedCheckedListDocument['items'][number], display: SavedListDisplay): { readonly check: AgentCheckedListItem; readonly withheld: boolean } {
   const fixed = check.figures.filter((figure) => figure.kind === 'fixed');
@@ -519,7 +526,8 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
       const sourceId = row.sourceId;
-      const released = async (shown: AgentCheckedListResponse): Promise<AgentCheckedListResponse> => {
+      const released = async (built: AgentCheckedListResponse): Promise<AgentCheckedListResponse> => {
+        const shown = seesRunPatterns(request, sourceId, row.patternListVersion) ? built : withoutPatternChecks(built);
         await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id, sourceId }, { resourceType: 'agent-run', resourceRef: runId, detail: { delivered: { items: shown.items.length } } });
         return shown;
       };

@@ -35,6 +35,10 @@ export const answerable = (row: RunRow, nowMs: number): boolean => row.released 
 /** Whether a type of the source is hidden from the person: what a run used and counted then cannot be told, since it cannot be counted again. */
 export const hidesTypes = (request: Pick<ExtensionRequest, 'hiddenTypes'>, sourceId: string): boolean => request.hiddenTypes?.(sourceId) !== undefined;
 
+/** Whether the patterns a run numbered may be shown: nothing of the source is hidden from the reader, or their own pattern list is the very one the run had. Otherwise a label, a position or a number of patterns could tell of a hidden one. */
+export const seesRunPatterns = (request: Pick<ExtensionRequest, 'hiddenTypes' | 'packPatterns'>, sourceId: string, listVersion: string | undefined): boolean =>
+  !hidesTypes(request, sourceId) || (listVersion !== undefined && request.packPatterns?.(sourceId).version === listVersion);
+
 /** Whether the source was removed or re-pointed since the run, told with no source read; a host that cannot say is one where it was. */
 export async function sourceChangedSince(request: Pick<ExtensionRequest, 'checkStored'>, row: Pick<RunRow, 'investigationId' | 'sourceId' | 'policyVersion'>): Promise<boolean> {
   if (request.checkStored === undefined) return true;
@@ -115,7 +119,8 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
       const list = request.packPatterns?.(row.sourceId);
       const labels = list !== undefined && list.version === row.patternListVersion ? list.patterns.map((pattern) => pattern.label) : undefined;
       const figures = current?.policyVersion === row.policyVersion && !hidesTypes(request, row.sourceId) && !(await sourceChangedSince(request, row));
-      return statusOf(row, nowMs, matches, labels, figures);
+      const status = statusOf(row, nowMs, matches, labels, figures);
+      return seesRunPatterns(request, row.sourceId, row.patternListVersion) ? status : { ...status, steps: status.steps.map(({ notRun: _, ...entry }) => entry) };
     },
   };
 }

@@ -264,9 +264,10 @@ describe('the status of a run when the access it was made under no longer holds'
     }
   });
 
-  it('answers no figure for a person a type is hidden from, under the same version of the access', async () => {
+  it('answers no figure for a person a type is hidden from, under the same version of the access, and no position of a pattern where their patterns cannot be matched to the run\'s', async () => {
     const run = await endedRun();
-    expect(await answered(routeOf(run.store, MATCHING), readRequest(run.runId, { typeHidden: true }))).toEqual(statesOnly(run.runId, run.limits));
+    const states = statesOnly(run.runId, run.limits);
+    expect(await answered(routeOf(run.store, MATCHING), readRequest(run.runId, { typeHidden: true }))).toEqual({ ...states, steps: states.steps.map(({ notRun: _, ...entry }) => entry) });
   });
 
   it('answers no figure once the source was removed or re-pointed, and reads nothing to tell', async () => {

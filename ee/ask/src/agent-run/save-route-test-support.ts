@@ -228,6 +228,8 @@ export interface ShowOptions extends AccessOptions {
   readonly mayReveal?: boolean;
   /** The queued audit writer rejects every event. */
   readonly queueFails?: boolean;
+  /** The pack's pattern list the reader has now; the fixture run's when absent. */
+  readonly patterns?: PackPatternList;
   /** What the look at the source's version is refused with. */
   readonly versionFailure?: Error;
 }
@@ -268,6 +270,7 @@ export function showRig(options: ShowOptions) {
         return options.readable === false && options.policyVersion !== 'none' ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1');
       },
       mappingVersion: () => options.mappingVersion ?? 'm1',
+      packPatterns: () => options.patterns ?? { version: finishedRun().patternListVersion, patterns: [] },
       readElements: async (scope: { mask: boolean }, refs: ElementRefs) => {
         reads.calls += 1;
         reads.masks.push(scope.mask);

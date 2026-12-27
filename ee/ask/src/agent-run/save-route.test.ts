@@ -104,7 +104,7 @@ describe('saving a run\'s checked list', () => {
     expect(stored?.investigationId).toBe(INVESTIGATION);
     const document = savedCheckedListDocumentSchema.parse(stored?.document);
     expect(document).toMatchObject({ listId: LIST_ID, savedBy: PERSON, savedAt: SAVED_AT.toISOString(), runId: RUN, runShortId: RUN.slice(0, 8), sourceId: SOURCE, runState: 'finished' });
-    expect(document.bindings).toEqual({ policyVersion: row.policyVersion, mask: row.mask, mappingVersion: row.mappingVersion, planVersion: row.planVersion, sourceIdentity: 'identity-1' });
+    expect(document.bindings).toEqual({ policyVersion: row.policyVersion, mask: row.mask, mappingVersion: row.mappingVersion, planVersion: row.planVersion, sourceIdentity: 'identity-1' , patternListVersion: row.patternListVersion });
     expect(new Set(document.references).size).toBe(document.references.length);
     const widen = document.items.find((item) => item.check.checkId === 'widen');
     expect(widen?.refs.map((index) => document.references[index])).toEqual([key('step-2'), key('step-3')]);

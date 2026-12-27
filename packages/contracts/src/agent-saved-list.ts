@@ -20,9 +20,9 @@ const runShortIdSchema = z.string().regex(/^[0-9a-f]{8}$/);
 export const runShortIdOf = (runId: string): string => runId.slice(0, 8);
 
 /**
- * The five bindings a list was saved under: the run's policy, mask, mapping and plan versions, and the identity of the source the investigation was opened on. Versions and a hash only.
+ * What a list was saved under: the run's policy, mask, mapping and plan versions, the identity of the source the investigation was opened on, and the version of the pack's pattern list its positions number (absent on a list stored without one). Versions and a hash only.
  */
-export const savedCheckedListBindingsSchema = z.strictObject({ policyVersion: versionText, mask: z.boolean(), mappingVersion: versionText, planVersion: versionText, sourceIdentity: versionText });
+export const savedCheckedListBindingsSchema = z.strictObject({ policyVersion: versionText, mask: z.boolean(), mappingVersion: versionText, planVersion: versionText, sourceIdentity: versionText, patternListVersion: versionText.optional() });
 
 /** One saved check: the check as the checked list shows it, and the positions of its references in the document's list. */
 const savedCheckSchema = z.strictObject({ check: agentCheckedListItemSchema, refs: z.array(z.number().int().nonnegative()).max(SAVED_CHECKED_LIST_REFERENCES_MAX) });
