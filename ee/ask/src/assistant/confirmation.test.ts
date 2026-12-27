@@ -709,24 +709,26 @@ describe('a waiting confirmation and a person whose access is lost while the tur
   const decisionOf = (first: Waits, decision: 'confirm' | 'skip' | 'cancel') => ({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision } });
 
   /** The next change of the store stops where it would wait for the lock of the person, until the test lets it go on. */
-  function heldAt(pending: MemoryAssistantPendingStore, method: 'add' | 'claim' | 'drop') {
+  function held() {
     let reach: () => void = () => undefined;
     let release: () => void = () => undefined;
     const reached = new Promise<void>((resolve) => (reach = resolve));
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const original = pending[method].bind(pending) as (...args: unknown[]) => Promise<unknown>;
-    pending[method] = (async (...args: unknown[]) => {
-      reach();
-      await gate;
-      return original(...args);
-    }) as never;
-    return { reached, release };
+    const wrap =
+      <A extends unknown[], R>(original: (...args: A) => Promise<R>) =>
+      async (...args: A): Promise<R> => {
+        reach();
+        await gate;
+        return original(...args);
+      };
+    return { reached, release, wrap };
   }
 
   it.each(['confirm', 'skip', 'cancel'] as const)('is not claimed by a decision to %s when the access changes while the claim waits', async (decision) => {
     const { r, first, pending } = await waiting();
     const person = looks();
-    const claim = heldAt(pending, 'claim');
+    const claim = held();
+    pending.claim = claim.wrap(pending.claim.bind(pending));
     const call = thrownBy(r.route.handler(r.request(decisionOf(first, decision), person.over)));
     await claim.reached;
     person.lose();
@@ -740,7 +742,8 @@ describe('a waiting confirmation and a person whose access is lost while the tur
   it('is not dropped by a new message when the access changes while the drop waits', async () => {
     const { r, pending } = await waiting();
     const person = looks();
-    const drop = heldAt(pending, 'drop');
+    const drop = held();
+    pending.drop = drop.wrap(pending.drop.bind(pending));
     const call = thrownBy(r.route.handler(r.request(BODY, person.over)));
     await drop.reached;
     person.lose();
@@ -754,7 +757,8 @@ describe('a waiting confirmation and a person whose access is lost while the tur
   it('is not stored when the access changes while the row of a heavy step waits to be written', async () => {
     const pending = createMemoryAssistantPendingStore();
     const person = looks();
-    const add = heldAt(pending, 'add');
+    const add = held();
+    pending.add = add.wrap(pending.add.bind(pending));
     const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending, run: runOf() });
     const call = thrownBy(r.route.handler(r.request(BODY, person.over)));
     await add.reached;

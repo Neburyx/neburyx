@@ -1,7 +1,7 @@
 import { ASSISTANT_CLEAR_OUTCOME_HEADER, ASSISTANT_CLEAR_OUTCOME_UNKNOWN, ExtensionRefusal, type AuditEvent, assistantThreadClearRequestSchema, assistantThreadClearResponseSchema, copyToNotesParamsSchema, type AssistantThreadClearResponse, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { requireThreadSource } from './thread-delivery.js';
 import { AssistantThreadOutcomeUnknownError, type AssistantThreadStore } from './thread-store.js';
-import { writeLook } from '../write-look.js';
+import { writeLook } from '../agent-run/write-look.js';
 
 const CLEAR_URL = '/v1/assistant/investigations/:id/thread/clear';
 const CLEAR_FAILED = 'assistant-thread.clear-failed';

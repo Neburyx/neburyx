@@ -270,7 +270,7 @@ export function showRig(options: ShowOptions) {
       // with no sign-in the version is answered for every source
       policyVersion: () => {
         if (options.versionFailure !== undefined) return Promise.reject(options.versionFailure);
-        if (options.policyFault === true) return Promise.reject(Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' }));
+        if (options.policyFault === true) return Promise.reject(Object.assign(new Error('no decision could be made'), { code: 'INTERNAL_ERROR' }));
         return options.readable === false && options.policyVersion !== 'none' ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1');
       },
       mappingVersion: () => options.mappingVersion ?? 'm1',

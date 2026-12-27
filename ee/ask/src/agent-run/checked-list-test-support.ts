@@ -165,7 +165,7 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     planVersion: options.planVersion ?? PLAN,
     resolveScope: async () => {
       if (options.resolution === 'throws') throw new Error('the scope could not be resolved');
-      if (options.resolution === 'fault') throw Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+      if (options.resolution === 'fault') throw Object.assign(new Error('no decision could be made'), { code: 'INTERNAL_ERROR' });
       if (options.resolution !== undefined) return { status: options.resolution };
       return { status: 'ok', scope: { policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: LIST, sourceId: SOURCE, mask: false, ...options.scope } };
     },

@@ -3,7 +3,7 @@ import { runTraceOf } from './audit-reader.js';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import type { RunRow } from './model.js';
 import { DecisionNotRecordedError, type AgentRunStore, type DecisionWrite, type LoggedWrite } from './run-store.js';
-import { writeLook } from '../write-look.js';
+import { writeLook } from './write-look.js';
 import { answerable, hidesTypes, shownLabel } from './status.js';
 import { recordLostAccess, requireRunGrant } from './lost-access.js';
 

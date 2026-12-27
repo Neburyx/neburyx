@@ -33,7 +33,7 @@ import {
 import { isAuditComplete, runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
 import { AgentRunStoreError, type AgentRunStore, type DecisionWrite, type LoggedWrite, type RemovalHook } from './run-store.js';
-import { writeLook } from '../write-look.js';
+import { writeLook } from './write-look.js';
 
 type HostDispatch = ReturnType<typeof createHostDispatch>;
 export type StepRequest = Parameters<HostDispatch['run']>[0];

@@ -3,7 +3,7 @@ import type { RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable } from './status.js';
 import { requireRunGrant, RUN_CANCEL_ACTION } from './lost-access.js';
-import { writeLook } from '../write-look.js';
+import { writeLook } from './write-look.js';
 
 export interface AgentRunCancelOptions {
   readonly store: AgentRunStore;

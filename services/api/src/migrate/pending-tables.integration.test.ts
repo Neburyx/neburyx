@@ -195,7 +195,15 @@ describe('the table of the pending confirmations of the assistant', () => {
     }
   }
 
-  it.each(['add', 'claim', 'drop'] as const)('looks at the person for %s only once their lock is held, and writes nothing where the look then refuses', async (change) => {
+  type Store = Parameters<Parameters<typeof withStores>[1]>[0];
+  type Change = (store: Store, held: ReturnType<typeof entry>, look: () => Promise<void>) => Promise<unknown>;
+  const CHANGES: readonly (readonly [string, Change])[] = [
+    ['a new row', (store, _held, look) => store.add(entry({ investigationId: SECOND }), Date.now(), look)],
+    ['a decision that takes the row', (store, held, look) => store.claim(held.id, WHO, Date.now(), look)],
+    ['a drop', (store, _held, look) => store.drop(OWNER, Date.now(), look)],
+  ];
+
+  it.each(CHANGES)('looks at the person for %s only once their lock is held, and writes nothing where the look then refuses', async (_label, change) => {
     const database = await seeded();
     await withStores(database, async (store) => {
       const held = entry();
@@ -203,12 +211,7 @@ describe('the table of the pending confirmations of the assistant', () => {
       const refusal = new Error('access has changed');
       let lost = false;
       const look = () => (lost ? Promise.reject(refusal) : Promise.resolve());
-      const changes = {
-        add: () => store.add(entry({ investigationId: SECOND }), Date.now(), look),
-        claim: () => store.claim(held.id, WHO, Date.now(), look),
-        drop: () => store.drop(OWNER, Date.now(), look),
-      };
-      const settled = await lockedOut<unknown>(database, changes[change], () => void (lost = true));
+      const settled = await lockedOut<unknown>(database, () => change(store, held, look), () => void (lost = true));
       expect(settled).toEqual({ status: 'rejected', reason: refusal });
       expect(await rows(database.ownerUrl, 'SELECT id, status FROM assistant_pending_confirmations')).toEqual([{ id: held.id, status: 'waiting' }]);
       lost = false;

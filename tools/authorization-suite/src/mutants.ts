@@ -269,8 +269,8 @@ export const mutants: readonly Mutant[] = [
     id: 'search-reads-a-source-the-person-was-refused',
     edits: [{
       file: 'services/api/src/investigations/source-access.ts',
-      find: 'if (source === undefined || !decision.allowed) return refuse(call, source !== undefined);',
-      replace: "if (source === undefined) return refuse(call, source !== undefined);\n    if (!decision.allowed) Object.assign(decision, { policyVersion: 'refused' });",
+      find: 'if (source === undefined || !decision.allowed) return refuse(call, source !== undefined, decision);',
+      replace: "if (source === undefined) return refuse(call, source !== undefined, decision);\n    if (!decision.allowed) Object.assign(decision, { policyVersion: 'refused' });",
     }],
     cases: [{
       path: 'search',
@@ -3999,8 +3999,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-refused-source-is-described',
     edits: [{
       file: 'services/api/src/registry/readable-sources.ts',
-      find: 'return source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;',
-      replace: 'return source !== undefined ? sourceViewOf(source, decision.allowed ? restrictionOf(decision) : undefined) : undefined;',
+      find: 'view: source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined,',
+      replace: 'view: source !== undefined ? sourceViewOf(source, decision.allowed ? restrictionOf(decision) : undefined) : undefined,',
     }],
     cases: [{
       path: 'listings',
@@ -4020,8 +4020,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-description-shows-hidden-types',
     edits: [{
       file: 'services/api/src/registry/readable-sources.ts',
-      find: 'return source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined;',
-      replace: 'return source !== undefined && decision.allowed ? sourceViewOf(source, undefined) : undefined;',
+      find: 'view: source !== undefined && decision.allowed ? sourceViewOf(source, restrictionOf(decision)) : undefined,',
+      replace: 'view: source !== undefined && decision.allowed ? sourceViewOf(source, undefined) : undefined,',
     }],
     cases: [{
       path: 'listings',
