@@ -504,13 +504,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   };
   /** What an answer about one source says of it, from the decisions of the request that made it: see `answerTagFields`. Asked inside `keepingDecisions`. */
   const answerTagsFor = (principal: Pick<ResolvedPrincipal, 'id' | 'grantsVersion'>, sourceId: string): AnswerTags => accessTags.tagsOf(principal, sourceId, decisionMadeFor(principal.id, sourceId), sourceIdentity(sourceId));
-  /** An answer run once under one record of its decisions: an answer given adds what they say of the source, after it is stored, so a replay says it of its own request. */
-  const answeredOnce = (principal: Pick<ResolvedPrincipal, 'id' | 'grantsVersion'>, sourceId: string, run: () => ReturnType<typeof runOnce>): ReturnType<typeof runOnce> =>
-    keepingDecisions(async () => {
-      const answer = await run();
-      const given = answer.statusCode < 300 && typeof answer.body === 'object' && answer.body !== null;
-      return given ? { ...answer, body: { ...answer.body, ...answerTagsFor(principal, sourceId) } } : answer;
-    });
 
   app.get('/v1/auth/sign-in', { exposeHeadRoute: false, config: { permission: 'public', signIn: true } }, async (request, reply) => {
     void reply.header('Cache-Control', 'no-store');
@@ -915,12 +908,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (!noQuerySchema.safeParse(request.query).success || !params.success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       const sourceId = body.data.sourceId;
-      const answer = await answeredOnce(principal, sourceId, () => runOnce(
+      const answer = await keepingDecisions(() => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'template.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await templateRuns.run({ traceId: request.id, principal, sourceId, id: params.data.id, params: body.data.params, mask: body.data.mask === true, continue: body.data.continue === true, signal: signalOf(request) });
-          return { statusCode: 200, body: templateRunResponseSchema.parse(made), replayed: false };
+          return { statusCode: 200, body: { ...templateRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
       ));
@@ -935,12 +928,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (!noQuerySchema.safeParse(request.query).success || !body.success || key === undefined) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
       const sourceId = body.data.sourceId;
-      const answer = await answeredOnce(principal, sourceId, () => runOnce(
+      const answer = await keepingDecisions(() => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await patternRuns.run({ traceId: request.id, principal, sourceId, definition: body.data.definition, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
-          return { statusCode: 200, body: patternRunResponseSchema.parse(made), replayed: false };
+          return { statusCode: 200, body: { ...patternRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
       ));
@@ -982,7 +975,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const body = patternValidateRequestSchema.safeParse(request.body);
       if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await patternPreview.preview({ traceId: request.id, principal: principal, sourceId: body.data.sourceId, definition: body.data.definition, mask: body.data.mask === true });
+      const { sourceId, definition } = body.data;
+      const answer = await keepingDecisions(async () => {
+        const previewed = await patternPreview.preview({ traceId: request.id, principal: principal, sourceId, definition, mask: body.data.mask === true });
+        return { ...previewed, ...answerTagsFor(principal, sourceId) };
+      });
       return patternPreviewResponseSchema.parse(answer);
     });
 
@@ -1029,7 +1026,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const principal = principalOf(request);
         const stored = await options.store.readInvestigation(params.data.id, principal.id);
         if (stored === undefined) throw new AppError('NOT_FOUND');
-        const answer = await answeredOnce(principal, stored.investigation.sourceId, () => runOnce(
+        const answer = await keepingDecisions(() => runOnce(
           { store: options.store, policy: seams.policy, declaredTypesOf: options.declaredTypesOf },
           { principal, sourceId: stored.investigation.sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === stored.investigation.sourceId)), stillReadable: async () => {
             // a replay never reaches the work, so what a role may not make is asked here too, under the refusal the route gives it
@@ -1038,7 +1035,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           }, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }), onRefused: replayRefusal({ sink: seams.audit, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
           async () => {
             const made = await exportService.create({ traceId: request.id, principal, investigationId: params.data.id, request: body.data, signal: signalOf(request) });
-            return { statusCode: 201, body: createExportResponseSchema.parse(made), replayed: false };
+            return { statusCode: 201, body: { ...createExportResponseSchema.parse(made), ...answerTagsFor(principal, stored.investigation.sourceId) }, replayed: false };
           },
           (error) => (error instanceof AppError ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
         ));
@@ -1282,12 +1279,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const principal = principalOf(request);
       const pattern = await savedRuns.find({ principal, id: params.data.id });
       const sourceId = pattern.sourceId;
-      const answer = await answeredOnce(principal, sourceId, () => runOnce(
+      const answer = await keepingDecisions(() => runOnce(
         { store: options.store, policy: runSeams.policy, declaredTypesOf: options.declaredTypesOf },
         { principal, sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === sourceId)), stillReadable: () => savedRuns.stillRunnable({ principal, id: pattern.id, sourceId }), onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }), onRefused: replayRefusal({ sink: runSeams.audit, logger: options.logger, route: 'pattern.saved_run', traceId: request.id, principal, sourceId }) },
         async () => {
           const made = await savedRuns.run({ traceId: request.id, principal, pattern, anchor: body.data.anchor, limit: body.data.limit, mask: body.data.mask === true, continue: body.data.continue === true, cursor: body.data.cursor, signal: signalOf(request) });
-          return { statusCode: 200, body: savedPatternRunResponseSchema.parse(made), replayed: false };
+          return { statusCode: 200, body: { ...savedPatternRunResponseSchema.parse(made), ...answerTagsFor(principal, sourceId) }, replayed: false };
         },
         (error) => (error instanceof AppError && error.code !== 'RATE_LIMITED' ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
       ));

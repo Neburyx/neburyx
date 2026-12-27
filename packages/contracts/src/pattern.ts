@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { answerTagFields } from './answer-tags.js';
 import { EXPAND_DIRECTIONS, MAX_FILTER_TEXT, MAX_FILTERS, MAX_FILTER_VALUES, expandFilterSchema, filterShapeProblem, filterValueSchema, type ExpandFilter } from './expand.js';
 import { windowSchema, type Window } from './template-run.js';
 
@@ -308,8 +309,8 @@ export const patternPreviewSchema = z.strictObject({
  * does not validate answers its problems and no preview. Every number of the bounds is the source's own.
  */
 export const patternPreviewResponseSchema = z.discriminatedUnion('status', [
-  z.strictObject({ status: z.literal('ok'), preview: patternPreviewSchema }),
-  z.strictObject({ status: z.literal('invalid'), problems: z.array(patternProblemSchema).min(1) }),
+  z.strictObject({ ...answerTagFields, status: z.literal('ok'), preview: patternPreviewSchema }),
+  z.strictObject({ ...answerTagFields, status: z.literal('invalid'), problems: z.array(patternProblemSchema).min(1) }),
 ]);
 
 /** A preview is asked with the body of a validation. */

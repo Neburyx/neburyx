@@ -9,13 +9,14 @@ import { TestExecutor } from '../testing/gate.js';
 import { linkedMappingOf } from '../testing/linked-entities-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 
 const defaultMapping = linkedMappingOf();
 
-async function started(options: { readonly deny?: boolean; readonly mapping?: typeof defaultMapping } = {}) {
+async function started(options: { readonly deny?: boolean; readonly mapping?: typeof defaultMapping; readonly signedIn?: boolean } = {}) {
   const mapping = options.mapping ?? defaultMapping;
   const executor = new TestExecutor(() => {
     throw new Error('the preview route called the source');
@@ -25,7 +26,7 @@ async function started(options: { readonly deny?: boolean; readonly mapping?: ty
   const seams = {
     ...defaults,
     audit: { record: async (event: { action: string; result: string }) => void events.push(event) },
-    policy: options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy,
+    policy: options.signedIn === true ? versionedPolicy(() => 1) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : defaults.policy,
   };
   const parts = testSourceGate(mapping, { executor });
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams: seams as never, catalog: parts.catalog });
@@ -38,6 +39,15 @@ const preview = (app: Started['app'], body: unknown, headers?: Record<string, st
 const codeOf = (response: { json(): unknown }): unknown => (response.json() as { error?: { code?: unknown } }).error?.code;
 
 const ok = { anchorType: 'maker', steps: [{ relationshipTypes: ['LINKS'], direction: 'out', arrivesAt: 'maker' }] };
+
+describe('what a preview says of its source to a signed-in person', () => {
+  it('is both texts and that it may be kept', async () => {
+    const { app } = await started({ signedIn: true });
+    const tag = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
+    expect((await preview(app, { sourceId: 'demo', definition: ok })).json()).toMatchObject({ status: 'ok', allowanceTag: tag, sourceTag: tag, reusable: true });
+    await app.close();
+  });
+});
 
 describe('POST /v1/patterns/preview', () => {
   it('answers the preview of a pattern the mapping allows, with the limits of the source, and reads nothing from the source', async () => {

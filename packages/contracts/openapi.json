@@ -29008,6 +29008,17 @@
           {
             "type": "object",
             "properties": {
+              "allowanceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "sourceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string",
                 "const": "ok"
@@ -29816,6 +29827,17 @@
           {
             "type": "object",
             "properties": {
+              "allowanceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "sourceTag": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "reusable": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string",
                 "const": "invalid"

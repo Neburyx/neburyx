@@ -27,6 +27,8 @@ interface Options {
   readonly deny?: boolean;
   readonly authorize?: () => boolean;
   readonly grantsVersion?: () => number;
+  /** The store of another start of the application, so a key sent to this one finds what that one kept. */
+  readonly store?: ReturnType<typeof memoryAppStore>;
   readonly audit?: Seams['audit'];
   /** Where the events of the reads go: the durable store, which a read waits for. */
   readonly readAudit?: Seams['readAudit'];
@@ -46,8 +48,9 @@ async function started(options: Options = {}) {
   const readAudit = options.readAudit ?? audit;
   const seams = { ...defaults, policy, audit, readAudit };
   const parts = testSourceGate(mapping, { executor, seams: { policy, coordinator: defaults.coordinator, audit, readAudit }, ...(options.hide === undefined ? {} : { redact: hidingRedact(options.hide, redactItems) }) });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: memoryAppStore(), mapping, gate: parts.gate, seams, templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
-  return { app, executor };
+  const store = options.store ?? memoryAppStore();
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: parts.gate, seams, templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
+  return { app, executor, store };
 }
 
 /** An answer that serves the probe's count too, so the test only scripts the run. */
@@ -280,6 +283,19 @@ describe('an idempotent pattern run', () => {
 });
 
 describe('what a run says of its source to a signed-in person', () => {
+  it('is what the first answer said on a replay made after the source was pointed elsewhere', async () => {
+    const mapping = patternMappingOf();
+    const before = await started({ mapping, rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => 1 });
+    const first = patternRunResponseSchema.parse((await post(before.app, request())).json());
+    const repointed = { ...mapping, sources: mapping.sources.map((source) => ({ ...source, database: 'elsewhere' })) };
+    const after = await started({ mapping: repointed, grantsVersion: () => 1, store: before.store });
+    const replay = await post(after.app, request());
+    expect(replay.headers['idempotent-replay']).toBe('true');
+    expect(replay.json()).toEqual(first);
+    await before.app.close();
+    await after.app.close();
+  });
+
   it('is both texts and that it may be kept, and a replay says the same', async () => {
     const { app } = await started({ rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => 1 });
     const first = patternRunResponseSchema.parse((await post(app, request())).json());
