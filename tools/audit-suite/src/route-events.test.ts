@@ -86,6 +86,15 @@ describe('the check of the calls against the table', () => {
   });
 });
 
+describe('a refused call that records something as done', () => {
+  const refusedWith = (event: Expected) => ({ ...sound, 'POST /a': { success: [{ events: [done] }], refusal: [{ events: [event] }] } });
+
+  it('is held to the events of its route, as a call that succeeds is', () => {
+    expect(eventProblems(rows, refusedWith(done), RULES)).toEqual([]);
+    expect(eventProblems(rows, refusedWith({ ...done, action: 'b.done' }), RULES)).toEqual(['POST /a: expects b.done privileged, which the table does not say']);
+  });
+});
+
 describe('an event no call reaches', () => {
   it('is not asked of a call', () => {
     expect(eventProblems(rows, { ...sound, 'POST /a': { success: [{ events: [] }] } }, RULES, { 'POST /a': ['a.done privileged'] })).toEqual([]);

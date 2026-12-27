@@ -338,14 +338,14 @@ describe('the check of when a row is written', () => {
     await expect(proveCall(await install('user_based', INSTALL), waitsForIt)).rejects.toThrow('the answer waits for a row that is only queued');
   });
 
-  it('fails a call whose answer does not wait for the row it says is written first', async () => {
+  it('fails a call that answers after other work, without waiting for the row it says is written first', async () => {
     let behind: Promise<unknown> = Promise.resolve();
     const doesNotWait = signedOut(async (app, signOut) => {
       behind = signOut();
       return app.call(undefined, { method: 'GET', url: '/readyz' });
     });
     const app = await install('user_based', INSTALL);
-    await expect(proveWaits(app, { ...doesNotWait, status: 200 }, 'auth.signout success')).rejects.toThrow('answered before auth.signout success was stored');
+    await expect(proveWaits(app, { ...doesNotWait, status: 200 }, 'auth.signout success')).rejects.toThrow('answered without auth.signout success stored');
     await behind;
   });
 });

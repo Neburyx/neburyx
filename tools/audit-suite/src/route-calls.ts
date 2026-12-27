@@ -3,7 +3,7 @@ import { expect, vi } from 'vitest';
 import { rows } from '../../../services/api/src/testing/database.js';
 import type { Installation, Mode } from '../../../services/api/src/testing/installation.js';
 import { expectNothingMarked, loggedCount, loggedSince } from './marked-events.js';
-import { holdRows, runningBesideHeld } from './refusing.js';
+import { holdRows } from './refusing.js';
 import type { Expected } from './route-events.js';
 
 export type Answer = Awaited<ReturnType<Installation['call']>>;
@@ -132,35 +132,22 @@ export function waitedOn(group: readonly string[], calls: Calls) {
 }
 
 /**
- * Resolves once the database runs nothing but the writers held and whatever waits on their locks, and the application has answered a request made after that: an answer that was not waiting for a
- * held row has arrived by then.
+ * Makes the call while the database keeps one row, written before the answer, from being stored until the answer is in. An answer that waits for the row can then only say that it was not recorded,
+ * once the writer has given up; the call's own answer means it did not wait, however long it took to come.
  */
-async function quiet(app: Installation): Promise<void> {
-  await vi.waitFor(async () => expect(await runningBesideHeld(app.database), 'the database stays busy').toBe(0), { timeout: 30_000, interval: 25 });
-  await app.call(undefined, { method: 'GET', url: '/readyz' });
-}
-
-/** Makes the call while the database keeps one row waiting that is written before the answer: the answer does not arrive until the row is let go. */
 export async function proveWaits(app: Installation, call: Call, written: string): Promise<void> {
   const request = await call.arrange(app);
   await settled(app);
   const hold = await holdRows(app.database, [written]);
-  let answered = false;
-  const asked = Promise.resolve()
-    .then(request)
-    .finally(() => (answered = true));
+  const asked = Promise.resolve().then(request);
   asked.catch(() => undefined);
   try {
-    await vi.waitFor(async () => expect(answered || (await hold.reached()), `no writer of ${written} was seen`).toBe(true), { timeout: 30_000, interval: 25 });
-    await quiet(app);
-    expect(answered, `answered before ${written} was stored`).toBe(false);
+    const answer = await within(asked, 30_000, 'no answer');
+    expect(answer.statusCode, `answered without ${written} stored: ${answer.body}`).toBe(503);
+    expect(answer.body).toContain('AUDIT_UNAVAILABLE');
+    expect(await hold.reached(), `no writer of ${written} was seen`).toBe(true);
   } finally {
     await hold.release();
-    // an answer that was waiting ends before the installation does; whether it came is judged below
-    await within(asked, 30_000, 'no answer').catch(() => undefined);
   }
-  const answer = await within(asked, 1_000, 'no answer');
-  expect(answer.statusCode, answer.body).toBe(call.status);
-  await call.ran?.(answer);
   await settled(app);
 }

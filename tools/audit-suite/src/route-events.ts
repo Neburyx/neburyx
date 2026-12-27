@@ -108,8 +108,10 @@ export function eventProblems(rows: readonly string[], calls: Readonly<Record<st
     const listed = 'events' in rule ? rule.events.map((event) => `${event.name} ${event.path}`) : [];
     const expected = found.success.flatMap(allOf);
     const follows = rules[FOLLOWS[row] ?? ''];
-    const unsaid = found.success.flatMap((call) =>
-      allOf(call).filter((event) => !says(event, allOf(call), rule, rules) && !(follows !== undefined && !STARTS_ONLY.includes(event.action) && says(event, allOf(call), follows, rules))),
+    // what a refused call records as done is the route's own too
+    const done = [...found.success.map((call) => ({ call, events: allOf(call) })), ...(found.refusal ?? []).map((call) => ({ call, events: allOf(call).filter((event) => event.result === 'success') }))];
+    const unsaid = done.flatMap(({ call, events }) =>
+      events.filter((event) => !says(event, allOf(call), rule, rules) && !(follows !== undefined && !STARTS_ONLY.includes(event.action) && says(event, allOf(call), follows, rules))),
     );
     const reached = expected.map((event) => `${event.action} ${event.path}`);
     const beyond = unreached[row] ?? [];
