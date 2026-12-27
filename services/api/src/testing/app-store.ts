@@ -147,7 +147,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       approvals.set(entry.id, { ...entry, status: 'waiting', createdAtMs: now });
       return { usedUp: usedUp.map((held) => held.id) };
     },
-    async claimLookupApproval(id, binding, now) {
+    async claimLookupApproval(id, binding, now, beforeWrite) {
+      await beforeWrite?.();
       const held = approvals.get(id);
       if (held === undefined) return 'unknown';
       if (held.actorId !== binding.actorId || held.investigationId !== binding.investigationId || held.sourceId !== binding.sourceId) return 'other';
@@ -162,7 +163,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     async readPreferences(userId) {
       return preferences.get(userId) ?? {};
     },
-    async writePreferences(userId, written) {
+    async writePreferences(userId, written, beforeWrite) {
+      await beforeWrite?.();
       const stored = { ...(preferences.get(userId) ?? {}), ...written };
       preferences.set(userId, stored);
       return stored;

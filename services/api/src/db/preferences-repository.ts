@@ -5,7 +5,8 @@ export interface PreferenceStore {
   /** The stored preferences of a user, only the keys of the closed list whose stored value is still allowed. */
   readPreferences(userId: string): Promise<Preferences>;
   /** Stores the keys named, leaves every other key as it was, and answers the whole map after the write. */
-  writePreferences(userId: string, preferences: Preferences): Promise<Preferences>;
+  /** `beforeWrite` is asked once the rows are written and held, before they are kept; one that rejects keeps nothing. */
+  writePreferences(userId: string, preferences: Preferences, beforeWrite?: () => Promise<void>): Promise<Preferences>;
 }
 
 interface PreferenceRow {
@@ -27,7 +28,7 @@ export function createPreferenceStore(pool: pg.Pool): PreferenceStore {
   };
   return {
     readPreferences: (userId) => read(pool, userId),
-    async writePreferences(userId, preferences) {
+    async writePreferences(userId, preferences, beforeWrite) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -39,6 +40,7 @@ export function createPreferenceStore(pool: pg.Pool): PreferenceStore {
           );
         }
         const stored = await read(client, userId);
+        await beforeWrite?.();
         await commitTransaction(client);
         return stored;
       } catch (error) {

@@ -3,11 +3,12 @@ import type { RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable } from './status.js';
 import { requireRunGrant, RUN_CANCEL_ACTION } from './lost-access.js';
+import { writeLook } from '../write-look.js';
 
 export interface AgentRunCancelOptions {
   readonly store: AgentRunStore;
   /** The lifecycle's cancel entry. */
-  readonly cancel: (runId: string) => Promise<'cancelled' | 'cancelling' | 'not-in-progress'>;
+  readonly cancel: (runId: string, beforeWrite: () => Promise<void>) => Promise<'cancelled' | 'cancelling' | 'not-in-progress'>;
   /** Ends the runs of a person whose lease has lapsed before the cancel is judged; absent, a lapsed run is cancelled as it is. */
   readonly reap?: (userId: string) => Promise<number>;
 }
@@ -51,8 +52,11 @@ export function createAgentRunCancelRoute(options: AgentRunCancelOptions): Exten
         return { runId, outcome: 'already-ended', state };
       };
       if (!IN_PROGRESS.has(row.state)) return ended(row.state);
-      await request.confirmBeforeKeeping?.();
-      const result = await options.cancel(runId);
+      const look = writeLook(() => request.confirmBeforeKeeping?.());
+      const result = await options.cancel(runId, look.beforeWrite).catch((error: unknown) => {
+        look.throwRefusal();
+        throw error;
+      });
       if (result === 'not-in-progress') return ended((await read()).state);
       // The lifecycle's answer decides the outcome; the reread only names the state, and when it fails the answer stands on its own.
       const after = await read().catch(() => undefined);

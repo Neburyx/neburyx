@@ -564,8 +564,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const body = preferencesWriteRequestSchema.safeParse(request.body);
     if (!noQuerySchema.safeParse(request.query).success || !body.success) throw new AppError('INVALID_REQUEST');
     const principal = principalOf(request);
-    await beforeWriteOf(request)();
-    return preferencesResponseSchema.parse({ preferences: await options.store.writePreferences(principal.id, body.data.preferences) });
+    return preferencesResponseSchema.parse({ preferences: await options.store.writePreferences(principal.id, body.data.preferences, beforeWriteOf(request)) });
   });
   app.get('/v1/ai/status', { exposeHeadRoute: false, config: { permission: 'principal' } }, async () => aiStatusResponseSchema.parse(options.extension?.aiAvailability?.() ?? { ask: { available: false }, summary: { available: false }, assistant: { available: false }, ...(options.agentUnavailable === undefined ? {} : { agent: { available: false, reason: options.agentUnavailable } }) }));
 

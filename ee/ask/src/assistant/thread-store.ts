@@ -79,7 +79,7 @@ export interface AssistantThreadStore {
   /** The caller's own most recent `limit` turns of the investigation with the references they ran and cited, oldest first; none for a caller with no thread. */
   readContext(investigationId: string, userId: string, limit: number): Promise<readonly StoredContextTurn[]>;
   /** Deletes the caller's own thread of the investigation and blanks the text of the model calls of their runs of it, in one transaction; true when a thread was deleted, false when they had none. Another person's thread and another investigation are not touched. */
-  clearOwn(investigationId: string, userId: string): Promise<boolean>;
+  clearOwn(investigationId: string, userId: string, beforeWrite?: () => Promise<void>): Promise<boolean>;
   /** The caller's own threads, newest last turn first (ties by thread id), `limit` of them after the position given: one statement over the application's tables, never the source. Nothing here says whether the investigation may be shown: the application's `chatInvestigations` decides that. */
   listOwn(userId: string, after: ThreadListPosition | undefined, limit: number): Promise<readonly ThreadListRow[]>;
   /** Which of the investigation ids the caller has a thread for: one statement over the application's tables, never the source, naming ids only. A thread exists once a turn was stored and until it is cleared. */
@@ -287,7 +287,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
           ...(row['mask_on'] === false ? { unmasked: true as const } : {}),
         }));
       }),
-    clearOwn: (investigationId, userId) =>
+    clearOwn: (investigationId, userId, beforeWrite) =>
       withClient(async (client) => {
         await client.query('BEGIN');
         let committing = false;
@@ -301,6 +301,7 @@ export function createPgAssistantThreadStore(context: StoreContext, deps: Deps =
           await client.query(BLANK_OWN_CALLS, [investigationId, userId]);
           await client.query(FORGET_OWN_CLEARING, [investigationId, userId]);
           await client.query(BUMP_PERSON_EPOCH, [investigationId, userId]);
+          await beforeWrite?.();
           committing = true;
           await commitTransaction(client);
           return (deleted.rowCount ?? 0) > 0;
@@ -452,8 +453,9 @@ export function createMemoryAssistantThreadStore(options: { readonly failOn?: 'e
         ...(turn.maskOn === false ? { unmasked: true as const } : {}),
       }));
     },
-    async clearOwn(investigationId, userId) {
+    async clearOwn(investigationId, userId, beforeWrite) {
       fail('clear');
+      await beforeWrite?.();
       const name = key(investigationId, userId);
       const had = threads.delete(name);
       cleared.delete(name);

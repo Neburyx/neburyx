@@ -171,6 +171,21 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
 
   const changed = (text: string, values: readonly unknown[]): Promise<boolean> => withClient(async (client) => ((await client.query(text, values)).rows.length > 0));
 
+  /** A write and the look that lets it stand, in one transaction: the look is made while the write holds its rows, and one that rejects keeps nothing. */
+  async function looked(client: ThreadClient, discard: () => void, text: string, values: readonly unknown[], beforeWrite: (() => Promise<void>) | undefined): Promise<boolean> {
+    if (beforeWrite === undefined) return (await client.query(text, values)).rows.length > 0;
+    await client.query('BEGIN');
+    try {
+      const written = (await client.query(text, values)).rows.length > 0;
+      if (written) await beforeWrite();
+      await commitTransaction(client);
+      return written;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(discard);
+      throw error;
+    }
+  }
+
   /** One transaction: the mark is set by a compare-and-set that locks the row, the event is written through the same transaction, and both commit or neither does. A caller that finds the mark already set stores nothing. */
   const marked = (id: string, sql: string, values: readonly unknown[], column: 'close_logged' | 'expiry_logged', write: LoggedWrite): Promise<LogResult> =>
     withClient(async (client, discard) => {
@@ -192,11 +207,11 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     });
 
   return {
-    insert: (run) =>
-      withClient(async (client) => {
+    insert: (run, beforeWrite) =>
+      withClient(async (client, discard) => {
         const values = [run.id, run.userId, run.investigationId, run.sourceId, run.mask, run.policyVersion, run.mappingVersion, run.planVersion, run.limits.reads, run.limits.timeMs, run.limits.steps, run.limits.rows, run.limits.references, run.ownerId, LEASE_MS, JSON.stringify(run.summary), run.patternListVersion ?? '', run.patternsConsidered ?? null];
         for (let attempt = 0; attempt < 2; attempt += 1) {
-          if ((await client.query(INSERT, values)).rows.length > 0) return { status: 'inserted' as const };
+          if (await looked(client, discard, INSERT, values, beforeWrite)) return { status: 'inserted' as const };
           const busy = (await client.query(FIND_BUSY, [run.userId])).rows[0];
           if (busy !== undefined) return { status: 'busy' as const, runId: String(busy['id']) };
           const found = (await client.query('SELECT status, deleted_at FROM investigations WHERE id = $1', [run.investigationId])).rows[0];
@@ -209,7 +224,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     release: (id, ownerId) => changed(RELEASE, [id, ownerId]),
     remove: (id, ownerId) => changed(REMOVE, [id, ownerId]),
     progress: (id, ownerId, usage, summary) => changed(PROGRESS, [id, ownerId, usage.reads, usage.steps, usage.rows, usage.refusedSteps, usage.modelCalls, JSON.stringify(summary), usage.completedCalls]),
-    requestCancel: (id) => changed(REQUEST_CANCEL, [id]),
+    requestCancel: (id, beforeWrite) => withClient((client, discard) => looked(client, discard, REQUEST_CANCEL, [id], beforeWrite)),
     requestDecision: (id, waitId, decision, write) =>
       withClient(async (client, discard) => {
         const lost = async () => {

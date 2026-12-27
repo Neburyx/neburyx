@@ -33,6 +33,7 @@ import {
 import { isAuditComplete, runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
 import { AgentRunStoreError, type AgentRunStore, type DecisionWrite, type LoggedWrite, type RemovalHook } from './run-store.js';
+import { writeLook } from '../write-look.js';
 
 type HostDispatch = ReturnType<typeof createHostDispatch>;
 export type StepRequest = Parameters<HostDispatch['run']>[0];
@@ -480,12 +481,13 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const binding: RunBinding = { userId: request.principalId, investigationId: input.investigationId, ...resolved.scope, patternListVersion: resolved.scope.patternListVersion ?? '' };
     const id = newId();
     const summary = initialSummary(descriptor);
-    // the look at the person is right before the insert, and outside the try below: its refusal is no fault of the store
-    await request.confirmBeforeKeeping?.();
+    // the person is read again inside the insert, while it holds the investigation's row: a refusal of that is no fault of the store
+    const look = writeLook(() => request.confirmBeforeKeeping?.());
     let inserted;
     try {
-      inserted = await store.insert({ ...binding, id, planVersion: descriptor.version, ...(descriptor.patterns === undefined ? {} : { patternsConsidered: descriptor.patterns }), limits: deps.limits, ownerId, summary });
+      inserted = await store.insert({ ...binding, id, planVersion: descriptor.version, ...(descriptor.patterns === undefined ? {} : { patternsConsidered: descriptor.patterns }), limits: deps.limits, ownerId, summary }, look.beforeWrite);
     } catch {
+      look.throwRefusal();
       return { ok: false, code: 'STORE_UNAVAILABLE' };
     }
     if (inserted.status === 'unavailable') {
@@ -1271,15 +1273,17 @@ export function createAgentRuns(deps: AgentRunDeps) {
   };
 
   /** Cancel: on the copy that owns the run it ends it at once as `cancelled` with cause `cancelled-by-user`; on another copy it sets the flag the owner reads at its heartbeat and before its next step (and the reaper honours, if the owner is dead). Answers `not-in-progress` for a run that is not. */
-  const cancel = async (runId: string): Promise<'cancelled' | 'cancelling' | 'not-in-progress'> => {
+  const cancel = async (runId: string, beforeWrite?: () => Promise<void>): Promise<'cancelled' | 'cancelling' | 'not-in-progress'> => {
     const entry = live.get(runId);
     if (entry !== undefined) {
+      // a person's cancel goes on the row first, where they are read again while it is held
+      if (beforeWrite !== undefined) await store.requestCancel(runId, beforeWrite);
       // the answer is what the end committed: a close that failed its audit write ended the run `failed`, and a close that was claimed by another end is still in progress
       const ended = await entry.end('cancelled', 'cancelled-by-user');
       if (ended === undefined) return 'cancelling';
       return ended === 'cancelled' ? 'cancelled' : 'not-in-progress';
     }
-    return (await store.requestCancel(runId)) ? 'cancelling' : 'not-in-progress';
+    return (await store.requestCancel(runId, beforeWrite)) ? 'cancelling' : 'not-in-progress';
   };
 
   /** The access-lost entry the caller of the wait entry calls when a re-authorization fails: the run this process owns ends `cancelled` with cause `access-lost`. A run another copy owns ends at that copy's own check of the bindings at its heartbeat. */

@@ -3,6 +3,7 @@ import { runTraceOf } from './audit-reader.js';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import type { RunRow } from './model.js';
 import { DecisionNotRecordedError, type AgentRunStore, type DecisionWrite, type LoggedWrite } from './run-store.js';
+import { writeLook } from '../write-look.js';
 import { answerable, hidesTypes, shownLabel } from './status.js';
 import { recordLostAccess, requireRunGrant } from './lost-access.js';
 
@@ -159,11 +160,16 @@ export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): E
       if (!checked.ok) return refuse(checked.refusal, refusalOf(checked.refusal), checked.fault);
       if (checked.row.wait.id !== waitId || checked.row.waitDecision !== undefined) return refuse('unavailable');
       const event = eventOf(request, row, RUN_DECISION_ACTION, 'success', { phase: 'decision', runId, waitId, stepKey: checked.row.wait.stepKey, decision });
-      await request.confirmBeforeKeeping?.();
+      // the person is read again inside the write, with the run's row held and ahead of the event
+      const look = writeLook(() => request.confirmBeforeKeeping?.());
       let written: DecisionWrite;
       try {
-        written = await options.decide(runId, waitId, decision, (transaction) => record(event, transaction));
+        written = await options.decide(runId, waitId, decision, async (transaction) => {
+          await look.beforeWrite();
+          await record(event, transaction);
+        });
       } catch (error) {
+        look.throwRefusal();
         if (error instanceof DecisionNotRecordedError) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         throw error;
       }

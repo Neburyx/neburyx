@@ -23,7 +23,7 @@ export interface LookupApprovalStore {
    */
   addLookupApproval(entry: LookupApprovalEntry, now: number, limit: number, beforeWrite?: () => Promise<void>): Promise<{ readonly usedUp: readonly string[] }>;
   /** Claims an approval for the person and place it is bound to: exactly one claim of an identifier succeeds. An expired row is deleted when it is found. */
-  claimLookupApproval(id: string, binding: LookupApprovalBinding, now: number): Promise<LookupApprovalClaim>;
+  claimLookupApproval(id: string, binding: LookupApprovalBinding, now: number, beforeWrite?: () => Promise<void>): Promise<LookupApprovalClaim>;
 }
 
 const at = (ms: number): Date => new Date(ms);
@@ -35,6 +35,17 @@ const COUNT_WAITING = "SELECT count(*)::int AS waiting FROM lookup_approvals WHE
 const INSERT = "INSERT INTO lookup_approvals (id, actor_id, investigation_id, source_id, status, created_at, expires_at) VALUES ($1, $2, $3, $4, 'waiting', $5, $6)";
 const CLAIM = "UPDATE lookup_approvals SET status = 'used' WHERE id = $1 AND actor_id = $2 AND investigation_id = $3 AND source_id = $4 AND status = 'waiting' AND expires_at > $5 RETURNING id";
 const FIND = 'SELECT actor_id, investigation_id, source_id, status, expires_at FROM lookup_approvals WHERE id = $1';
+
+async function claim(client: pg.PoolClient, id: string, binding: LookupApprovalBinding, now: number): Promise<LookupApprovalClaim> {
+  const claimed = await client.query(CLAIM, [id, binding.actorId, binding.investigationId, binding.sourceId, at(now)]);
+  if ((claimed.rowCount ?? claimed.rows.length) > 0) return 'claimed';
+  const found = (await client.query(FIND, [id])).rows[0];
+  if (found === undefined) return 'unknown';
+  if (found['actor_id'] !== binding.actorId || found['investigation_id'] !== binding.investigationId || found['source_id'] !== binding.sourceId) return 'other';
+  if (found['status'] === 'used') return 'used';
+  await client.query('DELETE FROM lookup_approvals WHERE id = $1 AND status = $2', [id, 'waiting']);
+  return 'expired';
+}
 
 export function createLookupApprovalStore(pool: pg.Pool): LookupApprovalStore {
   return {
@@ -57,15 +68,21 @@ export function createLookupApprovalStore(pool: pg.Pool): LookupApprovalStore {
         client.release();
       }
     },
-    async claimLookupApproval(id, binding, now) {
-      const claimed = await pool.query(CLAIM, [id, binding.actorId, binding.investigationId, binding.sourceId, at(now)]);
-      if ((claimed.rowCount ?? claimed.rows.length) > 0) return 'claimed';
-      const found = (await pool.query(FIND, [id])).rows[0];
-      if (found === undefined) return 'unknown';
-      if (found['actor_id'] !== binding.actorId || found['investigation_id'] !== binding.investigationId || found['source_id'] !== binding.sourceId) return 'other';
-      if (found['status'] === 'used') return 'used';
-      await pool.query('DELETE FROM lookup_approvals WHERE id = $1 AND status = $2', [id, 'waiting']);
-      return 'expired';
+    async claimLookupApproval(id, binding, now, beforeWrite) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const claimed = await claim(client, id, binding, now);
+        // asked with the approval's row held, so that it is of the person as they are when the claim is kept
+        await beforeWrite?.();
+        await commitTransaction(client);
+        return claimed;
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
     },
   };
 }

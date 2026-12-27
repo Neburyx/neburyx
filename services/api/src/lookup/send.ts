@@ -104,8 +104,8 @@ export function createLookupSender(deps: Deps): LookupSender {
   }
 
   /** Uses up an approval that can no longer be sent, and refuses it as expired. */
-  async function lapsed(call: { readonly traceId: string; readonly principal: Principal }, approval: Approval): Promise<never> {
-    const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now());
+  async function lapsed(call: { readonly traceId: string; readonly principal: Principal }, approval: Approval, beforeWrite: () => Promise<void>): Promise<never> {
+    const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now(), beforeWrite);
     if (claim === 'expired' || claim === 'claimed') await queued(call, approval, 'expired');
     throw new AppError('CONFLICT', { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES });
   }
@@ -113,8 +113,7 @@ export function createLookupSender(deps: Deps): LookupSender {
   return {
     async deny(call) {
       const { approval, expiresAtMs } = opened(call, call.approvalToken);
-      await call.beforeWrite?.();
-      const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now());
+      const claim = await deps.store.claimLookupApproval(approval.approvalId, { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId }, now(), call.beforeWrite);
       if (claim === 'other') throw invalid();
       if (claim === 'used') throw new AppError('CONFLICT', { reason: 'lookup-approval-used' });
       if (claim === 'expired' || expiresAtMs <= now()) await queued(call, approval, 'expired');
@@ -126,7 +125,16 @@ export function createLookupSender(deps: Deps): LookupSender {
       const { principal, request } = call;
       const { approval, expiresAtMs } = opened(call, request.approvalToken);
       const binding = { actorId: approval.actorId, investigationId: approval.investigationId, sourceId: approval.sourceId };
-      if (expiresAtMs <= now() || !(await stillCurrent(call, approval))) await lapsed(call, approval);
+      const withheld = { resourceType: 'lookup-approval', resourceRef: approval.approvalId, sourceId: approval.sourceId, investigationId: approval.investigationId };
+      // made inside each claim of the approval, so that a person who has changed by then uses none up
+      const unchangedAtClaim = async (): Promise<void> => {
+        call.release?.actsAs(SEND_AUDIT_ACTION);
+        await call.release?.confirm(withheld).catch((error: unknown) => {
+          if (error instanceof AppError && error.code === 'CONFLICT') throw changed();
+          throw error;
+        });
+      };
+      if (expiresAtMs <= now() || !(await stillCurrent(call, approval))) await lapsed(call, approval, unchangedAtClaim);
       if (deps.running.isRunning(principal.id)) throw new AppError('CONFLICT', { reason: 'lookup-running' });
 
       // what the approval was made for must still be what is configured, readable and unchanged, or nothing is sent and nothing says which
@@ -148,14 +156,7 @@ export function createLookupSender(deps: Deps): LookupSender {
       const end = deps.running.begin(principal.id);
       if (end === undefined) throw new AppError('CONFLICT', { reason: 'lookup-running' });
       try {
-        const withheld = { resourceType: 'lookup-approval', resourceRef: approval.approvalId, sourceId: approval.sourceId, investigationId: approval.investigationId };
-        call.release?.actsAs(SEND_AUDIT_ACTION);
-        // asked ahead of the claim too, so that a person who has changed by now uses no approval up
-        await call.release?.confirm(withheld).catch((error: unknown) => {
-          if (error instanceof AppError && error.code === 'CONFLICT') throw changed();
-          throw error;
-        });
-        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now());
+        const claim = await deps.store.claimLookupApproval(approval.approvalId, binding, now(), unchangedAtClaim);
         if (claim === 'other') throw invalid();
         if (claim === 'expired') {
           await queued(call, approval, 'expired');

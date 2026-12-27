@@ -1,6 +1,7 @@
 import { ASSISTANT_CLEAR_OUTCOME_HEADER, ASSISTANT_CLEAR_OUTCOME_UNKNOWN, ExtensionRefusal, type AuditEvent, assistantThreadClearRequestSchema, assistantThreadClearResponseSchema, copyToNotesParamsSchema, type AssistantThreadClearResponse, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { requireThreadSource } from './thread-delivery.js';
 import { AssistantThreadOutcomeUnknownError, type AssistantThreadStore } from './thread-store.js';
+import { writeLook } from '../write-look.js';
 
 const CLEAR_URL = '/v1/assistant/investigations/:id/thread/clear';
 const CLEAR_FAILED = 'assistant-thread.clear-failed';
@@ -46,12 +47,14 @@ export function createAssistantThreadClearRoute(options: ThreadClearRouteOptions
       const store = options.threads();
       if (investigation === undefined || store === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
       await requireThreadSource(request, THREAD_CLEAR_ACTION, investigation);
-      await request.confirmBeforeKeeping?.();
+      // a refusal of the look made inside the clearing is answered as it is: it is no failure of the store
+      const look = writeLook(() => request.confirmBeforeKeeping?.());
       try {
-        const cleared = await store.clearOwn(investigation.id, request.principalId);
+        const cleared = await store.clearOwn(investigation.id, request.principalId, look.beforeWrite);
         await writeEvent(request, investigation, 'success', cleared);
         return { cleared };
       } catch (error) {
+        look.throwRefusal();
         // a commit that failed or was cut off may have deleted the thread: the answer says so with a header, and every other failure rolled back
         if (error instanceof AssistantThreadOutcomeUnknownError) request.setResponseHeader?.(ASSISTANT_CLEAR_OUTCOME_HEADER, ASSISTANT_CLEAR_OUTCOME_UNKNOWN);
         await writeEvent(request, investigation, 'failed');

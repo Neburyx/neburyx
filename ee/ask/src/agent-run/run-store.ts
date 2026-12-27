@@ -77,7 +77,7 @@ interface TakenOver {
 
 export interface AgentRunStore {
   /** Inserts a `running` run, unreleased, with its lease, only while its investigation is open; one run in progress a person: a second answers the ID of the person's own run, and a closed or deleted investigation answers `unavailable`. */
-  insert(run: NewRun): Promise<InsertResult>;
+  insert(run: NewRun, beforeWrite?: () => Promise<void>): Promise<InsertResult>;
   /** Sets `released` by compare-and-set on the owner. */
   release(id: string, ownerId: string): Promise<boolean>;
   /** Deletes a row that was never released. */
@@ -89,7 +89,7 @@ export interface AgentRunStore {
   /** Sets the leads of the record of a run the owner still holds. */
   setLeads(id: string, ownerId: string, leads: readonly AgentRunLead[]): Promise<boolean>;
   /** Sets the cancel flag of a run in progress, on any copy; while the run waits and nothing is decided it also takes the wait's decision, so a decision and a Cancel are one race with one winner. False when the run is not in progress. */
-  requestCancel(id: string): Promise<boolean>;
+  requestCancel(id: string, beforeWrite?: () => Promise<void>): Promise<boolean>;
   /**
    * Writes a decision of the investigator for the named wait of a waiting step to the row, by one compare-and-set on the wait: it wins only while that wait is the row's, nothing is decided and the wait's expiry is still ahead on the
    * store's clock. A loss is answered with its reason, read from the row in the same call. The owner applies a win at its heartbeat or before its next step. With `write`, the decision's event is written in the same transaction: a win
@@ -202,12 +202,9 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       clock += ms;
     },
     drop: (id) => leaveTombstone(id),
-    insert: (run) => {
-      try {
-        check('insert');
-      } catch (error) {
-        return Promise.reject(error);
-      }
+    insert: async (run, beforeWrite) => {
+      check('insert');
+      await beforeWrite?.();
       if (store.closedInvestigations.has(run.investigationId)) return Promise.resolve({ status: 'unavailable', reason: 'closed' });
       const busy = [...rows.values()].find((row) => row.userId === run.userId && inProgress(row));
       if (busy !== undefined) return Promise.resolve({ status: 'busy', runId: busy.id });
@@ -271,8 +268,8 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
       rows.set(id, { ...row, usage, summary });
       return Promise.resolve(true);
     },
-    requestCancel: (id) =>
-      afterWrites(id, () => {
+    requestCancel: (id, beforeWrite) => {
+      const cancel = (): Promise<boolean> => {
         try {
           check('requestCancel');
         } catch (error) {
@@ -282,7 +279,10 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         if (row === undefined || !inProgress(row) || row.closing !== undefined) return Promise.resolve(false);
         rows.set(id, { ...row, cancelRequested: true, waitDecision: row.state === 'waiting' && row.waitDecision === undefined ? 'cancel' : row.waitDecision });
         return Promise.resolve(true);
-      }),
+      };
+      // with no look to make, the cancel keeps its place among the writes of the row
+      return afterWrites(id, beforeWrite === undefined ? cancel : () => beforeWrite().then(cancel));
+    },
     requestDecision: (id, waitId, decision, write) =>
       locked(id, 'requestDecision', async () => {
         const row = rows.get(id);
