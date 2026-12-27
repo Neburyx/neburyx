@@ -1,9 +1,10 @@
+import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { MEMORY_TRANSACTION } from '../testing/memory-transaction.js';
 import { rmSync } from 'node:fs';
 import { exportSchema, type ElementRef } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { expireExports, purgeDeletedInvestigations, removePurgedFiles, type MaintenanceDeps } from '../jobs/maintenance.js';
 import { createLogger } from '../logger.js';
 import { identityHashOf } from '../registry/identity-hash.js';
@@ -909,6 +910,55 @@ describe('the download of a file for a person a type is hidden from', () => {
     expect((await rig.download(id)).statusCode).toBe(200);
     after.gone = true;
     expect((await rig.download(id)).statusCode).toBe(403);
+    await rig.stop();
+  });
+
+  it.each(['details', 'repeat'] as const)('stops the read when the client goes while the %s of a file is being answered', async (asked) => {
+    let hanging = false;
+    let read: AbortSignal | undefined;
+    const rig = await startExportRig({
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }),
+      declaredTypesOf,
+      answer: (call) => {
+        if (!hanging || call.templateId !== 'entity-load-many') return undefined;
+        read = call.signal;
+        return new Promise((resolve) => call.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' })));
+      },
+    });
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    const made = exportSchema.parse((await rig.create(investigation.id, body(), key)).json());
+    hanging = true;
+    await rig.app.listen({ port: 0, host: '127.0.0.1' });
+    const address = rig.app.server.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const request =
+      asked === 'details'
+        ? http.get({ host: '127.0.0.1', port, path: `/v1/exports/${made.id}` })
+        : http.request({ host: '127.0.0.1', port, method: 'POST', path: `/v1/investigations/${investigation.id}/exports`, headers: { 'content-type': 'application/json', 'idempotency-key': key } });
+    request.on('error', () => undefined);
+    if (asked === 'repeat') request.end(JSON.stringify(body()));
+    await vi.waitFor(() => expect(read).toBeDefined());
+    request.destroy();
+    await vi.waitFor(() => expect(read?.aborted).toBe(true));
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+    await rig.stop();
+  });
+
+  it.each(['download', 'details'] as const)('answers the %s with the source\'s error when the refusal cannot be queued', async (asked) => {
+    const after = { down: false };
+    const rig = await startExportRig({
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }),
+      declaredTypesOf,
+      answer: (call) => (after.down && call.templateId === 'entity-load-many' ? { status: 'unavailable', reason: 'database' } : undefined),
+      failAudit: (action) => after.down && action === 'export.download',
+      directAudit: true,
+    });
+    const { record } = await ready(rig);
+    after.down = true;
+    const response = asked === 'download' ? await rig.download(record.id) : await rig.get(record.id);
+    expect({ status: response.statusCode, body: response.json() }).toMatchObject({ status: 503, body: { error: { code: 'SOURCE_UNAVAILABLE', retryable: true } } });
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
     await rig.stop();
   });
 

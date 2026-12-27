@@ -1057,7 +1057,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             const made = createExportResponseSchema.safeParse(response);
             // the header of a picture states how many items are shown; a file's record is told again only while everything the file names still comes back
             if (!made.success || made.data.format === 'png') return false;
-            return exportService.showsFile({ traceId: request.id, principal, id: made.data.id }, under);
+            return exportService.showsFile({ traceId: request.id, principal, id: made.data.id, signal: signalOf(request) }, under);
           }, stillReadable: async () => {
             // a replay never reaches the work, so what a role may not make is asked here too, under the refusal the route gives it
             if (body.data.kind === 'table-csv' && principal.role === 'viewer') throw new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' });
@@ -1077,7 +1077,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         const params = profileParamsSchema.safeParse(request.params);
         if (!noQuerySchema.safeParse(request.query).success || !params.success) throw new AppError('INVALID_REQUEST');
         const principal = principalOf(request);
-        return exportRecordSchema.parse(await exportService.get({ traceId: request.id, principal: principal, id: params.data.id }));
+        return exportRecordSchema.parse(await exportService.get({ traceId: request.id, principal: principal, id: params.data.id, signal: signalOf(request) }));
       });
 
       app.get('/v1/exports/:id/download', { exposeHeadRoute: false, config: { permission: 'principal', changesOnRead: true } }, async (request, reply) => {

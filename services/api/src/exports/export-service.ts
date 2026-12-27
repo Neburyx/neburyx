@@ -80,10 +80,10 @@ interface ExportDownload {
 
 export interface ExportService {
   create(call: CreateExportCall): Promise<CreateExportResponse>;
-  get(call: { readonly traceId: string; readonly principal: Principal; readonly id: string }): Promise<ExportRecord>;
+  get(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal }): Promise<ExportRecord>;
   download(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal }): Promise<ExportDownload>;
   /** Whether the record of a file of theirs may be told again to a person a type is hidden from: everything the file names still comes back to them. */
-  showsFile(call: { readonly traceId: string; readonly principal: Principal; readonly id: string }, under: { readonly restriction: Restriction; readonly policyVersion: string }): Promise<boolean>;
+  showsFile(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal }, under: { readonly restriction: Restriction; readonly policyVersion: string }): Promise<boolean>;
 }
 
 type DownloadRefusal = 'access-changed' | 'export-source-changed' | 'export-not-allowed';
@@ -306,6 +306,7 @@ export function createExportService(deps: Deps): ExportService {
       return heldRefusal(call, row.heldReferences, investigation.sourceId, judged.restriction, judged.policyVersion);
     };
     return answered().catch(async (error: unknown) => {
+      // the failure that stopped the check is the answer, whatever becomes of its event
       await recordDownloadRefusal(call, row, investigation.sourceId, 'refused');
       throw error;
     });
