@@ -269,6 +269,43 @@ describe('the provider of one person', () => {
     expect(after.dispatched).toBe('yes');
   });
 
+  it('asks before the dispatch once the connection is verified and before anything of the request is written, and writes nothing when that refuses', async () => {
+    reset();
+    const refusal = new Error('the person may not send this');
+    const read = { bytes: 0, dispatched: 'no' as LookupDispatchState };
+    const [secured, started] = [standin.secured.count, standin.started.count];
+    const seen: unknown[] = [];
+    const beforeDispatch = async (): Promise<void> => {
+      await expect.poll(() => standin.secured.count).toBe(secured + 1);
+      // long enough for anything written with the connection to have arrived
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      seen.push(read.dispatched, standin.started.count - started);
+      throw refusal;
+    };
+    await expect(createLookupTransport(standinDeps()).send({ destination: destination(), parameters: request.parameters, signal: new AbortController().signal, read, beforeDispatch })).rejects.toBe(refusal);
+    expect(seen).toEqual(['no', 0]);
+    expect([read.dispatched, standin.started.count - started]).toEqual(['no', 0]);
+  });
+
+  it('says nothing left when the connection drops while that look is still running, also once the look has passed', async () => {
+    reset();
+    const read = { bytes: 0, dispatched: 'no' as LookupDispatchState };
+    const [secured, started] = [standin.secured.count, standin.started.count];
+    let pass: () => void = () => undefined;
+    let passed = false;
+    const beforeDispatch = async (): Promise<void> => {
+      await expect.poll(() => standin.secured.count).toBe(secured + 1);
+      standin.drop();
+      await new Promise<void>((resolve) => (pass = resolve));
+      passed = true;
+    };
+    expect(await createLookupTransport(standinDeps()).send({ destination: destination(), parameters: request.parameters, signal: new AbortController().signal, read, beforeDispatch })).toEqual({ status: 'unavailable', code: 'connect-failed' });
+    pass();
+    await expect.poll(() => passed).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect([read.dispatched, standin.started.count - started]).toEqual(['no', 0]);
+  });
+
   it('leaves it unknown when the connection is up and a cancel lands before the write is flushed', async () => {
     reset();
     const stop = new AbortController();

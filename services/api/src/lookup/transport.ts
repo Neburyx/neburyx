@@ -53,7 +53,7 @@ interface TransportCall {
   readonly signal: AbortSignal;
   /** Filled as the request goes: the bytes read from the destination so far, decoded, so a cut-short read still says how much was read, and whether the request had been fully written to it. */
   readonly read?: { bytes: number; dispatched: LookupDispatchState };
-  /** Asked when everything else is ready, as the last thing before the request is sent: a rejection sends nothing and is what `send` rejects with. */
+  /** Asked once the verified connection is up, as the last thing before the request is written to it: a rejection sends nothing and is what `send` rejects with. */
   readonly beforeDispatch?: () => Promise<void>;
 }
 
@@ -133,18 +133,36 @@ function exchange(call: TransportCall, deps: TransportDeps, address: string, url
         response.on('error', (error) => reject(error));
       },
     );
-    request.on('error', (error) => reject(error));
-    // `unknown` once the verified connection is up (the request is written to it at once, but nothing confirms it), `yes` once the write is flushed; before the connection nothing could have left
+    // the connection failed or closed: nothing can be written to it from then on
+    let gone = false;
+    request.on('error', (error) => {
+      gone = true;
+      reject(error);
+    });
+    // the request is written only once the verified connection is up and the look before the dispatch has passed, so that none of the connection's setup lies between that look and the payload
+    const write = (): void => {
+      // the look may have outlasted the request's time, the person's patience or the connection
+      if (signal.aborted || gone) return;
+      // `unknown` from here (the request is written to the connection at once, but nothing confirms it), `yes` once the write is flushed; before this nothing could have left
+      if (call.read !== undefined && call.read.dispatched === 'no') call.read.dispatched = 'unknown';
+      // marking it may have ended the request
+      if (!signal.aborted) request.end(body, 'utf8');
+    };
     request.on('socket', (socket) =>
       void socket.once('secureConnect', () => {
-        if (call.read !== undefined && call.read.dispatched === 'no') call.read.dispatched = 'unknown';
+        void Promise.resolve(call.beforeDispatch?.()).then(write, (error: unknown) => {
+          reject(new Refused(error));
+          request.destroy();
+        });
       }),
     );
     request.on('finish', () => {
       if (call.read !== undefined) call.read.dispatched = 'yes';
     });
-    request.on('close', () => agent.destroy());
-    request.end(body, 'utf8');
+    request.on('close', () => {
+      gone = true;
+      agent.destroy();
+    });
   });
 }
 
@@ -210,11 +228,6 @@ export function createLookupTransport(deps: TransportDeps = {}): LookupTransport
     const body = canonicalJson(call.parameters);
     const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Accept-Encoding': 'identity', Host: url.host, 'User-Agent': USER_AGENT, Connection: 'close' };
     if (credential !== undefined) headers['Authorization'] = `Bearer ${credential}`;
-    await call.beforeDispatch?.().catch((error: unknown) => {
-      throw new Refused(error);
-    });
-    // the look may have outlasted the request's time or the person's patience
-    if (signal.aborted) throw signal.reason;
     const answer = await exchange(call, deps, address, url, literal, body, headers, signal);
     return answerOf(destination, answer, now());
   }

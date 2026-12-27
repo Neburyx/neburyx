@@ -24,6 +24,12 @@ export interface Standin {
   readonly requests: Recorded[];
   /** Replaces what the stand-in does with a request; the default answers a plain `not-found`. */
   handle(handler: Handler): void;
+  /** Connections whose TLS handshake the stand-in has completed. */
+  readonly secured: { count: number };
+  /** Requests whose first bytes the stand-in has read, whole or not. */
+  readonly started: { count: number };
+  /** Closes every open connection. */
+  drop(): void;
   /** Connections that were closed before the stand-in answered. */
   readonly aborted: { count: number };
   close(): Promise<void>;
@@ -40,10 +46,13 @@ export async function startStandin(): Promise<Standin> {
   const { key, cert } = certificate(folder);
   const requests: Recorded[] = [];
   const aborted = { count: 0 };
+  const secured = { count: 0 };
+  const started = { count: 0 };
   let handler: Handler = (_request, response) => {
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ status: 'not-found' }));
   };
   const server: Server = createServer({ key, cert }, (request, response) => {
+    started.count += 1;
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -55,6 +64,7 @@ export async function startStandin(): Promise<Standin> {
       handler(request, response, recorded);
     });
   });
+  server.on('secureConnection', () => void (secured.count += 1));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   return {
@@ -62,6 +72,9 @@ export async function startStandin(): Promise<Standin> {
     ca: cert,
     requests,
     aborted,
+    secured,
+    started,
+    drop: () => server.closeAllConnections(),
     handle: (next) => {
       handler = next;
     },
