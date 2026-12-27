@@ -4573,6 +4573,7 @@ export const mutants: readonly Mutant[] = [
       failure: 'to have a length of 1 but got 2',
     }],
   },
+  // the labels of the investigations and the version of the source each refuse this list, so neither can be seen without the other
   {
     id: 'the-list-of-one-investigation-of-a-refused-source-is-answered',
     edits: [{

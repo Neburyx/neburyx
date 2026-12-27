@@ -59,7 +59,7 @@ The command exits 0 only when every mutant that ran is caught.
 |---|---|
 | `CAUGHT` | every named case failed, with the failure the mutant records |
 | `SURVIVED` | a named case still passes: no test holds the check |
-| `ERROR` | the run says nothing about the check: the text to replace is not in the file exactly once, the changed file does not load, no case loads it, a case did not run or failed in another way, or the run took too long |
+| `ERROR` | the run says nothing about the check: the text to replace is not in the file exactly once, the changed file does not load, no case loads it, a case did not run or failed in another way, also beside the recorded one, something failed outside the tests, or the run took too long |
 
 ### Adding a mutant
 

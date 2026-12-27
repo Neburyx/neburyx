@@ -106,6 +106,16 @@ describe('a run of the mutants', () => {
     expect((await outcomeOf(guard('', {}, [at('the first asking')]))).status).toBe('caught');
   });
 
+  it.each([
+    ['a teardown of the case fails too', 'a refusal that is torn down', 'torn down', 'the teardown failed'],
+    ['a teardown of its suite fails too', 'a refusal whose suite is torn down', 'suite torn down', 'the suite teardown failed'],
+    ['it leaves a rejection behind', 'a refusal that leaves work behind', 'work behind', 'left behind'],
+  ])('is an error, never caught, when a case fails as recorded and %s', async (_name, suite, label, also) => {
+    const outcome = await outcomeOf(guard('', {}, [{ ...guardCase, suite, failure: `${label}: expected 200 to be 404` }]));
+    expect(outcome.status).toBe('error');
+    expect(outcome.notes).toContain(also);
+  });
+
   it('is an error when a case is answered by an internal error, unless the mutant names the backstop', async () => {
     const cases: readonly Case[] = [{ ...guardCase, failure: 'expected 500 to be 404' }];
     const crashed = await outcomeOf(guard('return 500;', {}, cases));

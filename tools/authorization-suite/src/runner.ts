@@ -6,9 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import ts from 'typescript';
 import { edited } from './edit.ts';
+import { OUTSIDE } from './outside.ts';
 import type { Case, Mutant } from './types.ts';
 
 export const CONFIG = fileURLToPath(new URL('./mutation.config.ts', import.meta.url));
+const OUTSIDE_REPORTER = fileURLToPath(new URL('./outside-reporter.ts', import.meta.url));
 
 export interface Options {
   readonly repository: string;
@@ -98,13 +100,13 @@ export function problemsOf(mutant: Mutant, repository: string): string[] {
 
 interface Result {
   readonly status: string;
-  readonly failure: string;
+  readonly failures: readonly string[];
 }
 
 interface Ran {
   /** By file and full name; a name two tests have is listed with both. */
   readonly results: ReadonlyMap<string, readonly Result[]>;
-  /** Files that did not load, and runs that gave no report. */
+  /** Files that did not load, runs that gave no report, and errors outside every test. */
   readonly broken: readonly string[];
   readonly applied: ReadonlySet<string>;
   readonly timedOut: boolean;
@@ -172,11 +174,12 @@ async function run(cases: readonly Case[], mutant: Mutant | undefined, options: 
       const env: NodeJS.ProcessEnv = { ...process.env, NBX_MUTATION_REPOSITORY: repository };
       delete env['NBX_MUTANT'];
       if (mutant !== undefined) env['NBX_MUTANT'] = JSON.stringify({ id: mutant.id, edits: mutant.edits });
-      const args = ['run', '--config', options.config ?? CONFIG, '--root', '.', ...files, '-t', pattern, '--reporter=json', `--outputFile=${report}`];
+      const args = ['run', '--config', options.config ?? CONFIG, '--root', '.', ...files, '-t', pattern, '--reporter=json', `--reporter=${OUTSIDE_REPORTER}`, `--outputFile=${report}`];
       const ran = await start(join(repository, root, 'node_modules/.bin/vitest'), args, join(repository, root), env, options);
       options.signal?.throwIfAborted();
       timedOut ||= ran.timedOut;
       for (const edit of mutant?.edits ?? []) if (ran.output.includes(`[mutant-applied] ${edit.file}\n`)) applied.add(edit.file);
+      for (const line of ran.output.split('\n')) if (line.startsWith(OUTSIDE)) broken.push(`${root}: failed outside its tests: ${stripVTControlCharacters(line.slice(OUTSIDE.length))}`);
       if (!existsSync(report)) {
         broken.push(`${root}: no report\n${ran.output.slice(-2000)}`);
         continue;
@@ -189,7 +192,7 @@ async function run(cases: readonly Case[], mutant: Mutant | undefined, options: 
         if (file.status === 'failed' && file.assertionResults.length === 0) broken.push(`${name} did not load: ${stripVTControlCharacters(file.message ?? '').split('\n')[0] ?? ''}`);
         for (const test of file.assertionResults) {
           const key = keyOf(name, [...test.ancestorTitles, test.title].join(' > '));
-          results.set(key, [...(results.get(key) ?? []), { status: test.status, failure: stripVTControlCharacters(test.failureMessages?.[0] ?? '') }]);
+          results.set(key, [...(results.get(key) ?? []), { status: test.status, failures: (test.failureMessages ?? []).map((each) => stripVTControlCharacters(each)) }]);
         }
       }
     } finally {
@@ -211,11 +214,13 @@ function verdict(each: Case, mutant: Mutant, ran: Ran): { readonly status: Outco
   if (found.length > 1) return { status: 'error', note: `${about} is the name of ${found.length} tests` };
   if (result.status === 'passed') return { status: 'survived', note: `${about} still passes` };
   if (result.status !== 'failed') return { status: 'error', note: `${about} did not run (${result.status})` };
-  // the message without its stack, whose line numbers are not answers
-  const message = result.failure.split(/\n\s+at /)[0] ?? '';
-  const shown = (message.split('\n')[0] ?? '').slice(0, 300);
-  if (!message.startsWith('AssertionError') || !message.includes(each.failure)) return { status: 'error', note: `${about} failed another way: ${shown}` };
-  if (mutant.backstop !== true && INTERNAL.test(message)) return { status: 'error', note: `${about} was answered by an internal error: ${shown}` };
+  // each message without its stack, whose line numbers are not answers; a second one, of a teardown say, is judged as the first
+  const messages = result.failures.map((each) => each.split(/\n\s+at /)[0] ?? '');
+  const shown = (message: string) => (message.split('\n')[0] ?? '').slice(0, 300);
+  const other = messages.find((message) => !message.startsWith('AssertionError') || !message.includes(each.failure));
+  if (messages.length === 0 || other !== undefined) return { status: 'error', note: `${about} failed another way: ${shown(other ?? '')}` };
+  const internal = mutant.backstop === true ? undefined : messages.find((message) => INTERNAL.test(message));
+  if (internal !== undefined) return { status: 'error', note: `${about} was answered by an internal error: ${shown(internal)}` };
   return { status: 'caught' };
 }
 
