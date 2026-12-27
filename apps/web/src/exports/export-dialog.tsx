@@ -28,7 +28,7 @@ import { releasesKept, saveArrived, saveKept, type Released } from '../access/fi
 import { judge, type Held } from '../access/gate.js';
 import { useRows } from '../access/list-held.js';
 import { readPackSummary } from '../access/packs-held.js';
-import { askedOnce, heldAccessOf, isOutOfDate, useHeld } from '../access/held-access.js';
+import { askedOnce, heldAccessOf, isOutOfDate, tagsKeyOf, useHeld } from '../access/held-access.js';
 import type { Made, OutOfDate } from '../access/held-made.js';
 import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
 import { pictureForPack } from './pack-picture.js';
@@ -111,7 +111,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const asked = useRef<Made | undefined>(undefined);
   const held = useHeld(state, stored !== undefined || outcome.kind === 'withheld' ? asked.current : undefined);
   const key = useRef(newExportKey());
-  const picture = useRef<{ readonly key: string; readonly mask: boolean; readonly image: string | undefined } | undefined>(undefined);
+  // the picture drawn for a key, and the access it was drawn under
+  const picture = useRef<{ readonly key: string; readonly mask: boolean; readonly under: string | undefined; readonly image: string | undefined } | undefined>(undefined);
   const dialog = useRef<HTMLDivElement>(null);
   const headingId = useId();
   const previewId = useId();
@@ -255,11 +256,11 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     }
   };
 
-  const pictureOf = async (refs: Parameters<typeof readMaskedView>[2]): Promise<string | undefined> => {
+  const pictureOf = async (refs: Parameters<typeof readMaskedView>[2], under: string | undefined): Promise<string | undefined> => {
     const drawn = picture.current;
     if (drawn?.key === key.current) {
-      if (drawn.mask === maskOn) return drawn.image;
-      // the request changes with the setting, so it is sent under a key of its own
+      if (drawn.mask === maskOn && drawn.under === under) return drawn.image;
+      // the request changes with the setting or the access, so it is sent under a key of its own
       key.current = newExportKey();
     }
     const given = key.current;
@@ -277,13 +278,13 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     const image = bytes === undefined ? undefined : base64Of(bytes);
     // the floor arrived while it was drawn: the drawing may show what the pack must not
     if (!maskOn && state.maskLocked.getState()) return undefined;
-    picture.current = { key: given, mask: maskOn, image };
+    picture.current = { key: given, mask: maskOn, under, image };
     return image;
   };
 
   const sendPack = async (id: string, made: Made): Promise<void> => {
     const request = packRequestOf(state.visibleGraph(), maskOn);
-    const image = await pictureOf(request);
+    const image = await pictureOf(request, tagsKeyOf(made.under));
     // judged after the drawing, which takes as long as the canvas needs: nothing drawn under other access leaves
     const { withheld } = await judge(state, client, made, { refs: request, mask: maskOn });
     if (withheld === 'unchecked') {

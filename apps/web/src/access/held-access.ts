@@ -90,3 +90,21 @@ export function useOffers(): { readonly offerable: (sourceId: string) => boolean
 /** Whether a type is restricted for the person on the source; a source that gives no tag for now is not judged. */
 export const useRestricted = (state: ClientState | undefined, sourceId: string | null | undefined): boolean =>
   useStoreSelector(state === undefined ? UNREAD : heldAccessOf(state).record, ({ me }) => me?.sources.some((source) => source.sourceId === sourceId && (source as { readonly reusable?: boolean }).reusable === false && heldUnderOf(source) !== undefined) ?? false);
+
+/**
+ * Whether a row the server listed from a source may be drawn: under the access it was read under, and, where a type is restricted for the person, only from a reading that is not being made again. A row of a source the record no longer lists is as the server gave it.
+ */
+export function useListedRows(): { readonly mayDraw: (row: { readonly sourceId: string }, latest: boolean) => boolean; readonly reread: () => void } {
+  const state = useClientStateWhenProvided();
+  const access = state === undefined ? undefined : heldAccessOf(state);
+  useStoreSelector(access?.record ?? UNREAD, (record) => record);
+  return {
+    mayDraw: (row, latest) => {
+      if (access === undefined) return true;
+      if (!latest && access.restricted(row.sourceId)) return false;
+      if (access.standing({ sourceId: row.sourceId, under: heldUnderOf(row) }) === 'current') return true;
+      return access.tagsOf(row.sourceId) === undefined && access.offerable(row.sourceId);
+    },
+    reread: () => access?.reread(),
+  };
+}

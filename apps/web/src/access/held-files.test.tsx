@@ -324,18 +324,20 @@ describe('the evidence packs listed, when access changes', () => {
 
 describe('the recent entries of Home, when access changes', () => {
   const TITLE = 'Entry titled from a source';
-  const read = async (): Promise<ApiResult<InvestigationListResponse>> => {
+  const read = async (tags = TAGS): Promise<ApiResult<InvestigationListResponse>> => {
     const answered = await pagedClient(rowsOf(1), viewsOf(1)).client.listInvestigations(5);
-    return answered.ok ? { ok: true, value: { ...answered.value, items: rowsOf(1).map((item) => ({ ...item, title: TITLE, sourceId: 'a' })) } } : answered;
+    return answered.ok ? { ok: true, value: { ...answered.value, items: rowsOf(1).map((item) => under({ ...item, title: TITLE, sourceId: 'a' }, tags)) } } : answered;
   };
 
   it('are dropped and asked for again on a change, and not offered while the source has no tag', async () => {
     const state = createClientState();
-    const lists = vi.fn(read);
+    let tags = TAGS;
+    const lists = vi.fn(() => read(tags));
     renderApp('/', fakeClient({ listInvestigations: lists }), state);
     const record = heldRecord(state);
     await screen.findByText(TITLE);
     const before = lists.mock.calls.length;
+    tags = OTHER_ALLOWANCE;
     await record.change(OTHER_ALLOWANCE);
     expect(lists.mock.calls.length).toBe(before + 1);
     await record.change(undefined);
@@ -343,6 +345,16 @@ describe('the recent entries of Home, when access changes', () => {
     await record.change(OTHER_ALLOWANCE);
     expect(await screen.findByText(TITLE)).toBeTruthy();
     expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
+  });
+
+  it('are drawn only under the access they were read under', async () => {
+    const state = createClientState();
+    renderApp('/', fakeClient({ listInvestigations: () => read() }), state);
+    const record = heldRecord(state);
+    await screen.findByText(TITLE);
+    await record.change(OTHER_ALLOWANCE);
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(screen.getByRole('button', { name: HELD_RETRY })).toBeTruthy();
   });
 });
 

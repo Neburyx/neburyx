@@ -3,7 +3,7 @@ import type { SourceProfile } from '@neburyx/contracts';
 import type { RequestState } from '../api/use-request.js';
 import { offersRetry, FailureNotice } from '../failure-notice.js';
 import { answeredData, useShellData } from '../shell/shell-data.js';
-import { useOffers } from '../access/held-access.js';
+import { useListedRows } from '../access/held-access.js';
 import { HeldUnavailable } from '../access/held-notice.js';
 import { HOME_COPY, MORE_THAN_SHOWN } from './copy.js';
 import { useRecent, useRecentState } from './recent-context.js';
@@ -23,7 +23,7 @@ export function RecentList() {
   const { list: state, profiles } = useRecentState();
   const sources = answeredData(useShellData().sources)?.items;
   const now = Date.now();
-  const access = useOffers();
+  const rows = useListedRows();
 
   const data = state.phase === 'ready' || state.phase === 'loading' ? state.data : undefined;
   const failure = state.phase === 'failed' || state.phase === 'ready' ? state.failure : undefined;
@@ -67,11 +67,16 @@ export function RecentList() {
               <ul className="recent-rows">
                 {data.items.map((item) =>
                   // the row's words are the source's: while it may not be offered the row says only that
-                  access.offerable(item.sourceId) ? (
+                  rows.mayDraw(item, state.phase === 'ready' && failure === undefined) ? (
                     <RecentRow key={item.id} item={item} now={now} source={sources?.find((candidate) => candidate.id === item.sourceId)} profile={usableProfile(profiles.get(item.sourceId))} />
                   ) : (
                     <li key={item.id} className="recent-row">
-                      <HeldUnavailable onRetry={access.reread} />
+                      <HeldUnavailable
+                        onRetry={() => {
+                          rows.reread();
+                          recent.reload();
+                        }}
+                      />
                     </li>
                   ),
                 )}
