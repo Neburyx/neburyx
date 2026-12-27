@@ -13,6 +13,7 @@ const stepSchema = z.object({
   run: z.string().optional(),
   with: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
   env: z.record(z.string(), z.string()).optional(),
+  shell: z.unknown().optional(),
   'timeout-minutes': z.number().optional(),
 });
 const jobSchema = z.object({
@@ -23,16 +24,31 @@ const jobSchema = z.object({
   'runs-on': z.string(),
   'timeout-minutes': z.number().optional(),
   env: z.record(z.string(), z.string()).optional(),
+  defaults: z.unknown().optional(),
   strategy: z.object({ 'fail-fast': z.boolean().optional(), matrix: z.record(z.string(), z.array(z.string())) }).optional(),
   steps: z.array(stepSchema),
 });
 const workflowSchema = z.object({
   on: z.object({ push: z.object({ branches: z.array(z.string()).optional(), tags: z.unknown().optional(), 'tags-ignore': z.unknown().optional() }).passthrough(), pull_request: z.unknown() }),
   permissions: z.record(z.string(), z.string()),
+  defaults: z.unknown().optional(),
   jobs: z.record(z.string(), jobSchema),
 });
 
-const workflow = workflowSchema.parse(parse(readFileSync(join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8')));
+const workflowText = readFileSync(join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
+const workflow = workflowSchema.parse(parse(workflowText));
+
+/** What could leave a run out or let a failed command pass: a filter on what starts a run, and a shell of the workflow's own. */
+function waysOut(of: z.infer<typeof workflowSchema>): string[] {
+  const found = Object.keys(of.on.push).filter((key) => key !== 'branches').map((key) => `on.push.${key}`);
+  if (of.on.pull_request !== null) found.push('on.pull_request');
+  if (of.defaults !== undefined) found.push('defaults');
+  for (const [name, job] of Object.entries(of.jobs)) {
+    if (job.defaults !== undefined) found.push(`${name}.defaults`);
+    if (job.steps.some((step) => step.shell !== undefined)) found.push(`${name}: a step's shell`);
+  }
+  return found;
+}
 const rootScripts = z
   .object({ scripts: z.record(z.string(), z.string()) })
   .parse(JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))).scripts;
@@ -56,6 +72,22 @@ describe('CI workflow', () => {
     expect(workflow.on.push.branches).toEqual(['**']);
     expect(workflow.on.push.tags).toBeUndefined();
     expect(workflow.on.push['tags-ignore']).toBeUndefined();
+  });
+
+  it('starts for every change and runs each command in the shell the runner gives it', () => {
+    expect(waysOut(workflow)).toEqual([]);
+  });
+
+  it.each([
+    ['a push is filtered by its paths', "    branches: ['**']\n", "    branches: ['**']\n    paths: ['apps/**']\n", 'on.push.paths'],
+    ['a push leaves paths out', "    branches: ['**']\n", "    branches: ['**']\n    paths-ignore: ['docs/**']\n", 'on.push.paths-ignore'],
+    ['a pull request is filtered by its paths', '  pull_request:\n', "  pull_request:\n    paths: ['apps/**']\n", 'on.pull_request'],
+    ['the workflow sets a shell', '\njobs:\n', '\ndefaults:\n  run:\n    shell: sh {0} || true\n\njobs:\n', 'defaults'],
+    ['a job sets a shell', '  lint:\n', '  lint:\n    defaults:\n      run:\n        shell: sh {0} || true\n', 'lint.defaults'],
+    ['a step sets a shell', '      - run: pnpm lint\n', '      - run: pnpm lint\n        shell: sh {0} || true\n', "lint: a step's shell"],
+  ])('would tell when %s', (_name, find, replace, found) => {
+    expect(workflowText.split(find)).toHaveLength(2);
+    expect(waysOut(workflowSchema.parse(parse(workflowText.replace(find, replace))))).toEqual([found]);
   });
 
   it('asks only for read access to the contents', () => {
