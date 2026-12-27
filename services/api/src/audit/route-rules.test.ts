@@ -101,7 +101,7 @@ async function signInAppOf(mode: 'sso' | 'user_based') {
 beforeAll(async () => {
   const withAi = await boot({ ...PROVIDER, [AGENT_ENABLED_VARIABLE]: 'on', NEBURYX_CONFIG: withSource, NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) }, { appStore: memoryAppStore() });
   keyedRoutes = (withAi.extension.routeGroups ?? []).flatMap((group) => group.routes.filter((route) => route.idempotent !== undefined).map((route) => `${route.method} ${route.url}`));
-  refusalActions = Object.fromEntries((withAi.extension.routeGroups ?? []).flatMap((group) => group.routes.flatMap((route) => (route.refusalAction === undefined ? [] : [[`${route.method} ${route.url}`, route.refusalAction]]))));
+  refusalActions = Object.fromEntries([...(withAi.extension.routeGroups ?? []), ...(createEvidenceExtension().routeGroups ?? [])].flatMap((group) => group.routes.flatMap((route) => (route.refusalAction === undefined ? [] : [[`${route.method} ${route.url}`, route.refusalAction]]))));
   const apps = [await appWith({}), await signInAppOf('sso'), await signInAppOf('user_based'), appOf(withAi)];
   routes = apps.flatMap((app) => registeredRoutesOf(app));
   await Promise.all(apps.map((app) => app.close()));
@@ -126,6 +126,8 @@ describe('the action of a refused read of an extension route', () => {
       'GET /v1/agent/investigations/:id/runs/:runId/checked-list': 'checked-list.read',
       'POST /v1/investigations/:id/checked-lists': 'checked-list.save',
       'GET /v1/investigations/:id/checked-list': 'checked-list.read',
+      'GET /v1/evidence-packs/:id': 'evidence.pack.read',
+      'GET /v1/evidence-packs/:id/download': 'evidence.pack.download',
     });
   });
 

@@ -235,6 +235,7 @@ export function createPackReadRoute(deps: PackRoutesDeps): ExtensionRoute {
     responseSchema: evidencePackSummarySchema,
     answerTags: 'answer',
     lostAccessReason: 'pack-access-changed',
+    refusalAction: READ_AUDIT_ACTION,
     async handler(request): Promise<EvidencePackSummary> {
       const opened = await openFor(request, deps, READ_AUDIT_ACTION);
       await storeSuccess(request, deps, READ_AUDIT_ACTION, opened);
@@ -256,6 +257,7 @@ export function createPackDownloadRoute(deps: PackRoutesDeps): ExtensionRoute {
     responseSchema: evidencePackFileSchema,
     download: true,
     lostAccessReason: 'pack-access-changed',
+    refusalAction: DOWNLOAD_AUDIT_ACTION,
     async handler(request): Promise<{ readonly bytes: Uint8Array; readonly filename: string; readonly mediaType: 'application/zip' }> {
       const opened = await openFor(request, deps, DOWNLOAD_AUDIT_ACTION);
       await storeSuccess(request, deps, DOWNLOAD_AUDIT_ACTION, opened);
