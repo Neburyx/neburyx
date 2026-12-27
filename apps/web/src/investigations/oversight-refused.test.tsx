@@ -1,7 +1,7 @@
 import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { MeResponse, OversightListItem, OversightListResponse } from '@neburyx/contracts';
+import type { InvestigationListItem, MeResponse, OversightListItem, OversightListResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { pagedClient, rowsOf } from '../investigations-page/page-fixtures.js';
 import { useReloadMeWhenProvided } from '../shell/shell-data.js';
@@ -9,7 +9,7 @@ import { createClientState } from '../state/client-state.js';
 import { renderApp, stubFactory } from '../test-utils.js';
 import { createSlotRegistry } from '../workspace/slots.js';
 import { NOT_FOUND_TITLE, REFUSED_SOURCE_TITLE } from './messages.js';
-import { oversightOf, reviewer, THEIRS } from './oversight-test-data.js';
+import { oversightOf, reviewer, tagsOfSource, THEIRS } from './oversight-test-data.js';
 import { INVESTIGATION_B } from './test-data.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
@@ -50,7 +50,7 @@ function server(row: OversightListItem = theirRow()) {
     listOversightPage: async () => (asked.push('oversight list'), world.list ?? { ok: true, value: listOf(world.rows) }),
     readOversight: async (id) => (asked.push(`oversight ${id}`), world.open),
   };
-  const { client, recorded } = pagedClient(rowsOf(2), [], overrides);
+  const { client, recorded } = pagedClient(rowsOf(2, (index) => tagsOfSource(index % 2 === 0 ? 'source-a' : 'source-b') as Partial<InvestigationListItem>), [], overrides);
   return {
     client,
     recorded,

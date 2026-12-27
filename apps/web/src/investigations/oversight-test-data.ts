@@ -13,9 +13,12 @@ export function oversightOf(investigation: Investigation, overrides: Partial<Ove
   return { investigation: { ...rest, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout: draft.layout, queryContext: draft.queryContext, ...overrides };
 }
 
+/** The tags the record and every answer of a source carry for a signed-in person. */
+export const tagsOfSource = (sourceId: string) => ({ allowanceTag: `allowance-of-${sourceId}`, sourceTag: `identity-of-${sourceId}` });
+
 export const reviewer = (role: 'administrator' | 'investigator' | 'viewer' = 'administrator') => {
   const person = me({ identityMode: 'user_based', edition: 'enterprise' });
-  const sources = ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true }));
+  const sources = ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, ...tagsOfSource(sourceId) }));
   return { ...person, principal: { ...person.principal, role }, sources, ...(role === 'viewer' ? { capabilities: ['explore' as const] } : {}) };
 };
 
