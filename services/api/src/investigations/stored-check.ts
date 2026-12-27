@@ -18,7 +18,7 @@ interface StoredCheckDeps extends VisibleItemsDeps {
 export function createStoredCheck(deps: StoredCheckDeps): (context: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal; readonly auditAction?: string }) => NonNullable<ExtensionRequest['checkStored']> {
   const check = createReferenceCheck(deps);
   return ({ traceId, principal, signal, auditAction }) =>
-    async ({ investigationId, sourceId, madeUnder, rejectUnfinished, readNodes }, copies) => {
+    async ({ investigationId, sourceId, madeUnder, rejectUnfinished, readNodes, oneRecord }, copies) => {
       const asked = copies.map((): 'checked' => 'checked');
       if (madeUnder === COMMUNITY_POLICY_VERSION) return { restricted: false, sourceChanged: false, copies: asked };
       const { investigation } = await deps.investigations.stored({ id: investigationId, principal });
@@ -43,6 +43,7 @@ export function createStoredCheck(deps: StoredCheckDeps): (context: { readonly t
         judgedUnder: policyVersion,
         ...(auditAction === undefined ? {} : { auditAction }),
         copies,
+        ...(oneRecord === undefined ? {} : { oneRecord }),
         ...(signal === undefined ? {} : { signal }),
         ...(readNodes === undefined ? {} : { mask: readNodes.mask, onRead: (read) => void nodes.push(...read.filter((node) => node.authorization.canExport)) }),
         onUnchecked: (failure) => {

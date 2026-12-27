@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { AGENT_LEAD_REASONS, AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, MAX_READ_REFS, agentRunResultResponseSchema, entityViewKey, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AuditEvent, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading } from '@neburyx/contracts';
+import { AGENT_LEAD_REASONS, AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, MAX_READ_REFS, agentRunResultResponseSchema, entityViewKey, storedCopyOf, type AgentRunEntry, type AgentRunLead, type AgentRunResultResponse, type AuditEvent, type ElementRefs, type ExtensionRequest, type PackPatternList, type SummaryReading, type StoredElements } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { leadTextOf } from './lead-text.js';
 import type { ScopeResolution } from './lifecycle.js';
@@ -123,10 +123,10 @@ function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
   const durable = () => ({ record: async (event: AuditEvent) => (options.auditFailure === undefined ? void delivered.push(event) : Promise.reject(options.auditFailure)) });
   const queued: AuditEvent[] = [];
   const audit = { record: async (event: AuditEvent) => (options.queueFails === true ? Promise.reject(new Error('down')) : void queued.push(event)) };
-  const checks: { readonly scope: unknown; readonly copies: number }[] = [];
+  const checks: { readonly scope: unknown; readonly copies: readonly StoredElements[] }[] = [];
   // the host's check of stored copies: one answer for each copy, and a copy that names nothing is not one that passed
   const checkStored: NonNullable<ExtensionRequest['checkStored']> = async (scope, copies) => {
-    checks.push({ scope, copies: copies.length });
+    checks.push({ scope, copies });
     if (options.failure !== undefined) throw options.failure;
     const gone = (copy: (typeof copies)[number]): boolean => copy.entities.length + copy.relationships.length === 0 || copy.entities.some((ref) => options.hidden?.has(entityViewKey(ref)) === true);
     return { restricted: true, sourceChanged: options.sourceChanged === true, copies: copies.map((copy) => (options.sourceChanged === true || gone(copy) ? 'unchecked' : 'checked')) };
@@ -230,7 +230,8 @@ describe('the result route (failure cases first)', () => {
     const r = rig(storeWith(row()), { typeHidden: true });
     await r.call();
     expect(r.reads.calls).toEqual([]);
-    expect(r.checks).toEqual([{ scope: { investigationId: INVESTIGATION, sourceId: SOURCE, madeUnder: 'p1', rejectUnfinished: true }, copies: new Set([...SELECTED, ...PATTERN_HITS, ...GROUPED]).size }]);
+    const each = [...new Set([...SELECTED, ...PATTERN_HITS, ...GROUPED])];
+    expect(r.checks).toEqual([{ scope: { investigationId: INVESTIGATION, sourceId: SOURCE, madeUnder: 'p1', rejectUnfinished: true, oneRecord: true }, copies: each.map((named) => storedCopyOf(named, SOURCE)) }]);
   });
 
   it('answers why where that check could not finish, and delivers nothing', async () => {

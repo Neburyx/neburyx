@@ -58,7 +58,7 @@ export async function readableKeys(request: ExtensionRequest, row: Pick<RunRow, 
 async function checkedKeys(request: ExtensionRequest, row: Pick<RunRow, 'sourceId' | 'investigationId' | 'mask' | 'policyVersion'>, keys: readonly string[]): Promise<ReadonlySet<string>> {
   if (request.checkStored === undefined) throw new Error('the request has no check of stored copies');
   const { sourceId, investigationId, policyVersion: madeUnder } = row;
-  const checked = await request.checkStored({ investigationId, sourceId, madeUnder, rejectUnfinished: true }, keys.map((key) => storedCopyOf(key, sourceId)));
+  const checked = await request.checkStored({ investigationId, sourceId, madeUnder, rejectUnfinished: true, oneRecord: true }, keys.map((key) => storedCopyOf(key, sourceId)));
   if (checked.sourceChanged) throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'record-no-longer-valid' });
   return new Set(keys.filter((_key, at) => checked.copies[at] === 'checked'));
 }

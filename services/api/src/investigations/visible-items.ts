@@ -314,15 +314,13 @@ const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
 
 /**
  * As `createVisibleItems`, for copies that hold references and no documents: for each, whether everything it holds still comes back. A copy that holds something of another source, or more than the limits, is `unchecked` and is not read; one that
- * holds no reference is `unchecked` too, since nothing was read for it.
+ * holds no reference is `unchecked` too, since nothing was read for it. With `oneRecord`, copies that together are over the limits reject the call with nothing read.
  */
-export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & Omit<ReferenceReads, 'unreadableIsNoAnswer'> & { readonly copies: readonly StoredElements[]; readonly onRead?: (nodes: readonly GraphNode[]) => void }) => Promise<readonly StoredCheckResult[]> {
+export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & Omit<ReferenceReads, 'unreadableIsNoAnswer'> & { readonly copies: readonly StoredElements[]; readonly oneRecord?: boolean; readonly onRead?: (nodes: readonly GraphNode[]) => void }) => Promise<readonly StoredCheckResult[]> {
   return async (call) => {
-    const sets = call.copies.map((copy) => {
-      if ([...copy.entities, ...copy.relationships].some((ref) => ref.sourceId !== call.sourceId)) return undefined;
-      const set = referencesIn(copy);
-      return withinLimits(set) ? set : undefined;
-    });
+    const held = call.copies.map((copy) => ([...copy.entities, ...copy.relationships].some((ref) => ref.sourceId !== call.sourceId) ? undefined : referencesIn(copy)));
+    if (call.oneRecord === true && !withinLimits(together(held.filter((set) => set !== undefined)))) throw new AppError('CONFLICT', { reason: 'record-no-longer-valid' });
+    const sets = held.map((set) => (set !== undefined && withinLimits(set) ? set : undefined));
     const read = await readAgain(deps, { ...call, unreadableIsNoAnswer: true }, together(sets.filter((set) => set !== undefined)));
     if ('failure' in read) call.onUnchecked?.(read.failure);
     else call.onRead?.(read.nodes);
