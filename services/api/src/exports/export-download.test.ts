@@ -426,8 +426,9 @@ describe('the same key', () => {
     const key = rig.newKey();
     expect((await rig.create(investigation.id, body(), key)).statusCode).toBe(201);
     const [kept] = rig.store.exports.keys;
+    if (kept === undefined) throw new Error('the call kept its key');
     // as the version before stored it: the same request, with no source in its fingerprint
-    Object.assign(kept!, { fingerprint: createHash('sha256').update(`POST\n/v1/investigations/${investigation.id}/exports\n\n${canonicalJson(body())}`).digest('hex') });
+    Object.assign(kept, { fingerprint: createHash('sha256').update(`POST\n/v1/investigations/${investigation.id}/exports\n\n${canonicalJson(body())}`).digest('hex') });
     const answered = async (under: string) => {
       const response = await rig.create(investigation.id, body(), under);
       return { status: response.statusCode, code: response.json<{ error?: { code: string } }>().error?.code, replayed: response.headers['idempotent-replay'] };

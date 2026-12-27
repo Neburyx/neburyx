@@ -109,8 +109,8 @@ describe('buildOpenApiDocument', () => {
   it('describes what a repeat and an export do for a caller a type is hidden from', () => {
     const { paths } = buildOpenApiDocument();
     const text = (path: string, method: 'get' | 'post', status?: string): string => {
-      const operation = (paths as unknown as Record<string, Record<string, { description: string; responses: Record<string, { description: string }> }>>)[path]![method]!;
-      return status === undefined ? operation.description : operation.responses[status]!.description;
+      const operation = (paths as unknown as Record<string, Record<string, { description: string; responses: Record<string, { description: string }> }>>)[path]?.[method];
+      return (status === undefined ? operation?.description : operation?.responses[status]?.description) ?? '';
     };
     expect(text('/v1/summary', 'post', '409')).toContain('not everything the request names can be checked');
     for (const path of ['/v1/patterns/run', '/v1/patterns/{id}/run', '/v1/templates/{id}/run']) expect(text(path, 'post', '409')).toContain('a figure over elements it does not list');
