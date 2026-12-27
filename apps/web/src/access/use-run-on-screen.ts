@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApiClientWhenProvided } from '../api/client-context.js';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
@@ -41,6 +41,9 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
   const stop = useDisplay(state, heavy, { storedAbove: true });
   const asked = useStoreSelector(state === undefined ? UNREAD : heldAccessOf(state).record, () => (state === undefined || made === undefined ? undefined : standingOf(state, made)));
   const [cleared, setCleared] = useState<OutOfDate | undefined>(undefined);
+  // a press waits for the record, and acts only on the result that is still the one of this view
+  const onScreen = useRef(result);
+  onScreen.current = result;
   useEffect(() => {
     if (made !== undefined) setCleared(undefined);
   }, [made]);
@@ -67,7 +70,7 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
     use: (effect) => {
       if (result === undefined) return;
       if (state !== undefined) {
-        useAtOnce(state, client, result, effect, shown.retry);
+        useAtOnce(state, client, result, (content) => (onScreen.current === result ? effect(content) : undefined), shown.retry);
         return;
       }
       const content = contentOf(result);

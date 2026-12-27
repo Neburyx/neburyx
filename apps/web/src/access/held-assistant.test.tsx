@@ -244,7 +244,7 @@ describe('the Assistant chat held on the page when access changes', () => {
   ] as const)('a waiting step that is cancelled %s', async (_name, next, sends) => {
     const h = harness();
     await h.open();
-    h.answerWith({ status: 'confirmation', pendingId: '0192f000-0000-7000-8000-0000000000a1', plan: { questionId: 'who-uses', inputs: {} }, step: { tool: 'relationships-of-a-device', kind: 'template', subject: 'Widget One', count: { quality: 'lowerBound', value: 1200 }, page: 25 }, reads: [] } as never);
+    h.answerWith({ status: 'confirmation', pendingId: '0192f000-0000-7000-8000-0000000000a1', plan: 'sealed-plan', step: { tool: 'relationships-of-a-device', kind: 'template', subject: 'Widget One', count: { quality: 'lowerBound', value: 1200 }, page: 25 }, reads: [] } as never);
     await h.type('who uses it{Enter}');
     if (next !== undefined) h.record.changeQuietly(next);
     await act(async () => {
@@ -252,6 +252,19 @@ describe('the Assistant chat held on the page when access changes', () => {
     });
     await waitFor(() => expect(h.turns()).toBe(sends));
     expect(screen.queryByRole('button', { name: ASSISTANT_COPY.cancel })).toBeNull();
+  });
+
+  it('says why a waiting step was not confirmed, though the change of access cleared the chat', async () => {
+    const h = harness();
+    await h.open();
+    h.answerWith({ status: 'confirmation', pendingId: '0192f000-0000-7000-8000-0000000000a1', plan: 'sealed-plan', step: { tool: 'relationships-of-a-device', kind: 'template', subject: 'Widget One', count: { quality: 'lowerBound', value: 1200 }, page: 25 }, reads: [] });
+    await h.type('who uses it{Enter}');
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Confirm/ }));
+    });
+    await waitFor(() => expect(screen.queryByText(ACCESS_CHANGED_LINE)).not.toBeNull());
+    expect(h.turns()).toBe(1);
   });
 
   it('shows nothing a turn still out has read while its source has no tag', async () => {
