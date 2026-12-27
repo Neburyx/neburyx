@@ -33,7 +33,7 @@ export interface RecordOfSources {
 }
 
 /** As `readRecordedTypeRules`, for work over several sources: a row of another shape names its own source and fails no other. */
-export async function readRecordOfSources(db: pg.Pool | pg.PoolClient, sourceIds: readonly string[]): Promise<RecordOfSources> {
+async function readRecordOfSources(db: pg.Pool | pg.PoolClient, sourceIds: readonly string[]): Promise<RecordOfSources> {
   const read = (await rowsOf(db, sourceIds)).map((row) => ({ sourceId: row.source_id, parsed: sourceRules.safeParse(row.rules) }));
   return {
     rules: Object.fromEntries(read.flatMap(({ sourceId, parsed }) => (parsed.success ? [[sourceId, parsed.data]] : []))),
