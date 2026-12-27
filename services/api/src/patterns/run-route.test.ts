@@ -213,6 +213,30 @@ describe('an idempotent pattern run', () => {
     await app.close();
   });
 
+  it.each([
+    ['the role changed', { ...INVESTIGATOR, role: 'administrator' as const }, 409, 'CONFLICT'],
+    ['a grant on another source given', { ...INVESTIGATOR, grantsVersion: 2, grants: [...(INVESTIGATOR.grants ?? []), { sourceId: 'other', viewSensitive: false }] }, 409, 'CONFLICT'],
+    ['the person disabled', undefined, 401, 'UNAUTHENTICATED'],
+  ])('keeps the first answer back where %s while the replay of the same key is recorded, and reads nothing again', async (_name, changed, status, code) => {
+    let person: Principal | undefined = INVESTIGATOR;
+    const principals: PrincipalResolver = { resolve: () => Promise.resolve({ ...INVESTIGATOR }), again: () => Promise.resolve(person) };
+    const sink: Seams['audit'] = {
+      record: (event) => {
+        if (event.action === 'request.replay') person = changed;
+        return Promise.resolve();
+      },
+    };
+    const { app, executor } = await started({ rows: [oneStepRow('W-1', 'W-2')], principals, audit: sink });
+    const first = await post(app, request());
+    expect(first.statusCode, first.body).toBe(200);
+    const answer = await post(app, request());
+    expect(answer.statusCode, answer.body).toBe(status);
+    expect(codeOf(answer)).toBe(code);
+    expect(answer.headers['idempotent-replay']).toBeUndefined();
+    expect(reads(executor)).toHaveLength(1);
+    await app.close();
+  });
+
   it.each([['no key', null], ['a key that is too short', 'short'], ['a key with a character that is not allowed', 'a key with spaces in it!']])('is refused with INVALID_REQUEST for %s', async (_name, key) => {
     const { app, executor } = await started({ rows: [oneStepRow('W-1', 'W-2')] });
     const response = await post(app, request(), key);
