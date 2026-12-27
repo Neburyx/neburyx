@@ -34,7 +34,7 @@ function rig(options: { readonly action?: string; readonly state?: 'available' |
   const check = createStoredCheck({ investigations, access, readRefs, ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) })({ traceId: 'tr-1', principal: LOCAL_IDENTITY.principal, ...(options.action === undefined ? {} : { auditAction: options.action }), ...(options.signal === undefined ? {} : { signal: options.signal }) });
   const of = (madeUnder: string | undefined = UNDER, copies = COPIES, rejectUnfinished?: boolean) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder, ...(rejectUnfinished === undefined ? {} : { rejectUnfinished }) }, copies);
   const whole = () => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder: UNDER, rejectUnfinished: true }, COPIES);
-  const record = (copies: readonly StoredElements[]) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder: UNDER, rejectUnfinished: true, oneRecord: true }, copies);
+  const record = (copies: readonly StoredElements[], mostCopies = 2_000) => check({ investigationId: INVESTIGATION, sourceId: 'demo', madeUnder: UNDER, rejectUnfinished: true, oneRecord: { mostCopies } }, copies);
   return { of, whole, record, views, reads };
 }
 
@@ -151,20 +151,32 @@ describe('whether copies kept of an investigation may still be served', () => {
   });
 
   it.each([
-    ['entities', entitiesOf(301)],
-    ['aggregated edges', linksOf(101, (at) => [person(at), person(at + 1)])],
-    ['entities once both ends of an edge are counted', [...entitiesOf(299), ...linksOf(1, () => [person(299), person(300)])]],
-  ])('rejects one record over the limits in %s with nothing read', async (_label, copies) => {
+    ['entities', entitiesOf(301), 4],
+    ['aggregated edges, with both their ends', linksOf(101, (at) => [person(at), person(at + 1)]), 2],
+  ])('reads one record that holds more %s than one copy may', async (_label, copies, chunks) => {
     const { record, reads } = rig({ restriction: HIDING });
-    await expect(record(copies)).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'record-no-longer-valid' } });
-    expect(reads).toEqual([]);
+    expect((await record(copies)).copies).toEqual(copies.map(() => 'checked'));
+    expect(reads).toHaveLength(chunks);
   });
 
-  it('reads one record at the limits, each element counted once however many copies name it', async () => {
+  it('reads each element of a record once however many copies name it', async () => {
     const { record, reads } = rig({ restriction: HIDING });
-    const copies = [...entitiesOf(300), ...entitiesOf(300), ...linksOf(100, (at) => [person(at), person(at + 1)])];
+    const copies = [...entitiesOf(300), ...entitiesOf(300)];
     expect((await record(copies)).copies).toEqual(copies.map(() => 'checked'));
     expect(reads).toHaveLength(3);
+  });
+
+  it('counts the copies of a record against the most it may hold, not the ends of its edges', async () => {
+    const { record, reads } = rig({ restriction: HIDING });
+    const copies = linksOf(10, (at) => [person(2 * at), person(2 * at + 1)]);
+    expect((await record(copies, 10)).copies).toEqual(copies.map(() => 'checked'));
+    expect(reads).toHaveLength(1);
+  });
+
+  it('rejects a record of more copies than it may hold, with nothing read', async () => {
+    const { record, reads } = rig({ restriction: HIDING });
+    await expect(record(entitiesOf(11), 10)).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'record-no-longer-valid' } });
+    expect(reads).toEqual([]);
   });
 
   it('limits each copy on its own where they are not one record', async () => {

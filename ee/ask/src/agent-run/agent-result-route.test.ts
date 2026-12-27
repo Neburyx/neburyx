@@ -231,7 +231,7 @@ describe('the result route (failure cases first)', () => {
     await r.call();
     expect(r.reads.calls).toEqual([]);
     const each = [...new Set([...SELECTED, ...PATTERN_HITS, ...GROUPED])];
-    expect(r.checks).toEqual([{ scope: { investigationId: INVESTIGATION, sourceId: SOURCE, madeUnder: 'p1', rejectUnfinished: true, oneRecord: true }, copies: each.map((named) => storedCopyOf(named, SOURCE)) }]);
+    expect(r.checks).toEqual([{ scope: { investigationId: INVESTIGATION, sourceId: SOURCE, madeUnder: 'p1', rejectUnfinished: true, oneRecord: { mostCopies: DEFAULT_RUN_LIMITS.references } }, copies: each.map((named) => storedCopyOf(named, SOURCE)) }]);
   });
 
   it('answers why where that check could not finish, and delivers nothing', async () => {

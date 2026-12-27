@@ -241,10 +241,10 @@ export interface ExtensionRequest {
    * hides a type; then each copy's elements were read again through the gate, as one request. `madeUnder` is the caller's version the copies were judged to be of; a decision that allows other things by the time of the reads rejects with `CONFLICT`
    * `read-access-changed`. With no sign-in nothing is read. With `rejectUnfinished`, a check the source gave no answer to, or that ran out of time, rejects with that read's own error instead of answering its copies
    * `unreachable` or `unchecked`, so that a copy that could not be checked is told from one that holds something no longer seen. With `readNodes`, the answer of a restricted access also carries the
-   * entities that read gave back, masked as asked, so that a caller that needs their values reads them in no further request. With `oneRecord`, the copies are the parts of one record: the
-   * limits of a copy are the whole record's, each element counted once, and a record over them rejects with `CONFLICT` `record-no-longer-valid` with nothing read.
+   * entities that read gave back, masked as asked, so that a caller that needs their values reads them in no further request. With `oneRecord`, the copies are the parts of one record that holds at most
+   * `mostCopies` of them: each copy keeps the limits of a copy and the record has none of them as a whole, and more copies than that reject with `CONFLICT` `record-no-longer-valid` with nothing read.
    */
-  readonly checkStored?: (scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined; readonly rejectUnfinished?: boolean; readonly readNodes?: { readonly mask: boolean }; readonly oneRecord?: boolean }, copies: readonly StoredElements[]) => Promise<StoredCheck>;
+  readonly checkStored?: (scope: { readonly investigationId: string; readonly sourceId: string; readonly madeUnder: string | undefined; readonly rejectUnfinished?: boolean; readonly readNodes?: { readonly mask: boolean }; readonly oneRecord?: { readonly mostCopies: number } }, copies: readonly StoredElements[]) => Promise<StoredCheck>;
   /** Resolves when the investigation is the caller's and is for the source, and the source is as the investigation left it; rejects with `NOT_FOUND`, or the source-changed refusal, otherwise. */
   readonly investigationReadable?: (investigationId: string, sourceId: string) => Promise<void>;
   /** Resolves the identity of the source of the caller's investigation as the application holds it now, after the checks of `investigationReadable` (and rejecting as it does); what an evidence pack recorded is compared with. Absent, a route that compares it refuses. */

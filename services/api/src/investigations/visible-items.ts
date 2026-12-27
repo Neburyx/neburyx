@@ -326,13 +326,13 @@ const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
 
 /**
  * As `createVisibleItems`, for copies that hold references and no documents: for each, whether everything it holds still comes back. A copy that holds something of another source, or more than the limits, is `unchecked` and is not read; one that
- * holds no reference is `unchecked` too, since nothing was read for it. With `oneRecord`, copies that together are over the limits reject the call with nothing read.
+ * holds no reference is `unchecked` too, since nothing was read for it. The limits are those of one copy; with `oneRecord`, more copies than the record may hold reject the call with nothing read.
  */
-export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & Omit<ReferenceReads, 'unreadableIsNoAnswer'> & { readonly copies: readonly StoredElements[]; readonly oneRecord?: boolean; readonly onRead?: (nodes: readonly GraphNode[]) => void }) => Promise<readonly StoredCheckResult[]> {
+export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & Omit<ReferenceReads, 'unreadableIsNoAnswer'> & { readonly copies: readonly StoredElements[]; readonly oneRecord?: { readonly mostCopies: number }; readonly onRead?: (nodes: readonly GraphNode[]) => void }) => Promise<readonly StoredCheckResult[]> {
   return async (call) => {
     // before the references are made distinct: the same element of another source would be lost in one of this source
     const held = call.copies.map((copy) => ([...copy.entities, ...copy.relationships, ...copy.relationships.flatMap(endsOf)].some((ref) => ref.sourceId !== call.sourceId) ? undefined : referencesIn(copy)));
-    if (call.oneRecord === true && limitPassedBy(together(held.filter((set) => set !== undefined))) !== undefined) throw new AppError('CONFLICT', { reason: 'record-no-longer-valid' });
+    if (call.oneRecord !== undefined && call.copies.length > call.oneRecord.mostCopies) throw new AppError('CONFLICT', { reason: 'record-no-longer-valid' });
     const sets = held.map((set) => (set !== undefined && limitPassedBy(set) === undefined ? set : undefined));
     const read = await readAgain(deps, { ...call, unreadableIsNoAnswer: true }, together(sets.filter((set) => set !== undefined)));
     if ('failure' in read) call.onUnchecked?.(read.failure);
