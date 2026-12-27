@@ -46,7 +46,7 @@ interface Deps {
   readonly access: SourceAccess;
   /** Puts a reference into the form a row keeps, and a row's back into the form it is read by. */
   readonly references: Pick<StoredReferences, 'toStored' | 'entityId' | 'rawValue'>;
-  /** Reads what a file holds again, for a download by a person a type is hidden from. */
+  /** Reads what a file holds again, before its bytes or its record are told to a person a type is hidden from. */
   readonly readRefs: ReadRefsService;
   readonly policy: PolicyProvider;
   readonly declaredTypesOf?: DeclaredTypesOf | undefined;
@@ -240,7 +240,7 @@ export function createExportService(deps: Deps): ExportService {
     await recordRefusal({ actorId: call.principal.id, actorRole: call.principal.role, action: EXPORT_DOWNLOAD_AUDIT_ACTION, result, sourceId, traceId: call.traceId, detail: { export: { format: row.format, ...(refusal === undefined ? {} : { refusal }) } } });
   }
 
-  /** Why this person may not have the bytes of a file of theirs as things stand now, asked of the download and of the file's own record alike; no source is read. */
+  /** What the file's row and the policy alone hold against this person having the bytes of a file of theirs as things stand now; what the file names is not read here. */
   async function judge(principal: Principal, row: ExportRow, investigation: { readonly sourceId: string; readonly ownerId: string }): Promise<Refusal | Servable> {
     const deletes = (reason: DownloadRefusal): Refusal => ({ reason, keepsFile: false, result: 'denied' });
     const source = deps.mapping.sources.find((candidate) => candidate.id === investigation.sourceId);
