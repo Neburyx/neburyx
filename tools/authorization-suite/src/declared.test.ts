@@ -54,6 +54,15 @@ describe('a person with no grant', () => {
 `;
 const rows = (held: readonly string[]) => () => ({ path: 'rows.ts', source: `export const ROWS = [${held.map((each) => `{ hidden: '${each}' }`).join(', ')}] as const;` });
 
+const tabled = (table: string) => `
+import { ROWS } from './rows.js';
+const WRITTEN = { 'POST /one': 'body', 'GET /two': 'query' } as const;
+const ROUTES = Object.fromEntries(Object.entries(WRITTEN).map(([route, where]) => [route, where]));
+const made = () => ['made row'];
+it.each(${table})('refuses %s', () => {});
+`;
+const gives = (table: string, row: string) => declaresCase(tabled(table), '', 'refuses %s', row, 'case.test.ts', rows(['vault', 'hangar']));
+
 describe('a case as a file declares it', () => {
   it.each([
     ['a test in its suite', 'a person with no grant', 'is answered as not there', undefined],
@@ -87,6 +96,39 @@ describe('a case as a file declares it', () => {
     ['the row only names the table', 'a person with no grant', 'refuses %s', 'MORE'],
   ])('is not there when %s', (_name, suite, title, row) => {
     expect(declaresCase(source, suite, title, row)).toBe(false);
+  });
+
+  it.each([
+    ['ROWS', "'vault'"],
+    ['[...ROWS, 1]', "'hangar'"],
+    ['[ROWS[1]]', "'hangar'"],
+    ['ROWS.map((each) => [each])', "'vault'"],
+    ["ROWS.flatMap((each) => ['a', 'b'].map((group) => [group, each]))", "'vault'"],
+    ['Object.entries(ROUTES)', "'GET /two'"],
+    ['made()', "'made row'"],
+  ])('finds in the table %s the row it gives', (table, row) => {
+    expect(gives(table, row)).toBe(true);
+  });
+
+  it.each([
+    ['ROWS.slice(1)', "'vault'"],
+    ['ROWS.filter(Boolean)', "'vault'"],
+    ['[ROWS[1]]', "'vault'"],
+    ['ROWS.flatMap(() => [])', "'vault'"],
+    ['ROWS.map(cut).slice(0, 0)', "'vault'"],
+    ['cut(ROWS)', "'vault'"],
+  ])('finds in the table %s no row it may not give', (table, row) => {
+    expect(gives(table, row)).toBe(false);
+  });
+
+  it.each<[string, string, boolean]>([
+    ["describe('a viewer', { skip: true }, () => { it('may look', () => {}) });", 'a suite its options skip', false],
+    ["describe('a viewer', () => { it('may look', { skip: true }, () => {}) });", 'a test its options skip', false],
+    ["describe('a viewer', () => { it('may look', { todo: true }, () => {}) });", 'a test its options leave to write', false],
+    ["describe('a viewer', options, () => { it('may look', () => {}) });", 'a suite whose options are not in the text', false],
+    ["const LIMIT = 9_000;\ndescribe('a viewer', { timeout: LIMIT }, () => { it('may look', () => {}, LIMIT) });", 'a suite and a test with a time limit', true],
+  ])('reads the options in %#: %s', (written, _what, there) => {
+    expect(declaresCase(written, 'a viewer', 'may look')).toBe(there);
   });
 
   it('is there for a row of an imported table, and not once the row has left it', () => {
