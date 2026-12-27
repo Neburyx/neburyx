@@ -29,8 +29,21 @@ describe('reading a stored report', () => {
     expect(readStoredReport({ ...stored, loginCanWrite: null, mappingChecks: { status: 'pass', findings: [] } })).toMatchObject({ degreeChecks: { status: 'not-run', foundOn: null, types: [], warnings: [] } });
   });
 
+  const UNREADABLE = 'The server listed privileges that could not be read, so read-only is not verified.';
+  const failed = { status: 'fail', findings: [{ severity: 'fail', check: 'label', message: 'no node carries the label' }] };
+
+  it.each([
+    ['its reason says so', { stateReason: UNREADABLE, outcome: 'warn', state: 'degraded' }, true],
+    ['the failure of its mapping took the place of the reason', { stateReason: 'x', outcome: 'fail', state: 'unavailable', mappingChecks: failed }, true],
+    ['its reason says nothing of the kind', {}, false],
+    ['the login was judged, whatever its mapping gave', { outcome: 'fail', state: 'unavailable', mappingChecks: failed, readOnlyCheck: 'privileges-inspected', loginCanWrite: false }, false],
+    ['the source did not answer', { outcome: 'fail', state: 'unavailable', server: null, versionSupported: null }, false],
+  ])('takes a report from before an unreadable listing was kept, where %s', (_name, fields, unreadable) => {
+    expect(readStoredReport({ ...stored, ...fields }).privilegesUnreadable).toBe(unreadable);
+  });
+
   it('reads a report of this version as it is', () => {
-    const current = { ...stored, loginCanWrite: null, degreeChecks: { status: 'not-run', foundOn: null, types: [], warnings: [] }, mappingChecks: { status: 'warn', findings: [{ severity: 'warn', check: 'sort-index', message: 'a warning' }] }, outcome: 'warn', state: 'degraded', stateReason: 'x' };
+    const current = { ...stored, privilegesUnreadable: false, loginCanWrite: null, degreeChecks: { status: 'not-run', foundOn: null, types: [], warnings: [] }, mappingChecks: { status: 'warn', findings: [{ severity: 'warn', check: 'sort-index', message: 'a warning' }] }, outcome: 'warn', state: 'degraded', stateReason: 'x' };
     expect(readStoredReport(current)).toEqual(current);
   });
 

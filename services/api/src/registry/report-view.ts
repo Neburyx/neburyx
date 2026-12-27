@@ -2,7 +2,6 @@ import { UNVERIFIED_CHECKS, type MappingChecks, type MappingFinding, type Source
 import type { SourceView } from '../gate/source-view.js';
 import type { SourceModel } from '../mapping/model.js';
 import { degreesSeenIn, NOT_RUN_DEGREES } from '../source-test/degree-stage.js';
-import { PRIVILEGES_UNREADABLE_REASON } from '../source-test/reasons.js';
 import { verdictOf } from '../source-test/report.js';
 import { mappingSummaryOf } from './mapping-summary.js';
 
@@ -28,7 +27,7 @@ export function mappingSeenIn(checks: MappingChecks, seen: SourceModel): Mapping
 /** The verdict worked out from the findings the person may see; a source that did not answer has nothing of a mapping in its own. */
 function verdictInView(report: SourceTestReport, mapping: MappingChecks): Partial<SourceTestReport> {
   if (report.server === null) return {};
-  return verdictOf({ supported: report.versionSupported === true, loginCanWrite: report.loginCanWrite, unreadable: report.stateReason === PRIVILEGES_UNREADABLE_REASON, mapping });
+  return verdictOf({ supported: report.versionSupported === true, loginCanWrite: report.loginCanWrite, unreadable: report.privilegesUnreadable, mapping });
 }
 
 /** A report as a person may see it. The stored report is not changed: it is the operator's and keeps everything. */

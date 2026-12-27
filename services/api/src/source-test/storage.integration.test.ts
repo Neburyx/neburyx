@@ -268,7 +268,7 @@ describe('the newest check made for the connection and the mapping a source has 
 
   it('reads a report stored before the mapping and degree checks existed as not run', async () => {
     const { database, store } = await openStore();
-    const { mappingChecks: _mapping, degreeChecks: _degrees, loginCanWrite: _login, ...legacy } = pass('alpha', at(1));
+    const { mappingChecks: _mapping, degreeChecks: _degrees, loginCanWrite: _login, privilegesUnreadable: _unreadable, ...legacy } = pass('alpha', at(1));
     await rows(database.ownerUrl, `INSERT INTO source_checks (id, source_id, checked_at, outcome, read_only_check, report, identity_hash, config_hash) VALUES ($1, 'alpha', $2, 'pass', 'not-verified', $3, $4, $5)`, [uuidv7(), at(1), JSON.stringify(legacy), identityHashOf(alpha), alpha.configHash]);
     const found = (await store.latestChecksFor([checked(alpha)]))[0]?.report;
     expect(found?.degreeChecks.status).toBe('not-run');

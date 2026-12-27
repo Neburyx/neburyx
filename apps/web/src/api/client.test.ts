@@ -246,6 +246,7 @@ describe('the API client, testing a source', () => {
     operations: [],
     readOnlyCheck: 'privileges-inspected',
     loginCanWrite: false,
+    privilegesUnreadable: false,
     mappingChecks: { status: 'pass', findings: [] },
     degreeChecks: { status: 'not-run', foundOn: null, types: [], warnings: [] },
     mappingSummary: { entityTypes: 1, relationshipTypes: 1, derivedRules: 0 },

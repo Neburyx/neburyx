@@ -62,6 +62,7 @@ export function testReport(sourceId: string, overrides: Partial<SourceTestReport
     operations: [],
     readOnlyCheck: 'privileges-inspected',
     loginCanWrite: false,
+    privilegesUnreadable: false,
     mappingChecks: { status: 'pass', findings: [] },
     degreeChecks: { status: 'pass', foundOn: 'neo4j', types: [{ entityType: 'thing', result: 'cheap', basis: 'degree-operator', relationshipTypes: ['LINKS'] }], warnings: [] },
     mappingSummary: { entityTypes: 1, relationshipTypes: 1, derivedRules: 0 },

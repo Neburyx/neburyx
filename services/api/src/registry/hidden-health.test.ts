@@ -53,9 +53,11 @@ const reading =
   (templateId: string, name: string, answer: ExecuteOutcome, rest: Schema = fitting): Schema =>
   (call) => (call.templateId === templateId && call.cypher.includes(name) ? answer : rest(call));
 
-async function answers(mapping: MappingModel, hidden: Hidden | undefined, schema: Schema) {
+const UNREADABLE_PRIVILEGES: ExecuteOutcome = { status: 'rows', rows: [{ unexpected: 'x' }] };
+
+async function answers(mapping: MappingModel, hidden: Hidden | undefined, schema: Schema, privileges?: ExecuteOutcome) {
   const store = memoryStoreWith({ sources: [{ id: 'demo', alias: 'demo', state: 'unknown', stateReason: null, synthetic: true, lastTestAt: null }] });
-  const parts = fakeSourceTester(mapping, serverExecutor(undefined, undefined, schema), store);
+  const parts = fakeSourceTester(mapping, serverExecutor(undefined, privileges, schema), store);
   const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store, mapping, declaredTypesOf: DECLARED, sourceTester: parts.tester, seams: { ...communitySeams(), policy: restrictingPolicy(hidden === undefined ? {} : { [ME]: hidden }) } });
   const tested = await app.inject({ method: 'POST', url: '/v1/sources/demo/test' });
   expect(tested.statusCode).toBe(200);
@@ -103,6 +105,13 @@ describe('the health of a source as a person with a hidden type is told it', () 
     expect(await answers(withVault, VAULT, failing)).toEqual(clean);
     // the failure is one somebody who sees the type is told of
     expect(await answers(withVault, undefined, failing)).not.toEqual(await answers(withVault, undefined, healthy));
+  });
+
+  it('still says read-only is not verified when a hidden label is missing and the privileges cannot be read', async () => {
+    const clean = await answers(withVault, VAULT, fitting, UNREADABLE_PRIVILEGES);
+    expect(clean.report.state).toBe('degraded');
+    expect(await answers(withVault, VAULT, without('labels', 'Vault'), UNREADABLE_PRIVILEGES)).toEqual(clean);
+    expect((await answers(withVault, undefined, without('labels', 'Vault'), UNREADABLE_PRIVILEGES)).report.state).toBe('unavailable');
   });
 
   it('goes on to the types they see after a refused scan of a hidden one', async () => {

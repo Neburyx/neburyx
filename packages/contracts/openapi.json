@@ -53420,6 +53420,9 @@
               "null"
             ]
           },
+          "privilegesUnreadable": {
+            "type": "boolean"
+          },
           "mappingChecks": {
             "type": "object",
             "properties": {
@@ -53637,6 +53640,7 @@
           "operations",
           "readOnlyCheck",
           "loginCanWrite",
+          "privilegesUnreadable",
           "mappingChecks",
           "degreeChecks",
           "mappingSummary"
