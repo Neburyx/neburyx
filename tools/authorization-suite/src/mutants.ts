@@ -3827,8 +3827,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-saved-run-is-planned-from-no-view',
     edits: [{
       file: 'services/api/src/patterns/saved-run-service.ts',
-      find: 'continue: call.continue, signal: call.signal, plannedFrom };',
-      replace: 'continue: call.continue, signal: call.signal };',
+      find: 'signal: call.signal, plannedFrom, confirmPerson',
+      replace: 'signal: call.signal, confirmPerson',
     }],
     cases: [{
       path: 'patterns-and-templates',
