@@ -79,6 +79,12 @@ describe('a stale binding keeps the states and withholds the figures, as the sta
     expect(await listWith({ resolution: 'not-available' }).refusal()).toEqual({ code: 'NOT_FOUND', reason: undefined });
     expect(await listWith({ resolution: 'throws' }).refusal()).toEqual({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
   });
+
+  it('is a fault where the policy could not answer: no refusal is answered and no event is written', async () => {
+    const held = listWith({ resolution: 'fault', readable: false });
+    await expect(held.list()).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    expect([held.queued, held.delivered, held.reads.gate]).toEqual([[], [], 0]);
+  });
 });
 
 describe('a figure the viewer may no longer see is recomputed or withheld without a trace', () => {

@@ -134,7 +134,8 @@ export interface RigOptions extends AccessOptions {
   /** The scope now, over the run's own: a changed policy, mapping, mask, pattern list or source. */
   readonly scope?: Partial<{ policyVersion: string; mappingVersion: string; patternListVersion: string; sourceId: string; mask: boolean }>;
   /** How the scope resolves when it does not answer `ok`; `throws` when the resolution fails outright. */
-  readonly resolution?: 'not-available' | 'closed' | 'throws';
+  /** `fault` is a check that could not be made: the policy could not answer. */
+  readonly resolution?: 'not-available' | 'closed' | 'throws' | 'fault';
   /** The plan version the server runs now. */
   readonly planVersion?: string;
   /** The keys the gate no longer returns. */
@@ -164,6 +165,7 @@ export function rig(store: MemoryAgentRunStore, options: RigOptions = {}) {
     planVersion: options.planVersion ?? PLAN,
     resolveScope: async () => {
       if (options.resolution === 'throws') throw new Error('the scope could not be resolved');
+      if (options.resolution === 'fault') throw Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
       if (options.resolution !== undefined) return { status: options.resolution };
       return { status: 'ok', scope: { policyVersion: 'p1', mappingVersion: 'm1', patternListVersion: LIST, sourceId: SOURCE, mask: false, ...options.scope } };
     },

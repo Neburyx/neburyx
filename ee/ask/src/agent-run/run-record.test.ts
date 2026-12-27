@@ -334,6 +334,19 @@ describe('the accessor for the checked list', () => {
     await expect(createRunListBindings({ planVersion: 'plan.1', resolveScope })(unchangedSource, rowOf(r, id))).rejects.toBe(changed);
   });
 
+  it('is a fault, and never a record that is no longer valid, where the policy could not answer for the bindings', async () => {
+    const r = rig();
+    const id = await finished(r, twoSteps);
+    const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });
+    const reading = createRunRecordReader({ store: r.store, planVersion: 'plan.1', resolveScope: () => Promise.reject(fault) });
+    await expect(reading(request(), INVESTIGATION, id)).rejects.toBe(fault);
+    // the same fault told as data, which is how the application's own resolution answers it
+    const resolveScope = () => Promise.resolve({ status: 'not-available' as const, fault: true as const });
+    await expect(createRunRecordReader({ store: r.store, planVersion: 'plan.1', resolveScope })(request(), INVESTIGATION, id)).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+    const unchangedSource = { ...request(), checkStored: async () => ({ sourceChanged: false, restricted: false, visible: [], copies: [] }) };
+    await expect(createRunListBindings({ planVersion: 'plan.1', resolveScope })(unchangedSource, rowOf(r, id))).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
+
   it('returns the stored entries and leads when the bindings hold', async () => {
     const r = rig();
     const id = await finished(r, async (run) => {

@@ -1,4 +1,4 @@
-import { isAccessChanged, type AgentRunEntry, type AgentRunLead } from '@neburyx/contracts';
+import { isAccessChanged, isFault, type AgentRunEntry, type AgentRunLead } from '@neburyx/contracts';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
@@ -26,6 +26,12 @@ const hasResult = (row: RunRow): boolean => !row.recordCleared && hasResultOf(ro
 export const pageTotalOf = (row: Pick<RunRow, 'recordCleared' | 'entries' | 'usage'>): number | undefined =>
   row.recordCleared || row.entries.length !== row.usage.steps + row.usage.refusedSteps ? undefined : row.entries.reduce((sum, entry) => sum + entry.cost.pages, 0);
 
+/** A resolution marked as a check that could not be made says nothing of the run's record or of the caller, so it is the request's own fault. */
+const decidedOf = (resolution: ScopeResolution): ScopeResolution => {
+  if (resolution.status === 'not-available' && resolution.fault === true) throw Object.assign(new Error('the access to the run could not be checked'), { code: 'INTERNAL_ERROR' });
+  return resolution;
+};
+
 /**
  * The accessor the checked list calls. It answers the record of a run that ended with a result, for the person who started it on the investigation it ran on, and only while its bindings still hold (the policy, the mapping, the pack's pattern list, the mask and the source); any mismatch is one identical
  * answer with nothing partial. What it returns is the stored entries and leads: they are shown to no one until the caller re-authorizes the references and recomputes what the viewer may see.
@@ -37,9 +43,10 @@ export function createRunRecordReader(options: RunRecordOptions) {
     const nowMs = await options.store.now();
     if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigationId || !row.released || (row.expiresAtMs !== undefined && row.expiresAtMs <= nowMs) || !hasResult(row)) return { ok: false, code: 'NOT_FOUND' };
     const current = await options.resolveScope(request, investigationId, row.mask).catch((error: unknown) => {
-      if (isAccessChanged(error)) throw error;
+      // a record that could not be checked is not one that stopped being valid
+      if (isAccessChanged(error) || isFault(error)) throw error;
       return { status: 'not-available' as const };
-    });
+    }).then(decidedOf);
     if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: row.mask };
     const pages = pageTotalOf(row);
     return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, row, ...(pages === undefined ? {} : { pages }) };
@@ -48,7 +55,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
 
 /**
  * How a stored run's bindings stand for a display of its checked list, never a refusal for a change: `current` when the policy, the mapping and the mask are the run's, else `stale` (a fact the caller acts on and never states); the plan
- * version and the pattern list version each as their own fact. A source removed or re-pointed since the run is `stale`, with nothing said of its pattern list. A different source, or an investigation or source no longer readable, is the one NOT_FOUND; a resolution that cannot answer at all is `UNRESOLVED`.
+ * version and the pattern list version each as their own fact. A source removed or re-pointed since the run is `stale`, with nothing said of its pattern list. A different source, or an investigation or source no longer readable, is the one NOT_FOUND; a resolution that cannot answer at all is `UNRESOLVED`, and a fault is thrown on.
  */
 export type RunListBindings = { readonly ok: true; readonly bindings: 'current' | 'stale'; readonly planVersion: string; readonly planChanged: boolean; readonly patternsChanged: boolean } | { readonly ok: false; readonly code: 'NOT_FOUND' | 'UNRESOLVED' };
 
@@ -65,9 +72,9 @@ export function createRunListBindings(options: RunListBindingsOptions) {
     if (await sourceChangedSince(request, row)) return { ok: true, bindings: 'stale', planVersion: options.planVersion, planChanged, patternsChanged: false };
     let current: ScopeResolution;
     try {
-      current = await options.resolveScope(request, row.investigationId, row.mask);
+      current = decidedOf(await options.resolveScope(request, row.investigationId, row.mask));
     } catch (error) {
-      if (isAccessChanged(error)) throw error;
+      if (isAccessChanged(error) || isFault(error)) throw error;
       return { ok: false, code: 'UNRESOLVED' };
     }
     if (current.status !== 'ok' || current.scope.sourceId !== row.sourceId) return { ok: false, code: 'NOT_FOUND' };
