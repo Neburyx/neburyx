@@ -5,11 +5,12 @@ import type { AskAnswer } from '@neburyx/contracts';
 import { ApiClientProvider } from '../api/client-context.js';
 import { fakeClient } from '../api/fake-client.js';
 import { bindAskPanel } from '../ask/ask-binder.js';
-import { okRun } from '../patterns/patterns-kit.js';
+import { heavyRun, okRun } from '../patterns/patterns-kit.js';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
 import { createPanelRegistry, type PanelEntry } from '../workspace/panel-registry.js';
 import { createToolRegistry, ToolsProvider } from '../workspace/tool-registry.js';
+import { ASK_COPY } from '../ask/copy.js';
 import { ACCESS_CHANGED_LINE, UNCHECKED_LINE, CLEARED_LINE } from './copy.js';
 import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 
@@ -20,6 +21,7 @@ afterEach(() => {
 });
 
 const ANSWER: AskAnswer = { answered: { intent: 'shared-devices', entities: { account: 'acc-1' }, outcome: 'complete', result: { templateId: 'shared-attribute', result: okRun(['acc-2']) } } };
+const HEAVY: AskAnswer = { answered: { intent: 'shared-devices', entities: { account: 'acc-1' }, outcome: 'complete', continueToken: 'stop-token', result: { templateId: 'shared-attribute', result: heavyRun() } } };
 
 function harness(options: { readonly identityMode?: 'none'; readonly tags?: typeof TAGS | undefined } = {}) {
   const state: ClientState = createClientState();
@@ -29,16 +31,22 @@ function harness(options: { readonly identityMode?: 'none'; readonly tags?: type
   let registered: PanelEntry | undefined;
   unbind.push(bindAskPanel(state, { ...panels, register: (panel) => ((registered = panel), () => (registered = undefined)) }));
   let sent = 0;
+  let continued = 0;
+  let first: AskAnswer = ANSWER;
   let finish: ((answer: AskAnswer) => void) | undefined;
   let hold = false;
   const client = fakeClient({
     ask: async () => {
       sent += 1;
-      const answer = under(ANSWER, 'tags' in options ? options.tags : TAGS);
+      const answer = under(first, 'tags' in options ? options.tags : TAGS);
       if (!hold) return { ok: true, value: answer };
       return new Promise((resolve) => {
         finish = (value) => resolve({ ok: true, value });
       });
+    },
+    askContinue: async () => {
+      continued += 1;
+      return { ok: true, value: under(ANSWER, TAGS) };
     },
   });
   const Content = () => {
@@ -56,6 +64,8 @@ function harness(options: { readonly identityMode?: 'none'; readonly tags?: type
   return {
     record,
     sent: () => sent,
+    continued: () => continued,
+    stopHeavy: () => (first = HEAVY),
     holdAnswer: () => (hold = true),
     answer: async (value: AskAnswer) => act(async () => finish?.(value)),
     async open(): Promise<void> {
@@ -197,5 +207,37 @@ describe('an Ask answer held on the page when access changes', () => {
     expect(shown()).toBeNull();
     expect(screen.getAllByText(UNCHECKED_LINE).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+});
+
+describe('going on from a heavy stop', () => {
+  async function stopped() {
+    const h = harness();
+    h.stopHeavy();
+    await h.open();
+    await h.ask();
+    return h;
+  }
+  const go = () => screen.getByRole('button', { name: ASK_COPY.continue });
+
+  it('reads the record first and sends nothing once the source allows something else', async () => {
+    const h = await stopped();
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await userEvent.click(go());
+    expect(h.continued()).toBe(0);
+    expect(screen.getByText(ACCESS_CHANGED_LINE, { selector: '.held-notice p' })).toBeTruthy();
+  });
+
+  it('sends nothing while the record cannot be read, and keeps the stop to go on from later', async () => {
+    const h = await stopped();
+    h.record.fail();
+    await userEvent.click(go());
+    expect(h.continued()).toBe(0);
+    expect(screen.getByText(UNCHECKED_LINE, { selector: '.held-notice p' })).toBeTruthy();
+    h.record.restore();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(go());
+    expect(h.continued()).toBe(1);
+    expect(shown()).not.toBeNull();
   });
 });

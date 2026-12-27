@@ -49,6 +49,8 @@ const seconds = (began: number): number => (performance.now() - began) / 1000;
 interface GoingOn {
   readonly from: Held<unknown>;
   readonly next: ContinueAsk;
+  /** The stage to stand again where nothing was sent. */
+  readonly stood?: AskStage;
 }
 
 /** The Ask panel's whole behaviour: what it asks, what it shows and the calls behind its buttons. The state is kept outside the panel, so closing it keeps the question and the answer. */
@@ -113,6 +115,15 @@ export function useAsk(onClose: () => void): AskModel {
           setFocus('title');
           return;
         }
+        if (reply.kind === 'not-sent') {
+          // what cannot be checked for now is kept, and stands covered
+          if (reply.why === 'unchecked') setStage(goingOn?.stood ?? { kind: 'idle' });
+          else {
+            setStage({ kind: 'access-cleared', why: reply.why });
+            setFocus('note');
+          }
+          return;
+        }
         // what was made under other access than the record, read once more, gives stores nothing
         const behind = droppedOf(reply.held);
         if (behind !== undefined) {
@@ -162,7 +173,7 @@ export function useAsk(onClose: () => void): AskModel {
       const open = new AbortController();
       controller.current = open;
       session.setState({ ...held, stage: { kind: 'asking', call: 'continue' } });
-      void settle('continue', open.signal, continueHeld({ state, client, sourceId, mask }, goingOn.next, open.signal), goingOn);
+      void settle('continue', open.signal, continueHeld({ state, client, sourceId, mask }, goingOn.from, goingOn.next, open.signal), { ...goingOn, stood: held.stage });
     },
     [client, mask, session, settle, sourceId, state],
   );

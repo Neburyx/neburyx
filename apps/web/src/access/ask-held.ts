@@ -3,7 +3,7 @@ import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import type { Answered, Refused } from '../ask/ask-session.js';
 import { namedRefs } from './check-refs.js';
-import { dropContent, hold, madeBy, madeOf, type Held } from './gate.js';
+import { dropContent, hold, judge, madeBy, madeOf, type Held, type Withheld } from './gate.js';
 import { heldAccessOf, isOutOfDate, markUntagged } from './held-record.js';
 
 /** What a heavy stop sends back to go on: the inputs of the question and the token, nothing that was read. */
@@ -14,7 +14,9 @@ export type AskReply =
   | { readonly kind: 'heavy'; readonly held: Held<Answered>; readonly next: ContinueAsk }
   /** A refusal that names nothing of the source. */
   | { readonly kind: 'refused'; readonly refused: Refused }
-  | { readonly kind: 'refused-value'; readonly held: Held<Refused> };
+  | { readonly kind: 'refused-value'; readonly held: Held<Refused> }
+  /** Nothing was sent: what the stop was asked under may not go back to the server now. */
+  | { readonly kind: 'not-sent'; readonly why: Withheld };
 
 interface Asking {
   readonly state: ClientState;
@@ -58,7 +60,13 @@ export async function askHeld(asking: Asking, question: AskQuestionRequest['ques
   return replyOf(asking, await client.ask({ sourceId, question, ...(mask ? { mask: true as const } : {}) }, signal));
 }
 
-export async function continueHeld(asking: Asking, next: ContinueAsk, signal: AbortSignal): Promise<ApiResult<AskReply>> {
-  const { client, sourceId, mask } = asking;
+/** A continue sends the token of the stop back, so it is judged first where a record is read; the server judges what it is sent. */
+export async function continueHeld(asking: Asking, from: Held<unknown>, next: ContinueAsk, signal: AbortSignal): Promise<ApiResult<AskReply>> {
+  const { state, client, sourceId, mask } = asking;
+  if (heldAccessOf(state).watched()) {
+    const { withheld } = await judge(state, client, madeOf(from), undefined, { arrived: true });
+    if (signal.aborted) return { ok: false, failure: { code: 'ABORTED' } };
+    if (withheld !== undefined) return { ok: true, value: { kind: 'not-sent', why: withheld } };
+  }
   return replyOf(asking, await client.askContinue({ sourceId, ...next, ...(mask ? { mask: true as const } : {}) }, signal));
 }
