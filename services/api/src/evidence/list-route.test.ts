@@ -1,8 +1,9 @@
 import { rmSync } from 'node:fs';
-import { communityDecision, errorResponseSchema, evidencePackListSchema, type AuditEvent, type AuditSink, type EvidencePackList, type EvidenceUnavailableReason, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
+import { communityDecision, evidencePackListSchema, type AuditEvent, type AuditSink, type EvidencePackList, type EvidenceUnavailableReason, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, createListRoutes } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -47,6 +48,12 @@ async function started(setup: Setup = {}) {
 
 const bodyOf = (response: { json(): unknown }): EvidencePackList => evidencePackListSchema.parse(response.json());
 const errorOf = (response: { json(): unknown }) => (response.json() as { error: { code: string; details?: { maxPage?: number } } }).error;
+
+const refusalSchema = z.strictObject({ error: z.looseObject({ traceId: z.string().min(1) }) });
+const refusalOf = (response: { statusCode: number; json(): unknown }) => {
+  const { traceId: _traceId, ...error } = refusalSchema.parse(response.json()).error;
+  return { status: response.statusCode, error };
+};
 
 describe('the lists of evidence packs', () => {
   it('lists the caller’s packs newest first with the investigation’s title and reference, and the packs of one investigation alone', async () => {
@@ -226,11 +233,7 @@ describe('the lists of evidence packs', () => {
     const one = await rig.open();
     const own = await capture(one.id);
     const listed = async () => bodyOf(await list('', one.id)).items.map((item) => item.packId);
-    const answered = async (investigationId: string) => {
-      const response = await list('', investigationId);
-      const { traceId: _traceId, ...error } = errorResponseSchema.parse(response.json()).error;
-      return { status: response.statusCode, error };
-    };
+    const answered = async (investigationId: string) => refusalOf(await list('', investigationId));
     expect(await listed()).toEqual([own]);
     denied.value = true;
     expect((await list('', one.id)).statusCode, 'the list of one investigation once its source is refused').toBe(404);
@@ -240,6 +243,14 @@ describe('the lists of evidence packs', () => {
     denied.value = false;
     expect(await listed()).toEqual([own]);
     await rig.stop();
+  });
+
+  it('tells a refusal that holds more than the error from one that holds the error alone', () => {
+    const answer = (body: object) => ({ statusCode: 404, json: () => body });
+    const error = { code: 'NOT_FOUND', traceId: 'one' };
+    expect(() => refusalOf(answer({ error, items: [] }))).toThrow('items');
+    expect(refusalOf(answer({ error: { ...error, items: [] } }))).not.toEqual(refusalOf(answer({ error })));
+    expect(refusalOf(answer({ error: { ...error, traceId: 'two' } }))).toEqual(refusalOf(answer({ error })));
   });
 
   it('answers NOT_FOUND for the packs of an investigation that is not the caller’s', async () => {
