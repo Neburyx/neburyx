@@ -101,7 +101,7 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
       if (policyVersion === undefined) {
         // asked again: a refusal by the rules of the source, or another fault of the check, is let through as it is, so that neither is told as a lost grant
         const readable = await request.sourceReadable?.(body.sourceId).catch(async (error: unknown) => {
-          await closeEarly(request, role, body, 'read-failed');
+          await closeEarly(request, role, body, 'read-failed', options.tokenKeys?.());
           throw error;
         });
         if (readable !== false) throw await unbound();
