@@ -182,7 +182,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const bound = useMemo(() => boundElementsOf(shownStored.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [shownStored]);
   const reads = useRefReads(bound, stored.kind === 'ready' && !off);
   useOpenAtEnd(body, stored.kind === 'ready' && !off && storedTurns.length > 0 && investigationId !== null ? `${investigationId}:${storedTurns[0]?.id ?? ''}` : undefined, turns.length);
-  useKeepPlaceWhileCollapsed(body, collapsed, storedTurns.length + turns.length);
+  // turns held back while the record is read take the place with them, as a collapsed panel does
+  useKeepPlaceWhileCollapsed(body, collapsed || withheld !== undefined, storedTurns.length + turns.length);
   const showNewThread = stored.kind === 'ready' && turns.length === 0 && storedTurns.length === 0 && stored.thread.previousThreadClearedAt !== null && notice?.kind !== 'masking-cleared' && notice?.kind !== 'access-lost';
   const pageEmpty = page && !unavailable && stored.kind === 'ready' && turns.length === 0 && storedTurns.length === 0 && notice?.kind !== 'access-lost' && notice?.kind !== 'masking-cleared';
   // the intro waits for the read of the earlier chat: while it is out, or about to start (the person, the investigation and the source are known and the assistant is available)

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ASSISTANT_NOT_ANSWERED_SENTENCE, type AssistantThreadResponse, type AssistantTurnAnswer } from '@neburyx/contracts';
@@ -359,6 +359,39 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(h.record.reads()).toBeGreaterThan(before);
     expect(screen.queryByText(STORED_QUESTION)).toBeNull();
     expect(note(UNCHECKED_LINE)).not.toBeNull();
+    other.close();
+    restore();
+  });
+
+  it('gives the thread its place back once a popped-out chat that returns has had its record read', async () => {
+    const restore = installFakeBroadcastChannel();
+    const h = harness();
+    await h.open();
+    // as a browser does: a body with no turns in it holds no scrolled place
+    const body = document.querySelector('.assistant-body') as HTMLElement;
+    const room = (): number => (screen.queryByText(STORED_QUESTION) === null ? 0 : 800);
+    let top = 0;
+    Object.defineProperties(body, {
+      scrollHeight: { get: () => room() + 200 },
+      clientHeight: { get: () => 200 },
+      scrollTop: { get: () => (top = Math.min(top, room())), set: (next: number) => void (top = Math.max(0, Math.min(next, room()))) },
+    });
+    await act(async () => {
+      body.scrollTop = 300;
+      fireEvent.scroll(body);
+    });
+    const other = createWindowChannel({ principalId: me().principal.id, investigationId: 'inv-1', sourceId: 'a' });
+    let closed: () => void = () => undefined;
+    await act(async () => {
+      closed = other.announce('assistant');
+    });
+    const release = h.record.hold();
+    await act(async () => closed());
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    expect(body.scrollTop).toBe(0);
+    await act(async () => release());
+    expect(screen.queryByText(STORED_QUESTION)).not.toBeNull();
+    expect(body.scrollTop).toBe(300);
     other.close();
     restore();
   });
