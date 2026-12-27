@@ -1,5 +1,5 @@
 import { HeldNotice } from '../access/held-notice.js';
-import { useHeldReply } from '../access/use-held-reply.js';
+import { useKept } from '../access/kept.js';
 import { useEffect, useRef, useState } from 'react';
 import type { ScreeningElement, ScreeningResponse } from '@neburyx/contracts';
 import { useCanvasCommands } from '../canvas/canvas-commands.js';
@@ -288,8 +288,8 @@ function ScreeningPanelFor({ investigationId, screeningId, mask, onClose }: { re
 
   const failure = request.state.phase === 'failed' || request.state.phase === 'ready' ? request.state.failure : undefined;
   const reply = request.state.phase === 'ready' && failure === undefined ? request.state.data : undefined;
-  const judged = useHeldReply(state, useStoreSelector(state.investigation, (investigation) => investigation.sourceId), reply, request.reload);
-  const data = judged.withheld === undefined ? reply : undefined;
+  const judged = useKept(state, reply, request.reload);
+  const data = judged.content;
   const expired = failure?.code === 'NOT_FOUND';
   const view = data === undefined ? undefined : screeningViewOf(data, subjectOf, mask);
   const announced = expired ? `${SCREENING_COPY.expiredTitle}. ${SCREENING_COPY.expiredBody}` : request.state.phase === 'loading' || request.state.phase === 'idle' || judged.withheld === 'checking' ? SCREENING_COPY.loading : '';

@@ -1,6 +1,8 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { HeldNotice } from '../access/held-notice.js';
-import { useHeldReply } from '../access/use-held-reply.js';
+import type { Held } from '../access/gate.js';
+import { useKept } from '../access/kept.js';
+import { readKeptCheckedList } from '../access/kept-reads.js';
 import { useClientState } from '../state/context.js';
 import { createStore, useStoreSelector } from '../state/store.js';
 import { AGENT_CHECK_STATES, type AgentCheckedListResponse, type SavedCheckedListResponse } from '@neburyx/contracts';
@@ -27,7 +29,7 @@ import type { RunViewEntryProps } from './run-view-entries.js';
 type Client = Pick<ApiClient, 'getAgentRunCheckedList'> & SaveClient;
 
 /** Nothing is kept from a failed read. */
-type Shown = { readonly kind: 'loading' } | { readonly kind: 'list'; readonly list: AgentCheckedListResponse } | { readonly kind: 'not-ended' } | { readonly kind: 'not-available' } | { readonly kind: 'error' };
+type Shown = { readonly kind: 'loading' } | { readonly kind: 'list'; readonly list: Held<AgentCheckedListResponse> } | { readonly kind: 'not-ended' } | { readonly kind: 'not-available' } | { readonly kind: 'error' };
 
 /** A run that has not ended is its own answer; every way the list cannot be shown (an expired record, a closed investigation, another person's run) is one neutral "not found"; anything else could not be read. */
 function shownOfFailure(failure: ApiFailure): Shown {
@@ -148,12 +150,12 @@ export function CheckedListItems({ list, limits, saved = false }: { readonly lis
 }
 
 /** What is announced once the read answers: how many checks, that the list is read from the audit, or the line that replaces the list; the alert of a failed read announces itself. */
-function announcementOf(shown: Shown): string {
+function announcementOf(shown: Shown, list: AgentCheckedListResponse | undefined): string {
   switch (shown.kind) {
     case 'loading':
       return CHECKED_LIST_COPY.loading;
     case 'list':
-      return shown.list.source === 'audit' ? CHECKED_LIST_COPY.fromAudit : checksCountText(shown.list.items.length);
+      return list === undefined ? '' : list.source === 'audit' ? CHECKED_LIST_COPY.fromAudit : checksCountText(list.items.length);
     case 'not-ended':
       return CHECKED_LIST_COPY.notEnded;
     case 'not-available':
@@ -182,19 +184,18 @@ export function createCheckedList(client: Client, now: () => Date = () => new Da
     const [shown, setShown] = useState<Shown>({ kind: 'loading' });
     const [attempt, setAttempt] = useState(0);
     const limits = useLimitFigures(runId);
+    const state = useClientState();
     useEffect(() => {
       const controller = new AbortController();
       setShown({ kind: 'loading' });
-      void client.getAgentRunCheckedList(investigationId, runId, controller.signal).then((result) => {
+      void readKeptCheckedList(client, state.investigation.getState().sourceId, investigationId, runId, controller.signal).then((result) => {
         if (controller.signal.aborted) return;
         setShown(result.ok ? { kind: 'list', list: result.value } : shownOfFailure(result.failure));
       });
       return () => controller.abort();
     }, [investigationId, runId, mask, attempt]);
-    const state = useClientState();
-    const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
-    const judged = useHeldReply(state, sourceId, shown.kind === 'list' ? shown.list : undefined, () => setAttempt((count) => count + 1));
-    const list = shown.kind === 'list' && judged.withheld === undefined ? shown.list : undefined;
+    const judged = useKept(state, shown.kind === 'list' ? shown.list : undefined, () => setAttempt((count) => count + 1));
+    const list = judged.content;
     // the foot offers to save what the body draws, and nothing else
     useEffect(() => {
       current.setState(list === undefined ? undefined : { runId, list });
@@ -204,7 +205,7 @@ export function createCheckedList(client: Client, now: () => Date = () => new Da
     return (
       <div className="checked-list" aria-busy={loading}>
         <p className="visually-hidden" role="status" aria-live="polite">
-          {judged.withheld === undefined ? announcementOf(shown) : loading ? CHECKED_LIST_COPY.loading : ''}
+          {judged.withheld === undefined ? announcementOf(shown, list) : loading ? CHECKED_LIST_COPY.loading : ''}
         </p>
         {loading ? <CheckedListSkeleton /> : null}
         {judged.withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={judged.retry} announced /> : null}

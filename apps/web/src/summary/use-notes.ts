@@ -1,6 +1,8 @@
-import { useHeldReply } from '../access/use-held-reply.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiNotesResponse } from '@neburyx/contracts';
+import type { Held } from '../access/gate.js';
+import { useKept } from '../access/kept.js';
+import { readKeptNotes } from '../access/kept-reads.js';
 import { useApiClient } from '../api/client-context.js';
 import type { ApiFailure } from '../api/client.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
@@ -9,12 +11,21 @@ import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { boundedRead } from '../api/read-wait.js';
 
-export type NotesStage =
+type Stage<E> =
   | { readonly kind: 'closed' }
-  | { readonly kind: 'loading'; readonly entries: AiNotesResponse | undefined }
-  | { readonly kind: 'ready'; readonly entries: AiNotesResponse }
-  | { readonly kind: 'failed'; readonly failure: ApiFailure; readonly entries: AiNotesResponse | undefined }
+  | { readonly kind: 'loading'; readonly entries: E | undefined }
+  | { readonly kind: 'ready'; readonly entries: E }
+  | { readonly kind: 'failed'; readonly failure: ApiFailure; readonly entries: E | undefined }
   | { readonly kind: 'refused' };
+
+export type NotesStage = Stage<AiNotesResponse>;
+
+/** The stage with its entries as the gate gives them: none where they may not be drawn. */
+function drawnStage(stage: Stage<Held<AiNotesResponse>>, entries: AiNotesResponse | undefined): NotesStage {
+  if (stage.kind === 'closed' || stage.kind === 'refused') return stage;
+  if (stage.kind !== 'ready') return { ...stage, entries };
+  return entries === undefined ? { kind: 'loading', entries: undefined } : { ...stage, entries };
+}
 
 const REFUSED_CODES: ReadonlySet<string> = new Set(['ACCESS_DENIED', 'NOT_FOUND', 'CONFLICT', 'SOURCE_UNAVAILABLE', 'ASK_UNSUPPORTED']);
 
@@ -45,9 +56,9 @@ export function useNotes(copies: number, request: number): NotesModel {
   const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
   const context = JSON.stringify([investigationId, mask, principal, sourceState, basedOn, adoptions]);
   const [open, setOpen] = useState(request > 0);
-  const [held, setHeld] = useState<{ readonly stage: NotesStage; readonly context: string }>({ stage: { kind: 'closed' }, context });
+  const [held, setHeld] = useState<{ readonly stage: Stage<Held<AiNotesResponse>>; readonly context: string }>({ stage: { kind: 'closed' }, context });
   const controller = useRef<AbortController | undefined>(undefined);
-  const kept = useRef<{ readonly entries: AiNotesResponse; readonly context: string } | undefined>(undefined);
+  const kept = useRef<{ readonly entries: Held<AiNotesResponse>; readonly context: string } | undefined>(undefined);
 
   const read = useCallback(
     (keep: boolean): void => {
@@ -58,7 +69,7 @@ export function useNotes(copies: number, request: number): NotesModel {
       const earlier = keep && kept.current?.context === context ? kept.current.entries : undefined;
       setHeld({ stage: { kind: 'loading', entries: earlier }, context });
       // the server reads the cited elements under its own deadline of 10 s
-      void boundedRead((signal) => client.readAiNotes(investigationId, mask, signal), own.signal).then((result) => {
+      void boundedRead((signal) => readKeptNotes(client, state.investigation.getState().sourceId, investigationId, mask, signal), own.signal).then((result) => {
         if (own.signal.aborted) return;
         if (result.ok) {
           kept.current = { entries: result.value, context };
@@ -106,13 +117,13 @@ export function useNotes(copies: number, request: number): NotesModel {
 
   const stage = held.context === context ? held.stage : ({ kind: 'closed' } as const);
   const reply = stage.kind === 'ready' || stage.kind === 'loading' || stage.kind === 'failed' ? stage.entries : undefined;
-  const judged = useHeldReply(state, sourceId, reply, () => {
+  const judged = useKept(state, reply, () => {
     if (open) read(false);
   });
 
   return {
     // what may not be drawn is read again, or waits for the person
-    stage: judged.withheld === undefined ? stage : { kind: 'loading', entries: undefined },
+    stage: judged.withheld === undefined ? drawnStage(stage, judged.content) : { kind: 'loading', entries: undefined },
     held: judged.withheld === 'unchecked' ? judged.retry : undefined,
     open,
     toggle: (next) => {

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { readSavedListHead } from '../access/kept-reads.js';
 import type { AgentCheckedListResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiClient, type ApiFailure } from '../api/client.js';
 import { useClientState } from '../state/context.js';
@@ -56,9 +57,9 @@ function useEarlier(client: SaveClient, investigationId: string, runId: string, 
       return undefined;
     }
     const controller = new AbortController();
-    void client.getSavedCheckedList(investigationId, mask, controller.signal).then((result) => {
+    void readSavedListHead(client, investigationId, mask, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      if (result.ok) setEarlier(result.value.list.runId === runId ? { kind: 'this-run', savedAt: result.value.savedAt } : { kind: 'another' });
+      if (result.ok) setEarlier(result.runId === runId ? { kind: 'this-run', savedAt: result.savedAt } : { kind: 'another' });
       else if (isServerFailure(result.failure) && result.failure.code === 'NOT_FOUND') setEarlier({ kind: 'none' });
     });
     return () => controller.abort();

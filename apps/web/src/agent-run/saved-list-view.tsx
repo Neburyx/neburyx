@@ -3,7 +3,9 @@ import type { SavedCheckedListResponse } from '@neburyx/contracts';
 import { usePersonAiGateWhenProvided } from '../shell/shell-data.js';
 import { isServerFailure, type ApiClient } from '../api/client.js';
 import { HeldNotice } from '../access/held-notice.js';
-import { useHeldReply } from '../access/use-held-reply.js';
+import type { Held } from '../access/gate.js';
+import { useKept } from '../access/kept.js';
+import { readKeptSavedList } from '../access/kept-reads.js';
 import { useClientState, useClientStateWhenProvided } from '../state/context.js';
 import { useStoreSelector, type Store } from '../state/store.js';
 import { SAVE_COPY, savedByText } from './checked-list-copy.js';
@@ -23,7 +25,7 @@ export interface SavedListBinding {
 }
 
 /** Nothing is kept from a failed read or across reads. */
-type Shown = { readonly kind: 'loading' } | { readonly kind: 'shown'; readonly saved: SavedCheckedListResponse } | { readonly kind: 'not-found' } | { readonly kind: 'error' };
+type Shown = { readonly kind: 'loading' } | { readonly kind: 'shown'; readonly saved: Held<SavedCheckedListResponse> } | { readonly kind: 'not-found' } | { readonly kind: 'error' };
 
 const NO_INVESTIGATION = { getState: () => null, subscribe: () => () => undefined };
 const NO_PRESENTATION = { getState: () => ({ agentOpen: false }), subscribe: () => () => undefined };
@@ -72,7 +74,7 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
     setShown({ kind: 'loading' });
     if (investigationId === null) return undefined;
     const controller = new AbortController();
-    void binding.client.getSavedCheckedList(investigationId, mask, controller.signal).then((result) => {
+    void readKeptSavedList(binding.client, state.investigation.getState().sourceId, investigationId, mask, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       if (result.ok) setShown({ kind: 'shown', saved: result.value });
       else setShown(isServerFailure(result.failure) && result.failure.code === 'NOT_FOUND' ? { kind: 'not-found' } : { kind: 'error' });
@@ -80,9 +82,8 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
     return () => controller.abort();
   }, [binding, investigationId, mask, attempt]);
   const now = binding.now();
-  const sourceId = useStoreSelector(state.investigation, (held) => held.sourceId);
-  const judged = useHeldReply(state, sourceId, shown.kind === 'shown' ? shown.saved : undefined, () => setAttempt((count) => count + 1));
-  const saved = shown.kind === 'shown' && judged.withheld === undefined ? shown.saved : undefined;
+  const judged = useKept(state, shown.kind === 'shown' ? shown.saved : undefined, () => setAttempt((count) => count + 1));
+  const saved = judged.content;
   const loading = shown.kind === 'loading' || judged.withheld === 'checking';
   return (
     <>
