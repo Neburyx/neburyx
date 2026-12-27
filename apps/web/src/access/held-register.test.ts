@@ -43,21 +43,26 @@ const HELD: Readonly<Record<string, readonly string[]>> = {
   listOversightPage: ['investigations-page/use-investigation-list.ts'],
 };
 
-/** For a caller outside this folder, the module here that its answer is drawn through: the caller, or a file beside it, imports it. */
+/** For a caller outside this folder that draws what it asked for, the module here it is drawn through: the caller imports it itself, and a file beside it that does says nothing of it. */
 const DRAWN_THROUGH: Readonly<Record<string, string>> = {
   'assistant/use-assistant.ts': 'chat-held',
-  'assistant/stored-thread.ts': 'chat-held',
-  'assistant/use-thread-sync.ts': 'chat-held',
   'assistant/chat-list/use-chat-list.ts': 'held-access',
   'summary/use-summary.ts': 'summary-held',
   'exports/export-dialog.tsx': 'file-held',
   'table/use-table-csv.ts': 'file-held',
-  'home/recent-store.ts': 'held-access',
-  'investigations-page/use-investigation-list.ts': 'list-held',
 };
+
+/** A caller that only hands the answer to a store: what reads it back, and each file that does with the module here it draws through, or `counts` for one that says only how many there are. */
+const HANDED_ON: readonly { readonly by: readonly string[]; readonly reads: RegExp; readonly readers: Readonly<Record<string, string>> }[] = [
+  { by: ['assistant/stored-thread.ts', 'assistant/use-thread-sync.ts'], reads: /<StoredTurns\b/u, readers: { 'assistant/assistant-panel.tsx': 'chat-held' } },
+  { by: ['home/recent-store.ts'], reads: /\buseRecentState\(\)/u, readers: { 'home/recent-list.tsx': 'held-access', 'home/library-cards.tsx': 'counts', 'first-run/use-start-page.ts': 'counts', 'home/recent-context.tsx': 'counts' } },
+];
 
 /** Callers that keep no row of a source: the preview's words for the builder are of the person's own definition. */
 const WORDS_ONLY = ['patterns/builder/use-words.ts'];
+
+/** The list of investigations and its picker: rows drawn as the server answers each request, not held by this folder. */
+const AS_ANSWERED = ['investigations-page/use-investigation-list.ts'];
 
 /** Reads that fill the canvas and the panels beside it: they are not held by this folder. */
 const CANVAS = ['getEntity', 'getEdge', 'lookupEntity', 'openInvestigation', 'getInvestigation', 'readOversight', 'readRefs', 'searchEntities', 'searchMore', 'previewExpansion', 'graphCoverage', 'expandNeighbors', 'derivedNeighbors', 'findPaths'];
@@ -113,10 +118,10 @@ const APP = [
 
 /** Where a file is saved and where the clipboard is written, so that what is held leaves the page only from a place that asked. */
 const SINKS: readonly { readonly what: string; readonly pattern: RegExp; readonly files: readonly string[] }[] = [
-  { what: 'saving a file', pattern: /\bsaveFile\b|\bcreateObjectURL\b/u, files: ['access/file-held.ts', 'exports/save-file.ts'] },
+  { what: 'saving a file', pattern: /\bsaveFile\b|\bcreateObjectURL\b|\bshowSaveFilePicker\b|\.download\s*=(?!=)/u, files: ['access/file-held.ts', 'exports/save-file.ts'] },
   {
     what: 'writing to the clipboard',
-    pattern: /navigator\.clipboard|\bClipboardItem\b|\bcopyText\b|\bCopyButton\b|\bwriteAllowed\b/u,
+    pattern: /\bnavigator\s*(?:\?\.|\.)\s*clipboard\b|\bnavigator\s*\[|\{[^{}]*\bclipboard\b[^{}]*\}\s*=\s*(?:window\.)?navigator|\bwriteText\b|\bexecCommand\b|\bClipboardItem\b|\bcopyText\b|\bCopyButton\b|\bwriteAllowed\b/u,
     files: [
       // what is held: judged before it is written
       'access/chat-held.ts',
@@ -137,14 +142,31 @@ const SINKS: readonly { readonly what: string; readonly pattern: RegExp; readonl
 /** Block comments and comments on a line of their own. */
 const COMMENTS = /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gmu;
 
+/** The names a file gives the client: what it takes from `useApiClient()`, and what it declares as one. */
+const clientNames = (code: string): readonly string[] => [...code.matchAll(/\b(\w+)\s*=\s*useApiClient\(\)|\b(\w+)\??\s*:\s*(?:Pick<\s*)?ApiClient\b/gu)].map((match) => match[1] ?? match[2] ?? '');
+
+const read = new Map<string, { readonly code: string; readonly client: string }>();
+
+/** A file without its comments, and the pattern of what stands for the client in it. */
+function readOf(text: string): { readonly code: string; readonly client: string } {
+  let known = read.get(text);
+  if (known === undefined) {
+    const code = text.replace(COMMENTS, '');
+    known = { code, client: `(?:[cC]lient(?:\\(\\))?|\\b(?:${['api', ...clientNames(code)].join('|')})\\b)` };
+    read.set(text, known);
+  }
+  return known;
+}
+
 /** Whether the code makes the call: on any receiver, handed on without being called, or taken out of the client by name. */
 function names(text: string, method: string): boolean {
-  const code = text.replace(COMMENTS, '');
+  const { code, client } = readOf(text);
+  if (!code.includes(method)) return false;
   return [
     new RegExp(`\\.\\s*${method}\\s*(?:\\?\\.)?\\(`, 'u'),
-    new RegExp(`[cC]lient\\s*\\??\\.\\s*${method}\\b`, 'u'),
-    new RegExp(`\\{[^{}]*\\b${method}\\b[^{}]*\\}\\s*=\\s*[\\w.]*[cC]lient\\b`, 'u'),
-    new RegExp(`[cC]lient\\s*(?:\\?\\.)?\\[\\s*['"]${method}['"]`, 'u'),
+    new RegExp(`${client}\\s*\\??\\.\\s*${method}\\b`, 'u'),
+    new RegExp(`\\{[^{}]*\\b${method}\\b[^{}]*\\}\\s*(?:=\\s*(?:[\\w.]*\\.)?\\w*${client}(?![\\w.])|:\\s*(?:Pick<\\s*)?ApiClient\\b)`, 'u'),
+    new RegExp(`${client}\\s*(?:\\?\\.)?\\[\\s*['"]${method}['"]`, 'u'),
   ].some((form) => form.test(code));
 }
 
@@ -155,6 +177,35 @@ function strays(files: Readonly<Record<string, string>>, held: Readonly<Record<s
     return [...callers.filter((file) => !allowed.includes(file)).map((file) => `${file} calls ${method}`), ...allowed.filter((file) => !callers.includes(file)).map((file) => `${file} no longer calls ${method}`)];
   });
 }
+
+/** What a file outside this folder may take from the gate: what it asks of an item, never its content. */
+const FROM_GATE = ['Held', 'droppedOf', 'judge', 'madeOf', 'pressedHere', 'useAtOnce', 'useIn'];
+
+/** The files outside this folder that take more from the gate, or take it whole. */
+function rawReaders(files: Readonly<Record<string, string>>): string[] {
+  return Object.entries(files).flatMap(([file, text]) => {
+    if (file.startsWith('access/')) return [];
+    const code = text.replace(COMMENTS, '');
+    const whole = /(?:\*(?:\s+as\s+\w+)?\s+from\s+|import\(\s*)['"][./]*access\/gate\.js['"]/u.test(code);
+    const taken = [...code.matchAll(/\{([^{}]*)\}\s*from\s+['"][./]*access\/gate\.js['"]/gu)].flatMap((match) => (match[1] ?? '').split(',').map((name) => name.trim().replace(/^type\s+/u, '').split(/\s+/u)[0] ?? ''));
+    return [...(whole ? [`${file} takes the whole gate`] : []), ...taken.filter((name) => name !== '' && !FROM_GATE.includes(name)).map((name) => `${file} takes ${name}`)];
+  });
+}
+
+/** The callers that do not draw through this folder themselves. */
+const undrawn = (files: Readonly<Record<string, string>>, through: Readonly<Record<string, string>>): string[] =>
+  Object.entries(through)
+    .filter(([file, module]) => !new RegExp(`access/${module}\\.js'`, 'u').test(files[file] ?? ''))
+    .map(([file, module]) => `${file} is not drawn through access/${module}`);
+
+/** What reads a store back that the register does not allow. */
+const misread = (files: Readonly<Record<string, string>>, { reads, readers }: (typeof HANDED_ON)[number]): string[] => {
+  const found = Object.keys(files).filter((file) => reads.test((files[file] ?? '').replace(COMMENTS, '')));
+  return [
+    ...found.filter((file) => !(file in readers)).map((file) => `${file} reads it back`),
+    ...Object.entries(readers).flatMap(([file, module]) => (module === 'counts' ? (/\.items\b/u.test(files[file] ?? '') ? [`${file} draws rows`] : []) : undrawn(files, { [file]: module }))),
+  ];
+};
 
 const NOT_SHIPPED = /\.test\.tsx?$|-kit\.tsx?$|harness\.tsx$|fixtures|test-data\.ts$|test-rig\.tsx$|test-utils\.tsx$|^dev\/|^api\/(?:client|fake-client)\.ts$/u;
 
@@ -187,12 +238,44 @@ describe('what a source answered', () => {
   });
 
   it('is drawn through this folder wherever a file outside it asks', () => {
-    const callers = [...new Set(Object.values(HELD).flat())].filter((file) => !file.startsWith('access/') && !WORDS_ONLY.includes(file));
-    expect(callers.sort()).toEqual(Object.keys(DRAWN_THROUGH).sort());
-    for (const [caller, through] of Object.entries(DRAWN_THROUGH)) {
-      const folder = caller.slice(0, caller.indexOf('/') + 1);
-      const imports = Object.entries(app).some(([file, text]) => file.startsWith(folder) && text.includes(`access/${through}.js'`));
-      expect(imports, `${caller} is drawn through access/${through}`).toBe(true);
+    const callers = [...new Set(Object.values(HELD).flat())].filter((file) => !file.startsWith('access/') && !WORDS_ONLY.includes(file) && !AS_ANSWERED.includes(file));
+    expect(callers.sort()).toEqual([...Object.keys(DRAWN_THROUGH), ...HANDED_ON.flatMap((handed) => handed.by)].sort());
+    expect(undrawn(app, DRAWN_THROUGH)).toEqual([]);
+    expect(HANDED_ON.flatMap((handed) => misread(app, handed))).toEqual([]);
+  });
+
+  it('is read out of the gate only in this folder', () => {
+    expect(rawReaders(app)).toEqual([]);
+  });
+
+  it('is not held to be drawn through this folder because a file beside the caller is', () => {
+    const files = { 'summary/use-summary.ts': 'await client.summarize(request)', 'summary/panel.tsx': "import { useDraft } from '../access/summary-held.js';" };
+    expect(undrawn(files, { 'summary/use-summary.ts': 'summary-held' })).toEqual(['summary/use-summary.ts is not drawn through access/summary-held']);
+    const stored = { by: [], reads: /\buseRecentState\(\)/u, readers: { 'home/list.tsx': 'held-access', 'home/cards.tsx': 'counts' } };
+    const rows = { 'home/list.tsx': "import { useListedRows } from '../access/held-access.js'; useRecentState()", 'home/cards.tsx': 'useRecentState().list.data.counts' };
+    expect(misread(rows, stored)).toEqual([]);
+    expect(misread({ ...rows, 'new/panel.tsx': 'useRecentState()' }, stored)).toEqual(['new/panel.tsx reads it back']);
+    expect(misread({ ...rows, 'home/cards.tsx': 'useRecentState().list.data.items' }, stored)).toEqual(['home/cards.tsx draws rows']);
+    expect(misread({ ...rows, 'home/list.tsx': 'useRecentState()' }, stored)).toEqual(['home/list.tsx is not drawn through access/held-access']);
+  });
+
+  it('is judged by a rule that finds a raw reader', () => {
+    expect(rawReaders({ 'new/panel.tsx': "import { type Held, useIn } from '../access/gate.js';" })).toEqual([]);
+    for (const [text, found] of [
+      ["import { contentOf } from '../access/gate.js';", 'takes contentOf'],
+      ["import { madeOf, contentOf as read } from '../access/gate.js';", 'takes contentOf'],
+      ["export { contentOf } from '../access/gate.js';", 'takes contentOf'],
+      ["import * as gate from '../access/gate.js';", 'takes the whole gate'],
+      ["export * from '../access/gate.js';", 'takes the whole gate'],
+      ["const gate = await import('../access/gate.js');", 'takes the whole gate'],
+    ]) {
+      expect(rawReaders({ 'new/panel.tsx': text ?? '' }), text).toEqual([`new/panel.tsx ${found}`]);
+    }
+  });
+
+  it('is judged by a rule that finds a new way out of the page', () => {
+    for (const text of ['await navigator.clipboard.writeText(text)', 'const { clipboard } = navigator;', "navigator['clipboard']", 'deps.writeText(text)', 'link.download = name;', 'saveFile(file)', 'run(file, { save: saveFile })']) {
+      expect(SINKS.some(({ pattern }) => pattern.test(text)), text).toBe(true);
     }
   });
 
@@ -214,6 +297,11 @@ describe('what a source answered', () => {
       'const send = client.ask;',
       'const { ask } = useApiClient; const { ask: send } = apiClient;',
       "const send = client['ask'];",
+      'const { ask } = api;',
+      'const send = api.ask;',
+      'const source = useApiClient(); const { ask: send } = source;',
+      'const run = ({ ask }: ApiClient) => ask;',
+      'function panel(source: ApiClient) { const send = source.ask; }',
     ]) {
       expect(strays({ ...gate, 'new/panel.tsx': text }, held), text).toEqual(['new/panel.tsx calls ask']);
     }
