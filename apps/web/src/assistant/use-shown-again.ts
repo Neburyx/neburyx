@@ -51,7 +51,7 @@ export function readChatAgain(session: AssistantSession): void {
   for (const turn of held.turns) if (!turns.includes(turn)) session.requests.get(turn.id)?.abort();
   if (turns.length !== held.turns.length) {
     // a choice or a decision still out is what the person is doing now, wherever its turn stands
-    const asked = held.turns.find(({ outcome }) => outcome.kind === 'pending' && outcome.call !== 'message') ?? held.turns.at(-1);
+    const asked = held.turns.find(({ outcome }) => outcome.kind === 'pending' && (outcome.call === 'choice' || outcome.call === 'decide')) ?? held.turns.at(-1);
     const left = asked !== undefined && asked.chip !== true && !turns.includes(asked) && isOpen(asked.outcome) ? asked : undefined;
     let { input } = held;
     if (left !== undefined && input.trim() === '') input = left.message;

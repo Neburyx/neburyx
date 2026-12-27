@@ -614,6 +614,12 @@ describe('a chat shown again to a person for whom a type is restricted', () => {
     expect(after.input).toBe('how many are linked\nand who owns it');
   });
 
+  it('brings back the last question over a Continue still out further up, whose words the server keeps', async () => {
+    const continuing = { id: 7, message: 'how many are linked', outcome: { kind: 'pending', call: 'continue' } } as unknown as Turn;
+    const after = await readAgainOver([continuing, { id: 8, message: 'who owns it', outcome: { kind: 'clarification' } } as unknown as Turn], '');
+    expect(after.input).toBe('who owns it');
+  });
+
   it('brings back no question the person has moved on from', async () => {
     const after = await readAgainOver([openTurn('clarification'), { id: 8, message: 'something else', outcome: { kind: 'not-answered', sentence: 'nothing' } } as Turn], '');
     expect(after.turns).toEqual([]);
