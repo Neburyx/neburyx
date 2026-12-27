@@ -1047,10 +1047,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         if (stored === undefined) throw new AppError('NOT_FOUND');
         const answer = await keepingDecisions(() => runOnce(
           { store: options.store, policy: seams.policy, declaredTypesOf: options.declaredTypesOf },
-          { principal, sourceId: stored.investigation.sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, stored.investigation.sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === stored.investigation.sourceId)), shownUnderRestriction: (response) => {
+          { principal, sourceId: stored.investigation.sourceId, key, traceId: request.id, fingerprint: fingerprintOf({ method: 'POST', path: request.url.split('?')[0] ?? '', query: '', body: replayedBodyOf(request), source: replayedSourceOf(mapping.sources, stored.investigation.sourceId) }), sourceConfigured: () => Promise.resolve(mapping.sources.some((source) => source.id === stored.investigation.sourceId)), shownUnderRestriction: async (response, under) => {
             const made = createExportResponseSchema.safeParse(response);
-            // a file's record holds its ID and facts; the header of a picture states how many items are shown
-            return Promise.resolve(made.success && made.data.format !== 'png');
+            // the header of a picture states how many items are shown; a file's record is told again only while everything the file names still comes back
+            if (!made.success || made.data.format === 'png') return false;
+            return exportService.showsFile({ traceId: request.id, principal, id: made.data.id }, under);
           }, stillReadable: async () => {
             // a replay never reaches the work, so what a role may not make is asked here too, under the refusal the route gives it
             if (body.data.kind === 'table-csv' && principal.role === 'viewer') throw new AppError('ACCESS_DENIED', { reason: 'export-not-allowed' });

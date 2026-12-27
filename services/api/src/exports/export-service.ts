@@ -82,6 +82,8 @@ export interface ExportService {
   create(call: CreateExportCall): Promise<CreateExportResponse>;
   get(call: { readonly traceId: string; readonly principal: Principal; readonly id: string }): Promise<ExportRecord>;
   download(call: { readonly traceId: string; readonly principal: Principal; readonly id: string; readonly signal?: AbortSignal }): Promise<ExportDownload>;
+  /** Whether the record of a file of theirs may be told again to a person a type is hidden from: everything the file names still comes back to them. */
+  showsFile(call: { readonly traceId: string; readonly principal: Principal; readonly id: string }, under: { readonly restriction: Restriction; readonly policyVersion: string }): Promise<boolean>;
 }
 
 type DownloadRefusal = 'access-changed' | 'export-source-changed' | 'export-not-allowed';
@@ -265,9 +267,9 @@ export function createExportService(deps: Deps): ExportService {
    * For a person a type is hidden from, everything the file names is read again. Only an element that no longer comes back to them costs the file: where nothing could be checked (the row does not say what the file holds
    * in a readable form, it names more than one check reads, or the source gave no answer) this request is refused and the file is kept.
    */
-  async function heldRefusal(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, row: { readonly format: 'json' | 'csv'; readonly heldReferences: StoredElements | null }, sourceId: string, restriction: Restriction, policyVersion: string): Promise<Refusal | undefined> {
+  async function heldRefusal(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, stored: StoredElements | null, sourceId: string, restriction: Restriction, policyVersion: string): Promise<Refusal | undefined> {
     const unchecked: Refusal = { reason: 'access-changed', keepsFile: true, result: 'refused' };
-    const held = checkableReferencesOf(deps.references, row.heldReferences, sourceId);
+    const held = checkableReferencesOf(deps.references, stored, sourceId);
     if (held === undefined) return unchecked;
     let failure: AppError | undefined;
     const [result] = await checkReferences({
@@ -282,11 +284,19 @@ export function createExportService(deps: Deps): ExportService {
         failure = error;
       },
     });
-    if (failure !== undefined) {
-      await recordDownloadRefusal(call, row, sourceId, 'refused');
-      throw failure;
-    }
+    if (failure !== undefined) throw failure;
     return result === 'checked' ? undefined : { reason: 'access-changed', keepsFile: false, result: 'denied' };
+  }
+
+  /** Why the download of a file would be refused now, asked of the download and of the file's own record alike; a check that ends without an answer is recorded and rejects. */
+  async function downloadRefusal(call: { readonly traceId: string; readonly principal: Principal; readonly signal?: AbortSignal }, row: ExportRow & { readonly format: 'json' | 'csv' }, investigation: { readonly sourceId: string; readonly ownerId: string }): Promise<Refusal | undefined> {
+    const judged = await judge(call.principal, row, investigation);
+    if ('reason' in judged) return judged;
+    if (judged.restriction === undefined || row.filename === null) return undefined;
+    return heldRefusal(call, row.heldReferences, investigation.sourceId, judged.restriction, judged.policyVersion).catch(async (error: unknown) => {
+      await recordDownloadRefusal(call, row, investigation.sourceId, 'refused');
+      throw error;
+    });
   }
 
   /** A refused download: unless a later request may still have the file, it is deleted and the export expired, and the refusal stands whatever becomes of the event. */
@@ -448,10 +458,16 @@ export function createExportService(deps: Deps): ExportService {
       const { row, investigation } = found;
       const record = exportRecordOf(row);
       // its name and size are not told to a person its download would be refused; only a download deletes or expires
-      const judged = await judge(call.principal, row, investigation);
-      if (!('reason' in judged)) return record;
-      await recordDownloadRefusal(call, record, investigation.sourceId, judged.result, judged.reason);
-      throw new AppError('ACCESS_DENIED', { reason: judged.reason });
+      const refusal = await downloadRefusal(call, { ...row, format: record.format }, investigation);
+      if (refusal === undefined) return record;
+      await recordDownloadRefusal(call, record, investigation.sourceId, refusal.result, refusal.reason);
+      throw new AppError('ACCESS_DENIED', { reason: refusal.reason });
+    },
+
+    async showsFile(call, under) {
+      const found = await deps.store.readExport(call.id, call.principal.id);
+      if (found?.investigation === undefined) return false;
+      return (await heldRefusal(call, found.row.heldReferences, found.investigation.sourceId, under.restriction, under.policyVersion)) === undefined;
     },
 
     async download(call) {
@@ -466,12 +482,8 @@ export function createExportService(deps: Deps): ExportService {
       }
 
       const refusable = { ...row, storageKey: row.storageKey, format: row.format };
-      const judged = await judge(call.principal, row, investigation);
-      if ('reason' in judged) return refuseDownload(call, refusable, investigation.sourceId, judged);
-      if (judged.restriction !== undefined) {
-        const refusal = await heldRefusal(call, refusable, investigation.sourceId, judged.restriction, judged.policyVersion);
-        if (refusal !== undefined) return refuseDownload(call, refusable, investigation.sourceId, refusal);
-      }
+      const refusal = await downloadRefusal(call, refusable, investigation);
+      if (refusal !== undefined) return refuseDownload(call, refusable, investigation.sourceId, refusal);
 
       const bytes = await deps.files.read(row.storageKey);
       if (bytes === undefined) {

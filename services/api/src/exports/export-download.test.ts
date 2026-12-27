@@ -820,6 +820,92 @@ describe('the download of a file for a person a type is hidden from', () => {
     await rig.stop();
   });
 
+  async function refusedStatus(rig: ExportRig, id: string, result: 'denied' | 'refused') {
+    const response = await rig.get(id);
+    expect(response.statusCode, response.body).toBe(403);
+    expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
+    expect(response.body).not.toMatch(/filename|sizeBytes|\.json/);
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+    expect(await rig.files.list()).toHaveLength(1);
+    expect(answered(rig, result)).toHaveLength(1);
+  }
+
+  it('tells nothing of a file that names something no longer answered, and deletes nothing', async () => {
+    const { rig, after, record } = await restricted();
+    after.gone.add('W-2');
+    await refusedStatus(rig, record.id, 'denied');
+    await rig.stop();
+  });
+
+  it('tells nothing of a file whose contents cannot be checked', async () => {
+    const { rig, record } = await restricted();
+    rig.store.exports.rows[0] = { ...firstRow(rig), heldReferences: null };
+    await refusedStatus(rig, record.id, 'refused');
+    await rig.stop();
+  });
+
+  it('tells nothing for now while the source gives no answer, and the details once it does', async () => {
+    const { rig, after, record } = await restricted();
+    after.fails = { status: 'unavailable', reason: 'database' };
+    const response = await rig.get(record.id);
+    expect(response.statusCode).toBe(503);
+    expect(response.body).not.toMatch(/filename|sizeBytes/);
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+    after.fails = undefined;
+    expect((await rig.get(record.id)).json()).toEqual(record);
+    await rig.stop();
+  });
+
+  it('tells nothing when the read of what a file holds cannot be recorded', async () => {
+    const { rig, after, record } = await restricted();
+    after.unrecorded = 'graph.read_refs';
+    const response = await rig.get(record.id);
+    expect(response.statusCode, response.body).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: 'AUDIT_UNAVAILABLE' } });
+    await rig.stop();
+  });
+
+  describe('the repeat of the request that made the file', () => {
+    async function repeated() {
+      const made = await restricted();
+      const investigation = made.rig.store.investigations[0];
+      if (investigation === undefined) throw new Error('the rig holds an investigation');
+      const key = made.rig.newKey();
+      expect((await made.rig.create(investigation.id, body(), key)).statusCode).toBe(201);
+      return { ...made, repeat: () => made.rig.create(investigation.id, body(), key) };
+    }
+
+    it('is given the file again while everything it names comes back', async () => {
+      const { rig, repeat } = await repeated();
+      const response = await repeat();
+      expect(response.statusCode, response.body).toBe(201);
+      expect(response.headers['idempotent-replay']).toBe('true');
+      await rig.stop();
+    });
+
+    it('is CONFLICT with no name and no size once something the file names is gone, and deletes nothing', async () => {
+      const { rig, after, repeat } = await repeated();
+      after.gone.add('W-2');
+      const response = await repeat();
+      expect({ status: response.statusCode, body: response.json() }).toMatchObject({ status: 409, body: { error: { code: 'CONFLICT' } } });
+      expect(response.body).not.toMatch(/filename|sizeBytes/);
+      expect(rig.store.exports.rows.map((row) => row.status)).toEqual(['ready', 'ready']);
+      expect(await rig.files.list()).toHaveLength(2);
+      expect(rig.events.filter((event) => event.result === 'denied')).toEqual([expect.objectContaining({ resourceType: 'export.create', sourceId: 'demo' })]);
+      await rig.stop();
+    });
+
+    it('is refused for now while the source gives no answer, and answered once it does', async () => {
+      const { rig, after, repeat } = await repeated();
+      after.fails = { status: 'unavailable', reason: 'database' };
+      const response = await repeat();
+      expect({ status: response.statusCode, body: response.json() }).toMatchObject({ status: 503, body: { error: { code: 'SOURCE_UNAVAILABLE' } } });
+      after.fails = undefined;
+      expect((await repeat()).headers['idempotent-replay']).toBe('true');
+      await rig.stop();
+    });
+  });
+
   it('reads no source for a person nothing is hidden from, and serves a file whose row says nothing of what it holds', async () => {
     const rig = await startExportRig();
     const { record } = await ready(rig);

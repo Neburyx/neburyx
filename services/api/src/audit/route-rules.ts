@@ -99,7 +99,7 @@ export const ROUTE_RULES: Readonly<Record<string, AuditRule>> = {
   'POST /v1/patterns/:id/run': { releases: 'source', events: durable('pattern.count', 'pattern.run', 'request.replay'), refusesHidden: 'type' },
 
   'POST /v1/investigations/:id/exports': { releases: 'source', events: [...durable('graph.read_refs', 'entity.degree_preview', 'request.replay'), ...privileged('export.create')] },
-  'GET /v1/exports/:id': { releases: 'application', storedAnswer: 'exports.metadata' },
+  'GET /v1/exports/:id': { releases: 'application', storedAnswer: 'exports.metadata', events: durable('graph.read_refs'), note: 'for a person something is hidden from, what the file names is read again first, as for its download, and that read is written as graph.read_refs; a refusal is written as export.download' },
   'GET /v1/exports/:id/download': { releases: 'source', events: [...durable('graph.read_refs'), ...privileged('export.download')], note: 'the read is written only for a person something is hidden from, whose file is checked against what they see now' },
   'GET /v1/evidence-packs': { releases: 'source', none: PACK_LIST },
   'GET /v1/investigations/:id/evidence-packs': { releases: 'source', none: PACK_LIST },

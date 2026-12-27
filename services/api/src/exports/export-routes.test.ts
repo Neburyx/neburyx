@@ -342,6 +342,33 @@ describe("a replay of an export after the person's access changed", () => {
     await rig.stop();
   });
 
+  it('answers NOT_FOUND once the source was removed from the configuration, and sends no stored answer', async () => {
+    const rig = await startExportRig();
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    expect((await rig.create(investigation.id, two, key)).statusCode).toBe(201);
+    const held = rig.store.investigations[0];
+    if (held === undefined) throw new Error('the rig holds an investigation');
+    rig.store.investigations[0] = { ...held, sourceId: 'gone' };
+    const replay = await rig.create(investigation.id, two, key);
+    expect({ status: replay.statusCode, body: replay.json() }).toMatchObject({ status: 404, body: { error: { code: 'NOT_FOUND' } } });
+    expect(replay.body).not.toContain('filename');
+    await rig.stop();
+  });
+
+  it('refuses the replay of a view file to a person who is a Viewer now', async () => {
+    const who: { role: 'investigator' | 'viewer' } = { role: 'investigator' };
+    const rig = await startExportRig({ principal: () => ({ role: who.role }), capabilities: () => 'by-role' });
+    const investigation = await rig.open();
+    const key = rig.newKey();
+    expect((await rig.create(investigation.id, two, key)).statusCode).toBe(201);
+    who.role = 'viewer';
+    const replay = await rig.create(investigation.id, two, key);
+    expect({ status: replay.statusCode, body: replay.json() }).toMatchObject({ status: 403, body: { error: { code: 'ACCESS_DENIED', details: { reason: 'export-not-allowed' } } } });
+    expect(replay.body).not.toContain('filename');
+    await rig.stop();
+  });
+
   it('refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route', async () => {
     const who: { role: 'investigator' | 'viewer' } = { role: 'investigator' };
     const rig = await startExportRig({ principal: () => ({ role: who.role }) });
@@ -426,6 +453,11 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
       if (row === undefined) throw new Error('the rig holds an export');
       rows(rig)[0] = { ...row, sourceIdentityHash: 'another-database' };
     }],
+    ['the source was removed from the configuration', 'export-source-changed', (_access, rig) => {
+      const investigation = rig.store.investigations[0];
+      if (investigation === undefined) throw new Error('the rig holds an investigation');
+      rig.store.investigations[0] = { ...investigation, sourceId: 'gone' };
+    }],
   ];
 
   it.each(changes)('tells neither the name nor the size when %s, records it once and leaves the file and its row', async (_name, refusal, change) => {
@@ -442,7 +474,7 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
     expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: refusal } } });
     expect(refused.body).not.toContain(record.filename);
     expect(refused.body).not.toContain(String(record.sizeBytes));
-    expect(rig.events.slice(events).filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'denied', sourceId: 'demo', detail: { export: { format: 'json', refusal } } })]);
+    expect(rig.events.slice(events).filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'denied', sourceId: refusal === 'export-source-changed' && rig.store.investigations[0]?.sourceId === 'gone' ? 'gone' : 'demo', detail: { export: { format: 'json', refusal } } })]);
     expect(rows(rig)[0]).toEqual(kept);
     expect(await rig.files.list()).toEqual(files);
     await rig.stop();
