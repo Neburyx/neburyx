@@ -183,7 +183,8 @@ export function EvidencePacksTab({ packs, onOpen, onDownload, downloading, sourc
                   // a row's words are its source's: while they may not be offered the source says only that, once
                   bySource(
                     items,
-                    (row) => madeOf(row.held).sourceId ?? '',
+                    // sources with no known name would give lines that cannot be told apart: they share one
+                    (row) => sources.find((source) => source.id === madeOf(row.held).sourceId)?.id ?? '',
                     (row) => access.content(row.held) !== undefined,
                   ).map(({ row, covered }) => {
                     if (covered !== undefined) {
@@ -238,13 +239,13 @@ export function EvidencePacksTab({ packs, onOpen, onDownload, downloading, sourc
               </tbody>
             </table>
           </div>
-          {refused === undefined ? null : <ClearedLine text={refused} />}
-          {state.nextCursor === null ? null : (
-            <button type="button" className="secondary investigations-more" aria-busy={state.loadingMore ? true : undefined} onClick={showMore}>
-              {state.loadingMore ? LOADING_MORE : SHOW_MORE}
-            </button>
-          )}
         </>
+      )}
+      {refused === undefined ? null : <ClearedLine text={refused} />}
+      {items === undefined || state.nextCursor === null ? null : (
+        <button type="button" className="secondary investigations-more" aria-busy={state.loadingMore ? true : undefined} onClick={showMore}>
+          {state.loadingMore ? LOADING_MORE : SHOW_MORE}
+        </button>
       )}
       <p className="investigations-footnote">{EVIDENCE_FOOTNOTE}</p>
     </div>

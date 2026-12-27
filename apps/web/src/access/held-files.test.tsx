@@ -27,6 +27,7 @@ import { CLEARED_LINE, HELD_RETRY, UNCHECKED_LINE } from './copy.js';
 import { ACCESS, heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 import { refReads } from './held-restricted-kit.js';
 import { EVIDENCE_FOOTNOTE } from '../investigations-page/copy.js';
+import { MORE_THAN_SHOWN } from '../home/copy.js';
 
 vi.mock('../exports/picture.js', async (original) => ({ ...(await original<typeof import('../exports/picture.js')>()), composePicture: async () => new Blob(['final'], { type: 'image/png' }) }));
 
@@ -247,6 +248,19 @@ describe('a ready table file, when access changes', () => {
     return { record, downloads, view, link: () => screen.queryByRole('button', { name: 'Download CSV' }) };
   }
 
+  it('takes one press at a time, and says the file was not saved when access changes under it', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const h = await ready({ download: () => answer.promise });
+    await userEvent.click(h.link() as HTMLElement);
+    await userEvent.click(h.link() as HTMLElement);
+    await h.record.change(OTHER_ALLOWANCE);
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    expect(h.downloads).toHaveBeenCalledTimes(1);
+    expect(clicks).not.toHaveBeenCalled();
+    expect(screen.getAllByText(clearedFileLine('changed', 'file')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(CLEARED_LINE)).toBeNull();
+  });
+
   it('is dropped with its line when the allowance changes', async () => {
     const h = await ready();
     expect(h.link()).not.toBeNull();
@@ -371,6 +385,42 @@ describe('the evidence packs listed, when access changes', () => {
     expect(line.compareDocumentPosition(screen.getByText(EVIDENCE_FOOTNOTE)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('keep the line of a refused press while the list is read again', async () => {
+    const h = await page({ download: () => ok(file) });
+    h.lists.mockImplementation(() => new Promise(() => undefined) as never);
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await h.press();
+    await settle();
+    expect(screen.queryByText(item.title)).toBeNull();
+    expect(screen.getByText(clearedFileLine('changed', 'pack'))).toBeTruthy();
+  });
+
+  it('stand under one line for sources whose names are not known', async () => {
+    const state = createClientState();
+    const items = [under(item, TAGS), under({ ...item, packId: 'pack-2', sourceId: 'b', title: 'Another case about a source value' }, TAGS)];
+    const lists = () => ok<EvidencePackList>({ items, nextCursor: null, count: { value: 2, quality: 'exact', scope: 'evidence-packs' } });
+    const client = { ...pagedClient(rowsOf(1), viewsOf(1)).client, evidencePackStatus: () => ok({ available: true as const }), listEvidencePacks: lists };
+    const record = heldRecord(state, { second: 'b' });
+    await settle();
+    render(
+      <ClientStateProvider state={state}>
+        <ApiClientProvider client={client}>
+          {record.within(
+            <MemoryRouter initialEntries={['/investigations?tab=evidence']}>
+              <InvestigationsPage />
+            </MemoryRouter>,
+          )}
+        </ApiClientProvider>
+      </ClientStateProvider>,
+    );
+    await screen.findByText(item.title);
+    await record.change(undefined);
+    await record.changeSecond(undefined);
+    expect(screen.queryByText('Another case about a source value')).toBeNull();
+    expect(screen.queryByText(item.title)).toBeNull();
+    expect(screen.getAllByRole('button', { name: HELD_RETRY })).toHaveLength(1);
+  });
+
   it('say a pack that could not be checked was not saved, and ask for it anew at the next press', async () => {
     const answer = deferred<ApiResult<DownloadedFile>>();
     const download = vi.fn(() => answer.promise);
@@ -476,6 +526,21 @@ describe('the recent entries of Home, when access changes', () => {
     await record.change(OTHER_ALLOWANCE);
     expect(await screen.findByText(TITLE)).toBeTruthy();
     expect(screen.queryByText(UNCHECKED_LINE)).toBeNull();
+  });
+
+  it('say no count of them while entries are left out', async () => {
+    const state = createClientState();
+    const list = async (): Promise<ApiResult<InvestigationListResponse>> => {
+      const answered = await read();
+      return answered.ok ? { ok: true, value: { ...answered.value, nextCursor: 'more' } } : answered;
+    };
+    renderApp('/', fakeClient({ listInvestigations: list }), state);
+    const record = heldRecord(state);
+    await screen.findByText(TITLE);
+    expect(screen.getByText(MORE_THAN_SHOWN)).toBeTruthy();
+    await record.change(undefined);
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(screen.queryByText(MORE_THAN_SHOWN)).toBeNull();
   });
 
   it('are not drawn once their source is no longer listed, where the row names the access it was read under', async () => {
@@ -584,6 +649,22 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     await settle();
     expect(clicks).toHaveBeenCalledTimes(1);
     expect(h.box().queryByText(clearedFileLine('unresolved'))).toBeNull();
+  });
+
+  it.each([
+    ['the page is told while the download is out', false],
+    ['the page learns of it as the file arrives', true],
+  ])('says the pack was not saved where access changes and %s', async (_name, quietly) => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const h = await made({ downloadEvidencePack: () => answer.promise });
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    if (quietly) h.record.changeQuietly(OTHER_ALLOWANCE);
+    else await h.record.change(OTHER_ALLOWANCE);
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    await settle();
+    expect(clicks).not.toHaveBeenCalled();
+    expect(h.box().getByText(clearedFileLine('changed', 'pack'))).toBeTruthy();
+    expect(h.box().queryByText(CLEARED_LINE)).toBeNull();
   });
 
   it('saves nothing kept of one pack at the press for the next one', async () => {

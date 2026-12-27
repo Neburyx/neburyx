@@ -14,6 +14,7 @@ import { useAssistantSession } from '../assistant-session.js';
 import { groupChats } from './chat-groups.js';
 import { CHAT_LIST_COPY } from './copy.js';
 import { useChatList, type ChatRow } from './use-chat-list.js';
+import { useOffers } from '../../access/held-access.js';
 
 /** The window in which a second sign that the window was shown does not read the list again. */
 const SHOWN_COALESCE_MS = 400;
@@ -109,7 +110,9 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
   const [text, setText] = useState('');
   const [query, setQuery] = useState<string | undefined>(undefined);
   const body = useRef<HTMLDivElement | null>(null);
-  const { state: chats, hidden, held, reload, turnAnswered, refreshIfOld, loadMore } = useChatList(query, epoch);
+  const { state: chats, hidden, held, reload, turnAnswered, refreshIfOld, loadMore, listed } = useChatList(query, epoch);
+  const sourceId = useStoreSelector(state.investigation, (investigation) => investigation.sourceId);
+  const { offerable } = useOffers();
   const [tip, setTip] = useState<RowTip | undefined>(undefined);
   const added = useRef<{ readonly before: ReadonlySet<string>; readonly byKeyboard: boolean } | undefined>(undefined);
   // a turn this page sent that goes from pending to settled: the chat has a new question the list must show (a thread that is opened or loaded settles no turn of its own)
@@ -210,7 +213,7 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
     else if (noChatYet) startedEmpty.current = shownId;
     else if (startedEmpty.current !== shownId) startedEmpty.current = null;
   }, [shownId, noChatYet]);
-  const showCurrent = shownId !== null && record !== null && record.status === 'open' && !isSourceChanged(record.sourceState) && chats.first === 'ready' && (noChatYet || (asking && startedEmpty.current === shownId)) && !chats.rows.some((row) => row.investigationId === shownId) && (needle === undefined || record.title.toLowerCase().includes(needle));
+  const showCurrent = shownId !== null && record !== null && record.status === 'open' && !isSourceChanged(record.sourceState) && chats.first === 'ready' && (noChatYet || (asking && startedEmpty.current === shownId)) && !listed(shownId) && (sourceId === null || offerable(sourceId)) && (needle === undefined || record.title.toLowerCase().includes(needle));
   const grouped = groupChats(chats.rows, now());
   const current: ChatRow | undefined =
     showCurrent && shownId !== null && record !== null

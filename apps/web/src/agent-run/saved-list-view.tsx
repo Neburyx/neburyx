@@ -90,7 +90,7 @@ export function SavedListPanel({ binding }: { readonly binding: SavedListBinding
   return (
     <>
       <div className="agent-body">
-        <div className="checked-list saved-list" aria-busy={loading || quiet}>
+        <div className="checked-list saved-list" aria-busy={shown.kind === 'loading'}>
           <p className="visually-hidden" aria-live="polite">
             {judged.withheld === undefined ? announcementOf(shown) : loading ? SAVE_COPY.loadingSaved : ''}
           </p>

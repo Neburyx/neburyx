@@ -40,8 +40,8 @@ export interface TableCsvState {
   readonly copy: CopyState;
   readonly exporting: ExportState;
   readonly ready: ReadyFile | undefined;
-  /** A press to save the ready file is out: what it loses is said as not saved. */
-  readonly saving: boolean;
+  /** The ready file a press to save is out for: one at a time, and what it loses is said as not saved. */
+  readonly saving: string | undefined;
   /** The key the next try sends: a new one for each export the person starts, the same one after an answer that never came. */
   readonly key: string;
   /** The export in flight, counted so that an answer to one that was dropped or replaced is set aside. */
@@ -57,7 +57,7 @@ export interface TableCsvState {
 }
 
 const IDLE = { kind: 'idle' } as const;
-const initial = (investigationId: string | null, workspace: string | number): TableCsvState => ({ investigationId, workspace, copy: IDLE, exporting: IDLE, ready: undefined, saving: false, key: newExportKey(), attempt: 0, sentMasked: false, lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
+const initial = (investigationId: string | null, workspace: string | number): TableCsvState => ({ investigationId, workspace, copy: IDLE, exporting: IDLE, ready: undefined, saving: undefined, key: newExportKey(), attempt: 0, sentMasked: false, lastTab: 'entities', exportOnOpen: false, said: { text: '', count: 0 } });
 
 const stores = new WeakMap<ClientState, Store<TableCsvState>>();
 
@@ -79,7 +79,7 @@ const say = (state: TableCsvState, text: string): Pick<TableCsvState, 'said'> =>
 
 function dropFile(store: Store<TableCsvState>, why: OutOfDate): void {
   update(store, (held) => {
-    const unsaved = held.saving || held.exporting.kind === 'exporting' ? ('file' as const) : undefined;
+    const unsaved = (held.saving !== undefined && held.saving === held.ready?.id) || held.exporting.kind === 'exporting' ? ('file' as const) : undefined;
     return { exporting: { kind: 'cleared', why, unsaved }, ready: undefined, attempt: held.attempt + 1, key: newExportKey(), ...say(held, clearedFileLine(why, unsaved)) };
   });
 }
@@ -194,6 +194,8 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
       return;
     }
     const file = await client.downloadExport(ready.id, undefined, investigationId === null ? undefined : state.sourceOfInvestigation(investigationId));
+    // the file was dropped or replaced while it was on its way: nothing more is said of it
+    if (!wanted()) return;
     if (file.ok) {
       settle(await saveArrived(state, ready.made, file.value, wanted));
       return;
@@ -219,11 +221,13 @@ export function useTableCsv(listed: ListedTable | undefined, deps: Deps) {
   }, [state, store, client, banner, exportAgain]);
 
   const download = useCallback(async () => {
-    update(store, () => ({ saving: true }));
+    const id = store.getState().ready?.id;
+    if (id === undefined || store.getState().saving === id) return;
+    update(store, () => ({ saving: id }));
     try {
       await save();
     } finally {
-      update(store, () => ({ saving: false }));
+      update(store, (held) => (held.saving === id ? { saving: undefined } : {}));
     }
   }, [store, save]);
 

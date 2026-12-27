@@ -215,6 +215,28 @@ describe('results the server keeps, when access changes', () => {
     expect(reads).toBeGreaterThan(2);
   });
 
+  it('says rows are left out where the read made after a change fails, and keeps the sources it left out', async () => {
+    const { state, record } = shown();
+    await record.readAgain();
+    let fails = false;
+    const row = under({ investigationId: 'inv-1', title: 'Chat of a', caseRef: null, sourceId: 'a', sourceAlias: 'First', sourceState: 'available' as const, lastQuestionAt: new Date().toISOString(), turns: 1 }, TAGS);
+    const client = fakeClient({ listAssistantThreads: async () => (fails ? { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } } : { ok: true, value: { items: [row as never], nextCursor: null } }) });
+    const wrapper = ({ children }: { readonly children: ReactNode }) => (
+      <ApiClientProvider client={client}>
+        <ClientStateProvider state={state}>{record.within(children)}</ClientStateProvider>
+      </ApiClientProvider>
+    );
+    const { result: list } = renderHook(() => useChatList(undefined, 0), { wrapper });
+    await settle();
+    expect(list.current.state.rows).toHaveLength(1);
+    fails = true;
+    await record.change(OTHER_ALLOWANCE);
+    await settle();
+    expect(list.current.state.rows).toHaveLength(0);
+    expect(list.current.held?.sources).toEqual([{ sourceId: 'a', name: 'First' }]);
+    expect(list.current.listed('inv-1')).toBe(true);
+  });
+
   it('draws no chat row while its source has no tag or the record cannot be read, and draws it again when the tag returns', async () => {
     const { state, record } = shown();
     await record.readAgain();

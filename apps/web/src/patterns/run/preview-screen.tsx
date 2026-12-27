@@ -8,7 +8,7 @@ import { RUN_COPY, boundsLine } from './run-copy.js';
 import { accentPhrases } from '../accent-phrases.js';
 import { SAVED_COPY } from '../saved/saved-copy.js';
 import { StartChoice } from './start-choice.js';
-import { AfterQuiet } from '../../waiting.js';
+import { AfterQuiet, useQuiet } from '../../waiting.js';
 
 interface Props {
   readonly client: ApiClient;
@@ -46,6 +46,8 @@ const REASON_ID = 'run-start-reason';
 /** The pattern in plain words as the server wrote them, its bounds, the choice of where it starts, and the footer with Edit and Run pattern. The client writes the headings and the numbers of the bounds read from the answer; the phrases are the server's. */
 export function PreviewScreen({ client, sourceId, sourceName, mask, maskLocked, refusedFor, valueHidden = false, preview, retryPreview, typeName, entityType, candidates, chosen, onChoose, showIds, notice, saveLinks, roleLine, editOff, onEdit, editLabel, onRun }: Props) {
   const ready = preview.kind === 'ready';
+  // the reason the run is off is given when the preview's own words for it are
+  const quiet = useQuiet(preview.kind === 'checking');
   const masked = preview.kind === 'invalid' ? maskedPropertiesOf(preview.problems) : undefined;
   const refusal = masked?.[0] ?? refusedFor;
   const blocked = (!ready && !valueHidden) || chosen === undefined || refusal !== undefined;
@@ -67,10 +69,10 @@ export function PreviewScreen({ client, sourceId, sourceName, mask, maskLocked, 
           <span aria-hidden="true">‹ </span>
           {editLabel ?? RUN_COPY.edit}
         </button>
-        <button type="button" className="primary" disabled={blocked} aria-describedby={blocked ? REASON_ID : undefined} onClick={onRun}>
+        <button type="button" className="primary" disabled={blocked} aria-describedby={blocked && !quiet ? REASON_ID : undefined} onClick={onRun}>
           {RUN_COPY.run}
         </button>
-        {blocked ? (
+        {blocked && !quiet ? (
           <span id={REASON_ID} className="visually-hidden">
             {refusal !== undefined ? maskedRemedy(refusal, maskLocked) : ready || valueHidden ? RUN_COPY.pickOne : preview.kind === 'loading' || preview.kind === 'checking' || preview.kind === 'none' ? RUN_COPY.loadingPreview : RUN_COPY.previewFailed}
           </span>

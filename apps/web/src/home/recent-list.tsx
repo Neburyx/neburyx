@@ -28,6 +28,7 @@ export function RecentList() {
 
   const data = state.phase === 'ready' || state.phase === 'loading' ? state.data : undefined;
   const failure = state.phase === 'failed' || state.phase === 'ready' ? state.failure : undefined;
+  const mayDraw = (item: { readonly sourceId: string }): boolean => rows.mayDraw(item, state.phase === 'ready' && failure === undefined);
 
   return (
     <section className="recent" aria-labelledby="recent-title">
@@ -68,7 +69,7 @@ export function RecentList() {
               <ul className="recent-rows">
                 {
                   // a row's words are its source's: while they may not be offered the source says only that, once
-                  bySource(data.items, (item) => item.sourceId, (item) => rows.mayDraw(item, state.phase === 'ready' && failure === undefined)).map(({ row: item, covered }) =>
+                  bySource(data.items, (item) => item.sourceId, mayDraw).map(({ row: item, covered }) =>
                     covered === undefined ? (
                       <RecentRow key={item.id} item={item} now={now} source={sources?.find((candidate) => candidate.id === item.sourceId)} profile={usableProfile(profiles.get(item.sourceId))} />
                     ) : (
@@ -87,7 +88,7 @@ export function RecentList() {
               </ul>
             </>
           )}
-          {data.nextCursor !== null ? <p className="recent-more">{MORE_THAN_SHOWN}</p> : null}
+          {data.nextCursor !== null && data.items.every((item) => mayDraw(item)) ? <p className="recent-more">{MORE_THAN_SHOWN}</p> : null}
           <p className="recent-all">
             <Link to="/investigations">{HOME_COPY.viewAll}</Link>
           </p>

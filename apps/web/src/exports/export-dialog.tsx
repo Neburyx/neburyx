@@ -120,6 +120,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const headingId = useId();
   const previewId = useId();
   const sendingNow = useRef(false);
+  // the last press that asked to save and has not saved: what access takes from it is said as not saved
+  const press = useRef<{ readonly unsaved: Unsaved } | undefined>(undefined);
   const summaryId = useId();
   const lockedId = useId();
   const option = useSummaryOption(format, now === undefined ? undefined : () => now().getTime());
@@ -189,8 +191,10 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
 
   useEffect(() => {
     if (!isOutOfDate(held)) return;
-    const unsaved = pressed();
+    const unsaved = press.current?.unsaved;
     dropDownload();
+    // what is still on its way for that press says nothing more
+    press.current = undefined;
     setStored(undefined);
     clear(held, unsaved);
   }, [held]);
@@ -219,14 +223,16 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     stopSending({ kind: 'cleared', why, unsaved });
   };
 
-  /** What a press that is out stands to lose. */
-  const pressed = (): Unsaved | undefined => (sendingNow.current || downloadAbort.current !== undefined ? (isPack ? 'pack' : 'file') : undefined);
+  const begin = (): object => (press.current = { unsaved: isPack ? 'pack' : 'file' });
 
   /** Says what became of a file that was to be saved: one made under other access is dropped, one that cannot be judged now is kept or asked for again. */
   const settle = (released: Released): boolean => {
-    if (released.saved) return true;
+    if (released.saved) {
+      press.current = undefined;
+      return true;
+    }
     if (released.why === 'unchecked') stopSending(releasesKept(state, sourceId) ? { kind: 'withheld', file: released.kept, settings } : { kind: 'unsent' });
-    else if (released.why !== 'not-wanted') clear(released.why, pressed());
+    else if (released.why !== 'not-wanted') clear(released.why, press.current?.unsaved);
     else stopSending({ kind: 'none' });
     return false;
   };
@@ -238,8 +244,10 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     if (sendingNow.current) return;
     sendingNow.current = true;
     setSaving(true);
+    const mine = begin();
     try {
-      if (!settle(await saveKept(state, file, stillWanted()))) return;
+      const released = await saveKept(state, file, stillWanted());
+      if (press.current !== mine || !settle(released)) return;
       onDone?.();
       onClose();
     } finally {
@@ -256,7 +264,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     const made = madeUnderReply(state, asked.current ?? askedOnce(state, sourceId), reply);
     if (typeof made === 'string') {
       // a pack is stored by the server before it can be judged, so it is not said as unsaved
-      clear(made, isPack ? undefined : pressed());
+      clear(made, isPack ? undefined : press.current?.unsaved);
       return false;
     }
     asked.current = made;
@@ -356,7 +364,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       return;
     }
     if (withheld !== undefined) {
-      clear(withheld, pressed());
+      clear(withheld, press.current?.unsaved);
       return;
     }
     const created = await client.createEvidencePack(id, image === undefined ? request : { ...request, viewImage: image }, key.current);
@@ -381,6 +389,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     }
     key.current = newExportKey();
     const packSource = investigationId === null ? undefined : state.sourceOfInvestigation(investigationId);
+    press.current = undefined;
     setStored({ packId: created.value.packId, sourceId: packSource, summary: undefined });
     stopSending({ kind: 'pack-created' });
     void readPackSummary(client, created.value.packId, undefined, packSource).then((read) => {
@@ -397,11 +406,14 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       // an attempt given up settles nothing of the one made after it
       if (downloadAbort.current !== controller) return;
       keptPack.current = !released.saved && released.why === 'unchecked' ? released.kept : undefined;
+      // a press access refused is kept, so that the watch of what is held says the same of it
+      if (released.saved || released.why === 'not-wanted') press.current = undefined;
       if (released.saved) onDone?.();
       // said until a press saves it or is cancelled; where the record has changed too, the watch of what is held clears the pack as well
       else if (released.why !== 'not-wanted') setDownload({ kind: 'refused', line: clearedFileLine(released.why === 'unchecked' ? 'unresolved' : released.why, 'pack') });
     };
     downloadAbort.current = controller;
+    begin();
     // the attempt is given up by cancelling, closing the dialog or changing what it is set to, up to the moment the file is saved
     const waited = stillWanted();
     const wanted = (): boolean => !controller.signal.aborted && waited();
@@ -417,6 +429,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
         settlePack(await saveArrived(state, made, result.value, wanted));
         return;
       }
+      press.current = undefined;
       setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, retry: true });
     } finally {
       // a press given up leaves the button to the one made after it
@@ -430,6 +443,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const cancelDownload = (): void => {
     downloadAbort.current?.abort();
     downloadAbort.current = undefined;
+    press.current = undefined;
     setDownload({ kind: 'idle' });
   };
 
@@ -442,6 +456,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const send = async (): Promise<void> => {
     if (sendingNow.current || investigationId === null) return;
     sendingNow.current = true;
+    begin();
     setSending(true);
     setOutcome({ kind: 'none' });
     // a file asked for is the view as it was at the press, masked or not as it was then
@@ -473,7 +488,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     if (!stampedBy(created.value)) return;
     const before = access.standing(asked.current);
     if (isOutOfDate(before)) {
-      clear(before, pressed());
+      clear(before, press.current?.unsaved);
       return;
     }
     const downloaded = await client.downloadExport(created.value.id, undefined, state.sourceOfInvestigation(investigationId));

@@ -189,8 +189,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   useOpenAtEnd(body, stored.kind === 'ready' && !off && storedTurns.length > 0 && investigationId !== null ? `${investigationId}:${storedTurns[0]?.id ?? ''}` : undefined, turns.length);
   // turns held back while the record is read take the place with them, as a collapsed panel does
   useKeepPlaceWhileCollapsed(body, collapsed || withheld !== undefined, storedTurns.length + turns.length);
-  const showNewThread = stored.kind === 'ready' && turns.length === 0 && storedTurns.length === 0 && stored.thread.previousThreadClearedAt !== null && notice?.kind !== 'masking-cleared' && notice?.kind !== 'access-lost';
-  const pageEmpty = page && !unavailable && stored.kind === 'ready' && turns.length === 0 && storedTurns.length === 0 && notice?.kind !== 'access-lost' && notice?.kind !== 'masking-cleared';
+  const showNewThread = withheld === undefined && stored.kind === 'ready' && turns.length === 0 && storedTurns.length === 0 && stored.thread.previousThreadClearedAt !== null && notice?.kind !== 'masking-cleared' && notice?.kind !== 'access-lost';
+  const pageEmpty = withheld === undefined && page && !unavailable && stored.kind === 'ready' && turns.length === 0 && storedTurns.length === 0 && notice?.kind !== 'access-lost' && notice?.kind !== 'masking-cleared';
   // the intro waits for the read of the earlier chat: while it is out, or about to start (the person, the investigation and the source are known and the assistant is available)
   const readIsComing = stored.kind === 'loading' || (stored.kind === 'idle' && availability === 'available' && !model.sourceChanged && investigationId !== null && principalId !== undefined);
   const lastOutcome = turns[turns.length - 1]?.outcome;
@@ -348,7 +348,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
       }} onFocusLost={noteLostFocus} /> : null}
       <div className="ask-body assistant-body" ref={body} hidden={collapsed}>
         {unavailable ? <NotAvailable /> : showNewThread ? <NewThreadCard /> : null}
-        {!unavailable && (stored.kind === 'loading' || (withheld === 'checking' && !quiet)) ? (
+        {!unavailable && (readIsComing || (withheld === 'checking' && !quiet)) ? (
           <LoadingBlock sentence={ASSISTANT_COPY.storedLoading}>
             <ThreadShape />
           </LoadingBlock>
@@ -364,7 +364,7 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
         {withheld === 'unchecked' ? <HeldNotice why="unchecked" onRetry={shown.retry} /> : null}
         {!unavailable && withheld === undefined && shownStored.length > 0 ? <StoredTurns turns={shownStored} earlier={stored.kind === 'ready' ? stored.thread.earlierTurns : 0} reads={reads} drawsValues={bound.length > 0} checkAgain={checkAgain} /> : null}
         {!unavailable && withheld === undefined && summary !== undefined ? <SummaryContext summary={summary} /> : null}
-        {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged || holdsSend} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing ? null : <Intro limit={limit} />}
+        {pageEmpty ? <EmptyThread send={model.sendText} busy={model.busy || !available || model.sourceChanged || holdsSend} limit={limit} /> : page || unavailable || turns.length > 0 || storedTurns.length > 0 || showNewThread || readIsComing || withheld !== undefined ? null : <Intro limit={limit} />}
         {!unavailable && withheld === undefined && turns.length > 0 ? (
           <ol className="assistant-thread" aria-label={ASSISTANT_COPY.thread}>
             {drawnTurns.map((turn) => (

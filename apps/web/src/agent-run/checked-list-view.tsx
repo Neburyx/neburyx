@@ -208,7 +208,7 @@ export function createCheckedList(client: Client, now: () => Date = () => new Da
     const quiet = useQuiet(judged.withheld === 'checking');
     const loading = shown.kind === 'loading' || (judged.withheld === 'checking' && !quiet);
     return (
-      <div className="checked-list" aria-busy={loading || quiet}>
+      <div className="checked-list" aria-busy={shown.kind === 'loading'}>
         <p className="visually-hidden" role="status" aria-live="polite">
           {judged.withheld === undefined ? announcementOf(shown, list) : loading ? CHECKED_LIST_COPY.loading : ''}
         </p>

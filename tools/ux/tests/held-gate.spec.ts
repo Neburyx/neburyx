@@ -125,6 +125,9 @@ test('a chat shown again waits for the record, and is covered while its source h
   const answer = slow(record);
   await openAssistant(page);
   await expect(panel(page)).toBeVisible();
+  // a check that lasts reads as the thread's own loading, with nothing of the thread under it
+  await expect(panel(page).getByRole('status').filter({ hasText: 'Reading the earlier turns…' })).toHaveCount(1);
+  await expect(panel(page).getByRole('cell', { name: FIRST_ROW })).toHaveCount(0);
   await capture(page, 'waiting');
   answer();
   await expect(panel(page).locator('.held-notice')).toBeVisible();
