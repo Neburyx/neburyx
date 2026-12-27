@@ -33,17 +33,19 @@ async function chat() {
     </ApiClientProvider>
   );
   const { result } = renderHook(() => ({ use: useChatUse(), copy: useChatCopy() }), { wrapper });
-  const press = async () => {
+  const press = async (meanwhile?: () => void) => {
     const used = vi.fn();
     const refused = vi.fn();
     let copied = true;
     await act(async () => {
       result.current.use({}, used, refused);
-      await result.current.copy({}, 'a table').catch(() => (copied = false));
+      const copying = result.current.copy({}, 'a table').catch(() => (copied = false));
+      meanwhile?.();
+      await copying;
     });
     return { used: used.mock.calls.length, refused: refused.mock.calls.length, copied };
   };
-  return { record, press, notice: () => session.store.getState().notice };
+  return { record, press, session, notice: () => session.store.getState().notice };
 }
 
 describe('using what the chat holds', () => {
@@ -58,6 +60,15 @@ describe('using what the chat holds', () => {
     h.record.changeQuietly(OTHER_ALLOWANCE);
     expect(await h.press()).toEqual({ used: 0, refused: 1, copied: false });
     expect(written).not.toHaveBeenCalled();
+    expect(h.notice()).toEqual({ kind: 'access-changed', why: 'changed' });
+  });
+
+  it('says why where the change of access cleared the chat before the press was judged', async () => {
+    const h = await chat();
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    const release = h.record.hold();
+    setTimeout(release, 10);
+    expect(await h.press(() => h.session.clear({}))).toEqual({ used: 0, refused: 1, copied: false });
     expect(h.notice()).toEqual({ kind: 'access-changed', why: 'changed' });
   });
 

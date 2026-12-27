@@ -103,7 +103,9 @@ async function mayUse(state: Parameters<typeof judge>[0], client: Parameters<typ
   const { withheld } = await judge(state, client, made, named);
   // what the person pressed may be gone with the chat by now
   const now = session.store.getState();
-  if (!here() || now.epoch !== epoch || now.investigationId !== investigationId) return 'left';
+  if (!here() || now.investigationId !== investigationId) return 'left';
+  // a change of access clears the chat itself, and its line is still said
+  if (now.epoch !== epoch && (withheld === undefined || withheld === 'unchecked')) return 'left';
   // the server judges each stored turn when the chat is read
   if (withheld === 'unresolved') readChatAgain(session);
   // the chat says why nothing was done
