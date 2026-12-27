@@ -1,4 +1,4 @@
-import { sendsHeld, stepsOf, useChatUse, whyNotReturned } from '../access/chat-held.js';
+import { mayReturn, sendsHeld, stepsOf, useChatUse, type ShownStep } from '../access/chat-held.js';
 import { heldAccessOf } from '../access/held-access.js';
 import type { TurnStep } from '../api/turn-stream.js';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -187,11 +187,12 @@ export function useAssistant(): AssistantModel {
       const sentId = crypto.randomUUID();
       store.setState({ ...store.getState(), turns: store.getState().turns.map((turn) => (turn.id === turnId ? { ...turn, turnIds: [...(turn.turnIds ?? []), sentId] } : turn)) });
       // each step the server reports is added to the pending turn, which shows the finished reads and the one in progress; a step that arrives after the turn has settled is dropped, as is one of a source that allows something else by now
-      let drawable = (): boolean => true;
+      let shownOf: ShownStep = () => undefined;
       const onStep = (step: TurnStep): void => {
-        if (controller.signal.aborted || store.getState().epoch !== epoch || !drawable()) return;
+        if (controller.signal.aborted || store.getState().epoch !== epoch) return;
+        const shown = shownOf(step);
         const turn = store.getState().turns.find((held) => held.id === turnId);
-        if (turn?.outcome.kind === 'pending') setOutcome(turnId, { ...turn.outcome, steps: [...(turn.outcome.steps ?? []), step] });
+        if (shown !== undefined && turn?.outcome.kind === 'pending') setOutcome(turnId, { ...turn.outcome, steps: [...(turn.outcome.steps ?? []), shown] });
       };
       // the count the server read for this turn: a turn that began before a clearing this session has heard of is not shown, and the others note it
       const onEpoch = (header: number): void => {
@@ -254,18 +255,18 @@ export function useAssistant(): AssistantModel {
         setFocus(turnId);
       });
       const leave = (): void => {
-        drawable = stepsOf(state, sourceId);
+        shownOf = stepsOf(state, sourceId);
         post();
       };
       // what the chat holds goes back only once it has been judged: refused, the chat is as it was and the words are in the field again
       if (!sendsHeld(request) || !heldAccessOf(state).watched()) leave();
       else
-        void whyNotReturned(state, client, store.getState().made).then((why) => {
+        void mayReturn(state, client, session).then((may) => {
           if (controller.signal.aborted || store.getState().epoch !== epoch) return;
-          if (why === undefined) return leave();
+          if (may === 'yes') return leave();
           open.delete(controller);
           requests.delete(turnId);
-          store.setState({ ...store.getState(), turns: before, ...(why === 'unchecked' ? {} : { notice: { kind: 'access-changed' as const, why } }) });
+          store.setState({ ...store.getState(), turns: before });
           if (retry.kind === 'message') restoreInput(retry.text);
           setFocus('input');
         });
@@ -461,7 +462,11 @@ export function useAssistant(): AssistantModel {
       if (turn?.outcome.kind !== 'waiting' || common === undefined) return;
       const { waiting } = turn.outcome;
       // a cancel that does not arrive leaves the turn cancelled here; the confirmation expires, and nothing is read without a decision
-      void client.assistantTurn({ sourceId: common.sourceId, investigationId: common.investigationId, ...(common.mask === undefined ? {} : { mask: common.mask }), viewElementKeys: [...waiting.viewElementKeys], message: waiting.message, confirmation: { pendingId: waiting.pendingId, plan: waiting.plan, decision: 'cancel' }, turnId: crypto.randomUUID() }, new AbortController().signal).then(() => undefined);
+      const request: AssistantTurnRequest = { sourceId: common.sourceId, investigationId: common.investigationId, ...(common.mask === undefined ? {} : { mask: common.mask }), viewElementKeys: [...waiting.viewElementKeys], message: waiting.message, confirmation: { pendingId: waiting.pendingId, plan: waiting.plan, decision: 'cancel' }, turnId: crypto.randomUUID() };
+      const send = (): void => void client.assistantTurn(request, new AbortController().signal).then(() => undefined);
+      // the plan goes back only as a decision does; refused, the confirmation is left to expire
+      if (!heldAccessOf(state).watched()) send();
+      else void mayReturn(state, client, session).then((may) => (may === 'yes' ? send() : undefined));
       setOutcome(turnId, { kind: 'cancelled' });
       restoreInput(turn.message);
       setFocus('input');

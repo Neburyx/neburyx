@@ -6,7 +6,7 @@ import { fakeClient } from '../api/fake-client.js';
 import { AssistantSessionProvider, createAssistantSession } from '../assistant/assistant-session.js';
 import { createClientState } from '../state/client-state.js';
 import { ClientStateProvider } from '../state/context.js';
-import { useChatCopy, useChatUse } from './chat-held.js';
+import { mayReturn, useChatCopy, useChatUse } from './chat-held.js';
 import { heldRecord, OTHER_ALLOWANCE, TAGS } from './held-kit.js';
 
 const written = vi.fn(async (_text: string) => undefined);
@@ -45,7 +45,16 @@ async function chat() {
     });
     return { used: used.mock.calls.length, refused: refused.mock.calls.length, copied };
   };
-  return { record, press, session, notice: () => session.store.getState().notice };
+  const returns = async (meanwhile?: () => void) => {
+    let may: string | undefined;
+    await act(async () => {
+      const judging = mayReturn(state, fakeClient({}), session);
+      meanwhile?.();
+      may = await judging;
+    });
+    return may;
+  };
+  return { record, press, returns, session, notice: () => session.store.getState().notice };
 }
 
 describe('using what the chat holds', () => {
@@ -77,5 +86,27 @@ describe('using what the chat holds', () => {
     h.record.fail();
     expect(await h.press()).toEqual({ used: 0, refused: 1, copied: false });
     expect(written).not.toHaveBeenCalled();
+  });
+});
+
+describe('sending back what the chat holds', () => {
+  it('sends it while the record says what it was made under', async () => {
+    const h = await chat();
+    expect(await h.returns()).toBe('yes');
+  });
+
+  it('sends nothing once the source allows something else, and says why also where that cleared the chat', async () => {
+    const h = await chat();
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    const release = h.record.hold();
+    setTimeout(release, 10);
+    expect(await h.returns(() => h.session.clear({}))).toBe('no');
+    expect(h.notice()).toEqual({ kind: 'access-changed', why: 'changed' });
+  });
+
+  it('sends nothing while the record cannot be read', async () => {
+    const h = await chat();
+    h.record.fail();
+    expect(await h.returns()).toBe('no');
   });
 });

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ASSISTANT_NOT_ANSWERED_SENTENCE, type AssistantThreadResponse, type AssistantTurnAnswer } from '@neburyx/contracts';
@@ -43,6 +43,7 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false,
   let tags: typeof TAGS | undefined = TAGS;
   let reads = 0;
   let turns = 0;
+  let answer: AssistantTurnAnswer = ANSWER;
   let steps: readonly TurnStep[] | undefined;
   let report: ((step: TurnStep) => void) | undefined;
   const client = fakeClient({
@@ -59,7 +60,7 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false,
         return new Promise(() => undefined);
       }
       await sent;
-      return { ok: true, value: under(ANSWER, tags) };
+      return { ok: true, value: under(answer, tags) };
     },
   });
   const tree = () => (
@@ -82,6 +83,7 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false,
     state,
     reads: () => reads,
     turns: () => turns,
+    answerWith: (next: AssistantTurnAnswer) => (answer = next),
     readSteps: (next: readonly TurnStep[]) => (steps = next),
     report: (step: TurnStep) => act(async () => report?.(step)),
     answerUnder: (next: typeof TAGS | undefined) => (tags = next),
@@ -236,14 +238,30 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(h.reads()).toBeGreaterThan(before);
   });
 
+  it.each([
+    ['sends the plan back with the decision while the source allows what it did', undefined, 2],
+    ['cancels on the page and sends nothing back once it allows something else', OTHER_ALLOWANCE, 1],
+  ] as const)('a waiting step that is cancelled %s', async (_name, next, sends) => {
+    const h = harness();
+    await h.open();
+    h.answerWith({ status: 'confirmation', pendingId: '0192f000-0000-7000-8000-0000000000a1', plan: { questionId: 'who-uses', inputs: {} }, step: { tool: 'relationships-of-a-device', kind: 'template', subject: 'Widget One', count: { quality: 'lowerBound', value: 1200 }, page: 25 }, reads: [] } as never);
+    await h.type('who uses it{Enter}');
+    if (next !== undefined) h.record.changeQuietly(next);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: ASSISTANT_COPY.cancel }));
+    });
+    await waitFor(() => expect(h.turns()).toBe(sends));
+    expect(screen.queryByRole('button', { name: ASSISTANT_COPY.cancel })).toBeNull();
+  });
+
   it('shows nothing a turn still out has read while its source has no tag', async () => {
     const h = harness();
     await h.open();
-    h.readSteps([{ n: 1, phase: 'reading', tool: 'connected_things', subject: 'Widget One' }]);
+    h.readSteps([{ n: 1, phase: 'reading', tool: 'connected_things', label: 'First read' }]);
     await h.type('a new question{Enter}');
-    expect(screen.queryAllByText(/Widget One/).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/First read/).length).toBeGreaterThan(0);
     await h.record.change(undefined);
-    expect(screen.queryByText(/Widget One/)).toBeNull();
+    expect(screen.queryByText(/First read/)).toBeNull();
   });
 
   it('judges what goes with a message before it leaves: nothing is sent once the source allows something else, and the words are back', async () => {
@@ -277,11 +295,22 @@ describe('the Assistant chat held on the page when access changes', () => {
     h.readSteps([]);
     await h.reopen();
     await h.type('a new question{Enter}');
-    await h.report({ n: 1, phase: 'reading', tool: 'connected_things', subject: 'Widget One' });
-    expect(screen.queryAllByText(/Widget One/).length).toBeGreaterThan(0);
+    await h.report({ n: 1, phase: 'reading', tool: 'connected_things', label: 'First read' });
+    expect(screen.queryAllByText(/First read/).length).toBeGreaterThan(0);
     await h.record.change(OTHER_ALLOWANCE);
-    await h.report({ n: 2, phase: 'reading', tool: 'connected_things', subject: 'Widget Two' });
-    expect(screen.queryByText(/Widget (One|Two)/)).toBeNull();
+    await h.report({ n: 2, phase: 'reading', tool: 'connected_things', label: 'Second read' });
+    expect(screen.queryByText(/(First|Second) read/)).toBeNull();
+  });
+
+  it('shows nothing the server read while the turn is out, only what is being done', async () => {
+    const h = harness();
+    await h.open();
+    h.readSteps([]);
+    await h.type('a new question{Enter}');
+    await h.report({ n: 1, phase: 'reading', tool: 'connected_things', label: 'First read', subject: 'Widget One' });
+    await h.report({ n: 2, phase: 'read-done', read: { tool: 'connected_things', label: 'First read', kind: 'intent', subject: 'Widget One', read: true, rows: 7, quality: 'exact', partial: false } });
+    expect(screen.queryAllByText(/First read/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Widget One|7 rows/)).toBeNull();
   });
 
   it('says nothing of a step in a window whose chat is popped out', async () => {
@@ -290,9 +319,9 @@ describe('the Assistant chat held on the page when access changes', () => {
     await h.open();
     h.readSteps([]);
     await h.type('a new question{Enter}');
-    await h.report({ n: 1, phase: 'reading', tool: 'connected_things', subject: 'Widget One' });
+    await h.report({ n: 1, phase: 'reading', tool: 'connected_things', label: 'First read' });
     const said = () => document.querySelector('.assistant-panel > p[role="status"]')?.textContent;
-    expect(said()).toContain('Widget One');
+    expect(said()).toContain('First read');
     const other = createWindowChannel({ principalId: me().principal.id, investigationId: 'inv-1', sourceId: 'a' });
     let closed: () => void = () => undefined;
     await act(async () => {

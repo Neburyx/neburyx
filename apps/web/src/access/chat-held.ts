@@ -7,6 +7,7 @@ import { useClientState } from '../state/context.js';
 import { namedRefs } from './check-refs.js';
 import { writeAllowed } from './clipboard-held.js';
 import type { ApiClient } from '../api/client.js';
+import type { TurnStep } from '../api/turn-stream.js';
 import type { ClientState } from '../state/client-state.js';
 import { judge, pressedHere, type Withheld } from './gate.js';
 import { heldAccessOf, useOffers, useRestricted, useStanding, type Standing } from './held-access.js';
@@ -80,27 +81,45 @@ export function useChatShown({ held, stored, sourceId, off, collapsed, unavailab
 /** Whether a request sends back something the chat holds of the source; a message of the person's own words alone does not. */
 export const sendsHeld = (request: AssistantTurnRequest): boolean => 'continue' in request || 'confirmation' in request || 'choice' in request || ('summaryToken' in request && request.summaryToken !== undefined);
 
-/** Why what the chat holds may not go back to the server now. The record is read again and compared; the server judges what it is sent. */
-export async function whyNotReturned(state: ClientState, client: ApiClient, made: Made | undefined): Promise<Withheld | undefined> {
-  return made === undefined ? undefined : (await judge(state, client, made, undefined, { arrived: true })).withheld;
+/** What of a step a request reports may be shown: nothing where there is none to show. */
+export type ShownStep = (step: TurnStep) => TurnStep | undefined;
+
+/**
+ * Nothing once the source of a request allows something else than when it left. Where a record is watched, nothing the server read is shown before the answer, which alone says what it was read under: no finished
+ * read and no subject, only what is being done.
+ */
+export function stepsOf(state: ClientState, sourceId: string): ShownStep {
+  const sent = askedNow(state, sourceId);
+  const access = heldAccessOf(state);
+  return (step) => {
+    if (access.standing(sent) !== 'current') return undefined;
+    if (!access.watched()) return step;
+    if (step.read !== undefined) return undefined;
+    const { subject: _subject, ...bare } = step;
+    return bare;
+  };
 }
 
-/** Says of each step a request reports whether it may be kept: only while its source allows what it allowed when the request left. */
-export function stepsOf(state: ClientState, sourceId: string): () => boolean {
-  const sent = askedNow(state, sourceId);
-  return () => heldAccessOf(state).standing(sent) === 'current';
+/**
+ * Whether what the chat holds of the source may go back to the server now, which judges what it is sent. The record is read again and compared; where access changed, the chat says so, also one the change has
+ * just cleared.
+ */
+export async function mayReturn(state: ClientState, client: ApiClient, session: AssistantSession): Promise<'yes' | 'no' | 'left'> {
+  if (session.store.getState().made === undefined) return 'yes';
+  return mayUse(state, client, session, undefined);
 }
 
 type ChatUse = (content: object, effect: () => void, refused?: () => void) => void;
 
 /** `left` where the chat was cleared, or the person went elsewhere, while it was judged: nothing is done and nothing is said. */
-async function mayUse(state: Parameters<typeof judge>[0], client: Parameters<typeof judge>[1], session: AssistantSession, content: object): Promise<'yes' | 'no' | 'left'> {
+async function mayUse(state: Parameters<typeof judge>[0], client: Parameters<typeof judge>[1], session: AssistantSession, content: object | undefined): Promise<'yes' | 'no' | 'left'> {
   const { made, mask, investigationId, epoch } = session.store.getState();
   if (made === undefined) return 'no';
   const here = pressedHere(state);
-  const refs = namedRefs(content);
-  const named = Object.values(refs).some((list) => list.length > 0) ? { refs, mask } : undefined;
-  const { withheld } = await judge(state, client, made, named);
+  const refs = content === undefined ? undefined : namedRefs(content);
+  const named = refs !== undefined && Object.values(refs).some((list) => list.length > 0) ? { refs, mask } : undefined;
+  // what goes back to the server is judged there; what is used here has what it names read where a type is restricted
+  const { withheld } = await judge(state, client, made, named, { arrived: content === undefined });
   // what the person pressed may be gone with the chat by now
   const now = session.store.getState();
   if (!here() || now.investigationId !== investigationId) return 'left';
