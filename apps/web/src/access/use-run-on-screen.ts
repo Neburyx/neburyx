@@ -44,7 +44,11 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
   const [cleared, setCleared] = useState<OutOfDate | undefined>(undefined);
   // a press waits for the record, and acts only on the result that is still the one of this view
   const onScreen = useRef<Held<R> | undefined>(undefined);
-  onScreen.current = other ? undefined : result;
+  /** Counts the changes of what is on screen: a result that left and came back is not the one pressed. */
+  const changes = useRef(0);
+  const drawn = other ? undefined : result;
+  if (onScreen.current !== drawn) changes.current += 1;
+  onScreen.current = drawn;
   const stillShown = useStillShown();
   useEffect(() => {
     if (made !== undefined) setCleared(undefined);
@@ -72,7 +76,8 @@ export function useRunOnScreen<R, H>(state: ClientState | undefined, { made, res
     use: (effect) => {
       if (result === undefined) return;
       if (state !== undefined) {
-        useAtOnce(state, client, result, (content) => (stillShown() && onScreen.current === result ? effect(content) : undefined), shown.retry);
+        const at = changes.current;
+        useAtOnce(state, client, result, (content) => (stillShown() && changes.current === at && onScreen.current === result ? effect(content) : undefined), shown.retry);
         return;
       }
       const content = contentOf(result);

@@ -178,6 +178,11 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const storedTurns = stored.kind === 'ready' ? stored.thread.turns : [];
   const shown = useChatShown({ held: model.state, stored: stored.kind === 'ready' ? stored.thread.turns : undefined, sourceId: model.sourceId, off, collapsed, unavailable: availability === 'unavailable' });
   const { withheld, holdsSend, summary, stored: shownStored, turns: drawnTurns } = shown;
+  // a press made on a thread that has since been put away does nothing when its check is back
+  const outOfSight = off || collapsed || availability === 'unavailable';
+  useLayoutEffect(() => {
+    if (outOfSight) session.covered.times += 1;
+  }, [outOfSight, session]);
   // only what is drawn is read for by reference
   const bound = useMemo(() => boundElementsOf(shownStored.flatMap((turn) => (turn.answer === undefined ? [] : [turn.answer]))), [shownStored]);
   const reads = useRefReads(bound, stored.kind === 'ready' && !off && !collapsed);

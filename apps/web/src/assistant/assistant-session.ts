@@ -133,6 +133,8 @@ export interface AssistantSession {
   readonly open: Set<AbortController>;
   /** Counts the notices of a clearing this session has heard: a stored read that began before the last one is from before it and is not shown. */
   readonly invalidated: { token: number };
+  /** Counts the times the thread on screen was put out of sight: a press made before then does nothing after it. */
+  readonly covered: { times: number };
   /** Rises when a notice asks for the stored thread to be read again while it is shown; `pending` says the asking was not served yet (the panel may be closed). */
   readonly refresh: Store<number>;
   readonly refreshing: { pending: boolean };
@@ -155,6 +157,7 @@ export function createAssistantSession(notice: ClearNotice | null | undefined = 
   const open = new Set<AbortController>();
   const requests = new Map<number, AbortController>();
   const invalidated = { token: 0 };
+  const covered = { times: 0 };
   const refresh = createStore(0);
   const refreshing = { pending: false };
   const known: { epoch: number | undefined; seen: number | undefined } = { epoch: undefined, seen: undefined };
@@ -165,6 +168,7 @@ export function createAssistantSession(notice: ClearNotice | null | undefined = 
     requests,
     known,
     invalidated,
+    covered,
     refresh,
     refreshing,
     notice: notice ?? undefined,

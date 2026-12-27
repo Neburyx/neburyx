@@ -144,9 +144,10 @@ export function useChatUse(): ChatUse {
       effect();
       return;
     }
+    const at = session.covered.times;
     void mayUse(state, client, session, content).then((may) => {
-      // closed since the press, it does nothing
-      if (may === 'yes' && stillShown()) effect();
+      // closed or out of sight since the press, it does nothing
+      if (may === 'yes' && stillShown() && session.covered.times === at) effect();
       else if (may === 'no') refused?.();
     });
   };
@@ -158,5 +159,8 @@ export function useChatCopy(): (content: object, text: string) => Promise<void> 
   const state = useClientState();
   const client = useApiClientWhenProvided();
   const stillShown = useStillShown();
-  return (content, text) => writeAllowed(state, text, async () => (await mayUse(state, client, session, content)) === 'yes' && stillShown());
+  return (content, text) => {
+    const at = session.covered.times;
+    return writeAllowed(state, text, async () => (await mayUse(state, client, session, content)) === 'yes' && stillShown() && session.covered.times === at);
+  };
 }
