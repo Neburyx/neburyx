@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { privateIdentifierIn } from '../../evidence-suite/src/testing/readme-table.js';
@@ -175,16 +176,34 @@ describe('which CI job runs a file', () => {
 });
 
 describe('the words of the suite', () => {
-  const files = readdirSync(join(root, 'tools/authorization-suite'), { recursive: true, encoding: 'utf8' }).filter((file) => !file.split('/').includes('node_modules') && /\.(ts|json|md)$/.test(file));
-  const identifiers = (words: readonly string[]) => words.flatMap((each) => privateIdentifierIn(each) ?? []);
+  const filesIn = (folder: string) =>
+    readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(folder, join(entry.parentPath, entry.name)))
+      .filter((file) => !file.split(sep).includes('node_modules'));
+  const identifiersIn = (folder: string) =>
+    filesIn(folder)
+      .flatMap((file) => {
+        const found = privateIdentifierIn(readFileSync(join(folder, file), 'utf8'));
+        return found === undefined ? [] : [`${file}: ${found}`];
+      })
+      .sort();
+  const suite = join(root, 'tools/authorization-suite');
 
   it('hold no planning number and no coverage tag, in any file', () => {
-    expect(files.length).toBeGreaterThan(10);
-    expect(identifiers(files.map((file) => text(`tools/authorization-suite/${file}`)))).toEqual([]);
+    expect(filesIn(suite).length).toBeGreaterThan(10);
+    expect(identifiersIn(suite)).toEqual([]);
   });
 
-  it('are checked by something that finds one', () => {
+  it('are checked by something that finds one, in a file of any kind, and names the file', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'nbx-words-'));
     const planted = [['EP', '1'].join('-'), ['S', '9'].join('')];
-    expect(identifiers(planted.map((word) => `// see ${word}`))).toEqual(planted);
+    try {
+      writeFileSync(join(folder, 'notes.yml'), `# see ${planted[0] ?? ''}\n`);
+      writeFileSync(join(folder, 'recorded'), `see ${planted[1] ?? ''}\n`);
+      expect(identifiersIn(folder)).toEqual([`notes.yml: ${planted[0] ?? ''}`, `recorded: ${planted[1] ?? ''}`]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

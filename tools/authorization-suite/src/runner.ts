@@ -8,6 +8,7 @@ import ts from 'typescript';
 import { declaresCase } from './declared.ts';
 import { edited } from './edit.ts';
 import { OUTSIDE } from './outside.ts';
+import { resultsIn } from './reported.ts';
 import type { Case, Mutant } from './types.ts';
 
 export const CONFIG = fileURLToPath(new URL('./mutation.config.ts', import.meta.url));
@@ -32,7 +33,6 @@ export interface Outcome {
   readonly notes: readonly string[];
 }
 
-/** The mutants and, of each, the cases a run was asked for: every one, or those named by their id or by the path of a case. */
 export function select(mutants: readonly Mutant[], selectors: readonly string[]): Mutant[] {
   const ids = new Set(mutants.map((mutant) => mutant.id));
   if (ids.size !== mutants.length) throw new Error('two mutants have the same id');
@@ -79,7 +79,7 @@ export function problemsOf(mutant: Mutant, repository: string): string[] {
       const { diagnostics } = ts.transpileModule(changed, { fileName: path, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } });
       if (diagnostics !== undefined && diagnostics.length > 0) problems.push(`${mutant.id}: ${file} no longer parses once changed`);
     } catch (error) {
-      problems.push((error as Error).message);
+      problems.push(error instanceof Error ? error.message : String(error));
     }
   }
   for (const each of mutant.cases) {
@@ -114,15 +114,6 @@ const keyOf = (file: string, name: string) => `${file} ${name}`;
 const nameOf = (each: Case) => `${each.suite} > ${each.title}`;
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-interface Report {
-  readonly testResults: readonly {
-    readonly name: string;
-    readonly status: string;
-    readonly message?: string;
-    readonly assertionResults: readonly { readonly ancestorTitles: readonly string[]; readonly title: string; readonly status: string; readonly failureMessages?: readonly string[] | null }[];
-  }[];
-}
-
 /** Starts one test run in a process group of its own, so that stopping it stops its workers too. */
 function start(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, options: Options): Promise<{ output: string; timedOut: boolean; failed: boolean }> {
   return new Promise((resolve, reject) => {
@@ -153,7 +144,6 @@ function start(command: string, args: readonly string[], cwd: string, env: NodeJ
   });
 }
 
-/** Runs the named cases and no others, package by package. */
 async function run(cases: readonly Case[], mutant: Mutant | undefined, options: Options): Promise<Ran> {
   const repository = realpathSync(options.repository);
   const results = new Map<string, Result[]>();
@@ -182,7 +172,7 @@ async function run(cases: readonly Case[], mutant: Mutant | undefined, options: 
         broken.push(`${root}: no report\n${ran.output.slice(-2000)}`);
         continue;
       }
-      const reported = (JSON.parse(readFileSync(report, 'utf8')) as Report).testResults;
+      const reported = resultsIn(report);
       // a run that fails unchanged proves nothing, even where every case passed: a teardown or a rejection nothing handled fails the process and no case
       if (mutant === undefined && ran.failed) broken.push(`${root}: the unchanged run failed\n${ran.output.slice(-2000)}`);
       for (const file of reported) {
@@ -203,7 +193,6 @@ async function run(cases: readonly Case[], mutant: Mutant | undefined, options: 
 /** How an answer that is an internal error reads in the message of an assertion. */
 const INTERNAL = /INTERNAL_ERROR|status(Code)?: 500\b|expected 500 to |[[,] 500\b/;
 
-/** What one case says about the mutant it ran under. */
 function verdict(each: Case, mutant: Mutant, ran: Ran): { readonly status: Outcome['status']; readonly note?: string } {
   const found = ran.results.get(keyOf(each.file, nameOf(each))) ?? [];
   const about = `${each.path}: "${each.title}"`;

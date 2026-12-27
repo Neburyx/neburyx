@@ -31,6 +31,6 @@ try {
   say(`\n${caught} of ${outcomes.length} mutants caught`);
   process.exitCode = caught === outcomes.length && outcomes.length > 0 ? 0 : 1;
 } catch (error) {
-  process.stderr.write(`${interrupted.signal.aborted ? 'interrupted' : (error as Error).message}\n`);
+  process.stderr.write(`${interrupted.signal.aborted ? 'interrupted' : error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = interrupted.signal.aborted ? 130 : 2;
 }

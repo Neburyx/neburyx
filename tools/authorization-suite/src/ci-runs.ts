@@ -7,7 +7,6 @@ import { z } from 'zod';
 /** The job that runs the named cases again, with a check taken out: it is not the job a test belongs to. */
 export const MUTATION_JOB = 'authorization';
 
-/** One `vitest run` a CI job makes, in a package of the repository. */
 export interface Invocation {
   readonly job: string;
   /** Where the package is, from the root of the repository. */
@@ -36,6 +35,8 @@ const stepSchema = z.looseObject({ ...conditional, run: z.string().optional() })
 const jobSchema = z.looseObject({ ...conditional, strategy: z.looseObject({ matrix: z.record(z.string(), z.unknown()).optional() }).optional(), steps: z.array(stepSchema) });
 const workflowSchema = z.looseObject({ jobs: z.record(z.string(), jobSchema) });
 const manifestSchema = z.looseObject({ name: z.string(), scripts: z.record(z.string(), z.string()).optional() });
+const patterns = z.array(z.string()).optional();
+const configSchema = z.looseObject({ default: z.looseObject({ test: z.looseObject({ include: patterns, exclude: patterns }).optional() }) });
 
 /** A job or a step that may be left out, or whose failure is let pass, proves nothing by naming a test. */
 const mayNotHold = (each: { readonly if?: unknown; readonly 'continue-on-error'?: unknown }) => each.if !== undefined || (each['continue-on-error'] ?? false) !== false;
@@ -108,7 +109,6 @@ function runsOfScript(script: string, added: readonly string[]): Omit<Invocation
   });
 }
 
-/** The `vitest run`s a command at the root of the repository leads to. */
 function runsOfCommand(command: string, scripts: Scripts, added: readonly string[] = []): Omit<Invocation, 'job'>[] {
   const steps = command.split(/&&|\n/).filter((step) => step.trim() !== '');
   const found = steps.flatMap((step, place) => {
@@ -159,7 +159,7 @@ async function configsOf(invocations: readonly Invocation[], repository: string)
   const read = new Map<string, TestOptions>();
   for (const path of new Set(invocations.map((each) => `${each.directory}/${each.config}`))) {
     const file = join(repository, path);
-    if (existsSync(file)) read.set(path, ((await import(pathToFileURL(file).href)) as { default: { test?: TestOptions } }).default.test ?? {});
+    if (existsSync(file)) read.set(path, configSchema.parse(await import(pathToFileURL(file).href)).default.test ?? {});
   }
   return (path) => read.get(path);
 }
@@ -175,7 +175,6 @@ export function runsFile(invocation: Invocation, file: string, configOf: ConfigO
   return takes(options?.include ?? INCLUDED_BY_ITSELF) && !takes(options?.exclude ?? EXCLUDED_BY_ITSELF) && !takes(invocation.excluded) && (invocation.filters.length === 0 || invocation.filters.some((filter) => inside.includes(filter)));
 }
 
-/** The CI jobs that run a file, each once. */
 export const jobsRunning = (file: string, invocations: readonly Invocation[], configOf: ConfigOf): string[] => [...new Set(invocations.filter((each) => runsFile(each, file, configOf)).map((each) => each.job))];
 
 /** A package with no config file is run as its CI job runs it, with none named: naming a file that is not there fails. */

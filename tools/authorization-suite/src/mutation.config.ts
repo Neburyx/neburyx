@@ -1,14 +1,17 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin, ViteUserConfig } from 'vitest/config';
+import { z } from 'zod';
 import { sourceAliasesOf } from './aliases.ts';
 import { edited } from './edit.ts';
 import type { Mutant } from './types.ts';
 
+const mutantSchema = z.object({ id: z.string(), edits: z.array(z.object({ file: z.string(), find: z.string(), replace: z.string() })) });
+
 // The configuration of one run of the named cases, mutated or not. The runner names the repository and, for a mutated run, the mutant.
 
 /** Changes the text of the files a mutant names as the runner loads them; no file on disk is written. */
-function mutation(repository: string, mutant: Mutant): Plugin {
+function mutation(repository: string, mutant: Pick<Mutant, 'id' | 'edits'>): Plugin {
   return {
     name: 'mutation',
     enforce: 'pre',
@@ -30,7 +33,7 @@ const repository = realpathSync(named);
 const mutant = process.env['NBX_MUTANT'];
 
 export default {
-  plugins: mutant === undefined ? [] : [mutation(repository, JSON.parse(mutant) as Mutant)],
+  plugins: mutant === undefined ? [] : [mutation(repository, mutantSchema.parse(JSON.parse(mutant)))],
   resolve: { alias: sourceAliasesOf(repository) },
   test: {
     include: ['src/**/*.test.ts'],

@@ -1,10 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 
-interface Manifest {
-  readonly name: string;
-  readonly exports?: Readonly<Record<string, { readonly default?: string }>>;
-}
+const manifestSchema = z.object({ name: z.string(), exports: z.record(z.string(), z.union([z.string(), z.looseObject({ default: z.string().optional() })])).optional() });
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -18,9 +16,9 @@ export function sourceAliasesOf(repository: string): { readonly find: RegExp; re
     return readdirSync(join(repository, folder)).flatMap((name) => {
       const root = join(repository, folder, name);
       if (!existsSync(join(root, 'package.json'))) return [];
-      const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Manifest;
+      const manifest = manifestSchema.parse(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')));
       return Object.entries(manifest.exports ?? {}).flatMap(([subpath, target]) => {
-        const built = target.default;
+        const built = typeof target === 'string' ? undefined : target.default;
         if (built === undefined || !built.startsWith('./dist/')) return [];
         const source = join(root, built.replace('./dist/', 'src/').replace(/\.js$/, '.ts'));
         if (!existsSync(source)) throw new Error(`${manifest.name}${subpath.slice(1)} has no source at ${source}`);

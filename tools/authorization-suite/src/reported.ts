@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
+import { z } from 'zod';
 
 /** What a run said of one test file. */
 export interface Reported {
@@ -7,14 +8,15 @@ export interface Reported {
   readonly tests: readonly { readonly title: string; readonly status: string }[];
 }
 
-interface Report {
-  readonly testResults: readonly { readonly name: string; readonly assertionResults: readonly { readonly title: string; readonly status: string }[] }[];
-}
+const assertionSchema = z.object({ ancestorTitles: z.array(z.string()), title: z.string(), status: z.string(), failureMessages: z.array(z.string()).nullable().optional() });
+const reportSchema = z.object({ testResults: z.array(z.object({ name: z.string(), status: z.string(), message: z.string().optional(), assertionResults: z.array(assertionSchema) })) });
+
+/** The files of the report a run wrote with its `json` reporter. */
+export const resultsIn = (path: string) => reportSchema.parse(JSON.parse(readFileSync(path, 'utf8'))).testResults;
 
 /** The report a run wrote with its `json` reporter, with each file named from the repository root. */
 export function reportedIn(path: string, repository: string): Reported[] {
-  const { testResults } = JSON.parse(readFileSync(path, 'utf8')) as Report;
-  return testResults.map((file) => ({ file: relative(repository, file.name).split(sep).join('/'), tests: file.assertionResults }));
+  return resultsIn(path).map((file) => ({ file: relative(repository, file.name).split(sep).join('/'), tests: file.assertionResults }));
 }
 
 /** Where the title of a table stands for a value of its row. */

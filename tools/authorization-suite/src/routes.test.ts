@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { declares, MAY_NOT_RUN } from '@neburyx/test-register';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import { PATHS, ROUTE_LIST_TEST } from './paths.ts';
 import { routeProblems, type Rules } from './routes.ts';
@@ -18,7 +19,7 @@ describe('the routes of the application', () => {
   });
 
   it('are all in that list: none of the operations of the contract is missing', () => {
-    const { paths } = JSON.parse(readFileSync(new URL('../../../packages/contracts/openapi.json', import.meta.url), 'utf8')) as { paths: Record<string, Record<string, unknown>> };
+    const { paths } = z.looseObject({ paths: z.record(z.string(), z.record(z.string(), z.unknown())) }).parse(JSON.parse(readFileSync(new URL('../../../packages/contracts/openapi.json', import.meta.url), 'utf8')));
     const documented = Object.entries(paths).flatMap(([path, operations]) => Object.keys(operations).filter((method) => method !== 'head').map((method) => `${method.toUpperCase()} ${path.replace(/\{([A-Za-z]+)\}/g, ':$1')}`));
     expect(documented.length).toBeGreaterThan(80);
     expect(documented.filter((route) => ROUTE_RULES[route] === undefined)).toEqual([]);
