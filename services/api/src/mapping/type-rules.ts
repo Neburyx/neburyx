@@ -10,13 +10,12 @@ const MAP_OF_ROLES = 'must be a map of roles';
 const MAP_OF_LISTS = 'must be a map with entities or relationships';
 const LIST_OF_NAMES = 'must be a list of type names';
 
-/** The rule as written, shape checked and no more: the names are held to the source's mapping when the model is built. */
 export type RawTypeRules = Readonly<Partial<Record<(typeof RULE_ROLES)[number], Readonly<Partial<Record<(typeof RULE_KEYS)[number], readonly string[]>>>>>>;
 
 const isMap = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isNameList = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every((name) => typeof name === 'string' && name.length > 0);
 
-/** `hidden_types` of a source. Every refusal says what to write instead, so the shape is checked by hand. */
+// checked by hand, so that every refusal says what to write instead
 export const typeRulesSchema = z.unknown().transform((value, context): RawTypeRules => {
   let refused = false;
   const refuse = (path: (string | number)[], message: string): void => {
@@ -52,7 +51,6 @@ export function hiddenByLabel(entities: readonly EntityModel[], named: readonly 
 
 type Report = (segments: readonly (string | number)[], reason: string) => void;
 
-/** The rules of one source as the model holds them: only the roles that hide something. Undefined where none does. */
 export function buildTypeRules(raw: RawTypeRules | undefined, declared: { readonly entities: readonly EntityModel[]; readonly relationshipTypes: ReadonlySet<string> }, path: readonly (string | number)[], report: Report): TypeRulesModel | undefined {
   const entityTypes = new Set(declared.entities.map((entity) => entity.type));
   const checked = (names: readonly string[], known: ReadonlySet<string>, at: readonly (string | number)[]): readonly string[] => {
@@ -79,14 +77,13 @@ export function buildTypeRules(raw: RawTypeRules | undefined, declared: { readon
   return Object.keys(rules).length === 0 ? undefined : rules;
 }
 
-/** What a role's rule hides on a source, with all it takes with it. Every list is sorted, so that two rules that hide the same read the same. */
+// every list is sorted, so that two rules that hide the same read the same
 export interface EffectiveRule {
   readonly entities: readonly string[];
   readonly labels: readonly string[];
   readonly relationships: readonly string[];
 }
 
-/** The one definition of what a rule hides: the named entity types, every type that shares a label with one, the labels of those types and the named relationship types. */
 export function effectiveRuleOf(entities: readonly EntityModel[], rule: TypeRuleModel): EffectiveRule {
   const { labels, types } = hiddenByLabel(entities, rule.entities);
   return { entities: [...types].sort(), labels: [...labels].sort(), relationships: [...rule.relationships].sort() };

@@ -98,10 +98,7 @@ function report(sourceIds: readonly string[], changes: readonly RuleChange[]): s
   return `${lines.join('\n')}\nrecorded: restart every process with this file\n`;
 }
 
-/**
- * `neburyx type-rules record`: records what the file hides on each of its sources and writes one audit event for each source that changes, in the transaction of the change, so a change that cannot be
- * recorded in the trail is not made. It reads no source. Exit 0 when done (also when nothing changed), 1 for a failure.
- */
+// the events are written in the transaction of the change, so that a change the trail cannot record is not made
 export async function recordRules(mapping: MappingModel, databaseUrl: string, io: TypeRulesIo): Promise<number> {
   const sourceIds = mapping.sources.map((source) => source.id);
   let recorder: TypeRulesRecorder | undefined;
