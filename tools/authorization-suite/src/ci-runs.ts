@@ -80,20 +80,43 @@ const VITEST_FLAGS = /^--(config|exclude|passWithNoTests|reporter(=.+)?)$/;
 const PNPM_FLAGS = /^(-r|--recursive|--if-present|--fail-if-no-match|--filter|--workspace-concurrency=\d+)$/;
 
 const ASSIGNMENT = /^[A-Za-z_]\w*=[\w./:-]*$/;
-/** What may stand beside a run in a package script: another program, which cannot leave the shell before the run starts. */
+/** What may stand beside a run: another program, which cannot leave the shell before the run starts. */
 const PROGRAMS = new Set(['vitest', 'pnpm', 'node']);
-/** A command of the shell that ends it, or puts another in its place, with the exit of a success. */
-const LEAVES = new Set(['exit', 'exec', 'return']);
+const programOf = (all: readonly string[]) => all.findIndex((word) => !ASSIGNMENT.test(word));
+
+const PIECE = /(&&)|(\n)|([ \t\r]+)|"([^"$`\\]*)"|'([^']*)'|([^\s"'$`\\;&|<>(){}]+)/y;
+
+/** The words of each step of a text that is nothing but programs and their words joined by `&&`, or by new lines where they are allowed; nothing for any other syntax of the shell, a comment included. */
+function plainSteps(text: string, lines: boolean): string[][] | undefined {
+  const steps: string[][] = [[]];
+  let word: string | undefined;
+  const end = () => {
+    if (word !== undefined) steps.at(-1)?.push(word);
+    word = undefined;
+  };
+  PIECE.lastIndex = 0;
+  while (PIECE.lastIndex < text.length) {
+    const piece = PIECE.exec(text);
+    if (piece === null) return undefined;
+    const [, and, line, space, double, single, bare] = piece;
+    if (line !== undefined && !lines) return undefined;
+    if (word === undefined && bare?.startsWith('#') === true) return undefined;
+    if (and !== undefined || line !== undefined || space !== undefined) {
+      end();
+      if (space === undefined) steps.push([]);
+    } else word = (word ?? '') + (double ?? single ?? bare ?? '');
+  }
+  end();
+  const written = steps.filter((step) => step.length > 0);
+  return written.every((step) => PROGRAMS.has(step[programOf(step)] ?? '')) ? written : undefined;
+}
 
 /** The `vitest run`s of a package script, with the words the command adds after its name. */
 function runsOfScript(script: string, added: readonly string[]): Omit<Invocation, 'job' | 'directory'>[] {
-  const steps = script.split('&&');
-  if (!steps.some((step) => words(step).some((word, at, all) => word === 'vitest' && all[at + 1] === 'run'))) return [];
-  if (/[;|&\n]/.test(steps.join(' '))) unknown('an operator', script);
-  return steps.flatMap((step, place) => {
-    const all = words(step);
-    const at = all.findIndex((word) => !ASSIGNMENT.test(word));
-    if (!PROGRAMS.has(all[at] ?? '')) unknown('another command', script);
+  if (!/\bvitest["']?[ \t]+["']?run\b/.test(script)) return [];
+  const steps = plainSteps(script, false) ?? unknown('syntax of the shell', script);
+  return steps.flatMap((all, place) => {
+    const at = programOf(all);
     if (all[at] !== 'vitest' || all[at + 1] !== 'run') {
       if (all.includes('vitest')) unknown('a runner that another command starts', script);
       return [];
@@ -110,9 +133,11 @@ function runsOfScript(script: string, added: readonly string[]): Omit<Invocation
 }
 
 function runsOfCommand(command: string, scripts: Scripts, added: readonly string[] = []): Omit<Invocation, 'job'>[] {
-  const steps = command.split(/&&|\n/).filter((step) => step.trim() !== '');
-  const found = steps.flatMap((step, place) => {
-    const all = words(step);
+  const plain = plainSteps(command, true);
+  // a command of other syntax is still read roughly, to tell whether there is a run in it to refuse
+  const steps = plain ?? command.split(/&&|\n/).map(words).filter((step) => step.length > 0);
+  const found = steps.flatMap((all, place) => {
+    const step = all.join(' ');
     if (all[0] !== 'pnpm') return [];
     let at = 1;
     const filters: string[] = [];
@@ -133,15 +158,15 @@ function runsOfCommand(command: string, scripts: Scripts, added: readonly string
     if (filters.length === 0 && !everywhere) return runsOfCommand(scripts.root[script] ?? '', scripts, after);
     // a filter with dots selects by dependency, which this does not work out: a build may, a test run may not
     if (filters.some((filter) => filter.includes('...')) && scripts.packages.some((each) => each.scripts[script]?.includes('vitest run') === true)) unknown('a filter by dependency', step);
-    const plain = (filter: string) => filter.replace(/\^?\.\.\.$/, '');
-    const wanted = filters.filter((filter) => !filter.startsWith('!')).map(plain);
-    const unwanted = filters.filter((filter) => filter.startsWith('!')).map((filter) => plain(filter.slice(1)));
+    const named = (filter: string) => filter.replace(/\^?\.\.\.$/, '');
+    const wanted = filters.filter((filter) => !filter.startsWith('!')).map(named);
+    const unwanted = filters.filter((filter) => filter.startsWith('!')).map((filter) => named(filter.slice(1)));
     return scripts.packages
       .filter(({ name }) => (wanted.length === 0 || wanted.includes(name)) && !unwanted.includes(name))
       .flatMap((each) => runsOfScript(each.scripts[script] ?? '', after).map((run) => ({ ...run, directory: each.directory })));
   });
-  // in a script of the shell that chooses or repeats, a command that is read may not be run
-  if (found.length > 0 && (/\|\||;|\||^\s*(if|for|while|case|then)\b/m.test(command) || steps.some((step) => LEAVES.has(words(step)[0] ?? '')))) unknown('an operator of the shell', command);
+  // in a shell that chooses, repeats, leaves or comments, a command that is read may not be run
+  if (found.length > 0 && plain === undefined) unknown('syntax of the shell', command);
   return found;
 }
 

@@ -154,13 +154,28 @@ describe('which CI job runs a file', () => {
     'exit 0 && pnpm test:unit:api',
     'exit 0\npnpm test:unit:api',
     'if [ -n "$CI" ]\nthen\npnpm test:unit:api\nfi',
+    'false && pnpm test:unit:api',
+    'false && pnpm test:unit:api\npnpm build',
+    'node --version # && pnpm test:unit:api',
+    'echo "&& pnpm test:unit:api"',
+    'pnpm test:unit:api & pnpm build',
+    'pnpm test:unit:api # && pnpm build',
   ])('refuses to guess what %s runs', (command) => {
     expect(() => invocationsOf({ only: [command] }, scripts)).toThrow('cannot tell which files this runs');
   });
 
-  it.each(['exit 0 && vitest run', 'echo vitest run', 'exit 0\nvitest run', 'true && vitest run', 'vitest run & exit 0', 'node skip.mjs vitest run', 'X=$(exit) vitest run', 'pnpm exec vitest run'])('credits no job with the package script %j', (script) => {
+  it.each(['exit 0 && vitest run', 'echo vitest run', 'exit 0\nvitest run', 'true && vitest run', 'vitest run & exit 0', 'node skip.mjs vitest run', 'X=$(exit) vitest run', 'pnpm exec vitest run', 'node --version # && vitest run', '# node build.mjs && vitest run', 'node say.mjs "&& vitest run', "node say.mjs '' || vitest run", 'false && vitest run', 'node a.mjs $(node b.mjs) && vitest run'])('credits no job with the package script %j', (script) => {
     const running = () => jobsRunning(unit, invocationsOf(jobs, changedApi({ 'test:except-identity': script })), configOf);
     expect(running).toThrow('cannot tell which files this runs');
+  });
+
+  it('reads no command of its own in words in quotes', () => {
+    expect(invocationsOf({ only: ['node say.mjs "&& pnpm test:unit:api"'] }, scripts)).toEqual([]);
+  });
+
+  it('credits a run beside words in quotes that hold what the shell would read as an operator', () => {
+    const quoted = invocationsOf(jobs, changedApi({ 'test:except-identity': `node say.mjs "a; b || c # d" && vitest run --exclude '**/*.integration.test.ts'` }));
+    expect(jobsRunning(unit, quoted, configOf)).toEqual(['unit']);
   });
 
   it('credits a run that another program stands before', () => {
