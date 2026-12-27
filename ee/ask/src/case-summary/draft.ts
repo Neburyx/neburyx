@@ -1,4 +1,4 @@
-import { type SummaryFailureKind, type SummarySentence } from '@neburyx/contracts';
+import { ExtensionRefusal, type SummaryFailureKind, type SummarySentence } from '@neburyx/contracts';
 import { plainSentences } from './judge.js';
 import type { AuditedCallContext, AuditedModelCall } from '@neburyx/ee-ai-runtime';
 import type { FailureCode, ModelAnswer } from '@neburyx/ee-ai-runtime';
@@ -101,7 +101,7 @@ export interface DraftOptions {
     beforeCall(call: { readonly number: number; readonly instructions: string; readonly values: string; readonly startedAt: Date }): Promise<void>;
     afterCall(end: Omit<SummaryCallEnd, 'runId'>): Promise<void>;
   };
-  /** Asked before each call, ahead of its record: one that rejects ends the draft with its rejection and nothing more sent. */
+  /** Asked between the record of each call and its sending: one that rejects ends the draft with its rejection, the record closed as unsent and nothing more sent. */
   readonly confirmPerson?: (() => Promise<void>) | undefined;
 }
 
@@ -163,9 +163,16 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
     try {
       const sentAt = now();
       if (estimateTokens(options.instructions, values) > (options.maxInputTokens ?? NO_GUARD)) return { status: 'tooLarge', calls };
-      await options.confirmPerson?.();
       await options.stillAllowed?.();
       await options.record?.beforeCall({ number, instructions: options.instructions, values, startedAt: new Date(sentAt) });
+      try {
+        // the last wait before the call is sent: a record can take long, and access lost meanwhile must send nothing
+        await options.confirmPerson?.();
+      } catch (error) {
+        // the refusal stays the answer, also where the record cannot be closed
+        await options.record?.afterCall({ number, status: 'cancelled', failureKind: error instanceof ExtensionRefusal ? 'access-changed' : 'error', durationMs: now() - sentAt }).catch(() => undefined);
+        throw error;
+      }
       if (options.signal.aborted) {
         // the client gave up while the call was being recorded: the record ends as cancelled and the provider is never asked
         await options.record?.afterCall({ number, status: 'cancelled', failureKind: 'cancelled', durationMs: now() - sentAt });

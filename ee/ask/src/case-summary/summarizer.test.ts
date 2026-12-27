@@ -1,4 +1,4 @@
-import type { AuditEvent, CaseSummaryInput, ExtensionRequest, GraphNode } from '@neburyx/contracts';
+import { ExtensionRefusal, type AuditEvent, type CaseSummaryInput, type ExtensionRequest, type GraphNode } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { AuditUnavailableError, createAuditedModelCall } from '@neburyx/ee-ai-runtime';
 import { promptRecordOf, type ModelProvider, type ModelRequest } from '@neburyx/ee-ai-runtime';
@@ -593,6 +593,48 @@ describe('a click the client cancels while the record of it is written', () => {
     expect(requests).toEqual([]);
     expect(base.runs[0]?.outcome).toBe('cancelled');
     expect(closing(events)[0]).toMatchObject({ detail: { summary: { outcome: 'cancelled' } } });
+  });
+});
+
+describe('a click whose person loses access while the record of a call is written', () => {
+  const refusal = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+  /** A summarizer whose person is lost while the record of the `nth` call is written, and the look that then refuses. */
+  function losing(nth: number, replies: readonly string[], endCallFails = false) {
+    const base = createMemorySummaryRunStore(endCallFails ? { failOn: 'endCall' } : {});
+    let lost = false;
+    const store = {
+      ...base,
+      beginCall: async (call: Parameters<typeof base.beginCall>[0]) => {
+        await base.beginCall(call);
+        lost ||= call.number === nth;
+      },
+    };
+    const held = summarizerWith(replies, {}, store);
+    const confirmPerson = () => (lost ? Promise.reject(refusal) : Promise.resolve());
+    const click = () => held.summarizer.summarize({ ...input(), confirmPerson }, new AbortController().signal).then(() => undefined, (error: unknown) => error);
+    return { ...held, base, click };
+  }
+  const closing = (events: readonly AuditEvent[]) => events.filter((event) => event.action === 'ai.case-summary.closed');
+
+  it.each([
+    ['the first call', 1, [GOOD]],
+    ['the call made again for a reply that did not fit', 2, ['not a summary', GOOD]],
+  ])('sends the model nothing more at %s, closes that record as unsent and ends the click as refused', async (_name, nth, replies) => {
+    const { base, requests, events, click } = losing(nth, replies);
+    const thrown = await click();
+    expect(thrown).toBeInstanceOf(SummaryHandled);
+    expect((thrown as SummaryHandled).handled).toBe(refusal);
+    expect(requests).toHaveLength(nth - 1);
+    expect(base.runs[0]?.callEnds).toHaveLength(nth);
+    expect(base.runs[0]?.callEnds.at(-1)).toMatchObject({ number: nth, status: 'cancelled', failureKind: 'access-changed' });
+    expect(base.runs[0]).toMatchObject({ outcome: 'access-changed', calls: nth - 1 });
+    expect(closing(events)).toEqual([expect.objectContaining({ result: 'refused', detail: { summary: expect.objectContaining({ outcome: 'access-changed', calls: nth - 1 }) } })]);
+  });
+
+  it('is still refused, not answered as unavailable, when that record cannot be closed', async () => {
+    const { requests, click } = losing(1, [GOOD], true);
+    expect(((await click()) as SummaryHandled).handled).toBe(refusal);
+    expect(requests).toEqual([]);
   });
 });
 
