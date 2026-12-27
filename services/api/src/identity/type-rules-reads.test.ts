@@ -418,6 +418,7 @@ const NO_CASE: Readonly<Record<string, string>> = {
   'POST /v1/lookup/deny': 'records that an approval was not used: reads no source',
   'GET /v1/investigations/:id/views': 'lists the views of one investigation by the names and notes their authors typed: holds nothing of the source',
   'GET /v1/exports/:id': 'answers with the state, format, name and size of a file, and nothing that is in it',
+  'GET /v1/investigations/:id/oversight': 'an Administrator’s open of another person’s investigation: the saved work here is the reader’s own, and what the open hands out under a restriction is proved in investigations/oversight-hidden-types.test.ts',
   'DELETE /v1/investigations/:id': 'answers with the identifier, version and dates of what was deleted, and nothing saved in it',
   'DELETE /v1/patterns/:id': 'answers with the identifier, version and dates of what was deleted, and nothing saved in it',
   'POST /v1/investigations/:id/views': 'answers with the name, notes and title the request typed, identifiers, versions and times: nothing the view holds',
