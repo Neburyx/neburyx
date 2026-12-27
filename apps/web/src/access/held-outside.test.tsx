@@ -66,6 +66,18 @@ describe('an outside lookup on the page, when access changes', () => {
     expect(h.calls.filter((call) => call.startsWith('prepare:'))).toHaveLength(1);
   });
 
+  it('keeps nothing of a result whose answer was made under another access than its preparation, even once the record gives that one', async () => {
+    const answer = deferred<ApiResult<ReturnType<typeof found>>>();
+    const h = await dialog({ send: () => answer.promise });
+    await userEvent.click(h.send() as HTMLElement);
+    await flush();
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    await act(async () => answer.resolve({ ok: true, value: under(found(), OTHER_ALLOWANCE) }));
+    await flush();
+    const [panel] = h.finished.mock.calls[0] ?? [];
+    expect(panel === undefined ? 'nothing' : resultOf(panel)).toBeUndefined();
+  });
+
   it('discards the answer of a send that was on its way', async () => {
     const answer = deferred<ApiResult<ReturnType<typeof found>>>();
     const h = await dialog({ send: () => answer.promise });

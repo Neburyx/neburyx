@@ -3,7 +3,7 @@ import { saveFile } from '../exports/save-file.js';
 import type { ClientState } from '../state/client-state.js';
 import { hold, judge, madeBy, useIn, type Held } from './gate.js';
 import { heldAccessOf } from './held-access.js';
-import { madeUnderOther, type Made, type OutOfDate } from './held-made.js';
+import { mixedAs, type Made, type OutOfDate } from './held-made.js';
 import { markUntagged } from './held-record.js';
 
 /** What became of a file that was to be saved. One that could not be checked is kept; `not-wanted` is one nothing waits for any more. */
@@ -18,8 +18,7 @@ export const releasesKept = (state: ClientState, sourceId: string | null): boole
 export function madeUnderReply(state: ClientState, asked: Made, reply: object): Made | OutOfDate {
   if (!heldAccessOf(state).watched()) return asked;
   const made = markUntagged(madeBy(asked.sourceId, reply));
-  if (!madeUnderOther(asked, made)) return made;
-  return asked.under?.identity === made.under?.identity ? 'changed' : 'repointed';
+  return mixedAs(asked, made) ?? made;
 }
 
 /** Saves a file that has just arrived, if the record still gives the access it was made under. `wanted` is asked last. */

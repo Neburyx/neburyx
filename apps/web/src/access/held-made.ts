@@ -18,3 +18,6 @@ export const madeUnderOther = (made: Made | undefined, other: Made | undefined):
 
 /** Why something made may no longer be shown at all. */
 export type OutOfDate = 'changed' | 'repointed' | 'unresolved';
+
+/** Why what was made from both may not be shown: the two say what they were made under, and differ. */
+export const mixedAs = (made: Made, other: Made): OutOfDate | undefined => (madeUnderOther(made, other) ? (made.under?.identity === other.under?.identity ? 'changed' : 'repointed') : undefined);

@@ -5,7 +5,7 @@ import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
 import { contentOf, droppedOf, dropContent, hold, judge, madeBy, madeOf, namedOf, readIfBehind, standingOf, useIn, type Held, type NamedRefs, type Withheld } from './gate.js';
 import { heldAccessOf, isOutOfDate, UNREAD } from './held-access.js';
-import type { Made, OutOfDate } from './held-made.js';
+import { mixedAs, type Made, type OutOfDate } from './held-made.js';
 import { useDisplay, type Display } from './use-display.js';
 
 export interface LookupList {
@@ -85,7 +85,8 @@ export async function holdResult(
   const asked = madeOf(prepared);
   const answered = answer === undefined ? asked : madeBy(asked.sourceId, answer);
   const held = hold(answered, result, { named: namedOf(prepared), fresh: shown });
-  const cleared = droppedOf(prepared) ?? (await readIfBehind(state, client, asked, answered));
+  // the result carries what the preparation said, so it is kept only where both were made under the same access
+  const cleared = droppedOf(prepared) ?? mixedAs(asked, answered) ?? (await readIfBehind(state, client, asked, answered));
   if (cleared !== undefined) dropContent(held, cleared);
   return held;
 }
