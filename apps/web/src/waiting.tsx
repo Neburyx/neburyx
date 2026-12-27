@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useOnScreen } from './access/on-screen.js';
 
 /** The accent line of a wait over rows that stay on screen and stay usable: a spinner and the word, announced politely once. */
 export function WaitingLine({ word }: { readonly word: string }) {
@@ -27,9 +28,11 @@ export function useQuiet(checking: boolean): boolean {
   return checking && !over;
 }
 
-/** Draws what says that access is being checked, once the check has lasted. */
+/** Draws what says that access is being checked, once the check has lasted on screen: a view left for another draws nothing, and counts again when it comes back. */
 export function AfterQuiet({ children }: { readonly children: ReactNode }) {
-  return useQuiet(true) ? null : children;
+  const onScreen = useOnScreen();
+  const quiet = useQuiet(onScreen);
+  return !onScreen || quiet ? null : children;
 }
 
 /** The widths the frames give the bars, in their own pixels; the stylesheet holds one rule for each. */

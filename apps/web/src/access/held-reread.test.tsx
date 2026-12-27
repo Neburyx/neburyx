@@ -193,10 +193,11 @@ describe('results the server keeps, when access changes', () => {
     await record.readAgain();
     let reads = 0;
     const row = under({ investigationId: 'inv-1', title: 'Chat of a', caseRef: null, sourceId: 'a', sourceAlias: 'a', sourceState: 'available' as const, lastQuestionAt: new Date().toISOString(), turns: 1 }, OTHER_ALLOWANCE);
+    let slow = false;
     const client = fakeClient({
       listAssistantThreads: async () => {
         reads += 1;
-        return { ok: true, value: { items: [row as never], nextCursor: null } };
+        return slow ? new Promise(() => undefined) : { ok: true, value: { items: [row as never], nextCursor: null } };
       },
     });
     const wrapper = ({ children }: { readonly children: ReactNode }) => (
@@ -213,6 +214,10 @@ describe('results the server keeps, when access changes', () => {
     await act(async () => list.current.held?.again());
     await settle();
     expect(reads).toBeGreaterThan(2);
+    // the line stands while the read Retry started is out
+    slow = true;
+    await act(async () => list.current.held?.again());
+    expect(list.current.held?.sources).toEqual([{ sourceId: 'a', name: 'a' }]);
   });
 
   it('says rows are left out where the read made after a change fails, and keeps the sources it left out', async () => {

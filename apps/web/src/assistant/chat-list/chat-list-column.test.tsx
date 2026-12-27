@@ -9,6 +9,7 @@ import { ApiClientProvider } from '../../api/client-context.js';
 import { createClientState } from '../../state/client-state.js';
 import { ClientStateProvider } from '../../state/context.js';
 import { RECORD } from '../assistant-kit.js';
+import { heldRecord, TAGS } from '../../access/held-kit.js';
 import { AssistantSessionProvider, createAssistantSession } from '../assistant-session.js';
 import { REMOVED_CHIP, REPOINTED_CHIP } from '../../lifecycle/copy.js';
 import { ChatListColumn } from './chat-list-column.js';
@@ -626,6 +627,19 @@ describe('the chat list column: the investigation shown with no chat yet', () =>
     await act(async () => session.stored.setState({ kind: 'ready', thread: { turns: [{ id: idOf(9), seq: 1, at: '2026-11-23T09:00:00.000Z', route: 'view', outcome: 'answered', citedElements: 0, steps: 0 }], earlierTurns: 0, previousThreadClearedAt: null } }));
     await screen.findByText('Chat title 2');
     expect(current()).toBeNull();
+  });
+
+  it('is not made up while the record does not confirm the source, so nothing of the investigation is named', async () => {
+    const { state } = setup(async () => page([]), { shown: idOf(1), empty: true });
+    await waitFor(() => expect(current()).not.toBeNull());
+    const record = heldRecord(state, { sourceId: 'demo' });
+    await record.readAgain();
+    expect(current()).not.toBeNull();
+    await record.change(undefined);
+    expect(current()).toBeNull();
+    expect(screen.queryByText('Suspicious linked accounts')).toBeNull();
+    await record.change(TAGS);
+    await waitFor(() => expect(current()).not.toBeNull());
   });
 
   it('stays while the first question is out, and goes when the list has the real row', async () => {

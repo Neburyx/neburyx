@@ -184,7 +184,10 @@ export function useChatList(query: string | undefined, trigger: unknown): { read
   // a read that is out says nothing of the rows left out until it has lasted; rows left out by a read that failed are said at once
   const slow = hidden && state.first === 'loading';
   const quiet = useQuiet(slow);
-  const stuck = hidden && (state.first === 'loading' ? !quiet : state.first === 'failed' || readOnce.current || state.rows.some((row) => standingOf(row) === 'unchecked'));
+  // once said, a line stands until its rows can be drawn: a read made meanwhile, Retry's own included, does not take it from under the person
+  const said = useRef(false);
+  const stuck = hidden && (said.current || (state.first === 'loading' ? !quiet : state.first === 'failed' || readOnce.current || state.rows.some((row) => standingOf(row) === 'unchecked')));
+  said.current = stuck;
   const retryHeld = useCallback(() => {
     readOnce.current = false;
     access.reread();
