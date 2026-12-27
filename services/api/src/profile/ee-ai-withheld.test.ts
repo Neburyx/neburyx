@@ -1,14 +1,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { entityViewKey, readViewKeys } from '@neburyx/contracts';
+import { entityViewKey, readViewKeys, type AuditEvent } from '@neburyx/contracts';
+import { runEventsOf, runTraceOf } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startDeliveryRig, type DeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { ANSWER, DONE, ROUTE_TO_W1 } from '../testing/ai-delivery-paths.js';
-import { differing, outcomes, recorder, type Drive } from '../testing/observed.js';
+import { differing, holding, outcomes, recorder, type Drive } from '../testing/observed.js';
 import { fixtureList, makeWatchlistsFolder } from '../testing/watchlists.js';
 import { loadWatchlists } from '../watchlists/load.js';
 import { el } from '../testing/export-rig.js';
@@ -224,11 +225,26 @@ const UNCOUNTED = { text: 'The widgets are listed.', cites: ['n2', 'n3'] };
 const overVault: DeliveryRigOptions = { vault: true, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']) }) };
 const hidingVault: DeliveryRigOptions = { ...overVault, policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: ['vault'] } }) };
 
+/** The actions a list is built from, as the reader of the audit table takes them. */
+const LIST_ACTIONS: ReadonlySet<string> = new Set(['agent.run.started', 'agent.run.closed', 'assistant.turn.step']);
+
 /** Everything one request left: what was sent to the model, answered, recorded and stored. */
-async function driven(options: DeliveryRigOptions, sent: Sent, extra: readonly string[]): Promise<Drive> {
-  const durable: unknown[] = [];
+async function driven(options: DeliveryRigOptions, sent: Sent, extra: readonly string[], unwritten: readonly string[] = []): Promise<Drive> {
+  const durable: AuditEvent[] = [];
   const queued: unknown[] = [];
-  const rig = await start({ ...options, queued: { record: async (event) => void queued.push(event) } }, { record: async (event) => void durable.push(event) });
+  const rig = await start(
+    {
+      ...options,
+      queued: { record: async (event) => void queued.push(event) },
+      runEvents: async (runId) => runEventsOf(runId, durable.filter((event) => event.traceId === runTraceOf(runId) && LIST_ACTIONS.has(event.action)).map(({ action, detail }) => ({ action, detail }))),
+    },
+    {
+      record: async (event) => {
+        if (unwritten.includes(event.action)) throw new Error('the store is down');
+        durable.push(event);
+      },
+    },
+  );
   const { asks, answers } = recorder(() => 0);
   await sent(rig, asks, extra);
   expect(await rig.recordsWritten()).toBe(0);
@@ -317,6 +333,34 @@ const finishedRun = async (rig: DeliveryRig, asks: Asks, extra: readonly string[
 
 const theAgentRun: Sent = async (rig, asks, extra) => void (await finishedRun(rig, asks, extra));
 
+/** Reads the person's work back by every route that shows any of it, after the request. */
+const readBack = (sent: Sent): Sent => async (rig, asks, extra) => {
+  await sent(rig, asks, extra);
+  const investigation = `/v1/investigations/${rig.investigationId}`;
+  for (const [name, url] of READS(rig.threadUrl, rig.notesUrl, investigation)) await asks(name, () => rig.get(url));
+};
+
+const READS = (thread: string, notes: string, investigation: string): readonly (readonly [string, string])[] => [
+  ['the thread read back', thread],
+  ['the threads read back', '/v1/assistant/threads'],
+  ['the investigation read back', investigation],
+  ['the investigations read back', '/v1/investigations'],
+  ['the notes read back', notes],
+  ['the list read back', `${investigation}/checked-list`],
+];
+const READ_BACK: ReadonlySet<string> = new Set(READS('', '', '').map(([name]) => name));
+
+/** The keyed hashes the trail holds of what a request was sent: of a summary's elements and of a step's parameters. */
+function hashesOfSent(kept: Drive['kept']): string[] {
+  const found = new Set<string>();
+  JSON.stringify(kept, (key, value: unknown) => {
+    if (key === 'elementsSha256' && typeof value === 'string') found.add(value);
+    if (key === 'parameters' && Array.isArray(value)) for (const each of value as unknown[]) if (typeof each === 'object' && each !== null && 'sha256' in each && typeof each.sha256 === 'string') found.add(each.sha256);
+    return value;
+  });
+  return [...found];
+}
+
 const theSavedList: Sent = async (rig, asks, extra) => {
   const runId = await finishedRun(rig, asks, extra);
   await asks('the save', () => rig.post(`/v1/investigations/${rig.investigationId}/checked-lists`, { runId }));
@@ -345,6 +389,8 @@ interface Pair {
   readonly ends: readonly string[];
   readonly reached: string;
   readonly ofTheRead?: readonly string[];
+  /** Events the trail cannot store in this pair. */
+  readonly unwritten?: readonly string[];
 }
 
 const PAIRS: readonly Pair[] = [
@@ -358,6 +404,7 @@ const PAIRS: readonly Pair[] = [
   { name: 'a clarification and its choice', sent: theClarification, ends: ['the question: 200 clarification', 'the choice: 200 answered'], reached: '"candidates":[' },
   { name: 'a confirmation and the step after it', sent: theConfirmation, ends: ['the question: 200 confirmation', 'the confirmation: 200 answered'], reached: '"pendingId":' },
   { name: 'an agent run', sent: theAgentRun, options: () => ({ agent: true }), ends: RUN_READ, reached: '"unit":"entities","count":{"quality":"exact","value":3}' },
+  { name: 'an agent run whose record was not kept', sent: theAgentRun, options: () => ({ agent: true }), unwritten: ['agent.run.closed'], ends: ['the start: 200', 'the run: 200 failed', 'the run/result: 404 NOT_FOUND', 'the run/checked-list: 200'], reached: '"source":"audit"' },
   { name: 'a checked list saved and read back', sent: theSavedList, options: () => ({ agent: true }), ends: [...RUN_READ, 'the save: 201', 'the saved list: 200'], reached: '"listId":' },
   { name: 'a screening and its results', sent: theScreening, options: screened, ends: ['the turn: 200 answered', 'the screening: 200'], reached: '"partlyScreened":{"quality":"exact","value":1' },
 ];
@@ -365,14 +412,30 @@ const PAIRS: readonly Pair[] = [
 const bodiesOf = (drive: Drive): string => drive.answers.map((answer) => answer.body).join('\n');
 
 describe('a request with references no read gives back', () => {
-  it.each(PAIRS)('leaves, for a person a type is hidden from, what the same request without them leaves: $name', async ({ sent, options, ends, reached, ofTheRead = [] }) => {
-    const without = await driven({ ...hidingVault, ...options?.() }, sent, []);
-    const beside = await driven({ ...hidingVault, ...options?.() }, sent, WITHHELD);
+  it.each(PAIRS)('leaves, for a person a type is hidden from, what the same request without them leaves: $name', async ({ sent, options, ends, reached, ofTheRead = [], unwritten }) => {
+    const without = await driven({ ...hidingVault, ...options?.() }, sent, [], unwritten);
+    const beside = await driven({ ...hidingVault, ...options?.() }, sent, WITHHELD, unwritten);
     expect(outcomes(without)).toEqual(ends);
     expect(outcomes(beside)).toEqual(ends);
     expect(bodiesOf(without)).toContain(reached);
     const moved = differing(without, beside);
     expect(moved, `differs without the references in: ${moved.join(', ')};`).toEqual(ofTheRead);
+  });
+
+  it('has a hash of what was sent in the trail of the requests that record one, so that the case below looks for something', async () => {
+    for (const name of ['a case summary and the answer beside it', 'an agent run', 'a screening and its results']) {
+      const pair = PAIRS.find((each) => each.name === name);
+      if (pair === undefined) throw new Error(`no pair: ${name}`);
+      const drive = await driven({ ...hidingVault, ...pair.options?.() }, pair.sent, WITHHELD);
+      expect(hashesOfSent(drive.kept), name).not.toEqual([]);
+    }
+  });
+
+  it.each(PAIRS)('gives back by no route a figure or a hash the trail holds of what was sent: $name', async ({ sent, options, unwritten }) => {
+    const without = await driven({ ...hidingVault, ...options?.() }, readBack(sent), [], unwritten);
+    const beside = await driven({ ...hidingVault, ...options?.() }, readBack(sent), WITHHELD, unwritten);
+    expect(differing(without, beside, READ_BACK)).toEqual([]);
+    expect(holding(hashesOfSent(beside.kept), { answers: beside.answers, kept: {} })).toEqual([]);
   });
 
   it.each([

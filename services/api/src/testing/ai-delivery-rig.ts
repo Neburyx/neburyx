@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
-import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore, type SavedListStore } from '@neburyx/ee-ask';
+import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore, type RunEventsReader, type SavedListStore } from '@neburyx/ee-ask';
 import { createEventQueue } from '../audit/queue.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
@@ -170,6 +170,8 @@ export interface DeliveryRigOptions {
   readonly watchlists?: WatchlistRegistry;
   /** More of the second entity type's mapping. */
   readonly gadgetMapping?: Readonly<Record<string, unknown>>;
+  /** Reads a run's events back, as the list of a run whose record was not kept is built from them; without it that list is refused. */
+  readonly runEvents?: RunEventsReader;
   /** Waited for after each change of a run that is kept in memory. */
   readonly runWritten?: () => Promise<void>;
   /** What the source makes of an answer before it sends it, once the investigation is open. */
@@ -270,7 +272,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     runStore: () => ({ record: async (run: unknown) => void askRuns.push(run), close: async () => undefined }),
     agentStores: {
       runStore: () => ({ ...watched(agentRuns, options.runWritten), close: async () => undefined }),
-      auditReader: () => ({ read: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }), close: async () => undefined }),
+      auditReader: () => ({ read: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }), ...(options.runEvents === undefined ? {} : { events: options.runEvents }), close: async () => undefined }),
     },
   };
   const extension = createEnterpriseExtension({
