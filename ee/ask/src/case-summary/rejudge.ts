@@ -3,6 +3,7 @@ import { canonicalText } from '../questions/canonical.js';
 import { assembleText } from './assemble.js';
 import { checkedTextOf, withCutsSaid } from './judge.js';
 import { judgeSentences } from './checks.js';
+import { statesNumber } from './notes-rule.js';
 import type { OpenedToken } from './token.js';
 
 type Payload = Extract<OpenedToken, { readonly ok: true }>['payload'];
@@ -18,11 +19,18 @@ export interface KeptSentence {
   readonly refs: readonly Cite[];
 }
 
+/** Whether a sentence states a number besides those in the names of the elements it cites, as they read now. */
+function statesFigure({ text, refs }: KeptSentence, reading: SummaryReading): boolean {
+  const titles = new Map(reading.nodes.map((node) => [canonicalText(node.ref), node.display.title]));
+  return statesNumber(text, refs.map((cite) => cite.ref), refs.flatMap((cite) => titles.get(canonicalText(cite.ref)) ?? []));
+}
+
 /**
  * The sentences of a draft that still hold against a fresh reading: a sentence is kept only if every element it cites is in the reading (matched by reference through the token's inputs, never by key) and it passes the checks of
- * the draft against the text assembled from that reading. A draft written unmasked keeps no sentence when the reading masks any property, since a sentence may state a masked value in a form the checks cannot see.
+ * the draft against the text assembled from that reading. A draft written unmasked keeps no sentence when the reading masks any property, since a sentence may state a masked value in a form the checks cannot see. Where a type is
+ * hidden from the person (`restricted`), a sentence that states a number is left out too: the number may count what they can no longer see.
  */
-export function rejudge(payload: Payload, reading: SummaryReading): { readonly kept: readonly KeptSentence[]; readonly dropped: number } {
+export function rejudge(payload: Payload, reading: SummaryReading, restricted = reading.readUnder?.hiddenTypes !== undefined): { readonly kept: readonly KeptSentence[]; readonly dropped: number } {
   const nodes = new Map(reading.nodes.map((node) => [canonicalText(node.ref), node]));
   const edges = new Map(reading.edges.map((edge) => [canonicalText(edge.ref), edge]));
   const inputs = new Map(payload.inputRefs.map((sent) => [sent.key, sent]));
@@ -52,5 +60,6 @@ export function rejudge(payload: Payload, reading: SummaryReading): { readonly k
       if (judged !== undefined) kept.push({ position: index + 1, text: judged.text, cites: judged.cites, refs });
     });
   }
-  return { kept, dropped: payload.sentences.length - kept.length };
+  const shown = restricted ? kept.filter((sentence) => !statesFigure(sentence, reading)) : kept;
+  return { kept: shown, dropped: payload.sentences.length - shown.length };
 }

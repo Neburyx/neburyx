@@ -2,16 +2,9 @@ import type { CaseSummaryExportInput, CaseSummaryExportOutcome, ExportSummary, S
 import { canonicalText } from '../questions/canonical.js';
 import { retrievalLine, summaryLine } from './coverage.js';
 import { CheckedTextRefused } from './judge.js';
-import { statesNumber } from './notes-rule.js';
-import { rejudge, type KeptSentence } from './rejudge.js';
+import { rejudge } from './rejudge.js';
 import { openToken } from './token.js';
 import type { TokenKeys } from './token-keys.js';
-
-/** Whether a sentence states a number besides those in the names of the elements it cites, as the export reads them now. */
-function statesFigure({ text, refs }: KeptSentence, reading: SummaryReading): boolean {
-  const titles = new Map(reading.nodes.map((node) => [canonicalText(node.ref), node.display.title]));
-  return statesNumber(text, refs.map((cite) => cite.ref), refs.flatMap((cite) => titles.get(canonicalText(cite.ref)) ?? []));
-}
 
 /**
  * The summary section of an export, from the sealed token of a draft and the export's own reading of the elements. The token opens only for this investigation, this person and the policy version in force, or the answer is the
@@ -27,13 +20,12 @@ export function renderForExport(keys: TokenKeys, input: CaseSummaryExportInput, 
   // evidence the library refuses is the one refusal: nothing is judged and no file is written
   let judged: ReturnType<typeof rejudge>;
   try {
-    judged = rejudge(payload, input.reading);
+    judged = rejudge(payload, input.reading, input.restricted);
   } catch (error) {
     if (error instanceof CheckedTextRefused) return { status: 'refused' };
     throw error;
   }
-  const kept = input.restricted ? judged.kept.filter((sentence) => !statesFigure(sentence, input.reading)) : judged.kept;
-  const dropped = payload.sentences.length - kept.length;
+  const { kept, dropped } = judged;
   const sentences: ExportSummary['sentences'] = kept.map((sentence) => ({ text: sentence.text, cites: [...sentence.refs] }));
   const section: ExportSummary = {
     label: 'AI-drafted',

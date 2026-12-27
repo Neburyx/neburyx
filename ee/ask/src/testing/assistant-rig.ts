@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ExtensionRefusal, askRunResultSchema, assistantTurnAnswerSchema, type AskPatternOffer, type ElementRefs, type AskRun, type AskRunResult, type AuditEvent, type AuditSink, type ExtensionRequest, type ExtensionRoute, type RecordQueue, type GraphNode } from '@neburyx/contracts';
+import { ExtensionRefusal, askRunResultSchema, assistantTurnAnswerSchema, type AskPatternOffer, type ElementRefs, type AskRun, type AskRunResult, type AuditEvent, type AuditSink, type ExtensionRequest, type ExtensionRoute, type RecordQueue, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { createInlineCheckRunner, type CheckRunner } from '@neburyx-kit/grounded-answers';
 import { createAuditedModelCall, createProductAuditAdapter, type AuditedCallContext, type ModelProvider, type ProductAuditAdapter } from '@neburyx/ee-ai-runtime';
 import { createFixtureProvider, replyKey, type FixtureReply, type FixtureReplies } from '../../../ai-runtime/src/testing/fixture.js';
@@ -230,6 +230,8 @@ export interface RigOptions {
   readonly viewNodes?: readonly ReturnType<typeof node>[];
   /** The elements the stand-in of the gate gives back for the references it is asked for; absent, `viewNodes` or the two exportable ones whatever is asked. */
   readonly readNodes?: (refs: ElementRefs, mask: boolean) => readonly ReturnType<typeof node>[];
+  /** What the reading says of the decision it was made under; absent, nothing is said. */
+  readonly readUnder?: SummaryReading['readUnder'];
   /** The relationships the stand-in of the gate gives back for the references it is asked for. */
   readonly readEdges?: (refs: ElementRefs) => readonly unknown[];
   /** A stand-in of the loop, given what the loop is given, in place of the real one. */
@@ -379,7 +381,7 @@ export async function rig(options: RigOptions = {}): Promise<Rig> {
       if (options.viewReadThrows !== undefined) throw options.viewReadThrows;
       if (options.viewReadHangs === true) return new Promise<never>(() => undefined);
       await options.elementsHold?.(elementReads.length, scope.signal);
-      return { nodes: [...(options.readNodes?.(refs, scope.mask) ?? options.viewNodes ?? [node('A-1', options.viewTitle), node('A-2')])], edges: [...(options.readEdges?.(refs) ?? [])] as never, unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0 };
+      return { nodes: [...(options.readNodes?.(refs, scope.mask) ?? options.viewNodes ?? [node('A-1', options.viewTitle), node('A-2')])], edges: [...(options.readEdges?.(refs) ?? [])] as never, unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact', scope: 'coverage' }, uncounted: 0, ...(options.readUnder === undefined ? {} : { readUnder: options.readUnder }) };
     },
     readSourceElements: async (scope, refs) => {
       sourceReads.push({ refs, mask: scope.mask });

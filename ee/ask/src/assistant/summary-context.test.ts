@@ -118,6 +118,20 @@ describe('a follow-up answered with an attached summary', () => {
     expect(t.fixture.calls).toHaveLength(1);
   });
 
+  it('gives no model a sentence that states a number, for a person a type is hidden from', async () => {
+    const readUnder = { policyVersion: 'pv-1', hiddenTypes: { entityTypes: ['hidden'], relationshipTypes: [], names: [], shown: { entityTypes: ['widget'], relationshipTypes: [], derivedRules: [] } } };
+    const sentences = [{ text: 'Account A-1 has shade 4.', cites: ['n1'] }, { text: 'Account A-1 is in view.', cites: ['n1'] }];
+    const token = () => tokenOf({ sentences, templates: [{ storable: false, reason: 'unlisted-word' }, { storable: false, reason: 'unlisted-word' }] });
+    const scored = (refs: ElementRefs) => refs.entities.map((entity) => ({ ...nodeOf(entity.stableId), properties: [{ key: 'shade', value: 4, masked: false, dataClass: 'text' }] })) as never;
+    const t = await withSummary({ readUnder, readNodes: scored, view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]) });
+    await answerOf(turn(t, token()));
+    expect(t.fixture.calls[1]?.values).toContain('s2: Account A-1 is in view. (keys: n1)');
+    expect(t.fixture.calls[1]?.values).not.toContain('has shade 4');
+    const unrestricted = await withSummary({ readNodes: scored, view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]) });
+    await answerOf(turn(unrestricted, token()));
+    expect(unrestricted.fixture.calls[1]?.values).toContain('s1: Account A-1 has shade 4.');
+  });
+
   it('ends the turn before any read and any model call for a token that does not open', async () => {
     const t = await withSummary({ view: reply([{ text: 'Account A-1 is in view.', cites: ['n1'] }]) });
     const token = tokenOf();
