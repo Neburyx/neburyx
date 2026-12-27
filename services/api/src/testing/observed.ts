@@ -62,7 +62,7 @@ const VOLATILE_TEXT: readonly (readonly [RegExp, string])[] = [
   [/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID'],
   [/\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})?|\d{1,2} \w{3} \d{4}, [\d:]{8} UTC|\d{8}T\d{6}Z/g, 'TIME'],
   // a token of a time and its signature, and one sealed under a key with a new nonce each time
-  [/\b\d{13}\.[0-9a-f]{64}\b/g, 'TOKEN'],
+  [/\b\d{13}\.(?:[A-Za-z0-9_-]+\.)?[0-9a-f]{64}\b/g, 'TOKEN'],
   [/\bv1\.[0-9a-f]{8}\.[A-Za-z0-9_.-]+/g, 'SEALED'],
   [/\b[0-9a-f]{64}\b/g, 'HASH'],
   [/\b(toolu|msg)_[A-Za-z0-9_]+/g, '$1'],

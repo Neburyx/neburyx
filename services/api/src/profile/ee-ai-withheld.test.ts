@@ -7,7 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startDeliveryRig, type DeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
-import { differing, recorder, type Drive } from '../testing/observed.js';
+import { ANSWER, DONE, ROUTE_TO_W1 } from '../testing/ai-delivery-paths.js';
+import { differing, outcomes, recorder, type Drive } from '../testing/observed.js';
+import { fixtureList, makeWatchlistsFolder } from '../testing/watchlists.js';
+import { loadWatchlists } from '../watchlists/load.js';
 import { el } from '../testing/export-rig.js';
 
 const HIDDEN = /gadget|made_from/i;
@@ -18,6 +21,7 @@ const STALE = [node('gadget', 'GT-1'), JSON.stringify(['edge', 'demo', 'stored',
 const OF_STALE = /gadget|made_from|GT-1|M-1/i;
 const SEEN = { text: 'W-1 is a widget.', cites: ['n1'] };
 const SAID = { text: 'W-1 is a gadget.', cites: ['n1'] };
+const HEAVY_MESSAGE = 'Show W-1 and the widgets that share a gadget with it';
 
 const start = (options: DeliveryRigOptions = {}, sink: Parameters<typeof startDeliveryRig>[0]['sink'] = { record: async () => undefined }) => startDeliveryRig({ sink }, options);
 const startHiding: typeof start = (options = {}, sink) =>
@@ -202,18 +206,32 @@ describe('an element of a shown type that has become hidden since the view was m
 type Asks = ReturnType<typeof recorder>['asks'];
 type Sent = (rig: DeliveryRig, asks: Asks, extra: readonly string[]) => Promise<void>;
 
-/** References a view or a selection made before may still hold and no read gives back: of a hidden type, and of an element gone from the source. */
-const WITHHELD = [...STALE, node('widget', 'W-9')];
-const SELECTABLE = [node('widget', 'W-1'), node('widget', 'W-2')];
+/** What the person sees: two widgets, a gadget and the relationship between one of them and the gadget. */
+const VISIBLE = [node('widget', 'W-1'), node('widget', 'W-2'), node('gadget', 'GT-1'), JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'widget', 'gadget', 'L-1'])];
+/** References a view or a selection made before may still hold and no read gives back: of a hidden type, and of elements gone from the source. */
+const WITHHELD = [
+  node('vault', 'V-1'),
+  JSON.stringify(['edge', 'demo', 'stored', 'STORED_IN', 'widget', 'vault', 'S-1']),
+  node('widget', 'W-9'),
+  JSON.stringify(['edge', 'demo', 'stored', 'MADE_FROM', 'widget', 'gadget', 'L-9']),
+];
+
+const LINKED_SENTENCE = { text: 'W-1 is made from GT-1.', cites: ['e1'] };
+/** Of the two widgets: the notes keep a sentence with a count, and the file of a restricted person keeps only one without a figure. */
+const COUNTED = { text: '2 widgets are listed.', cites: ['n2', 'n3'] };
+const UNCOUNTED = { text: 'The widgets are listed.', cites: ['n2', 'n3'] };
+
+const overVault: DeliveryRigOptions = { vault: true, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']) }) };
+const hidingVault: DeliveryRigOptions = { ...overVault, policy: restrictingPolicy({ [LOCAL_PRINCIPAL.id]: { entityTypes: ['vault'] } }) };
 
 /** Everything one request left: what was sent to the model, answered, recorded and stored. */
-async function driven(begin: typeof start, options: DeliveryRigOptions, sent: Sent, extra: readonly string[]): Promise<Drive> {
+async function driven(options: DeliveryRigOptions, sent: Sent, extra: readonly string[]): Promise<Drive> {
   const durable: unknown[] = [];
   const queued: unknown[] = [];
-  const rig = await begin({ ...options, queued: { record: async (event) => void queued.push(event) } }, { record: async (event) => void durable.push(event) });
+  const rig = await start({ ...options, queued: { record: async (event) => void queued.push(event) } }, { record: async (event) => void durable.push(event) });
   const { asks, answers } = recorder(() => 0);
   await sent(rig, asks, extra);
-  await rig.recordsWritten();
+  expect(await rig.recordsWritten()).toBe(0);
   // the gate's record of a read says how many of the references asked for were not found: it is the record of the read, and no answer to the person
   const events: unknown = JSON.parse(JSON.stringify(rig.events, (key, value: unknown) => (key === 'missing' ? undefined : value)));
   const kept = { prompts: rig.stub.bodies, events, durable, queued, threads: JSON.parse(rig.threadsKept()) as unknown, records: rig.kept(), runs: rig.agentRuns.rows };
@@ -221,9 +239,15 @@ async function driven(begin: typeof start, options: DeliveryRigOptions, sent: Se
   return { answers, kept };
 }
 
+const refsOf = (keys: readonly string[]) => {
+  const read = readViewKeys(keys, 'demo');
+  if (!read.ok) throw new Error('the keys of the case are not view keys');
+  return read.refs;
+};
+
 const theTurnOnAView: Sent = async (rig, asks, extra) => {
   rig.stub.script('{"route":"view"}', '{"tool":"view","values":{}}', '{"done":true}', JSON.stringify({ blocks: [sentences(SEEN)] }));
-  const keys = [...VIEW, ...extra];
+  const keys = [...VISIBLE, ...extra];
   await asks('the turn', () => rig.turn('What is in view?', { viewElementKeys: keys, selectionKeys: keys }, true));
 };
 
@@ -233,52 +257,132 @@ const theTurnOnNothingElse: Sent = async (rig, asks, extra) => {
 };
 
 const theVerdictOverview: Sent = async (rig, asks, extra) => {
-  rig.stub.script('{"route":"refuse","cause":"verdict"}', JSON.stringify({ sentences: [SEEN] }));
-  await asks('the verdict', () => rig.turn('Is W-1 guilty?', { viewElementKeys: [...VIEW, ...extra] }, true));
+  rig.stub.script('{"route":"refuse","cause":"verdict"}', JSON.stringify({ sentences: [LINKED_SENTENCE] }));
+  await asks('the verdict', () => rig.turn('Is W-1 guilty?', { viewElementKeys: [...VISIBLE, ...extra] }, true));
 };
 
-const refsOf = (keys: readonly string[]) => {
-  const read = readViewKeys(keys, 'demo');
-  if (!read.ok) throw new Error('the keys of the case are not view keys');
-  return read.refs;
+const draftOf = async (rig: DeliveryRig, asks: Asks, extra: readonly string[]): Promise<string> => {
+  const drafted = await asks('the summary', () => rig.post('/v1/summary', { investigationId: rig.investigationId, sourceId: 'demo', mask: false, ...refsOf([...VISIBLE, ...extra]) }, { 'idempotency-key': 'summary-of-what-was-held' }));
+  const { summaryToken } = drafted.json<{ summaryToken?: string }>();
+  if (summaryToken === undefined) throw new Error(`no draft: ${drafted.body.slice(0, 300)}`);
+  return summaryToken;
 };
 
 const theSummaryAndTheAnswerBesideIt: Sent = async (rig, asks, extra) => {
   rig.stub.script(JSON.stringify({ sentences: [SEEN] }), '{"route":"view"}', JSON.stringify({ sentences: [SEEN] }));
-  const drafted = await asks('the summary', () => rig.post('/v1/summary', { investigationId: rig.investigationId, sourceId: 'demo', mask: false, ...refsOf([...SELECTABLE, ...extra]) }, { 'idempotency-key': 'summary-of-what-was-held' }));
-  const { summaryToken } = drafted.json<{ summaryToken?: string }>();
-  await asks('the turn', () => rig.turn('What is in view?', { viewElementKeys: [...VIEW, ...extra], summaryToken }, true));
+  const summaryToken = await draftOf(rig, asks, extra);
+  await asks('the turn', () => rig.turn('What is in view?', { viewElementKeys: [...VISIBLE, ...extra], summaryToken }, true));
 };
 
-const theAgentRun: Sent = async (rig, asks, extra) => {
+const theNotesOfASummary: Sent = async (rig, asks, extra) => {
+  rig.stub.script(JSON.stringify({ sentences: [COUNTED] }));
+  const summaryToken = await draftOf(rig, asks, extra);
+  await asks('the copy', () => rig.copy(summaryToken, 1));
+  await asks('the notes', () => rig.get(rig.notesUrl));
+};
+
+const theExportWithASummary: Sent = async (rig, asks, extra) => {
+  rig.stub.script(JSON.stringify({ sentences: [UNCOUNTED] }));
+  const summaryToken = await draftOf(rig, asks, extra);
+  const { entities, edges, derived } = refsOf([...VISIBLE, ...extra]);
+  const made = await asks('the export', () => rig.post(`/v1/investigations/${rig.investigationId}/exports`, { kind: 'view', format: 'json', entities, edges, derived, mask: false, summaryToken }, { 'idempotency-key': 'export-of-what-was-held' }));
+  await asks('the file', () => rig.get(`/v1/exports/${made.json<{ id?: string }>().id}/download`));
+};
+
+const theClarification: Sent = async (rig, asks, extra) => {
+  rig.stub.script('{"route":"ask","intent":"widgetById","entities":{},"elements":{"id":"c9"}}');
+  const keys = [...VISIBLE, ...extra];
+  const asked = await asks('the question', () => rig.turn('and what else about it?', { viewElementKeys: keys }));
+  const choice = asked.json<{ candidates?: { choice: unknown }[] }>().candidates?.[0]?.choice;
+  await asks('the choice', () => rig.post('/v1/assistant/turns', { sourceId: 'demo', investigationId: rig.investigationId, viewElementKeys: keys, choice }));
+};
+
+const theConfirmation: Sent = async (rig, asks, extra) => {
+  rig.stub.script(ROUTE_TO_W1, '{"tool":"sharedGadget","values":{"id":"W-1"}}', DONE, ANSWER);
+  const view = { viewElementKeys: [...VISIBLE, ...extra] };
+  const asked = await asks('the question', () => rig.turn(HEAVY_MESSAGE, view));
+  const { pendingId, plan } = asked.json<{ pendingId?: string; plan?: unknown }>();
+  await asks('the confirmation', () => rig.turn(HEAVY_MESSAGE, { ...view, confirmation: { pendingId, plan, decision: 'confirm' } }));
+};
+
+const finishedRun = async (rig: DeliveryRig, asks: Asks, extra: readonly string[]): Promise<string> => {
   const runs = `/v1/agent/investigations/${rig.investigationId}/runs`;
-  const started = await asks('the start', () => rig.post(runs, { sourceId: 'demo', selection: [...SELECTABLE, ...extra.filter((key) => refsOf([key]).derived.length === 0)] }, { 'idempotency-key': 'run-over-what-was-held' }));
-  const { runId } = started.json<{ runId: string }>();
+  const started = await asks('the start', () => rig.post(runs, { sourceId: 'demo', selection: [...VISIBLE, ...extra] }, { 'idempotency-key': 'run-over-what-was-held' }));
+  const { runId } = started.json<{ runId?: string }>();
+  if (runId === undefined) throw new Error(`no run: ${started.body.slice(0, 300)}`);
   for (let wait = 0; wait < 500 && (await rig.get(`${runs}/${runId}`)).body.includes('"running"'); wait += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   for (const part of ['', '/result', '/checked-list']) await asks(`the run${part}`, () => rig.get(`${runs}/${runId}${part}`));
+  return runId;
 };
 
+const theAgentRun: Sent = async (rig, asks, extra) => void (await finishedRun(rig, asks, extra));
+
+const theSavedList: Sent = async (rig, asks, extra) => {
+  const runId = await finishedRun(rig, asks, extra);
+  await asks('the save', () => rig.post(`/v1/investigations/${rig.investigationId}/checked-lists`, { runId }));
+  await asks('the saved list', () => rig.get(`/v1/investigations/${rig.investigationId}/checked-list`));
+};
+
+const theScreening: Sent = async (rig, asks, extra) => {
+  rig.stub.script(ROUTE_TO_W1, '{"tool":"screen_list","values":{"elements":["r1"]}}', DONE, ANSWER);
+  const turn = await asks('the turn', () => rig.turn('Screen W-1', { viewElementKeys: [...VISIBLE, ...extra] }));
+  const screeningId = /"screeningId":"([^"]+)"/.exec(turn.body)?.[1];
+  await asks('the screening', () => rig.get(`/v1/investigations/${rig.investigationId}/screenings/${screeningId}`));
+};
+
+const screened = (): DeliveryRigOptions => ({
+  watchlists: loadWatchlists(makeWatchlistsFolder({ 'a-list.json': JSON.stringify(fixtureList()) }, ['a-list.json'])).registry,
+  widgetMapping: { screening: { names: ['ownerName'] } },
+});
+
+const RUN_READ = ['the start: 200', 'the run: 200 finished', 'the run/result: 200 finished', 'the run/checked-list: 200'];
+
+/** `reached` is text only the behavior itself puts in an answer, so that two requests that stop early alike do not pass. */
+interface Pair {
+  readonly name: string;
+  readonly sent: Sent;
+  readonly options?: () => DeliveryRigOptions;
+  readonly ends: readonly string[];
+  readonly reached: string;
+  readonly ofTheRead?: readonly string[];
+}
+
+const PAIRS: readonly Pair[] = [
+  { name: 'a turn on a view', sent: theTurnOnAView, ends: ['the turn: 200 answered'], reached: SEEN.text },
+  // the references are read to learn that none is returned, where a request without any reads nothing
+  { name: 'a turn on a view of nothing else', sent: theTurnOnNothingElse, ends: ['the turn: 200 not-answered'], reached: '"status":"not-answered"', ofTheRead: ['events'] },
+  { name: 'a verdict overview', sent: theVerdictOverview, ends: ['the verdict: 200 answered'], reached: LINKED_SENTENCE.text },
+  { name: 'a case summary and the answer beside it', sent: theSummaryAndTheAnswerBesideIt, ends: ['the summary: 200 ok', 'the turn: 200 answered'], reached: SEEN.text },
+  { name: 'AI notes copied from a summary and read back', sent: theNotesOfASummary, ends: ['the summary: 200 ok', 'the copy: 200', 'the notes: 200'], reached: '"copied":1,"notCopied":0' },
+  { name: 'an export with a summary and its file', sent: theExportWithASummary, ends: ['the summary: 200 ok', 'the export: 201 ready', 'the file: 200'], reached: `"text": "${UNCOUNTED.text}"` },
+  { name: 'a clarification and its choice', sent: theClarification, ends: ['the question: 200 clarification', 'the choice: 200 answered'], reached: '"candidates":[' },
+  { name: 'a confirmation and the step after it', sent: theConfirmation, ends: ['the question: 200 confirmation', 'the confirmation: 200 answered'], reached: '"pendingId":' },
+  { name: 'an agent run', sent: theAgentRun, options: () => ({ agent: true }), ends: RUN_READ, reached: '"unit":"entities","count":{"quality":"exact","value":3}' },
+  { name: 'a checked list saved and read back', sent: theSavedList, options: () => ({ agent: true }), ends: [...RUN_READ, 'the save: 201', 'the saved list: 200'], reached: '"listId":' },
+  { name: 'a screening and its results', sent: theScreening, options: screened, ends: ['the turn: 200 answered', 'the screening: 200'], reached: '"partlyScreened":{"quality":"exact","value":1' },
+];
+
+const bodiesOf = (drive: Drive): string => drive.answers.map((answer) => answer.body).join('\n');
+
 describe('a request with references no read gives back', () => {
-  it.each([
-    ['a turn on a view', theTurnOnAView, {}, []],
-    // the references are read to learn that none is returned, where a request without any reads nothing
-    ['a turn on a view of nothing else', theTurnOnNothingElse, {}, ['events']],
-    ['a verdict overview', theVerdictOverview, {}, []],
-    ['a case summary and the answer beside it', theSummaryAndTheAnswerBesideIt, {}, []],
-    ['an agent run', theAgentRun, { agent: true }, []],
-  ] as const)('leaves, for a person a type is hidden from, what the same request without them leaves: %s', async (_name, sent, options, ofTheRead) => {
-    const without = await driven(startHiding, options, sent, []);
-    const beside = await driven(startHiding, options, sent, WITHHELD);
-    expect(without.answers.map((answer) => answer.status)).not.toContain(500);
-    expect(differing(without, beside)).toEqual([...ofTheRead]);
+  it.each(PAIRS)('leaves, for a person a type is hidden from, what the same request without them leaves: $name', async ({ sent, options, ends, reached, ofTheRead = [] }) => {
+    const without = await driven({ ...hidingVault, ...options?.() }, sent, []);
+    const beside = await driven({ ...hidingVault, ...options?.() }, sent, WITHHELD);
+    expect(outcomes(without)).toEqual(ends);
+    expect(outcomes(beside)).toEqual(ends);
+    expect(bodiesOf(without)).toContain(reached);
+    expect(differing(without, beside), 'what differs from the same request without the references').toEqual(ofTheRead);
   });
 
   it.each([
-    ['a turn on a view', theTurnOnAView, {}],
-    ['a case summary and the answer beside it', theSummaryAndTheAnswerBesideIt, {}],
-    ['an agent run', theAgentRun, { agent: true }],
-  ] as const)('is told apart from it for a person nothing is hidden from, so that the case above says something: %s', async (_name, sent, options) => {
-    expect(differing(await driven(start, options, sent, []), await driven(start, options, sent, WITHHELD))).not.toEqual([]);
+    { name: 'a turn on a view', sent: theTurnOnAView, options: {}, mark: '4 references could not be read' },
+    { name: 'a case summary and the answer beside it', sent: theSummaryAndTheAnswerBesideIt, options: {}, mark: '4 references could not be read' },
+    { name: 'an agent run', sent: theAgentRun, options: { agent: true }, mark: '"notDone":["incomplete"]' },
+  ])('says so to a person nothing is hidden from, so that the case above says something: $name', async ({ sent, options, mark }) => {
+    const without = await driven({ ...overVault, ...options }, sent, []);
+    const beside = await driven({ ...overVault, ...options }, sent, WITHHELD);
+    expect(bodiesOf(without)).not.toContain(mark);
+    expect(bodiesOf(beside)).toContain(mark);
   });
 });
 
