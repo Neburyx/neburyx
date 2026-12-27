@@ -1,10 +1,11 @@
-import { act, configure, screen, within } from '@testing-library/react';
+import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { browserAgentRunOptions, bindAgentRun } from '../agent-run/agent-binder.js';
 import { registerAiControls } from '../ai/register-ai-controls.js';
 import { ASSISTANT_COPY } from '../assistant/copy.js';
 import type { ApiClient } from '../api/client.js';
+import { draftSyncOf } from '../draft/draft-sync.js';
 import { registerExport } from '../exports/register-export.js';
 import { registerInvestigationMenu } from '../lifecycle/register-menu.js';
 import { createClientState } from '../state/client-state.js';
@@ -13,9 +14,9 @@ import { registerBuiltInSlots } from '../workspace/built-in-slots.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { createSlotRegistry } from '../workspace/slots.js';
 import { NOT_FOUND_TITLE, openingOver } from './messages.js';
-import { MINE, oversightClient, oversightOf, THEIRS } from './oversight-test-data.js';
+import { MINE, oversightClient, oversightOf, reviewer, THEIRS } from './oversight-test-data.js';
 import { elementKey } from '../state/keys.js';
-import { INVESTIGATION_A, INVESTIGATION_B } from './test-data.js';
+import { INVESTIGATION_A, INVESTIGATION_B, knowing } from './test-data.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
 afterAll(() => configure({ reactStrictMode: false }));
@@ -85,6 +86,32 @@ describe('the controls of an oversight open', () => {
   });
 
   const refusedOpen = { readOversight: async () => ({ ok: false as const, failure: { code: 'NOT_FOUND' as const, message: 'Not found.', retryable: false, traceId: 'tr-1' } }) };
+
+  it('keeps one\'s own work the server would not keep, held off screen, through its refused oversight address and the leaving of that page', async () => {
+    const own = knowing([MINE]).client;
+    const { router, state } = workspace(`/explore/${INVESTIGATION_A}`, {
+      getMe: async () => ({ ok: true, value: { ...reviewer(), sources: reviewer().sources.map((source) => ({ ...source, access: 'first' })) } }),
+      readOversight: async () => ({ ok: false, failure: { code: 'NOT_FOUND', message: 'No such investigation.', retryable: false, traceId: 'tr-3' } }),
+      saveDraft: async () => ({ ok: false, failure: { code: 'INVALID_REQUEST', message: 'Too much.', retryable: false, traceId: 'tr-9', details: { reason: 'draft-over-read-limit' } } }),
+      getInvestigation: async (id) => {
+        const read = await own.getInvestigation(id);
+        return read.ok ? { ok: true, value: { ...read.value, access: 'first', reusable: false, basis: 'b1' } } : read;
+      },
+      getEntity: async (ref, options) => ({ ...(await own.getEntity(ref, options)), access: 'first' }),
+      readRefs: async (request) => ({ ok: true, value: { nodes: request.entities.length === 0 ? [] : [MINE.node], edges: [], missing: { entities: [], edges: [] }, access: 'first' } }),
+    });
+    await screen.findByRole('heading', { name: 'My own case', level: 1 });
+    act(() => state.hide([elementKey(MINE.node.ref)]));
+    await act(async () => router.navigate('/investigations'));
+    act(() => state.conceal(INVESTIGATION_A));
+    await draftSyncOf(state, own).written(INVESTIGATION_A);
+    await act(async () => router.navigate(`/explore/oversight/${INVESTIGATION_A}`));
+    await screen.findByRole('heading', { name: NOT_FOUND_TITLE });
+    await act(async () => router.navigate('/investigations'));
+    await act(async () => router.navigate(`/explore/${INVESTIGATION_A}`));
+    await screen.findByRole('heading', { name: 'My own case', level: 1 });
+    await waitFor(() => expect(state.presentation.view.getState().hidden.size).toBe(1));
+  });
 
   it.each([
     ['their own, asked for as another\'s', INVESTIGATION_A],
