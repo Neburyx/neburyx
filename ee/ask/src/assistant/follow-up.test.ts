@@ -449,10 +449,12 @@ describe('a follow-up that cannot be placed becomes a clarification', () => {
 
 describe('choosing a candidate', () => {
   const OTHER = 'a1b2c3d4-0000-4000-8000-0000000000bb';
-  const asked_ = async (options: RigOptions = {}) => {
+  const asked_ = async (options: RigOptions = {}, access: Partial<ExtensionRequest> = {}) => {
     const t = await follow(() => clarifying(['c1', 'c2']), { readNodes: everyone, ...options });
-    await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2')] }));
-    const clarification = await t.send(FOLLOW_UP);
+    // the earlier turn was made under this person's access too, or a later turn could not draw on it
+    const madeUnder = await access.policyVersion?.('demo');
+    await seed(t.threads, asked('shared', { entities: [{ role: 'id', ref: widget('A-1') }], citationRefs: [widget('A-2')], ...(madeUnder === undefined ? {} : { policyVersion: madeUnder }) }));
+    const clarification = await t.send(FOLLOW_UP, access);
     if (clarification.status !== 'clarification') throw new Error('not a clarification');
     return { t, choices: clarification.candidates.map((candidate) => candidate.choice) };
   };
@@ -515,13 +517,12 @@ describe('choosing a candidate', () => {
   it.each([
     ['a type its intent names', 'widget'],
     ['a type it does not name', 'maker'],
-  ])('refuses a choice offered before a rule was added, one that hides %s, with no model call and no read', async (_name, gone) => {
-    const { t, choices } = await asked_();
+  ])('refuses a choice offered before a rule that hides %s, with nothing read or asked of the model', async (_name, gone) => {
+    const signedIn: Partial<ExtensionRequest> = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0'), checkStored: (_scope, copies) => Promise.resolve({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked') }) };
+    const { t, choices } = await asked_({}, signedIn);
     const [reads, calls] = [t.rig.elementReads.length, t.rig.fixture.calls.length];
-    // the rule moved the version the choice was offered under, and a choice is bound to it
-    const under = { principalId: PERSON, policyVersion: () => Promise.resolve('investigator.g1.s0.m0.r0123456789abcdef'), hiddenTypes: () => hiddenBeside({ entityTypes: [gone], relationshipTypes: [], names: [gone] }) };
-    const answer = await answerOf(t.rig.route.handler(t.rig.request({ sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], choice: choices[0] }, under)));
-    expect(answer).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
+    const under = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0.r0123456789abcdef'), hiddenTypes: () => hiddenBeside({ entityTypes: [gone], relationshipTypes: [], names: [gone] }) };
+    expect(await pick(t, choices[0] as AssistantChoice, {}, PERSON, under)).toEqual({ status: 'choice-invalid', sentence: ASSISTANT_CHOICE_INVALID_SENTENCE });
     expect([ranFor(t.rig).length, t.rig.elementReads.length - reads, t.rig.fixture.calls.length - calls]).toEqual([0, 0, 0]);
   });
 

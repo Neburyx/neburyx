@@ -1163,28 +1163,27 @@ describe('a person with a hidden type', () => {
   });
 
   it.each([
-    ['a type the intent names', 'widget', 0],
-    ['a type it does not name', 'maker', 1],
-  ])('judges a continue token again under a rule added since it was issued, one that hides %s, with no model call', async (_name, gone, ran) => {
+    ['a type the intent names', 'widget'],
+    ['a type it does not name', 'maker'],
+  ])('refuses a continue token issued before a rule that hides %s, with nothing run and no model call', async (_name, gone) => {
     const rigged = await rig({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
-    const first = (await rigged.route.handler(rigged.request(ASK))) as { answered: { continueToken: string } };
+    const signedIn = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0') };
+    const first = (await rigged.route.handler(rigged.request(ASK, signedIn))) as { answered: { continueToken: string } };
     const body = { sourceId: SOURCE, intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken };
     const [runs, classified] = [rigged.runs.length, rigged.classified.length];
-    // the token holds no version, so the version the rule moved is not what decides
     const under = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0.r0123456789abcdef'), hiddenTypes: () => hiddenBeside({ entityTypes: [gone], relationshipTypes: [], names: [gone] }) };
-    const refused = await refusalOf(rigged.continueRoute.handler(rigged.request(body, under)));
-    if (ran === 0) expect(refused).toMatchObject({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
-    else expect(refused).toBeUndefined();
-    expect([rigged.runs.length - runs, rigged.classified.length - classified]).toEqual([ran, 0]);
+    expect(await refusalOf(rigged.continueRoute.handler(rigged.request(body, under)))).toMatchObject({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
+    expect([rigged.runs.length - runs, rigged.classified.length - classified]).toEqual([0, 0]);
   });
 
-  it('judges a continue token again when the source was newly marked since: the token holds no version, so the question is read afresh, with no model call', async () => {
+  it('refuses a continue token issued before the source was newly marked, with nothing run and no model call', async () => {
     const rigged = await rig({ run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : heavyResult() }) });
     const first = (await rigged.route.handler(rigged.request(ASK, { policyVersion: () => Promise.resolve('investigator.g1.s0.m1') }))) as { answered: { continueToken: string } };
     const [runs, classified] = [rigged.runs.length, rigged.classified.length];
     const body = { sourceId: SOURCE, intent: 'shared', entities: { id: 'A-1' }, continueToken: first.answered.continueToken };
-    await rigged.continueRoute.handler(rigged.request(body, { policyVersion: () => Promise.resolve('investigator.g1.s0.m1.p0123456789abcdef') }));
-    expect([rigged.runs.length - runs, rigged.classified.length - classified]).toEqual([1, 0]);
+    const marked = { policyVersion: () => Promise.resolve('investigator.g1.s0.m1.p0123456789abcdef') };
+    expect(await refusalOf(rigged.continueRoute.handler(rigged.request(body, marked)))).toMatchObject({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });
+    expect([rigged.runs.length - runs, rigged.classified.length - classified]).toEqual([0, 0]);
   });
 
   it('has the folder of today when nothing is hidden', async () => {

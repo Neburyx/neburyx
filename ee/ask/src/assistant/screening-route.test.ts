@@ -340,6 +340,8 @@ describe('the event of a screening that is read', () => {
 });
 
 const UNDER = 'investigator.g1.s0.m0';
+/** The version of a screening made while a type was already hidden. */
+const RESTRICTED = { policyVersion: `${UNDER}.r0123456789abcdef` };
 const SCREENED_ENTITIES = [
   { type: 'widget', label: 'Widget', stable_id: 'widgetId', search: ['widgetId', 'ownerName'], screening: { names: ['ownerName'] } },
   { type: 'gadget', label: 'Gadget', stable_id: 'gadgetId', search: ['gadgetId'] },
@@ -377,7 +379,7 @@ async function applicationOf(run: ScreeningRun, binding: Partial<ScreeningBindin
     rows: [widget(1)],
     held: ['widget/widget-first', 'widget/widget-second', 'widget/widget-gained', 'widget/widget-gained-too', 'gadget/gadget-first'],
     policy,
-    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }),
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>(), ruleDigestOf: () => '0123456789abcdef' }),
     appOptions: { extension, previewOn: true, seams: { ...communitySeams(), audit, readAudit: audit, policy }, limiter: { admit: (key) => void admitted.push(key), inspect: () => new Map(), close: () => undefined } },
   });
   const opened = await rig.app.inject({ method: 'POST', url: '/v1/investigations', payload: JSON.stringify({ sourceId: 'demo', entity: demoRef('widget-first') }), headers: { 'content-type': 'application/json' } });
@@ -486,7 +488,7 @@ describe('a screening read by a person from whom a type is hidden', () => {
   ], { complete: false, stoppedIn: 'list-one' });
 
   it('is read again element by element, screened or not; what does not come back is left out and no figure is sent', async () => {
-    const rig = await applicationOf(run);
+    const rig = await applicationOf(run, RESTRICTED);
     rig.held.hidden = true;
     const answer = await rig.read();
     const shown = answer.shown();
@@ -498,7 +500,7 @@ describe('a screening read by a person from whom a type is hidden', () => {
   });
 
   it('reads the source once, as one counted request, for the elements it shows and the values it screened', async () => {
-    const rig = await applicationOf(runOf([demoMatched('widget-first'), demoElement('widget-second', SKIPPED)]));
+    const rig = await applicationOf(runOf([demoMatched('widget-first'), demoElement('widget-second', SKIPPED)]), RESTRICTED);
     rig.held.hidden = true;
     expect((await rig.read()).shown().elements.map((item) => [item.state, item.matches.length])).toEqual([['screened', 1], ['skipped', 0]]);
     expect([rig.admitted.length, rig.held.loads]).toEqual([1, 1]);
@@ -506,7 +508,7 @@ describe('a screening read by a person from whom a type is hidden', () => {
   });
 
   it('never shows as skipped an element that is gone by a later read', async () => {
-    const rig = await applicationOf(runOf([demoMatched('widget-first')]));
+    const rig = await applicationOf(runOf([demoMatched('widget-first')]), RESTRICTED);
     Object.assign(rig.held, { hidden: true, vanishing: true });
     const shown = (await rig.read()).shown();
     expect(shown.elements.map((item) => [item.key, item.state, item.matches.map((found) => found.entryId)])).toEqual([[entityViewKey(demoRef('widget-first')), 'screened', ['e-widget-first']]]);
@@ -515,7 +517,7 @@ describe('a screening read by a person from whom a type is hidden', () => {
   });
 
   it('sends no figure where nothing it holds comes back', async () => {
-    const rig = await applicationOf(runOf([element('unused', { key: JSON.stringify(['unresolved', 1]), entityType: undefined, state: 'skipped', skipReason: 'unavailable' })]));
+    const rig = await applicationOf(runOf([element('unused', { key: JSON.stringify(['unresolved', 1]), entityType: undefined, state: 'skipped', skipReason: 'unavailable' })]), RESTRICTED);
     rig.held.hidden = true;
     const shown = (await rig.read()).shown();
     expect([shown.elements, shown.coverage]).toEqual([[], { complete: true }]);
@@ -529,9 +531,9 @@ describe('a screening read while the access to its source changes', () => {
   it.each([
     ['as the elements are read', true, { changeOnRead: true }],
     ['as the elements are read, with no type hidden', false, { changeOnRead: true }],
-    ['between the decision of the check and that of its read', true, { changeAfter: 3 }],
+    ['between the decision of the check and that of its read', true, { changeAfter: 4 }],
   ])('is CONFLICT and sends nothing, where it changes %s', async (_label, hidden, change) => {
-    const rig = await applicationOf(hidden ? run : runOf([demoMatched('widget-first'), demoElement('widget-second', SKIPPED)]));
+    const rig = await applicationOf(hidden ? run : runOf([demoMatched('widget-first'), demoElement('widget-second', SKIPPED)]), hidden ? RESTRICTED : {});
     Object.assign(rig.held, { hidden }, change);
     const answer = await rig.read();
     expect(answer).toMatchObject({ status: 409, code: 'CONFLICT', reason: 'read-access-changed' });
@@ -550,7 +552,7 @@ describe('a screening that cannot be checked', () => {
     ['the source does not answer in time', { failing: 'timeout' as const }, 504, 'QUERY_TIMEOUT'],
     ['the read cannot be audited', { auditRefused: true }, 503, 'AUDIT_UNAVAILABLE'],
   ])('is refused, sends nothing and is kept, where %s', async (_label, fault, status, code) => {
-    const rig = await applicationOf(skippedOnly);
+    const rig = await applicationOf(skippedOnly, RESTRICTED);
     Object.assign(rig.held, { hidden: true }, fault);
     const answer = await rig.read();
     expect(answer).toMatchObject({ status, code });
