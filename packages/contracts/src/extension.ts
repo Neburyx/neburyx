@@ -62,6 +62,8 @@ export interface PrincipalResolver {
   readonly resolve: (request: PrincipalRequest) => Promise<ResolvedPrincipal | undefined>;
   /** The person with this ID as the store holds them now, with their role and grants; undefined when nobody of this ID may act, and it rejects when that cannot be read. For work that outlives the request that started it; absent, the person cannot change. */
   readonly current?: (principalId: string) => Promise<ResolvedPrincipal | undefined>;
+  /** The person of a request already let in, read again from what it arrived with: undefined once its session or account has ended, and it rejects when that cannot be read. Writes nothing. Absent, the person of a request cannot change. */
+  readonly again?: (request: PrincipalRequest) => Promise<ResolvedPrincipal | undefined>;
 }
 
 /** What a request shows of where it comes from, for the check that runs before anyone is resolved. A header sent twice arrives as one joined text, or as a list, and neither matches anything. */
@@ -191,11 +193,14 @@ export interface ExtensionRequest {
    */
   readonly revealValues?: (sourceId: string) => Promise<boolean>;
   /**
-   * Reads the person of the request once more before anything is sent for them, a model call among it: rejects when their role or grants are no longer those the request began with, or they cannot be read. Absent where no
-   * person can be read again.
+   * Reads the person of the request once more before anything is sent for them, a model call among it: rejects when their session or account has ended, when their role or grants are no longer those the request began with, or
+   * when they cannot be read. Call it as the last thing awaited before the send. Absent where no person can be read again.
    */
   readonly confirmPerson?: () => Promise<void>;
-  /** `confirmPerson`, as the look before something is kept and answered: the answer is not checked again. `changedAs` is the reason a changed access answers with. */
+  /**
+   * The same look, right before something is stored: inside the transaction, after its locks, where the write waits on one, so that a refusal keeps nothing. The answer is still checked before it is released. `changedAs` is
+   * the reason a changed access answers with, for this look and the ones after it.
+   */
   readonly confirmBeforeKeeping?: (changedAs?: 'pack-binding-changed') => Promise<void>;
   /** Aborted when the client gives up the request. */
   readonly signal: AbortSignal;

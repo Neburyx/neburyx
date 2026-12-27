@@ -82,7 +82,7 @@ describe('a capture by a person whose access changed while the view was read', (
     const rig = await startExportRig({
       extension,
       policy: createRolePolicy(),
-      principals: { resolve: () => Promise.resolve(started), current: () => Promise.resolve(person.now) },
+      principals: { resolve: () => Promise.resolve(started), current: () => Promise.resolve(person.now), again: () => Promise.resolve(person.now) },
       // the person changes as the source answers, so after the request began and before anything is kept
       answer: () => {
         if (armed) person.now = changed;

@@ -474,7 +474,9 @@ function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principa
 /** A refusal of the look at the person as one of an extension's own, so that what a route records of it says which; anything else is as it was thrown. */
 function extensionRefusalOf(error: unknown): unknown {
   if (!(error instanceof AppError)) return error;
-  if (error.code === 'CONFLICT') return new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+  // the only other conflict a look answers is a route's own, which is no reason of an extension's refusal
+  if (error.code === 'CONFLICT') return (error.details as { readonly reason?: unknown } | undefined)?.reason === 'read-access-changed' ? new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' }) : error;
+  if (error.code === 'UNAUTHENTICATED') return new ExtensionRefusal({ code: 'UNAUTHENTICATED' });
   if (error.code === 'NOT_FOUND') return new ExtensionRefusal({ code: 'NOT_FOUND' });
   if (error.code === 'ACCESS_DENIED') return new ExtensionRefusal({ code: 'ACCESS_DENIED' });
   return error;
@@ -482,17 +484,19 @@ function extensionRefusalOf(error: unknown): unknown {
 
 /** The members with which a route has the person of its request read again. */
 function personChecksOf(release: RequestRelease): Pick<ExtensionRequest, 'confirmPerson' | 'confirmBeforeKeeping'> {
-  const asRefusal = async (check: () => Promise<void>, changedAs?: 'pack-binding-changed'): Promise<void> => {
+  const confirmPerson = async (): Promise<void> => {
     try {
-      await check();
+      await release.confirm();
     } catch (error) {
-      if (changedAs !== undefined && error instanceof AppError && error.code === 'CONFLICT') throw new AppError('CONFLICT', { reason: changedAs });
       throw extensionRefusalOf(error);
     }
   };
   return {
-    confirmPerson: () => asRefusal(() => release.confirm()),
-    confirmBeforeKeeping: (changedAs) => asRefusal(() => release.confirmForRelease(), changedAs),
+    confirmPerson,
+    confirmBeforeKeeping: (changedAs) => {
+      if (changedAs !== undefined) release.answersChanged(changedAs);
+      return confirmPerson();
+    },
   };
 }
 

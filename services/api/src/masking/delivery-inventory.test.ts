@@ -47,7 +47,7 @@ describe('the delivery inventory of the reveal', () => {
     let asking: typeof person | typeof overseer = person;
     const events: AuditEvent[] = [];
     const sink: AuditSink = { record: (event) => Promise.resolve(void events.push(event)) };
-    const rig = await startDeliveryRig({ sink }, { policy: revealingPolicy(), principals: { resolve: () => Promise.resolve(asking), current: () => Promise.resolve(asking) }, auditMember: sink, name: (id) => `${value} ${id}` });
+    const rig = await startDeliveryRig({ sink }, { policy: revealingPolicy(), principals: { resolve: () => Promise.resolve(asking), current: () => Promise.resolve(asking), again: () => Promise.resolve(asking) }, auditMember: sink, name: (id) => `${value} ${id}` });
     // values are first kept: in a turn of the assistant and in an export
     rig.stub.script(ROUTE_TO_W1, DONE, '{"sentences":[{"text":"Widget W-1 is listed.","cites":["r1"]}]}');
     expect((await rig.turn('Which accounts are shown?', { mask: false })).statusCode).toBe(200);

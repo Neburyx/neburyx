@@ -35,7 +35,7 @@ const mapping = parseMapping(fileOf(baseSource({ id: 'demo' })), 'neburyx.yaml')
 
 function nobody(): { readonly resolver: PrincipalResolver; readonly seen: PrincipalRequest[] } {
   const seen: PrincipalRequest[] = [];
-  return { seen, resolver: { resolve: async (request) => (seen.push(request), undefined) } };
+  return { seen, resolver: { resolve: async (request) => (seen.push(request), undefined), current: async () => undefined, again: async () => undefined } };
 }
 
 const exportDirectory = mkdtempSync(join(tmpdir(), 'nbx-sweep-'));

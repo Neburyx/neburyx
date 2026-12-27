@@ -37,7 +37,7 @@ export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResol
     const permission: unknown = request.routeOptions.config.permission;
     if (!isRoutePermission(permission)) throw new Error('the route declares no known permission');
     if (permission === 'public') return;
-    const principal = await resolveOrFail(resolver, request, identity === undefined ? request.ip : identity.clientAddress(request));
+    const principal = await resolveOrFail((input) => resolver.resolve(input), request, identity === undefined ? request.ip : identity.clientAddress(request));
     if (principal === undefined) {
       await refused(request, ANONYMOUS_ACTOR_ID);
       throw new AppError('UNAUTHENTICATED');
@@ -52,9 +52,15 @@ export function resolvePrincipals(app: FastifyInstance, resolver: PrincipalResol
   });
 }
 
-async function resolveOrFail(resolver: PrincipalResolver, request: FastifyRequest, clientAddress: string | undefined): Promise<Principal | undefined> {
+/** Reads the person of a request again from what it arrived with; absent where the person of a request cannot change. */
+export function personAgainOf({ again }: PrincipalResolver, identity?: RequestIdentity): ((request: FastifyRequest) => Promise<Principal | undefined>) | undefined {
+  if (again === undefined) return undefined;
+  return (request) => resolveOrFail((input) => again(input), request, identity === undefined ? request.ip : identity.clientAddress(request));
+}
+
+async function resolveOrFail(resolve: PrincipalResolver['resolve'], request: FastifyRequest, clientAddress: string | undefined): Promise<Principal | undefined> {
   try {
-    return await resolver.resolve({ method: request.method, cookie: request.headers.cookie, origin: request.headers.origin, ...(clientAddress === undefined ? {} : { clientAddress }) });
+    return await resolve({ method: request.method, cookie: request.headers.cookie, origin: request.headers.origin, ...(clientAddress === undefined ? {} : { clientAddress }) });
   } catch {
     // a resolver's own error must not choose the answer: an application error thrown here would otherwise set the status and code
     throw new Error('the person of the request could not be resolved');

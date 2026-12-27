@@ -48,7 +48,8 @@ async function withWorkOfTheLocalPerson() {
     hasShown: async () => true,
     close: async () => undefined,
   };
-  const principals: PrincipalResolver = { resolve: async ({ cookie }) => (cookie === 'who=other' ? OTHER : author) };
+  const signedIn: PrincipalResolver['resolve'] = async ({ cookie }) => (cookie === 'who=other' ? OTHER : author);
+  const principals: PrincipalResolver = { resolve: signedIn, again: signedIn, current: async (id) => [author, OTHER].find((person) => person.id === id) };
   const booted = await boot({ ...PROVIDER, [AGENT_ENABLED_VARIABLE]: 'on', NEBURYX_CONFIG: withSource, NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo']) }, { principals, appStore: store, savedListStore: () => lists, assistantThreadStore: () => threads });
   const app = appOf(booted);
   const ask = async (who: 'author' | 'other', { method, url, payload }: Call) => {

@@ -81,7 +81,7 @@ describe('the person an extension route acts for', () => {
     let now = personOf('a1');
     const { app } = await started(
       extensionOf(async (request) => (requests.push(request), 'ok')),
-      { previewOn: true, app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), principals: { resolve: async () => personOf('a1'), current: async () => now } } } },
+      { previewOn: true, app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), principals: { resolve: async () => personOf('a1'), current: async () => now, again: async () => now } } } },
     );
     await app.inject({ url: URL_OF_ROUTE });
     const work = () => requests[0]?.gateFor?.({ traceId: 'tr-later', signal: new AbortController().signal });
@@ -172,7 +172,7 @@ describe('an answer whose reader loses their access while it is made', () => {
       return 'a value';
     };
     const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ ...route, handler, ...(stream ? { stream: { events: { part: z.object({ text: z.string() }) }, maxMs: 5_000 } } : {}) }] }] };
-    const principals = { resolve: async () => permittedToReveal(reader, 'demo', 'p1'), current: async () => now };
+    const principals = { resolve: async () => permittedToReveal(reader, 'demo', 'p1'), current: async () => now, again: async () => now };
     const { app } = await started(extension, { previewOn: true, app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), principals, audit, readAudit: audit } } });
     return { app, events };
   }
@@ -210,7 +210,7 @@ describe('whether a handler is told the person may read without the mask', () =>
     let told: boolean | undefined;
     const { app } = await started(extensionOf(async (request) => ((told = await request.mayReveal?.('demo')), 'ok')), {
       previewOn: true,
-      app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), policy, principals: { resolve: async () => person, current: async () => person } } },
+      app: { mapping, gate: testSourceGate(mapping).gate, seams: { ...communitySeams(), policy, principals: { resolve: async () => person, current: async () => person, again: async () => person } } },
     });
     const answer = await app.inject({ url: URL_OF_ROUTE });
     expect(answer.statusCode, answer.body).toBe(200);

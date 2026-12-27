@@ -20,11 +20,11 @@ interface Person {
 }
 
 /** A server with one route of each kind, whose person is `started` when the request arrives and `person.now` whenever they are read again. */
-function served(options: { readonly withoutCurrent?: boolean; readonly policy?: PolicyProvider; readonly handled?: (check: ReleaseCheck, request: FastifyRequest) => Promise<void> } = {}) {
+function served(options: { readonly withoutAgain?: boolean; readonly policy?: PolicyProvider; readonly durable?: AuditSink; readonly handled?: (check: ReleaseCheck, request: FastifyRequest) => Promise<void> } = {}) {
   const person: Person = { now: STARTED, reads: 0 };
   const events: AuditEvent[] = [];
   const sink: AuditSink = { record: (event) => (events.push(event), Promise.resolve()) };
-  const current = options.withoutCurrent === true
+  const again = options.withoutAgain === true
     ? undefined
     : (): Promise<Principal | undefined> => {
         person.reads += 1;
@@ -32,8 +32,9 @@ function served(options: { readonly withoutCurrent?: boolean; readonly policy?: 
       };
   const app = Fastify();
   resolvePrincipals(app, { resolve: () => Promise.resolve(STARTED) }, sink);
-  const check = createReleaseCheck(app, { current, policy: options.policy ?? createRolePolicy(), audit: sink, durableAudit: sink });
-  app.setErrorHandler(async (error, _request, reply) => {
+  const check = createReleaseCheck(app, { again, policy: options.policy ?? createRolePolicy(), audit: sink, durableAudit: options.durable ?? sink });
+  app.setErrorHandler(async (thrown, request, reply) => {
+    const error = await check.of(request).refusedInPlaceOf(thrown);
     const code = error instanceof AppError ? error.code : 'INTERNAL_ERROR';
     return reply.code(errorStatus(code)).send({ code, ...(error instanceof AppError && error.details !== undefined ? { details: error.details } : {}) });
   });
@@ -53,6 +54,10 @@ function served(options: { readonly withoutCurrent?: boolean; readonly policy?: 
   app.get('/link', { config }, async (request, reply) => {
     await readSource(request);
     return reply.code(302).header('location', 'https://records.example/1').send();
+  });
+  app.get('/stored', { config }, async (request) => {
+    await readSource(request);
+    throw new AppError('CONFLICT', { reason: 'run-in-progress', runId: VALUE });
   });
   app.get('/refused', { config }, async (request) => {
     await readSource(request);
@@ -74,7 +79,6 @@ describe('the look at the person before an answer is released', () => {
 
   it.each([
     ['a role changed', ROLE_CHANGED],
-    ['a person disabled', undefined],
     ['a grant on another source given', GRANTED_ELSE],
   ])('answers changed access and releases nothing for %s', async (_name, now) => {
     const held = served();
@@ -83,6 +87,62 @@ describe('the look at the person before an answer is released', () => {
     expect(answer.statusCode).toBe(409);
     expect(answer.json()).toEqual({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
     expect(held.events).toEqual([expect.objectContaining({ actorId: 'p1', action: 'request.withheld', result: 'denied', sourceId: 'demo', resourceType: '/read' })]);
+  });
+
+  it('answers a person who was signed out or disabled since as nobody, ahead of anything else that changed', async () => {
+    for (const handled of [undefined, async (check: ReleaseCheck, request: FastifyRequest) => check.of(request).answersDenied('pack-access-changed', 'demo')]) {
+      const held = served(handled === undefined ? {} : { handled });
+      held.person.now = undefined;
+      const answer = await held.get();
+      expect([answer.statusCode, answer.json()]).toEqual([401, { code: 'UNAUTHENTICATED' }]);
+      expect(held.events).toEqual([expect.objectContaining({ actorId: 'p1', action: 'request.withheld', result: 'denied' })]);
+    }
+  });
+
+  it('takes another person read under the same credentials as nobody', async () => {
+    const held = served();
+    held.person.now = { ...STARTED, id: 'p2' };
+    expect((await held.get()).statusCode).toBe(401);
+  });
+
+  it('keeps the answer of a lost source when its event cannot be stored, and queues it', async () => {
+    const held = served({ durable: { record: () => Promise.reject(new Error('the store is down')) } });
+    held.person.now = WITHDRAWN;
+    const answer = await held.get();
+    expect([answer.statusCode, answer.json()]).toEqual([404, { code: 'NOT_FOUND' }]);
+    expect(held.actions()).toEqual(['entity.search:denied']);
+  });
+
+  it('answers the conflict the request says is its own for a change, and still not for a lost source', async () => {
+    const handled = async (check: ReleaseCheck, request: FastifyRequest): Promise<void> => check.of(request).answersChanged('pack-binding-changed');
+    const changed = served({ handled });
+    changed.person.now = ROLE_CHANGED;
+    expect((await changed.get()).json()).toEqual({ code: 'CONFLICT', details: { reason: 'pack-binding-changed' } });
+    const lost = served({ handled });
+    lost.person.now = WITHDRAWN;
+    expect((await lost.get()).statusCode).toBe(404);
+  });
+
+  it('checks an error that names something stored as it checks an answer', async () => {
+    const same = served();
+    expect((await same.get('/stored')).json()).toEqual({ code: 'CONFLICT', details: { reason: 'run-in-progress', runId: VALUE } });
+    for (const [now, status] of [[ROLE_CHANGED, 409], [WITHDRAWN, 404], [undefined, 401]] as const) {
+      const held = served();
+      held.person.now = now;
+      const answer = await held.get('/stored');
+      expect(answer.statusCode, answer.body).toBe(status);
+      expect(answer.body).not.toContain(VALUE);
+    }
+  });
+
+  it('refuses a look taken for a route that records its own refusal as nobody once the person is gone', async () => {
+    let seen: unknown;
+    const held = served({ handled: async (check, request) => {
+      seen = await check.of(request).unchangedForRelease().catch((error: unknown) => error);
+    } });
+    held.person.now = undefined;
+    await held.get();
+    expect(seen).toMatchObject({ code: 'UNAUTHENTICATED' });
   });
 
   it('answers a source lost since as one that is not there, with one denied event under the action of the read', async () => {
@@ -133,7 +193,7 @@ describe('the look at the person before an answer is released', () => {
   });
 
   it('changes nothing where the person cannot be read again', async () => {
-    const held = served({ withoutCurrent: true, handled: async (check, request) => {
+    const held = served({ withoutAgain: true, handled: async (check, request) => {
       expect(check.of(request).applies()).toBe(false);
       await check.of(request).confirm();
     } });

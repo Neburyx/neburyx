@@ -39,7 +39,7 @@ async function started(first: Principal = HOLDER, agent = false, secondSource = 
   };
   const rig = await startDeliveryRig(
     { sink },
-    { policy: revealingPolicy(), principals: { resolve: () => Promise.resolve(person.now), current: () => Promise.resolve(person.now) }, auditMember: sink, name: (id) => `${VALUE} ${id}`, ...(agent ? { agent: true } : {}), ...(secondSource ? { secondSource: true } : {}) },
+    { policy: revealingPolicy(), principals: { resolve: () => Promise.resolve(person.now), current: () => Promise.resolve(person.now), again: () => Promise.resolve(person.now) }, auditMember: sink, name: (id) => `${VALUE} ${id}`, ...(agent ? { agent: true } : {}), ...(secondSource ? { secondSource: true } : {}) },
   );
   const sentToModel = (): boolean => rig.stub.bodies.some((body) => body.includes(VALUE));
   const reveals = (): readonly string[] => events.filter((event) => event.action === SENSITIVE_ACCESS_ACTION).map((event) => event.result);

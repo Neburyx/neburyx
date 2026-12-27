@@ -202,6 +202,8 @@ export interface DeliveryRigOptions {
   readonly moreIntents?: Readonly<Record<string, unknown>>;
   /** The identity of the connection the investigation was opened on, as a checked list is bound to it. */
   readonly sourceIdentity?: string;
+  /** Called as a save of a checked list takes the investigation's row. */
+  readonly whileHeld?: () => void;
   readonly logLines?: string[];
   /** Receives every line the gate logs; without it they are dropped. */
   readonly gateLogLines?: string[];
@@ -249,7 +251,10 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     transaction: (work) => {
       savedListCalls.push('write');
       return work({
-        holdInvestigation: async () => held,
+        holdInvestigation: async () => {
+          options.whileHeld?.();
+          return held;
+        },
         findOwn: async () => (savedList === undefined ? undefined : { listId: savedList.document.listId, runId: savedList.document.runId, savedAt: savedList.document.savedAt }),
         runBindings: async (runId) => {
           const row = await agentRuns.get(runId);
@@ -357,6 +362,8 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     askRuns,
     agentRuns,
     savedListCalls,
+    /** The checked list as stored. */
+    savedList: (): unknown => savedList,
     investigationId: investigation.id,
     /** What the features keep beside the threads, when the memory stores serve them. */
     kept: (): Readonly<Record<string, unknown>> => ({ assistantRuns: assistantRuns.runs, pendingSteps: [...pending.rows.values()], summaryRuns: summaryRuns.runs, savedList: savedList?.document }),

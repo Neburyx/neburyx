@@ -18,18 +18,22 @@ type WithheldAs = Partial<Pick<AuditEvent, 'resourceType' | 'resourceRef' | 'sou
 export interface RequestRelease {
   /** Whether there is a person to read again for this request. */
   applies(): boolean;
-  /** Reads the person once more, refusing as the route answers changed access, with its event. */
+  /** Reads the person once more, refusing as a request of the person would be answered now, or as the route answers changed access, with its event. */
   confirm(withheld?: WithheldAs): Promise<void>;
-  /** `confirm`, taken as the look before release: the answer of the request is not checked again. */
+  /** `confirm`, taken as the look before release: the answer of the request is not checked again. Only where nothing is read or built after it. */
   confirmForRelease(withheld?: WithheldAs): Promise<void>;
-  /** Whether the person is unchanged, taken as the look before release, for a route that records and answers the refusal itself. */
+  /** Whether the person is unchanged, taken as the look before release, for a route that records and answers the refusal itself. One who can no longer act is refused here. */
   unchangedForRelease(): Promise<boolean>;
+  /** The request answers a changed role or changed grants with this reason in place of `read-access-changed`. */
+  answersChanged(reason: 'pack-binding-changed'): void;
   /** The request answers changed access as `ACCESS_DENIED`, a lost source included; `sourceId` is the source its event names. */
   answersDenied(reason: AccessDeniedReason | undefined, sourceId?: string): void;
   /** The action the refusal of a lost source is recorded under, in place of the one of the request's first read. */
   actsAs(action: string): void;
   /** Whether a look of this request has refused it. */
   refused(): boolean;
+  /** What to answer in place of an error: the error itself, or, where it names something stored and the person has changed, the refusal of the look. */
+  refusedInPlaceOf(error: unknown): Promise<unknown>;
 }
 
 export interface ReleaseCheck {
@@ -37,8 +41,8 @@ export interface ReleaseCheck {
 }
 
 interface Deps {
-  /** The person as they are now; absent where the person of a request cannot be read again. */
-  readonly current: PrincipalResolver['current'];
+  /** The person of a request as they are now; absent where the person of a request cannot be read again. */
+  readonly again: ((request: FastifyRequest) => Promise<Principal | undefined>) | undefined;
   readonly policy: PolicyProvider;
   readonly declaredTypesOf?: DeclaredTypesOf | undefined;
   /** The queued writer, for an answer that is withheld. */
@@ -51,7 +55,10 @@ interface State {
   readonly person: PersonNow;
   /** The person as last read: `undefined` once they can no longer act. */
   now: Principal | undefined;
+  /** Whether the last read found nobody: signed out or disabled. */
+  gone: boolean;
   released: boolean;
+  changedAs?: 'pack-binding-changed';
   denied?: { readonly reason: AccessDeniedReason | undefined; readonly sourceId: string | undefined };
   action?: string;
   refusal?: Promise<AppError>;
@@ -59,6 +66,8 @@ interface State {
 
 /** Headers that would say something of an answer that is not released. */
 const HEADERS_OF_AN_ANSWER = ['content-disposition', 'location', 'etag', 'idempotent-replay'];
+/** Details of an error that say something stored or read, so that the error is released like an answer. */
+const DETAILS_OF_WHAT_IS_STORED = ['runId', 'savedListId', 'savedAt', 'status', 'sourceState', 'retained', 'requested', 'property'];
 
 export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseCheck {
   const states = new WeakMap<FastifyRequest, State>();
@@ -67,9 +76,16 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
     const held = states.get(request);
     if (held !== undefined) return held;
     const principal = resolvedPrincipalOf(request);
-    const read = deps.current;
+    const read = deps.again;
     if (principal === undefined || read === undefined) return undefined;
-    const state: State = { person: unchangedPerson(principal, async (id) => (state.now = await read(id))), now: undefined, released: false };
+    const person = unchangedPerson(principal, async (id) => {
+      const now = await read(request);
+      // another person under what the request arrived with is as good as nobody
+      state.now = now?.id === id ? now : undefined;
+      state.gone = state.now === undefined;
+      return state.now;
+    });
+    const state: State = { person, now: undefined, gone: false, released: false };
     states.set(request, state);
     return state;
   }
@@ -102,6 +118,10 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
     const [only] = sources.size === 1 ? sources.keys() : [];
     const named = state.denied?.sourceId ?? only;
     const withhold = (): Promise<void> => noteWithheld(deps.audit, { ...who, ...(named === undefined ? {} : { sourceId: named }), resourceType: request.routeOptions.url ?? '', ...withheld }, request.log);
+    if (state.gone) {
+      await withhold();
+      return new AppError('UNAUTHENTICATED');
+    }
     if (state.denied !== undefined) {
       await withhold();
       return new AppError('ACCESS_DENIED', state.denied.reason === undefined ? undefined : { reason: state.denied.reason });
@@ -109,13 +129,15 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
     const lost = state.now === undefined ? undefined : await lostSourceOf(state.now, sources);
     if (lost === undefined) {
       await withhold();
-      return new AppError('CONFLICT', { reason: 'read-access-changed' });
+      return new AppError('CONFLICT', { reason: state.changedAs ?? 'read-access-changed' });
     }
     const [sourceId, action] = lost;
-    await deps.durableAudit.record({ ...who, action: state.action ?? action, result: 'denied', sourceId }).catch(() => {
-      request.log.warn({ event: 'identity.refusal_not_recorded', traceId: request.id }, 'the event of a refusal could not be written');
-      throw new AppError('AUDIT_UNAVAILABLE');
-    });
+    const event: AuditEvent = { ...who, action: state.action ?? action, result: 'denied', sourceId };
+    // a refusal keeps its answer whatever becomes of its event: the queued writer takes what the store would not
+    await deps.durableAudit
+      .record(event)
+      .catch(() => deps.audit.record(event))
+      .catch(() => request.log.warn({ event: 'identity.refusal_not_recorded', traceId: request.id }, 'the event of a refusal could not be written'));
     return new AppError('NOT_FOUND');
   }
 
@@ -141,8 +163,13 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
       },
       async unchangedForRelease() {
         const same = await unchanged(request);
+        if (!same && states.get(request)?.gone === true) await confirm(request);
         taken();
         return same;
+      },
+      answersChanged(reason) {
+        const state = stateOf(request);
+        if (state !== undefined) state.changedAs = reason;
       },
       answersDenied(reason, sourceId) {
         const state = stateOf(request);
@@ -153,6 +180,14 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
         if (state !== undefined) state.action = action;
       },
       refused: () => states.get(request)?.refusal !== undefined,
+      async refusedInPlaceOf(error) {
+        const details = error instanceof AppError ? error.details : undefined;
+        if (typeof details !== 'object' || details === null || !DETAILS_OF_WHAT_IS_STORED.some((key) => key in details)) return error;
+        return confirm(request).then(
+          () => error,
+          (refusal: unknown) => refusal,
+        );
+      },
     };
   }
 

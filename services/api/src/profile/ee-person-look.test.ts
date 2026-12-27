@@ -2,19 +2,22 @@ import { rmSync } from 'node:fs';
 import { AGENT_RUN_ENDED_STATES, agentRunStartResponseSchema, agentRunStatusResponseSchema, aiNotesResponseSchema, entityViewKey, investigationResponseSchema, summaryResponseSchema } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import type { AuditEvent, AuditSink, Principal } from '../seams/seams.js';
+import type { AuditEvent, AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
 import { startDeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
+import { memoryAppStore } from '../testing/app-store.js';
 import { el, exportWebRoot } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
 const STARTED: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
-const CHANGES: readonly (readonly [string, Principal | undefined])[] = [
-  ['a grant on another source given', { ...STARTED, grantsVersion: 2, grants: [...(STARTED.grants ?? []), { sourceId: 'other', viewSensitive: false }] }],
-  ['the role changed', { ...STARTED, role: 'administrator' }],
-  ['the person disabled', undefined],
+const CHANGED = { status: 409, error: { code: 'CONFLICT', details: { reason: 'read-access-changed' } } };
+/** Each change with what a fresh request of the person would be answered for it. */
+const CHANGES: readonly (readonly [string, Principal | undefined, { readonly status: number; readonly error: object }])[] = [
+  ['a grant on another source given', { ...STARTED, grantsVersion: 2, grants: [...(STARTED.grants ?? []), { sourceId: 'other', viewSensitive: false }] }, CHANGED],
+  ['the role changed', { ...STARTED, role: 'administrator' }, CHANGED],
+  ['the person disabled', undefined, { status: 401, error: { code: 'UNAUTHENTICATED' } }],
 ];
 const WITHDRAWN: Principal = { ...STARTED, grantsVersion: 2, grants: [] };
 const NOT_A_ROUTE = 'I would rather talk about something else.';
@@ -23,10 +26,10 @@ const ANSWER_TEXT = 'Widget W-1 is listed.';
 const ANSWER = JSON.stringify({ sentences: [{ text: ANSWER_TEXT, cites: ['r1'] }] });
 
 /** The application with the AI features, one investigation of `demo` in it, and one person the test can change while a request runs. */
-async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent'> = {}) {
+async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent' | 'policy' | 'store'> = {}) {
   const person: { now: Principal | undefined } = { now: STARTED };
   const events: AuditEvent[] = [];
-  const hooks: { onStored: (event: AuditEvent) => void } = { onStored: () => undefined };
+  const hooks: { onStored: (event: AuditEvent) => void; whileHeld: () => void } = { onStored: () => undefined, whileHeld: () => undefined };
   const sink: AuditSink = {
     record: (event) => {
       events.push(event);
@@ -34,7 +37,7 @@ async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent'> = {}) 
       return Promise.resolve();
     },
   };
-  const rig = await startDeliveryRig({ sink }, { policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(STARTED), current: () => Promise.resolve(person.now) }, auditMember: sink, queued: sink, ...options });
+  const rig = await startDeliveryRig({ sink }, { policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(STARTED), current: () => Promise.resolve(person.now), again: () => Promise.resolve(person.now) }, auditMember: sink, queued: sink, whileHeld: () => hooks.whileHeld(), ...options });
   events.length = 0;
   /** Changes the person once the `nth` record of this action is stored, so between that call and the next one. */
   const changeAfter = (action: string, to: Principal | undefined, nth = 1): void => {
@@ -43,8 +46,12 @@ async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent'> = {}) 
       if (event.action === action && ++seen >= nth) person.now = to;
     };
   };
+  /** Changes the person as the save of a checked list takes the investigation's row. */
+  const changeWhileHeld = (to: Principal | undefined): void => {
+    hooks.whileHeld = () => void (person.now = to);
+  };
   const of = (action: string): readonly AuditEvent[] => events.filter((event) => event.action === action);
-  return { rig, person, events, changeAfter, of, sent: () => rig.stub.bodies.length };
+  return { rig, person, events, changeAfter, changeWhileHeld, of, sent: () => rig.stub.bodies.length };
 }
 type Held = Awaited<ReturnType<typeof started>>;
 
@@ -68,12 +75,12 @@ const ASKS = [
 ] as const;
 
 describe.each(ASKS)('%s of a person whose access changed before the model was called', (_name, send) => {
-  it.each(CHANGES)('sends the model nothing and answers no result with %s', async (_change, now) => {
+  it.each(CHANGES)('sends the model nothing and answers no result with %s', async (_change, now, fresh) => {
     const held = await started();
     held.person.now = now;
     const answer = await send(held);
-    expect(answer.statusCode, answer.body).toBe(409);
-    expect(answer.json().error).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(answer.statusCode, answer.body).toBe(fresh.status);
+    expect(answer.json().error).toMatchObject(fresh.error);
     expect(held.sent()).toBe(0);
     await held.rig.stop();
   });
@@ -227,18 +234,56 @@ describe('what the AI features keep of an investigation, for a person whose acce
     const { runId } = agentRunStartResponseSchema.parse(start.json());
     await vi.waitFor(async () => expect(AGENT_RUN_ENDED_STATES).toContain(agentRunStatusResponseSchema.parse((await held.rig.get(`${runs}/${runId}`)).json()).state), { timeout: 10_000, interval: 10 });
     const save = () => held.rig.post(`/v1/investigations/${held.rig.investigationId}/checked-lists`, { runId });
-    const writes = () => held.rig.savedListCalls.filter((call) => call === 'write').length;
     held.events.length = 0;
     held.changeAfter('graph.read_refs', change);
     const refused = await save();
     expect(refused.statusCode, refused.body).toBe(409);
     expect(refused.json().error).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
     expect(held.of('graph.read_refs').length).toBeGreaterThan(0);
-    expect([writes(), held.of('checked-list.save')]).toEqual([0, []]);
+    expect([held.rig.savedList(), held.of('checked-list.save')]).toEqual([undefined, []]);
     held.changeAfter('graph.read_refs', STARTED);
     held.person.now = STARTED;
     expect((await save()).statusCode).toBe(201);
-    expect([writes(), held.of('checked-list.save').map((event) => event.result)]).toEqual([1, ['success']]);
+    expect(held.rig.savedList()).toBeDefined();
+    expect(held.of('checked-list.save').map((event) => event.result)).toEqual(['success']);
+    await held.rig.stop();
+  });
+
+  it('saves no checked list for a change while the save waits for the row of the investigation', async () => {
+    const held = await started({ agent: true });
+    const runs = `/v1/agent/investigations/${held.rig.investigationId}/runs`;
+    const start = await held.rig.post(runs, { sourceId: 'demo', selection: [entityViewKey(el('widget', 'W-1'))] }, { 'idempotency-key': 'a-key-of-the-waiting-save' });
+    const { runId } = agentRunStartResponseSchema.parse(start.json());
+    await vi.waitFor(async () => expect(AGENT_RUN_ENDED_STATES).toContain(agentRunStatusResponseSchema.parse((await held.rig.get(`${runs}/${runId}`)).json()).state), { timeout: 10_000, interval: 10 });
+    held.events.length = 0;
+    held.changeWhileHeld(change);
+    const refused = await held.rig.post(`/v1/investigations/${held.rig.investigationId}/checked-lists`, { runId });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(held.rig.savedList()).toBeUndefined();
+    expect(held.of('checked-list.save')).toEqual([]);
+    await held.rig.stop();
+  });
+
+  it('copies no note for a change while the copy waits for the row of the investigation', async () => {
+    const store = memoryAppStore();
+    const append = store.appendAiNotes.bind(store);
+    let waiting: (() => void) | undefined;
+    store.appendAiNotes = (write) => {
+      waiting?.();
+      return append(write);
+    };
+    const held = await started({ store });
+    const drafted = summaryResponseSchema.parse((await summary(held)).json());
+    if (drafted.status !== 'ok') throw new Error('the summary was not drafted');
+    const notes = async () => aiNotesResponseSchema.parse((await held.rig.get(held.rig.notesUrl)).json()).entries;
+    const version = async () => investigationResponseSchema.parse((await held.rig.get(`/v1/investigations/${held.rig.investigationId}`)).json()).draft.version;
+    const before = await version();
+    waiting = () => void (held.person.now = change);
+    const refused = await held.rig.copy(drafted.summaryToken, before);
+    waiting = undefined;
+    held.person.now = STARTED;
+    expect(refused.statusCode, refused.body).toBeGreaterThanOrEqual(400);
+    expect([await version(), await notes()]).toEqual([before, []]);
     await held.rig.stop();
   });
 
@@ -266,7 +311,7 @@ describe('a streamed assistant turn', () => {
     held.changeAfter('assistant.turn.closed', undefined);
     const answer = await turn(held, true);
     const lines = answer.body.trim().split('\n').map((line) => JSON.parse(line) as { readonly event: string; readonly code?: string });
-    expect(lines.at(-1)).toMatchObject({ event: 'error', code: 'CONFLICT' });
+    expect(lines.at(-1)).toMatchObject({ event: 'error', code: 'UNAUTHENTICATED' });
     expect(lines.filter((line) => line.event === 'answer')).toEqual([]);
     expect(lines.length).toBeGreaterThan(1);
     expect(answer.body).not.toContain(ANSWER_TEXT);
@@ -290,6 +335,32 @@ describe('a streamed assistant turn', () => {
     const held = await started();
     const answer = await turn(held, true);
     expect(answer.body).toContain(ANSWER_TEXT);
+    await held.rig.stop();
+  });
+});
+
+describe('a policy that cannot decide on the source when a thread is cleared', () => {
+  it.each([
+    ['answers that it could not decide', { allowed: false, reason: 'policy-unavailable' }],
+    ['answers in no shape at all', {}],
+  ])('is a fault where the policy %s: the thread is kept and no refusal is recorded', async (_form, answer) => {
+    const failing = { on: false };
+    const base = createRolePolicy();
+    const decide = base.decideSource as NonNullable<PolicyProvider['decideSource']>;
+    const policy: PolicyProvider = { ...base, decideSource: (request) => (failing.on ? (Promise.resolve(answer) as ReturnType<typeof decide>) : decide(request)) };
+    const held = await started({ policy });
+    await turn(held);
+    await held.rig.threadWritten(1);
+    const kept = held.rig.threadsKept();
+    const clear = () => held.rig.post(`/v1/assistant/investigations/${held.rig.investigationId}/thread/clear`, {});
+    failing.on = true;
+    held.events.length = 0;
+    const refused = await clear();
+    failing.on = false;
+    expect(refused.statusCode, refused.body).toBe(500);
+    expect(held.rig.threadsKept()).toBe(kept);
+    expect(held.events.filter((event) => event.result === 'denied')).toEqual([]);
+    expect((await clear()).statusCode).toBe(200);
     await held.rig.stop();
   });
 });

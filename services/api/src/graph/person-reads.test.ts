@@ -22,7 +22,7 @@ afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
 /** A person who can be read again, unchanged, with each such read counted. */
 function counted() {
   const count = { reads: 0 };
-  const principals: Seams['principals'] = { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => ((count.reads += 1), Promise.resolve(LOCAL_PRINCIPAL)) };
+  const principals: Seams['principals'] = { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(LOCAL_PRINCIPAL), again: () => ((count.reads += 1), Promise.resolve(LOCAL_PRINCIPAL)) };
   return { count, principals };
 }
 

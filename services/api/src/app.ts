@@ -14,7 +14,7 @@ import Fastify, {
 } from 'fastify';
 import { setMaxListeners } from 'node:events';
 import { AppError, RequestCancelled, codeForFailure, detailsOf, errorResponse, errorStatus } from './errors.js';
-import { localPrincipalResolver, principalOf, resolvePrincipals } from './identity/request-principal.js';
+import { localPrincipalResolver, personAgainOf, principalOf, resolvePrincipals } from './identity/request-principal.js';
 import { AI_ROUTE_CAPABILITY } from './identity/ai-capability.js';
 import { enforceRouteCapabilities } from './identity/route-capabilities.js';
 import { createRequestIdentity, PROOF_HEADER, type RequestIdentity } from './identity/request-checks.js';
@@ -438,7 +438,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const principals = options.seams?.principals ?? options.extension?.principalResolver?.() ?? localPrincipalResolver(options.store);
   resolvePrincipals(app, principals, (options.seams ?? communitySeams()).audit, identity);
   // one look at the person before anything is released, on every route that resolved one
-  const release = createReleaseCheck(app, { current: principals.current, policy: (options.seams ?? communitySeams()).policy, declaredTypesOf: options.declaredTypesOf, audit: (options.seams ?? communitySeams()).audit, durableAudit: readAuditOf(options.seams ?? communitySeams()) });
+  const release = createReleaseCheck(app, { again: personAgainOf(principals, identity), policy: (options.seams ?? communitySeams()).policy, declaredTypesOf: options.declaredTypesOf, audit: (options.seams ?? communitySeams()).audit, durableAudit: readAuditOf(options.seams ?? communitySeams()) });
   /** A change takes the look before release ahead of its write, so that a refusal changes nothing. */
   const beforeWriteOf = (request: FastifyRequest) => (): Promise<void> => release.of(request).confirm();
   const lookOf = (request: FastifyRequest) => (): Promise<void> => release.of(request).confirm();
@@ -472,11 +472,12 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       reply.hijack();
       return;
     }
-    const code = codeForFailure(error);
+    const failure = await release.of(request).refusedInPlaceOf(error).catch((unread: unknown) => unread);
+    const code = codeForFailure(failure);
     if (code === 'INTERNAL_ERROR') {
       request.log.error({ event: 'request.failed', errorKind: UNHANDLED_ERROR_KIND }, 'request failed');
     }
-    return sendApiError(reply, request, code, detailsOf(error));
+    return sendApiError(reply, request, code, detailsOf(failure));
   });
 
   app.setNotFoundHandler(async (request, reply) => {

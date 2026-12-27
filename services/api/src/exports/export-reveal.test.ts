@@ -117,7 +117,7 @@ describe('a download of a file with values whose grant is withdrawn while its ev
     const person = { version: 1, viewSensitive: true, withdraw: false };
     const now = () => ({ ...LOCAL_PRINCIPAL, ...grantedOn(person.viewSensitive), grantsVersion: person.version });
     const { rig, id } = await started({
-      principals: { resolve: () => Promise.resolve(now()), current: () => Promise.resolve(now()) },
+      principals: { resolve: () => Promise.resolve(now()), current: () => Promise.resolve(now()), again: () => Promise.resolve(now()) },
       principal: undefined,
       failAudit: (action) => {
         if (person.withdraw && action === 'export.download') Object.assign(person, { viewSensitive: false, version: 2 });

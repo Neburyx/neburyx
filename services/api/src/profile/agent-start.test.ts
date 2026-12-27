@@ -334,7 +334,7 @@ describe('a run of a person who changes while it works', () => {
   it('stores nothing of the read under way, reads no more and ends for lost access once the person cannot act any more', async () => {
     const held = heldReads();
     let active = true;
-    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(active ? LOCAL_PRINCIPAL : undefined) } });
+    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(active ? LOCAL_PRINCIPAL : undefined), again: () => Promise.resolve(LOCAL_PRINCIPAL) } });
     try {
       const { runId } = (await rig.start()).json() as { runId: string };
       await vi.waitFor(() => expect(rig.runs.rows.get(runId)?.summary.some((entry) => entry.state === 'running')).toBe(true));
@@ -357,7 +357,7 @@ describe('an action on a run by a person whose access changed while the request 
   it('starts no run and stops none for them', async () => {
     const held = heldReads();
     let changed = false;
-    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(changed ? { ...LOCAL_PRINCIPAL, role: 'viewer' } : LOCAL_PRINCIPAL) } });
+    const rig = await agentRig({ answer: held.answer, principals: { resolve: () => Promise.resolve(LOCAL_PRINCIPAL), current: () => Promise.resolve(changed ? { ...LOCAL_PRINCIPAL, role: 'viewer' } : LOCAL_PRINCIPAL), again: () => Promise.resolve(LOCAL_PRINCIPAL) } });
     try {
       const key = newKey();
       changed = true;
@@ -441,7 +441,7 @@ describe('a run under a reveal', () => {
     };
     const rig = await agentRig({
       policy: revealingPolicy(),
-      principals: { resolve: () => Promise.resolve(person.now), current: () => Promise.resolve(person.now) },
+      principals: { resolve: () => Promise.resolve(person.now), current: () => Promise.resolve(person.now), again: () => Promise.resolve(person.now) },
       name: (id) => `${VALUE} ${id}`,
       failAudit: (action) => person.failing && action === 'sensitive.access',
       wrapRoute: (route) => {

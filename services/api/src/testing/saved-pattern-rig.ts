@@ -128,7 +128,7 @@ export async function patternApp(options: PatternAppOptions = {}) {
     ...(options.readAudit === undefined ? {} : { readAudit: options.readAudit }),
     ...(options.grantsVersion === undefined ? {} : { policy: versionedPolicy(options.grantsVersion) }),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
-    ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), ...(personNow === undefined ? {} : { current: () => Promise.resolve(personNow()) }) } }),
+    ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person()), ...(personNow === undefined ? {} : { current: () => Promise.resolve(personNow()), again: () => Promise.resolve(personNow()) }) } }),
     ...(options.deny === true ? { policy: { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } } : {}),
   };
   // the gate of a signed-in person is given their policy, or it reads their grants version as one nothing stands behind

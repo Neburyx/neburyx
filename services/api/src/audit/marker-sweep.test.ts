@@ -180,7 +180,7 @@ const keyed = (): Headers => ({ 'idempotency-key': `${marked('key')}-${String((k
 const ifMatch = (version: number): Headers => ({ 'if-match': `"${String(version)}"` });
 
 const person = { ...LOCAL_IDENTITY.principal, displayName: marked('person') };
-const principals = { resolve: () => Promise.resolve(person), current: () => Promise.resolve(person) };
+const principals = { resolve: () => Promise.resolve(person), current: () => Promise.resolve(person), again: () => Promise.resolve(person) };
 
 const HOSTILE_HEADERS: Headers = { 'idempotency-key': marked('idempotency-key-header'), 'if-match': `"${MARKER}"`, 'user-agent': marked('agent'), 'x-trace-id': marked('trace'), 'accept-language': marked('language'), referer: `https://${MARKER}.example.test/${MARKER}` };
 const HOSTILE_BODY = Object.fromEntries(['sourceId', 'entityType', 'stableId', 'text', 'question', 'message', 'title', 'name', 'notes', 'status'].map((field) => [field, marked(field)]));
@@ -483,7 +483,7 @@ async function sweepOversight(): Promise<void> {
   const rig = await startExportRig({
     policy,
     declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) }),
-    principals: { resolve: () => Promise.resolve(signedIn), current: () => Promise.resolve(signedIn) },
+    principals: { resolve: () => Promise.resolve(signedIn), current: () => Promise.resolve(signedIn), again: () => Promise.resolve(signedIn) },
     auditMember: log.sink,
     widgets: () => true,
     name: () => marked('shown text'),
