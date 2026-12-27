@@ -1,4 +1,4 @@
-import { ExtensionRefusal, type AuditEvent, type ExtensionRequest } from '@neburyx/contracts';
+import { ExtensionRefusal, rethrowRulesFailure, type AuditEvent, type ExtensionRequest } from '@neburyx/contracts';
 
 export const RUN_STATUS_READ_ACTION = 'agent.run.status.read';
 export const RUN_CANCEL_ACTION = 'agent.run.cancel';
@@ -23,6 +23,7 @@ export const requireListGrant = (request: ExtensionRequest, investigation: { rea
 /**
  * For a stored read that is about to say it cannot be shown, or to show less: queues `denied` when the person may no longer read the source, or, for a record made with values, may no longer read it without the mask.
  * A check that throws is a fault and no decision about the person: a refused read is recorded `failed`, one that is `stillShown` not at all. The answer is the same whether or not the event can be written.
+ * A failure of the type rules is the exception: it is thrown as it is, after the same event.
  */
 export async function recordLostAccess(
   request: Pick<ExtensionRequest, 'audit' | 'principalId' | 'principalRole' | 'traceId' | 'sourceReadable' | 'mayReveal'>,
@@ -31,14 +32,20 @@ export async function recordLostAccess(
   { madeMasked = true, stillShown = false }: { readonly madeMasked?: boolean; readonly stillShown?: boolean } = {},
 ): Promise<void> {
   let result: AuditEvent['result'];
+  let failure: unknown;
   try {
     const kept = (await request.sourceReadable?.(sourceId)) !== false && (madeMasked || (await request.mayReveal?.(sourceId)) !== false);
     if (kept) return;
     result = 'denied';
-  } catch {
-    if (stillShown) return;
+  } catch (error) {
+    if (stillShown) {
+      rethrowRulesFailure(error);
+      return;
+    }
     result = 'failed';
+    failure = error;
   }
   const recorded: AuditEvent = { actorId: request.principalId, actorRole: request.principalRole, result, sourceId, traceId: request.traceId, ...event };
   await request.audit.record(recorded).catch(() => request.audit.failed?.(recorded));
+  rethrowRulesFailure(failure);
 }

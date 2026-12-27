@@ -1,4 +1,4 @@
-import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext, withheldByPolicy, sourceVersionNow } from '@neburyx/contracts';
+import { AGENT_ENABLED_VARIABLE, PATHS_HOPS_MAX, RUN_RANGES, RUN_VARIABLES, type AuditEvent, type AuditSink, type ConfigureContext, type ExtensionLogger, type ExtensionRequest, type ExtensionRoute, type RequestGate, type StoreContext, withheldByPolicy, sourceVersionNow, rulesFailureOf } from '@neburyx/contracts';
 import { createCoverageStore, createEvidenceStore, createHostDispatch, createReadRecord, expandNamesOf, expandTool, getElementsOperation, getElementsTool, installAnalysisTools, packPatternTool, type AnalysisSettings } from '@neburyx/ee-assistant-agent';
 import { createAgentRunCancelRoute } from './agent-run/cancel.js';
 import { createAgentRunContinuationRoute, createAgentRunDecisionRoute } from './agent-run/continuation.js';
@@ -98,8 +98,9 @@ const NO_PATTERN_LIST = 'none';
 /** The codes with which the application's checks refuse a person; anything else they throw is a fault. */
 const REFUSAL_CODES: ReadonlySet<unknown> = new Set(['NOT_FOUND', 'CONFLICT', 'ACCESS_DENIED', 'UNAUTHENTICATED']);
 
-/** A refusal that says the source cannot be served now takes nothing from the person, so it is told apart from a refusal of them and from a fault. */
+/** A refusal that says the source cannot be served now takes nothing from the person, so it is told apart from a refusal of them and from a fault; an unreadable record of the type rules is no answer at all and is thrown. */
 const refusedScope = (error: unknown): ScopeResolution => {
+  if (rulesFailureOf(error) === 'unread') throw error;
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
   if (code === 'SOURCE_UNAVAILABLE') return { status: 'unavailable' };
   return REFUSAL_CODES.has(code) ? { status: 'not-available' } : { status: 'not-available', fault: true };

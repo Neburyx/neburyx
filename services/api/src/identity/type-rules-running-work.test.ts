@@ -18,7 +18,7 @@ import { createAgentScript } from '../testing/agent-script.js';
 import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { typologyFile } from '../testing/assistant-turns.js';
-import { changingRecord } from '../testing/changing-record.js';
+import { changingRecord, DISTURBED, disturbingEachRead } from '../testing/changing-record.js';
 import { el, exportMapping, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { parseMapping } from '../mapping/load.js';
@@ -86,6 +86,71 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run on the %s pack
     expect((await rig.result(runId)).statusCode).toBe(404);
     await rig.stop();
   });
+
+  it('ends as a failed run and not as lost access when the record cannot be read after a read was sent, and says that failure to whoever asks', async () => {
+    const { rig, record, release } = await held();
+    const runId = await rig.begin();
+    await vi.waitFor(() => expect(rig.gateCalls.length).toBeGreaterThan(0));
+    record.fail();
+    release();
+
+    expect(await endedRow(rig, runId)).toMatchObject({ state: 'failed', cause: 'dispatch-error', entries: [], leads: [] });
+    expect(deniedIn([...rig.durable, ...rig.app.events])).toEqual([]);
+    for (const url of [`${rig.url}/${runId}`, `${rig.url}/${runId}/result`]) {
+      const refused = await rig.app.app.inject({ url });
+      expect(refused.statusCode, refused.body).toBe(500);
+      expect(refused.json()).toMatchObject({ error: { code: 'INTERNAL_ERROR' } });
+    }
+
+    record.restore();
+    expect(await rig.status(runId)).toMatchObject({ state: 'failed', cause: 'dispatch-error' });
+    expect((await rig.result(runId)).statusCode).toBe(404);
+    await rig.stop();
+  });
+
+  /** A run whose first pattern call waits for the investigator: any share of the reads left is heavy. */
+  async function waiting() {
+    const sourceId = parseMapping(packMappingText(pack), 'neburyx.yaml').sources[0]?.id ?? '';
+    const record = changingRecord(sourceId);
+    const rig = await packRig(pack, { NEBURYX_AGENT_HEAVY_STEP_PERCENT: '1' }, undefined, undefined, { file: { text: packMappingText(pack), role: 'investigator', record: record.read } });
+    const runId = await rig.begin();
+    await vi.waitFor(() => expect(rig.store.rows.get(runId)?.state).toBe('waiting'), { timeout: 10_000, interval: 10 });
+    return { rig, record, runId };
+  }
+
+  it('ends a waiting run as failed and not as lost access when its own check cannot read the record', async () => {
+    const { rig, record, runId } = await waiting();
+    record.fail();
+
+    expect(await endedRow(rig, runId)).toMatchObject({ state: 'failed', cause: 'dispatch-error' });
+    expect(deniedIn([...rig.durable, ...rig.app.events])).toEqual([]);
+    record.restore();
+    expect((await rig.result(runId)).statusCode).toBe(404);
+    await rig.stop();
+  }, 20_000);
+
+  it.each(['fail', 'differ'] as const)('refuses the description of a waiting step and the decision on it whichever read of the record goes wrong (%s), leaves the step waiting and takes the decision afterwards', async (how) => {
+    const { rig, record, runId } = await waiting();
+    const url = `${rig.url}/${runId}/continuation`;
+    const refused = (answer: { statusCode: number; body: string; json: () => unknown }, nth: number) => {
+      expect(answer.statusCode, `read ${nth}: ${answer.body}`).toBe(DISTURBED[how].status);
+      expect(answer.json()).toMatchObject({ error: { code: DISTURBED[how].code } });
+      expect(rig.store.rows.get(runId)).toMatchObject({ state: 'waiting' });
+      expect(rig.store.rows.get(runId)?.waitDecision).toBeUndefined();
+    };
+
+    const described = await disturbingEachRead(record, how, () => rig.app.app.inject({ url }), refused);
+    expect(described.statusCode, described.body).toBe(200);
+    const { waitId } = described.json<{ waitId: string }>();
+    const decided = await disturbingEachRead(record, how, () => rig.app.app.inject({ method: 'POST', url, headers: { 'content-type': 'application/json' }, payload: { waitId, decision: 'decline' } }), refused);
+    expect(decided.statusCode, decided.body).toBe(202);
+    // the run goes on from the decision: it ends, or waits on its next heavy call
+    await vi.waitFor(() => expect(rig.store.rows.get(runId)?.wait?.id).not.toBe(waitId), { timeout: 10_000, interval: 10 });
+    expect(rig.store.rows.get(runId)?.cause).toBeUndefined();
+    expect(deniedIn([...rig.durable, ...rig.app.events])).toEqual([]);
+    expect(rig.events(runId).map((event) => event.action)).not.toContain('agent.run.decision-refused');
+    await rig.stop();
+  }, 20_000);
 
   it('gives no result when the record changes while the run is being closed', async () => {
     const sourceId = parseMapping(packMappingText(pack), 'neburyx.yaml').sources[0]?.id ?? '';

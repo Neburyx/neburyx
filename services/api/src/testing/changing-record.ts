@@ -13,12 +13,22 @@ export function changingRecord(sourceId = 'demo') {
     rules = next;
     failure = down;
   };
+  let once: { readonly at: number; readonly how: 'differ' | 'fail' } | undefined;
   const read: ReadRecordedRules = () => {
     reads += 1;
+    if (reads === once?.at) return once.how === 'fail' ? Promise.reject(new Error('the database is down')) : Promise.resolve({ [sourceId]: OTHER });
     return failure === undefined ? Promise.resolve(rules) : Promise.reject(failure);
   };
   return {
     read,
+    /** Makes the `nth` read from now, and no other, fail or find other rules. */
+    disturb: (nth: number, how: 'differ' | 'fail'): { readonly reached: () => boolean } => {
+      const at = reads + nth;
+      once = { at, how };
+      return { reached: () => reads >= at };
+    },
+    /** No read from now on is disturbed. */
+    calm: (): void => void (once = undefined),
     differ: (): void => set({ [sourceId]: OTHER }),
     restore: (): void => set({}),
     fail: (): void => set(rules, new Error('the database is down')),
@@ -26,4 +36,24 @@ export function changingRecord(sourceId = 'demo') {
     /** How often the record has been asked. */
     reads: (): number => reads,
   };
+}
+
+/** What each way of going wrong is answered with. */
+export const DISTURBED = {
+  fail: { status: 500, code: 'INTERNAL_ERROR' },
+  differ: { status: 503, code: 'SOURCE_UNAVAILABLE' },
+} as const;
+
+/**
+ * Sends with the first read of the record it makes going wrong, then with the second, and so on, until a send makes no further read. Each disturbed answer goes to `disturbedAnswer`, and the answer of the undisturbed send is given.
+ */
+export async function disturbingEachRead<T>(record: ReturnType<typeof changingRecord>, how: keyof typeof DISTURBED, send: () => Promise<T>, disturbedAnswer: (answer: T, nth: number) => void | Promise<void>): Promise<T> {
+  for (let nth = 1; nth < 200; nth += 1) {
+    const disturbed = record.disturb(nth, how);
+    const answer = await send();
+    record.calm();
+    if (!disturbed.reached()) return answer;
+    await disturbedAnswer(answer, nth);
+  }
+  throw new Error('the reads of the record have no end');
 }

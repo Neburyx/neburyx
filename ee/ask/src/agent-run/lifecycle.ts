@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AGENT_COUNT_QUALITIES, AGENT_RUN_EXPIRY_REASONS, type AgentStepOutcomeCode, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest, type SchemaReadsCost } from '@neburyx/contracts';
+import { AGENT_COUNT_QUALITIES, AGENT_RUN_EXPIRY_REASONS, type AgentStepOutcomeCode, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, rulesFailureOf, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest, type SchemaReadsCost } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -556,7 +556,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const controller = new AbortController();
     /** The start request with what it asks about the person built again for the run, so the run's checks ask about the person as they are when it asks, not as they were at the start. */
     const standing: StartRequest = { ...request, ...request.gateFor?.({ traceId: runTraceOf(id), signal: controller.signal }) };
-    const resolveNow = (): Promise<ScopeResolution> => deps.resolveScope(standing, input.investigationId).catch((): ScopeResolution => ({ status: 'not-available', fault: true }));
+    const resolveNow = (): Promise<ScopeResolution> => deps.resolveScope(standing, input.investigationId).catch((error: unknown): ScopeResolution => (rulesFailureOf(error) === undefined ? { status: 'not-available', fault: true } : { status: 'unavailable' }));
     const started = now();
     let usage: RunUsage = EMPTY_USAGE;
     const calls = new Map<string, Call[]>();

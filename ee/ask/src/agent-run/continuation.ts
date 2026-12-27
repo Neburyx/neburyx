@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentRunContinuationResponseSchema, agentRunDecisionRequestSchema, agentRunDecisionResponseSchema, agentRunStatusParamsSchema, agentRunStatusQuerySchema, type AgentRunContinuationResponse, type AgentRunDecisionRequest, type AgentRunDecisionResponse, type AgentRunStatusParams, type AuditEvent, type AuditSink, type AuditTransaction, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
+import { ExtensionRefusal, rethrowRulesFailure, agentRunContinuationResponseSchema, agentRunDecisionRequestSchema, agentRunDecisionResponseSchema, agentRunStatusParamsSchema, agentRunStatusQuerySchema, type AgentRunContinuationResponse, type AgentRunDecisionRequest, type AgentRunDecisionResponse, type AgentRunStatusParams, type AuditEvent, type AuditSink, type AuditTransaction, type ExtensionRequest, type ExtensionRoute } from '@neburyx/contracts';
 import { runTraceOf } from './audit-reader.js';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import type { RunRow } from './model.js';
@@ -23,7 +23,10 @@ type ContinuationCheck = { readonly ok: true; readonly row: RunRow & { readonly 
  * waiting on a wait whose window is open on the store's clock, held by a live owner and not decided by Cancel. Nothing is written.
  */
 async function checkContinuation(request: StartRequest, row: RunRow, resolveScope: AgentRunContinuationOptions['resolveScope'], store: AgentRunStore): Promise<ContinuationCheck> {
-  const current = await resolveScope(request, row.investigationId, row.mask).catch((): ScopeResolution => ({ status: 'not-available', fault: true }));
+  const current = await resolveScope(request, row.investigationId, row.mask).catch((error: unknown): ScopeResolution => {
+    rethrowRulesFailure(error);
+    return { status: 'not-available', fault: true };
+  });
   // nothing is recorded and the run is not ended here: its own check ends it
   if (current.status === 'unavailable') throw new ExtensionRefusal({ code: 'SOURCE_UNAVAILABLE', reason: 'unreachable' });
   if (current.status !== 'ok') return { ok: false, refusal: 'access', ...(current.status === 'not-available' && current.fault === true ? { fault: true as const } : {}) };

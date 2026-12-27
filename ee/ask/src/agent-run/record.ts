@@ -1,4 +1,4 @@
-import { ExtensionRefusal, isAccessChanged, isFault, type AgentRunEntry, type AgentRunLead } from '@neburyx/contracts';
+import { ExtensionRefusal, isAccessChanged, isFault, rethrowRulesFailure, type AgentRunEntry, type AgentRunLead } from '@neburyx/contracts';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
@@ -45,6 +45,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
     const current = await options.resolveScope(request, investigationId, row.mask).catch((error: unknown) => {
       // a record that could not be checked is not one that stopped being valid
       if (isAccessChanged(error) || isFault(error)) throw error;
+      rethrowRulesFailure(error);
       return { status: 'not-available' as const };
     }).then(decidedOf);
     // the record is valid still: it cannot be read now
@@ -77,6 +78,7 @@ export function createRunListBindings(options: RunListBindingsOptions) {
       current = decidedOf(await options.resolveScope(request, row.investigationId, row.mask));
     } catch (error) {
       if (isAccessChanged(error) || isFault(error)) throw error;
+      rethrowRulesFailure(error);
       return { ok: false, code: 'UNRESOLVED' };
     }
     if (current.status === 'unavailable') return { ok: false, code: 'UNRESOLVED' };

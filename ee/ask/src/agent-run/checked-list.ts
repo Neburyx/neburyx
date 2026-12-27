@@ -26,6 +26,7 @@ import {
   type SavedCheckedListResponse,
   withheldByPolicy,
   type AuditSink,
+  rethrowRulesFailure,
 } from '@neburyx/contracts';
 import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { hasResultOf, stepStateOf, type EndedState, type RunRow, type StepCount, type StepState, type SummaryEntry, RUN_PATTERNS } from './model.js';
@@ -530,6 +531,7 @@ async function reauthorized(request: ExtensionRequest, row: RunRow): Promise<Dis
     const checked = await listKeysNow(request, row, keysOf(row.entries));
     return checked === 'source-changed' ? { bindings: 'stale' } : { bindings: 'current', ...checked };
   } catch (caught) {
+    rethrowRulesFailure(caught);
     throw codeOf(caught) === undefined ? UNREADABLE() : caught;
   }
 }
