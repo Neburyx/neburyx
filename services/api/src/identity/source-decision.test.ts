@@ -218,7 +218,9 @@ describe('every entry point asks the one resolver', () => {
     const refused = await rig.download(id);
     // an answer the application cannot honor is no loss of access, so the file stays
     expect([refused.statusCode, refused.json()]).toMatchObject([500, { error: { code: 'INTERNAL_ERROR' } }]);
-    expect((await rig.app.inject({ url: '/v1/test/readable' })).json()).toEqual({ readable: false });
+    // an answer that cannot be honored has refused nothing that a route may act on, so the extension is given a fault
+    const unanswered = await rig.app.inject({ url: '/v1/test/readable' });
+    expect([unanswered.statusCode, unanswered.json()]).toMatchObject([500, { error: { code: 'INTERNAL_ERROR' } }]);
     unreadable = false;
     expect((await rig.download(id)).statusCode).toBe(200);
     await rig.stop();

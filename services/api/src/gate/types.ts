@@ -319,6 +319,8 @@ export interface GateRequest {
   readonly notHeld?: readonly EntityKeyRef[];
   /** A log the read is added to when it returns; only a read made for a capture is given one. The read then commits its read-only transaction to give the bookmark of its context. */
   readonly readLog?: ReadLog;
+  /** As the grant check's own: a policy that could not answer fails the read and records no refusal. */
+  readonly unanswered?: 'fault';
   /** The request names a type of the source that is hidden from the person: a refusal of it as invalid or not there is recorded `denied`. It changes no answer. */
   readonly namesHidden?: boolean;
 }

@@ -83,6 +83,7 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
   const principal = system ? request.principal : await personOfRead(request.principal);
   // decided before the validate stage, which refuses a request that could use a masked property as an oracle
   const decision = system ? undefined : await decisionFor(deps, { ...request, principal });
+  if (request.unanswered === 'fault' && decision?.allowed === false && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
   if (decision?.allowed === true) noteSourceOf(principal, request.sourceId, deps.catalog.find(request.templateId)?.auditAction ?? FALLBACK_AUDIT_ACTION);
   // a refused decision refuses the read at authorize; until then it is masked
   const policyMasks = decision !== undefined && (!decision.allowed || decision.maskSensitive);

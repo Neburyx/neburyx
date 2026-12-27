@@ -30,7 +30,7 @@ export async function storeThreadDelivery(durable: () => AuditSink | undefined, 
  */
 export async function requireThreadSource(request: ExtensionRequest, action: string, scope: { readonly id: string; readonly sourceId: string }): Promise<void> {
   if (request.sourceGranted === undefined) throw new ExtensionRefusal({ code: 'ASK_UNSUPPORTED', reason: 'not-in-this-edition' });
-  if (await request.sourceGranted(scope.sourceId)) return;
+  if (await request.sourceGranted(scope.sourceId, action)) return;
   const event: AuditEvent = { actorId: request.principalId, actorRole: request.principalRole, action, result: 'denied', sourceId: scope.sourceId, investigationId: scope.id, traceId: request.traceId };
   await request.audit.record(event).catch(() => undefined);
   throw new ExtensionRefusal({ code: 'NOT_FOUND' });

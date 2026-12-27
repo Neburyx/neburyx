@@ -1068,6 +1068,30 @@ describe('an approval made under other access, or for a source since changed', (
     expect((await sendOf(rig, prepared.approvalToken, { mask: false })).statusCode).toBe(200);
   });
 
+  it('reads nothing that is sent, whichever decision of the send the policy cannot make, and leaves the approval to be sent', async () => {
+    reset();
+    // how many decisions are still made before every later one fails
+    const made = { left: Number.POSITIVE_INFINITY };
+    const inner = revealingPolicy();
+    const decide = inner.decideSource as NonNullable<PolicyProvider['decideSource']>;
+    const policy: PolicyProvider = { ...inner, decideSource: (request) => (made.left-- > 0 ? decide(request) : (Promise.resolve({ allowed: false, reason: 'policy-unavailable' }) as ReturnType<typeof decide>)) };
+    const rig = await started({ policy, person: () => signedIn() });
+    const prepared = await prepare(rig);
+    let faults = 0;
+    for (let left = 0; left < 12; left += 1) {
+      made.left = left;
+      const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+      made.left = Number.POSITIVE_INFINITY;
+      if (response.statusCode === 200) break;
+      faults += 1;
+      expect([left, response.statusCode, errorOf(response).code]).toEqual([left, 500, 'INTERNAL_ERROR']);
+      expect(standin.requests).toEqual([]);
+      expect([...rig.queued, ...rig.durable].filter((event) => event.result === 'denied')).toEqual([]);
+    }
+    expect(faults).toBeGreaterThan(1);
+    expect(standin.requests).toHaveLength(1);
+  });
+
   it('is sent, with no sign-in, when it records no access, as before', async () => {
     reset();
     const rig = await started();

@@ -177,4 +177,41 @@ describe('a waiting run whose source the policy cannot decide on', () => {
     expect((await confirm()).statusCode).toBe(202);
     await rig.stop();
   });
+
+  it('is a fault whichever decision of a request the policy cannot make, the first of them made', async () => {
+    const [pack] = PACKS;
+    if (pack === undefined) throw new Error('no pack');
+    // how many decisions are still made before every later one fails
+    const made = { left: Number.POSITIVE_INFINITY };
+    const base = communitySeams().policy;
+    const policy = { ...base, authorizeSource: (request: Parameters<typeof base.authorizeSource>[0]) => (made.left-- > 0 ? base.authorizeSource(request) : (Promise.resolve({ allowed: false, reason: 'policy-unavailable' }) as ReturnType<typeof base.authorizeSource>)) };
+    const rig = await packRig(pack, { NEBURYX_AGENT_HEAVY_STEP_PERCENT: '1' }, undefined, undefined, { policy });
+    const runId = await rig.begin();
+    await vi.waitFor(() => expect(rig.runs().waiting(runId)).toBeDefined(), { timeout: 10_000, interval: 10 });
+    const url = `${rig.url}/${runId}/continuation`;
+    const { waitId } = (await rig.app.app.inject({ url })).json() as { waitId: string };
+    const sent = [
+      () => rig.app.app.inject({ url: `${rig.url}/${runId}` }),
+      () => rig.app.app.inject({ url }),
+      () => rig.app.app.inject({ method: 'POST' as const, url, headers: { 'content-type': 'application/json' }, payload: { waitId, decision: 'confirm' } }),
+    ];
+    for (const send of sent) {
+      let faults = 0;
+      let answered = false;
+      for (let left = 1; left < 12 && !answered; left += 1) {
+        made.left = left;
+        const answer = await send();
+        made.left = Number.POSITIVE_INFINITY;
+        answered = answer.statusCode < 300;
+        if (answered) continue;
+        faults += 1;
+        expect([left, answer.statusCode, answer.json()]).toMatchObject([left, 500, { error: { code: 'INTERNAL_ERROR' } }]);
+        expect(rig.runs().waiting(runId), `after ${String(left)} decisions`).toBeDefined();
+        expect(rig.durable.filter((event) => event.result === 'denied')).toEqual([]);
+      }
+      expect(answered).toBe(true);
+      expect(faults).toBeGreaterThan(0);
+    }
+    await rig.stop();
+  });
 });

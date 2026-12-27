@@ -19,6 +19,9 @@ import { communityAskClassifier, communityCaseSummarizer } from '../seams/commun
 import { masksByPolicy, type PolicyProvider, type Principal } from '../seams/seams.js';
 import { confirmedStream, createStreamWriter, wantsStream } from './stream.js';
 import { keepingDecisions, sourceDecisionOf, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { noteSourceOf } from '../identity/request-sources.js';
+import { policyAnswer } from '../registry/readable-sources.js';
+import { SOURCE_READ_AUDIT_ACTION } from '../graph/elements-reader.js';
 import type { RouteCatalogs } from '../registry/route-catalogs.js';
 
 /** What a download route hands over, whatever its own schema allows: bytes, a plain file name and a media type, so no header is made from anything else. */
@@ -209,7 +212,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             const unmarkedRunner = signal === undefined ? undefined : mount.askRunnerFor?.({ principal, traceId, signal, ...(look === undefined ? {} : { confirmPerson: look }) });
             const askRunner = unmarkedRunner === undefined ? undefined : markAskRunner(unmarkedRunner);
             return {
-              ...(mount.idempotency === undefined ? {} : { policyVersion: sourceVersionFor(mount.idempotency, principal), sourceReadable: sourceReadableOf(mount.idempotency, principal), mayReveal: mayRevealOf(mount.idempotency, principal), sourceGranted: sourceGrantedOf(mount.idempotency, principal, () => request.log.warn({ event: 'identity.source_check_failed' }, 'whether the person may read the source could not be read; the request is not run')), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
+              ...(mount.idempotency === undefined ? {} : { policyVersion: sourceVersionFor(mount.idempotency, principal), sourceReadable: sourceReadableOf(mount.idempotency, principal), mayReveal: mayRevealOf(mount.idempotency, principal), sourceGranted: sourceGrantedOf(mount.idempotency, principal, route.refusalAction ?? SOURCE_READ_AUDIT_ACTION, () => request.log.warn({ event: 'identity.source_check_failed' }, 'whether the person may read the source could not be read; the request is not run')), policyMasks: policyMasksOf(mount.idempotency.policy, principal) }),
               ...(askSourceReadable === undefined ? {} : { askSourceReadable }),
               ...(askPatterns === undefined ? {} : { askPatterns }),
               ...(askPatternFind === undefined ? {} : { askPatternFind }),
@@ -425,47 +428,45 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
 
 const policyMasksOf = (policy: PolicyProvider, principal: Principal) => async (): Promise<boolean> => !hasRevealPermit(principal) && masksByPolicy(policy, principal);
 
-/** The decision the source members of an extension answer from. Whatever the policy throws is a fault, so that no code of a thrown error reads as a decision about the person. */
-const decisionFor = (idempotency: ExtensionIdempotency, principal: Principal, sourceId: string): ReturnType<typeof sourceDecisionOf> =>
-  sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf).catch(() => {
-    throw new AppError('INTERNAL_ERROR');
-  });
+/** The decision for a member of a request whose "no" takes something from the person: a policy that could not answer has refused nothing, so it is a fault of the request. */
+async function answeredDecisionOf(idempotency: ExtensionIdempotency, principal: Principal, sourceId: string) {
+  const decision = await policyAnswer(() => sourceDecisionOf(idempotency.policy, { principal, sourceId }, idempotency.declaredTypesOf));
+  if (!decision.allowed && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
+  return decision;
+}
 
 /** Whether the person may read a source now, by the rule a replay is checked by: the source is configured and the policy allows it. */
 function sourceReadableOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
   return async (sourceId) => {
     // asked first, so that a policy that fails is a fault for a source no longer configured too
-    const decision = await decisionFor(idempotency, principal, sourceId);
+    const decision = await answeredDecisionOf(idempotency, principal, sourceId);
     return decision.allowed && (await idempotency.stillReadable(sourceId));
   };
 }
 
 function mayRevealOf(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<boolean> {
   return async (sourceId) => {
-    const decision = await decisionFor(idempotency, principal, sourceId);
+    const decision = await answeredDecisionOf(idempotency, principal, sourceId);
     // a person nothing masks reads the values with no grant to reveal them
     return decision.allowed && (!decision.maskSensitive || decision.mayReveal === true);
   };
 }
 
-/** A policy that could not answer has refused nothing: it is a fault of the request, so that nothing is taken from the person for it. */
-function sourceGrantedOf(idempotency: ExtensionIdempotency, principal: Principal, unanswered: () => void): (sourceId: string) => Promise<boolean> {
-  return async (sourceId) => {
-    const decision = await decisionFor(idempotency, principal, sourceId).catch((error: unknown) => {
+/** A source the request is let at by its grant alone is noted, so that a grant lost before the answer is answered as for any source lost. */
+function sourceGrantedOf(idempotency: ExtensionIdempotency, principal: Principal, routeAction: string, unanswered: () => void): (sourceId: string, action?: string) => Promise<boolean> {
+  return async (sourceId, action = routeAction) => {
+    const decision = await answeredDecisionOf(idempotency, principal, sourceId).catch((error: unknown) => {
       unanswered();
       throw error;
     });
-    if (!decision.allowed && decision.reason === 'policy-unavailable') {
-      unanswered();
-      throw new AppError('INTERNAL_ERROR');
-    }
+    if (decision.allowed) noteSourceOf(principal, sourceId, action);
     return decision.allowed;
   };
 }
 
 function sourceVersionFor(idempotency: ExtensionIdempotency, principal: Principal): (sourceId: string) => Promise<string> {
   return async (sourceId) => {
-    const decision = await decisionFor(idempotency, principal, sourceId);
+    const decision = await answeredDecisionOf(idempotency, principal, sourceId);
     if (!decision.allowed) throw new AppError('ACCESS_DENIED');
     // a route held to one decision is refused here too when only what is hidden changed, which the version alone does not say
     holdDecision(sourceId, { restriction: restrictionOf(decision), policyVersion: decision.policyVersion });

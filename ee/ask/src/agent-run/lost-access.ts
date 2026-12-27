@@ -5,7 +5,7 @@ export const RUN_CANCEL_ACTION = 'agent.run.cancel';
 
 async function requireGrant(request: ExtensionRequest, investigation: { readonly id: string; readonly sourceId: string }, refused: Pick<AuditEvent, 'action' | 'resourceType' | 'resourceRef'>): Promise<void> {
   if (request.sourceGranted === undefined) throw new Error('the request cannot tell whether the source is granted');
-  if (await request.sourceGranted(investigation.sourceId)) return;
+  if (await request.sourceGranted(investigation.sourceId, refused.action)) return;
   const event: AuditEvent = { actorId: request.principalId, actorRole: request.principalRole, result: 'denied', sourceId: investigation.sourceId, investigationId: investigation.id, traceId: request.traceId, ...refused };
   await request.audit.record(event).catch(() => request.audit.failed?.(event));
   throw new ExtensionRefusal({ code: 'NOT_FOUND' });

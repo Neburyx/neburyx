@@ -221,8 +221,8 @@ export interface ExtensionRequest {
   readonly sourceReadable?: (sourceId: string) => Promise<boolean>;
   /** Whether the policy lets the caller read the source without the mask now: nothing masks them, or they may turn the mask off. Asks for no values and records nothing. */
   readonly mayReveal?: (sourceId: string) => Promise<boolean>;
-  /** Whether the caller holds the grant of the source now, whether or not it is still configured: for what was stored about a source that has been removed. Reads no source and records nothing. */
-  readonly sourceGranted?: (sourceId: string) => Promise<boolean>;
+  /** Whether the caller holds the grant of the source now, whether or not it is still configured: for what was stored about a source that has been removed. Reads no source and records nothing. A grant that is lost before the answer is recorded under `action`, else under the action of the route. */
+  readonly sourceGranted?: (sourceId: string, action?: string) => Promise<boolean>;
   /**
    * The elements of a view read again through the gate, for the caller and this request: the investigation must be the caller's and for the source, or the read is `NOT_FOUND`, as is a source the caller may not read. The references are
    * read through the reader the exports use, with the mask of the request: what the person may not export is left out, and the answer says how many references did not resolve, whether anything was left out and how many relationships are not yet retrieved.

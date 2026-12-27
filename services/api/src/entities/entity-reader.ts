@@ -73,6 +73,7 @@ async function readThroughGate(gate: Gate, request: EntityReadRequest) {
       params: { entityType: request.entityType, stableId: request.stableId },
       limit: ONE_ROW,
       mask: request.mask,
+      ...(request.unanswered === undefined ? {} : { unanswered: request.unanswered }),
       ...(request.plannedFrom === undefined ? {} : { plannedFrom: request.plannedFrom }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
     });

@@ -441,6 +441,30 @@ describe('a start refused for a run already in progress, to a person whose acces
   });
 });
 
+describe('an ended run asked to stop by a person whose grant of the source goes while the request runs', () => {
+  const HOLDER = { ...LOCAL_PRINCIPAL, ...grantedOn(false) };
+  const WITHDRAWN = { ...HOLDER, grantsVersion: (HOLDER.grantsVersion ?? 0) + 1, grants: [] };
+
+  it('is as one that is not there, with one denied event under the action of a cancel', async () => {
+    const person = { withdrawn: false };
+    // each request has a person of its own, as a signed-in one has
+    const own = () => Promise.resolve({ ...HOLDER });
+    const rig = await agentRig({ policy: revealingPolicy(), principals: { resolve: own, current: own, again: () => Promise.resolve(person.withdrawn ? WITHDRAWN : HOLDER) } });
+    try {
+      const { runId } = (await rig.start()).json() as { runId: string };
+      await rig.ended(runId);
+      const cancel = () => rig.rig.app.inject({ method: 'POST', url: `${rig.url}/${runId}/cancel`, headers: { 'content-type': 'application/json' }, payload: {} });
+      expect((await cancel()).json()).toMatchObject({ outcome: 'already-ended' });
+      person.withdrawn = true;
+      rig.rig.events.length = 0;
+      expectRefusal(await cancel(), 404, 'NOT_FOUND', false);
+      expect(rig.rig.events.filter((event) => event.result === 'denied').map((event) => [event.action, event.sourceId])).toEqual([['agent.run.cancel', SOURCE]]);
+    } finally {
+      await rig.stop();
+    }
+  });
+});
+
 describe('a start by a person the policy masks', () => {
   it.each([[{}], [{ mask: false }]])('that asks %j makes a masked run: its reads through the gate and its record carry the mask', async (asked) => {
     const scopes: boolean[] = [];

@@ -154,7 +154,7 @@ export function createAgentRunDecisionRoute(options: AgentRunDecisionOptions): E
         throw answer;
       };
       if (request.sourceGranted === undefined) throw new Error('the request cannot tell whether the source is granted');
-      if (!(await request.sourceGranted(row.sourceId))) return refuse('access', new ExtensionRefusal({ code: 'NOT_FOUND' }));
+      if (!(await request.sourceGranted(row.sourceId, RUN_DECISION_REFUSED_ACTION))) return refuse('access', new ExtensionRefusal({ code: 'NOT_FOUND' }));
       const checked = await checkContinuation(request, row, options.resolveScope, options.store);
       if (!checked.ok) return refuse(checked.refusal, refusalOf(checked.refusal), checked.fault);
       if (checked.row.wait.id !== waitId || checked.row.waitDecision !== undefined) return refuse('unavailable');
