@@ -228,10 +228,21 @@ describe('what a restricted viewer is told of a partly screened element that is 
     const run = runOf([partly('left-out', 2), partly('first', 1), partly('past-cap', 1), partly('none', 0), partly('masked-now', 1)], { matchCap: 1 });
     const { ask, screeningId } = setup(run);
     const read = (_scope: ElementsScope, refs: ElementRefs) => Promise.resolve(reading(refs.entities.map((entity) => nodeOf(entity.stableId, entity.stableId === 'masked-now' ? ['label'] : []))));
-    const restricted: ExtensionRequest['checkStored'] = (_scope, copies) => Promise.resolve({ restricted: true, sourceChanged: false, copies: copies.map((_, at) => (at === 0 ? ('unchecked' as const) : ('checked' as const))) });
+    const restricted: ExtensionRequest['checkStored'] = (_scope, copies) =>
+      Promise.resolve({ restricted: true, sourceChanged: false, copies: copies.map((_, at) => (at === 0 ? ('unchecked' as const) : ('checked' as const))), nodes: copies.slice(1).flatMap((copy) => copy.entities.map((entity) => nodeOf(entity.stableId, entity.stableId === 'masked-now' ? ['label'] : []))) });
     const shown = screeningResponseSchema.parse(await ask(screeningId, requestOf(read, { checkStored: restricted })));
     expect(shown.elements.map((item) => [item.key, item.state, item.matches.length, item.matchedCount])).toEqual([[key('first'), 'partly-screened', 1, 1], [key('past-cap'), 'partly-screened', 0, 1], [key('none'), 'partly-screened', 0, 0], [key('masked-now'), 'skipped', 0, 0]]);
     expect(shown.coverage).toEqual({ complete: true });
+  });
+});
+
+describe('a check of stored copies that answers a restricted viewer without the entities it read', () => {
+  it('is refused, and nothing is read a second time', async () => {
+    const { ask, screeningId } = setup(runOf([matched('a')]));
+    const seen: Seen = { scopes: [], refs: [] };
+    const bare: ExtensionRequest['checkStored'] = (_scope, copies) => Promise.resolve({ restricted: true, sourceChanged: false, copies: copies.map(() => 'checked' as const) });
+    await expect(ask(screeningId, requestOf(everyone(), { checkStored: bare }, seen))).rejects.toThrow('no entities');
+    expect(seen.refs).toEqual([]);
   });
 });
 
@@ -489,7 +500,8 @@ describe('a screening read by a person from whom a type is hidden', () => {
     const rig = await applicationOf(runOf([demoMatched('widget-first')]));
     Object.assign(rig.held, { hidden: true, vanishing: true });
     const shown = (await rig.read()).shown();
-    expect(shown.elements.map((item) => [item.state, item.skipReason])).not.toContainEqual(['skipped', 'unavailable']);
+    expect(shown.elements.map((item) => [item.key, item.state, item.matches.map((found) => found.entryId)])).toEqual([[entityViewKey(demoRef('widget-first')), 'screened', ['e-widget-first']]]);
+    expect([rig.admitted.length, rig.held.loads]).toEqual([1, 1]);
     await rig.stop();
   });
 

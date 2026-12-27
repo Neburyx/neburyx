@@ -83,8 +83,10 @@ async function stillHeld(request: ExtensionRequest, scope: { readonly investigat
   const { restricted, sourceChanged, copies, nodes } = await request.checkStored({ ...scope, rejectUnfinished: true }, held.map(({ copy }) => copy));
   if (sourceChanged) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
   if (!restricted) return { restricted, elements };
+  // a second read could find fewer than the check did and name an element the person may no longer see, so there is none
+  if (nodes === undefined) throw new Error('the check of stored copies gave no entities');
   const named = ({ entities, relationships }: StoredElements): boolean => entities.length + relationships.length > 0;
-  return { restricted, elements: held.filter(({ copy }, at) => named(copy) && copies[at] === 'checked').map(({ element }) => element), ...(nodes === undefined ? {} : { read: nodes }) };
+  return { restricted, elements: held.filter(({ copy }, at) => named(copy) && copies[at] === 'checked').map(({ element }) => element), read: nodes };
 }
 
 /** The size and coverage of what is shown: the counts of the elements as they read now, and the matches of the elements still shown as findings. The figures of the run itself (the cap, the comparisons, whether it finished) stand. */
