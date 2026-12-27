@@ -46,6 +46,12 @@ const linksOf = (count: number, ends: (at: number) => readonly [ElementRef, Elem
     return { entities: [], relationships: [{ sourceId: 'demo', aggregate: { type: 'paid', from, to } }] };
   });
 
+const storedOf = (count: number): StoredElements['relationships'] => Array.from({ length: count }, (_, at) => ({ sourceId: 'demo', type: 'paid', from: 'P-1', to: 'P-2', stableId: `R-${at}` }));
+const aggregatesBesideOneDerived = (count: number): StoredElements['relationships'] => [
+  ...Array.from({ length: count }, (_, at) => ({ sourceId: 'demo', aggregate: { type: `paid-${at}`, from: person(1), to: person(2) } })),
+  { sourceId: 'demo', derived: { ruleId: 'linked', from: person(1), to: person(2) } },
+];
+
 describe('whether copies kept of an investigation may still be served', () => {
   it('asks nothing with no sign-in', async () => {
     const { of, views, reads } = rig({ state: 'removed', restriction: HIDING });
@@ -165,5 +171,16 @@ describe('whether copies kept of an investigation may still be served', () => {
     const { of, reads } = rig({ restriction: HIDING });
     expect((await of(UNDER, entitiesOf(301))).copies).toEqual(Array.from({ length: 301 }, () => 'checked'));
     expect(reads).toHaveLength(4);
+  });
+
+  it.each([
+    ['300 stored relationships', storedOf(300), 'checked'],
+    ['301 stored relationships', storedOf(301), 'unchecked'],
+    ['99 aggregated edges and a derived one', aggregatesBesideOneDerived(99), 'checked'],
+    ['100 aggregated edges and a derived one', aggregatesBesideOneDerived(100), 'unchecked'],
+  ])('holds one copy of %s to its limit', async (_label, relationships, answer) => {
+    const { of, reads } = rig({ restriction: HIDING });
+    expect((await of(UNDER, [{ entities: [], relationships }])).copies).toEqual([answer]);
+    expect(reads.length > 0).toBe(answer === 'checked');
   });
 });
