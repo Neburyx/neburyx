@@ -7,6 +7,7 @@ import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { createMemoryAssistantThreadStore } from './thread-store.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { TURN_BOOKKEEPING_FIELDS, bookkeepingAnswerOf } from './turn-classification.js';
+import { presentThread } from './thread-present.js';
 import { TURN_CLOSED_ACTION, noteTurnStarted, withTurnAudit } from './turn-audit.js';
 
 afterAll(removeAskFolders);
@@ -92,6 +93,52 @@ describe('the closing event of an assistant turn, stored before the answer is re
     expect(runs.runs[0]?.outcome).toBe('failed');
     expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
     expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+  });
+
+  const keptBy = async (look: Error, over: Partial<RigOptions> = {}) => {
+    const threads = createMemoryAssistantThreadStore();
+    const runs = createMemoryAssistantRunStore();
+    const r = await rig({ reply: SHARED, threadStore: threads, records: immediate, runStore: runs, ...over });
+    const request = r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, confirmBeforeKeeping: () => Promise.reject(look) });
+    const thrown = await failure(r.route.handler(request));
+    await settle();
+    return { r, runs, thrown, turns: (await threads.read(INVESTIGATION, PERSON, 10)).turns, read: await threads.read(INVESTIGATION, PERSON, 10) };
+  };
+
+  it('keeps no reply text and no turn where the last look says the source is gone', async () => {
+    const refusal = new ExtensionRefusal({ code: 'NOT_FOUND' });
+    const { thrown, runs, turns } = await keptBy(refusal);
+    expect(thrown).toBe(refusal);
+    expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+    expect(turns).toEqual([]);
+  });
+
+  it('keeps no reply text of a turn whose access could not be read at the last look, and keeps the turn without its answer, saying so', async () => {
+    const unread = new Error('the person could not be read');
+    const { r, thrown, runs, turns, read } = await keptBy(unread);
+    expect(thrown).toBe(unread);
+    expect(closedEvents(r)).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'internal' }) }) })]);
+    expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+    expect(turns).toEqual([expect.objectContaining({ route: 'ask', outcome: 'answered', cause: 'access-unchecked', stored: expect.objectContaining({ question: BODY.message }), held: { entities: [], citationRefs: [] } })]);
+    expect(turns[0]?.stored).not.toHaveProperty('answer');
+    expect(presentThread(read, false, undefined, false, 'none').turns).toEqual([expect.objectContaining({ question: BODY.message, unchecked: true })]);
+    for (const absent of ['cause', 'intent', 'citedElements', 'steps', 'answer']) expect(presentThread(read, false, undefined, false, 'none').turns[0]).not.toHaveProperty(absent);
+  });
+
+  it('keeps no reply text of a turn that failed after a reply, where the look before the record is written is refused or cannot be made', async () => {
+    for (const look of [new ExtensionRefusal({ code: 'UNAUTHENTICATED' }), new Error('the person could not be read')]) {
+      const runs = createMemoryAssistantRunStore();
+      const r = await rig({ reply: SHARED, runThrows: new Error('boom'), runStore: runs });
+      expect(await failure(r.route.handler(r.request(BODY, { confirmBeforeKeeping: () => Promise.reject(look) })))).toMatchObject({ message: 'boom' });
+      expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
+      expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
+    }
+    const runs = createMemoryAssistantRunStore();
+    const r = await rig({ reply: SHARED, runThrows: new Error('boom'), runStore: runs });
+    await failure(r.route.handler(r.request(BODY, { confirmBeforeKeeping: () => Promise.resolve() })));
+    expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(true);
   });
 
   it('keeps no reply text of the run record of a turn a refused look stopped before its end', async () => {

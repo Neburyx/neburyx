@@ -25,6 +25,7 @@ import { bookkeepingAnswerOf } from './turn-classification.js';
 import { createTurnRun, type CallRecord, type TurnRun, type TurnRunDeps } from './turn-run.js';
 import type { AssistantContextTurn } from './thread-store.js';
 import { bindingsApproved, storedAnswerOf } from './thread-answer.js';
+import { ACCESS_UNCHECKED_CAUSE } from './thread-present.js';
 import { classifyItem, type ClassifyContext, type Provenance } from './sensitive-items.js';
 import { openTurnThread, type TurnThread, type TurnThreadDeps } from './turn-thread.js';
 
@@ -86,7 +87,15 @@ interface TurnNotes {
   /** That the reads being made are made again after a decision; and the record of the waiting turn this turn goes on from. */
   replaying?: boolean;
   resumes?: string;
+  /** Why the last look before keeping did not succeed: the person's access has changed, or it could not be read. */
+  unconfirmed?: Unconfirmed;
+  /** The answer the handler made where that look could not be made: the thread keeps the turn without it. */
+  unshown?: AssistantTurnAnswer;
 }
+
+type Unconfirmed = 'changed' | 'unread';
+
+const unconfirmedBy = (error: unknown): Unconfirmed => (error instanceof ExtensionRefusal ? 'changed' : 'unread');
 
 const scope = new AsyncLocalStorage<TurnNotes>();
 
@@ -485,6 +494,8 @@ function storeThread(request: ExtensionRequest, notes: TurnNotes, ending: Ending
   // a summary that could not be used, or a turn refused because the access changed, leaves nothing in the thread, even when the turn had been placed on a route
   if (ending.cause === 'summary-invalid' || ending.cause === 'read-access-changed') return;
   const text = textOf(request, notes, kept, outcome);
+  // nothing that was read is named for a turn whose access could not be checked
+  const unread = ending.cause === ACCESS_UNCHECKED_CAUSE;
   if (text === undefined) {
     notes.thread.refused('binding');
     return;
@@ -498,8 +509,8 @@ function storeThread(request: ExtensionRequest, notes: TurnNotes, ending: Ending
     questionHash: notes.questionHash ?? '',
     ...(intent === undefined ? {} : { intent }),
     ...(notes.templateId === undefined ? {} : { templateId: notes.templateId }),
-    entities: notes.entities ?? [],
-    citationRefs: citationRefsOf(notes, outcome),
+    entities: unread ? [] : (notes.entities ?? []),
+    citationRefs: unread ? [] : citationRefsOf(notes, outcome),
     steps: notes.steps ?? 0,
     ...(notes.calls === 0 || notes.modelRef === undefined ? {} : { modelRef: notes.modelRef }),
     ...(notes.calls === 0 || notes.promptVersion === undefined ? {} : { promptVersion: notes.promptVersion }),
@@ -507,6 +518,15 @@ function storeThread(request: ExtensionRequest, notes: TurnNotes, ending: Ending
     ...(notes.run === undefined ? {} : { runId: notes.run.id }),
     ...text,
   });
+}
+
+/** A turn that had its answer when the person could not be read keeps its question and says the answer was not checked. */
+function storeUnchecked(request: ExtensionRequest, notes: TurnNotes, made: AssistantTurnAnswer, error: unknown): void {
+  const ending = endingOf(notes, made);
+  if (ending.cause === 'summary-invalid' || (ending.outcome !== 'answered' && ending.outcome !== 'refused')) return;
+  // a client that gave up leaves nothing; a look before a part of a stream stops the turn with its own failure
+  if (request.signal.aborted && request.signal.reason !== error) return;
+  storeThread(request, notes, { ...ending, cause: ACCESS_UNCHECKED_CAUSE }, { error });
 }
 
 /** Whether the turn was stopped because the person's access is no longer the one it was made under. */
@@ -554,10 +574,11 @@ async function close(request: ExtensionRequest, options: TurnAuditOptions, notes
     notes.eventLost ??= TURN_CLOSED_ACTION;
     return false;
   }
-  // the replies were made from what was read: none is kept for access that has changed or ended, whether a check of the turn, the look at its person or a read of its own found it
+  // the replies were made from what was read: none is kept unless the person's access was checked, nor for access that has changed or ended, whether a check of the turn, the look at its person or a read of its own found it
   const lost = notes.access?.differs === true || ending?.cause === 'read-access-changed' || lostAccess(request, outcome) || ('error' in outcome && gateCodeOf(outcome.error) === 'NOT_FOUND');
-  notes.run?.settle(!lost);
-  if (ending !== undefined) storeThread(request, notes, ending, outcome);
+  notes.run?.settle(notes.unconfirmed === undefined && !lost);
+  if (notes.unconfirmed === 'unread' && notes.unshown !== undefined && 'error' in outcome) storeUnchecked(request, notes, notes.unshown, outcome.error);
+  else if (ending !== undefined) storeThread(request, notes, ending, outcome);
   return true;
 }
 
@@ -595,10 +616,21 @@ export function withTurnAudit(options: TurnAuditOptions, handler: (request: Exte
       answer = await scope.run(notes, async () => {
         const made = await handler(request);
         // checks still queued for parts of a stream may not have answered yet: the turn is closed and kept only for the person as they are now
-        await request.confirmBeforeKeeping?.();
+        try {
+          await request.confirmBeforeKeeping?.();
+        } catch (error) {
+          notes.unconfirmed = unconfirmedBy(error);
+          notes.unshown = made;
+          throw error;
+        }
         return made;
       });
     } catch (error) {
+      // a turn that failed after a reply still holds the reply for its record, which is a text made from what was read
+      if (notes.unconfirmed === undefined && notes.calls > 0 && !lostAccess(request, { error })) {
+        const unconfirmed = await request.confirmBeforeKeeping?.().then(() => undefined, unconfirmedBy);
+        if (unconfirmed !== undefined) notes.unconfirmed = unconfirmed;
+      }
       // a turn that ended in an error released no data: its event is stored, or counted, and the error goes on as it was
       await close(request, options, notes, { error });
       await refuse(request, options, notes, true);

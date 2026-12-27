@@ -30,9 +30,10 @@ const calledFromTheStream = (): boolean => {
 async function started() {
   const person: { now: Principal | undefined } = { now: STARTED };
   const events: AuditEvent[] = [];
-  const hooks: { onStored: (event: AuditEvent) => void } = { onStored: () => undefined };
+  const hooks: { onStored: (event: AuditEvent) => void; rejects: (event: AuditEvent) => boolean } = { onStored: () => undefined, rejects: () => false };
   const sink: AuditSink = {
     record: (event) => {
+      if (hooks.rejects(event)) return Promise.reject(new Error('the event cannot be written'));
       events.push(event);
       hooks.onStored(event);
       return Promise.resolve();
@@ -48,6 +49,14 @@ async function started() {
       if (stored(event)) person.now = to;
     };
   };
+  /** From that event on, the person cannot be read; `readable` ends it. */
+  const unreadableWhen = (stored: (event: AuditEvent) => boolean): { readonly readable: () => void } => {
+    hooks.onStored = (event) => {
+      if (stored(event)) delivery.look = () => Promise.reject(new Error('the person could not be read'));
+    };
+    return { readable: () => void (delivery.look = () => undefined) };
+  };
+  const refuseEvents = (rejects: (event: AuditEvent) => boolean): void => void (hooks.rejects = rejects);
   const changeAfter = (action: string): void => changeWhen((event) => event.action === action);
   const signOutAfter = (action: string, nth = 1): void => {
     let seen = 0;
@@ -70,7 +79,7 @@ async function started() {
   };
   const readsBefore = rig.executor.calls.length;
   // the reads of data: what the source's indexes are is read for no person
-  return { rig, person, events, changeAfter, changeWhen, signOutAfter, holdDelivery, reads: () => rig.executor.calls.slice(readsBefore).filter((call) => !call.cypher.startsWith('SHOW ')), of: (action: string) => events.filter((event) => event.action === action) };
+  return { rig, person, events, changeAfter, changeWhen, signOutAfter, holdDelivery, unreadableWhen, refuseEvents, reads: () => rig.executor.calls.slice(readsBefore).filter((call) => !call.cypher.startsWith('SHOW ')), of: (action: string) => events.filter((event) => event.action === action) };
 }
 type Held = Awaited<ReturnType<typeof started>>;
 
@@ -162,6 +171,43 @@ describe.each([
     await held.rig.threadWritten(1);
     expect(held.of('assistant.turn.closed')).toHaveLength(1);
     expect(held.rig.threadsKept()).toContain('questionHash');
+    await held.rig.stop();
+  });
+});
+
+describe('an assistant turn whose access cannot be confirmed after its last reply', () => {
+  const lastReply = () => {
+    let replies = 0;
+    return (event: AuditEvent): boolean => event.action === 'assistant.agent' && (replies += 1) === 3;
+  };
+  const turn = (held: Held) => {
+    held.rig.stub.script(ROUTE_TO_W1, DONE, ANSWER);
+    return held.rig.turn('Which accounts are shown?');
+  };
+
+  it('keeps the question without the answer, and says so, where the person cannot be read', async () => {
+    const held = await started();
+    const look = held.unreadableWhen(lastReply());
+    const answer = await turn(held);
+    expect(answer.statusCode).toBeGreaterThanOrEqual(500);
+    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed' })]);
+    await held.rig.threadWritten(1);
+    expect(held.rig.threadsKept()).toContain('access-unchecked');
+    look.readable();
+    const kept = (await held.rig.get(held.rig.threadUrl)).json() as { readonly turns: readonly Record<string, unknown>[] };
+    expect(kept.turns).toEqual([expect.objectContaining({ question: 'Which accounts are shown?', unchecked: true })]);
+    expect(kept.turns[0]).not.toHaveProperty('answer');
+    await held.rig.stop();
+  });
+
+  it('keeps nothing where the source was taken away and no event of that refusal can be written', async () => {
+    const held = await started();
+    held.changeWhen(lastReply(), { ...STARTED, grantsVersion: 2, grants: [] });
+    held.refuseEvents((event) => event.result === 'denied');
+    const answer = await turn(held);
+    expect([answer.statusCode, answer.json()]).toMatchObject([404, { error: { code: 'NOT_FOUND' } }]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(held.rig.threadsKept()).not.toContain('questionHash');
     await held.rig.stop();
   });
 });
