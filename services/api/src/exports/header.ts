@@ -25,7 +25,7 @@ export function exportHeaderLinesOf(facts: Omit<HeaderFacts, 'shown'> & { readon
     `source: ${facts.source}`,
     exportedTimeLine(facts.exportedAt),
     `scope: ${EXPORT_SCOPE}`,
-    `coverage: ${facts.shown.toLocaleString('en-US')} shown · ${notRetrievedText(facts.notRetrieved, facts.uncounted)}`,
+    `coverage: ${facts.shown.toLocaleString('en-US')} shown · ${notRetrievedText(facts.notRetrieved, facts.shown === 'unknown' ? 0 : facts.uncounted)}`,
     maskingLine(facts.maskedFields, facts.requested),
     ...(facts.table === undefined ? [] : [facts.table]),
     ...(facts.omitted ? [EXPORT_HIDDEN_NOTE] : []),

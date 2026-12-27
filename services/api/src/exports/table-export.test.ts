@@ -671,17 +671,36 @@ describe('a figure that counts what a table or view file does not list, for a pe
   const aggregateRows = { kind: 'table-csv', format: 'csv', tab: 'relationships', columns: ['origin'], rows: [aggregateRef('W-1')], ends: [el('widget', 'W-1'), el('gadget', 'GT-1')] };
 
   it.each([
-    ['restricted', restricted, ['origin'], 'unknown'],
-    ['restricted', restricted, ['from', 'origin'], 'unknown'],
-    ['restricted', restricted, ['to'], 'unknown'],
-    ['restricted', restricted, ['from', 'to'], '2'],
-    ['whole', whole, ['origin'], '2'],
-  ] as const)('states how many entities a relationships file shows only where its rows name them all (%s, case %#)', async (_name, options, columns, shown) => {
+    ['restricted', restricted, ['origin'], 'unknown shown · more not yet retrieved'],
+    ['restricted', restricted, ['from', 'origin'], 'unknown shown · more not yet retrieved'],
+    ['restricted', restricted, ['to'], 'unknown shown · more not yet retrieved'],
+    ['restricted', restricted, ['from', 'to'], '2 shown · more not yet retrieved (2 entities not yet counted)'],
+    ['whole', whole, ['origin'], '2 shown · more not yet retrieved (2 entities not yet counted)'],
+  ] as const)('states how many entities a relationships file shows only where its rows name them all (%s, case %#)', async (_name, options, columns, line) => {
     const rig = await startExportRig(options());
     const investigation = await rig.open();
     expect((await rig.create(investigation.id, { ...aggregateRows, columns })).statusCode).toBe(201);
     const coverage = (await fileLines(rig)).filter((line) => line.includes('coverage:'));
-    expect(coverage).toEqual([expect.stringContaining(`coverage: ${shown} shown · `)]);
+    expect(coverage).toEqual([`"# coverage: ${line}"`]);
+    await rig.stop();
+  });
+
+  it('names as not yet counted only the entities a table of entities lists, and none of those it was counted from', async () => {
+    const rig = await startExportRig(restricted());
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, neighbours)).statusCode).toBe(201);
+    const coverage = (await fileLines(rig)).filter((line) => line.includes('coverage:'));
+    expect(coverage).toEqual(['"# coverage: 1 shown · more not yet retrieved (1 entity not yet counted)"']);
+    await rig.stop();
+  });
+
+  it('names as not yet counted the entities a view file lists', async () => {
+    const rig = await startExportRig(restricted());
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, { kind: 'view', format: 'json', entities: [el('widget', 'W-1')], aggregates: [aggregateRef('W-1')] })).statusCode).toBe(201);
+    const [row] = rig.store.exports.rows;
+    const file = exportFileSchema.parse(JSON.parse((await rig.files.read(row?.storageKey ?? ''))?.toString('utf8') ?? ''));
+    expect(file.header.lines.filter((line) => line.startsWith('coverage:'))).toEqual(['coverage: 1 shown · more not yet retrieved (1 entity not yet counted)']);
     await rig.stop();
   });
 
