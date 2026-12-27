@@ -35,7 +35,7 @@ const DRAFT = {
   summaryToken: 'tok',
 } as unknown as SummaryResponse;
 
-function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: boolean; readonly draft?: SummaryResponse | (() => SummaryResponse) } = {}) {
+function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: boolean; readonly draft?: SummaryResponse | (() => SummaryResponse | Promise<SummaryResponse>) } = {}) {
   const state = createClientState();
   state.bindSource('a');
   const result = { sourceId: 'a', nodes: [node('a', 'ent-1'), node('a', 'ent-2')], edges: [EDGE] };
@@ -48,7 +48,7 @@ function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: 
   unbind.push(bindSummaryPanel(state, { ...panels, register: (panel) => ((registered = panel), () => (registered = undefined)) }));
   let sent = 0;
   let copies = 0;
-  let tags = TAGS;
+  let tags: typeof TAGS | undefined = TAGS;
   const client = fakeClient({
     summarize: async () => {
       sent += 1;
@@ -75,7 +75,7 @@ function harness({ restricted = false, draft = DRAFT }: { readonly restricted?: 
     sent: () => sent,
     copies: () => copies,
     attached: () => assistant.store.getState().summary,
-    answerUnder: (next: typeof TAGS) => (tags = next),
+    answerUnder: (next: typeof TAGS | undefined) => (tags = next),
     async open(): Promise<void> {
       await act(async () => state.presentation.setSummaryOpen(true));
       await act(async () => {
@@ -262,6 +262,42 @@ const LONG = {
   status: 'partial',
   removedCount: 2,
 } as unknown as SummaryResponse;
+
+describe('a draft asked for again while one the person edited is on the page', () => {
+  const regenerate = async (meanwhile: (h: Awaited<ReturnType<typeof openWithDraft>>) => void | Promise<void>) => {
+    let release = (): void => undefined;
+    let first = true;
+    const h = harness({
+      draft: () => {
+        if (first) return ((first = false), DRAFT);
+        return new Promise<SummaryResponse>((resolve) => (release = () => resolve(DRAFT)));
+      },
+    });
+    await h.open();
+    await draftIt();
+    fireEvent.change(sentence() as HTMLTextAreaElement, { target: { value: 'My own wording.' } });
+    await userEvent.click(screen.getByRole('button', { name: SUMMARY_COPY.regenerate }));
+    await meanwhile(h);
+    await act(async () => release());
+    return h;
+  };
+
+  it('keeps what was typed where the new one arrives while the record cannot be read', async () => {
+    const h = await regenerate(async (h) => {
+      h.record.fail();
+      await h.record.readAgain();
+    });
+    h.record.restore();
+    await h.record.readAgain();
+    expect(sentence()?.value).toBe('My own wording.');
+  });
+
+  it('keeps what was typed where the new one says nothing of the access it was made under', async () => {
+    await regenerate((h) => void h.answerUnder(undefined));
+    expect(sentence()?.value).toBe('My own wording.');
+    expect(screen.getByText(UNCHECKED_LINE, { selector: '.summary-outcome p' })).toBeTruthy();
+  });
+});
 
 describe('a drafted summary shown again to a person for whom a type is restricted', () => {
   const restrictedDraft = async (draft = LONG) => {

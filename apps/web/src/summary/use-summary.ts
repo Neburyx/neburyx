@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../api/client-context.js';
 import { madeOf, useAtOnce, useIn } from '../access/gate.js';
-import { heldAccessOf, tagsKeyOf } from '../access/held-access.js';
-import { summarizeHeld } from '../access/summary-held.js';
+import { heldAccessOf, isOutOfDate, tagsKeyOf } from '../access/held-access.js';
+import { draftEdited, summarizeHeld } from '../access/summary-held.js';
 import { isSourceChanged } from '../state/investigation-state.js';
 import { useClientState, useSessionMask } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
@@ -109,20 +109,29 @@ export function useSummary(onClose: () => void): SummaryModel {
       if (open.signal.aborted) return;
       controller.current = undefined;
       // what was made under other access than the record says now stores nothing
+      const before = session.getState().draft;
       if (reply.kind === 'behind') {
-        patch({ draft: undefined, attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: reply.why } } });
+        // a draft that may still be shown stays with what was typed in it, and only the reply is said not to be shown
+        const kept = before !== undefined && !isOutOfDate(heldAccessOf(state).standing(madeOf(before.held)));
+        patch({ ...(kept ? {} : { draft: undefined }), attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: kept ? 'unresolved' : reply.why } } });
         setFocus('title');
         return;
       }
       if (reply.kind === 'draft') {
+        // what the person typed is not given up for a draft that cannot be shown now
+        if (before !== undefined && draftEdited(before.held, before.edits) && heldAccessOf(state).standing(madeOf(reply.held)) !== 'current') {
+          patch({ attempt: { kind: 'idle' } });
+          setFocus('title');
+          heldAccessOf(state).reread();
+          return;
+        }
         session.setState({ ...session.getState(), draft: { held: reply.held, token: reply.token, edits: new Map(), arrivedAt: Date.now() }, attempt: { kind: 'idle' }, copy: { kind: 'idle' } });
         setFocus('draft');
         return;
       }
       // an outcome beside a draft made under other access is not stored beside it: the draft stays, and nothing of the outcome
-      const beside = session.getState().draft;
       const { outcome } = reply;
-      if ((outcome.kind === 'unsupported' || outcome.kind === 'too-large') && beside !== undefined && tagsKeyOf(madeOf(beside.held).under) !== tagsKeyOf(madeOf(outcome.held).under)) {
+      if ((outcome.kind === 'unsupported' || outcome.kind === 'too-large') && before !== undefined && tagsKeyOf(madeOf(before.held).under) !== tagsKeyOf(madeOf(outcome.held).under)) {
         patch({ attempt: { kind: 'outcome', outcome: { kind: 'cleared', reason: 'unresolved' } } });
         setFocus('title');
         heldAccessOf(state).reread();
