@@ -216,7 +216,7 @@ export const mutants: readonly Mutant[] = [
     edits: [{
       file: 'services/api/src/investigations/source-access.ts',
       find: 'if (source === undefined || !decision.allowed) return refuse(call, source !== undefined);',
-      replace: 'if (source === undefined) return refuse(call, source !== undefined);',
+      replace: "if (source === undefined) return refuse(call, source !== undefined);\n    if (!decision.allowed) Object.assign(decision, { policyVersion: 'refused' });",
     }],
     cases: [{
       path: 'search',
@@ -3393,7 +3393,16 @@ export const mutants: readonly Mutant[] = [
       suite: 'GET /v1/sources, what a person may read',
       title: 'follows the policy from one request to the next',
       failure: "expected [ 'alpha', 'bravo', 'charlie' ] to deeply equal [ 'alpha' ]",
-    }, {
+    }],
+  },
+  {
+    id: 'a-refused-source-is-listed-to-its-reader',
+    edits: [{
+      file: 'services/api/src/registry/readable-sources.ts',
+      find: ': undecided(decision) ? [[source.id, undefined]] : [])));',
+      replace: ': [[source.id, undefined]])));',
+    }],
+    cases: [{
       path: 'listings',
       file: 'services/api/src/identity/me-capabilities.test.ts',
       suite: 'GET /v1/me capabilities',
