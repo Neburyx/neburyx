@@ -80,13 +80,19 @@ describe('the closing event of an assistant turn, stored before the answer is re
     expect((await dropped.read(INVESTIGATION, PERSON, 10)).turns).toHaveLength(0);
   });
 
+  /** The write look of an assistant turn that runs Ask: the run takes one before its records, and `later` answers every look after it. */
+  const afterTheRun = (later: () => Promise<void>) => {
+    let looks = 0;
+    return () => ((looks += 1) === 1 ? Promise.resolve() : later());
+  };
+
   it('confirms the person before it closes a turn as answered: a refusal there closes it as failed and keeps no text of it', async () => {
     const threads = createMemoryAssistantThreadStore();
     const runs = createMemoryAssistantRunStore();
     const refusal = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
     const r = await rig({ reply: SHARED, threadStore: threads, records: immediate, runStore: runs });
     const eventsAtTheLook: number[] = [];
-    const confirmBeforeKeeping = () => (eventsAtTheLook.push(closedEvents(r).length), Promise.reject(refusal));
+    const confirmBeforeKeeping = afterTheRun(() => (eventsAtTheLook.push(closedEvents(r).length), Promise.reject(refusal)));
     expect(await failure(r.route.handler(r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, confirmBeforeKeeping })))).toBe(refusal);
     await settle();
     expect(eventsAtTheLook).toEqual([0]);
@@ -101,7 +107,7 @@ describe('the closing event of an assistant turn, stored before the answer is re
     const threads = createMemoryAssistantThreadStore();
     const runs = createMemoryAssistantRunStore();
     const r = await rig({ reply: SHARED, threadStore: threads, records: immediate, runStore: runs, ...over });
-    const request = r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, confirmBeforeKeeping: () => Promise.reject(look) });
+    const request = r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, confirmBeforeKeeping: afterTheRun(() => Promise.reject(look)) });
     const thrown = await failure(r.route.handler(request));
     await settle();
     return { r, runs, thrown, turns: (await threads.read(INVESTIGATION, PERSON, 10)).turns, read: await threads.read(INVESTIGATION, PERSON, 10) };

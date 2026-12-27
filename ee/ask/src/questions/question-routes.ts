@@ -380,6 +380,13 @@ export async function execute(run: Execution): Promise<AskAnswer> {
   const alreadyHeld = () => heldBindings(request, sourceId, options.folder()?.intent(sourceId, name), prepared.bindings ?? []);
   if (outcome.status === 'refused') return refusedRun(run, outcome.refusal, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash }, elapsedMs, logger);
   const result: AskRunResult = outcome.result;
+  // what the source answered is recorded as the run's outcome only while the person is still who they were when it was asked
+  try {
+    await request.confirmBeforeKeeping?.();
+  } catch (error) {
+    await thrownRun(run, error, detail, elapsedMs, logger);
+    throw error;
+  }
   // a file query that returned nothing answers as a template run that finds nothing does, and is not recorded as a run
   if (result.templateId === 'file-query' && result.result.nodes.length === 0 && result.result.edges.length === 0) {
     return releaseRefusal(options, request, run.action, sourceId, { ...base, ...(templateId === undefined ? {} : { templateId }), paramsHash, outcome: 'refused', cause: 'nothing-found', rowCount: 0 }, refusal('nothing-found', { intent: name }));

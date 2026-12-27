@@ -340,7 +340,7 @@ describe('a streamed assistant turn whose look before a line is still being made
   };
   const turn = async () => {
     const held = await started();
-    const line = held.holdDelivery(2);
+    const line = held.holdDelivery(3);
     held.rig.stub.script(ROUTE_TO_W1, DONE, ANSWER);
     const request = held.rig.turn('Which accounts are shown?', {}, true);
     await answered(held);
@@ -363,7 +363,7 @@ describe('a streamed assistant turn whose look before a line is still being made
     const { held, line, request } = await turn();
     line.find(CHANGED);
     const answer = await request;
-    expect(linesOf(answer.body).map((each) => each.event)).toEqual(['step', 'error']);
+    expect(linesOf(answer.body).map((each) => each.event)).toEqual(['step', 'step', 'error']);
     expect(linesOf(answer.body).at(-1)).toMatchObject({ code: 'CONFLICT' });
     expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict' }) }) })]);
     await held.rig.stop();

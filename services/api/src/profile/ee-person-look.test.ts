@@ -26,7 +26,7 @@ const ANSWER_TEXT = 'Widget W-1 is listed.';
 const ANSWER = JSON.stringify({ sentences: [{ text: ANSWER_TEXT, cites: ['r1'] }] });
 
 /** The application with the AI features, one investigation of `demo` in it, and one person the test can change while a request runs. */
-async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent' | 'policy' | 'store'> = {}) {
+async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent' | 'policy' | 'store' | 'answer'> = {}) {
   const person: { now: Principal | undefined } = { now: STARTED };
   const events: AuditEvent[] = [];
   const hooks: { onStored: (event: AuditEvent) => void; whileHeld: () => void } = { onStored: () => undefined, whileHeld: () => undefined };
@@ -448,5 +448,33 @@ describe('a policy that cannot decide on the source when a thread is cleared', (
     expect(held.events.filter((event) => event.result === 'denied')).toEqual([]);
     expect((await clear()).statusCode).toBe(200);
     await held.rig.stop();
+  });
+});
+
+describe('a question to Ask whose person changed while its answer was read from the source', () => {
+  it.each(CHANGES)('records it as refused and its run as failed, never as complete, with %s', async (_change, now, fresh) => {
+    let during: () => void = () => undefined;
+    const held = await started({
+      answer: (call) => {
+        if (call.templateId === 'entity-load') during();
+        return undefined;
+      },
+    });
+    during = () => void (held.person.now = now);
+    const answer = await question(held);
+    expect(answer.statusCode, answer.body).toBe(fresh.status);
+    expect(answer.json().error).toMatchObject(fresh.error);
+    expect(held.of('ask.question').map((event) => event.result)).toEqual(['refused']);
+    await held.rig.stop();
+    expect(held.rig.askRuns).toEqual([expect.objectContaining({ outcome: 'failed', rowCount: 0 })]);
+  });
+
+  it('is recorded as complete while nothing changed, so the refusal above can fail', async () => {
+    const held = await started();
+    const answer = await question(held);
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(held.of('ask.question').map((event) => event.result)).toEqual(['success']);
+    await held.rig.stop();
+    expect(held.rig.askRuns).toEqual([expect.objectContaining({ outcome: 'complete', rowCount: 1 })]);
   });
 });
