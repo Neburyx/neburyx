@@ -78,6 +78,7 @@ const FILES: Readonly<Record<string, string>> = {
     "    expect(role('viewer'), 'the role').toBe(false);",
     '  });',
     "  it.skip('is skipped by the file', () => {});",
+    "  it('skips itself as it runs', (context) => context.skip());",
     '});',
     '',
   ].join('\n'),

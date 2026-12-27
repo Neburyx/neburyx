@@ -1,9 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ciRunsOf, runsFile, vitestArguments } from './ci-runs.ts';
 import { ROUTE_LIST_TEST } from './paths.ts';
 import { readRegister } from './register.ts';
+import { reportedIn, unproved, type Reported } from './reported.ts';
 
 // Runs every test the register names as proved, and the test behind the list of routes, each file with the config its CI job runs it with.
 
@@ -11,7 +14,9 @@ const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const { invocations, configOf } = await ciRunsOf(repository);
 const groups = new Map<string, { directory: string; config: string; environment: Readonly<Record<string, string>>; files: string[] }>();
 const unrun: string[] = [];
-for (const file of new Set([...readRegister().proved.map((row) => row.file), ROUTE_LIST_TEST])) {
+const { proved } = readRegister();
+const files = [...new Set([...proved.map((row) => row.file), ROUTE_LIST_TEST])];
+for (const file of files) {
   const found = invocations.find((each) => runsFile(each, file, configOf));
   if (found === undefined) {
     unrun.push(file);
@@ -25,11 +30,23 @@ for (const file of new Set([...readRegister().proved.map((row) => row.file), ROU
 }
 
 let failed = unrun.length > 0;
+const ran: Reported[] = [];
 for (const file of unrun) process.stderr.write(`no CI job runs ${file}, so it is not run here\n`);
-for (const { directory, config, environment, files } of groups.values()) {
-  process.stdout.write(`\n${directory}: ${files.length} files, ${config}\n`);
+for (const { directory, config, environment, files: here } of groups.values()) {
+  process.stdout.write(`\n${directory}: ${here.length} files, ${config}\n`);
   const cwd = join(repository, directory);
-  const ran = spawnSync(join(cwd, 'node_modules/.bin/vitest'), vitestArguments(repository, directory, config, files), { cwd, env: { ...process.env, ...environment }, stdio: 'inherit' });
-  failed ||= ran.status !== 0;
+  const folder = mkdtempSync(join(tmpdir(), 'nbx-proofs-'));
+  try {
+    const report = join(folder, 'report.json');
+    const args = [...vitestArguments(repository, directory, config, here), '--reporter=default', '--reporter=json', `--outputFile=${report}`];
+    const { status } = spawnSync(join(cwd, 'node_modules/.bin/vitest'), args, { cwd, env: { ...process.env, ...environment }, stdio: 'inherit' });
+    failed ||= status !== 0;
+    if (existsSync(report)) ran.push(...reportedIn(report, repository));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
-process.exitCode = failed ? 1 : 0;
+// the exit of a run says nothing of a named test that was skipped, renamed or left out beside others that passed
+const missing = unproved(files, proved, ran);
+for (const each of missing) process.stderr.write(`${each}\n`);
+process.exitCode = failed || missing.length > 0 ? 1 : 0;

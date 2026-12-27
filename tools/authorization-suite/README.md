@@ -7,7 +7,8 @@ pnpm test:authorization
 ```
 
 It runs every test the register below names as proved, each with the config its CI job runs it with, and the checks of
-this package. It needs Docker.
+this package. It needs Docker. It reads what each run reports, and fails when a named test is not there under its whole
+title, was skipped or did not pass, whatever the exit of the run.
 
 The register has a cell for each read path and concern: proved (a file and a test title), run once per epic (with the
 recorded run), pending (what is missing) or not applicable (why). `src/paths.ts` lists the paths, their routes and the
