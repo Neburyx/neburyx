@@ -219,6 +219,8 @@ describe('a mode in a build with sign-in code', () => {
     ['a failed configuration', identityWith({ configure: secret }), 'the sign-in code could not be configured\n'],
     ['sign-in code that brings an ordinary route', identityWith({ routeGroups: [{ routes: [] }] }), 'the sign-in code could not be loaded\n'],
     ['no resolver', identityWith({ principalResolver: () => undefined }), 'the sign-in code gave no way to know the person of a request\n'],
+    ['a resolver that cannot read the person of a request again', identityWith({ principalResolver: () => ({ resolve: () => Promise.resolve(undefined), current: () => Promise.resolve(undefined) }) }), 'the sign-in code gave no way to read a person again\n'],
+    ['a resolver that cannot read a person for work that outlives its request', identityWith({ principalResolver: () => ({ resolve: () => Promise.resolve(undefined), again: () => Promise.resolve(undefined) }) }), 'the sign-in code gave no way to read a person again\n'],
     ['no request check', identityWith({ requestGuard: () => undefined }), 'the sign-in code gave no way to check a request\n'],
     ['no policy', identityWith({ policyProvider: () => undefined }), 'the sign-in code gave no policy to decide what a person may do\n'],
     ['problems of its settings', identityWith({ configure: async () => ({ ok: false, problems: ['SOME_SETTING is missing'] }) }), 'invalid configuration: SOME_SETTING is missing\n'],
@@ -304,7 +306,7 @@ describe('a mode in a build with sign-in code', () => {
 
   it('takes the resolver once, after configuration and before the store is opened, and gives exactly that one to the application', async () => {
     const cookies: (string | undefined)[] = [];
-    const given = { resolve: async ({ cookie }: { readonly cookie: string | undefined }) => (cookies.push(cookie), { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: null }) };
+    const given = { resolve: async ({ cookie }: { readonly cookie: string | undefined }) => (cookies.push(cookie), { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: null }), current: async () => undefined, again: async () => undefined };
     let takes = 0;
     const started = run('user_based', identityWith({ configure: async () => (started.steps.push('configured'), { ok: true }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), principalResolver: () => (started.steps.push('taken'), (takes += 1), takes === 1 ? given : undefined) }));
     const result = await start(started.env, started.io);
@@ -391,7 +393,8 @@ describe('a mode in a build with sign-in code', () => {
   });
 
   it('keeps the core answer of the assistant for a person, as with no extension', async () => {
-    const person = { resolve: async () => ({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'investigator' as const, grants: [], grantsVersion: 0 }) };
+    const signedIn = async () => ({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'investigator' as const, grants: [], grantsVersion: 0 });
+    const person = { resolve: signedIn, current: signedIn, again: signedIn };
     const started = run('sso', identityWith({ principalResolver: () => person }), { NEBURYX_AGENT_ENABLED: 'off' });
     const result = await start(started.env, started.io);
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));

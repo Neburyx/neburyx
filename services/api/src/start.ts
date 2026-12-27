@@ -27,7 +27,7 @@ import { createLiveMapping } from './mapping/live.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
 import { createSchemaReadTally } from './gate/schema-read-tally.js';
-import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, IDENTITY_NO_POLICY_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, TYPE_RULES_NOT_ENFORCED_MESSAGE, type ExtensionLoader } from './profile/extension.js';
+import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, IDENTITY_NO_POLICY_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, TYPE_RULES_NOT_ENFORCED_MESSAGE, type ExtensionLoader, IDENTITY_NO_SECOND_LOOK_MESSAGE } from './profile/extension.js';
 import { composeProfileExtensions } from './profile/compose.js';
 import { decidePreviewSwitch, previewInputsOf } from './profile/switch.js';
 import type { MappingModel } from './mapping/model.js';
@@ -392,6 +392,11 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     }
     if (principals === undefined) {
       io.stderr.write(`${IDENTITY_NO_PERSON_MESSAGE}\n`);
+      return { exitCode: 1 };
+    }
+    // without these a person signed out or changed while their request runs would never be seen
+    if (principals.current === undefined || principals.again === undefined) {
+      io.stderr.write(`${IDENTITY_NO_SECOND_LOOK_MESSAGE}\n`);
       return { exitCode: 1 };
     }
     if (guard === undefined) {

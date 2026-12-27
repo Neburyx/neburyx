@@ -24,6 +24,7 @@ export function causeOf(error: unknown): string | undefined {
 export const IDENTITY_LOAD_FAILED_MESSAGE = 'the sign-in code could not be loaded';
 export const IDENTITY_CONFIGURE_FAILED_MESSAGE = 'the sign-in code could not be configured';
 export const IDENTITY_NO_PERSON_MESSAGE = 'the sign-in code gave no way to know the person of a request';
+export const IDENTITY_NO_SECOND_LOOK_MESSAGE = 'the sign-in code gave no way to read a person again';
 export const IDENTITY_NO_POLICY_MESSAGE = 'the sign-in code gave no policy to decide what a person may do';
 export const TYPE_RULES_NOT_ENFORCED_MESSAGE = 'invalid configuration: the loaded policy cannot enforce hidden_types';
 export const IDENTITY_NO_CHECK_MESSAGE = 'the sign-in code gave no way to check a request';
