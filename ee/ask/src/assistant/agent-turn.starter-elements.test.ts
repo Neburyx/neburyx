@@ -3,7 +3,7 @@ import { STEP_ACTION } from '@neburyx/ee-assistant-agent';
 import { parseAuditDetail, type AuditEvent } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { hiddenBeside, removeAskFolders } from '../testing/ask-folder.js';
-import { VIEW_BODY, V, answerOf, heavyResult, node, ok, okResult, rig, type RigOptions } from '../testing/assistant-rig.js';
+import { VIEW_BODY, V, answerOf, heavyResult, nodeOf, ok, okResult, rig, type RigOptions } from '../testing/assistant-rig.js';
 import { createMemoryAssistantPendingStore } from './pending-store.js';
 import { productStarterOffer } from './starter-production.js';
 import { readAssistantSettings } from './settings.js';
@@ -129,7 +129,7 @@ describe('get_elements in the live turn', () => {
       const { r } = await turnOf({
         calls: [[view], [elements(keys)]],
         request: hidden,
-        over: { readNodes: () => (gone ? [node('A-1')] : [node('A-1'), node('A-2')]), sinkHolds: (event) => { gone ||= event.action === STEP_ACTION; return undefined; } },
+        over: { readNodes: () => (gone ? [nodeOf('A-1')] : [nodeOf('A-1'), nodeOf('A-2')]), sinkHolds: (event) => { gone ||= event.action === STEP_ACTION; return undefined; } },
       });
       return stepsOf(r.events).map((step) => ({ tool: step?.tool, outcome: step?.outcome, references: step?.parameters?.find((parameter) => parameter.name === 'references')?.count }));
     };
