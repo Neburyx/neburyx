@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, matchesGlob } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { z } from 'zod';
 
 /** The job that runs the named cases again, with a check taken out: it is not the job a test belongs to. */
 export const MUTATION_JOB = 'authorization';
@@ -30,20 +31,17 @@ export interface Scripts {
 /** The commands each CI job runs, by job, with the values of a matrix put in. */
 export type Jobs = Readonly<Record<string, readonly string[]>>;
 
-interface Conditional {
-  readonly if?: unknown;
-  readonly 'continue-on-error'?: unknown;
-}
-interface Job extends Conditional {
-  readonly strategy?: { readonly matrix?: Readonly<Record<string, unknown>> };
-  readonly steps: readonly (Conditional & { readonly run?: string })[];
-}
+const conditional = { if: z.unknown().optional(), 'continue-on-error': z.unknown().optional() };
+const stepSchema = z.looseObject({ ...conditional, run: z.string().optional() });
+const jobSchema = z.looseObject({ ...conditional, strategy: z.looseObject({ matrix: z.record(z.string(), z.unknown()).optional() }).optional(), steps: z.array(stepSchema) });
+const workflowSchema = z.looseObject({ jobs: z.record(z.string(), jobSchema) });
+const manifestSchema = z.looseObject({ name: z.string(), scripts: z.record(z.string(), z.string()).optional() });
 
 /** A job or a step that may be left out, or whose failure is let pass, proves nothing by naming a test. */
-const mayNotHold = (each: Conditional) => each.if !== undefined || (each['continue-on-error'] ?? false) !== false;
+const mayNotHold = (each: { readonly if?: unknown; readonly 'continue-on-error'?: unknown }) => each.if !== undefined || (each['continue-on-error'] ?? false) !== false;
 
 export function jobsOfWorkflow(text: string): Jobs {
-  const { jobs } = parse(text) as { jobs: Record<string, Job> };
+  const { jobs } = workflowSchema.parse(parse(text));
   return Object.fromEntries(
     Object.entries(jobs).map(([name, job]) => {
       let commands = mayNotHold(job) ? [] : job.steps.flatMap((step) => (mayNotHold(step) ? [] : (step.run ?? [])));
@@ -56,7 +54,7 @@ export function jobsOfWorkflow(text: string): Jobs {
   );
 }
 
-const manifest = (directory: string) => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { name: string; scripts?: Record<string, string> };
+const manifest = (directory: string) => manifestSchema.parse(JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')));
 
 export function scriptsOf(repository: string): Scripts {
   const packages = ['apps', 'services', 'ee', 'packages', 'tools'].flatMap((group) =>
@@ -80,15 +78,26 @@ const unknown = (what: string, command: string): never => {
 const VITEST_FLAGS = /^--(config|exclude|passWithNoTests|reporter(=.+)?)$/;
 const PNPM_FLAGS = /^(-r|--recursive|--if-present|--fail-if-no-match|--filter|--workspace-concurrency=\d+)$/;
 
+const ASSIGNMENT = /^[A-Za-z_]\w*=[\w./:-]*$/;
+/** What may stand beside a run in a package script: another program, which cannot leave the shell before the run starts. */
+const PROGRAMS = new Set(['vitest', 'pnpm', 'node']);
+/** A command of the shell that ends it, or puts another in its place, with the exit of a success. */
+const LEAVES = new Set(['exit', 'exec', 'return']);
+
 /** The `vitest run`s of a package script, with the words the command adds after its name. */
 function runsOfScript(script: string, added: readonly string[]): Omit<Invocation, 'job' | 'directory'>[] {
   const steps = script.split('&&');
+  if (!steps.some((step) => words(step).some((word, at, all) => word === 'vitest' && all[at + 1] === 'run'))) return [];
+  if (/[;|&\n]/.test(steps.join(' '))) unknown('an operator', script);
   return steps.flatMap((step, place) => {
     const all = words(step);
-    const at = all.indexOf('vitest');
-    if (at < 0 || all[at + 1] !== 'run') return [];
-    if (/\|\||;|\|/.test(script)) unknown('an operator', script);
-    const environment = Object.fromEntries(all.slice(0, at).map((word) => word.split('=') as [string, string]));
+    const at = all.findIndex((word) => !ASSIGNMENT.test(word));
+    if (!PROGRAMS.has(all[at] ?? '')) unknown('another command', script);
+    if (all[at] !== 'vitest' || all[at + 1] !== 'run') {
+      if (all.includes('vitest')) unknown('a runner that another command starts', script);
+      return [];
+    }
+    const environment = Object.fromEntries(all.slice(0, at).map((word) => [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)]));
     // pnpm adds what follows the name of a script to the end of the script
     const rest = [...all.slice(at + 2), ...(place === steps.length - 1 ? added : [])];
     for (const word of rest) if (word.startsWith('-') && !VITEST_FLAGS.test(word)) unknown(`the flag ${word}`, script);
@@ -132,7 +141,7 @@ function runsOfCommand(command: string, scripts: Scripts, added: readonly string
       .flatMap((each) => runsOfScript(each.scripts[script] ?? '', after).map((run) => ({ ...run, directory: each.directory })));
   });
   // in a script of the shell that chooses or repeats, a command that is read may not be run
-  if (found.length > 0 && /\|\||;|\||^\s*(if|for|while|case|then)\b/m.test(command)) unknown('an operator of the shell', command);
+  if (found.length > 0 && (/\|\||;|\||^\s*(if|for|while|case|then)\b/m.test(command) || steps.some((step) => LEAVES.has(words(step)[0] ?? '')))) unknown('an operator of the shell', command);
   return found;
 }
 

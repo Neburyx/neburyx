@@ -85,6 +85,25 @@ describe('the check of the register', () => {
   });
 });
 
+describe('the command that runs the named tests', () => {
+  const RUNS_PROOFS = 'pnpm --fail-if-no-match --filter "@neburyx/api..." --filter "@neburyx/authorization-suite..." build && pnpm --fail-if-no-match --filter @neburyx/authorization-suite test && pnpm --fail-if-no-match --filter @neburyx/authorization-suite proofs';
+  const suite = scriptsOf(root).packages.find((pkg) => pkg.name === '@neburyx/authorization-suite')?.scripts ?? {};
+  const runsBoth = (command: string, scripts: Readonly<Record<string, string>>) => command === RUNS_PROOFS && scripts['test'] === 'vitest run --passWithNoTests' && scripts['proofs'] === 'node src/proofs.ts';
+
+  it('runs the checks of this package and then every named test, and nothing narrows either', () => {
+    expect(runsBoth(scriptsOf(root).root['test:authorization'] ?? '', suite)).toBe(true);
+  });
+
+  it.each([
+    ['the root leaves before the checks', `exit 0 && ${RUNS_PROOFS}`, suite],
+    ['a failure is ignored', `${RUNS_PROOFS} || true`, suite],
+    ['the checks name one file', RUNS_PROOFS, { ...suite, test: 'vitest run src/edit.test.ts' }],
+    ['the named tests are not run', RUNS_PROOFS, { ...suite, proofs: 'echo proved' }],
+  ])('would tell when %s', (_name, command, scripts) => {
+    expect(runsBoth(command, scripts)).toBe(false);
+  });
+});
+
 describe('which CI job runs a file', () => {
   const unit = 'services/api/src/search/search-pii.test.ts';
   const postgres = 'services/api/src/identity/grant-parity.integration.test.ts';
@@ -131,9 +150,21 @@ describe('which CI job runs a file', () => {
     'pnpm --filter "@neburyx/api^..." test',
     'pnpm test:unit:api || true',
     'pnpm test:unit:api; true',
+    'exit 0 && pnpm test:unit:api',
+    'exit 0\npnpm test:unit:api',
     'if [ -n "$CI" ]\nthen\npnpm test:unit:api\nfi',
   ])('refuses to guess what %s runs', (command) => {
     expect(() => invocationsOf({ only: [command] }, scripts)).toThrow('cannot tell which files this runs');
+  });
+
+  it.each(['exit 0 && vitest run', 'echo vitest run', 'exit 0\nvitest run', 'true && vitest run', 'vitest run & exit 0', 'node skip.mjs vitest run', 'X=$(exit) vitest run', 'pnpm exec vitest run'])('credits no job with the package script %j', (script) => {
+    const running = () => jobsRunning(unit, invocationsOf(jobs, changedApi({ 'test:except-identity': script })), configOf);
+    expect(running).toThrow('cannot tell which files this runs');
+  });
+
+  it('credits a run that another program stands before', () => {
+    const without = invocationsOf(jobs, changedApi({ 'test:except-identity': 'pnpm build && node report.mjs && NODE_ENV=test vitest run' }));
+    expect(jobsRunning(unit, without, configOf)).toEqual(['unit']);
   });
 
   it('does not count the job that runs the mutants, which runs the cases again', () => {
