@@ -14,7 +14,7 @@ import { largestTypeRules } from '../testing/largest-type-rules.js';
 import { baseSource, type Json } from '../testing/mapping.js';
 import { createMemoryAuditStore } from '../testing/memory-audit-store.js';
 import { runTypeRulesCommand, type TypeRulesIo } from './command.js';
-import { makePartitionOfThisMonth } from './record.js';
+import { ensureAuditPartitionWithin } from '../db/audit-partitions-repository.js';
 
 const folder = mkdtempSync(join(tmpdir(), 'type-rules-'));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -498,26 +498,35 @@ describe('the event of the largest rule a file may hold', () => {
   });
 });
 
-describe('making the partition of the month before a record', () => {
-  const pool = (failures: number) => {
-    const calls: unknown[] = [];
-    const query = (_text: string, values: unknown[]) => {
-      calls.push(values[0]);
-      return calls.length <= failures ? Promise.reject(Object.assign(new Error('the table already exists'), { code: '42P07' })) : Promise.resolve({ rows: [] });
+describe('making the partition of the month in the transaction of a record', () => {
+  const MONTH = `${new Date().toISOString().slice(0, 7)}-01`;
+  const transaction = (failures: number) => {
+    const statements: string[] = [];
+    let tries = 0;
+    const query = (text: string) => {
+      statements.push(text.split(' ')[0] ?? '');
+      if (!text.startsWith('SELECT')) return Promise.resolve({ rows: [] });
+      tries += 1;
+      return tries <= failures ? Promise.reject(Object.assign(new Error('the table already exists'), { code: '42P07' })) : Promise.resolve({ rows: [] });
     };
-    return { calls, db: { query } as unknown as pg.Pool };
+    return { statements, db: { query } };
   };
 
-  it.each([0, 1])('makes it where %i tries fail, as when two first runs collide', async (failures) => {
-    const { db, calls } = pool(failures);
-    await makePartitionOfThisMonth(db);
-    expect(calls).toHaveLength(failures + 1);
-    expect(new Set(calls)).toEqual(new Set([`${new Date().toISOString().slice(0, 7)}-01`]));
+  it('makes it between a savepoint and its release', async () => {
+    const { db, statements } = transaction(0);
+    await ensureAuditPartitionWithin(db, MONTH);
+    expect(statements).toEqual(['SAVEPOINT', 'SELECT', 'RELEASE']);
+  });
+
+  it('goes back to the savepoint and tries once more, as when two runs collide', async () => {
+    const { db, statements } = transaction(1);
+    await ensureAuditPartitionWithin(db, MONTH);
+    expect(statements).toEqual(['SAVEPOINT', 'SELECT', 'ROLLBACK', 'SELECT', 'RELEASE']);
   });
 
   it('tries once more and no further, and fails with what the second try met', async () => {
-    const { db, calls } = pool(2);
-    await expect(makePartitionOfThisMonth(db)).rejects.toMatchObject({ code: '42P07' });
-    expect(calls).toHaveLength(2);
+    const { db, statements } = transaction(2);
+    await expect(ensureAuditPartitionWithin(db, MONTH)).rejects.toMatchObject({ code: '42P07' });
+    expect(statements).toEqual(['SAVEPOINT', 'SELECT', 'ROLLBACK', 'SELECT']);
   });
 });
