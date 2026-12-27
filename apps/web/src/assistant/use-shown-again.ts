@@ -42,15 +42,17 @@ const isUnkept = (outcome: Outcome): boolean => outcome.kind === 'waiting' || ou
 
 /**
  * Ends what the chat shows of the source and reads the thread again, so that the server judges each turn: a message still out, or one that failed, stays. A turn that waited for the person goes with its
- * buttons, and the thread read may fail: where it was the last one, its question is back in the field, to be asked again, above what was typed since if the server keeps no words of it.
+ * buttons, and the thread read may fail: where the person was answering it, or else it was the last one, its question is back in the field, to be asked again, above what was typed since if the server
+ * keeps no words of it.
  */
 export function readChatAgain(session: AssistantSession): void {
   const held = session.store.getState();
   const turns = held.turns.filter(holdsNothingOfSource);
   for (const turn of held.turns) if (!turns.includes(turn)) session.requests.get(turn.id)?.abort();
   if (turns.length !== held.turns.length) {
-    const last = held.turns.at(-1);
-    const left = last !== undefined && last.chip !== true && !turns.includes(last) && isOpen(last.outcome) ? last : undefined;
+    // a choice or a decision still out is what the person is doing now, wherever its turn stands
+    const asked = held.turns.find(({ outcome }) => outcome.kind === 'pending' && outcome.call !== 'message') ?? held.turns.at(-1);
+    const left = asked !== undefined && asked.chip !== true && !turns.includes(asked) && isOpen(asked.outcome) ? asked : undefined;
     let { input } = held;
     if (left !== undefined && input.trim() === '') input = left.message;
     else if (left !== undefined && isUnkept(left.outcome)) input = `${left.message}\n${input}`;

@@ -608,6 +608,12 @@ describe('a chat shown again to a person for whom a type is restricted', () => {
     expect((await readAgainOver([openTurn(kind)], 'and who owns it')).input).toBe(input);
   });
 
+  it('brings back the question of the choice still out, though a later turn was answered', async () => {
+    const choosing = { id: 7, message: 'how many are linked', outcome: { kind: 'pending', call: 'choice', question: 'which one', candidates: [] } } as unknown as Turn;
+    const after = await readAgainOver([choosing, { id: 8, message: 'something else', outcome: { kind: 'not-answered', sentence: 'nothing' } } as Turn], 'and who owns it');
+    expect(after.input).toBe('how many are linked\nand who owns it');
+  });
+
   it('brings back no question the person has moved on from', async () => {
     const after = await readAgainOver([openTurn('clarification'), { id: 8, message: 'something else', outcome: { kind: 'not-answered', sentence: 'nothing' } } as Turn], '');
     expect(after.turns).toEqual([]);
