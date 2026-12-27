@@ -19,10 +19,9 @@ function maskingLine(maskedFields: number, requested: boolean): string {
   return requested ? 'masking: on · 0 fields masked' : 'masking: off';
 }
 
-/** The header every export file begins with, as data and as the lines of text the dialog previews. */
-export function exportHeaderOf(facts: HeaderFacts): ExportHeader {
-  const exported = facts.exportedAt.toISOString();
-  const lines = [
+/** The header's lines of text. A table file holds these alone, so it may say that how many it shows is not known. */
+export function exportHeaderLinesOf(facts: Omit<HeaderFacts, 'shown'> & { readonly shown: number | 'unknown' }): string[] {
+  return [
     `source: ${facts.source}`,
     exportedTimeLine(facts.exportedAt),
     `scope: ${EXPORT_SCOPE}`,
@@ -31,12 +30,16 @@ export function exportHeaderOf(facts: HeaderFacts): ExportHeader {
     ...(facts.table === undefined ? [] : [facts.table]),
     ...(facts.omitted ? [EXPORT_HIDDEN_NOTE] : []),
   ];
+}
+
+/** The header every export file begins with, as data and as the lines of text the dialog previews. */
+export function exportHeaderOf(facts: HeaderFacts): ExportHeader {
   return {
     source: facts.source,
-    exported,
+    exported: facts.exportedAt.toISOString(),
     scope: EXPORT_SCOPE,
     coverage: { shown: facts.shown, notRetrieved: facts.notRetrieved, uncounted: facts.uncounted },
     masking: facts.maskedFields === 0 && !facts.requested ? 'off' : { maskedFields: facts.maskedFields },
-    lines,
+    lines: exportHeaderLinesOf(facts),
   };
 }

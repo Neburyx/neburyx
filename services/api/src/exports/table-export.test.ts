@@ -671,6 +671,21 @@ describe('a figure that counts what a table or view file does not list, for a pe
   const aggregateRows = { kind: 'table-csv', format: 'csv', tab: 'relationships', columns: ['origin'], rows: [aggregateRef('W-1')], ends: [el('widget', 'W-1'), el('gadget', 'GT-1')] };
 
   it.each([
+    ['restricted', restricted, ['origin'], 'unknown'],
+    ['restricted', restricted, ['from', 'origin'], 'unknown'],
+    ['restricted', restricted, ['to'], 'unknown'],
+    ['restricted', restricted, ['from', 'to'], '2'],
+    ['whole', whole, ['origin'], '2'],
+  ] as const)('states how many entities a relationships file shows only where its rows name them all (%s, case %#)', async (_name, options, columns, shown) => {
+    const rig = await startExportRig(options());
+    const investigation = await rig.open();
+    expect((await rig.create(investigation.id, { ...aggregateRows, columns })).statusCode).toBe(201);
+    const coverage = (await fileLines(rig)).filter((line) => line.includes('coverage:'));
+    expect(coverage).toEqual([expect.stringContaining(`coverage: ${shown} shown · `)]);
+    await rig.stop();
+  });
+
+  it.each([
     ['restricted', restricted, ['"Owner W-1","unknown"']],
     ['whole', whole, ['"Owner W-1",1']],
   ] as const)('writes the neighbours of an entity that counts one the table does not list (%s)', async (_name, options, expected) => {

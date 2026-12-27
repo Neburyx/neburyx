@@ -6,6 +6,9 @@ const BYTE_ORDER_MARK = '﻿';
 const LINE_END = '\r\n';
 const TAB_NAMES: Readonly<Record<TableTab, string>> = { entities: 'Entities', relationships: 'Relationships' };
 
+/** What a table file holds of the export's header. */
+type TableHeader = Pick<ExportHeader, 'lines'>;
+
 /** The header line of a table export: the tab and how many rows the file lists, `table: Entities · 7 rows`. */
 export const tableLineOf = (tab: TableTab, rows: number): string => `table: ${TAB_NAMES[tab]} · ${rows.toLocaleString('en-US')} ${rows === 1 ? 'row' : 'rows'}`;
 
@@ -79,13 +82,13 @@ export function inRequestOrder(refs: readonly ElementRef[], nodes: readonly Grap
   return ordered;
 }
 
-function fileOf(header: ExportHeader, lines: readonly string[]): Buffer {
+function fileOf(header: TableHeader, lines: readonly string[]): Buffer {
   const all = [...header.lines.map((line) => csvCell(`# ${line}`)), ...lines];
   return Buffer.from(`${BYTE_ORDER_MARK}${all.join(LINE_END)}${LINE_END}`, 'utf8');
 }
 
 /** The Entities file: the header lines, the heading row, then one row for each read entity in the request's order, its cells by the rule the table's copy uses. */
-export function entitiesTableFileOf(header: ExportHeader, columns: readonly TableColumn[], nodes: readonly GraphNode[], context: TableRowContext): Buffer {
+export function entitiesTableFileOf(header: TableHeader, columns: readonly TableColumn[], nodes: readonly GraphNode[], context: TableRowContext): Buffer {
   const typeNames = new Map(context.profile.entityTypes.map((type) => [type.type, type.displayName]));
   const rows = nodes.map((node) => entityTableCells({ node, state: 'read', title: node.display.title, typeName: typeNames.get(node.ref.entityType) ?? node.ref.entityType }, columns, context));
   const headings = tableHeadings(columns, entityListings(context.profile, nodes.map((node) => node.ref)));
@@ -135,7 +138,7 @@ export function edgesInRequestOrder(request: TableExportRequest, edges: readonly
 }
 
 /** The Relationships file: the header lines, the heading row, then one row for each read relationship in the request's order, its ends named by their read titles. */
-export function relationshipsTableFileOf(header: ExportHeader, columns: readonly TableColumn[], edges: readonly GraphEdge[], ends: ReadonlyMap<string, GraphNode>, context: TableRowContext): Buffer {
+export function relationshipsTableFileOf(header: TableHeader, columns: readonly TableColumn[], edges: readonly GraphEdge[], ends: ReadonlyMap<string, GraphNode>, context: TableRowContext): Buffer {
   const named = new Map([...ends].map(([key, node]) => [key, { node, title: node.display.title }]));
   const withEnds = { ...context, ends: named };
   const rows = edges.map((edge) => relationshipTableCells({ edge, state: 'read', name: edge.type, origin: relationshipOriginText(edge), lastObserved: observedInterval(edge)?.[1] }, columns, withEnds));

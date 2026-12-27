@@ -22,7 +22,7 @@ import { contentTypeOf, exportFilename, tableExportFilename } from './filename.j
 import { checkableReferencesOf, namedByEntityTable, namedElementsOf, rowReferencesOf } from './held-references.js';
 import { withoutMemberCounts } from './unlisted-figures.js';
 import { MAX_EXPORT_AGGREGATES, MAX_EXPORT_ENTITIES, MAX_EXPORT_RELATIONSHIPS } from './limits.js';
-import { exportHeaderOf } from './header.js';
+import { exportHeaderLinesOf, exportHeaderOf } from './header.js';
 import { exportJsonOf } from './json-file.js';
 import { removeReleasedFile } from './released-file.js';
 import type { ExportFileStore } from './store.js';
@@ -151,8 +151,8 @@ interface BuiltTable {
   readonly rows: number;
 }
 
-function tableHeader(request: TableExportRequest, read: TableRead, requested: boolean, shown: number, rows: number, sourceId: string, exportedAt: Date) {
-  return exportHeaderOf({ source: sourceId, exportedAt, shown, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested, omitted: false, table: tableLineOf(request.tab, rows) });
+function tableHeader(request: TableExportRequest, read: TableRead, requested: boolean, shown: number | 'unknown', rows: number, sourceId: string, exportedAt: Date) {
+  return { lines: exportHeaderLinesOf({ source: sourceId, exportedAt, shown, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested, omitted: false, table: tableLineOf(request.tab, rows) }) };
 }
 
 /** The Entities file, or `undefined` when a support end named as loaded is not an end of a read support. */
@@ -172,7 +172,10 @@ function relationshipsFile(request: TableExportRequest, read: TableRead, facts: 
   if (edges === undefined) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
   const ends = endsOfRead(edges, read.nodes);
   if (ends === undefined) return undefined;
-  const header = tableHeader(request, read, facts.requested, ends.size, edges.length, profile.sourceId, exportedAt);
+  // where a type is hidden, the number of entities is told only where the file's rows name every one of them
+  const sides = (['from', 'to'] as const).filter((side) => columns.some((column) => column.kind === 'builtIn' && column.id === side));
+  const listed = new Set(sides.flatMap((side) => edges.map((edge) => tableEntityKey(edge[side]))));
+  const header = tableHeader(request, read, facts.requested, facts.restricted && listed.size !== ends.size ? 'unknown' : ends.size, edges.length, profile.sourceId, exportedAt);
   return { bytes: relationshipsTableFileOf(header, columns, facts.restricted ? withoutMemberCounts(edges) : edges, ends, { profile, sourceName }), rows: edges.length };
 }
 
