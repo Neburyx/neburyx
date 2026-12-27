@@ -19,6 +19,9 @@ export class AssistantThreadStoreError extends Error {
 /** The commit of a clearing failed, was cut off or was answered with no command: the thread may or may not have been deleted. A commit answered `ROLLBACK`, like any failure before the commit, deleted nothing. */
 export class AssistantThreadOutcomeUnknownError extends AssistantThreadStoreError {}
 
+/** The cause kept of a turn whose answer the thread does not hold, because the person could not be read before it was kept. */
+export const ACCESS_UNCHECKED_CAUSE = 'access-unchecked';
+
 /** What an append did: the turn was stored, was already there (a retry), or was refused because its investigation is closed, deleted or was cleared since the turn began. */
 type AppendResult = 'stored' | 'duplicate' | 'refused';
 

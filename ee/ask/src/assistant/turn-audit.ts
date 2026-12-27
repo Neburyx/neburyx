@@ -23,9 +23,8 @@ import { gateCodeOf } from '@neburyx/ee-assistant-agent';
 import { refusalFactsOf, refusalRowOf, type RefusalFacts, type RefusalRecorder } from '../audit-refusal.js';
 import { bookkeepingAnswerOf } from './turn-classification.js';
 import { createTurnRun, type CallRecord, type TurnRun, type TurnRunDeps } from './turn-run.js';
-import type { AssistantContextTurn } from './thread-store.js';
+import { ACCESS_UNCHECKED_CAUSE, type AssistantContextTurn } from './thread-store.js';
 import { bindingsApproved, storedAnswerOf } from './thread-answer.js';
-import { ACCESS_UNCHECKED_CAUSE } from './thread-present.js';
 import { classifyItem, type ClassifyContext, type Provenance } from './sensitive-items.js';
 import { openTurnThread, type TurnThread, type TurnThreadDeps } from './turn-thread.js';
 

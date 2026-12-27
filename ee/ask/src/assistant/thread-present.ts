@@ -1,9 +1,6 @@
 import { holdsNumber, statesNumber } from '../case-summary/notes-rule.js';
 import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, SCREENING_LINE, sameAllowance, type AssistantThreadResponse, type EdgeRef, type ElementRef, type ReadAnswer, type StoredAnswer, type StoredCheckResult, type StoredElements, type StoredTurnText } from '@neburyx/contracts';
-import type { AssistantThreadRead } from './thread-store.js';
-
-/** The cause the thread keeps of a turn whose answer it does not hold, because the person could not be read before it was kept. */
-export const ACCESS_UNCHECKED_CAUSE = 'access-unchecked';
+import { ACCESS_UNCHECKED_CAUSE, type AssistantThreadRead } from './thread-store.js';
 
 type StoredItem = StoredAnswer['blocks'][number] extends infer Block ? (Block extends { readonly items: readonly (infer Item)[] } ? Item : never) : never;
 type ReadItem = ReadAnswer['blocks'][number] extends infer Block ? (Block extends { readonly items: readonly { readonly item: infer Item }[] } ? Item : never) : never;
