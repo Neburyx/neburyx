@@ -380,6 +380,22 @@ describe('a stored answer drawn for a person something is hidden from', () => {
     expect(shownFor(stored as never, { ...restricted, restricted: false })?.answer?.blocks).toHaveLength(1);
   });
 
+  it('keeps the items of a list and not its label where the label is a number word', () => {
+    const stored = { blocks: [{ kind: 'list' as const, label: { form: 'frozen' as const, text: 'First' }, items: [sentence('Jordan is listed.')] }] };
+    const shown = shownFor(stored as never);
+    expect(shown?.answer?.blocks).toEqual([expect.not.objectContaining({ label: expect.anything() })]);
+    expect(shown?.leftOut).toBe(true);
+    expect(shownFor(stored as never, { ...restricted, restricted: false })?.answer?.blocks).toEqual([expect.objectContaining({ label: expect.anything() })]);
+  });
+
+  it('drops a table row that cites no element, whatever its cells say', () => {
+    const stored = { blocks: [{ kind: 'table' as const, columns: [{ form: 'frozen' as const, text: 'Holder' }], rows: [{ cells: [{ form: 'frozen' as const, text: 'Jordan Lee' }], cites: [] }] }] };
+    const shown = shownFor(stored as never);
+    expect(shown?.answer).toBeUndefined();
+    expect(shown?.leftOut).toBe(true);
+    expect(shownFor(stored as never, { ...restricted, restricted: false })?.answer?.blocks).toHaveLength(1);
+  });
+
   it('counts no digit of the identifier of a cited element as a number, and every other', () => {
     const shown = shownFor({ blocks: [{ kind: 'sentences', items: [sentence('A-1 is listed.'), sentence('A-12 is listed.'), sentence('A-1 has 1 device.')] }, tableOf([{ form: 'frozen', text: 'A-1' }])] } as never);
     expect(texts(shown)).toEqual([{ state: 'text', text: 'A-1 is listed.' }]);
