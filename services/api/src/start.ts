@@ -458,7 +458,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const startedAt = new Date().toISOString();
     // compared first, so that a start that is refused makes no write, and again inside each write of the start, so that rules recorded meanwhile are not written over
     const recordedAsTheFile = servedBesideRecord(mapping);
-    recordedAsTheFile(await store.recordedTypeRules());
+    recordedAsTheFile(await store.recordedTypeRules(recordedAsTheFile.sourceIds));
     await store.initialize(identityMode, recordedAsTheFile);
     const openedStore = store;
     const exportFiles = createExportFileStore(config.exportDirectory);
@@ -475,7 +475,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
     const cursors = createCursorCodec({ key: cursorKeyMaterial, clock: Date.now });
     const referenceKeys = deriveReferenceKeys(await store.referenceKey());
     // a rule needs a sign-in, whose mode is fixed at the first start: without one the record is never asked
-    const readRecordedRules = identity === undefined ? undefined : (sourceId: string) => openedStore.recordedTypeRules(sourceId);
+    const readRecordedRules = identity === undefined ? undefined : (sourceIds: readonly string[]) => openedStore.recordOfSources(sourceIds);
     const noteUnrecorded = createUnrecordedNote(io.logger);
     const declaredTypesFor = (sources: MappingModel) => declaredTypesIn(sources, referenceKeys.ruleVersion, readRecordedRules, noteUnrecorded);
     const servedTypes = declaredTypesFor(served);
@@ -617,7 +617,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
       },
     });
     // the checks of the sources take a while, and a process whose rules were replaced meanwhile serves no one
-    recordedAsTheFile(await store.recordedTypeRules());
+    recordedAsTheFile(await store.recordedTypeRules(recordedAsTheFile.sourceIds));
     await app.listen({ host: config.host, port: io.portOverride ?? config.port });
     const pingIntervalMs = io.pingIntervalMs ?? PING_INTERVAL_MS;
     const logPingOutcomes = createPingOutcomeLog(io.logger);
@@ -647,7 +647,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
           live,
           gate: switchable,
           openGate: (next) => (io.openSourceGate ?? createSourceGate)({ mapping: next, env, seams, declaredTypesOf: declaredTypesFor(next), logger: io.logger, cursors, referenceKeys, schemaReadTally, ...(extension?.askFolder === undefined ? {} : { fileQueries: fileQueryDepsOf(() => extension?.askFolder?.()) }) }),
-          recordedRules: () => openedStore.recordedTypeRules(),
+          recordedRules: (sourceIds) => openedStore.recordedTypeRules(sourceIds),
           syncSources: (sources, condition) => openedStore.syncSources(sources, condition),
           reachability,
           pause: async () => {

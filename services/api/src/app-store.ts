@@ -10,7 +10,7 @@ import { checkMigrations, pingDatabase, probeAuditRetention, probeAuditStoreStat
 import { migrationFileNames } from './migrate/provider.js';
 import { probeStepMs, READINESS_LIMIT_MS, runReadiness, type ReadinessReport } from './health/readiness.js';
 import { readIdentity, seedFirstStart } from './db/identity-repository.js';
-import { readRecordedTypeRulesIfMade, type RecordCondition } from './db/type-rules-repository.js';
+import { readRecordedTypeRulesIfMade, readRecordOfSourcesIfMade, type RecordCondition, type RecordOfSources } from './db/type-rules-repository.js';
 import { createExportStore, type ExportStore } from './db/exports-repository.js';
 import { changeInvestigationStatus, createInvestigation, deleteInvestigation, purgeExpiredInvestigations, restoreInvestigation, findReusableInvestigation, readDeletedInvestigation, readForOversight, readInvestigation, readOversightTarget, readInvestigationSourceId, readLibrary, renameInvestigation, saveDraft, appendAiNotes, readAiNotes, readSaveBasis, type InvestigationStore } from './db/investigations-repository.js';
 import { listOwnedViews, type OwnedViewStore } from './db/views-list-repository.js';
@@ -36,8 +36,10 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   deployment(): Promise<Deployment>;
   /** The one person of the Community default; read once, as nothing changes it while the process runs. */
   localPrincipal(): Promise<Principal>;
-  /** The type rules last recorded, by source, of one source where it is named, or `undefined` where the database has no table of them yet; it writes nothing. */
-  recordedTypeRules(sourceId?: string): Promise<EffectiveRules | undefined>;
+  /** The type rules last recorded for each of `sourceIds`, or `undefined` where the database has no table of them yet; it writes nothing. */
+  recordedTypeRules(sourceIds: readonly string[]): Promise<EffectiveRules | undefined>;
+  /** As `recordedTypeRules`, where a row that cannot be read names its own source and fails no other. */
+  recordOfSources(sourceIds: readonly string[]): Promise<RecordOfSources | undefined>;
   syncSources(sources: readonly SourceModel[], condition?: RecordCondition): Promise<readonly string[]>;
   /** The sources in the mapping; `ids` reads those only, their stored checks included. */
   listSources(ids?: readonly string[]): Promise<readonly SourceRow[]>;
@@ -141,9 +143,10 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
       return { edition, identityMode };
     },
     localPrincipal,
-    recordedTypeRules: async (sourceId) => {
+    recordOfSources: (sourceIds) => readRecordOfSourcesIfMade(pool, sourceIds),
+    recordedTypeRules: async (sourceIds) => {
       try {
-        return await readRecordedTypeRulesIfMade(pool, sourceId);
+        return await readRecordedTypeRulesIfMade(pool, sourceIds);
       } catch (error) {
         // only an unreachable database is renamed: what else fails keeps its code, for the start to say
         throw isConnectionError(error) ? toStartError(error) : error;

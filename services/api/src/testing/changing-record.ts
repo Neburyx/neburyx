@@ -4,6 +4,8 @@ import type { ReadRecordedRules } from '../type-rules/against-record.js';
 /** A rule no fixture has: a record that holds it for a source holds other rules than the process under test. */
 const OTHER: EffectiveRules[string] = { viewer: { entities: ['another_type'], labels: ['AnotherType'], relationships: [] } };
 
+const recordOf = (rules: EffectiveRules | undefined) => (rules === undefined ? undefined : { rules, unreadable: new Set<string>() });
+
 /** The record of the type rules as a test changes it under a running application, beginning as the mapping of a source with no rule has it. */
 export function changingRecord(sourceId = 'demo') {
   let rules: EffectiveRules | undefined = {};
@@ -16,8 +18,8 @@ export function changingRecord(sourceId = 'demo') {
   let once: { readonly at: number; readonly how: 'differ' | 'fail' } | undefined;
   const read: ReadRecordedRules = () => {
     reads += 1;
-    if (reads === once?.at) return once.how === 'fail' ? Promise.reject(new Error('the database is down')) : Promise.resolve({ [sourceId]: OTHER });
-    return failure === undefined ? Promise.resolve(rules) : Promise.reject(failure);
+    if (reads === once?.at) return once.how === 'fail' ? Promise.reject(new Error('the database is down')) : Promise.resolve(recordOf({ [sourceId]: OTHER }));
+    return failure === undefined ? Promise.resolve(recordOf(rules)) : Promise.reject(failure);
   };
   return {
     read,

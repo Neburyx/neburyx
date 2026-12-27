@@ -1,9 +1,16 @@
 import { roleSchema, type ExtensionRequest, type ProfileExtension } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { rmSync } from 'node:fs';
+import type pg from 'pg';
 import { z } from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
+import { readRecordOfSourcesIfMade } from '../db/type-rules-repository.js';
+import { UnreadTypeRules } from '../errors.js';
+import { declaredTypesIn } from '../identity/source-decision.js';
+import { parseMapping } from '../mapping/load.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { baseSource, fileOf } from '../testing/mapping.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
 import { hiddenTypesByAiRole, hiddenTypesNowOf, routeCatalogsFor, type RouteCatalogs } from './route-catalogs.js';
@@ -177,5 +184,35 @@ describe('what is hidden from the roles that may use the AI features', () => {
   it('is what a route is handed for a person of that role, the view included', async () => {
     const seen = await handed({ mapping: declaring, ...withHidden({ entityTypes: ['member', 'person'] }) });
     expect(hiddenTypesByAiRole(ruledFor(['investigator']))['demo']?.investigator).toEqual(seen.hiddenTypes?.('demo'));
+  });
+});
+
+describe('the record of the type rules as the catalogs of one request ask it', () => {
+  const ids = Array.from({ length: 150 }, (_, index) => `source_${index}`);
+  const many = parseMapping(fileOf(...ids.map((id) => baseSource({ id }))), 'neburyx.yaml');
+  const DAMAGED = 'source_7';
+  const person = { id: ME, displayName: 'A person', role: 'investigator' as const, grantsVersion: 1, grants: ids.map((sourceId) => ({ sourceId, viewSensitive: false })) };
+
+  /** A record with one row of another shape; it keeps the values of each read made of it. */
+  function damagedRecord() {
+    const reads: (readonly string[])[] = [];
+    const db = {
+      query: (_text: string, [asked]: [readonly string[]]) => {
+        reads.push(asked);
+        return Promise.resolve({ rows: asked.includes(DAMAGED) ? [{ source_id: DAMAGED, rules: { viewer: 1 } }] : [] });
+      },
+    } as unknown as pg.Pool;
+    return { db, reads };
+  }
+
+  it('is read a fixed number of sources at a time, and a row that cannot be read refuses its own source only', async () => {
+    const { db, reads } = damagedRecord();
+    const declared = declaredTypesIn(many, TEST_REFERENCE_KEYS.ruleVersion, (sources) => readRecordOfSourcesIfMade(db, sources));
+    const catalogs = await routeCatalogsFor(createRolePolicy({ typeRestrictionsOf: () => undefined }), many, person, declared);
+
+    expect(() => catalogs.typeDescriptions(DAMAGED)).toThrow(UnreadTypeRules);
+    const others = ids.filter((id) => id !== DAMAGED).map((id) => catalogs.typeDescriptions(id).entityTypes.length);
+    expect(others).toEqual(others.map(() => 2));
+    expect(reads.map((asked) => asked.length)).toEqual([100, 50]);
   });
 });

@@ -607,6 +607,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     ensureAuditPartition: () => Promise.resolve(),
     purgeExpiredPatternHistory: () => Promise.resolve(0),
     recordedTypeRules: () => Promise.resolve(options.recordedRules ?? {}),
+    recordOfSources: () => Promise.resolve({ rules: options.recordedRules ?? {}, unreadable: new Set<string>() }),
     referenceKey: () => Promise.resolve((key ??= randomBytes(32))),
     close: () => Promise.resolve(),
   };

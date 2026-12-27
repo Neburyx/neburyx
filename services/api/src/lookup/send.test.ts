@@ -1206,7 +1206,7 @@ describe('an outside lookup of a source for which the record comes to hold other
     const read = (): ReturnType<typeof held.read> => {
       if (passes === 0) held.differ();
       if (passes !== undefined) passes -= 1;
-      return held.read('demo');
+      return held.read(['demo']);
     };
     const rig = await started({
       declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, read),

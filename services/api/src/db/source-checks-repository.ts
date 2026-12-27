@@ -38,7 +38,7 @@ export async function recordSourceCheck(db: pg.Pool, check: SourceCheck, beforeW
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    await holdRecord(client, condition, report.sourceId);
+    await holdRecord(client, condition);
     const locked = await client.query('SELECT 1 FROM sources WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [report.sourceId]);
     if ((locked.rowCount ?? 0) === 0) throw new AppError('NOT_FOUND');
     await beforeWrite?.();
@@ -86,7 +86,7 @@ export async function markSourceUnchecked(db: pg.Pool, sourceId: string, reason:
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    await holdRecord(client, condition, sourceId);
+    await holdRecord(client, condition);
     const locked = await client.query('SELECT 1 FROM sources WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [sourceId]);
     if ((locked.rowCount ?? 0) > 0 && decideSourceState(await storedChecksOf(client, sourceId), source).decidedBy === null) {
       await client.query(`UPDATE sources SET state = 'unknown', state_reason = $2 WHERE id = $1 AND (state <> 'unknown' OR state_reason IS DISTINCT FROM $2)`, [sourceId, reason]);
@@ -186,7 +186,7 @@ export async function applyPingState(db: pg.Pool, change: PingStateChange, condi
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    await holdRecord(client, condition, change.sourceId);
+    await holdRecord(client, condition);
     const locked = await client.query('SELECT 1 FROM sources WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [change.sourceId]);
     const source = locked.rows[0];
     if (source === undefined) {

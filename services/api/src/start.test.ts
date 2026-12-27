@@ -402,18 +402,18 @@ describe('a mode in a build with sign-in code', () => {
     const identity = mode === undefined ? undefined : identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
     const started = run(mode, identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
     let recorded = effectiveRulesOf(loadMappingFile(file));
-    const recordedTypeRules = vi.fn(() => Promise.resolve(recorded));
-    const openStore = () => ({ ...memoryAppStore(), recordedTypeRules });
+    const recordOfSources = vi.fn(() => Promise.resolve({ rules: recorded, unreadable: new Set<string>() }));
+    const openStore = () => ({ ...memoryAppStore(), recordedTypeRules: () => Promise.resolve(recorded), recordOfSources });
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor: new TestExecutor() }), close: () => Promise.resolve() });
     const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore, openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 3_600_000 });
     if (result.exitCode !== 0) throw new Error(started.errors.join(''));
     const profile = async () => (await result.app.inject({ url: '/v1/sources/demo/profile', headers: HERE })).statusCode;
-    const atStart = recordedTypeRules.mock.calls.length;
+    const atStart = recordOfSources.mock.calls.length;
 
     const first = await profile();
     recorded = { demo: { viewer: { entities: ['node_a'], labels: ['NodeA'], relationships: [] } } };
     expect([first, await profile()]).toEqual(answers);
-    expect(recordedTypeRules.mock.calls.length > atStart).toBe(asks);
+    expect(recordOfSources.mock.calls.length > atStart).toBe(asks);
     await result.app.close();
   });
 
@@ -426,7 +426,7 @@ describe('a mode in a build with sign-in code', () => {
     const record = { rules: effectiveRulesOf(loadMappingFile(file)) };
     const store = memoryAppStore();
     const applyPingState = vi.spyOn(store, 'applyPingState');
-    const openStore = () => ({ ...store, recordedTypeRules: () => Promise.resolve(record.rules) });
+    const openStore = () => ({ ...store, recordedTypeRules: () => Promise.resolve(record.rules), recordOfSources: () => Promise.resolve({ rules: record.rules, unreadable: new Set<string>() }) });
     const executor = new TestExecutor((call) => Promise.resolve(answer(call)));
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
     const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore, openSourceGate, tasks: [], startupProblem: () => undefined, pingIntervalMs: 10 });

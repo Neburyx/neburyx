@@ -1,4 +1,4 @@
-import type { RecordCondition } from '../db/type-rules-repository.js';
+import type { RecordCondition, RecordOfSources } from '../db/type-rules-repository.js';
 import { UnrecordedRules, UnreadTypeRules } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
 import { effectiveRulesOf, type EffectiveRules } from '../mapping/type-rules.js';
@@ -29,31 +29,41 @@ export class NotServedError extends Error {}
 
 /** `whyNotServed` as the condition of a write made for a file that is about to be served. */
 export function servedBesideRecord(mapping: MappingModel): RecordCondition {
-  return (recorded) => {
+  const asked = (recorded: EffectiveRules | undefined): void => {
     const why = whyNotServed(mapping, recorded);
     if (why !== undefined) throw new NotServedError(why);
   };
+  return Object.assign(asked, { sourceIds: mapping.sources.map((source) => source.id) });
 }
 
-/** Reads what the record holds of a source as it is now; `undefined` where the database has no table of it yet. */
-export type ReadRecordedRules = (sourceId: string) => Promise<EffectiveRules | undefined>;
+/** Reads what the record holds of some sources as it is now; `undefined` where the database has no table of it yet. */
+export type ReadRecordedRules = (sourceIds: readonly string[]) => Promise<RecordOfSources | undefined>;
+
+/** One read for one piece of work over `sourceIds`, made when the first of them is asked about. Any other source is read by itself. */
+export function readTogether(sourceIds: readonly string[], read: ReadRecordedRules): ReadRecordedRules {
+  const together = new Set(sourceIds);
+  let answer: ReturnType<ReadRecordedRules> | undefined;
+  return (asked) => (asked.every((sourceId) => together.has(sourceId)) ? (answer ??= read(sourceIds)) : read(asked));
+}
 
 /** The comparison of `whyNotServed` for one source of a process that is running: throws unless the rules it holds for the source are the recorded ones now. */
 export async function confirmRecorded(mapping: MappingModel, sourceId: string, read: ReadRecordedRules): Promise<void> {
-  let recorded: EffectiveRules | undefined;
+  let record: RecordOfSources | undefined;
   try {
-    recorded = await read(sourceId);
+    record = await read([sourceId]);
   } catch {
     throw new UnreadTypeRules();
   }
-  heldAsRecorded(mapping, sourceId)(recorded);
+  if (record?.unreadable.has(sourceId)) throw new UnreadTypeRules();
+  heldAsRecorded(mapping, sourceId)(record?.rules);
 }
 
 /** What `confirmRecorded` asks, of a record that is already read: the condition of a write a running process makes about a source. */
 export function heldAsRecorded(mapping: MappingModel, sourceId: string): RecordCondition {
-  return (recorded) => {
+  const asked = (recorded: EffectiveRules | undefined): void => {
     if (ruleChangesOf(recorded ?? {}, effectiveRulesOf(mapping, sourceId), [sourceId]).length > 0) throw new UnrecordedRules();
   };
+  return Object.assign(asked, { sourceIds: [sourceId] });
 }
 
 /** Says once for each source, however often it is refused, that the recorded rules are not those of this process. */

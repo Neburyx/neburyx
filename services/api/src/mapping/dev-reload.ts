@@ -26,7 +26,7 @@ export interface DevReloadDeps {
   /** Builds the gate of a mapping; it throws when the gate refuses the mapping. */
   readonly openGate: (mapping: MappingModel) => GateParts;
   /** The type rules last recorded, `undefined` where the database has no table of them. */
-  readonly recordedRules: () => Promise<EffectiveRules | undefined>;
+  readonly recordedRules: (sourceIds: readonly string[]) => Promise<EffectiveRules | undefined>;
   readonly syncSources: (sources: readonly SourceModel[], condition: RecordCondition) => Promise<readonly string[]>;
   readonly reachability: ReachabilityCache;
   /** Ends the source ping and the first-contact check, and waits for them. */
@@ -75,7 +75,7 @@ export function createDevReloader(deps: DevReloadDeps): DevReloader {
     // the step compares with the rules that are held, which say nothing of a source that was not in the file
     let unrecorded: string | undefined;
     try {
-      unrecorded = whyNotServed(step.mapping, await deps.recordedRules());
+      unrecorded = whyNotServed(step.mapping, await deps.recordedRules(step.mapping.sources.map((source) => source.id)));
     } catch {
       return refuse('the recorded type rules could not be read; the mapping that is served stays');
     }

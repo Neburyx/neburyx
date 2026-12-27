@@ -1,7 +1,7 @@
 import type { PolicyDecision, PolicyProvider } from '@neburyx/contracts';
 import { AppError, RulesRefusal, UnrecordedRules } from '../errors.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
-import { sourceDecisionOf, withoutRulesRecord, type DeclaredTypesOf } from '../identity/source-decision.js';
+import { readingTogether, sourceDecisionOf, withoutRulesRecord, type DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
 import { restrictionOf } from '../mapping/narrow.js';
 import type { Principal } from '../seams/seams.js';
@@ -42,7 +42,8 @@ const undecided = (decision: PolicyDecision | 'unrecorded'): boolean => decision
  * readable.
  */
 async function decidedSources(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined) {
-  const decided = await askEach(policy, mapping, principal, declaredTypesOf);
+  const declared = readingTogether(declaredTypesOf, mapping.sources.map((source) => source.id));
+  const decided = await askEach(policy, mapping, principal, declared);
   if (decided.some(({ decision }) => undecided(decision))) throw new AppError('INTERNAL_ERROR');
   return {
     allowed: decided.flatMap(({ source, decision }) => (decision !== 'unrecorded' && decision.allowed ? [{ source, decision }] : [])),

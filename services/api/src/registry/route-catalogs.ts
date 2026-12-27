@@ -1,7 +1,7 @@
 import type { ConfigureContext, ExtensionRequest, HiddenTypes, ReadingDecision } from '@neburyx/contracts';
 import { AppError, RulesRefusal } from '../errors.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
-import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import { readingTogether, type DeclaredTypesOf } from '../identity/source-decision.js';
 import type { EntityModel, MappingModel, RelationshipModel, SourceModel } from '../mapping/model.js';
 import { declaredProperties, relationshipProjection } from '../mapping/projection.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
@@ -76,9 +76,10 @@ export function namesOfView(source: SourceModel, view: SourceView): Pick<Reading
 export async function routeCatalogsFor(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<RouteCatalogs> {
   const views = new Map<string, SourceView>();
   const refused = new Map<string, RulesRefusal>();
+  const declared = readingTogether(declaredTypesOf, mapping.sources.map((source) => source.id));
   await Promise.all(
     mapping.sources.map(async ({ id }) => {
-      const view = await describedView(policy, mapping, principal, id, declaredTypesOf).catch((error: unknown) => {
+      const view = await describedView(policy, mapping, principal, id, declared).catch((error: unknown) => {
         if (error instanceof RulesRefusal) refused.set(id, error);
         return undefined;
       });

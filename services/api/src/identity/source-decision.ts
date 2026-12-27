@@ -8,7 +8,7 @@ import type { MappingModel } from '../mapping/model.js';
 import { MARK_REVISION, markDigestOf, personalMarksOf } from '../mapping/sensitivity.js';
 import { effectiveRuleOf, RULE_REVISION, ruleDigestOf } from '../mapping/type-rules.js';
 import { personDecisionOf, type PolicyProvider } from '../seams/seams.js';
-import { confirmRecorded, type ReadRecordedRules } from '../type-rules/against-record.js';
+import { confirmRecorded, readTogether, type ReadRecordedRules } from '../type-rules/against-record.js';
 
 /** What a decision on a source is held to from its mapping: the declared types, which it may restrict some of (without them a decision that restricts any type is refused), and the personal marks. */
 interface DeclaredTypes {
@@ -24,14 +24,20 @@ interface DeclaredTypes {
   readonly confirmAbsent?: (() => Promise<void>) | undefined;
 }
 
-export type DeclaredTypesOf = (sourceId: string) => DeclaredTypes;
+export interface DeclaredTypesOf {
+  (sourceId: string): DeclaredTypes;
+  /** The same for one piece of work over several sources, which reads the record of all of them together. It is made anew for each piece of work, so that no answer is kept. */
+  readonly forSources?: (sourceIds: readonly string[]) => DeclaredTypesOf;
+}
+
+export const readingTogether = (declaredTypesOf: DeclaredTypesOf | undefined, sourceIds: readonly string[]): DeclaredTypesOf | undefined => declaredTypesOf?.forSources?.(sourceIds) ?? declaredTypesOf;
 
 /**
  * The declared types of the sources of a mapping, read at each call; a source the mapping does not hold declares none. `versionKey` keys the names a version gives a rule and the marks. `record` is given where there is a
  * sign-in, without which there is no rule: a decision on a source of the mapping then also asks the record whether this process holds its recorded rules, and `onUnrecorded` hears of a source it does not.
  */
 export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer, record?: ReadRecordedRules, onUnrecorded?: (sourceId: string) => void): DeclaredTypesOf {
-  return (sourceId) => {
+  const declared = (sourceId: string): DeclaredTypes => {
     const source = mapping.sources.find((each) => each.id === sourceId);
     const marks = personalMarksOf(source?.entities ?? []);
     const confirm = async (read: ReadRecordedRules): Promise<void> => {
@@ -50,6 +56,8 @@ export function declaredTypesIn(mapping: MappingModel, versionKey: Buffer, recor
       ...(record === undefined ? {} : source === undefined ? { confirmAbsent: () => confirm(record) } : { confirmRules: () => confirm(record) }),
     };
   };
+  if (record === undefined) return declared;
+  return Object.assign(declared, { forSources: (sourceIds: readonly string[]) => declaredTypesIn(mapping, versionKey, readTogether(sourceIds, record), onUnrecorded) });
 }
 
 /** Whether the policy decides on a source itself, beside the person: only such a decision can permit a reveal. */
@@ -207,7 +215,8 @@ export async function listDecisionOf(
   const person = await personAnswerOf(policy, principal);
   const community = person.allowed && person.policyVersion === COMMUNITY_POLICY_VERSION && principal.grantsVersion === undefined;
   const asked = configured.filter((sourceId) => !community || listed.includes(sourceId)).sort();
-  const decided = (await Promise.all(asked.map((sourceId) => listedSourceOf(policy, { principal, sourceId }, declaredTypesOf)))).filter((entry) => entry !== undefined);
+  const declared = readingTogether(declaredTypesOf, asked);
+  const decided = (await Promise.all(asked.map((sourceId) => listedSourceOf(policy, { principal, sourceId }, declared)))).filter((entry) => entry !== undefined);
   const versions = new Map(decided.map(({ sourceId, version }) => [sourceId, version] as const));
   const version = community ? COMMUNITY_POLICY_VERSION : createHash('sha256').update(JSON.stringify([person.allowed ? person.policyVersion : null, [...versions]])).digest('hex');
   // what of each source is hidden from the person, for the sources something of which is

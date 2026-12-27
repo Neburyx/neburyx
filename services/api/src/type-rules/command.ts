@@ -18,7 +18,7 @@ const USAGE_ERROR = 2;
 const FAILURE = 1;
 
 interface TypeRulesDatabase {
-  recordedRules(): Promise<EffectiveRules>;
+  recordedRules(sourceIds: readonly string[]): Promise<EffectiveRules>;
   close(): Promise<void>;
 }
 
@@ -36,7 +36,7 @@ export interface TypeRulesIo {
 /** Not the opener of the other commands: that one refuses a database no API has started on, and rules are compared before the first start. */
 function openTypeRulesDatabase(url: string): TypeRulesDatabase {
   const pool = createPool(url, () => undefined, { max: 1, statementTimeoutMs: STORE_STATEMENT_TIMEOUT_MS, queryTimeoutMs: STORE_QUERY_TIMEOUT_MS });
-  return { recordedRules: () => readRecordedTypeRules(pool), close: () => pool.end() };
+  return { recordedRules: (sourceIds) => readRecordedTypeRules(pool, sourceIds), close: () => pool.end() };
 }
 
 /**
@@ -76,7 +76,7 @@ export async function runTypeRulesCommand(args: readonly string[], env: Readonly
   try {
     const database = (io.openDatabase ?? openTypeRulesDatabase)(config.databaseUrl);
     try {
-      recorded = await database.recordedRules();
+      recorded = await database.recordedRules(mapping.sources.map((source) => source.id));
     } finally {
       await database.close();
     }

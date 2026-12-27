@@ -110,6 +110,18 @@ describe('a file the load refuses', () => {
   });
 });
 
+describe('the recorded rules it compares with', () => {
+  it('are asked for the sources of the file only, whatever else the table holds', async () => {
+    const asked: unknown[] = [];
+    const code = await runTypeRulesCommand([], environment(fileText(RULE)), {
+      stdout: { write: () => true },
+      stderr: { write: () => true },
+      openDatabase: () => ({ recordedRules: (sourceIds) => (asked.push(sourceIds), Promise.resolve({})), close: () => Promise.resolve() }),
+    });
+    expect([code, asked]).toEqual([0, [['demo', 'plain']]]);
+  });
+});
+
 describe('a file with no rule and no auth.mode', () => {
   it('says that nothing is hidden and that rules need a sign-in mode', async () => {
     const result = await run(environment(fileText(undefined, {}, {})));

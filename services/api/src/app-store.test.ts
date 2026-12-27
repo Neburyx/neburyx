@@ -55,7 +55,7 @@ describe('initializing against a server that is not a usable database', () => {
 describe('reading the recorded type rules from a server that is not a usable database', () => {
   it('fails as initializing does, reporting the database as unreachable, and answers with no rules', async () => {
     const url = await listen((socket) => socket.destroy());
-    const error = await failure(url, 5000, (store) => store.recordedTypeRules());
+    const error = await failure(url, 5000, (store) => store.recordedTypeRules(['demo']));
     expect(error).toBeInstanceOf(IdentityStartError);
     expect(error).toMatchObject({ kind: 'unreachable' });
   });
