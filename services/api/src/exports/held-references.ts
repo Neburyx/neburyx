@@ -4,7 +4,6 @@ import { canonicalJson } from '../gate/cursor/binding.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
 import { checkLimitPassed, endsOf } from '../investigations/visible-items.js';
 import { decodeStored, encodeStored } from '../reference/stored-text.js';
-import { looksLikeToken } from '../reference/token.js';
 
 interface Conversion {
   readonly element: (ref: ElementRef) => ElementRef;
@@ -52,10 +51,11 @@ const storedElementsSchema = z.strictObject({ entities: z.array(elementRefSchema
 
 const fitsARead = (value: string): boolean => value.length <= MAX_REFERENCE_VALUE_CHARACTERS;
 
-/** Whether the source can be asked about a stored entity ID: its value is no longer than a read takes, and for a keyed type it is not a token that this deployment cannot read. */
+/** Whether the source can be asked about a stored entity ID: its value is no longer than a read takes, and for a keyed type the stored text is a token that this deployment reads. */
 function askable(references: Pick<StoredReferences, 'entityId' | 'rawValue'>, { sourceId, entityType, stableId }: ElementRef): boolean {
   const keyed = references.rawValue(sourceId, entityType, stableId);
-  return keyed === undefined ? fitsARead(references.entityId(sourceId, entityType, stableId)) : !looksLikeToken(keyed) && fitsARead(keyed);
+  // a text that is not a token this deployment reads comes back as it is
+  return keyed === undefined ? fitsARead(references.entityId(sourceId, entityType, stableId)) : keyed !== decodeStored(stableId) && fitsARead(keyed);
 }
 
 /** A row's references for a check of all of them; `undefined` when the row does not say what its file holds in a form that one check can read. */

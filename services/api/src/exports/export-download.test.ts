@@ -12,8 +12,9 @@ import type { Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { canonicalJson } from '../gate/cursor/binding.js';
 import { communitySeams } from '../seams/community-seams.js';
-import { el, exportWebRoot, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
-import { LOCAL_PRINCIPAL } from '../testing/gate.js';
+import { el, exportWebRoot, gadget, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
+import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
+import { makeToken } from '../reference/token.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
@@ -1042,6 +1043,7 @@ describe('the download of a file for a person a type is hidden from', () => {
     ['a relationship ID longer than a read takes', { entities: [], relationships: [{ ...linkRef('L-1'), stableId: long }] }],
     ['an ID of a keyed type that is too long', { entities: [el('gadget', long)], relationships: [] }],
     ['a token of a keyed type that cannot be read', { entities: [el('gadget', 'p1.AAAAAAAAAAAAAAAAAAAAAAAAAAAA')], relationships: [] }],
+    ['a token of a keyed type with a damaged prefix', { entities: [el('gadget', `q1.${makeToken(TEST_REFERENCE_KEYS, { sourceId: 'demo', entityType: 'gadget' }, 'GT-1').slice(3)}`)], relationships: [] }],
   ])('refuses the download, the details and the repeat of a file whose row names %s, with no read, and keeps it', async (_name, held) => {
     const rig = await startExportRig({ policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }), declaredTypesOf, gadgetMapping: { pii: [{ property: 'gadgetId', class: 'text' }] } });
     const investigation = await rig.open();
@@ -1064,6 +1066,30 @@ describe('the download of a file for a person a type is hidden from', () => {
     expect(rig.executor.calls.length).toBe(before);
     expect(firstRow(rig)).toMatchObject({ status: 'ready' });
     expect(await rig.files.list()).toHaveLength(1);
+    await rig.stop();
+  });
+
+  it('checks a token of a keyed type whose value itself starts as a token does, and serves, describes and repeats the file', async () => {
+    const value = 'p1.looks-like-a-token';
+    const rig = await startExportRig({
+      policy: restrictingPolicy({ [LOCAL_IDENTITY.principal.id]: { entityTypes: ['secret'] } }),
+      declaredTypesOf,
+      gadgetMapping: { pii: [{ property: 'gadgetId', class: 'text' }] },
+      answer: (call) => (call.templateId === 'entity-load-many' && idsOf(call).includes(value) ? { status: 'rows', rows: [{ i: 0, dup: false, n: gadget(value) }] } : undefined),
+    });
+    const investigation = await rig.open();
+    const request = { kind: 'view', format: 'json', entities: [el('gadget', makeToken(TEST_REFERENCE_KEYS, { sourceId: 'demo', entityType: 'gadget' }, value))] };
+    const key = rig.newKey();
+    const made = await rig.create(investigation.id, request, key);
+    expect(made.statusCode, made.body).toBe(201);
+    const record = exportSchema.parse(made.json());
+    const download = await rig.download(record.id);
+    expect(download.statusCode, download.body).toBe(200);
+    const status = await rig.get(record.id);
+    expect(status.statusCode, status.body).toBe(200);
+    const repeat = await rig.create(investigation.id, request, key);
+    expect(exportSchema.parse(repeat.json()).id).toBe(record.id);
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
     await rig.stop();
   });
 
