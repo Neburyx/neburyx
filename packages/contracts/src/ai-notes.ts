@@ -74,6 +74,8 @@ export interface AiNotesAppendCall {
   readonly entry: AiNotesEntryInput;
   /** The most references an entry may hold: the summary's element cap in force. */
   readonly maxRefs: number;
+  /** Asked inside the transaction of an append that stores, right before it commits; one that rejects stores nothing. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 export interface AiNotesAppended {

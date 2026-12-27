@@ -15,6 +15,8 @@ export interface ViewSave {
   readonly notes: string | null;
   readonly title: { readonly value: string; readonly expectedInvestigationVersion: number } | undefined;
   readonly contentHashOf: (held: { readonly layout: LayoutDocument; readonly queryContext: QueryContextDocument; readonly aiNotes: unknown }) => string;
+  /** Asked inside the transaction, after its locks and right before it commits; one that rejects rolls the write back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 export type ViewSaveResult =
@@ -90,6 +92,8 @@ export interface ViewRename {
   readonly ownerId: string;
   readonly expectedVersion: number;
   readonly name: string;
+  /** Asked inside the transaction, after its locks and right before it commits; one that rejects rolls the write back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 export type ViewRenameResult = { readonly outcome: 'renamed'; readonly view: NamedView } | { readonly outcome: 'conflict' } | { readonly outcome: 'read-only'; readonly status: ReadOnlyStatus } | { readonly outcome: 'not-found' };
@@ -121,6 +125,8 @@ export interface ViewDelete {
   readonly note: string | null;
   /** For a person something is hidden from: the answered save state is judged as they are shown the work. */
   readonly shownAlike?: ShownAlike | undefined;
+  /** Asked inside the transaction, after its locks and right before it commits; one that rejects rolls the write back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 export type ViewDeleteResult =
@@ -199,6 +205,7 @@ export async function saveNamedView(pool: pg.Pool, save: ViewSave): Promise<View
       [held.id, save.notes, contentHash, save.viewId],
     );
     await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [save.investigationId]);
+    await save.beforeWrite?.();
     await commitTransaction(client);
     const [draft] = updated.rows;
     if (draft === undefined) throw new Error('the draft was not returned after its write');
@@ -316,6 +323,7 @@ export async function renameNamedView(pool: pg.Pool, rename: ViewRename): Promis
        SELECT v.id, v.name, v.notes, v.created_at, '' AS created_key, v.version, u.display_name FROM changed v JOIN users u ON u.id = v.created_by`,
       [rename.viewId, rename.name],
     );
+    await rename.beforeWrite?.();
     await commitTransaction(client);
     const [view] = updated.rows;
     if (view === undefined) throw new Error('the view was not returned after its rename');
@@ -436,6 +444,7 @@ export async function deleteNamedView(pool: pg.Pool, deletion: ViewDelete): Prom
     const [after] = counted.rows;
     if (changed === undefined || after === undefined) throw new Error('the deleted view was not returned');
     const save = await answeredSave(after.saved_at === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: after.saved_at.toISOString() }, deletion.shownAlike, () => readSaveBasis(client, deletion.investigationId, deletion.ownerId));
+    await deletion.beforeWrite?.();
     await commitTransaction(client);
     return {
       outcome: 'deleted',

@@ -138,7 +138,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
   const preferences = new Map<string, Preferences>();
   const approvals = new Map<string, LookupApprovalEntry & { status: 'waiting' | 'used'; createdAtMs: number }>();
   return {
-    async addLookupApproval(entry, now, limit) {
+    async addLookupApproval(entry, now, limit, beforeWrite) {
+      await beforeWrite?.();
       for (const [id, held] of approvals) if (held.actorId === entry.actorId && (held.status === 'used' || held.expiresAtMs <= now)) approvals.delete(id);
       const waiting = [...approvals.values()].filter((held) => held.actorId === entry.actorId).sort((a, b) => a.createdAtMs - b.createdAtMs);
       const usedUp = waiting.length >= limit ? waiting.slice(0, waiting.length - limit + 1) : [];
@@ -243,13 +244,14 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       rows = rows.map((candidate) => (candidate.id === change.sourceId ? { ...candidate, ...next } : candidate));
       return Promise.resolve(changed);
     },
-    createInvestigation: (input: NewInvestigation): Promise<CreatedInvestigation> => {
+    createInvestigation: async (input: NewInvestigation): Promise<CreatedInvestigation> => {
       if (options.failInvestigations === true) return Promise.reject(new Error('the investigation could not be written'));
       const checked = checkedDraft(input.draft);
       if (!checked.ok) return Promise.reject(checked.error);
       const draft = checked.draft;
       const reusable = input.caseRef === null ? undefined : reusableOf(investigations, { ownerId: input.ownerId, sourceId: input.sourceId, caseRef: input.caseRef, entityType: input.startingEntityType, stableId: input.startingStableId });
       if (reusable !== undefined) return Promise.resolve({ row: reusable, created: false });
+      await input.beforeWrite?.();
       const now = new Date(Date.UTC(2026, 10, 5, 12, 0, investigations.length)).toISOString();
       const row: InvestigationRow = { id: input.id, sourceId: input.sourceId, sourceIdentityHash: input.sourceIdentityHash, ownerId: input.ownerId, title: input.title, titleSource: 'generated', caseRef: input.caseRef, startingEntityType: input.startingEntityType, startingStableId: input.startingStableId, status: 'open', createdAt: now, lastEditedAt: now, closedAt: null, archivedAt: null, version: 1 };
       investigations.push(row);
@@ -280,6 +282,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       if (readOnly !== undefined) return { outcome: 'read-only', status: readOnly };
       if (draft.version !== write.expectedVersion) return { outcome: 'conflict' };
       const contentHash = write.contentHashOf({ aiNotes: draft.aiNotes ?? null });
+      await write.beforeWrite?.();
       // every accepted write keeps its writer's access, one that changes nothing else too
       const kept = { ...draft, access: write.access };
       drafts[drafts.indexOf(draft)] = kept;
@@ -304,6 +307,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       if (stored.entries.some((entry) => entry.tokenId === write.entry.tokenId)) return { outcome: 'already-stored', version: draft.version, save: await answeredOf(write.investigationId, write.ownerId, write.shownAlike) };
       if (draft.version !== write.expectedVersion) return { outcome: 'conflict' };
       if (stored.entries.length >= write.maxEntries) return { outcome: 'full' };
+      await write.beforeWrite?.();
       const aiNotes = { entries: [...stored.entries, write.entry] };
       const contentHash = write.contentHashOf({ layout: layoutDocumentSchema.parse(draft.layout), queryContext: queryContextDocumentSchema.parse(draft.queryContext), notes: draft.notes, aiNotes });
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, aiNotes, contentHash };
@@ -317,12 +321,13 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const stored = draft.aiNotes === undefined || draft.aiNotes === null ? { entries: [] } : storedAiNotesSchema.parse(draft.aiNotes);
       return { outcome: 'read', entries: stored.entries, version: draft.version, save: await answeredOf(investigationId, ownerId, shownAlike) };
     },
-    renameInvestigation: (change): Promise<TitleChangeResult> => {
+    renameInvestigation: async (change): Promise<TitleChangeResult> => {
       const held = liveOf(change.investigationId, change.ownerId);
       if (held === undefined) return Promise.resolve({ outcome: 'not-found' });
       const readOnly = readOnlyStatusOf(held.status);
       if (readOnly !== undefined) return Promise.resolve({ outcome: 'read-only', status: readOnly });
       if (held.version !== change.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
+      await change.beforeWrite?.();
       if (held.title === change.title) {
         const typed: InvestigationRow = { ...held, titleSource: 'typed' };
         investigations[investigations.indexOf(held)] = typed;
@@ -347,7 +352,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       investigations[investigations.indexOf(held)] = row;
       return { outcome: 'changed', row };
     },
-    saveNamedView: (save): Promise<ViewSaveResult> => {
+    saveNamedView: async (save): Promise<ViewSaveResult> => {
       const investigation = liveOf(save.investigationId, save.ownerId);
       const draft = drafts.find((candidate) => candidate.investigationId === save.investigationId);
       if (investigation === undefined || draft === undefined) return Promise.resolve({ outcome: 'not-found' });
@@ -358,6 +363,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const layout = layoutDocumentSchema.parse(draft.layout);
       const queryContext = queryContextDocumentSchema.parse(draft.queryContext);
       const contentHash = save.contentHashOf({ layout, queryContext, aiNotes: draft.aiNotes ?? null });
+      await save.beforeWrite?.();
       const createdAt = new Date(Date.UTC(2026, 10, 5, 13, 0, namedViews.length)).toISOString();
       namedViews.push({ id: save.viewId, investigationId: save.investigationId, name: save.name, notes: save.notes, layout, queryContext, aiNotes: draft.aiNotes ?? null, contentHash, mappingHash: draft.mappingHash, createdAt, version: 1, access: draft.access });
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, notes: save.notes, basedOnViewId: save.viewId, contentHash };
@@ -416,13 +422,14 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         count: owned.length,
       });
     },
-    renameNamedView: (rename): Promise<ViewRenameResult> => {
+    renameNamedView: async (rename): Promise<ViewRenameResult> => {
       const investigation = liveOf(rename.investigationId, rename.ownerId);
       const view = namedViews.find((candidate) => candidate.id === rename.viewId && candidate.investigationId === rename.investigationId && !isDeletedView(candidate));
       if (investigation === undefined || view === undefined) return Promise.resolve({ outcome: 'not-found' });
       const frozen = readOnlyStatusOf(investigation.status);
       if (frozen !== undefined) return Promise.resolve({ outcome: 'read-only', status: frozen });
       if (view.version !== rename.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
+      await rename.beforeWrite?.();
       const renamed = { ...view, name: rename.name, version: view.version + 1 };
       namedViews[namedViews.indexOf(view)] = renamed;
       return Promise.resolve({ outcome: 'renamed', view: { id: renamed.id, name: renamed.name, notes: renamed.notes, savedBy: { name: LOCAL_IDENTITY.principal.displayName }, createdAt: renamed.createdAt, version: renamed.version } });
@@ -465,6 +472,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const frozen = readOnlyStatusOf(investigation.status);
       if (frozen !== undefined) return { outcome: 'read-only', status: frozen };
       if (view.version !== deletion.expectedVersion) return { outcome: 'conflict' };
+      await deletion.beforeWrite?.();
       const when = new Date(Date.UTC(2026, 10, 7, 12, 0, deletions++)).toISOString();
       const marked = { ...view, version: view.version + 1, deletedAt: when, deletionNote: deletion.note };
       namedViews[namedViews.indexOf(view)] = marked;

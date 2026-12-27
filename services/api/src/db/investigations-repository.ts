@@ -63,6 +63,8 @@ export interface NewInvestigation {
   readonly startingEntityType: string;
   readonly startingStableId: string;
   readonly draft: NewDraft;
+  /** Asked inside the transaction, after its locks and right before it commits; one that rejects rolls the write back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 /** What a draft write replaces. `contentHashOf` is given the `ai_notes` the draft holds, which a write leaves as they are, and returns the hash of everything the Save dialog would snapshot. */
@@ -83,6 +85,8 @@ export interface DraftWrite {
   readonly contentHashOf: (held: { readonly aiNotes: unknown }) => string;
   /** For a person something is hidden from: the answered save state is judged as they are shown the work, and a write that changes nothing they are shown is not an edit. */
   readonly shownAlike?: ShownAlike | undefined;
+  /** Asked inside the transaction, after its locks and right before it commits; one that rejects rolls the write back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 /** `unchanged` is a write whose content equals the stored one: nothing was written and `version` is the one that was sent. */
@@ -98,6 +102,8 @@ export interface AiNotesAppendWrite {
   readonly contentHashOf: (held: { readonly layout: LayoutDocument; readonly queryContext: QueryContextDocument; readonly notes: string | null; readonly aiNotes: unknown }) => string;
   /** For a person something is hidden from: the answered save state is judged as they are shown the work. */
   readonly shownAlike?: ShownAlike | undefined;
+  /** Asked inside the transaction, after its locks and right before it commits; one that rejects rolls the write back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 export type AiNotesAppendResult =
@@ -118,6 +124,8 @@ interface InvestigationChange {
 
 export interface TitleChange extends InvestigationChange {
   readonly title: string;
+  /** Asked inside the transaction, after its locks and right before it commits; one that rejects rolls the write back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 export interface StatusChange extends InvestigationChange {
@@ -436,6 +444,7 @@ export async function createInvestigation(pool: pg.Pool, input: NewInvestigation
        VALUES ($1, $2, 'draft', $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [draft.id, input.id, JSON.stringify(draft.layout), JSON.stringify(draft.queryContext), draft.mappingHash, draft.contentHash, draft.nodeCount, draft.edgeCount, draft.countsPolicyVersion, input.ownerId, accessColumn(draft.access)],
     );
+    await input.beforeWrite?.();
     await commitTransaction(client);
     const [row] = created.rows;
     if (row === undefined) throw new Error('the investigation was not returned by its insert');
@@ -599,6 +608,7 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
     if (contentHash === held.content_hash) {
       if (held.mapping_hash === write.mappingHash) {
         const save = await answered(held.saved_at);
+        await write.beforeWrite?.();
         await commitTransaction(client);
         return { outcome: 'unchanged', version: held.version, save };
       }
@@ -608,6 +618,7 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
       const [current] = rehashed.rows;
       if (current === undefined) throw new Error('the draft was not returned after its write');
       const save = await answered(current.saved_at);
+      await write.beforeWrite?.();
       await commitTransaction(client);
       return { outcome: 'saved', version: current.version, save };
     }
@@ -621,6 +632,7 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
     const [now] = after.rows;
     if (now === undefined) throw new Error('the draft was not returned after its write');
     const save = await answered(now.saved_at);
+    await write.beforeWrite?.();
     await commitTransaction(client);
     return { outcome: 'saved', version: now.version, save };
   } catch (error) {
@@ -675,6 +687,7 @@ export async function appendAiNotes(pool: pg.Pool, write: AiNotesAppendWrite): P
     const [now] = after.rows;
     if (now === undefined) throw new Error('the draft was not returned after its AI notes were written');
     const save = await answered(now.saved_at);
+    await write.beforeWrite?.();
     await commitTransaction(client);
     return { outcome: 'appended', version: now.version, save };
   } catch (error) {
@@ -757,11 +770,13 @@ export async function renameInvestigation(pool: pg.Pool, change: TitleChange): P
     if (held.title === change.title) {
       // the person's rename makes the title theirs, whatever it reads; nothing they see changes, so neither does the version
       if (held.titleSource !== 'typed') await client.query(`UPDATE investigations SET title_source = 'typed' WHERE id = $1`, [change.investigationId]);
+      await change.beforeWrite?.();
       return { outcome: 'unchanged', row: { ...held, titleSource: 'typed' } };
     }
     const updated = await client.query<InvestigationRecord>(`UPDATE investigations SET title = $2, title_source = 'typed', version = version + 1 WHERE id = $1 RETURNING ${COLUMNS}`, [change.investigationId, change.title]);
     const [record] = updated.rows;
     if (record === undefined) throw new Error('the investigation was not returned after its rename');
+    await change.beforeWrite?.();
     return { outcome: 'renamed', row: rowOf(record) };
   });
 }

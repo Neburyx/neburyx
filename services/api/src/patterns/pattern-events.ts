@@ -86,6 +86,8 @@ export interface PatternTransactionDeps {
 export interface PatternTransactionContext {
   readonly principal: Principal;
   readonly traceId: string;
+  /** Asked inside the transaction, after its locks and right before it commits a change; one that rejects rolls the change back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 export interface PatternEventInput {
@@ -120,6 +122,7 @@ export async function inPatternTransaction<T>(deps: PatternTransactionDeps, cont
         return Promise.resolve();
       },
     });
+    if (recorded.length > 0) await context.beforeWrite?.();
     // Postgres answers COMMIT of a transaction that failed with the command tag ROLLBACK and no error, so the tag is checked: nothing committed means no success and no hand-over
     const committed = await client.query('COMMIT');
     if (committed.command !== 'COMMIT') throw new AppError('INTERNAL_ERROR');

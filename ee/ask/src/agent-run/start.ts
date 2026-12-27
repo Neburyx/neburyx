@@ -97,7 +97,6 @@ export function createAgentRunStartRoute(options: AgentRunStartOptions): Extensi
       // the schema has read the keys on this source already: a selection the plan cannot read here is a fault of the server
       if (planned === undefined) throw new Error('the selection cannot be read');
       const descriptor = { ...options.descriptor, patterns: planned.patterns };
-      await request.confirmBeforeKeeping?.();
       const started = await options.start({ request: startRequest, investigationId: investigation.id, descriptor, plan: planned.plan, patternListVersion: planned.patternListVersion });
       if (!started.ok) throw refusalOf(started);
       return { runId: started.runId };

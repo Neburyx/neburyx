@@ -68,6 +68,8 @@ interface CreateExportCall {
   readonly investigationId: string;
   readonly request: ExportRequest;
   readonly signal?: AbortSignal;
+  /** Asked right before the file is kept, inside the transaction that keeps it. */
+  readonly beforeWrite?: () => Promise<void>;
 }
 
 interface ExportDownload {
@@ -351,6 +353,8 @@ export function createExportService(deps: Deps): ExportService {
       const written = await deps.files.write(id, file.bytes);
       storageKey = written.storageKey;
       await deps.store.completeExport(id, { filename: file.filename, storageKey: written.storageKey, sizeBytes: written.sizeBytes, sha256: written.sha256, masked: file.masked, maskedFieldCount: file.maskedFields, heldReferences: rowReferencesOf(deps.references, file.named) }, async (transaction) => {
+        // with the row locked, and before the event: a refusal keeps neither, and the file is removed
+        await call.beforeWrite?.();
         await record({ traceId: call.traceId, principal: call.principal, sourceId: source.sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: file.detail }, transaction);
         committing = true;
       });

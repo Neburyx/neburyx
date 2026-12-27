@@ -197,10 +197,12 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
         const built = listOf(request, row);
         const keys = [...new Set([...built.keys.values()].flat())];
         const checked = await listKeysNow(request, { investigationId: bound.id, sourceId: row.sourceId, mask: row.mask, policyVersion: row.policyVersion }, keys);
-        // the person is read again after the last of those reads and ahead of the write, so that a refusal stores neither the list nor its event
-        await request.confirmBeforeKeeping?.();
         // a list is never saved with a reference dropped: it must be what the person saw
-        if (checked === 'source-changed' || keys.some((key) => !checked.readable.has(key))) throw refusalOf('record-no-longer-valid');
+        if (checked === 'source-changed' || keys.some((key) => !checked.readable.has(key))) {
+          // a reference lost with the person's access is answered as that change
+          await request.confirmPerson?.();
+          throw refusalOf('record-no-longer-valid');
+        }
         return await options.lists.transaction(async (work) => {
           const held = openInvestigation(await work.holdInvestigation(bound.id, request.principalId));
           // a source re-pointed while the references were read: what was read is no longer what the investigation shows
@@ -209,6 +211,8 @@ export function createSaveCheckedListRoute(options: SaveCheckedListOptions): Ext
           if (own !== undefined && own.runId === row.id)
             throw new SaveRefused('already-saved', new ExtensionRefusal({ code: 'CONFLICT', reason: 'already-saved', savedListId: own.listId, savedAt: own.savedAt }));
           const document = documentOf(built, row, held, request, options.newId(), now().toISOString());
+          // the person is read again after the wait for the row and right before the write, so that a refusal stores neither the list nor its event
+          await request.confirmBeforeKeeping?.();
           const { replaced } = await work.replaceOwn(bound.id, document);
           const writer = options.durable();
           if (writer === undefined) throw AUDIT_UNAVAILABLE();

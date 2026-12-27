@@ -52,6 +52,7 @@ export function memoryPatterns(options: MemoryPatternOptions = {}): MemoryPatter
   };
 
   async function commit(events: readonly PatternEvent[], context: PatternWriteContext, apply: () => void): Promise<void> {
+    await context.beforeWrite?.();
     names.set(context.principal.id, context.principal.displayName);
     apply();
     for (const event of events) {

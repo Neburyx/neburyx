@@ -99,7 +99,6 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       if (readOnly !== undefined) throw readOnlyRefusal(readOnly);
       const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
       if (changed !== undefined) throw changed;
-      await beforeWrite?.();
       const result = await deps.store.saveNamedView({
         investigationId: id,
         ownerId: principal.id,
@@ -107,6 +106,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         expectedDraftVersion,
         name: request.name,
         notes: request.notes,
+        beforeWrite,
         title: request.title === undefined || request.expectedInvestigationVersion === undefined ? undefined : { value: request.title, expectedInvestigationVersion: request.expectedInvestigationVersion },
         contentHashOf: ({ layout, queryContext, aiNotes }) => contentHashOf({ layout, queryContext }, request.notes, aiNotes),
       });
@@ -142,8 +142,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
     async rename({ traceId, id, viewId, principal, expectedVersion, name, beforeWrite }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
       const { sourceId } = await requireWritable(id, principal, traceId);
-      await beforeWrite?.();
-      const result = await deps.store.renameNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, name });
+      const result = await deps.store.renameNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, name, beforeWrite });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
@@ -153,8 +152,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
     async delete({ traceId, id, viewId, principal, expectedVersion, note, beforeWrite }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
       const { sourceId, restriction } = await requireWritable(id, principal, traceId);
-      await beforeWrite?.();
-      const result = await deps.store.deleteNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, note: note === null || note === '' ? null : note, shownAlike: alikeFor(restrictedViewFor(deps.mapping, sourceId, restriction)) });
+      const result = await deps.store.deleteNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, note: note === null || note === '' ? null : note, shownAlike: alikeFor(restrictedViewFor(deps.mapping, sourceId, restriction)), beforeWrite });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
@@ -186,14 +184,17 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         const [seen = 'withheld'] = await deps.visible({ traceId, principal, sourceId, restriction: stored.restriction, sets: [{ start: startOf(deps.references, stored.investigation, restricted), layout: held.layout, queryContext: held.queryContext }], ...(signal === undefined ? {} : { signal }) });
         checked = { held: { ...held, ...onlySeen(held, seen) }, seen };
       }
-      await beforeWrite?.();
       const result = await deps.store.restoreNamedView({
         investigationId: id,
         viewId,
         ownerId: principal.id,
         expectedDraftVersion,
         shownAlike: alikeFor(restricted),
-        beforeCommit: (restored, transaction) => recordViewRestore(deps.restoreAudit, { traceId, principal, sourceId: restored, investigationId: id, viewId }, transaction),
+        // the person is looked at with the rows locked, and before the event, so a refusal writes neither
+        beforeCommit: async (restored, transaction) => {
+          await beforeWrite?.();
+          await recordViewRestore(deps.restoreAudit, { traceId, principal, sourceId: restored, investigationId: id, viewId }, transaction);
+        },
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);

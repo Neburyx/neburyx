@@ -52,7 +52,7 @@ interface OpenAnswer {
 /** Every member that answers or changes one saved investigation asks, after the investigation is found to be the caller's and before anything else of it is looked at, whether they still hold the grant on its source: without it, `NOT_FOUND`. */
 /** A call of a change to an investigation or its views. */
 export interface ChangeCall {
-  /** Asked once, after what the answer needs was read and ahead of the write: one that rejects leaves nothing changed. */
+  /** Asked inside the write's transaction, after its locks and right before it commits: one that rejects leaves nothing changed. */
   readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
@@ -73,7 +73,7 @@ export interface InvestigationService {
   /** Replaces the caller's draft when `expectedVersion` is the draft's version; `CONFLICTED_VIEW_VERSION` when it is not. */
   saveDraft(call: ChangeCall & { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly draft: DraftWriteRequest }): Promise<DraftWriteResponse>;
   /** Adds an entry to the AI notes of the caller's draft; a token id already stored changes nothing, `CONFLICTED_VIEW_VERSION` for a stale version, `INVALID_REQUEST` with `ai-notes-full` or `ai-notes-entry-too-large` for a list or an entry over its bounds, and the refusals of a draft write for a closed, archived or source-changed investigation. */
-  appendAiNotes(call: { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly entry: AiNotesEntryInput; readonly maxRefs: number }): Promise<AiNotesAppended>;
+  appendAiNotes(call: ChangeCall & { readonly traceId: string; readonly id: string; readonly principal: Principal; readonly expectedVersion: number; readonly entry: AiNotesEntryInput; readonly maxRefs: number }): Promise<AiNotesAppended>;
   /** Resolves when the caller's draft may be written, and refuses as a draft write does; nothing is written. */
   checkAiNotesWrite(call: { readonly traceId: string; readonly id: string; readonly principal: Principal }): Promise<void>;
   /** The AI notes of the caller's draft with the draft's version and save state; `NOT_FOUND` for an investigation that is not the caller's. */
@@ -223,8 +223,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const subject = await titleSubjectOf(call, type, entity, held.plannedFrom);
     // asked after the last read of the source and before anything is kept or answered
     await held.hold();
-    await call.beforeWrite?.();
     const { row, created } = await deps.store.createInvestigation({
+      beforeWrite: call.beforeWrite,
       id: uuidv7(),
       sourceId: request.sourceId,
       sourceIdentityHash: identityHashOf(source),
@@ -588,8 +588,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         const whole = kept(sourceId, documentsOf(stored.draft));
         if (canonicalText(documents) === canonicalText({ layout: restricted.layout(whole.layout), queryContext: restricted.queryContext(whole.queryContext) })) documents = whole;
       }
-      await beforeWrite?.();
       const result = await deps.store.saveDraft({
+        beforeWrite,
         investigationId: id,
         ownerId: principal.id,
         expectedVersion,
@@ -608,7 +608,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       return { version: result.version, save: result.save, notes: draft.notes, ...(basis === undefined ? {} : { basis }) };
     },
-    async appendAiNotes({ traceId, id, principal, expectedVersion, entry, maxRefs }) {
+    async appendAiNotes({ traceId, id, principal, expectedVersion, entry, maxRefs, beforeWrite }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const held = await requireOwnGrant(id, principal, traceId);
       if (entry.sentences.length > AI_NOTES_MAX_SENTENCES || entry.inputRefs.length > maxRefs) throw new AppError('INVALID_REQUEST', { reason: 'ai-notes-entry-too-large' });
@@ -623,6 +623,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         ownerId: principal.id,
         expectedVersion,
         entry,
+        beforeWrite,
         maxEntries: AI_NOTES_MAX_ENTRIES,
         contentHashOf: ({ layout, queryContext, notes, aiNotes }) => contentHashOf({ layout, queryContext }, notes, aiNotes),
         shownAlike: alikeFor(restrictedViewFor(deps.mapping, stored.investigation.sourceId, held.restriction)),
@@ -662,8 +663,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const asked = restrictedBy(held, traceId);
       // every read the answer needs is made before the write, so a refusal there changes nothing
       const seen = asked === undefined ? undefined : await startSeen(stored.investigation, principal, asked);
-      await beforeWrite?.();
-      const result = await deps.store.renameInvestigation({ investigationId: id, ownerId: principal.id, expectedVersion, title });
+      const result = await deps.store.renameInvestigation({ investigationId: id, ownerId: principal.id, expectedVersion, title, beforeWrite });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
@@ -680,19 +680,27 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         seen = await startSeen(before.investigation, principal, asked);
       }
       const event = { actorId: principal.id, actorRole: principal.role, action: auditActionOf(status), traceId };
-      await beforeWrite?.();
       let result;
+      // a change the person's look refused is not a write that failed
+      let refused = false;
       try {
         result = await deps.store.changeInvestigationStatus({
           investigationId: id,
           ownerId: principal.id,
           expectedVersion,
           status,
-          beforeCommit: (row, transaction) => recordInTransaction({ ...event, result: 'success', sourceId: row.sourceId }, transaction),
+          // the person is looked at with the row locked, and before the event, so a refusal writes neither
+          beforeCommit: async (row, transaction) => {
+            await beforeWrite?.().catch((error: unknown) => {
+              refused = true;
+              throw error;
+            });
+            await recordInTransaction({ ...event, result: 'success', sourceId: row.sourceId }, transaction);
+          },
         });
       } catch (error) {
         // the write failed, so the event says so; a sink that cannot take it must not hide the failure of the write
-        await deps.audit.record({ ...event, result: 'failed' }).catch(() => undefined);
+        if (!refused) await deps.audit.record({ ...event, result: 'failed' }).catch(() => undefined);
         throw error;
       }
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
@@ -717,13 +725,15 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     async delete({ traceId, id, principal, expectedVersion, beforeWrite }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       await requireOwnGrant(id, principal, traceId);
-      await beforeWrite?.();
       const result = await deps.store.deleteInvestigation({
         investigationId: id,
         ownerId: principal.id,
         expectedVersion,
         retentionDays: retentionOf(deps.mapping).deletedInvestigationsDays,
-        beforeCommit: (row, transaction) => recordInTransaction({ actorId: principal.id, actorRole: principal.role, action: 'investigation.delete', traceId, result: 'success', sourceId: row.sourceId }, transaction),
+        beforeCommit: async (row, transaction) => {
+          await beforeWrite?.();
+          await recordInTransaction({ actorId: principal.id, actorRole: principal.role, action: 'investigation.delete', traceId, result: 'success', sourceId: row.sourceId }, transaction);
+        },
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');
@@ -740,12 +750,14 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         if (deleted === undefined) throw new AppError('NOT_FOUND');
         answer = await prepared(deleted, principal, held.mark, asked, signal);
       }
-      await beforeWrite?.();
       const result = await deps.store.restoreInvestigation({
         investigationId: id,
         ownerId: principal.id,
         expectedVersion,
-        beforeCommit: (row, transaction) => recordInTransaction({ actorId: principal.id, actorRole: principal.role, action: 'investigation.restore', traceId, result: 'success', sourceId: row.sourceId }, transaction),
+        beforeCommit: async (row, transaction) => {
+          await beforeWrite?.();
+          await recordInTransaction({ actorId: principal.id, actorRole: principal.role, action: 'investigation.restore', traceId, result: 'success', sourceId: row.sourceId }, transaction);
+        },
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'conflict') throw new AppError('CONFLICT');

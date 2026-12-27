@@ -36,6 +36,8 @@ export interface PatternWriteContext {
   readonly audit: AuditSink;
   /** Absent, the store writes each event of the history itself, at once. */
   readonly history?: PatternHistory;
+  /** Asked inside the transaction, after its locks and right before it commits a change; one that rejects rolls the change back. */
+  readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
 export interface NewPattern {
@@ -225,7 +227,7 @@ export function createPatternStore(pool: pg.Pool): PatternStore {
 
 async function savePattern(pool: pg.Pool, input: NewPattern, context: PatternWriteContext): Promise<PatternSaveResult> {
   const ownerId = context.principal.id;
-  return inPatternTransaction({ pool, audit: context.audit, history: context.history ?? directHistory(pool), newId: uuidv7 }, { principal: context.principal, traceId: context.traceId }, async (transaction) => {
+  return inPatternTransaction({ pool, audit: context.audit, history: context.history ?? directHistory(pool), newId: uuidv7 }, { principal: context.principal, traceId: context.traceId, beforeWrite: context.beforeWrite }, async (transaction) => {
     // one lock for the owner and the source: the count and the insert below are one step for every save of the pair
     await transaction.client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`saved_patterns:${ownerId}:${input.sourceId}`]);
     const counted = await transaction.client.query<{ held: number }>('SELECT count(*)::int AS held FROM saved_patterns WHERE owner_id = $1 AND source_id = $2 AND deleted_at IS NULL', [ownerId, input.sourceId]);
@@ -322,7 +324,7 @@ async function lockPattern(client: pg.PoolClient, id: string, ownerId: string): 
 }
 
 async function changePattern(pool: pg.Pool, change: PatternChange, context: PatternWriteContext): Promise<PatternChangeResult> {
-  return inPatternTransaction({ pool, audit: context.audit, history: context.history ?? directHistory(pool), newId: uuidv7 }, { principal: context.principal, traceId: context.traceId }, async (transaction) => {
+  return inPatternTransaction({ pool, audit: context.audit, history: context.history ?? directHistory(pool), newId: uuidv7 }, { principal: context.principal, traceId: context.traceId, beforeWrite: context.beforeWrite }, async (transaction) => {
     const held = await lockPattern(transaction.client, change.id, change.ownerId);
     if (held === undefined) return { outcome: 'not-found' } as const;
     if (held.version !== change.expectedVersion) return { outcome: 'conflict' } as const;
@@ -351,7 +353,7 @@ async function changePattern(pool: pg.Pool, change: PatternChange, context: Patt
 }
 
 async function deletePattern(pool: pg.Pool, deletion: PatternDeletion, context: PatternWriteContext): Promise<PatternDeleteResult> {
-  return inPatternTransaction({ pool, audit: context.audit, history: context.history ?? directHistory(pool), newId: uuidv7 }, { principal: context.principal, traceId: context.traceId }, async (transaction) => {
+  return inPatternTransaction({ pool, audit: context.audit, history: context.history ?? directHistory(pool), newId: uuidv7 }, { principal: context.principal, traceId: context.traceId, beforeWrite: context.beforeWrite }, async (transaction) => {
     const held = await lockPattern(transaction.client, deletion.id, deletion.ownerId);
     if (held === undefined) return { outcome: 'not-found' } as const;
     if (held.version !== deletion.expectedVersion) return { outcome: 'conflict' } as const;
@@ -373,7 +375,7 @@ async function nameHeld(client: pg.PoolClient, ownerId: string, sourceId: string
 
 async function copyPattern(pool: pg.Pool, copy: PatternCopy, context: PatternWriteContext): Promise<PatternCopyResult> {
   const callerId = context.principal.id;
-  return inPatternTransaction({ pool, audit: context.audit, history: context.history ?? directHistory(pool), newId: uuidv7 }, { principal: context.principal, traceId: context.traceId }, async (transaction) => {
+  return inPatternTransaction({ pool, audit: context.audit, history: context.history ?? directHistory(pool), newId: uuidv7 }, { principal: context.principal, traceId: context.traceId, beforeWrite: context.beforeWrite }, async (transaction) => {
     // the original is held while it is copied, so a pattern unshared or deleted at the same moment is not copied
     const found = await transaction.client.query<PatternRecord>(`SELECT ${PATTERN_COLUMNS} FROM saved_patterns WHERE id = $1 AND deleted_at IS NULL AND (owner_id = $2 OR visibility = 'shared') FOR SHARE`, [copy.originalId, callerId]);
     const record = found.rows[0];

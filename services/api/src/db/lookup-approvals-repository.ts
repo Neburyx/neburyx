@@ -19,9 +19,9 @@ type LookupApprovalClaim = 'claimed' | 'unknown' | 'used' | 'expired' | 'other';
 export interface LookupApprovalStore {
   /**
    * Keeps an approval and removes the person's used and expired rows first; when `limit` waiting approvals are already kept, the oldest are used up to make room.
-   * `usedUp` is the identifiers of the approvals that were used up, which the caller records as expired.
+   * `usedUp` is the identifiers of the approvals that were used up, which the caller records as expired. `beforeWrite` is asked right before the approval is kept, with the person's lock held; one that rejects keeps nothing.
    */
-  addLookupApproval(entry: LookupApprovalEntry, now: number, limit: number): Promise<{ readonly usedUp: readonly string[] }>;
+  addLookupApproval(entry: LookupApprovalEntry, now: number, limit: number, beforeWrite?: () => Promise<void>): Promise<{ readonly usedUp: readonly string[] }>;
   /** Claims an approval for the person and place it is bound to: exactly one claim of an identifier succeeds. An expired row is deleted when it is found. */
   claimLookupApproval(id: string, binding: LookupApprovalBinding, now: number): Promise<LookupApprovalClaim>;
 }
@@ -38,7 +38,7 @@ const FIND = 'SELECT actor_id, investigation_id, source_id, status, expires_at F
 
 export function createLookupApprovalStore(pool: pg.Pool): LookupApprovalStore {
   return {
-    async addLookupApproval(entry, now, limit) {
+    async addLookupApproval(entry, now, limit, beforeWrite) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -47,6 +47,7 @@ export function createLookupApprovalStore(pool: pg.Pool): LookupApprovalStore {
         const waiting = Number((await client.query(COUNT_WAITING, [entry.actorId])).rows[0]?.['waiting'] ?? 0);
         const used = waiting >= limit ? await client.query(USE_UP_OLDEST, [entry.actorId, waiting - limit + 1]) : { rows: [] };
         await client.query(INSERT, [entry.id, entry.actorId, entry.investigationId, entry.sourceId, at(now), at(entry.expiresAtMs)]);
+        await beforeWrite?.();
         await commitTransaction(client);
         return { usedUp: used.rows.map((row) => String(row['id'])) };
       } catch (error) {

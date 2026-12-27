@@ -480,6 +480,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
     const binding: RunBinding = { userId: request.principalId, investigationId: input.investigationId, ...resolved.scope, patternListVersion: resolved.scope.patternListVersion ?? '' };
     const id = newId();
     const summary = initialSummary(descriptor);
+    // the look at the person is right before the insert, and outside the try below: its refusal is no fault of the store
+    await request.confirmBeforeKeeping?.();
     let inserted;
     try {
       inserted = await store.insert({ ...binding, id, planVersion: descriptor.version, ...(descriptor.patterns === undefined ? {} : { patternsConsidered: descriptor.patterns }), limits: deps.limits, ownerId, summary });

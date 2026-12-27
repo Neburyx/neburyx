@@ -440,7 +440,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // one look at the person before anything is released, on every route that resolved one
   const release = createReleaseCheck(app, { current: principals.current, policy: (options.seams ?? communitySeams()).policy, declaredTypesOf: options.declaredTypesOf, audit: (options.seams ?? communitySeams()).audit, durableAudit: readAuditOf(options.seams ?? communitySeams()) });
   /** A change takes the look before release ahead of its write, so that a refusal changes nothing. */
-  const beforeWriteOf = (request: FastifyRequest) => (): Promise<void> => release.of(request).confirmForRelease();
+  const beforeWriteOf = (request: FastifyRequest) => (): Promise<void> => release.of(request).confirm();
   const lookOf = (request: FastifyRequest) => (): Promise<void> => release.of(request).confirm();
   enforceRouteCapabilities(app, (options.seams ?? communitySeams()).policy, (options.seams ?? communitySeams()).audit);
   // what an investigation says of an AI feature is told only to a person who may use it
@@ -1072,7 +1072,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             return (await options.store.readInvestigation(params.data.id, principal.id)) !== undefined;
           }, onReplay: replayDelivery({ sink: auditSink, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }), onRefused: replayRefusal({ sink: seams.audit, logger: options.logger, route: 'export.create', traceId: request.id, principal, sourceId: stored.investigation.sourceId }) },
           async () => {
-            const made = await exportService.create({ traceId: request.id, principal, investigationId: params.data.id, request: body.data, signal: signalOf(request) });
+            const made = await exportService.create({ traceId: request.id, principal, investigationId: params.data.id, request: body.data, signal: signalOf(request), beforeWrite: beforeWriteOf(request) });
             return { statusCode: 201, body: { ...createExportResponseSchema.parse(made), ...answerTagsFor(principal, stored.investigation.sourceId) }, replayed: false };
           },
           (error) => (error instanceof AppError ? { statusCode: errorStatus(error.code), body: errorResponse(error.code, request.id, error.details) } : undefined),
@@ -1149,7 +1149,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     };
     investigationSources.current = ({ principal }) => async (investigationId) => (await investigations.stored({ id: investigationId, principal })).investigation.sourceId;
     aiNotesCapabilities.current = ({ principal, traceId }) => ({
-      append: (call) => investigations.appendAiNotes({ traceId, id: call.investigationId, principal, expectedVersion: call.expectedVersion, entry: call.entry, maxRefs: call.maxRefs }),
+      append: (call) => investigations.appendAiNotes({ traceId, id: call.investigationId, principal, expectedVersion: call.expectedVersion, entry: call.entry, maxRefs: call.maxRefs, beforeWrite: call.beforeWrite }),
       canWrite: (investigationId) => investigations.checkAiNotesWrite({ traceId, id: investigationId, principal }),
       read: (investigationId) => investigations.readAiNotes({ traceId, id: investigationId, principal }),
     });
