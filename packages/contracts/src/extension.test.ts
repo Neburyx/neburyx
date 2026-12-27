@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { ACCESS_DENIED_ENTRIES, ASK_UNSUPPORTED_ENTRIES } from './error-table.js';
 import type { AskResumeInput } from './ask.js';
-import { ExtensionRefusal, parseExtensionRefusal, type AskRun, type AskRunner, type ExtensionRequest } from './extension.js';
+import { ExtensionRefusal, parseExtensionRefusal, sourceVersionNow, type AskRun, type AskRunner, type ExtensionRequest } from './extension.js';
 
 const fields = { code: 'ACCESS_DENIED', reason: 'ai-off', audited: true } as const;
 
@@ -186,6 +186,19 @@ describe('the refusals of a read of the gate and of a run', () => {
     expect(parseExtensionRefusal(plain)).toEqual({ code: 'ACCESS_DENIED' });
     expect(plain.reason).toBeUndefined();
     expect(plain.audited).toBeUndefined();
+  });
+});
+
+describe('the version of the access to a source', () => {
+  const failing = (error: unknown) => ({ policyVersion: () => Promise.reject(error) });
+
+  it.each(['unread', 'unrecorded'])('lets through the failure of an %s record of the type rules as it was thrown, whichever copy of this package made it', async (rulesFailure) => {
+    const error = Object.assign(new Error('the record'), { rulesFailure });
+    await expect(sourceVersionNow(failing(error), 'alpha')).rejects.toBe(error);
+  });
+
+  it.each([new Error('the policy'), Object.assign(new Error('the policy'), { rulesFailure: 'other' }), { rulesFailure: 'unread' }, undefined])('is absent after any other failure', async (error) => {
+    await expect(sourceVersionNow(failing(error), 'alpha')).resolves.toBeUndefined();
   });
 });
 

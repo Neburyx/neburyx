@@ -394,15 +394,31 @@ export function isAccessChanged(error: unknown): boolean {
   return held?.code === 'CONFLICT' && (held.details?.reason ?? held.reason) === 'read-access-changed';
 }
 
+/**
+ * Why the application cannot stand by the type rules of a source: the recorded ones are others, or the record could not be read. It is a failure and no decision about a person, so whoever catches what
+ * a member of the request throws lets it through.
+ */
+export type RulesFailure = 'unrecorded' | 'unread';
+
+/** Read from a property of the error, since an extension may hold its own copy of this package. */
+export const rulesFailureOf = (thrown: unknown): RulesFailure | undefined =>
+  thrown instanceof Error && 'rulesFailure' in thrown && (thrown.rulesFailure === 'unrecorded' || thrown.rulesFailure === 'unread') ? thrown.rulesFailure : undefined;
+
+/** The first statement of a `catch` that would otherwise make an answer of what was thrown. */
+export const rethrowRulesFailure = (thrown: unknown): void => {
+  if (rulesFailureOf(thrown) !== undefined) throw thrown;
+};
+
 /** A failure that decides nothing about the caller: a check that could not be made, and not one that refused. */
 export const isFault = (error: unknown): boolean => (error as { readonly code?: unknown } | null | undefined)?.code === 'INTERNAL_ERROR';
 
-/** The caller's policy version for a source now, or `undefined` when it cannot be resolved, so a route that binds a record to it refuses. A host's refusal of a changed access is not such a failure and is thrown, and neither is a decision that could not be made, which is no refusal of anyone. */
+/** The caller's policy version for a source now, or `undefined` when it cannot be resolved, so a route that binds a record to it refuses. A host's refusal of a changed access and a failure of the type rules are not such a failure, and are thrown as they are, and neither is a decision that could not be made, which is no refusal of anyone. */
 export const sourceVersionNow = async (request: Pick<ExtensionRequest, 'policyVersion'>, sourceId: string): Promise<string | undefined> => {
   try {
     return await request.policyVersion?.(sourceId);
   } catch (error) {
     if (isAccessChanged(error) || isFault(error)) throw error;
+    rethrowRulesFailure(error);
     return undefined;
   }
 };

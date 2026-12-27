@@ -1,5 +1,5 @@
 import type { ConfigureContext, ExtensionRequest, HiddenTypes, ReadingDecision } from '@neburyx/contracts';
-import { AppError } from '../errors.js';
+import { AppError, RulesRefusal } from '../errors.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { EntityModel, MappingModel, RelationshipModel, SourceModel } from '../mapping/model.js';
@@ -71,17 +71,26 @@ export function namesOfView(source: SourceModel, view: SourceView): Pick<Reading
 
 /**
  * The catalogs of one request, made from the person's view of each source as the request begins, so that nothing a route offers names a type the person may not see. A source the person may not read, and one the policy cannot answer for,
- * gives nothing, as a source that is not configured does.
+ * gives nothing, as a source that is not configured does. Where the record of the type rules refuses a source, asking for one of its catalogs throws that refusal: it says nothing about what the person may see.
  */
 export async function routeCatalogsFor(policy: PolicyProvider, mapping: MappingModel, principal: Principal, declaredTypesOf: DeclaredTypesOf | undefined): Promise<RouteCatalogs> {
   const views = new Map<string, SourceView>();
+  const refused = new Map<string, RulesRefusal>();
   await Promise.all(
     mapping.sources.map(async ({ id }) => {
-      const view = await describedView(policy, mapping, principal, id, declaredTypesOf).catch(() => undefined);
+      const view = await describedView(policy, mapping, principal, id, declaredTypesOf).catch((error: unknown) => {
+        if (error instanceof RulesRefusal) refused.set(id, error);
+        return undefined;
+      });
       if (view !== undefined) views.set(id, view);
     }),
   );
-  const seen = (sourceId: string): SourceModel | undefined => views.get(sourceId)?.source;
+  const viewOf = (sourceId: string): SourceView | undefined => {
+    const refusal = refused.get(sourceId);
+    if (refusal !== undefined) throw refusal;
+    return views.get(sourceId);
+  };
+  const seen = (sourceId: string): SourceModel | undefined => viewOf(sourceId)?.source;
   return {
     typeDescriptions: (sourceId) => typeDescriptionsOf(seen(sourceId)),
     screeningRoles: (sourceId) => screeningRolesOf(seen(sourceId)),
@@ -90,7 +99,7 @@ export async function routeCatalogsFor(policy: PolicyProvider, mapping: MappingM
     relationshipEnds: (sourceId) => relationshipEndsOf(seen(sourceId)),
     hiddenTypes: (sourceId) => {
       const source = mapping.sources.find((candidate) => candidate.id === sourceId);
-      return source === undefined ? undefined : hiddenTypesOf(source, views.get(sourceId));
+      return source === undefined ? undefined : hiddenTypesOf(source, viewOf(sourceId));
     },
   };
 }

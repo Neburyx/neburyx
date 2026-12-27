@@ -1,4 +1,4 @@
-import { ACCESS_DENIED_ENTRIES, ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_ENTRIES, ASK_UNSUPPORTED_REASONS, allowedDetails, EVIDENCE_UNAVAILABLE_ENTRIES, EVIDENCE_UNAVAILABLE_REASONS, CONFLICT_ENTRIES, CONFLICT_REASONS, INVALID_REQUEST_ENTRIES, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_ENTRIES, QUERY_BUDGET_EXCEEDED_REASONS, ERROR_TABLE, SOURCE_UNAVAILABLE_ENTRIES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode, type ErrorResponse, type SourceUnavailableReason } from '@neburyx/contracts';
+import { ACCESS_DENIED_ENTRIES, ACCESS_DENIED_REASONS, ASK_UNSUPPORTED_ENTRIES, ASK_UNSUPPORTED_REASONS, allowedDetails, EVIDENCE_UNAVAILABLE_ENTRIES, EVIDENCE_UNAVAILABLE_REASONS, CONFLICT_ENTRIES, CONFLICT_REASONS, INVALID_REQUEST_ENTRIES, INVALID_REQUEST_REASONS, QUERY_BUDGET_EXCEEDED_ENTRIES, QUERY_BUDGET_EXCEEDED_REASONS, ERROR_TABLE, SOURCE_UNAVAILABLE_ENTRIES, SOURCE_UNAVAILABLE_REASONS, type ErrorCode, type ErrorResponse, type RulesFailure, type SourceUnavailableReason } from '@neburyx/contracts';
 
 /** Why a read could not reach a source, as the adapter tells it; a fixed tag, sent in a response only as the public reason it maps to (`unavailableReasonOf`). */
 const UNAVAILABLE_REASONS = ['unreachable', 'authentication', 'credentials', 'database', 'refused', 'pool-full', 'closed'] as const;
@@ -52,10 +52,15 @@ export class HiddenTypeRefusal extends AppError {
 }
 
 /** The record of the type rules does not let this process serve the source. A type of its own: it is no outage of the source, so nothing stored is served in its place and no verdict about the source is made of it. */
-export class RulesRefusal extends AppError {}
+export abstract class RulesRefusal extends AppError {
+  /** What an extension reads, which holds no copy of this class. */
+  abstract readonly rulesFailure: RulesFailure;
+}
 
 /** The recorded rules of the source are not the ones this process holds: a person who may read the source is told it cannot be reached. */
 export class UnrecordedRules extends RulesRefusal {
+  readonly rulesFailure = 'unrecorded';
+
   constructor() {
     super('SOURCE_UNAVAILABLE', undefined, 'unreachable');
   }
@@ -63,6 +68,8 @@ export class UnrecordedRules extends RulesRefusal {
 
 /** The record could not be read, so nothing says that the rules of this process are the recorded ones: a failure of the database. */
 export class UnreadTypeRules extends RulesRefusal {
+  readonly rulesFailure = 'unread';
+
   constructor() {
     super('INTERNAL_ERROR');
   }

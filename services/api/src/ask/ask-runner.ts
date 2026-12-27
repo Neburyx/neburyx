@@ -4,7 +4,7 @@ import { patternTemplate } from '../gate/templates/pattern.js';
 import { askNarrowedSearchInputSchema, askResumeInputSchema, ASK_TEMPLATE_PARAMS, ExtensionRefusal, FILE_QUERY_RESULT_ID, PACK_PATTERN_TEMPLATE_ID, packPatternParamsSchema, SAVED_PATTERN_TEMPLATE_ID, parseExtensionRefusal, storedSavedPatternParamsSchema, type AskCallOptions, type AskNarrowedScope, type AskNarrowedSearchRun, type AskSearchableRun, type AskResumeInput, type AskResumeResult, type AskSearchNarrow, type AskResumeRun, type AskRun, type AskRunOptions, type AskRunner, type AskRunInput, type AskRunResult, type AskRunScope, type ExtensionRefusalFields, type FileQueryResult } from '@neburyx/contracts';
 import type { EdgeReader } from '../edges/edge-reader.js';
 import type { EntityReader } from '../entities/entity-reader.js';
-import { AppError, detailsOf, errorResponse, RequestCancelled } from '../errors.js';
+import { AppError, detailsOf, errorResponse, RequestCancelled, RulesRefusal } from '../errors.js';
 import type { DegreePreviewService } from '../graph/degree-preview-service.js';
 import type { DerivedNeighborsService } from '../graph/derived-neighbors-service.js';
 import type { ExpandService } from '../graph/expand-service.js';
@@ -113,7 +113,8 @@ function settled<T>(call: Call, answer: T): T {
  * refused the parameters of the run) is invalid parameters. Any other error is not a refusal and is not given back.
  */
 export function refusalOfError(error: unknown): ExtensionRefusalFields | undefined {
-  if (!(error instanceof AppError)) return undefined;
+  // a failure of the type rules is thrown as it is, so that what runs the question knows it for one
+  if (!(error instanceof AppError) || error instanceof RulesRefusal) return undefined;
   if (error.code === 'INVALID_REQUEST') {
     // the refusals of a file query say which rule refused it; any other refusal of the parameters is an invalid one
     const details = detailsOf(error);
