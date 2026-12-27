@@ -1,12 +1,16 @@
-import type { AssistantThreadResponse } from '@neburyx/contracts';
+import type { AssistantThreadResponse, AssistantTurnRequest } from '@neburyx/contracts';
 import { useLayoutEffect, useRef } from 'react';
 import { useApiClientWhenProvided } from '../api/client-context.js';
 import { holdsNothingOfSource, useAssistantSession, type AssistantSession, type AssistantSessionState, type Turn } from '../assistant/assistant-session.js';
 import { useChatReadAgain, useSummaryShownAgain, readChatAgain } from '../assistant/use-shown-again.js';
 import { useClientState } from '../state/context.js';
 import { namedRefs } from './check-refs.js';
-import { judge } from './gate.js';
+import type { ApiClient } from '../api/client.js';
+import type { ClientState } from '../state/client-state.js';
+import { judge, type Withheld } from './gate.js';
 import { heldAccessOf, useOffers, useRestricted, useStanding, type Standing } from './held-access.js';
+import type { Made } from './held-made.js';
+import { askedNow } from './held-record.js';
 
 type StoredTurns = AssistantThreadResponse['turns'];
 
@@ -61,7 +65,7 @@ export function useChatShown({ held, stored, sourceId, off, collapsed, unavailab
   });
   // while the record cannot be compared with, what a turn still out reads is not shown
   const { offerable } = useOffers();
-  const comparable = sourceId === null || offerable(sourceId);
+  const comparable = !judging && (sourceId === null || offerable(sourceId));
   return {
     withheld,
     retry: standing.again,
@@ -70,6 +74,20 @@ export function useChatShown({ held, stored, sourceId, off, collapsed, unavailab
     summary: summaryDropped ? undefined : attached,
     holdsSend: attached?.status === 'attached' && withheld !== undefined,
   };
+}
+
+/** Whether a request sends back something the chat holds of the source; a message of the person's own words alone does not. */
+export const sendsHeld = (request: AssistantTurnRequest): boolean => 'continue' in request || 'confirmation' in request || 'choice' in request || ('summaryToken' in request && request.summaryToken !== undefined);
+
+/** Why what the chat holds may not go back to the server now. The record is read again and compared; the server judges what it is sent. */
+export async function whyNotReturned(state: ClientState, client: ApiClient, made: Made | undefined): Promise<Withheld | undefined> {
+  return made === undefined ? undefined : (await judge(state, client, made, undefined, { arrived: true })).withheld;
+}
+
+/** Says of each step a request reports whether it may be kept: only while its source allows what it allowed when the request left. */
+export function stepsOf(state: ClientState, sourceId: string): () => boolean {
+  const sent = askedNow(state, sourceId);
+  return () => heldAccessOf(state).standing(sent) === 'current';
 }
 
 type ChatUse = (content: object, effect: () => void, refused?: () => void) => void;

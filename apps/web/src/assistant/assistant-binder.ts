@@ -102,7 +102,9 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
   const drop = (why: 'changed' | 'repointed' | 'unresolved'): void => {
     unjudged = false;
     const held = session.store.getState();
-    session.clear({ input: held.input, ...(held.summary !== undefined ? { notice: { kind: 'access-changed', why } } : {}) });
+    // what the person typed and sent, and was not yet answered, goes back to the field
+    const sent = held.turns.find((turn) => turn.chip !== true && turn.outcome.kind === 'pending' && turn.outcome.call === 'message');
+    session.clear({ input: held.input.trim() === '' && sent !== undefined ? sent.message : held.input, ...(held.summary !== undefined ? { notice: { kind: 'access-changed', why } } : {}) });
   };
   session.admit = (answer) => {
     const held = session.store.getState();

@@ -33,7 +33,7 @@ const SUMMARY = { token: 'tok', sentences: ['A held sentence of the summary.'], 
 type StoredTurn = AssistantThreadResponse['turns'][number];
 const stored = (...turns: readonly Partial<StoredTurn>[]): AssistantThreadResponse => ({ ...THREAD, turns: turns.map((turn, at) => ({ id: `t-${at + 1}`, seq: at + 1, route: 'view', outcome: 'refused', ...turn }) as StoredTurn) });
 
-function harness(thread: AssistantThreadResponse = THREAD, { restricted = false, sent }: { readonly restricted?: boolean; readonly sent?: Promise<void> } = {}) {
+function harness(thread: AssistantThreadResponse = THREAD, { restricted = false, sent, unread = false }: { readonly restricted?: boolean; readonly sent?: Promise<void>; readonly unread?: boolean } = {}) {
   const state = createClientState();
   state.bindSource('a');
   state.show({ id: 'inv-1', sourceId: 'a', record: { title: 'T', caseRef: null, status: 'open', readOnly: false, version: 1, save: { kind: 'unsaved' } }, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
@@ -44,13 +44,16 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false,
   let reads = 0;
   let turns = 0;
   let steps: readonly TurnStep[] | undefined;
+  let report: ((step: TurnStep) => void) | undefined;
   const client = fakeClient({
     assistantThread: async () => {
       reads += 1;
+      if (unread) return { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } };
       return { ok: true, value: under(thread, tags) };
     },
     assistantTurn: async (_request, _signal, onStep) => {
       turns += 1;
+      report = onStep;
       if (steps !== undefined) {
         for (const step of steps) onStep?.(step);
         return new Promise(() => undefined);
@@ -80,6 +83,7 @@ function harness(thread: AssistantThreadResponse = THREAD, { restricted = false,
     reads: () => reads,
     turns: () => turns,
     readSteps: (next: readonly TurnStep[]) => (steps = next),
+    report: (step: TurnStep) => act(async () => report?.(step)),
     answerUnder: (next: typeof TAGS | undefined) => (tags = next),
     async open(): Promise<void> {
       await act(async () => {
@@ -240,6 +244,64 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(screen.queryAllByText(/Widget One/).length).toBeGreaterThan(0);
     await h.record.change(undefined);
     expect(screen.queryByText(/Widget One/)).toBeNull();
+  });
+
+  it('judges what goes with a message before it leaves: nothing is sent once the source allows something else, and the words are back', async () => {
+    const h = harness();
+    await h.open();
+    await h.attach();
+    h.record.changeQuietly(OTHER_ALLOWANCE);
+    h.answerUnder(OTHER_ALLOWANCE);
+    await h.type('a new question{Enter}');
+    expect(h.turns()).toBe(0);
+    expect(h.session.store.getState().summary).toBeUndefined();
+    expect(field().value).toBe('a new question');
+    expect(screen.queryByText(ACCESS_CHANGED_LINE)).not.toBeNull();
+  });
+
+  it('sends nothing held where the record cannot be read at the press, and keeps the words and the summary', async () => {
+    const h = harness();
+    await h.open();
+    await h.attach();
+    h.record.fail();
+    await h.type('a new question{Enter}');
+    expect(h.turns()).toBe(0);
+    expect(h.session.store.getState().turns).toEqual([]);
+    expect(h.session.store.getState().summary).toBeDefined();
+    expect(field().value).toBe('a new question');
+    expect(note(UNCHECKED_LINE)).not.toBeNull();
+  });
+
+  it('keeps no step reported once the source allows something else, where no thread was read to drop', async () => {
+    const h = harness(THREAD, { unread: true });
+    h.readSteps([]);
+    await h.reopen();
+    await h.type('a new question{Enter}');
+    await h.report({ n: 1, phase: 'reading', tool: 'connected_things', subject: 'Widget One' });
+    expect(screen.queryAllByText(/Widget One/).length).toBeGreaterThan(0);
+    await h.record.change(OTHER_ALLOWANCE);
+    await h.report({ n: 2, phase: 'reading', tool: 'connected_things', subject: 'Widget Two' });
+    expect(screen.queryByText(/Widget (One|Two)/)).toBeNull();
+  });
+
+  it('says nothing of a step in a window whose chat is popped out', async () => {
+    const restore = installFakeBroadcastChannel();
+    const h = harness();
+    await h.open();
+    h.readSteps([]);
+    await h.type('a new question{Enter}');
+    await h.report({ n: 1, phase: 'reading', tool: 'connected_things', subject: 'Widget One' });
+    const said = () => document.querySelector('.assistant-panel > p[role="status"]')?.textContent;
+    expect(said()).toContain('Widget One');
+    const other = createWindowChannel({ principalId: me().principal.id, investigationId: 'inv-1', sourceId: 'a' });
+    let closed: () => void = () => undefined;
+    await act(async () => {
+      closed = other.announce('assistant');
+    });
+    expect(said()).toBe(ASSISTANT_COPY.working);
+    await act(async () => closed());
+    other.close();
+    restore();
   });
 
   it('sends no message with an attached summary that cannot be shown', async () => {

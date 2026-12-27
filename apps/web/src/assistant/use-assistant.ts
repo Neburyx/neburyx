@@ -1,4 +1,5 @@
-import { useChatUse } from '../access/chat-held.js';
+import { sendsHeld, stepsOf, useChatUse, whyNotReturned } from '../access/chat-held.js';
+import { heldAccessOf } from '../access/held-access.js';
 import type { TurnStep } from '../api/turn-stream.js';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ASSISTANT_VIEW_KEYS_MAX, type AssistantTurnAnswer, type AssistantTurnRequest, type ScreeningNote } from '@neburyx/contracts';
@@ -16,7 +17,7 @@ import { useExpandStoreWhenProvided } from '../workspace/expand-context.js';
 import type { Answered } from '../ask/ask-session.js';
 import { useProfileWhenProvided } from '../canvas/profile-context.js';
 import { citationEntries, type CitationEntry } from '../summary/summary-model.js';
-import { isAskAnswer, useAssistantSession, type AssistantSessionState, type Failure, type FollowUp, type Outcome, type Retry, type ViewAnswer, type Waiting } from './assistant-session.js';
+import { isAskAnswer, useAssistantSession, type AssistantSessionState, type Failure, type FollowUp, type Outcome, type Retry, type Turn, type ViewAnswer, type Waiting } from './assistant-session.js';
 import { followUpLabel } from './follow-up-label.js';
 import { countWords } from './words.js';
 import { isAssistantOff } from './failure-kinds.js';
@@ -177,7 +178,7 @@ export function useAssistant(): AssistantModel {
 
   /** Sends a request for a turn that is already in the thread as pending, and settles the turn with its answer; an answer of an earlier epoch is dropped. */
   const settle = useCallback(
-    (turnId: number, request: AssistantTurnRequest, retry: Retry): void => {
+    (turnId: number, request: AssistantTurnRequest, retry: Retry, before: readonly Turn[]): void => {
       if (sourceId === null) return;
       const epoch = store.getState().epoch;
       const controller = new AbortController();
@@ -185,9 +186,10 @@ export function useAssistant(): AssistantModel {
       requests.set(turnId, controller);
       const sentId = crypto.randomUUID();
       store.setState({ ...store.getState(), turns: store.getState().turns.map((turn) => (turn.id === turnId ? { ...turn, turnIds: [...(turn.turnIds ?? []), sentId] } : turn)) });
-      // each step the server reports is added to the pending turn, which shows the finished reads and the one in progress; a step that arrives after the turn has settled is dropped
+      // each step the server reports is added to the pending turn, which shows the finished reads and the one in progress; a step that arrives after the turn has settled is dropped, as is one of a source that allows something else by now
+      let drawable = (): boolean => true;
       const onStep = (step: TurnStep): void => {
-        if (controller.signal.aborted || store.getState().epoch !== epoch) return;
+        if (controller.signal.aborted || store.getState().epoch !== epoch || !drawable()) return;
         const turn = store.getState().turns.find((held) => held.id === turnId);
         if (turn?.outcome.kind === 'pending') setOutcome(turnId, { ...turn.outcome, steps: [...(turn.outcome.steps ?? []), step] });
       };
@@ -202,7 +204,7 @@ export function useAssistant(): AssistantModel {
         known.seen = Math.max(known.seen ?? header, header);
         store.setState({ ...store.getState(), turns: store.getState().turns.map((turn) => (turn.id === turnId ? { ...turn, threadEpoch: header, unverified: undefined } : turn)) });
       };
-      void client.assistantTurn({ ...request, turnId: sentId }, controller.signal, onStep, onEpoch).then((result: ApiResult<AssistantTurnAnswer>) => {
+      const post = (): void => void client.assistantTurn({ ...request, turnId: sentId }, controller.signal, onStep, onEpoch).then((result: ApiResult<AssistantTurnAnswer>) => {
         open.delete(controller);
         if (requests.get(turnId) === controller) requests.delete(turnId);
         if (controller.signal.aborted || store.getState().epoch !== epoch) return;
@@ -251,6 +253,22 @@ export function useAssistant(): AssistantModel {
         if (outcome.kind === 'failed' && retry.kind === 'message') restoreInput(retry.text);
         setFocus(turnId);
       });
+      const leave = (): void => {
+        drawable = stepsOf(state, sourceId);
+        post();
+      };
+      // what the chat holds goes back only once it has been judged: refused, the chat is as it was and the words are in the field again
+      if (!sendsHeld(request) || !heldAccessOf(state).watched()) leave();
+      else
+        void whyNotReturned(state, client, store.getState().made).then((why) => {
+          if (controller.signal.aborted || store.getState().epoch !== epoch) return;
+          if (why === undefined) return leave();
+          open.delete(controller);
+          requests.delete(turnId);
+          store.setState({ ...store.getState(), turns: before, ...(why === 'unchecked' ? {} : { notice: { kind: 'access-changed' as const, why } }) });
+          if (retry.kind === 'message') restoreInput(retry.text);
+          setFocus('input');
+        });
     },
     [clear, client, known, open, patch, profile, requests, restoreInput, session, setFocus, setOutcome, setScreenings, sourceId, state, store],
   );
@@ -286,6 +304,7 @@ export function useAssistant(): AssistantModel {
         return;
       }
       const retry: Retry = { kind: 'message', text };
+      const before = held.turns;
       let id = reuse;
       if (id === undefined) {
         id = held.nextId;
@@ -296,7 +315,7 @@ export function useAssistant(): AssistantModel {
       // the elements selected on the canvas that are drawn, in the order of the view's keys
       const selected = state.presentation.view.getState().selection;
       const selectionKeys = keysRef.current.filter((key) => selected.has(key));
-      settle(id, { ...common, message: text, ...(attached === undefined ? {} : { summaryToken: attached }), ...(selectionKeys.length === 0 ? {} : { selectionKeys }) }, retry);
+      settle(id, { ...common, message: text, ...(attached === undefined ? {} : { summaryToken: attached }), ...(selectionKeys.length === 0 ? {} : { selectionKeys }) }, retry, before);
     },
     [base, closeWaiting, limit, patch, setOutcome, settle, sourceChanged, state, store],
   );
@@ -307,8 +326,9 @@ export function useAssistant(): AssistantModel {
     (turnId: number, heavy: Answered, token: string): void => {
       const common = base();
       if (common === undefined || sourceChanged || keysRef.current.length > ASSISTANT_VIEW_KEYS_MAX || store.getState().turns.some((turn) => turn.outcome.kind === 'pending')) return;
+      const before = store.getState().turns;
       setOutcome(turnId, { kind: 'pending', call: 'continue', heavy, token });
-      settle(turnId, { ...common, continue: { intent: heavy.intent, entities: heavy.entities, continueToken: token } }, { kind: 'continue', intent: heavy.intent, entities: heavy.entities, token, heavy });
+      settle(turnId, { ...common, continue: { intent: heavy.intent, entities: heavy.entities, continueToken: token } }, { kind: 'continue', intent: heavy.intent, entities: heavy.entities, token, heavy }, before);
     },
     [base, setOutcome, settle, sourceChanged, store],
   );
@@ -321,8 +341,9 @@ export function useAssistant(): AssistantModel {
       const candidate = turn.outcome.candidates[index];
       if (candidate === undefined) return;
       const { question, candidates } = turn.outcome;
+      const before = store.getState().turns;
       setOutcome(turnId, { kind: 'pending', call: 'choice', question, candidates });
-      settle(turnId, { ...common, choice: candidate.choice }, { kind: 'choice', question, candidates, index });
+      settle(turnId, { ...common, choice: candidate.choice }, { kind: 'choice', question, candidates, index }, before);
     },
     [base, setOutcome, settle, sourceChanged, store],
   );
@@ -333,13 +354,14 @@ export function useAssistant(): AssistantModel {
       const common = base();
       const held = store.getState();
       if (common === undefined || sourceChanged || keysRef.current.length > ASSISTANT_VIEW_KEYS_MAX || held.turns.some((turn) => turn.outcome.kind === 'pending')) return;
+      const before = held.turns;
       let id = reuse;
       if (id === undefined) {
         id = held.nextId;
         store.setState({ ...held, nextId: held.nextId + 1, notice: undefined, turns: [...held.turns, { id, message: followUpLabel(followUp), chip: true, outcome: { kind: 'pending', call: 'message' } }] });
       } else setOutcome(id, { kind: 'pending', call: 'message' });
       closeWaiting(id);
-      settle(id, { ...common, choice: followUp.choice }, { kind: 'chip', followUp });
+      settle(id, { ...common, choice: followUp.choice }, { kind: 'chip', followUp }, before);
     },
     [base, closeWaiting, setOutcome, settle, sourceChanged, store],
   );
@@ -349,8 +371,9 @@ export function useAssistant(): AssistantModel {
     (turnId: number, waiting: Waiting, decision: 'confirm' | 'skip'): void => {
       const common = base();
       if (common === undefined || sourceChanged || store.getState().turns.some((turn) => turn.outcome.kind === 'pending')) return;
+      const before = store.getState().turns;
       setOutcome(turnId, { kind: 'pending', call: 'decide', waiting, decision });
-      settle(turnId, { sourceId: common.sourceId, investigationId: common.investigationId, ...(common.mask === undefined ? {} : { mask: common.mask }), viewElementKeys: [...waiting.viewElementKeys], message: waiting.message, confirmation: { pendingId: waiting.pendingId, plan: waiting.plan, decision } }, { kind: 'decision', waiting, decision });
+      settle(turnId, { sourceId: common.sourceId, investigationId: common.investigationId, ...(common.mask === undefined ? {} : { mask: common.mask }), viewElementKeys: [...waiting.viewElementKeys], message: waiting.message, confirmation: { pendingId: waiting.pendingId, plan: waiting.plan, decision } }, { kind: 'decision', waiting, decision }, before);
     },
     [base, setOutcome, settle, sourceChanged, store],
   );

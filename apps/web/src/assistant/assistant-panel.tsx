@@ -267,7 +267,8 @@ export function AssistantSurface({ variant, onClose }: { readonly variant: Assis
   const limit = model.limit;
   // the one live region of the panel says the step in progress when the server reports one, and the waiting sentence until then
   const step = drawnTurns.flatMap((turn) => (turn.outcome.kind === 'pending' ? (turn.outcome.steps ?? []).slice(-1) : []))[0];
-  const announced = pending ? (step === undefined ? ASSISTANT_COPY.working : stepSentenceOf(step)) : '';
+  // a chat popped out is read in its own window: nothing of the source is said here
+  const announced = pending ? (step === undefined || collapsed ? ASSISTANT_COPY.working : stepSentenceOf(step)) : '';
   const close = (): void => {
     onClose?.();
     focusAssistantControl();
