@@ -87,6 +87,8 @@ export async function waitingAnswer(ctx: WaitContext, outcome: Waiting): Promise
   );
   if (plan === undefined) return UNAVAILABLE;
   const pendingId = newPendingId();
+  // storing this one drops the one that waits: neither happens for access that has gone
+  await request.confirmBeforeKeeping?.();
   try {
     const { replaced } = await ctx.store.add({ id: pendingId, userId: request.principalId, investigationId: ctx.investigationId, sourceId: ctx.sourceId, mask: ctx.mask, expiresAtMs: now + ASK_CONTINUE_LIFETIME_MS }, now);
     // the event names where the dropped confirmation was waiting, and no tool: the row does not hold one
@@ -154,6 +156,8 @@ export async function openDecision(ctx: DecideContext, body: { readonly message:
   if (plan.messageHash !== hashText(body.message)) return refuse('message', tool);
   if (plan.viewHash !== hashKeys(body.viewElementKeys)) return refuse('view', tool);
   let claimed: ClaimResult;
+  // a claim uses the confirmation up, so a request that will be refused leaves it waiting
+  await request.confirmBeforeKeeping?.();
   try {
     claimed = await ctx.store.claim(body.confirmation.pendingId, { userId: request.principalId, investigationId: ctx.investigationId, sourceId: ctx.sourceId, mask: ctx.mask }, now);
   } catch {

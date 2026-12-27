@@ -505,6 +505,8 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   async function dropWaiting(request: ExtensionRequest, body: { readonly sourceId: string; readonly investigationId: string }): Promise<void> {
     const store = options.pending?.();
     if (store === undefined) return;
+    // a message that will be refused leaves the confirmation waiting
+    await request.confirmBeforeKeeping?.();
     try {
       const dropped = await store.drop(request.principalId, (options.now ?? Date.now)());
       if (dropped !== undefined) await auditConfirmation(request, dropped, 'replaced');

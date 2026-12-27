@@ -643,3 +643,54 @@ describe('what a decision still names', () => {
     expect(await confirmed(r)).toMatchObject({ status: 'answered', reads: expect.arrayContaining([expect.objectContaining({ tool: 'byId', subject: 'A-7', read: true })]) });
   });
 });
+
+describe('a waiting confirmation and a person whose access is lost', () => {
+  const refusal = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+  /** The look at the person, which refuses from the moment `lose` is called. */
+  function looks() {
+    let lost = false;
+    const look = () => (lost ? Promise.reject(refusal) : Promise.resolve());
+    return { lose: () => void (lost = true), over: { confirmPerson: look, confirmBeforeKeeping: look } };
+  }
+  const thrownBy = (call: Promise<unknown>): Promise<unknown> => call.then(() => undefined, (thrown: unknown) => thrown);
+  const statuses = (pending: ReturnType<typeof createMemoryAssistantPendingStore>) => [...pending.rows.values()].map((row) => row.status);
+
+  it.each(['confirm', 'skip', 'cancel'] as const)('is not claimed by a decision to %s: it still waits, with no event of a decision', async (decision) => {
+    const { r, first, pending } = await waiting();
+    const person = looks();
+    person.lose();
+    const request = r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision } }, person.over);
+    expect(await thrownBy(r.route.handler(request))).toBe(refusal);
+    expect(statuses(pending)).toEqual(['waiting']);
+    expect(events(r).map((event) => event.cause)).toEqual(['shown']);
+    expect(r.runs).toHaveLength(3);
+    expect(agentCalls(r)).toBe(3);
+    expect(closings(r).at(-1)).toMatchObject({ outcome: 'failed', failureKind: 'conflict', modelCalls: 0 });
+  });
+
+  it('is not dropped by a new message: it still waits, with no event of its replacement', async () => {
+    const { r, pending } = await waiting();
+    const person = looks();
+    person.lose();
+    expect(await thrownBy(r.route.handler(r.request(BODY, person.over)))).toBe(refusal);
+    expect(statuses(pending)).toEqual(['waiting']);
+    expect(events(r).map((event) => event.cause)).toEqual(['shown']);
+    expect(agentCalls(r)).toBe(3);
+    expect(closings(r).at(-1)).toMatchObject({ outcome: 'failed', modelCalls: 0 });
+  });
+
+  it('is not stored and not shown when the access is lost by the time a heavy step is reached', async () => {
+    const pending = createMemoryAssistantPendingStore();
+    const person = looks();
+    const read = runOf();
+    const run = (continuing: boolean, asked: unknown) => {
+      if (JSON.stringify(asked).includes('A-9')) person.lose();
+      return read(continuing, asked);
+    };
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending, run });
+    expect(await thrownBy(r.route.handler(r.request(BODY, person.over)))).toBe(refusal);
+    expect(r.runs).toHaveLength(3);
+    expect(statuses(pending)).toEqual([]);
+    expect(events(r).map((event) => event.cause)).not.toContain('shown');
+  });
+});
