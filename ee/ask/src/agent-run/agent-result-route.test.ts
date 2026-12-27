@@ -199,9 +199,20 @@ describe('the result route (failure cases first)', () => {
     }
     expect(answer.steps.map((step) => [step.key, step.state, step.outcomes.map((outcome) => outcome.code)])).toEqual(full.steps.map((step) => [step.key, step.state, step.outcomes.map((outcome) => outcome.code)]));
     expect(answer.patterns.map((pattern) => pattern.call)).toEqual(full.patterns.map((pattern) => (pattern.call === undefined ? undefined : { outcome: pattern.call.outcome })));
-    expect(answer.leads).toEqual(full.leads);
+    expect(answer.leads.map((lead) => [lead.reason, lead.references])).toEqual(full.leads.map((lead) => [lead.reason, lead.references]));
     expect(full.usage.reads.used).toBe(7);
     expect(full.patterns.some((pattern) => pattern.call?.cost !== undefined)).toBe(true);
+  });
+
+  it('words and counts a lead from the elements shown alone, for a person a type is hidden from', async () => {
+    const leadOver = (stored: readonly string[]): RunRow => row({ leads: [{ reason: 'repeated-structure', references: [...stored], finding: { position: 0, partial: false, notDone: [], size: { quality: 'exact', value: stored.length } } }] });
+    const gone = PATTERN_HITS[3] as string;
+    const short = await rig(storeWith(leadOver(PATTERN_HITS)), { typeHidden: true, hidden: new Set([gone]) }).call();
+    const whole = await rig(storeWith(leadOver(PATTERN_HITS.slice(0, 3))), { typeHidden: true }).call();
+    expect(short.leads).toEqual(whole.leads);
+    expect(whole.leads[0]?.count).toEqual({ quality: 'lowerBound', value: 3 });
+    expect(whole.leads[0]?.text).toBe(leadTextOf({ reason: 'repeated-structure', elements: 3, partial: false, exact: false }));
+    expect((await rig(storeWith(leadOver(PATTERN_HITS.slice(0, 3)))).call()).leads[0]?.count).toEqual({ quality: 'exact', value: 3 });
   });
 
   it('sends no unread label for a run that reached a limit, to a person a type is hidden from', async () => {
