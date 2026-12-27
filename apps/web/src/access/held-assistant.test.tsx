@@ -468,6 +468,19 @@ describe('a summary attached to the chat of a person for whom a type is restrict
 });
 
 describe('a chat shown again to a person for whom a type is restricted', () => {
+  it('is read from the server again after its source had no tag for a time', async () => {
+    const h = harness(stored({ question: STORED_QUESTION }), { restricted: true });
+    await h.open();
+    await screen.findByText(STORED_QUESTION);
+    await act(async () => h.session.store.setState({ ...h.session.store.getState(), made: { sourceId: 'a', under: TAGS } }));
+    const before = h.reads();
+    await h.record.change(undefined);
+    expect(screen.queryByText(STORED_QUESTION)).toBeNull();
+    await h.record.change(TAGS);
+    await screen.findByText(STORED_QUESTION);
+    expect(h.reads()).toBeGreaterThan(before);
+  });
+
   async function reopened(restricted: boolean) {
     const h = harness(stored({ question: STORED_QUESTION }), { restricted });
     await h.open();

@@ -2,11 +2,14 @@ import { useEffect, useRef } from 'react';
 import type { ClientState } from '../state/client-state.js';
 import { useStoreSelector } from '../state/store.js';
 import { contentOf, hold, madeBy, madeOf, type Held } from './gate.js';
-import { heldAccessOf, isOutOfDate, useStanding } from './held-access.js';
+import { heldAccessOf, isOutOfDate, useRestricted, useStanding } from './held-access.js';
 import { markUntagged } from './held-record.js';
 
 /** How often a reply that does not stand is read again before the person is asked to. */
 const READS_AGAIN = 2;
+
+/** The replies that could not be drawn at some time since they arrived. */
+const COVERED = new WeakSet<object>();
 
 /** A reply of what the server keeps, held under the access it names. One that names none is never given the access of a later reading. */
 export const keepReply = <T extends object>(sourceId: string | null, reply: T): Held<T> => hold(markUntagged(madeBy(sourceId, reply)), reply);
@@ -29,16 +32,23 @@ export function useKept<T>(state: ClientState, held: Held<T> | undefined, readAg
   const standing = useStanding(state, made, held !== undefined);
   // a record that gains the tag changes what a reply without one is
   const tagged = useStoreSelector(access.record, () => made !== undefined && access.tagsOf(made.sourceId) !== undefined);
+  if (held !== undefined && (standing.standing === 'unchecked' || isOutOfDate(standing.standing))) COVERED.add(held);
+  // where a type is restricted, what was covered is not drawn again from the same reply: the server says anew what may be seen of it
+  const restricted = useRestricted(state, made?.sourceId);
+  const stale = held !== undefined && restricted && standing.standing === 'current' && COVERED.has(held);
   const behind = held !== undefined && (isOutOfDate(standing.standing) || (standing.standing === 'unchecked' && made?.under === undefined && tagged));
   const reads = useRef(0);
   useEffect(() => {
-    if (held !== undefined && standing.standing === 'current') reads.current = 0;
+    if (held !== undefined && standing.standing === 'current' && !stale) reads.current = 0;
     if (!behind || reads.current >= READS_AGAIN) return;
     reads.current += 1;
     access.reread();
     readAgain();
   }, [held, behind, standing.standing]);
-  const withheld = held === undefined || standing.standing === 'current' ? undefined : standing.standing === 'checking' || (behind && reads.current < READS_AGAIN) ? 'checking' : 'unchecked';
+  useEffect(() => {
+    if (stale) readAgain();
+  }, [held, stale]);
+  const withheld = stale ? 'unchecked' : held === undefined || standing.standing === 'current' ? undefined : standing.standing === 'checking' || (behind && reads.current < READS_AGAIN) ? 'checking' : 'unchecked';
   return {
     content: held !== undefined && withheld === undefined ? contentOf(held) : undefined,
     withheld,
