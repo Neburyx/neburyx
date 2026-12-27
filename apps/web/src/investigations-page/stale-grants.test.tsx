@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import type { OversightListResponse } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import { me, renderApp, source } from '../test-utils.js';
 import { rowsOf, signedInClient, viewsOf } from './page-fixtures.js';
@@ -438,6 +439,46 @@ describe('a record read over a contradiction that fails', () => {
     await screen.findByRole('link', { name: 'Case 1' });
     await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));
     expect(screen.getByRole('region', { name: 'Source' }).textContent).not.toContain('No source granted');
+  });
+});
+
+describe('a record that names fewer sources than the one before, beside other people\'s work', () => {
+  const theirs = (): OversightListResponse => {
+    const [row] = rowsOf(1, () => ({ sourceId: 'source-b', title: 'Theirs' }));
+    if (row === undefined) throw new Error('one row is made');
+    const { nodeCount: _nodes, edgeCount: _edges, deletedAt: _deleted, purgeAfter: _purge, owner: _owner, save: _save, version: _version, ...shown } = row;
+    return {
+      items: [{ ...shown, access: 'oversight', owner: { name: 'Maya Chen' } }],
+      nextCursor: null,
+      retention: { deletedInvestigationsDays: 30 },
+      matching: { value: 1, quality: 'exact', scope: 'investigations-matching' },
+      counts: { investigations: { value: 1, quality: 'exact', scope: 'investigations' }, sources: { value: 1, quality: 'exact', scope: 'investigation-sources' }, all: { value: 0, quality: 'exact', scope: 'all-investigations' }, savedViews: { count: { value: 0, quality: 'exact', scope: 'named-views' }, lastEditedAt: null } },
+    };
+  };
+
+  it('keeps no row of the list read before, also while the read in its place is on its way', async () => {
+    let lists = 0;
+    let reads = 0;
+    let record: () => void = () => undefined;
+    const parts = signedInClient([], {}, 'administrator');
+    const person = async (...sourceIds: string[]) => {
+      const answer = await parts.client.getMe();
+      return answer.ok ? { ok: true as const, value: { ...answer.value, sources: sourceIds.map(grantOf) } } : answer;
+    };
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async () => {
+        if ((reads += 1) === 1) return person('source-a', 'source-b');
+        return new Promise((resolve) => (record = () => resolve(person('source-a'))));
+      },
+      listOversightPage: async () => ((lists += 1) === 1 ? { ok: true, value: theirs() } : new Promise(() => undefined)),
+    };
+    renderApp('/investigations?oversight=1', client);
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => record());
+    await waitFor(() => expect(lists).toBe(2));
+    expect(screen.queryByText('Theirs')).toBeNull();
+    expect(screen.queryByText('Maya Chen')).toBeNull();
   });
 });
 

@@ -225,6 +225,21 @@ export function InvestigationsPage() {
     );
   };
 
+  // what was listed before a grant was removed can hold rows of that source, other people's among them: all of it is dropped and read again. With no grant left the page shows none of it anyway
+  const namedSources = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!signedIn || person === undefined) return;
+    const listed = new Set(person.sources.map((grant) => grant.sourceId));
+    const lost = [...namedSources.current].some((sourceId) => !listed.has(sourceId));
+    namedSources.current = listed;
+    if (!lost || listed.size === 0) return;
+    countRequest.current += 1;
+    setCounted(undefined);
+    reloadSources();
+    setViewsReadOver((held) => held + 1);
+    invalidate();
+  }, [signedIn, person, reloadSources, invalidate]);
+
   // a filter on a source the person is no longer granted is let go; with no grant at all there is no filter to show
   const lostFilter = signedIn && person !== undefined && person.sources.length > 0 && filters.sourceId !== undefined && !person.sources.some((grant) => grant.sourceId === filters.sourceId);
   useEffect(() => {
