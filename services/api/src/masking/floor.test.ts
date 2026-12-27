@@ -150,58 +150,8 @@ describe('a raw value of a type keyed as personal data', () => {
   });
 });
 
-/** Written out, so that each test of the table below can be named from this file alone. */
-const EVERY_MASKED_ROUTE = [
-  ['GET /v1/agent/investigations/:id/runs/:runId', 'query'],
-  ['GET /v1/agent/investigations/:id/runs/:runId/checked-list', 'query'],
-  ['GET /v1/agent/investigations/:id/runs/:runId/continuation', 'query'],
-  ['GET /v1/agent/investigations/:id/runs/:runId/result', 'query'],
-  ['GET /v1/assistant/investigations/:id/thread', 'query'],
-  ['GET /v1/edges/:ref', 'query'],
-  ['GET /v1/entities/:sourceId/:entityType/:stableId', 'query'],
-  ['GET /v1/evidence-packs/:id', 'query'],
-  ['GET /v1/evidence-packs/:id/download', 'query'],
-  ['GET /v1/exports/:id/download', 'query'],
-  ['GET /v1/investigations/:id/checked-list', 'query'],
-  ['GET /v1/investigations/:id/draft/ai-notes', 'query'],
-  ['GET /v1/investigations/:id/screenings/:screeningId', 'query'],
-  ['GET /v1/source-links/:ref', 'query'],
-  ['POST /v1/agent/investigations/:id/runs', 'body'],
-  ['POST /v1/agent/investigations/:id/runs/:runId/continuation', 'body'],
-  ['POST /v1/ask', 'body'],
-  ['POST /v1/ask/continue', 'body'],
-  ['POST /v1/assistant/turns', 'body'],
-  ['POST /v1/entities/lookup', 'body'],
-  ['POST /v1/graph/coverage', 'body'],
-  ['POST /v1/graph/derived-neighbors', 'body'],
-  ['POST /v1/graph/expand', 'body'],
-  ['POST /v1/graph/paths', 'body'],
-  ['POST /v1/graph/preview-expansion', 'body'],
-  ['POST /v1/graph/read-refs', 'body'],
-  ['POST /v1/investigations', 'body'],
-  ['POST /v1/investigations/:id/checked-lists', 'body'],
-  ['POST /v1/investigations/:id/draft/ai-notes', 'body'],
-  ['POST /v1/investigations/:id/evidence-packs', 'body'],
-  ['POST /v1/investigations/:id/exports', 'body'],
-  ['POST /v1/lookup/prepare', 'body'],
-  ['POST /v1/lookup/send', 'body'],
-  ['POST /v1/patterns/:id/run', 'body'],
-  ['POST /v1/patterns/preview', 'body'],
-  ['POST /v1/patterns/run', 'body'],
-  ['POST /v1/patterns/validate', 'body'],
-  ['POST /v1/search/entities', 'body'],
-  ['POST /v1/search/entities/more', 'body'],
-  ['POST /v1/summary', 'body'],
-  ['POST /v1/templates/:id/run', 'body'],
-] as const;
-
 describe('every route that takes mask, for a person the policy masks', () => {
-  it('is each in the list of this file', () => {
-    expect(Object.fromEntries(EVERY_MASKED_ROUTE)).toEqual(MASKED_ROUTES);
-    expect(EVERY_MASKED_ROUTE).toHaveLength(Object.keys(MASKED_ROUTES).length);
-  });
-
-  it.each(EVERY_MASKED_ROUTE)('reaches the handler of %s with the mask on, whether it was sent off, on or not at all', async (route, where) => {
+  it.each(Object.entries(MASKED_ROUTES))('reaches the handler of %s with the mask on, whether it was sent off, on or not at all', async (route, where) => {
     const app = Fastify();
     resolvePrincipals(app, { resolve: () => Promise.resolve(viewer) }, { record: () => Promise.resolve() });
     raiseMaskFloor(app, switchable(() => true));

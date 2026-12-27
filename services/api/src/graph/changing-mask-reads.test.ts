@@ -132,34 +132,20 @@ const post = (url: string, payload: object): Request => (app) => app.inject({ me
 const STORED = { sourceId: 'demo', type: 'KNOWS', from: 'person', to: 'person', stableId: 'k1' };
 const DERIVED = { sourceId: 'demo', derived: { ruleId: 'mutual', from: at('person', 'p1'), to: at('person', 'p2') } };
 
-const REQUEST_NAMES = [
-  'a degree preview',
-  'an expansion',
-  'the derived neighbors and the lookup of their anchor',
-  'a read of references',
-  'an aggregate relationship',
-  'an entity read',
-  'a search, with the context of its related hits',
-  'a read of a stored relationship and a derived one',
-] as const;
-const MASKED_REQUEST_NAMES = [...REQUEST_NAMES, 'a search with its type-ahead group'] as const;
-
 /** The requests that make more than one read, or answer from a kept read, each given the `mask` member it sends. */
-const requestsOf = (mask: { readonly mask?: false }): Readonly<Record<(typeof REQUEST_NAMES)[number], Request>> => ({
-  'a degree preview': post('/v1/graph/preview-expansion', { sourceId: 'demo', ref, ...mask }),
-  'an expansion': post('/v1/graph/expand', { sourceId: 'demo', ref, neighborTypes: ['person'], relTypes: ['KNOWS'], ...mask }),
-  'the derived neighbors and the lookup of their anchor': post('/v1/graph/derived-neighbors', { sourceId: 'demo', ref, ...mask }),
-  'a read of references': post('/v1/graph/read-refs', { sourceId: 'demo', entities: [at('person', 'p1')], edges: [], aggregates: [AGGREGATE], derived: [], ...mask }),
-  'an aggregate relationship': (app) => app.inject({ method: 'GET', url: `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(AGGREGATE))}${mask.mask === false ? '?mask=false' : ''}` }),
-  'an entity read': (app) => app.inject({ method: 'GET', url: `/v1/entities/demo/person/p1${mask.mask === false ? '?mask=false' : ''}` }),
-  'a search, with the context of its related hits': post('/v1/search/entities', { sourceId: 'demo', text: 'needle', ...mask }),
-  'a read of a stored relationship and a derived one': post('/v1/graph/read-refs', { sourceId: 'demo', entities: [], edges: [STORED], aggregates: [], derived: [DERIVED], ...mask }),
-});
+const requestsOf = (mask: { readonly mask?: false }): readonly (readonly [string, Request])[] => [
+  ['a degree preview', post('/v1/graph/preview-expansion', { sourceId: 'demo', ref, ...mask })],
+  ['an expansion', post('/v1/graph/expand', { sourceId: 'demo', ref, neighborTypes: ['person'], relTypes: ['KNOWS'], ...mask })],
+  ['the derived neighbors and the lookup of their anchor', post('/v1/graph/derived-neighbors', { sourceId: 'demo', ref, ...mask })],
+  ['a read of references', post('/v1/graph/read-refs', { sourceId: 'demo', entities: [at('person', 'p1')], edges: [], aggregates: [AGGREGATE], derived: [], ...mask })],
+  ['an aggregate relationship', (app) => app.inject({ method: 'GET', url: `/v1/edges/${encodeURIComponent(edgeRefSegmentOf(AGGREGATE))}${mask.mask === false ? '?mask=false' : ''}` })],
+  ['an entity read', (app) => app.inject({ method: 'GET', url: `/v1/entities/demo/person/p1${mask.mask === false ? '?mask=false' : ''}` })],
+  ['a search, with the context of its related hits', post('/v1/search/entities', { sourceId: 'demo', text: 'needle', ...mask })],
+  ['a read of a stored relationship and a derived one', post('/v1/graph/read-refs', { sourceId: 'demo', entities: [], edges: [STORED], aggregates: [], derived: [DERIVED], ...mask })],
+];
 
 /** Answered only to a person who is not masked. */
 const TYPEAHEAD: Request = post('/v1/search/entities', { sourceId: 'demo', text: 'needle', startsWith: true, mask: false });
-
-const maskedAndTypeahead = (): Readonly<Record<(typeof MASKED_REQUEST_NAMES)[number], Request>> => ({ ...requestsOf({ mask: false }), 'a search with its type-ahead group': TYPEAHEAD });
 
 const CHANGED = { code: 'CONFLICT', details: { reason: 'read-access-changed' } };
 
@@ -180,9 +166,9 @@ describe.each([
   ['the policy version moves, so the reveal on record no longer holds', { mask: false as const }, reveals(1), reveals(2)],
   ['masking begins for a person who asked for nothing', {}, open(1), masks(2)],
 ])('%s after a request is planned', (_name, mask, before, then) => {
-  it.each(REQUEST_NAMES)('refuses %s as changed', async (name) => {
+  it.each(requestsOf(mask))('refuses %s as changed', async (_request, send) => {
     const app = await started();
-    await refusedAfterThePlan(app, requestsOf(mask)[name], before, then);
+    await refusedAfterThePlan(app, send, before, then);
   });
 });
 
@@ -194,8 +180,7 @@ describe('the reveal right withdrawn after a search with its type-ahead group is
 });
 
 describe('a reveal that begins to hold between the plan of a request and its reads', () => {
-  it.each(MASKED_REQUEST_NAMES)('refuses %s as changed, though it was planned masked', async (name) => {
-    const send = maskedAndTypeahead()[name];
+  it.each([...requestsOf({ mask: false }), ['a search with its type-ahead group', TYPEAHEAD] as const])('refuses %s as changed, though it was planned masked', async (_request, send) => {
     const app = await started();
     // the floor records the reveal under one version, the plan meets another, so it is masked, and the reads meet the first again
     const { response } = await app.sent(send, (question) => (question === 2 ? reveals(2) : reveals(1)));
@@ -205,13 +190,11 @@ describe('a reveal that begins to hold between the plan of a request and its rea
 });
 
 describe('a person whose access does not change', () => {
-  it.each(REQUEST_NAMES)('is answered %s, whether they may reveal or are only masked', async (name) => {
+  it.each([...requestsOf({ mask: false }), ...requestsOf({})])('is answered %s, whether they may reveal or are only masked', async (_request, send) => {
     const app = await started();
-    for (const send of [requestsOf({ mask: false })[name], requestsOf({})[name]]) {
-      for (const decision of [reveals(1), masks(1)]) {
-        const { response } = await app.sent(send, always(decision));
-        expect(response.statusCode, response.body).toBe(200);
-      }
+    for (const decision of [reveals(1), masks(1)]) {
+      const { response } = await app.sent(send, always(decision));
+      expect(response.statusCode, response.body).toBe(200);
     }
   });
 });
@@ -248,8 +231,7 @@ async function refusedAtEachReadAlone(app: Awaited<ReturnType<typeof started>>, 
 }
 
 describe('a decision that changes for one read alone', () => {
-  it.each(MASKED_REQUEST_NAMES)('refuses %s as changed', async (name) => {
-    const send = maskedAndTypeahead()[name];
+  it.each([...requestsOf({ mask: false }), ['a search with its type-ahead group', TYPEAHEAD] as const])('refuses %s as changed', async (_request, send) => {
     const app = await started();
     await refusedAtEachReadAlone(app, send);
   });

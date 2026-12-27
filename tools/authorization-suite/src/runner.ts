@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import ts from 'typescript';
-import { declaresCase } from './declared.ts';
+import { z } from 'zod';
 import { edited } from './edit.ts';
 import { APPLIED, OUTSIDE, OUTSIDE_SAID, outputOfRun } from './outside.ts';
 import { resultsIn } from './reported.ts';
@@ -63,7 +63,7 @@ function placeOf(file: string): { readonly root: string; readonly within: string
   return { root: file.slice(0, at), within: file.slice(at + 1) };
 }
 
-/** What is wrong with a mutant before anything is run; needs no build. */
+/** What is wrong with a mutant as far as its text and the files it names tell; needs no build and loads nothing. */
 export function problemsOf(mutant: Mutant, repository: string): string[] {
   const problems: string[] = [];
   if (mutant.edits.length === 0) problems.push(`${mutant.id} changes nothing`);
@@ -83,13 +83,10 @@ export function problemsOf(mutant: Mutant, repository: string): string[] {
     }
   }
   for (const each of mutant.cases) {
-    const path = join(repository, each.file);
-    if (!existsSync(path)) {
+    if (!existsSync(join(repository, each.file))) {
       problems.push(`${mutant.id}: ${each.file} is not there`);
       continue;
     }
-    const text = readFileSync(path, 'utf8');
-    if (!declaresCase(text, each.suite, each.title, each.declared)) problems.push(`${mutant.id}: ${each.file} has no case "${each.suite} > ${each.title}"`);
     // a failure that says little more than that an assertion failed would be met by any of them
     if (each.failure.replace(/^AssertionError:?\s*/, '').length < 12) problems.push(`${mutant.id}: the failure recorded for "${each.title}" says too little to tell it from another`);
   }
@@ -144,23 +141,79 @@ function start(command: string, args: readonly string[], cwd: string, env: NodeJ
   });
 }
 
+/** The cases by the package each is run from. */
+function byRoot(cases: readonly Case[]): ReadonlyMap<string, readonly Case[]> {
+  const roots = new Map<string, Case[]>();
+  for (const each of cases) roots.set(placeOf(each.file).root, [...(roots.get(placeOf(each.file).root) ?? []), each]);
+  return roots;
+}
+
+const filesOf = (cases: readonly Case[]) => [...new Set(cases.map((each) => placeOf(each.file).within))];
+const fromRoot = (repository: string, path: string) => relative(repository, path).split(sep).join('/');
+
+function environmentOf(repository: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, NBX_MUTATION_REPOSITORY: repository };
+  delete env['NBX_MUTANT'];
+  return env;
+}
+
+const listSchema = z.array(z.object({ name: z.string(), file: z.string() }));
+/** Every named file of a package is loaded at once, which takes longer than the cases of one mutant. */
+const LIST_LIMIT_MS = 600_000;
+
+interface Registered {
+  /** By file and full name. */
+  readonly tests: ReadonlySet<string>;
+  /** By package, why its tests could not be listed. */
+  readonly unlisted: ReadonlyMap<string, string>;
+}
+
+/**
+ * The tests Vitest registers in the files of these cases: each file is loaded as a run would load it and no test or hook is run. A test that is gone, renamed, skipped or left out by `only` is not among them;
+ * one that skips itself as it runs is.
+ */
+async function registered(cases: readonly Case[], options: Options): Promise<Registered> {
+  const repository = realpathSync(options.repository);
+  const tests = new Set<string>();
+  const unlisted = new Map<string, string>();
+  for (const [root, here] of byRoot(cases)) {
+    options.signal?.throwIfAborted();
+    const folder = mkdtempSync(join(tmpdir(), 'nbx-mutant-'));
+    try {
+      const list = join(folder, 'list.json');
+      const args = ['list', '--config', options.config ?? CONFIG, '--root', '.', ...filesOf(here), '--staticParse=false', `--json=${list}`];
+      const ran = await start(join(repository, root, 'node_modules/.bin/vitest'), args, join(repository, root), environmentOf(repository), { ...options, timeoutMs: options.timeoutMs ?? LIST_LIMIT_MS });
+      options.signal?.throwIfAborted();
+      if (ran.failed || !existsSync(list)) unlisted.set(root, `${root}: its tests could not be listed\n${ran.output.slice(-2000)}`);
+      else for (const each of listSchema.parse(JSON.parse(readFileSync(list, 'utf8')))) tests.add(keyOf(fromRoot(repository, each.file), each.name));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+  return { tests, unlisted };
+}
+
+/** Why the cases of a mutant cannot be run as named, from what Vitest registers. */
+function unregistered(mutant: Mutant, found: Registered): string[] {
+  const unlisted = [...byRoot(mutant.cases).keys()].flatMap((root) => found.unlisted.get(root) ?? []);
+  if (unlisted.length > 0) return unlisted;
+  return mutant.cases.filter((each) => !found.tests.has(keyOf(each.file, nameOf(each)))).map((each) => `${mutant.id}: ${each.file} has no case "${each.suite} > ${each.title}"`);
+}
+
 async function run(cases: readonly Case[], mutant: Mutant | undefined, options: Options): Promise<Ran> {
   const repository = realpathSync(options.repository);
   const results = new Map<string, Result[]>();
   const broken: string[] = [];
   const applied = new Set<string>();
   let timedOut = false;
-  const roots = new Map<string, Case[]>();
-  for (const each of cases) roots.set(placeOf(each.file).root, [...(roots.get(placeOf(each.file).root) ?? []), each]);
-  for (const [root, here] of roots) {
+  for (const [root, here] of byRoot(cases)) {
     options.signal?.throwIfAborted();
     const folder = mkdtempSync(join(tmpdir(), 'nbx-mutant-'));
     try {
       const report = join(folder, 'report.json');
-      const files = [...new Set(here.map((each) => placeOf(each.file).within))];
+      const files = filesOf(here);
       const pattern = `^(${[...new Set(here.map((each) => literal(nameOf(each))))].join('|')})$`;
-      const env: NodeJS.ProcessEnv = { ...process.env, NBX_MUTATION_REPOSITORY: repository };
-      delete env['NBX_MUTANT'];
+      const env = environmentOf(repository);
       if (mutant !== undefined) env['NBX_MUTANT'] = JSON.stringify({ id: mutant.id, edits: mutant.edits });
       const args = ['run', '--config', options.config ?? CONFIG, '--root', '.', ...files, '-t', pattern, '--reporter=json', `--reporter=${OUTSIDE_REPORTER}`, `--outputFile=${report}`];
       const ran = await start(join(repository, root, 'node_modules/.bin/vitest'), args, join(repository, root), env, options);
@@ -177,7 +230,7 @@ async function run(cases: readonly Case[], mutant: Mutant | undefined, options: 
       // a run that fails unchanged proves nothing, even where every case passed: a teardown or a rejection nothing handled fails the process and no case
       if (mutant === undefined && ran.failed) broken.push(`${root}: the unchanged run failed\n${ran.output.slice(-2000)}`);
       for (const file of reported) {
-        const name = relative(repository, file.name).split(sep).join('/');
+        const name = fromRoot(repository, file.name);
         if (file.status === 'failed' && file.assertionResults.length === 0) broken.push(`${name} did not load: ${stripVTControlCharacters(file.message ?? '').split('\n')[0] ?? ''}`);
         for (const test of file.assertionResults) {
           const key = keyOf(name, [...test.ancestorTitles, test.title].join(' > '));
@@ -225,15 +278,18 @@ function judge(mutant: Mutant, ran: Ran, seconds: number): Outcome {
   return { id: mutant.id, status, seconds, notes: verdicts.flatMap((each) => each.note ?? []) };
 }
 
-/** The cases pass unchanged, then each mutant is applied alone and judged by how its cases fail. */
+/** The cases are registered and pass unchanged, then each mutant is applied alone and judged by how its cases fail. */
 export async function runMutants(mutants: readonly Mutant[], options: Options): Promise<Outcome[]> {
   const log = options.log ?? (() => undefined);
   const outcomes = new Map<string, Outcome>();
-  const sound = mutants.filter((mutant) => {
-    const problems = problemsOf(mutant, options.repository);
-    if (problems.length > 0) outcomes.set(mutant.id, { id: mutant.id, status: 'error', notes: problems });
-    return problems.length === 0;
-  });
+  const refused = (mutant: Mutant, notes: readonly string[]) => {
+    if (notes.length > 0) outcomes.set(mutant.id, { id: mutant.id, status: 'error', notes });
+    return notes.length > 0;
+  };
+  const written = mutants.filter((mutant) => !refused(mutant, problemsOf(mutant, options.repository)));
+  log('listing the tests of the named files');
+  const found = await registered(written.flatMap((mutant) => mutant.cases), options);
+  const sound = written.filter((mutant) => !refused(mutant, unregistered(mutant, found)));
   if (sound.length > 0) {
     const all = new Map(sound.flatMap((mutant) => mutant.cases).map((each) => [keyOf(each.file, nameOf(each)), each]));
     log(`running the ${all.size} named cases unchanged`);

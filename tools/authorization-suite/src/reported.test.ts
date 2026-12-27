@@ -33,14 +33,14 @@ describe('what a run shows of the named tests', () => {
     expect(unproved([file], [{ file, title: 'refuses %s, and reads nothing' }], ran(tests))).toEqual([`${file}: "refuses a search, and reads nothing" did not pass, it is skipped`]);
   });
 
-  it('reads from the report of a real run that a test set aside as it runs did not pass', () => {
+  it('reads from the report of a real run that a test which skips itself did not pass', () => {
     const fixture = createFixture();
     try {
       const cwd = join(fixture.repository, 'services/api');
       const report = join(fixture.repository, 'report.json');
       spawnSync(join(cwd, 'node_modules/.bin/vitest'), ['run', '--config', CONFIG, '--root', '.', 'src/guard.test.ts', '--reporter=json', `--outputFile=${report}`], { cwd, env: { ...process.env, NBX_MUTATION_REPOSITORY: fixture.repository } });
-      const rows = ['is answered as not there', 'is set aside as it runs'].map((title) => ({ file: TEST_FILE, title }));
-      expect(unproved([TEST_FILE], rows, reportedIn(report, fixture.repository))).toEqual([`${TEST_FILE}: "is set aside as it runs" did not pass, it is skipped`]);
+      const rows = ['is answered as not there', 'skips itself as it runs'].map((title) => ({ file: TEST_FILE, title }));
+      expect(unproved([TEST_FILE], rows, reportedIn(report, fixture.repository))).toEqual([`${TEST_FILE}: "skips itself as it runs" did not pass, it is skipped`]);
     } finally {
       fixture.remove();
     }

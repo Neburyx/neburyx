@@ -90,12 +90,10 @@ The other parts give out nothing of a hidden relationship with the check gone, s
 Every cell the register fills needs a mutant: `pnpm test` in this package fails and names a cell none of whose tests a
 mutant makes fail.
 
-`pnpm test` in this package checks, without running a mutant, that each one still matches its source and names tests
-that are there. It reads a test file without running it, so it accepts only plain forms and fails on anything else: a
-literal title in a plain `it` or `test`, at the top of the file or in a plain `describe`, or `it.each` over a list
-written out in place or in a `const` of the same file that cannot change (`as const` or `readonly`), with `%s` and
-`$name` filled from literal strings. A plain test and a `beforeEach` or `beforeAll` take no parameter. It reads that
-one file: a case that another module sets aside is found by a run.
+`pnpm test` in this package checks, without running a mutant, that each one still matches its source, names test files
+that are there and names cases a full run recorded. A run of the mutants first has Vitest list what each named file
+registers, and fails a mutant whose case is not there: one that is gone, renamed, skipped or left out by `only`. A test
+that skips itself as it runs is listed, and is found by the run.
 
 ### What a run does differently
 

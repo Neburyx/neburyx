@@ -186,11 +186,37 @@ describe('a run of the mutants', () => {
 
   it.each([
     ['is skipped by the file', 'has no case'],
-    ['is set aside as it runs', 'does not pass unchanged'],
+    ['skips itself as it runs', 'does not pass unchanged'],
   ])('is an error when a named case does not run, as one that %s', async (title, said) => {
     const outcome = await outcomeOf(guard('', {}, [{ ...guardCase, suite: 'a viewer', title }]));
     expect(outcome.status).toBe('error');
     expect(outcome.notes).toContain(said);
+  });
+
+  it.each([
+    ['renamed', "it('may only look', () => {});"],
+    ['skipped', "it.skip('may look', () => {});"],
+    ['left out by another that runs alone', "it('may look', () => {});\n  it('debug', { only: true }, () => {});"],
+    ['not there', ''],
+  ])('is an error, and no test is run, when the named case is %s', async (_how, body) => {
+    const other = createFixture();
+    other.write('services/api/src/viewer.test.ts', `import { describe, it } from 'vitest';\ndescribe('a viewer', () => {\n  it('stays', () => {});\n  ${body}\n});\n`);
+    const named: Case = { ...guardCase, file: 'services/api/src/viewer.test.ts', suite: 'a viewer', title: 'may look' };
+    const said: string[] = [];
+    const [outcome] = await runMutants([{ ...grantMutant, cases: [named] }], { repository: other.repository, log: (line) => said.push(line) });
+    expect(outcome).toMatchObject({ status: 'error', notes: ['grant-is-not-asked: services/api/src/viewer.test.ts has no case "a viewer > may look"'] });
+    expect(said).toEqual(['listing the tests of the named files']);
+    other.remove();
+  });
+
+  it('is an error, and no test is run, when a test file of a named case does not load', async () => {
+    const other = createFixture();
+    other.write('services/api/src/viewer.test.ts', "import './not-there.js';\n");
+    const named: Case = { ...guardCase, file: 'services/api/src/viewer.test.ts', suite: 'a viewer', title: 'may look' };
+    const [outcome] = await runMutants([{ ...grantMutant, cases: [named] }], { repository: other.repository });
+    expect(outcome?.status).toBe('error');
+    expect(outcome?.notes.join('\n')).toContain('could not be listed');
+    other.remove();
   });
 
   it('is an error when the unchanged run fails though every case in it passes', async () => {

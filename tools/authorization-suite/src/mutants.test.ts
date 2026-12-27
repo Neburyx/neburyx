@@ -9,12 +9,12 @@ import { casesListed } from './reported.ts';
 import { problemsOf, select } from './runner.ts';
 import type { Case, Edit, Mutant } from './types.ts';
 
-// What keeps the list of mutants true without a run of it, and without a build: a change of the product that moves a check or renames its test is named here.
+// What keeps the list of mutants true without a run of it, and without a build: a change of the product that moves a check or a test file, and a case no recorded run had, are named here.
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
 
 describe('the mutants of the product', () => {
-  it.each(mutants.map((mutant) => [mutant.id, mutant] as const))('%s still matches its source and names tests that are there', (_id, mutant) => {
+  it.each(mutants.map((mutant) => [mutant.id, mutant] as const))('%s still matches its source and names test files that are there', (_id, mutant) => {
     expect(problemsOf(mutant, repository)).toEqual([]);
   });
 
@@ -29,7 +29,6 @@ describe('the mutants of the product', () => {
     ['text that is not in the file', { ...first, edits: [{ ...edit, find: 'no such text' }] }, /0 times/],
     ['a change that no longer parses', { ...first, edits: [{ ...edit, replace: 'return (' }] }, /no longer parses/],
     ['a test file that is gone', { ...first, cases: [{ ...named, file: 'services/api/src/gone.test.ts' }] }, /is not there/],
-    ['a case that is gone', { ...first, cases: [{ ...named, title: 'a title no test has' }] }, /has no case/],
     ['a failure that says too little', { ...first, cases: [{ ...named, failure: 'AssertionError: no' }] }, /says too little/],
   ] as const)('reports %s', (_name, mutant, said) => {
     expect(problemsOf(mutant, repository).join('\n')).toMatch(said);
