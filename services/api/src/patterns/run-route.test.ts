@@ -1,16 +1,17 @@
 import { rmSync } from 'node:fs';
-import { communityDecision, patternRunResponseSchema } from '@neburyx/contracts';
+import { communityDecision, patternRunResponseSchema, type PrincipalResolver } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { redactItems } from '../gate/redact/index.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { PolicyProvider, Seams } from '../seams/seams.js';
+import type { AuditEvent, PolicyProvider, Principal, Seams } from '../seams/seams.js';
 import { versionedPolicy } from '../testing/versioned-policy.js';
 import { DERIVED_RULE, hidingRedact } from '../testing/derived-fixtures.js';
 import { memoryAppStore } from '../testing/app-store.js';
-import { TestExecutor } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { linkedMappingOf } from '../testing/linked-entities-fixtures.js';
 import { PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, noMatchRow, oneStepRow, patternMappingOf, plainMaker, plainRel } from '../testing/pattern-fixtures.js';
 import { idsOf } from '../testing/export-rig.js';
@@ -35,6 +36,8 @@ interface Options {
   readonly readAudit?: Seams['readAudit'];
   /** The stable ID of an entity the gate removes from what a read returned. */
   readonly hide?: string;
+  /** Who the application says the person is, decided on by the role policy. */
+  readonly principals?: PrincipalResolver;
 }
 
 async function started(options: Options = {}) {
@@ -44,10 +47,10 @@ async function started(options: Options = {}) {
   const base = options.answer ?? ((call: ExecuteCall): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: call.templateId === 'pattern-count' ? [{ matches: 1, bounded: false, stopListed: false, supernodes: 0 }] : (options.rows ?? []) }));
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), base));
   const defaults = communitySeams();
-  const policy: Seams['policy'] = options.grantsVersion !== undefined ? versionedPolicy(options.grantsVersion) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'withdrawn' }) };
+  const policy: Seams['policy'] = options.principals !== undefined ? createRolePolicy() : options.grantsVersion !== undefined ? versionedPolicy(options.grantsVersion) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'withdrawn' }) };
   const audit = options.audit ?? defaults.audit;
   const readAudit = options.readAudit ?? audit;
-  const seams = { ...defaults, policy, audit, readAudit };
+  const seams = { ...defaults, policy, audit, readAudit, ...(options.principals === undefined ? {} : { principals: options.principals }) };
   const parts = testSourceGate(mapping, { executor, seams: { policy, coordinator: defaults.coordinator, audit, readAudit }, ...(options.hide === undefined ? {} : { redact: hidingRedact(options.hide, redactItems) }) });
   const store = options.store ?? memoryAppStore();
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: parts.gate, seams, templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
@@ -184,7 +187,32 @@ describe('a pattern run after the gate has hidden what the person may not see', 
   });
 });
 
+const INVESTIGATOR: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+const WITHDRAWN: Principal = { ...INVESTIGATOR, grantsVersion: 2, grants: [] };
+
 describe('an idempotent pattern run', () => {
+  it('answers a source withdrawn while the replay is recorded as one that is not there, with one denied event of the replay', async () => {
+    let person = INVESTIGATOR;
+    const principals: PrincipalResolver = { resolve: () => Promise.resolve({ ...INVESTIGATOR }), again: () => Promise.resolve(person) };
+    const events: AuditEvent[] = [];
+    const sink: Seams['audit'] = {
+      record: (event) => {
+        events.push(event);
+        if (event.action === 'request.replay') person = WITHDRAWN;
+        return Promise.resolve();
+      },
+    };
+    const { app } = await started({ rows: [oneStepRow('W-1', 'W-2')], principals, audit: sink });
+    const first = await post(app, request());
+    expect(first.statusCode, first.body).toBe(200);
+    events.length = 0;
+    const answer = await post(app, request());
+    expect(answer.statusCode, answer.body).toBe(404);
+    expect(answer.headers['idempotent-replay']).toBeUndefined();
+    expect(events.filter((event) => event.result === 'denied').map((event) => [event.action, event.sourceId])).toEqual([['request.replay', 'demo']]);
+    await app.close();
+  });
+
   it.each([['no key', null], ['a key that is too short', 'short'], ['a key with a character that is not allowed', 'a key with spaces in it!']])('is refused with INVALID_REQUEST for %s', async (_name, key) => {
     const { app, executor } = await started({ rows: [oneStepRow('W-1', 'W-2')] });
     const response = await post(app, request(), key);

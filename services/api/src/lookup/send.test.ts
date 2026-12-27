@@ -387,6 +387,21 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect(rig.durable.filter((event) => event.action === 'lookup.outcome').map((event) => event.detail)).toMatchObject([{ lookup: { outcome: 'cancelled', dispatched: 'no' } }]);
   });
 
+  it('sends nothing when the grant is taken away while the address of the destination is being resolved, and answers a source that is not there', async () => {
+    reset();
+    let person = holding(false);
+    const rig = await started({ policy: revealingPolicy(), person: () => person, resolve: () => {
+      person = { ...person, grantsVersion: 2, grants: [] };
+      return Promise.resolve(['127.0.0.1']);
+    } });
+    const prepared = await prepare(rig, { mask: true });
+    const response = await sendOf(rig, prepared.approvalToken);
+    expect([response.statusCode, errorOf(response).code]).toEqual([404, 'NOT_FOUND']);
+    expect(standin.requests).toEqual([]);
+    expect(rig.durable.filter((event) => event.action === 'lookup.outcome').map((event) => event.detail)).toMatchObject([{ lookup: { outcome: 'cancelled', dispatched: 'no' } }]);
+    expect(rig.durable.filter((event) => event.result === 'denied').map((event) => [event.action, event.sourceId])).toEqual([['lookup.send', 'demo']]);
+  });
+
   it('answers a person who cannot be read before the request leaves as a fault, not as a changed lookup, and sends nothing', async () => {
     reset();
     let down = false;

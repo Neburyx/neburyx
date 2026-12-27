@@ -105,6 +105,25 @@ describe.each(ASKS)('%s of a person whose access changed before the model was ca
   });
 });
 
+describe('a case summary drafted for a person whose access changed before it was kept', () => {
+  it('is kept under no key, so the same request drafts it again', async () => {
+    const held = await started();
+    const key = 'delivery-key-of-a-late-refusal';
+    held.changeAfter('ai.case-summary.closed', CHANGES[1]?.[1]);
+    held.rig.stub.script(SUMMARY);
+    const refused = await held.rig.summary(key);
+    expect(refused.statusCode, refused.body).toBe(409);
+    held.changeAfter('none', STARTED);
+    held.person.now = STARTED;
+    held.rig.stub.script(SUMMARY);
+    const again = await held.rig.summary(key);
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.headers['idempotent-replay']).toBeUndefined();
+    expect(held.sent()).toBe(2);
+    await held.rig.stop();
+  });
+});
+
 describe('a later model call of one request', () => {
   const change = CHANGES[1]?.[1];
 

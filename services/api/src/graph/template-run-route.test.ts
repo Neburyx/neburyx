@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
-import { HEAVY_CONTINUE_LIMIT, templateRunOkSchema, templateRunResponseSchema } from '@neburyx/contracts';
+import { HEAVY_CONTINUE_LIMIT, templateRunOkSchema, templateRunResponseSchema, type PrincipalResolver } from '@neburyx/contracts';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -9,12 +10,12 @@ import { SHARED_ATTRIBUTE_COUNT_ID } from '../gate/templates/shared-attribute-co
 import { createLogger } from '../logger.js';
 import type { TemplateProbe } from './template-probes.js';
 import { communitySeams } from '../seams/community-seams.js';
-import type { AuditEvent, Seams } from '../seams/seams.js';
+import type { AuditEvent, Principal, Seams } from '../seams/seams.js';
 import { versionedPolicy } from '../testing/versioned-policy.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { hidingRedact } from '../testing/derived-fixtures.js';
 import { SHARED_PRESET, noMatchRow, sharedMappingOf, sharedRow } from '../testing/shared-attribute-fixtures.js';
-import { TestExecutor } from '../testing/gate.js';
+import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
@@ -40,6 +41,10 @@ interface Options {
   readonly probes?: ReadonlyMap<string, TemplateProbe>;
   /** One store for two applications: two starts over one database. */
   readonly store?: ReturnType<typeof memoryAppStore>;
+  /** Who the application says the person is, decided on by the role policy. */
+  readonly principals?: PrincipalResolver;
+  /** A writer that takes the events of the reads. */
+  readonly audit?: Seams['audit'];
 }
 
 async function started(options: Options = {}) {
@@ -53,13 +58,13 @@ async function started(options: Options = {}) {
   const events: AuditEvent[] = [];
   const defaults = communitySeams();
   const seams: Pick<Seams, 'policy' | 'coordinator' | 'audit' | 'readAudit'> = {
-    policy: options.grantsVersion !== undefined ? versionedPolicy(options.grantsVersion) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'no' }) },
+    policy: options.principals !== undefined ? createRolePolicy() : options.grantsVersion !== undefined ? versionedPolicy(options.grantsVersion) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'no' }) },
     coordinator: defaults.coordinator,
     audit: { record: (event) => (events.push(event), Promise.resolve()) },
-    readAudit: { record: (event) => (options.replayRefused?.() === true && event.action === 'request.replay' ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },
+    readAudit: options.audit ?? { record: (event) => (options.replayRefused?.() === true && event.action === 'request.replay' ? Promise.reject(new Error('down')) : (events.push(event), Promise.resolve())) },
   };
   const parts = testSourceGate(mapping, { executor, seams, ...(options.hide === undefined ? {} : { redact: hidingRedact(options.hide, redactItems) }) });
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: options.store ?? memoryAppStore(), mapping, gate: parts.gate, seams, ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store: options.store ?? memoryAppStore(), mapping, gate: parts.gate, seams: { ...seams, ...(options.principals === undefined ? {} : { principals: options.principals }) }, ...(options.probes === undefined ? {} : { templateProbes: options.probes }), ...(options.now === undefined ? {} : { templateRunClock: options.now }) });
   return { app, executor, events };
 }
 
@@ -220,7 +225,32 @@ describe('the shared-attribute template by its own ID, and what the route refuse
   });
 });
 
+const INVESTIGATOR: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+const WITHDRAWN: Principal = { ...INVESTIGATOR, grantsVersion: 2, grants: [] };
+
 describe('an idempotent run', () => {
+  it('answers a source withdrawn while the replay is recorded as one that is not there, with one denied event of the replay', async () => {
+    let person = INVESTIGATOR;
+    const principals: PrincipalResolver = { resolve: () => Promise.resolve({ ...INVESTIGATOR }), again: () => Promise.resolve(person) };
+    const events: AuditEvent[] = [];
+    const sink: Seams['audit'] = {
+      record: (event) => {
+        events.push(event);
+        if (event.action === 'request.replay') person = WITHDRAWN;
+        return Promise.resolve();
+      },
+    };
+    const { app } = await started({ rows: [sharedRow({ match: 'O-1' })], principals, audit: sink });
+    const first = await post(app, SHARED_PRESET.id, preset());
+    expect(first.statusCode, first.body).toBe(200);
+    events.length = 0;
+    const answer = await post(app, SHARED_PRESET.id, preset());
+    expect(answer.statusCode, answer.body).toBe(404);
+    expect(answer.headers['idempotent-replay']).toBeUndefined();
+    expect(events.filter((event) => event.result === 'denied').map((event) => [event.action, event.sourceId])).toEqual([['request.replay', 'demo']]);
+    await app.close();
+  });
+
   it.each([['no key', null], ['a key that is too short', 'short'], ['a key with a character that is not allowed', 'a key with spaces in it!']])('is refused with INVALID_REQUEST for %s', async (_name, key) => {
     const { app, executor } = await started({ rows: [sharedRow({ match: 'O-1' })] });
     const response = await post(app, SHARED_PRESET.id, preset(), key);
