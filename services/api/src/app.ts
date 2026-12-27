@@ -694,11 +694,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   app.get('/v1/lookup/destinations', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request, reply) => {
     const query = lookupDestinationsQuerySchema.safeParse(request.query);
     if (!query.success) throw new AppError('INVALID_REQUEST');
-    const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principalOf(request), query.data.sourceId, options.declaredTypesOf);
-    if (view === undefined) return access.refuseUnreadable({ traceId: request.id, principal: principalOf(request), sourceId: query.data.sourceId, auditAction: LOOKUP_DESTINATIONS_AUDIT_ACTION });
-    const lookup = options.lookup ?? EMPTY_LOOKUP;
-    void reply.header('Cache-Control', 'no-store');
-    return lookupDestinationsResponseSchema.parse({ configured: lookup.configured, destinations: lookup.summaries(view.source) });
+    const principal = principalOf(request);
+    const { sourceId } = query.data;
+    return keepingDecisions(async () => {
+      const view = await describedView((options.seams ?? communitySeams()).policy, mapping, principal, sourceId, options.declaredTypesOf);
+      if (view === undefined) return access.refuseUnreadable({ traceId: request.id, principal, sourceId, auditAction: LOOKUP_DESTINATIONS_AUDIT_ACTION });
+      const lookup = options.lookup ?? EMPTY_LOOKUP;
+      void reply.header('Cache-Control', 'no-store');
+      return lookupDestinationsResponseSchema.parse({ ...answerTagsFor(principal, sourceId), configured: lookup.configured, destinations: lookup.summaries(view.source) });
+    });
   });
 
   app.get('/v1/watchlists', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {

@@ -20,6 +20,7 @@ export const lookupDestinationSchema = z.strictObject({
 export const lookupDestinationsQuerySchema = z.strictObject({ sourceId: z.string().min(1) });
 
 export const lookupDestinationsResponseSchema = z.strictObject({
+  ...answerTagFields,
   configured: z.boolean(),
   destinations: z.array(lookupDestinationSchema),
 });

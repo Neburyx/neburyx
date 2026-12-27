@@ -1,4 +1,4 @@
-import { lookupDestinationsResponseSchema } from '@neburyx/contracts';
+import { communityDecision, lookupDestinationsResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseMapping } from '../mapping/load.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
@@ -6,6 +6,7 @@ import { restrictingPolicy, hiddenSource, DECLARED, type Hidden } from '../testi
 import { destinationOf, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
 import { fileOf } from '../testing/mapping.js';
 import { startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
+import { versionedPolicy } from '../testing/versioned-policy.js';
 import { loadLookupConfig } from './load.js';
 
 afterAll(removeLookupFolders);
@@ -63,6 +64,20 @@ describe('GET /v1/lookup/destinations', () => {
     const sorted = loadLookupConfig(makeLookupFile(lookupFileText(destinationOf({ id: 'dated', fields: [{ entityType: 'person', property: 'sortedOnly', parameter: 'opened' }] }))), mapping);
     const response = await ask('/v1/lookup/destinations?sourceId=second', { appOptions: { lookup: sorted } });
     expect(lookupDestinationsResponseSchema.parse(response.json()).destinations.map((destination) => destination.id)).toEqual(['dated']);
+  });
+
+  it('says to a signed-in person which allowance and which source the list was made under, and that it may be kept', async () => {
+    const response = await ask('/v1/lookup/destinations?sourceId=demo', { policy: versionedPolicy(() => 1) });
+    const tag = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
+    expect(response.json()).toMatchObject({ allowanceTag: tag, sourceTag: tag, reusable: true });
+  });
+
+  it('says not to keep a list something is hidden from', async () => {
+    const signedIn = versionedPolicy(() => 1);
+    const hiding = { ...signedIn, decideSource: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1.s0.m0', restrictedEntityTypes: ['vault'] }) };
+    const response = await ask('/v1/lookup/destinations?sourceId=demo', { policy: hiding });
+    expect(response.json()).toMatchObject({ reusable: false });
+    expect(JSON.stringify(response.json())).not.toContain('vault');
   });
 
   it.each(['', '?sourceId=', '?sourceId=demo&sourceId=second', '?sourceId=demo&other=1'])('refuses the query %j', async (query) => {
