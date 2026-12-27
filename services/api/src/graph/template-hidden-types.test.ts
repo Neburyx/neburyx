@@ -37,10 +37,10 @@ describe('linked entities and shared attributes for a person a type is hidden fr
     await restricted.run('linked-entities', LINKED);
     const [counted, run] = [restricted.statementOf('linked-entities-count'), restricted.statementOf('linked-entities')];
     for (const cypher of [counted, run]) {
-      expect(count(cypher, /AND NOT a:`Vault` WITH a ORDER BY/g)).toBe(1);
+      expect(count(cypher, /AND NOT a:`Vault` WITH a ORDER BY/g), 'the condition on the anchor').toBe(1);
       // each first and second step refuses it in its own WHERE, before the cut that follows
-      expect(count(cypher, /MATCH \(a\)-\[r:`\w+`\]->\(n:`\w+`\) WHERE n <> a AND NOT n:`Vault`/g)).toBe(count(cypher, /MATCH \(a\)-\[r:/g));
-      expect(count(cypher, /\(x:`Item`\) WHERE x <> a AND NOT x:`Vault`/g)).toBe(count(cypher, /\[r2:/g));
+      expect(count(cypher, /MATCH \(a\)-\[r:`\w+`\]->\(n:`\w+`\) WHERE n <> a AND NOT n:`Vault`/g), 'the condition on the first step').toBe(count(cypher, /MATCH \(a\)-\[r:/g));
+      expect(count(cypher, /\(x:`Item`\) WHERE x <> a AND NOT x:`Vault`/g), 'the condition on the second step').toBe(count(cypher, /\[r2:/g));
       expect(count(cypher, /\(o\) WHERE NOT o:`Vault` WITH 1 AS hit LIMIT \$countCap \+ 1/g)).toBe(2);
       expect(cypher).not.toContain('->()');
     }

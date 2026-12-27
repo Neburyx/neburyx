@@ -23,7 +23,7 @@ export const mutants: readonly Mutant[] = [
       title: 'refuses a hidden label on the anchor and on every neighbor of a page, before its order and limit',
       declared: 'refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit',
       row: "'a page'",
-      failure: 'expected +0 to be 1',
+      failure: 'the condition on the anchor: expected +0 to be 1',
     }, {
       path: 'entity-and-edge-reads',
       file: 'services/api/src/edges/edge-hidden-types.test.ts',
@@ -467,7 +467,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[POST /v1/graph/expand]',
+      failure: '[POST /v1/graph/expand answered 400 INVALID_REQUEST]',
     }, {
       path: 'counts',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -475,7 +475,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[POST /v1/graph/preview-expansion]',
+      failure: '[POST /v1/graph/preview-expansion answered 400 INVALID_REQUEST]',
     }, {
       path: 'derived-links',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -483,7 +483,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[POST /v1/graph/derived-neighbors]',
+      failure: '[POST /v1/graph/derived-neighbors answered 400 INVALID_REQUEST]',
     }, {
       path: 'entity-and-edge-reads',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -491,7 +491,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[GET /v1/entities/:sourceId/:entityType/:stableId]',
+      failure: '[GET /v1/entities/:sourceId/:entityType/:stableId answered 404 NOT_FOUND]',
     }, {
       path: 'paths',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -499,7 +499,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[POST /v1/graph/paths]',
+      failure: '[POST /v1/graph/paths answered 400 INVALID_REQUEST]',
     }, {
       path: 'patterns-and-templates',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -507,7 +507,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[POST /v1/patterns/run]',
+      failure: '[POST /v1/patterns/run answered 400 INVALID_REQUEST]',
     }, {
       path: 'listings',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -515,7 +515,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[GET /v1/sources]',
+      failure: '[GET /v1/sources answered 200 after latestChecksFor and listSources]',
     }, {
       path: 'outside-lookups',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -523,7 +523,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[POST /v1/lookup/send]',
+      failure: '[POST /v1/lookup/send answered 400 INVALID_REQUEST]',
     }, {
       path: 'exports',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -531,7 +531,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[POST /v1/investigations/:id/exports]',
+      failure: '[POST /v1/investigations/:id/exports answered 400 INVALID_REQUEST]',
     }, {
       path: 'evidence-packs',
       file: 'services/api/src/identity/refusal-sweep.test.ts',
@@ -539,7 +539,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with the evidence extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with the evidence extension'",
-      failure: '[GET /v1/evidence-packs/:id]',
+      failure: '[GET /v1/evidence-packs/:id answered 503 EVIDENCE_UNAVAILABLE]',
     }],
   },
   {
@@ -563,7 +563,7 @@ export const mutants: readonly Mutant[] = [
       title: 'refuses a hidden label on the anchor and on every neighbor of a page, before its order and limit',
       declared: 'refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit',
       row: "'a page'",
-      failure: 'expected +0 to be 1',
+      failure: 'the condition on the anchor: expected +0 to be 1',
     }, {
       path: 'counts',
       file: 'services/api/src/graph/degree-hidden-types.test.ts',
@@ -595,7 +595,7 @@ export const mutants: readonly Mutant[] = [
       title: 'refuse a hidden label on the anchor and on every node read by one step',
       declared: 'refuse a hidden label on the anchor and on every node read by %s',
       row: "'one step'",
-      failure: 'expected +0 to be 1',
+      failure: 'the condition on the anchor: expected +0 to be 1',
     }],
   },
   {
@@ -619,28 +619,28 @@ export const mutants: readonly Mutant[] = [
       title: 'refuses a hidden label on the anchor and on every neighbor of a filtered page, before its order and limit',
       declared: 'refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit',
       row: "'a filtered page'",
-      failure: 'expected +0 to be 1',
+      failure: 'the condition on the anchor: expected +0 to be 1',
     }, {
       path: 'entity-and-edge-reads',
       concerns: ['hidden types', 'counts'],
       file: 'services/api/src/edges/edge-hidden-types.test.ts',
       suite: 'edges, evidence and source links for a person a type is hidden from',
       title: 'refuses a hidden label on both ends of an aggregate before its sample and its count',
-      failure: 'expected +0 to be 1',
+      failure: 'the condition on the first end: expected +0 to be 1',
     }, {
       path: 'paths',
       concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/paths-hidden-types.test.ts',
       suite: 'shortest paths for a person a type is hidden from',
       title: 'counts the ends of the heavy probe to nodes that may be seen only',
-      failure: 'expected +0 to be 1',
+      failure: 'the condition on the first end: expected +0 to be 1',
     }, {
       path: 'patterns-and-templates',
       concerns: ['hidden types', 'counts'],
       file: 'services/api/src/graph/template-hidden-types.test.ts',
       suite: 'linked entities and shared attributes for a person a type is hidden from',
       title: 'refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included',
-      failure: 'expected +0 to be 1',
+      failure: 'the condition on the anchor: expected +0 to be 1',
     }],
   },
   {
@@ -2185,7 +2185,7 @@ export const mutants: readonly Mutant[] = [
       title: 'refuses a degree preview as changed at every later decision, and mixes no statement of the two views',
       declared: 'refuses %s as changed at every later decision, and mixes no statement of the two views',
       row: "'a degree preview'",
-      failure: 'expected +0 to be 1',
+      failure: 'the decisions that refuse as changed: expected +0 to be 1',
     }, {
       path: 'paths',
       file: 'services/api/src/graph/changing-view-reads.test.ts',
@@ -2252,13 +2252,13 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/lookup/send.test.ts',
       suite: 'an outside lookup and the Viewer role',
       title: 'refuses a Viewer a preparation before anything is read, and records what was asked',
-      failure: 'the preparation of a Viewer: expected',
+      failure: 'the preparation of a Viewer: expected 200 to be 403',
     }, {
       path: 'outside-lookups',
       file: 'services/api/src/lookup/send.test.ts',
       suite: 'an outside lookup and the Viewer role',
       title: 'refuses a person who became a Viewer the send of what they approved, sends nothing, and still lets them decline it',
-      failure: 'the send of a person who became a Viewer: expected',
+      failure: 'the send of a person who became a Viewer: expected 409 to be 403',
     }, {
       path: 'exports',
       file: 'services/api/src/exports/export-download.test.ts',
@@ -2293,13 +2293,13 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/lookup/send.test.ts',
       suite: 'an outside lookup and the Viewer role',
       title: 'refuses a Viewer a preparation before anything is read, and records what was asked',
-      failure: 'the preparation of a Viewer: expected',
+      failure: 'the preparation of a Viewer: expected 200 to be 403',
     }, {
       path: 'outside-lookups',
       file: 'services/api/src/lookup/send.test.ts',
       suite: 'an outside lookup and the Viewer role',
       title: 'refuses a person who became a Viewer the send of what they approved, sends nothing, and still lets them decline it',
-      failure: 'the send of a person who became a Viewer: expected',
+      failure: 'the send of a person who became a Viewer: expected 409 to be 403',
     }, {
       path: 'exports',
       file: 'services/api/src/exports/table-export.test.ts',
@@ -2721,7 +2721,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/graph/changing-mask-reads.test.ts',
       suite: 'a degree preview and the coverage counted from it, kept under one version and one masking',
       title: 'is counted under the version that authorized the count and no other',
-      failure: 'expected +0 to be 1',
+      failure: 'what is left uncounted under the other version: expected +0 to be 1',
     }],
   },
   {
@@ -2782,7 +2782,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/graph/degree-preview-cache.test.ts',
       suite: 'a cached preview and the decision it was read under',
       title: 'is neither served to nor counted for another person with the same role and grants',
-      failure: 'expected +0 to be 1',
+      failure: 'what is left uncounted for the other person: expected +0 to be 1',
     }],
   },
   {
@@ -4296,7 +4296,7 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with no extension',
       declared: 'is refused by every route but their own facts, %s',
       row: "'with no extension'",
-      failure: '[GET /v1/me]',
+      failure: '[GET /v1/me answered 200 after deployment and listSources]',
     }],
   },
   {

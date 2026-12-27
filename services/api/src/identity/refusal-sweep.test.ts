@@ -109,9 +109,11 @@ async function sweep({ app, used }: Started, seen: readonly PrincipalRequest[]):
   return answers;
 }
 
-/** Each route, in brackets, that was not answered as it should have been or that reached the store: all of them, so that a failure names every one. */
+/** Each route that was not answered as it should have been or that reached the store, with what it answered and what it reached, so that a route which crashed is not told as one which let a person in. */
 const letThrough = (answers: readonly Answer[], status: (label: string) => number, allowed?: string): string[] =>
-  answers.filter((answer) => answer.status !== status(answer.label) || (answer.label === allowed ? answer.used.includes('listSources') : answer.used.length > 0)).map((answer) => `[${answer.label}]`);
+  answers
+    .filter((answer) => answer.status !== status(answer.label) || (answer.label === allowed ? answer.used.includes('listSources') : answer.used.length > 0))
+    .map(({ label, status: answered, code, used }) => `[${[`${label} answered ${answered}`, code, used.length === 0 ? undefined : `after ${[...new Set(used)].sort().join(' and ')}`].filter((part) => part !== undefined).join(' ')}]`);
 
 const openRoutes = (app: FastifyInstance): string[] => registeredRoutesOf(app).filter((route) => route.permission !== 'principal' && route.method === 'GET').map((route) => route.url).sort();
 
@@ -130,6 +132,19 @@ function declaredRefusals(): ReadonlyMap<string, readonly string[]> {
   const document = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../packages/contracts/openapi.json', import.meta.url)), 'utf8')) as { paths: Record<string, Record<string, { responses: Record<string, { description?: string }> }>> };
   return new Map(Object.entries(document.paths).flatMap(([path, operations]) => Object.entries(operations).map(([method, operation]) => [`${method.toUpperCase()} ${path.replace(/\{([A-Za-z]+)\}/g, ':$1')}`, [...('401' in operation.responses ? ['nobody'] : []), ...(/no role \(ACCESS_DENIED\)/.test(operation.responses['403']?.description ?? '') ? ['no role'] : [])]] as const)));
 }
+
+describe('what the sweep says of a route', () => {
+  const answer = { label: 'GET /v1/thing', traced: true, bodyLength: 2, used: [] as const };
+
+  it.each([
+    ['answered with an internal error', { ...answer, status: 500, code: 'INTERNAL_ERROR' }, ['[GET /v1/thing answered 500 INTERNAL_ERROR]']],
+    ['let past the refusal', { ...answer, status: 400, code: 'INVALID_REQUEST' }, ['[GET /v1/thing answered 400 INVALID_REQUEST]']],
+    ['refused only after the store was read', { ...answer, status: 401, code: 'UNAUTHENTICATED', used: ['listSources'] }, ['[GET /v1/thing answered 401 UNAUTHENTICATED after listSources]']],
+    ['refused with nothing read', { ...answer, status: 401, code: 'UNAUTHENTICATED' }, []],
+  ])('tells a route %s', (_name, given, said) => {
+    expect(letThrough([given], () => 401)).toEqual(said);
+  });
+});
 
 describe('a request that names nobody', () => {
   it.each(variants)('is refused by every route that needs a person, %s', async (_name, start, own) => {

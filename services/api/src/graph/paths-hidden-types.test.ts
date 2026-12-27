@@ -43,9 +43,9 @@ describe('shortest paths for a person a type is hidden from', () => {
     const restricted = await rig({ entityTypes: ['vault'] });
     await restricted.find();
     const probe = restricted.statements().find((call) => call.templateId === 'shortest-paths-count')?.cypher ?? '';
-    expect(count(probe, 'NOT a:`Vault`')).toBe(1);
-    expect(count(probe, 'NOT b:`Vault`')).toBe(1);
-    expect(count(probe, '-(m) WHERE NOT m:`Vault` WITH r LIMIT $countCap + 1')).toBe(2);
+    expect(count(probe, 'NOT a:`Vault`'), 'the condition on the first end').toBe(1);
+    expect(count(probe, 'NOT b:`Vault`'), 'the condition on the other end').toBe(1);
+    expect(count(probe, '-(m) WHERE NOT m:`Vault` WITH r LIMIT $countCap + 1'), 'the condition on the nodes counted').toBe(2);
     await restricted.app.close();
   });
 

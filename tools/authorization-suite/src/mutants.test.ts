@@ -99,7 +99,7 @@ describe('a path that is proved by the sweep of every route', () => {
 
   it('records one of its own routes as let through, so that another route cannot stand for it', () => {
     expect(swept.length).toBeGreaterThan(0);
-    expect(swept.filter((each) => !PATHS[each.path]?.some((route) => each.failure === `[${route}]`))).toEqual([]);
+    expect(swept.filter((each) => !PATHS[each.path]?.some((route) => each.failure.startsWith(`[${route} answered `)))).toEqual([]);
   });
 });
 

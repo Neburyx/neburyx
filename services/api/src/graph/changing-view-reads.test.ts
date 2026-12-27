@@ -109,7 +109,7 @@ async function heldToOneView(first: Hidden, then: Hidden, sends: number, refusal
       expect([planned.statements, changed.statements]).toContainEqual(statements);
     }
   }
-  expect(refused).toBe(refusals);
+  expect(refused, 'the decisions that refuse as changed').toBe(refusals);
   await Promise.all([started.app.close(), before.app.close(), after.app.close()]);
 }
 

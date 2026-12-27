@@ -38,12 +38,12 @@ describe('pattern runs for a person a type is hidden from', () => {
     const statements = restricted.reads().map((call) => call.cypher);
     expect(restricted.reads().map((call) => call.templateId)).toEqual(['pattern-count', 'pattern']);
     for (const cypher of statements) {
-      expect(count(cypher, /AND NOT a:`Vault` WITH a ORDER BY/g)).toBe(1);
+      expect(count(cypher, /AND NOT a:`Vault` WITH a ORDER BY/g), 'the condition on the anchor').toBe(1);
       const arrivals = [...cypher.matchAll(/->\((n\d):`\w+`\) WHERE (NOT n\d:`Vault`)?/g)];
       expect(arrivals.length).toBeGreaterThan(0);
       expect(arrivals.filter(([, node, condition]) => condition !== `NOT ${String(node)}:\`Vault\``)).toEqual([]);
       // the degree checks read to a node that may be seen
-      expect(count(cypher, /->\(o\) WHERE NOT o:`Vault` RETURN 1 AS hit/g)).toBe(count(cypher, /RETURN 1 AS hit/g));
+      expect(count(cypher, /->\(o\) WHERE NOT o:`Vault` RETURN 1 AS hit/g), 'the condition of the degree checks').toBe(count(cypher, /RETURN 1 AS hit/g));
       expect(cypher).not.toContain('->()');
     }
     await restricted.app.close();

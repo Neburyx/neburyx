@@ -248,7 +248,7 @@ describe('a cached preview and the decision it was read under', () => {
     const { app, who, reads, preview, uncounted } = await underRoles();
     expect(await preview()).toBe(200);
     who.person = personOf({ id: '0192f000-0000-7000-8000-0000000000b0' });
-    expect(await uncounted()).toBe(1);
+    expect(await uncounted(), 'what is left uncounted for the other person').toBe(1);
     expect(await preview()).toBe(200);
     expect(reads()).toBe(2);
     await app.close();

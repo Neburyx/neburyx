@@ -71,8 +71,8 @@ describe('edges, evidence and source links for a person a type is hidden from', 
     const restricted = await rig({ entityTypes: ['vault'] });
     expect(answerOf(await restricted.edge(known))).toEqual([404, 'NOT_FOUND']);
     const [sample] = restricted.statements('aggregate-');
-    expect(count(String(sample), /AND NOT a:`Vault` WITH a ORDER BY/g)).toBe(1);
-    expect(count(String(sample), /AND NOT b:`Vault` WITH a, b ORDER BY/g)).toBe(1);
+    expect(count(String(sample), /AND NOT a:`Vault` WITH a ORDER BY/g), 'the condition on the first end').toBe(1);
+    expect(count(String(sample), /AND NOT b:`Vault` WITH a, b ORDER BY/g), 'the condition on the other end').toBe(1);
     expect(String(sample).indexOf('NOT b:`Vault`')).toBeLessThan(String(sample).indexOf('CALL {'));
     await restricted.app.close();
   });

@@ -56,8 +56,8 @@ describe('expansion by a person a type is hidden from', () => {
     const statements = restricted.statements();
     expect(statements.length).toBeGreaterThan(0);
     for (const { cypher } of statements) {
-      expect(count(cypher, /AND NOT a:`Vault`/g)).toBe(count(cypher, /MATCH \(a:`/g));
-      expect(count(cypher, /NOT m:`Vault`/g)).toBe(count(cypher, /MATCH \(a\)<?-\[r:/g));
+      expect(count(cypher, /AND NOT a:`Vault`/g), 'the condition on the anchor').toBe(count(cypher, /MATCH \(a:`/g));
+      expect(count(cypher, /NOT m:`Vault`/g), 'the condition on every neighbor').toBe(count(cypher, /MATCH \(a\)<?-\[r:/g));
       // the condition stands before the first order or limit of its branch
       for (const branch of cypher.split('UNION ALL')) {
         const from = branch.indexOf('MATCH (a)');

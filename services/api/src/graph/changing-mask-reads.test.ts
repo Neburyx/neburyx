@@ -366,7 +366,7 @@ describe('a degree preview and the coverage counted from it, kept under one vers
     expect(uncounted((await app.sent(coverage(true), always(masks(1)))).response)).toBe(0);
     // the decision that authorizes this count is of another version, whatever is answered to a later question
     const { response } = await app.sent(coverage(true), only(2, masks(2), masks(1)));
-    expect(uncounted(response)).toBe(1);
+    expect(uncounted(response), 'what is left uncounted under the other version').toBe(1);
   });
 });
 
