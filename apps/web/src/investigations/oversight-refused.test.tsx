@@ -266,15 +266,22 @@ describe('access lost while oversight is on screen', () => {
 
   it('takes an open workspace off the screen before the next answer is here, and shows the not-found state, not the refusal of a chosen row, when the record says the grant is gone', async () => {
     const { kit, state, reread } = await opened();
+    const keys = state.investigation.getState().resultKeys;
+    const readOfIt = (): number => keys.filter((key) => state.server.get(key) !== undefined).length;
+    expect(readOfIt()).toBeGreaterThan(0);
+    // neither held beside the workspace, nor taken off it and kept, nor read and kept
+    const heldNothing = (): void => expect([state.holds(INVESTIGATION_B), state.investigation.getState().concealed, readOfIt()]).toEqual([false, undefined, 0]);
     kit.loseSource();
     const answer = holdOpen(kit);
     const asked = kit.asked.length;
     await reread();
     await waitFor(() => expect(kit.asked.slice(asked)).toContain(`oversight ${INVESTIGATION_B}`));
     nothingOfIt(state);
+    heldNothing();
     await act(async () => answer(failure('NOT_FOUND')));
     await notFound();
     noRefusal();
     nothingOfIt(state);
+    heldNothing();
   });
 });
