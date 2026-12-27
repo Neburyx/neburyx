@@ -26,6 +26,7 @@ export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 
   let readable = true;
   let access = ACCESS;
   let reads = 0;
+  let waiting: Promise<void> | undefined;
   const record = (): MeResponse => ({
     ...me({ identityMode }),
     sources: [
@@ -37,6 +38,7 @@ export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 
     fakeClient({
       getMe: async () => {
         reads += 1;
+        await waiting;
         return readable ? { ok: true, value: record() } : { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } };
       },
       getAiStatus: async () => ({ ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } }),
@@ -56,6 +58,12 @@ export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 
     shell,
     within: (children: ReactNode) => <ShellDataProvider store={shell}>{children}</ShellDataProvider>,
     reads: () => reads,
+    /** Keeps every reading from now on from answering until what is returned is called. */
+    hold(): () => void {
+      let release = (): void => undefined;
+      waiting = new Promise((resolve) => (release = resolve));
+      return () => release();
+    },
     readAgain,
     async change(next: HeldUnder | undefined): Promise<void> {
       tags = next;

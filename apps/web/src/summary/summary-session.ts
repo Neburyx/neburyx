@@ -109,6 +109,9 @@ export function leftOutOf({ response, entries, edits }: DrawnDraft): ReadonlySet
   );
 }
 
+/** Whether a part of the draft is not shown, as edited or as written, so that nothing may send all of it. */
+export const partialOf = (drawn: DrawnDraft, leftOut: ReadonlySet<number> | undefined): boolean => leftOut !== undefined && (leftOut.size > 0 || leftOutOf({ ...drawn, edits: new Map() }).size > 0);
+
 export const createSummarySession = (): SummarySession => createStore<SummarySessionState>(EMPTY_SUMMARY_SESSION);
 
 const SummarySessionContext = createContext<SummarySession | undefined>(undefined);

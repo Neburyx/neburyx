@@ -6,7 +6,7 @@ import { failureWords } from '../failure-words.js';
 import { callsText, copiedText, noneStoredText, notCopiedText, notStoredReasons, removedText, SUMMARY_COPY } from './copy.js';
 import { LEFT_OUT_LINE } from '../access/copy.js';
 import { editedOf, storableCountOf, type CitationEntry, type DraftResponse } from './summary-model.js';
-import { leftOutOf, type CopyStage, type DrawnDraft } from './summary-session.js';
+import { partialOf, type CopyStage, type DrawnDraft } from './summary-session.js';
 
 const labelOf = (entry: CitationEntry): string => entry.label ?? `${entry.kind === 'entity' ? SUMMARY_COPY.entity : SUMMARY_COPY.relationship} ${entry.key}`;
 
@@ -86,7 +86,7 @@ export function DraftCard({ draft, previous, busy, note, copy, sourceId, onCopy,
   const storable = storableCountOf(shown);
   const skipped = copy.kind === 'copied' && copy.notCopied > 0;
   // what copies the draft or asks about it sends all of it, so neither is offered where a part of it may not be shown, as edited or as written
-  const partial = leftOut !== undefined && (leftOut.size > 0 || leftOutOf({ ...draft, edits: new Map() }).size > 0);
+  const partial = partialOf(draft, leftOut);
   const canCopy = !partial && !edited && storable > 0 && !busy && copy.kind !== 'copying';
   const statusWords = (entry: CitationEntry): string => (drawn.has(entry.graphKey) ? SUMMARY_COPY.select : heldKeys.has(entry.graphKey) ? SUMMARY_COPY.outsideView : SUMMARY_COPY.gone);
   return (

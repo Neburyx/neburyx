@@ -32,8 +32,8 @@ export interface SummaryModel {
   /** Starts a draft when the panel holds none and none is being made; a draft cleared by a change of investigation or masking waits for the person to ask. */
   begin(): void;
   generate(): void;
-  /** Copies the storable sentences of the unedited draft into the AI notes of the view, with the draft's version held by draft sync. */
-  copy(drawn: DrawnDraft): void;
+  /** Copies the storable sentences of the unedited draft into the AI notes of the view, with the draft's version held by draft sync; `whole` says whether all of it is still shown. */
+  copy(drawn: DrawnDraft, whole: () => boolean): void;
   cancel(): void;
   discard(): void;
   /** Escape: the first one cancels a draft that is being made, else it closes. */
@@ -42,8 +42,8 @@ export interface SummaryModel {
   press(entry: CitationEntry): void;
   close(): void;
   /** Hands the draft to the Assistant as context for this thread and opens it; the summary panel closes as the Assistant opens. */
-  /** `refused` is told where the draft may not be used now. */
-  askAbout(refused: () => void): void;
+  /** `refused` is told where the draft may not be used now; `whole` says whether all of it is still shown. */
+  askAbout(refused: () => void, whole: () => boolean): void;
 }
 
 const newKey = (): string => crypto.randomUUID();
@@ -133,7 +133,7 @@ export function useSummary(onClose: () => void): SummaryModel {
     });
   }, [client, investigationId, mask, patch, session, setFocus, sourceChanged, sourceId, state]);
 
-  const copy = useCallback(async (drawn: DrawnDraft): Promise<void> => {
+  const copy = useCallback(async (drawn: DrawnDraft, whole: () => boolean): Promise<void> => {
     const held = session.getState();
     const { draft } = held;
     if (draft === undefined || investigationId === null || held.copy.kind === 'copying' || editedOf(drawn) || storableCountOf(drawn.response) === 0) return;
@@ -153,11 +153,19 @@ export function useSummary(onClose: () => void): SummaryModel {
     }
     const before = sync.stateOf(investigationId);
     const { version } = outcome.hold;
-    // the last thing before the request: the draft is judged as the record stands now
-    const sent = await useIn(state, client, draft.held, () => client.copyToNotes(investigationId, { summaryToken: token, version }));
+    // the last thing before the request: the draft is judged as the record stands now, and only the draft pressed on, unedited and shown whole, is sent
+    const sent = await useIn(state, client, draft.held, ({ response }) => {
+      const now = session.getState().draft;
+      return !current() || now === undefined || editedOf({ response, edits: now.edits }) || !whole() ? undefined : client.copyToNotes(investigationId, { summaryToken: token, version });
+    });
     if (!sent.done) {
       outcome.hold.release();
       if (current()) patch({ copy: { kind: 'failed', failure: undefined } });
+      return;
+    }
+    if (sent.value === undefined) {
+      outcome.hold.release();
+      if (current()) patch({ copy: { kind: 'idle' } });
       return;
     }
     const result = await sent.value;
@@ -202,7 +210,7 @@ export function useSummary(onClose: () => void): SummaryModel {
       if (held.draft === undefined && held.attempt.kind !== 'generating' && !cleared && !state.presentation.view.getState().summaryNotesOnly) generate();
     },
     generate,
-    copy: (drawn) => void copy(drawn),
+    copy: (drawn, whole) => void copy(drawn, whole),
     cancel,
     discard: () => {
       controller.current?.abort();
@@ -227,12 +235,12 @@ export function useSummary(onClose: () => void): SummaryModel {
       state.presentation.select([entry.graphKey]);
     },
     close: onClose,
-    askAbout: (refused) => {
+    askAbout: (refused, whole) => {
       const draft = session.getState().draft;
       const assistant = assistantSessionOf(state);
       if (draft === undefined || assistant === undefined) return;
       useAtOnce(state, client, draft.held, ({ response }) => {
-        if (session.getState().draft?.token !== draft.token) return;
+        if (session.getState().draft?.token !== draft.token || !whole()) return;
         assistant.store.setState({ ...assistant.store.getState(), made: madeOf(draft.held), summary: { token: draft.token, sentences: response.sentences.map((sentence) => sentence.text), model: response.model, arrivedAt: draft.arrivedAt, status: 'attached' } });
         state.presentation.setAssistantOpen(true);
       }, refused);

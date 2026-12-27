@@ -1,5 +1,5 @@
 import { useSummaryShown } from '../access/use-summary-shown.js';
-import { leftOutOf, summarySessionCleared, useSummarySession, heldOutcomeOf, summarySessionWithoutOutcome, type DraftContent, type DrawnDraft, type StoredOutcome, type TooLargeResponse, type UnsupportedResponse } from './summary-session.js';
+import { leftOutOf, partialOf, summarySessionCleared, useSummarySession, heldOutcomeOf, summarySessionWithoutOutcome, type DraftContent, type DrawnDraft, type StoredOutcome, type TooLargeResponse, type UnsupportedResponse } from './summary-session.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useClientState } from '../state/context.js';
 import { useEffect, useRef, useMemo } from 'react';
@@ -62,6 +62,10 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
   const drawnAttempt = drawnOutcome(outcome, shown.outcome.content);
   // judged when the check passes: what is typed after that is the person's own
   const leftOut = useMemo(() => (!shown.draft.checked || drawn === undefined ? undefined : leftOutOf(drawn)), [shown.draft.checked, content?.response]);
+  // read by a press that waits for the record, which may find less of the draft shown than when it was pressed
+  const part = useRef(false);
+  part.current = drawn !== undefined && partialOf(drawn, leftOut);
+  const whole = (): boolean => !part.current;
   const retry = (): void => {
     shown.draft.retry();
     shown.outcome.retry();
@@ -136,7 +140,7 @@ export function SummaryPanel({ onClose, returnToGraph }: { readonly onClose: () 
         ) : null}
         {drawnAttempt === undefined ? null : <OutcomeCard outcome={drawnAttempt} sourceId={model.sourceId ?? ''} onTryAgain={model.generate} onReturn={returnToGraph} />}
         {unchecked ? <HeldNotice why="unchecked" onRetry={retry} focus={{ 'data-summary-focus': 'title' }} /> : null}
-        {drawn !== undefined ? <DraftCard draft={drawn} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={() => model.copy(drawn)} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={() => model.askAbout(shown.draft.retry)} leftOut={leftOut} /> : null}
+        {drawn !== undefined ? <DraftCard draft={drawn} previous={generating || outcome !== undefined} busy={generating} note={model.note} copy={model.state.copy} sourceId={model.sourceId ?? ''} onCopy={() => model.copy(drawn, whole)} onEdit={model.edit} onPress={model.press} onRegenerate={model.generate} onDiscard={model.discard} onAsk={() => model.askAbout(shown.draft.retry, whole)} leftOut={leftOut} /> : null}
       </div>
       <div className="summary-body">
         <NotesSection copies={model.state.copies} sourceId={model.sourceId ?? ''} request={model.notesRequests} />

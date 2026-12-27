@@ -149,6 +149,39 @@ describe('using a drafted summary after access changed without the page knowing'
     expect(sentence()?.value).toBe('ent-1 and ent-2 are linked.');
   });
 
+  async function pressAndWait(label: string) {
+    const h = harness({ draft: storable });
+    await h.open();
+    await draftIt();
+    const release = h.record.hold();
+    await userEvent.click(screen.getByRole('button', { name: label }));
+    return { ...h, arrive: () => act(async () => release()) };
+  }
+
+  it('sends what was pressed once the record has been read', async () => {
+    const h = await pressAndWait(SUMMARY_COPY.copyToNotes);
+    expect(h.copies()).toBe(0);
+    await h.arrive();
+    expect(h.copies()).toBe(1);
+  });
+
+  it.each([
+    ['edited', () => void fireEvent.change(sentence() as HTMLTextAreaElement, { target: { value: 'My own wording.' } })],
+    ['discarded', () => void fireEvent.click(screen.getByRole('button', { name: SUMMARY_COPY.discard }))],
+  ])('sends nothing to the notes where the draft is %s while the record is read', async (_name, leave) => {
+    const h = await pressAndWait(SUMMARY_COPY.copyToNotes);
+    await act(async () => leave());
+    await h.arrive();
+    expect(h.copies()).toBe(0);
+  });
+
+  it('attaches nothing where the draft is discarded while the record is read', async () => {
+    const h = await pressAndWait(SUMMARY_COPY.askAbout);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: SUMMARY_COPY.discard })));
+    await h.arrive();
+    expect(h.attached()).toBeUndefined();
+  });
+
   it('copies when the record allows the same', async () => {
     const h = harness({ draft: storable });
     await h.open();
