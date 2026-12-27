@@ -390,7 +390,7 @@ that are there.
 | exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses at the gate an export for a person it will not read for, whatever the check in front allows |
 | exports | role | `services/api/src/exports/export-routes.test.ts` | refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route |
 | exports | role | `services/api/src/exports/table-export.test.ts` | cannot download a file made before the requester became a Viewer: the file is deleted and the export expires |
-| exports | role | `services/api/src/exports/table-export.test.ts` | may still read the state of an export made before the requester became a Viewer |
+| exports | role | `services/api/src/exports/table-export.test.ts` | is told neither the name nor the size of an export made before the requester became a Viewer |
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers %s as it answers one the source never declared, and asks nothing about it |
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | refuses a column of a property only a hidden type has as one no type has |
 | exports | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |

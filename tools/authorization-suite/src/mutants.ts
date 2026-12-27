@@ -1629,7 +1629,7 @@ export const mutants: readonly Mutant[] = [
   {
     id: 'a-shared-label-hides-only-the-restricted-type',
     edits: [{
-      file: 'services/api/src/mapping/narrow.ts',
+      file: 'services/api/src/mapping/type-rules.ts',
       find: 'labels.has(entity.label)).map((entity) => entity.type)',
       replace: 'restricted.has(entity.type)).map((entity) => entity.type)',
     }],
@@ -4232,8 +4232,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-file-of-a-refused-source-is-downloaded',
     edits: [{
       file: 'services/api/src/exports/export-service.ts',
-      find: "|| !decision.allowed) return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');",
-      replace: ") return refuseDownload(call, refusable, investigation.sourceId, 'access-changed');",
+      find: "if (!decision.allowed) return deletes('access-changed');",
+      replace: '',
     }],
     cases: [{
       path: 'exports',
@@ -4262,7 +4262,7 @@ export const mutants: readonly Mutant[] = [
     id: 'an-unmasked-file-is-handed-to-a-masked-person',
     edits: [{
       file: 'services/api/src/exports/export-service.ts',
-      find: 'if (!row.masked && decision.maskSensitive && !isRevealPermitted(',
+      find: 'if (row.sha256 !== null && !row.masked && decision.maskSensitive && !isRevealPermitted(',
       replace: 'if (false && !isRevealPermitted(',
     }],
     cases: [{
