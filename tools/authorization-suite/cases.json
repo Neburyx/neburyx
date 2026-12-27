@@ -1,0 +1,1233 @@
+{
+  "ee/evidence/src/pack-routes.test.ts": {
+    "refuses the %s once the source of the investigation is another than the pack was captured from": [
+      "a stored pack read after what it was captured under has changed > refuses the download once the source of the investigation is another than the pack was captured from",
+      "a stored pack read after what it was captured under has changed > refuses the read once the source of the investigation is another than the pack was captured from"
+    ],
+    "refuses the %s to a person who may not read the source any more, whatever version they are under": [
+      "a stored pack read after what it was captured under has changed > refuses the download to a person who may not read the source any more, whatever version they are under",
+      "a stored pack read after what it was captured under has changed > refuses the read to a person who may not read the source any more, whatever version they are under"
+    ],
+    "refuses the %s under another version of the policy than the pack was captured under": [
+      "a stored pack read after what it was captured under has changed > refuses the download under another version of the policy than the pack was captured under",
+      "a stored pack read after what it was captured under has changed > refuses the read under another version of the policy than the pack was captured under"
+    ]
+  },
+  "services/api/src/count-register.test.ts": {
+    "has a row for every number of a produced evidence capture and export file, and no row for one that is gone": [
+      "the register of numbers in responses > has a row for every number of a produced evidence capture and export file, and no row for one that is gone"
+    ],
+    "has one row for every numeric field of the contract and every field that says more exists, and no row for a field that is gone": [
+      "the register of numbers in responses > has one row for every numeric field of the contract and every field that says more exists, and no row for a field that is gone"
+    ],
+    "names for every count code and a test that are there": [
+      "the register of numbers in responses > names for every count code and a test that are there"
+    ]
+  },
+  "services/api/src/edges/edge-hidden-types.test.ts": {
+    "answers %s with NOT_FOUND, records the refusal and reads nothing": [
+      "edges, evidence and source links for a person a type is hidden from > answers a hidden relationship type with NOT_FOUND, records the refusal and reads nothing",
+      "edges, evidence and source links for a person a type is hidden from > answers an aggregate of a hidden relationship type with NOT_FOUND, records the refusal and reads nothing",
+      "edges, evidence and source links for a person a type is hidden from > answers an aggregate to a hidden type with NOT_FOUND, records the refusal and reads nothing",
+      "edges, evidence and source links for a person a type is hidden from > answers an end of a hidden type with NOT_FOUND, records the refusal and reads nothing"
+    ],
+    "refuses a hidden label on both ends of a stored edge before the choice among edges of one ID": [
+      "edges, evidence and source links for a person a type is hidden from > refuses a hidden label on both ends of a stored edge before the choice among edges of one ID"
+    ],
+    "refuses a hidden label on both ends of an aggregate before its sample and its count": [
+      "edges, evidence and source links for a person a type is hidden from > refuses a hidden label on both ends of an aggregate before its sample and its count"
+    ]
+  },
+  "services/api/src/edges/edge-route.test.ts": {
+    "masks the title of an end when asked, and sends no personal value either way in a property": [
+      "GET /v1/edges/{ref} > masks the title of an end when asked, and sends no personal value either way in a property"
+    ]
+  },
+  "services/api/src/entities/entity-route.test.ts": {
+    "masks each personal-data value the node has when asked, and a title built from one, with maskedBy request": [
+      "GET /v1/entities/{sourceId}/{entityType}/{stableId} > masks each personal-data value the node has when asked, and a title built from one, with maskedBy request"
+    ]
+  },
+  "services/api/src/evidence/capture-route.test.ts": {
+    "answers %s to a replay of a capture, with no stored answer and no second pack": [
+      "POST /v1/investigations/{id}/evidence-packs > answers ACCESS_DENIED once the person is a Viewer to a replay of a capture, with no stored answer and no second pack",
+      "POST /v1/investigations/{id}/evidence-packs > answers CONFLICT once the version changed to a replay of a capture, with no stored answer and no second pack"
+    ],
+    "records a masked capture, and the pack holds no unmasked name": [
+      "POST /v1/investigations/{id}/evidence-packs > records a masked capture, and the pack holds no unmasked name"
+    ],
+    "refuses a missing or malformed key, a body that is not valid and a viewer, and stores nothing": [
+      "POST /v1/investigations/{id}/evidence-packs, the refusals > refuses a missing or malformed key, a body that is not valid and a viewer, and stores nothing"
+    ],
+    "refuses a person who may not read the source any more, with no read and no pack stored": [
+      "POST /v1/investigations/{id}/evidence-packs, the refusals > refuses a person who may not read the source any more, with no read and no pack stored"
+    ],
+    "refuses a person with no grant on the source under the role policy, with no read and no pack stored": [
+      "POST /v1/investigations/{id}/evidence-packs, the refusals > refuses a person with no grant on the source under the role policy, with no read and no pack stored"
+    ],
+    "refuses at the gate a person it will not read for, whatever the check in front allows, with no pack stored": [
+      "POST /v1/investigations/{id}/evidence-packs, the refusals > refuses at the gate a person it will not read for, whatever the check in front allows, with no pack stored"
+    ],
+    "says masked and keeps no picture when the reveal stops holding before the capture is planned": [
+      "POST /v1/investigations/{id}/evidence-packs > the picture of the view > says masked and keeps no picture when the reveal stops holding before the capture is planned"
+    ]
+  },
+  "services/api/src/evidence/list-route.test.ts": {
+    "answers EVIDENCE_UNAVAILABLE with the reason when the store is not ready, and an empty page with a zero count to a viewer, reading no source and writing no audit event": [
+      "the lists of evidence packs > answers EVIDENCE_UNAVAILABLE with the reason when the store is not ready, and an empty page with a zero count to a viewer, reading no source and writing no audit event"
+    ],
+    "answers the list of one investigation as an unknown one once its source can no longer be read, and lists it again after": [
+      "the lists of evidence packs > answers the list of one investigation as an unknown one once its source can no longer be read, and lists it again after"
+    ],
+    "lists no pack of an own investigation whose source can no longer be read": [
+      "the lists of evidence packs > lists no pack of an own investigation whose source can no longer be read"
+    ]
+  },
+  "services/api/src/evidence/pack-read-route.test.ts": {
+    "answers the %s of a pack to a Viewer with a refusal, before any byte is read": [
+      "a read of a pack that is served > answers the download of a pack to a Viewer with a refusal, before any byte is read",
+      "a read of a pack that is served > answers the summary of a pack to a Viewer with a refusal, before any byte is read"
+    ],
+    "refuses the %s of a pack captured unmasked to a person the policy masks now": [
+      "a read of a pack that is served > refuses the download of a pack captured unmasked to a person the policy masks now",
+      "a read of a pack that is served > refuses the summary of a pack captured unmasked to a person the policy masks now"
+    ]
+  },
+  "services/api/src/exports/changing-view-reading.test.ts": {
+    "is refused once a type becomes hidden: $name": [
+      "a file or a capture while what may be seen changes after its plan > is refused once a type becomes hidden: a reading of the elements of a view",
+      "a file or a capture while what may be seen changes after its plan > is refused once a type becomes hidden: an evidence capture",
+      "a file or a capture while what may be seen changes after its plan > is refused once a type becomes hidden: an export of a table",
+      "a file or a capture while what may be seen changes after its plan > is refused once a type becomes hidden: an export of a view"
+    ],
+    "is refused once masking begins: $name": [
+      "a file or a capture while what may be seen changes after its plan > is refused once masking begins: a reading of the elements of a view",
+      "a file or a capture while what may be seen changes after its plan > is refused once masking begins: an evidence capture",
+      "a file or a capture while what may be seen changes after its plan > is refused once masking begins: an export of a table",
+      "a file or a capture while what may be seen changes after its plan > is refused once masking begins: an export of a view"
+    ],
+    "of a %s is kept as masked and says so, though it holds no property to mask": [
+      "an export of a person the source masks and the masking floor does not > of a table is kept as masked and says so, though it holds no property to mask",
+      "an export of a person the source masks and the masking floor does not > of a view is kept as masked and says so, though it holds no property to mask"
+    ]
+  },
+  "services/api/src/exports/export-download.test.ts": {
+    "refuses a Viewer a new export under the role policy, with no row and no file": [
+      "GET /v1/exports/{id}/download > refuses a Viewer a new export under the role policy, with no row and no file"
+    ],
+    "refuses a file to a person who lost the grant and is a Viewer now as access changed, and deletes it": [
+      "GET /v1/exports/{id}/download > refuses a file to a person who lost the grant and is a Viewer now as access changed, and deletes it"
+    ],
+    "refuses a new export to a person with no grant on the source, with no row and no file": [
+      "GET /v1/exports/{id}/download > refuses a new export to a person with no grant on the source, with no row and no file"
+    ],
+    "refuses at the gate an export for a person it will not read for, whatever the check in front allows": [
+      "GET /v1/exports/{id}/download > refuses at the gate an export for a person it will not read for, whatever the check in front allows"
+    ],
+    "refuses with ACCESS_DENIED when the policy version changed since the file was made": [
+      "GET /v1/exports/{id}/download > refuses with ACCESS_DENIED when the policy version changed since the file was made"
+    ],
+    "refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND": [
+      "GET /v1/exports/{id}/download > refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND"
+    ]
+  },
+  "services/api/src/exports/export-hidden-types.test.ts": {
+    "answers %s as it answers one the source never declared, and asks nothing about it": [
+      "exports of a person a type is hidden from > answers a relationship to a hidden type as it answers one the source never declared, and asks nothing about it",
+      "exports of a person a type is hidden from > answers a row of a hidden type as it answers one the source never declared, and asks nothing about it",
+      "exports of a person a type is hidden from > answers a supporting reference to a hidden type as it answers one the source never declared, and asks nothing about it"
+    ],
+    "answers an evidence capture of a hidden type as one of a type the source never declared": [
+      "exports of a person a type is hidden from > answers an evidence capture of a hidden type as one of a type the source never declared"
+    ],
+    "capture a derived link only from supports judged for what is hidden from the person": [
+      "exports of a derived reference that its read leaves out > capture a derived link only from supports judged for what is hidden from the person"
+    ],
+    "is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept": [
+      "what is not yet retrieved, for a person a type is hidden from > is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept"
+    ],
+    "leave it out of a %s export of a view and keep the other": [
+      "exports of a derived reference that its read leaves out > leave it out of a csv export of a view and keep the other",
+      "exports of a derived reference that its read leaves out > leave it out of a json export of a view and keep the other"
+    ],
+    "refuses a column of a property only a hidden type has as one no type has": [
+      "exports of a person a type is hidden from > refuses a column of a property only a hidden type has as one no type has"
+    ],
+    "writes nothing of it into a %s export of a view": [
+      "exports and evidence of a person a relationship type is hidden from, of a widget that holds a precomputed degree > writes nothing of it into a csv export of a view",
+      "exports and evidence of a person a relationship type is hidden from, of a widget that holds a precomputed degree > writes nothing of it into a json export of a view"
+    ],
+    "writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved": [
+      "exports and evidence of a person a relationship type is hidden from, of a widget that holds a precomputed degree > writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved"
+    ]
+  },
+  "services/api/src/exports/export-masking.test.ts": {
+    "is not handed to a person the policy now masks": [
+      "a file that was made without the mask > is not handed to a person the policy now masks"
+    ],
+    "is the masked file whatever was asked": [
+      "a table export of a person the policy masks > is the masked file whatever was asked"
+    ]
+  },
+  "services/api/src/exports/export-png.test.ts": {
+    "answers NOT_FOUND and audits a denial when the policy denies the source, reading nothing": [
+      "POST /v1/investigations/{id}/exports with format png > answers NOT_FOUND and audits a denial when the policy denies the source, reading nothing"
+    ]
+  },
+  "services/api/src/exports/export-routes.test.ts": {
+    "answers %s, and sends no stored answer": [
+      "a replay of an export after the person's access changed > answers CONFLICT once the version changed, and sends no stored answer",
+      "a replay of an export after the person's access changed > answers NOT_FOUND once the access to the source was removed, and sends no stored answer"
+    ],
+    "refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route": [
+      "a replay of an export after the person's access changed > refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route"
+    ]
+  },
+  "services/api/src/exports/table-export.test.ts": {
+    "cannot download a file made before the requester became a Viewer: the file is deleted and the export expires": [
+      "a Viewer and a table export > cannot download a file made before the requester became a Viewer: the file is deleted and the export expires"
+    ],
+    "is refused at create before anything is read, and the refusal is recorded": [
+      "a Viewer and a table export > is refused at create before anything is read, and the refusal is recorded"
+    ],
+    "may still read the state of an export made before the requester became a Viewer": [
+      "a Viewer and a table export > may still read the state of an export made before the requester became a Viewer"
+    ]
+  },
+  "services/api/src/gate/cursor.gate.test.ts": {
+    "refuses another principal": [
+      "a cursor is bound to its request > refuses another principal"
+    ]
+  },
+  "services/api/src/gate/derived-edge-support.test.ts": {
+    "drops the derived edge when an end is hidden": [
+      "the redact stage over the supports > drops the derived edge when an end is hidden"
+    ],
+    "is INVALID_REQUEST while masking is asked and the rule uses a pii property for its stop list": [
+      "a request for the supports > is INVALID_REQUEST while masking is asked and the rule uses a pii property for its stop list"
+    ]
+  },
+  "services/api/src/gate/expand-keyed.test.ts": {
+    "does not refuse a masked request that pages keyed neighbors, and shows no raw value": [
+      "the expansion of a keyed entity type > does not refuse a masked request that pages keyed neighbors, and shows no raw value"
+    ],
+    "expands from a keyed node by its token, reads the token back, and refuses a token of another type or source": [
+      "the expansion of a keyed entity type > expands from a keyed node by its token, reads the token back, and refuses a token of another type or source"
+    ]
+  },
+  "services/api/src/gate/expand.test.ts": {
+    "refuses, as CURSOR_INVALIDATED and before any read, a cursor used for another node, neighbor type, direction, relationship types or masking": [
+      "the pages and cursors of an expansion > refuses, as CURSOR_INVALIDATED and before any read, a cursor used for another node, neighbor type, direction, relationship types or masking"
+    ]
+  },
+  "services/api/src/gate/hidden-refusals.test.ts": {
+    "is answered %s as for a type the source does not declare": [
+      "a person a type is hidden from asks for something of it > is answered a lookup by value as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered a masked lookup by value as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered a masked open by value as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered a path to an end of the type as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered a source link of an entity as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered a stored edge as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered an aggregate edge as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered an entity read by a token as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered an entity read by text that is no token as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered an open by text that is no token as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered an open by token as for a type the source does not declare",
+      "a person a type is hidden from asks for something of it > is answered an open by value as for a type the source does not declare"
+    ]
+  },
+  "services/api/src/gate/hidden-types.test.ts": {
+    "answers no read made for a view the person no longer has": [
+      "a read made for a view the person no longer has > answers no read made for a view the person no longer has"
+    ],
+    "answers nothing from a row that holds %s": [
+      "the entity read of a person a type is hidden from > answers nothing from a row that holds a hidden label",
+      "the entity read of a person a type is hidden from > answers nothing from a row that holds a relationship of a hidden type"
+    ]
+  },
+  "services/api/src/gate/policy-cursor.route.test.ts": {
+    "is CURSOR_INVALIDATED and runs no statement when %s": [
+      "the cursor of an expansion under a role policy > is CURSOR_INVALIDATED and runs no statement when the grants of the person change",
+      "the cursor of an expansion under a role policy > is CURSOR_INVALIDATED and runs no statement when the role changes",
+      "the cursor of an expansion under a role policy > is CURSOR_INVALIDATED and runs no statement when the sensitive-properties grant of the source changes"
+    ],
+    "is answered as a source the person may not read, and runs no statement, once the grant is removed": [
+      "the cursor of an expansion under a role policy > is answered as a source the person may not read, and runs no statement, once the grant is removed"
+    ]
+  },
+  "services/api/src/gate/search-exact.test.ts": {
+    "still refuses a principal the policy refuses without calling the executor": [
+      "a search with nothing to read > still refuses a principal the policy refuses without calling the executor"
+    ]
+  },
+  "services/api/src/gate/search-prefix.test.ts": {
+    "refuses a target that names a personal-data property, reads nothing and records it as refused": [
+      "a prefix search that asks for masking > refuses a target that names a personal-data property, reads nothing and records it as refused"
+    ]
+  },
+  "services/api/src/graph/changing-mask-reads.test.ts": {
+    "is counted under the version that authorized the count and no other": [
+      "a degree preview and the coverage counted from it, kept under one version and one masking > is counted under the version that authorized the count and no other"
+    ],
+    "is not kept when the version has moved by the time it would be": [
+      "a degree preview and the coverage counted from it, kept under one version and one masking > is not kept when the version has moved by the time it would be"
+    ],
+    "is refused as changed, and not kept, when %s": [
+      "a degree preview and the coverage counted from it, kept under one version and one masking > is refused as changed, and not kept, when a type is hidden by the time it would be kept, under the version it was read under",
+      "a degree preview and the coverage counted from it, kept under one version and one masking > is refused as changed, and not kept, when the version moves while it is read and has moved back by the time it would be kept"
+    ],
+    "is refused as changed, with no read, when the reveal is %s": [
+      "a degree preview answered from the cache while the reveal changes > is refused as changed, with no read, when the reveal is moved to another policy version",
+      "a degree preview answered from the cache while the reveal changes > is refused as changed, with no read, when the reveal is planned masked and holding afterwards",
+      "a degree preview answered from the cache while the reveal changes > is refused as changed, with no read, when the reveal is withdrawn"
+    ],
+    "refuses %s as changed": [
+      "a decision that changes for one read alone > refuses a degree preview as changed",
+      "a decision that changes for one read alone > refuses a read of a stored relationship and a derived one as changed",
+      "a decision that changes for one read alone > refuses a read of references as changed",
+      "a decision that changes for one read alone > refuses a search with its type-ahead group as changed",
+      "a decision that changes for one read alone > refuses a search, with the context of its related hits as changed",
+      "a decision that changes for one read alone > refuses an aggregate relationship as changed",
+      "a decision that changes for one read alone > refuses an entity read as changed",
+      "a decision that changes for one read alone > refuses an expansion as changed",
+      "a decision that changes for one read alone > refuses the derived neighbors and the lookup of their anchor as changed",
+      "a decision that changes for one read alone > refuses the next page of the exact group as changed",
+      "a decision that changes for one read alone > refuses the next page of the related group as changed",
+      "a decision that changes for one read alone > refuses the next page of the startsWith group as changed",
+      "masking begins for a person who asked for nothing after a request is planned > refuses a degree preview as changed",
+      "masking begins for a person who asked for nothing after a request is planned > refuses a read of a stored relationship and a derived one as changed",
+      "masking begins for a person who asked for nothing after a request is planned > refuses a read of references as changed",
+      "masking begins for a person who asked for nothing after a request is planned > refuses a search, with the context of its related hits as changed",
+      "masking begins for a person who asked for nothing after a request is planned > refuses an aggregate relationship as changed",
+      "masking begins for a person who asked for nothing after a request is planned > refuses an entity read as changed",
+      "masking begins for a person who asked for nothing after a request is planned > refuses an expansion as changed",
+      "masking begins for a person who asked for nothing after a request is planned > refuses the derived neighbors and the lookup of their anchor as changed",
+      "the policy version moves, so the reveal on record no longer holds after a request is planned > refuses a degree preview as changed",
+      "the policy version moves, so the reveal on record no longer holds after a request is planned > refuses a read of a stored relationship and a derived one as changed",
+      "the policy version moves, so the reveal on record no longer holds after a request is planned > refuses a read of references as changed",
+      "the policy version moves, so the reveal on record no longer holds after a request is planned > refuses a search, with the context of its related hits as changed",
+      "the policy version moves, so the reveal on record no longer holds after a request is planned > refuses an aggregate relationship as changed",
+      "the policy version moves, so the reveal on record no longer holds after a request is planned > refuses an entity read as changed",
+      "the policy version moves, so the reveal on record no longer holds after a request is planned > refuses an expansion as changed",
+      "the policy version moves, so the reveal on record no longer holds after a request is planned > refuses the derived neighbors and the lookup of their anchor as changed",
+      "the reveal right is withdrawn after a request is planned > refuses a degree preview as changed",
+      "the reveal right is withdrawn after a request is planned > refuses a read of a stored relationship and a derived one as changed",
+      "the reveal right is withdrawn after a request is planned > refuses a read of references as changed",
+      "the reveal right is withdrawn after a request is planned > refuses a search, with the context of its related hits as changed",
+      "the reveal right is withdrawn after a request is planned > refuses an aggregate relationship as changed",
+      "the reveal right is withdrawn after a request is planned > refuses an entity read as changed",
+      "the reveal right is withdrawn after a request is planned > refuses an expansion as changed",
+      "the reveal right is withdrawn after a request is planned > refuses the derived neighbors and the lookup of their anchor as changed",
+      "the reveal right withdrawn after a search with its type-ahead group is planned > refuses it as changed"
+    ],
+    "refuses %s as changed, though it was planned masked": [
+      "a reveal that begins to hold between the plan of a request and its reads > refuses a degree preview as changed, though it was planned masked",
+      "a reveal that begins to hold between the plan of a request and its reads > refuses a read of a stored relationship and a derived one as changed, though it was planned masked",
+      "a reveal that begins to hold between the plan of a request and its reads > refuses a read of references as changed, though it was planned masked",
+      "a reveal that begins to hold between the plan of a request and its reads > refuses a search with its type-ahead group as changed, though it was planned masked",
+      "a reveal that begins to hold between the plan of a request and its reads > refuses a search, with the context of its related hits as changed, though it was planned masked",
+      "a reveal that begins to hold between the plan of a request and its reads > refuses an aggregate relationship as changed, though it was planned masked",
+      "a reveal that begins to hold between the plan of a request and its reads > refuses an entity read as changed, though it was planned masked",
+      "a reveal that begins to hold between the plan of a request and its reads > refuses an expansion as changed, though it was planned masked",
+      "a reveal that begins to hold between the plan of a request and its reads > refuses the derived neighbors and the lookup of their anchor as changed, though it was planned masked"
+    ],
+    "refuses the next page of the type-ahead group before any read": [
+      "a search of a person masked on the source and not by the masking floor > refuses the next page of the type-ahead group before any read"
+    ]
+  },
+  "services/api/src/graph/changing-view-reads.test.ts": {
+    "answers %s as not found, with nothing read": [
+      "access to the source withdrawn after the check in front of a request > answers a degree preview as not found, with nothing read",
+      "access to the source withdrawn after the check in front of a request > answers a path search as not found, with nothing read"
+    ],
+    "answers no page at any later decision, the count after a filtered page included": [
+      "access to the source withdrawn while an expansion is answered > answers no page at any later decision, the count after a filtered page included"
+    ],
+    "is answered an expansion and a degree preview, both masked": [
+      "a person who may reveal and has not asked to > is answered an expansion and a degree preview, both masked"
+    ],
+    "refuses %s as changed at every later decision, and mixes no statement of the two views": [
+      "a restriction that begins between a view and the reads planned from it > refuses a degree preview as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that begins between a view and the reads planned from it > refuses a degree preview of a type with nothing to count, which reads the entity as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that begins between a view and the reads planned from it > refuses a filtered expansion, the lookup of its anchor and its count as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that begins between a view and the reads planned from it > refuses a linked-entities run and its estimate as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that begins between a view and the reads planned from it > refuses a path search and its estimate as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that begins between a view and the reads planned from it > refuses a pattern run and its estimate as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that begins between a view and the reads planned from it > refuses a ranked expansion, its ranking’s degree read and the lookup of its anchor as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that begins between a view and the reads planned from it > refuses a shared-attribute run and its estimate as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that ends between a view and the reads planned from it > refuses a degree preview as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that ends between a view and the reads planned from it > refuses a degree preview of a type with nothing to count, which reads the entity as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that ends between a view and the reads planned from it > refuses a filtered expansion, the lookup of its anchor and its count as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that ends between a view and the reads planned from it > refuses a linked-entities run and its estimate as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that ends between a view and the reads planned from it > refuses a path search and its estimate as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that ends between a view and the reads planned from it > refuses a pattern run and its estimate as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that ends between a view and the reads planned from it > refuses a ranked expansion, its ranking’s degree read and the lookup of its anchor as changed at every later decision, and mixes no statement of the two views",
+      "a restriction that ends between a view and the reads planned from it > refuses a shared-attribute run and its estimate as changed at every later decision, and mixes no statement of the two views"
+    ],
+    "refuses it as changed at every later decision when masking begins, with no degree read once it has": [
+      "masking that changes between the plan of a ranked expansion by a personal property and its reads > refuses it as changed at every later decision when masking begins, with no degree read once it has"
+    ]
+  },
+  "services/api/src/graph/coverage-route.test.ts": {
+    "answers NOT_FOUND once the person may no longer read the source, and still answers after a failed mapping check": [
+      "POST /v1/graph/coverage > answers NOT_FOUND once the person may no longer read the source, and still answers after a failed mapping check"
+    ],
+    "never serves a preview made under the other mask setting": [
+      "POST /v1/graph/coverage > never serves a preview made under the other mask setting"
+    ],
+    "refuses an entity of another source with SOURCE_MISMATCH before looking anything up": [
+      "POST /v1/graph/coverage > refuses an entity of another source with SOURCE_MISMATCH before looking anything up"
+    ]
+  },
+  "services/api/src/graph/degree-hidden-types.test.ts": {
+    "answers NOT_FOUND for a hidden anchor, also one that carries a visible label": [
+      "the degree preview of a person a type is hidden from > answers NOT_FOUND for a hidden anchor, also one that carries a visible label"
+    ],
+    "answers a type left with no pair as a type the mapping gives no relationship": [
+      "the degree preview of a person a type is hidden from > answers a type left with no pair as a type the mapping gives no relationship"
+    ],
+    "counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node": [
+      "the degree preview of a person a type is hidden from > counts the pairs of the narrowed view, each bounded and refusing a hidden label on the far node"
+    ],
+    "leaves the count of a neighbor type unknown where its pair has several permitted neighbor types": [
+      "the form and the quality of the counts of a person a type is hidden from > leaves the count of a neighbor type unknown where its pair has several permitted neighbor types"
+    ],
+    "takes no number from a degree property, which counts what is hidden too": [
+      "the degree preview of a person a type is hidden from > takes no number from a degree property, which counts what is hidden too"
+    ],
+    "writes the condition into the anchor lookup and nowhere inside a mapped name that holds the text it follows": [
+      "the degree preview of a person a type is hidden from > writes the condition into the anchor lookup and nowhere inside a mapped name that holds the text it follows"
+    ]
+  },
+  "services/api/src/graph/degree-preview-cache.test.ts": {
+    "counts nothing from a preview kept before the restriction, and reads nothing, even when the next decision the request asks for is unrestricted": [
+      "a cached preview and the decision it was read under > counts nothing from a preview kept before the restriction, and reads nothing, even when the next decision the request asks for is unrestricted"
+    ],
+    "is neither served nor counted, and nothing is read, once the grant on the source is removed": [
+      "a cached preview and the decision it was read under > is neither served nor counted, and nothing is read, once the grant on the source is removed"
+    ],
+    "is neither served to nor counted for another person with the same role and grants": [
+      "a cached preview and the decision it was read under > is neither served to nor counted for another person with the same role and grants"
+    ],
+    "is neither stored nor served while the decision restricts a type, which only a test policy does": [
+      "a cached preview and the decision it was read under > is neither stored nor served while the decision restricts a type, which only a test policy does"
+    ],
+    "reads again after a newer check changed the degree verdict": [
+      "the degree preview cache in the endpoint > reads again after a newer check changed the degree verdict"
+    ],
+    "returns but does not keep an answer read while a newer verdict arrived": [
+      "the degree preview cache in the endpoint > returns but does not keep an answer read while a newer verdict arrived"
+    ],
+    "serves no kept answer to a view that restricts a type, even when the next decision the request asks for does not: the request is refused as changed, with no read": [
+      "a cached preview and the decision it was read under > serves no kept answer to a view that restricts a type, even when the next decision the request asks for does not: the request is refused as changed, with no read"
+    ]
+  },
+  "services/api/src/graph/degree-preview-route.test.ts": {
+    "answers NOT_FOUND for a missing node, with the same body whatever the cause": [
+      "POST /v1/graph/preview-expansion > answers NOT_FOUND for a missing node, with the same body whatever the cause"
+    ]
+  },
+  "services/api/src/graph/derived-hidden-types.test.ts": {
+    "answer no rules and no error, and run nothing, when every rule goes through a restricted type": [
+      "derived rules for a person a type is hidden from > answer no rules and no error, and run nothing, when every rule goes through a restricted type"
+    ],
+    "are listed from the supports judged, each once those can all be seen, with no limit before that": [
+      "the ends of a derived rule for a person something is hidden from > are listed from the supports judged, each once those can all be seen, with no limit before that"
+    ],
+    "are read without the hidden labels, at most one over the cap, and answer only when all can be seen": [
+      "the supports of a derived relationship for a person something is hidden from > are read without the hidden labels, at most one over the cap, and answer only when all can be seen"
+    ],
+    "has no number when no end is listed": [
+      "the count of a derived rule for a person something is hidden from > has no number when no end is listed"
+    ],
+    "is a lower bound of the ends listed, and never exact": [
+      "the count of a derived rule for a person something is hidden from > is a lower bound of the ends listed, and never exact"
+    ],
+    "keep the derived edge of an end the statement established": [
+      "the ends of a derived rule for a person something is hidden from > keep the derived edge of an end the statement established"
+    ],
+    "refuse a decision that changed after the request was planned, so a narrowed list is never called exact": [
+      "the ends of a derived rule for a person something is hidden from > refuse a decision that changed after the request was planned, so a narrowed list is never called exact"
+    ],
+    "refuse a hidden label on every node of the chain, in the run and in the support read": [
+      "derived rules for a person a type is hidden from > refuse a hidden label on every node of the chain, in the run and in the support read"
+    ],
+    "refuse a read that gives more rows than the cap, before a row is used or the read is logged": [
+      "the supports of a derived relationship for a person something is hidden from > refuse a read that gives more rows than the cap, before a row is used or the read is logged"
+    ]
+  },
+  "services/api/src/graph/derived-neighbors-route.test.ts": {
+    "answers INVALID_REQUEST, reading nothing, when masking is asked and the stop list of the rule is personal data": [
+      "POST /v1/graph/derived-neighbors > answers INVALID_REQUEST, reading nothing, when masking is asked and the stop list of the rule is personal data"
+    ],
+    "answers NOT_FOUND to a person who may not read the source, also for an entity type with no rule": [
+      "the failure paths of POST /v1/graph/derived-neighbors > answers NOT_FOUND to a person who may not read the source, also for an entity type with no rule"
+    ],
+    "answers NOT_FOUND, with nothing read, to a person the role policy gives no grant on the source": [
+      "the failure paths of POST /v1/graph/derived-neighbors > answers NOT_FOUND, with nothing read, to a person the role policy gives no grant on the source"
+    ],
+    "answers NOT_FOUND, with nothing read, when access to the source ends after the check in front": [
+      "the failure paths of POST /v1/graph/derived-neighbors > answers NOT_FOUND, with nothing read, when access to the source ends after the check in front"
+    ],
+    "answers NOT_FOUND, with one body, for an unknown source, an unknown entity type and a source the person may not read, and audits the denial": [
+      "the failure paths of POST /v1/graph/derived-neighbors > answers NOT_FOUND, with one body, for an unknown source, an unknown entity type and a source the person may not read, and audits the denial"
+    ],
+    "masks the personal properties of the nodes when masking is asked": [
+      "POST /v1/graph/derived-neighbors > masks the personal properties of the nodes when masking is asked"
+    ],
+    "neither counts nor returns a derived edge whose end the person cannot see, nor its other end, middle entity or supporting edges, and says nothing of it: no warning, no count of what was left out": [
+      "POST /v1/graph/derived-neighbors > neither counts nor returns a derived edge whose end the person cannot see, nor its other end, middle entity or supporting edges, and says nothing of it: no warning, no count of what was left out"
+    ]
+  },
+  "services/api/src/graph/entity-degree-hidden-types.test.ts": {
+    "holds no precomputed degree or its date when the record is read as %s": [
+      "an entity read by a person a type is hidden from > holds no precomputed degree or its date when the record is read as member",
+      "an entity read by a person a type is hidden from > holds no precomputed degree or its date when the record is read as person"
+    ]
+  },
+  "services/api/src/graph/expand-hidden-types.test.ts": {
+    "answers a restricted relationship type as an undeclared one": [
+      "expansion by a person a type is hidden from > answers a restricted relationship type as an undeclared one"
+    ],
+    "refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit": [
+      "expansion by a person a type is hidden from > refuses a hidden label on the anchor and on every neighbor of a filtered page, before its order and limit",
+      "expansion by a person a type is hidden from > refuses a hidden label on the anchor and on every neighbor of a page in a window, before its order and limit",
+      "expansion by a person a type is hidden from > refuses a hidden label on the anchor and on every neighbor of a page ranked by the neighbor, before its order and limit",
+      "expansion by a person a type is hidden from > refuses a hidden label on the anchor and on every neighbor of a page, before its order and limit"
+    ]
+  },
+  "services/api/src/graph/expand-route.test.ts": {
+    "answers NOT_FOUND to a person who may not read the source, whatever neighbor type they ask": [
+      "POST /v1/graph/expand > answers NOT_FOUND to a person who may not read the source, whatever neighbor type they ask"
+    ],
+    "refuses a condition on a personal-data property while masking is asked, and allows it when it is not": [
+      "POST /v1/graph/expand > with filters > refuses a condition on a personal-data property while masking is asked, and allows it when it is not"
+    ],
+    "refuses a rank on a personal-data property while masking is asked, and allows it when not": [
+      "POST /v1/graph/expand > with a rank > refuses a rank on a personal-data property while masking is asked, and allows it when not"
+    ]
+  },
+  "services/api/src/graph/paths-hidden-types.test.ts": {
+    "answers %s as a missing one": [
+      "shortest paths for a person a type is hidden from > answers an end of a hidden type as a missing one",
+      "shortest paths for a person a type is hidden from > answers an end that carries a visible and a hidden label as a missing one"
+    ],
+    "counts the ends of the heavy probe to nodes that may be seen only": [
+      "shortest paths for a person a type is hidden from > counts the ends of the heavy probe to nodes that may be seen only"
+    ],
+    "refuses a hidden label on each end before the choice among duplicates and on every node of the search": [
+      "shortest paths for a person a type is hidden from > refuses a hidden label on each end before the choice among duplicates and on every node of the search"
+    ],
+    "traverses no restricted relationship type and answers a request for one as for an undeclared one": [
+      "shortest paths for a person a type is hidden from > traverses no restricted relationship type and answers a request for one as for an undeclared one"
+    ]
+  },
+  "services/api/src/graph/paths-route.test.ts": {
+    "answers NOT_FOUND to a person the role policy gives no grant on the source": [
+      "POST /v1/graph/paths refuses before any read > answers NOT_FOUND to a person the role policy gives no grant on the source"
+    ],
+    "audits each gate read once with the template action, holding no entity value, and audits a denial": [
+      "POST /v1/graph/paths > audits each gate read once with the template action, holding no entity value, and audits a denial"
+    ],
+    "masks the pii properties of the nodes when the request asks": [
+      "POST /v1/graph/paths > masks the pii properties of the nodes when the request asks"
+    ],
+    "refuses an end given as the value of a keyed type and not as its token": [
+      "POST /v1/graph/paths refuses before any read > refuses an end given as the value of a keyed type and not as its token"
+    ]
+  },
+  "services/api/src/graph/read-degree-hidden-types.test.ts": {
+    "answers %s with nothing of it, where a person nothing is hidden from gets it": [
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers a batched read with nothing of it, where a person nothing is hidden from gets it",
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers a path search with nothing of it, where a person nothing is hidden from gets it",
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers a pattern run with nothing of it, where a person nothing is hidden from gets it",
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers a search with nothing of it, where a person nothing is hidden from gets it",
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers a stored edge's details with nothing of it, where a person nothing is hidden from gets it",
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers an aggregate edge's details with nothing of it, where a person nothing is hidden from gets it",
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers an expansion with nothing of it, where a person nothing is hidden from gets it",
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers linked entities with nothing of it, where a person nothing is hidden from gets it",
+      "a read by a person a type is hidden from, of records that hold a precomputed degree > answers shared attributes with nothing of it, where a person nothing is hidden from gets it"
+    ]
+  },
+  "services/api/src/graph/read-refs-hidden-types.test.ts": {
+    "asks nothing about a restricted reference and answers it as missing, in its place": [
+      "a read by references for a person a type is hidden from > asks nothing about a restricted reference and answers it as missing, in its place"
+    ]
+  },
+  "services/api/src/graph/read-refs.test.ts": {
+    "lists as missing an aggregate that the gate takes one end out of after the read": [
+      "POST /v1/graph/read-refs: aggregate and derived edges > lists as missing an aggregate that the gate takes one end out of after the read"
+    ],
+    "refuses %s and reads nothing": [
+      "POST /v1/graph/read-refs: aggregate and derived edges > refuses an end of a keyed type that is not a token of this deployment, for an aggregate and for a derived relationship, and reads nothing",
+      "POST /v1/graph/read-refs: aggregate and derived edges > refuses more than the limit and an end of another source, and reads nothing",
+      "POST /v1/graph/read-refs: entities > refuses a body with an unknown field and reads nothing",
+      "POST /v1/graph/read-refs: entities > refuses a reference of a keyed type that is not a token and reads nothing",
+      "POST /v1/graph/read-refs: entities > refuses a reference of another source and reads nothing",
+      "POST /v1/graph/read-refs: entities > refuses more than the limit of references and reads nothing",
+      "POST /v1/graph/read-refs: stored edges > refuses more than the limit, and an end of another source, and reads nothing"
+    ]
+  },
+  "services/api/src/graph/template-hidden-types.test.ts": {
+    "answers %s as an undeclared one, and reads nothing": [
+      "linked entities and shared attributes for a person a type is hidden from > answers a preset of a restricted type as an undeclared one, and reads nothing",
+      "linked entities and shared attributes for a person a type is hidden from > answers a restricted anchor type as an undeclared one, and reads nothing",
+      "linked entities and shared attributes for a person a type is hidden from > answers a restricted attribute type as an undeclared one, and reads nothing",
+      "linked entities and shared attributes for a person a type is hidden from > answers a restricted target type as an undeclared one, and reads nothing"
+    ],
+    "answers a restricted relationship type as an undeclared one": [
+      "linked entities and shared attributes for a person a type is hidden from > answers a restricted relationship type as an undeclared one"
+    ],
+    "refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included": [
+      "linked entities and shared attributes for a person a type is hidden from > refuses a hidden label on every node of a linked-entities run and its count, the heavy-node checks included"
+    ]
+  },
+  "services/api/src/graph/template-run-route.test.ts": {
+    "leaves a hidden match out of the matches and out of the count": [
+      "the count of a run after the gate has hidden what the person may not see > leaves a hidden match out of the matches and out of the count"
+    ],
+    "masks the personal properties of the nodes when mask is asked, and refuses a masked run whose stop-list property is personal": [
+      "the shared-attribute template by its own ID, and what the route refuses > masks the personal properties of the nodes when mask is asked, and refuses a masked run whose stop-list property is personal"
+    ]
+  },
+  "services/api/src/identity/access-tag-routes.test.ts": {
+    "is one text on /v1/me, the investigation answers and the reads of entities and references": [
+      "the access an answer was made under > is one text on /v1/me, the investigation answers and the reads of entities and references"
+    ]
+  },
+  "services/api/src/identity/grant-parity.integration.test.ts": {
+    "answers $label as a source that is not configured, and reads nothing": [
+      "a source with no grant > answers GET /v1/edges/:ref as a source that is not configured, and reads nothing",
+      "a source with no grant > answers GET /v1/entities/:sourceId/:entityType/… as a source that is not configured, and reads nothing",
+      "a source with no grant > answers GET /v1/patterns as a source that is not configured, and reads nothing",
+      "a source with no grant > answers GET /v1/source-links/:ref as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/ask as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/entities/lookup as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/graph/coverage as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/graph/derived-neighbors as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/graph/expand as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/graph/paths as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/graph/preview-expansion as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/graph/read-refs as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/investigations as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/patterns as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/patterns/preview as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/patterns/run as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/patterns/validate as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/search/entities as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/search/entities/more as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/sources/:id/test as a source that is not configured, and reads nothing",
+      "a source with no grant > answers POST /v1/templates/:id/run as a source that is not configured, and reads nothing"
+    ]
+  },
+  "services/api/src/identity/me-capabilities.test.ts": {
+    "asks the policy about no source for a person with no role": [
+      "GET /v1/me capabilities > asks the policy about no source for a person with no role"
+    ],
+    "does not name a source to a person with no grant on it": [
+      "GET /v1/me capabilities > does not name a source to a person with no grant on it"
+    ]
+  },
+  "services/api/src/identity/refusal-sweep.test.ts": {
+    "is refused by every route but their own facts, %s": [
+      "a person with no role > is refused by every route but their own facts, in sso with the sign-in code",
+      "a person with no role > is refused by every route but their own facts, in user_based with the sign-in code and evidence",
+      "a person with no role > is refused by every route but their own facts, with no extension",
+      "a person with no role > is refused by every route but their own facts, with the AI extension",
+      "a person with no role > is refused by every route but their own facts, with the evidence extension"
+    ]
+  },
+  "services/api/src/identity/route-capability-list.test.ts": {
+    "asks Save of every change of an investigation or a pattern and Export of an export": [
+      "what a route that changes an investigation or a pattern, or hands out a file, needs > asks Save of every change of an investigation or a pattern and Export of an export"
+    ],
+    "is declared by the route, or the route is on the reviewed list with its reason": [
+      "what a route that changes an investigation or a pattern, or hands out a file, needs > is declared by the route, or the route is on the reviewed list with its reason"
+    ]
+  },
+  "services/api/src/investigations/oversight-hidden-types.test.ts": {
+    "leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden": [
+      "an oversight open by a person a type is hidden from > leaves out a derived link that passes through something hidden, and keeps the one that does not, where hangar is hidden",
+      "an oversight open by a person a type is hidden from > leaves out a derived link that passes through something hidden, and keeps the one that does not, where vault is hidden"
+    ],
+    "leaves out a derived link whose support has since become hidden, and keeps its ends, where $hidden is hidden": [
+      "an oversight open by a person a type is hidden from > leaves out a derived link whose support has since become hidden, and keeps its ends, where hangar is hidden",
+      "an oversight open by a person a type is hidden from > leaves out a derived link whose support has since become hidden, and keeps its ends, where vault is hidden"
+    ]
+  },
+  "services/api/src/investigations/oversight-list.test.ts": {
+    "counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number": [
+      "the rows of the oversight list > counts what it may show whatever the filters, keeps the caller's own counts and leaves an ungranted source out of every number"
+    ],
+    "lists everyone's on the granted sources with the owner and the access, and no count of what a row holds": [
+      "the rows of the oversight list > lists everyone's on the granted sources with the owner and the access, and no count of what a row holds"
+    ],
+    "matches a search of the oversight list against what each row shows, and counts the rows that match": [
+      "the rows of the oversight list > matches a search of the oversight list against what each row shows, and counts the rows that match"
+    ],
+    "refuses a cursor of the own list and one made before a grant changed": [
+      "the rows of the oversight list > refuses a cursor of the own list and one made before a grant changed"
+    ],
+    "refuses a person of the role %s, with a denied event and nothing read": [
+      "who may ask for the oversight list > refuses a person of the role investigator, with a denied event and nothing read",
+      "who may ask for the oversight list > refuses a person of the role viewer, with a denied event and nothing read"
+    ],
+    "withholds a row of a source on which a type is restricted for the reader": [
+      "the rows of the oversight list > withholds a row of a source on which a type is restricted for the reader"
+    ]
+  },
+  "services/api/src/investigations/oversight-masked.test.ts": {
+    "cannot be found by searching the list for it, while the title the row shows can": [
+      "a keyed value in another person's work > cannot be found by searching the list for it, while the title the row shows can"
+    ],
+    "is a token in every place of the open, and no part of its generated title": [
+      "a keyed value in another person's work > is a token in every place of the open, and no part of its generated title"
+    ],
+    "is a token in the row of the list, and no part of its generated title": [
+      "a keyed value in another person's work > is a token in the row of the list, and no part of its generated title"
+    ]
+  },
+  "services/api/src/investigations/oversight-open.test.ts": {
+    "answers an unknown, a malformed, an own, a deleted and an ungranted one alike, each with one stored event, and names the source only for the last": [
+      "who may open another person's investigation > answers an unknown, a malformed, an own, a deleted and an ungranted one alike, each with one stored event, and names the source only for the last"
+    ],
+    "answers none of them NOT_FOUND when the event cannot be stored, and all of them alike": [
+      "who may open another person's investigation > answers none of them NOT_FOUND when the event cannot be stored, and all of them alike"
+    ],
+    "holds nothing of a type restricted for the reader, and no sign that anything was left out": [
+      "an open under oversight > holds nothing of a type restricted for the reader, and no sign that anything was left out"
+    ],
+    "holds the owner's name and no version, save, note, view name or count, and changes nothing stored": [
+      "an open under oversight > holds the owner's name and no version, save, note, view name or count, and changes nothing stored"
+    ],
+    "judges each open by the access of that moment: none without the grant, and nothing of a type hidden since": [
+      "an open under oversight > judges each open by the access of that moment: none without the grant, and nothing of a type hidden since"
+    ],
+    "leaves out a filter on personal data without listing it as dropped, and keeps the others": [
+      "an open under oversight > leaves out a filter on personal data without listing it as dropped, and keeps the others"
+    ],
+    "leaves out, unlisted, a filter that names a type the mapping no longer has and a key that is personal data on another": [
+      "an open under oversight > leaves out, unlisted, a filter that names a type the mapping no longer has and a key that is personal data on another"
+    ],
+    "refuses a person of the role %s, with a denied event and nothing of it": [
+      "who may open another person's investigation > refuses a person of the role investigator, with a denied event and nothing of it",
+      "who may open another person's investigation > refuses a person of the role viewer, with a denied event and nothing of it"
+    ]
+  },
+  "services/api/src/investigations/source-access.test.ts": {
+    "answers an entity read as an unconfigured source and as a missing entity, whatever the type and ID": [
+      "a source the person may not read > answers an entity read as an unconfigured source and as a missing entity, whatever the type and ID"
+    ],
+    "answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial": [
+      "a source the person may not read > answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial"
+    ]
+  },
+  "services/api/src/lookup/destinations-route.test.ts": {
+    "answers NOT_FOUND for a source that is not configured and for one the person may not read": [
+      "GET /v1/lookup/destinations > answers NOT_FOUND for a source that is not configured and for one the person may not read"
+    ]
+  },
+  "services/api/src/lookup/prepare.test.ts": {
+    "answers a hidden type as one the source does not declare where %s, with one denied event, no read and no approval": [
+      "POST /v1/lookup/prepare for a person with a hidden type > answers a hidden type as one the source does not declare where a destination takes it, with one denied event, no read and no approval",
+      "POST /v1/lookup/prepare for a person with a hidden type > answers a hidden type as one the source does not declare where no destination takes it, with one denied event, no read and no approval"
+    ],
+    "holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it": [
+      "a lookup payload of a person a type is hidden from > holds no precomputed degree, which is listed as not sent, where a person nothing is hidden from is offered it"
+    ],
+    "lists a masked, a partly masked and an empty field as not sent with one identical reason, and sends the rest": [
+      "POST /v1/lookup/prepare > lists a masked, a partly masked and an empty field as not sent with one identical reason, and sends the rest"
+    ],
+    "refuses at the gate a person it will not read for, whatever the check in front allows": [
+      "POST /v1/lookup/prepare > refuses at the gate a person it will not read for, whatever the check in front allows"
+    ],
+    "refuses in front of the gate a person who may not read the source, whatever the gate would allow": [
+      "POST /v1/lookup/prepare > refuses in front of the gate a person who may not read the source, whatever the gate would allow"
+    ]
+  },
+  "services/api/src/lookup/send.test.ts": {
+    "leaves the masked field out, whatever mask is asked, and sends only what was approved": [
+      "an outside lookup of a person the policy masks > leaves the masked field out, whatever mask is asked, and sends only what was approved"
+    ],
+    "lets a person who may no longer read the source decline what they approved, without asking about the source": [
+      "POST /v1/lookup/send > lets a person who may no longer read the source decline what they approved, without asking about the source"
+    ],
+    "names neither a source nor a destination for a Viewer who sends an approval that is not theirs or not one": [
+      "an outside lookup and the Viewer role > names neither a source nor a destination for a Viewer who sends an approval that is not theirs or not one"
+    ],
+    "prepares nothing and reads nothing under the role policy": [
+      "an outside lookup of a person with no grant on the source > prepares nothing and reads nothing under the role policy"
+    ],
+    "refuses a Viewer a preparation before anything is read, and records what was asked": [
+      "an outside lookup and the Viewer role > refuses a Viewer a preparation before anything is read, and records what was asked"
+    ],
+    "refuses a person who became a Viewer the send of what they approved, sends nothing, and still lets them decline it": [
+      "an outside lookup and the Viewer role > refuses a person who became a Viewer the send of what they approved, sends nothing, and still lets them decline it"
+    ],
+    "sends nothing for a person who may no longer read the source of what they approved": [
+      "POST /v1/lookup/send > sends nothing for a person who may no longer read the source of what they approved"
+    ],
+    "the mask, the access, and the status of the investigation": [
+      "POST /v1/lookup/send > refuses with one answer, before any request and with no value, when what was approved changed > the mask, the access, and the status of the investigation"
+    ]
+  },
+  "services/api/src/masking/counts.test.ts": {
+    "refuses an expansion %s by a masked property before any read, a count and a degree read included": [
+      "the counts of a person the policy masks > refuses an expansion filtered and ranked by a masked property before any read, a count and a degree read included",
+      "the counts of a person the policy masks > refuses an expansion filtered by a masked property before any read, a count and a degree read included",
+      "the counts of a person the policy masks > refuses an expansion ranked by a masked property before any read, a count and a degree read included"
+    ]
+  },
+  "services/api/src/masking/floor.test.ts": {
+    "reaches the handler of %s with the mask on, whether it was sent off, on or not at all": [
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/agent/investigations/:id/runs/:runId with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/agent/investigations/:id/runs/:runId/checked-list with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/agent/investigations/:id/runs/:runId/continuation with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/agent/investigations/:id/runs/:runId/result with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/assistant/investigations/:id/thread with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/edges/:ref with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/entities/:sourceId/:entityType/:stableId with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/evidence-packs/:id with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/evidence-packs/:id/download with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/exports/:id/download with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/investigations/:id/checked-list with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/investigations/:id/draft/ai-notes with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/investigations/:id/screenings/:screeningId with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of GET /v1/source-links/:ref with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/agent/investigations/:id/runs with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/agent/investigations/:id/runs/:runId/continuation with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/ask with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/ask/continue with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/assistant/turns with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/entities/lookup with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/graph/coverage with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/graph/derived-neighbors with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/graph/expand with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/graph/paths with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/graph/preview-expansion with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/graph/read-refs with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/investigations with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/investigations/:id/checked-lists with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/investigations/:id/draft/ai-notes with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/investigations/:id/evidence-packs with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/investigations/:id/exports with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/lookup/prepare with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/lookup/send with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/patterns/:id/run with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/patterns/preview with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/patterns/run with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/patterns/validate with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/search/entities with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/search/entities/more with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/summary with the mask on, whether it was sent off, on or not at all",
+      "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/templates/:id/run with the mask on, whether it was sent off, on or not at all"
+    ]
+  },
+  "services/api/src/masking/reveal.test.ts": {
+    "is masked with %s": [
+      "a gate read that says mask: false > is masked with a copy of the person who was permitted",
+      "a gate read that says mask: false > is masked with a permission for another source",
+      "a gate read that says mask: false > is masked with a permission of another policy version",
+      "a gate read that says mask: false > is masked with no permission"
+    ],
+    "is refused as today, with nothing on record of a reveal, without a grant on the source, an Administrator too": [
+      "a person who may read a source and may not reveal there > is refused as today, with nothing on record of a reveal, without a grant on the source, an Administrator too"
+    ]
+  },
+  "services/api/src/masking/sweep.test.ts": {
+    "every read a viewer can make": [
+      "no output shows a marked value to a person the policy masks > every read a viewer can make"
+    ]
+  },
+  "services/api/src/patterns/hidden-pattern-checks.test.ts": {
+    "answers a hidden type as one the source does not declare, with the same events and no read": [
+      "POST /v1/graph/coverage for a person with a hidden type > answers a hidden type as one the source does not declare, with the same events and no read"
+    ]
+  },
+  "services/api/src/patterns/masked-condition-route.test.ts": {
+    "judges POST /v1/patterns/%s, which names a condition on a masked property whatever mask the request says": [
+      "the masking the policy puts on the source alone, at a validation and a preview > judges POST /v1/patterns/preview, which names a condition on a masked property whatever mask the request says",
+      "the masking the policy puts on the source alone, at a validation and a preview > judges POST /v1/patterns/validate, which names a condition on a masked property whatever mask the request says"
+    ],
+    "refuses %s a stored pattern with the property, and writes nothing": [
+      "a write of a pattern with a condition on personal data > refuses copying a stored pattern with the property, and writes nothing",
+      "a write of a pattern with a condition on personal data > refuses sharing a stored pattern with the property, and writes nothing"
+    ],
+    "refuses %s with the property, before any read": [
+      "POST /v1/patterns/run with a condition on a masked property > refuses a continued run with the property, before any read",
+      "POST /v1/patterns/run with a condition on a masked property > refuses a first run with the property, before any read",
+      "POST /v1/patterns/run with a condition on a masked property > refuses a further page with the property, before any read",
+      "POST /v1/patterns/run with a condition on a masked property > refuses a request that asks for values with the property, before any read"
+    ],
+    "refuses a save with the property, for a person who is not masked too, and writes nothing": [
+      "a write of a pattern with a condition on personal data > refuses a save with the property, for a person who is not masked too, and writes nothing"
+    ],
+    "refuses the run as changed, with no read, when masking of the source %s after it is planned": [
+      "POST /v1/patterns/run with a condition on a masked property > refuses the run as changed, with no read, when masking of the source begins after it is planned",
+      "POST /v1/patterns/run with a condition on a masked property > refuses the run as changed, with no read, when masking of the source ends after it is planned"
+    ],
+    "shows a person the policy masks no stored value in the answer to a copy, also for a type the mapping no longer names": [
+      "a write of a pattern with a condition on personal data > shows a person the policy masks no stored value in the answer to a copy, also for a type the mapping no longer names"
+    ]
+  },
+  "services/api/src/patterns/run-hidden-types.test.ts": {
+    "refuse a hidden label on the anchor and on every node read by %s": [
+      "pattern runs for a person a type is hidden from > refuse a hidden label on the anchor and on every node read by a cycle back to the anchor",
+      "pattern runs for a person a type is hidden from > refuse a hidden label on the anchor and on every node read by one step",
+      "pattern runs for a person a type is hidden from > refuse a hidden label on the anchor and on every node read by two steps with a fan at each"
+    ]
+  },
+  "services/api/src/patterns/run-route.test.ts": {
+    "answers NOT_FOUND for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed": [
+      "an idempotent pattern run > answers NOT_FOUND for a replay after the access to the source was withdrawn, and CONFLICT after the policy changed"
+    ],
+    "leaves a hidden match out of the matches and out of the count": [
+      "a pattern run after the gate has hidden what the person may not see > leaves a hidden match out of the matches and out of the count"
+    ],
+    "masks the personal properties of the nodes when mask is asked, and shows them when it is not": [
+      "POST /v1/patterns/run > masks the personal properties of the nodes when mask is asked, and shows them when it is not"
+    ],
+    "refuses the cursor of a page once the grants of the person change, and runs no statement": [
+      "a pattern run whose estimate cannot be read > refuses the cursor of a page once the grants of the person change, and runs no statement"
+    ]
+  },
+  "services/api/src/patterns/run-service.test.ts": {
+    "answers not found, and runs nothing, when the gate denies the probe": [
+      "a pattern run: the estimate of the pattern probe > answers not found, and runs nothing, when the gate denies the probe"
+    ],
+    "gives no page of a cursor made without masking to a request that masks": [
+      "a pattern run: the pages after the first > gives no page of a cursor made without masking to a request that masks"
+    ]
+  },
+  "services/api/src/patterns/saved-pattern-list.test.ts": {
+    "answers NOT_FOUND for a source the caller may not read": [
+      "GET /v1/patterns > answers NOT_FOUND for a source the caller may not read"
+    ],
+    "refuses a cursor once the decision on its source changed, and gives the next page until then": [
+      "GET /v1/patterns > refuses a cursor once the decision on its source changed, and gives the next page until then"
+    ],
+    "refuses an altered cursor, one of another person and an expired one, each as CURSOR_INVALIDATED": [
+      "GET /v1/patterns > refuses an altered cursor, one of another person and an expired one, each as CURSOR_INVALIDATED"
+    ]
+  },
+  "services/api/src/patterns/saved-pattern-masked.test.ts": {
+    "is listed for its owner with no value they typed": [
+      "a pattern saved before its condition was marked personal, for a person the policy masks > is listed for its owner with no value they typed"
+    ],
+    "is renamed with no value in the answer": [
+      "a pattern saved before its condition was marked personal, for a person the policy masks > is renamed with no value in the answer"
+    ]
+  },
+  "services/api/src/patterns/saved-pattern-sharing-route.test.ts": {
+    "answers ACCESS_DENIED to another person for every change and a delete, in any order of checks, and changes nothing": [
+      "only the creator changes, unshares or deletes a shared pattern > answers ACCESS_DENIED to another person for every change and a delete, in any order of checks, and changes nothing"
+    ],
+    "leaves out, for another person only, a shared pattern that now holds a condition on personal data, with no cursor at it": [
+      "the list with other people's shared patterns > leaves out, for another person only, a shared pattern that now holds a condition on personal data, with no cursor at it"
+    ]
+  },
+  "services/api/src/patterns/saved-pattern-viewer.test.ts": {
+    "is answered as an Investigator is, for the list, a shared built pattern and its next page, and a shared preset run": [
+      "a Viewer running a pattern > is answered as an Investigator is, for the list, a shared built pattern and its next page, and a shared preset run"
+    ],
+    "is refused for %s, leaves the table as it was and records it": [
+      "a Viewer who changes the definition of a pattern > is refused for a shared pattern, leaves the table as it was and records it",
+      "a Viewer who changes the definition of a pattern > is refused for a shared preset run, leaves the table as it was and records it",
+      "a Viewer who changes the definition of a pattern > is refused for an id that is no uuid, leaves the table as it was and records it",
+      "a Viewer who changes the definition of a pattern > is refused for an unknown id, leaves the table as it was and records it",
+      "a Viewer who changes the definition of a pattern > is refused for another person’s private pattern, leaves the table as it was and records it",
+      "a Viewer who changes the definition of a pattern > is refused for their own pattern, leaves the table as it was and records it",
+      "a Viewer who changes the definition of a pattern > is refused for their own preset run, leaves the table as it was and records it",
+      "a Viewer who changes the held start of a pattern > is refused for a shared pattern, leaves the table as it was and records it",
+      "a Viewer who changes the held start of a pattern > is refused for a shared preset run, leaves the table as it was and records it",
+      "a Viewer who changes the held start of a pattern > is refused for an id that is no uuid, leaves the table as it was and records it",
+      "a Viewer who changes the held start of a pattern > is refused for an unknown id, leaves the table as it was and records it",
+      "a Viewer who changes the held start of a pattern > is refused for another person’s private pattern, leaves the table as it was and records it",
+      "a Viewer who changes the held start of a pattern > is refused for their own pattern, leaves the table as it was and records it",
+      "a Viewer who changes the held start of a pattern > is refused for their own preset run, leaves the table as it was and records it",
+      "a Viewer who changes the parameters of a pattern > is refused for a shared pattern, leaves the table as it was and records it",
+      "a Viewer who changes the parameters of a pattern > is refused for a shared preset run, leaves the table as it was and records it",
+      "a Viewer who changes the parameters of a pattern > is refused for an id that is no uuid, leaves the table as it was and records it",
+      "a Viewer who changes the parameters of a pattern > is refused for an unknown id, leaves the table as it was and records it",
+      "a Viewer who changes the parameters of a pattern > is refused for another person’s private pattern, leaves the table as it was and records it",
+      "a Viewer who changes the parameters of a pattern > is refused for their own pattern, leaves the table as it was and records it",
+      "a Viewer who changes the parameters of a pattern > is refused for their own preset run, leaves the table as it was and records it",
+      "a Viewer who copies a pattern > is refused for a shared pattern, leaves the table as it was and records it",
+      "a Viewer who copies a pattern > is refused for a shared preset run, leaves the table as it was and records it",
+      "a Viewer who copies a pattern > is refused for an id that is no uuid, leaves the table as it was and records it",
+      "a Viewer who copies a pattern > is refused for an unknown id, leaves the table as it was and records it",
+      "a Viewer who copies a pattern > is refused for another person’s private pattern, leaves the table as it was and records it",
+      "a Viewer who copies a pattern > is refused for their own pattern, leaves the table as it was and records it",
+      "a Viewer who copies a pattern > is refused for their own preset run, leaves the table as it was and records it",
+      "a Viewer who deletes a pattern > is refused for a shared pattern, leaves the table as it was and records it",
+      "a Viewer who deletes a pattern > is refused for a shared preset run, leaves the table as it was and records it",
+      "a Viewer who deletes a pattern > is refused for an id that is no uuid, leaves the table as it was and records it",
+      "a Viewer who deletes a pattern > is refused for an unknown id, leaves the table as it was and records it",
+      "a Viewer who deletes a pattern > is refused for another person’s private pattern, leaves the table as it was and records it",
+      "a Viewer who deletes a pattern > is refused for their own pattern, leaves the table as it was and records it",
+      "a Viewer who deletes a pattern > is refused for their own preset run, leaves the table as it was and records it",
+      "a Viewer who renames a pattern > is refused for a shared pattern, leaves the table as it was and records it",
+      "a Viewer who renames a pattern > is refused for a shared preset run, leaves the table as it was and records it",
+      "a Viewer who renames a pattern > is refused for an id that is no uuid, leaves the table as it was and records it",
+      "a Viewer who renames a pattern > is refused for an unknown id, leaves the table as it was and records it",
+      "a Viewer who renames a pattern > is refused for another person’s private pattern, leaves the table as it was and records it",
+      "a Viewer who renames a pattern > is refused for their own pattern, leaves the table as it was and records it",
+      "a Viewer who renames a pattern > is refused for their own preset run, leaves the table as it was and records it",
+      "a Viewer who shares a pattern > is refused for a shared pattern, leaves the table as it was and records it",
+      "a Viewer who shares a pattern > is refused for a shared preset run, leaves the table as it was and records it",
+      "a Viewer who shares a pattern > is refused for an id that is no uuid, leaves the table as it was and records it",
+      "a Viewer who shares a pattern > is refused for an unknown id, leaves the table as it was and records it",
+      "a Viewer who shares a pattern > is refused for another person’s private pattern, leaves the table as it was and records it",
+      "a Viewer who shares a pattern > is refused for their own pattern, leaves the table as it was and records it",
+      "a Viewer who shares a pattern > is refused for their own preset run, leaves the table as it was and records it",
+      "a Viewer who unshares a pattern > is refused for a shared pattern, leaves the table as it was and records it",
+      "a Viewer who unshares a pattern > is refused for a shared preset run, leaves the table as it was and records it",
+      "a Viewer who unshares a pattern > is refused for an id that is no uuid, leaves the table as it was and records it",
+      "a Viewer who unshares a pattern > is refused for an unknown id, leaves the table as it was and records it",
+      "a Viewer who unshares a pattern > is refused for another person’s private pattern, leaves the table as it was and records it",
+      "a Viewer who unshares a pattern > is refused for their own pattern, leaves the table as it was and records it",
+      "a Viewer who unshares a pattern > is refused for their own preset run, leaves the table as it was and records it"
+    ],
+    "is refused for %s, with or without the grant, and nothing is written": [
+      "a Viewer saving a pattern > is refused for a definition that asks for its start, with or without the grant, and nothing is written",
+      "a Viewer saving a pattern > is refused for a definition with a held start, with or without the grant, and nothing is written",
+      "a Viewer saving a pattern > is refused for a preset run with a held start, with or without the grant, and nothing is written",
+      "a Viewer saving a pattern > is refused for a preset run, with or without the grant, and nothing is written"
+    ],
+    "refuses an Investigator without the grant as before, on their own pattern too": [
+      "the creator rule where a person may save > refuses an Investigator without the grant as before, on their own pattern too"
+    ],
+    "refuses one who %s it, and leaves the table as it was": [
+      "what a Viewer may not do to a pattern of their own > refuses one who copies it, and leaves the table as it was",
+      "what a Viewer may not do to a pattern of their own > refuses one who deletes it, and leaves the table as it was",
+      "what a Viewer may not do to a pattern of their own > refuses one who renames it, and leaves the table as it was",
+      "what a Viewer may not do to a pattern of their own > refuses one who shares it, and leaves the table as it was"
+    ]
+  },
+  "services/api/src/patterns/saved-pattern-withheld.test.ts": {
+    "answers a change or a copy of the person’s own withheld pattern as not found, a run as unavailable with no read, and deletes it": [
+      "direct requests about a withheld pattern > answers a change or a copy of the person’s own withheld pattern as not found, a run as unavailable with no read, and deletes it"
+    ],
+    "answers every request about another person’s withheld shared pattern as not found, with nothing written or read": [
+      "direct requests about a withheld pattern > answers every request about another person’s withheld shared pattern as not found, with nothing written or read"
+    ],
+    "asks the store for no copy of a pattern that is withheld as it is read": [
+      "a copy, judged as the pattern is read and again as the store copies it > asks the store for no copy of a pattern that is withheld as it is read"
+    ],
+    "gives no next page when all that is left is withheld": [
+      "the list for a person with a hidden type > gives no next page when all that is left is withheld"
+    ],
+    "has the store refuse a pattern that is withheld by the time it is copied, and answers it as not found": [
+      "a copy, judged as the pattern is read and again as the store copies it > has the store refuse a pattern that is withheld by the time it is copied, and answers it as not found"
+    ],
+    "is not answered to the person who just sent it": [
+      "the stored starting entity for a person with a hidden type > is not answered to the person who just sent it"
+    ],
+    "shows the person’s own pattern that reaches it by name only, as unavailable for a type the source does not declare": [
+      "the list for a person with a hidden type > shows the person’s own pattern that reaches it by name only, as unavailable for a type the source does not declare"
+    ]
+  },
+  "services/api/src/patterns/saved-run-route.test.ts": {
+    "answers %s as a conflict to try again, reading nothing, never as not valid or not there": [
+      "a saved run whose access changes between the checks made before it reads > answers a definition a change of another type would leave as it is as a conflict to try again, reading nothing, never as not valid or not there",
+      "a saved run whose access changes between the checks made before it reads > answers a definition as a conflict to try again, reading nothing, never as not valid or not there",
+      "a saved run whose access changes between the checks made before it reads > answers a saved preset run as a conflict to try again, reading nothing, never as not valid or not there"
+    ]
+  },
+  "services/api/src/patterns/saved-run-service.test.ts": {
+    "says a replay may be answered only while the caller still finds the pattern and the source is still configured": [
+      "finding the pattern to run > says a replay may be answered only while the caller still finds the pattern and the source is still configured"
+    ]
+  },
+  "services/api/src/reference/lookup.test.ts": {
+    "refuses %s with the same body as any other bad reference": [
+      "POST /v1/entities/lookup > refuses a bit-flipped token with the same body as any other bad reference",
+      "POST /v1/entities/lookup > refuses a raw value as a reference with the same body as any other bad reference",
+      "POST /v1/entities/lookup > refuses a token of another entity type with the same body as any other bad reference",
+      "POST /v1/entities/lookup > refuses a token of another source with the same body as any other bad reference"
+    ],
+    "refuses a raw value of a keyed type while masked, and reads nothing": [
+      "POST /v1/entities/lookup > refuses a raw value of a keyed type while masked, and reads nothing"
+    ]
+  },
+  "services/api/src/registry/hidden-profile.test.ts": {
+    "answers 304 to its own tag and 200 to the tag of another view": [
+      "the source profile of a person with a hidden type > answers 304 to its own tag and 200 to the tag of another view"
+    ],
+    "leaves out a hidden relationship type and keeps the entity types it joins": [
+      "the source profile of a person with a hidden type > leaves out a hidden relationship type and keeps the entity types it joins"
+    ],
+    "names no hidden type, row, rule, preset, style rule or excerpt line, and keeps the rest": [
+      "the source profile of a person with a hidden type > names no hidden type, row, rule, preset, style rule or excerpt line, and keeps the rest"
+    ]
+  },
+  "services/api/src/registry/hidden-source-list.test.ts": {
+    "counts what they may see and names no demo case of a hidden type": [
+      "the source list of a person with a hidden type > counts what they may see and names no demo case of a hidden type"
+    ],
+    "leaves out every finding, verdict and count of what they may not see, and stores all of it": [
+      "the answer of a source test for a person with a hidden type > leaves out every finding, verdict and count of what they may not see, and stores all of it"
+    ],
+    "serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass": [
+      "the source list of a person with a hidden type > serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass"
+    ],
+    "writes the state reason again from the findings they may see, counting no other": [
+      "the source list of a person with a hidden type > writes the state reason again from the findings they may see, counting no other"
+    ]
+  },
+  "services/api/src/registry/readable-descriptions.test.ts": {
+    "is answered 304 to a person who may read the source and sends it back, and not once they may not": [
+      "the entity tag of a profile > is answered 304 to a person who may read the source and sends it back, and not once they may not"
+    ]
+  },
+  "services/api/src/registry/sources.test.ts": {
+    "follows the policy from one request to the next": [
+      "GET /v1/sources, what a person may read > follows the policy from one request to the next"
+    ]
+  },
+  "services/api/src/registry/summary-demo-case.test.ts": {
+    "carries the token, never the value, for a keyed type, readable for that source and type only": [
+      "the demo case of the source summary > carries the token, never the value, for a keyed type, readable for that source and type only"
+    ]
+  },
+  "services/api/src/search/search-degree-hidden-types.test.ts": {
+    "targets no degree property in %s, its related records and facets included": [
+      "search, type-ahead and filtering by a person a type is hidden from, over a precomputed degree > targets no degree property in a search, its related records and facets included",
+      "search, type-ahead and filtering by a person a type is hidden from, over a precomputed degree > targets no degree property in a type-ahead, its related records and facets included"
+    ]
+  },
+  "services/api/src/search/search-hidden-types.test.ts": {
+    "answers %o as the source without the hidden records would, when one of them sorts before a full page": [
+      "a search by a person a type is hidden from > answers { startsWith: true } as the source without the hidden records would, when one of them sorts before a full page",
+      "a search by a person a type is hidden from > answers { typeahead: true } as the source without the hidden records would, when one of them sorts before a full page"
+    ],
+    "answers a next page of %s that fails as a whole the same way": [
+      "a search while what the person may see changes > answers a next page of exact that fails as a whole the same way",
+      "a search while what the person may see changes > answers a next page of startsWith that fails as a whole the same way"
+    ],
+    "answers a search that fails as a whole as a change when the access differs by then": [
+      "a search while what the person may see changes > answers a search that fails as a whole as a change when the access differs by then"
+    ],
+    "delivers nothing from a source the person was refused while it ran": [
+      "a search while what the person may see changes > delivers nothing from a source the person was refused while it ran"
+    ],
+    "fails the group of a read that returns a relationship of a restricted type its statement should have left out": [
+      "a search by a person a type is hidden from > fails the group of a read that returns a relationship of a restricted type its statement should have left out"
+    ],
+    "is refused whichever single question after its first finds a type %s": [
+      "a search while what the person may see changes > is refused whichever single question after its first finds a type hidden and then shown again",
+      "a search while what the person may see changes > is refused whichever single question after its first finds a type shown and then hidden again"
+    ],
+    "is refused, with nothing of the record, when a read returns a hidden record its statement should have left out": [
+      "a search by a person a type is hidden from > is refused, with nothing of the record, when a read returns a hidden record its statement should have left out"
+    ],
+    "leaves a restricted relationship type out of the evidence search, its pages, the counts and the context": [
+      "a search by a person a type is hidden from > leaves a restricted relationship type out of the evidence search, its pages, the counts and the context"
+    ],
+    "names no hidden type in its notes of what could not be searched": [
+      "a search by a person a type is hidden from > names no hidden type in its notes of what could not be searched"
+    ],
+    "names with a hit that stays shown no derived rule that ends at a hidden type": [
+      "a search by a person a type is hidden from > names with a hit that stays shown no derived rule that ends at a hidden type"
+    ],
+    "refuses a filter on a hidden type as it refuses one on a type the source does not declare": [
+      "a search by a person a type is hidden from > refuses a filter on a hidden type as it refuses one on a type the source does not declare"
+    ],
+    "refuses a next page asked with an exact match of a hidden type, before any read": [
+      "a search by a person a type is hidden from > refuses a next page asked with an exact match of a hidden type, before any read"
+    ],
+    "refuses the next page of %s the same way when a type is %s": [
+      "a search while what the person may see changes > refuses the next page of evidence the same way when a type is hidden and then shown again",
+      "a search while what the person may see changes > refuses the next page of evidence the same way when a type is shown and then hidden again",
+      "a search while what the person may see changes > refuses the next page of exact the same way when a type is hidden and then shown again",
+      "a search while what the person may see changes > refuses the next page of exact the same way when a type is shown and then hidden again",
+      "a search while what the person may see changes > refuses the next page of related the same way when a type is hidden and then shown again",
+      "a search while what the person may see changes > refuses the next page of related the same way when a type is shown and then hidden again",
+      "a search while what the person may see changes > refuses the next page of startsWith the same way when a type is hidden and then shown again",
+      "a search while what the person may see changes > refuses the next page of startsWith the same way when a type is shown and then hidden again"
+    ],
+    "sends no records and no rule names once the access differs after the last read": [
+      "a search while what the person may see changes > sends no records and no rule names once the access differs after the last read"
+    ],
+    "writes the condition into every branch of every search statement": [
+      "a search by a person a type is hidden from > writes the condition into every branch of every search statement"
+    ]
+  },
+  "services/api/src/search/search-more.test.ts": {
+    "names no personal-data property on an exact page of a masked search": [
+      "the next pages of one group > names no personal-data property on an exact page of a masked search"
+    ]
+  },
+  "services/api/src/search/search-pii.test.ts": {
+    "does not search a personal-data property while masked, and finds the entity by it when not masked": [
+      "a masked field is not an oracle for the search > does not search a personal-data property while masked, and finds the entity by it when not masked"
+    ],
+    "finds an entity by a property that is not personal data while masked, with its personal-data properties masked": [
+      "a masked field is not an oracle for the search > finds an entity by a property that is not personal data while masked, with its personal-data properties masked"
+    ],
+    "plans no personal-data property, though the request asks for no mask": [
+      "the search service for a person the policy masks > plans no personal-data property, though the request asks for no mask"
+    ],
+    "refuses a run that names a personal-data property while masking is asked, reads nothing and records it as refused": [
+      "a masked field is not an oracle for the search > refuses a run that names a personal-data property while masking is asked, reads nothing and records it as refused"
+    ],
+    "refuses the type-ahead group before any read is asked of the gate, though the request asks for no mask": [
+      "the search service for a person the policy masks > refuses the type-ahead group before any read is asked of the gate, though the request asks for no mask"
+    ]
+  },
+  "services/api/src/search/search-policy.test.ts": {
+    "answers a filter on the other type as one on a type the source does not declare, and reads nothing": [
+      "a search by a person a type is hidden from, where another type has its label > answers a filter on the other type as one on a type the source does not declare, and reads nothing"
+    ],
+    "is refused at the route, with no read": [
+      "a search by a person with no role > is refused at the route, with no read"
+    ],
+    "masks the rows for a person the policy masks, though the request asks for no mask": [
+      "a search at the gate > masks the rows for a person the policy masks, though the request asks for no mask"
+    ],
+    "masks the rows for a person who may reveal and has no reveal on record": [
+      "a search at the gate > masks the rows for a person who may reveal and has no reveal on record"
+    ],
+    "records as denied a context read that names a record of a hidden type, and reads no data": [
+      "a search at the gate > records as denied a context read that names a record of a hidden type, and reads no data"
+    ],
+    "refuses a read planned under masking that no longer holds, and reads no data": [
+      "a search at the gate > refuses a read planned under masking that no longer holds, and reads no data"
+    ],
+    "refuses a target of a type hidden from the person and reads no data": [
+      "a search at the gate > refuses a target of a type hidden from the person and reads no data"
+    ],
+    "refuses the cursor of a page made for another person of the same role and grants, and reads no data": [
+      "a search at the gate > refuses the cursor of a page made for another person of the same role and grants, and reads no data"
+    ],
+    "refuses the cursor of a page made under another version of the policy for the person, and reads no data": [
+      "a search at the gate > refuses the cursor of a page made under another version of the policy for the person, and reads no data"
+    ],
+    "refuses the cursor of a page read unmasked when the next page asks for the mask, and reads no data": [
+      "a search at the gate > refuses the cursor of a page read unmasked when the next page asks for the mask, and reads no data"
+    ]
+  },
+  "services/api/src/search/search-unreferenced.test.ts": {
+    "has its personal-data properties and its title masked as a node is, when the search asks for masking": [
+      "a search hit whose stable ID cannot be used > has its personal-data properties and its title masked as a node is, when the search asks for masking"
+    ]
+  },
+  "services/api/src/source-links/source-link-route.test.ts": {
+    "answers as for a source that is not configured, for an entity and for a record, with no address and no read": [
+      "GET /v1/source-links/{ref} for a person who may not read the source > answers as for a source that is not configured, for an entity and for a record, with no address and no read"
+    ]
+  },
+  "services/api/src/source-links/source-link-service.test.ts": {
+    "gives no link from a stable ID the gate returned masked": [
+      "the source link of a keyed type > gives no link from a stable ID the gate returned masked"
+    ],
+    "gives no link of a type that is hidden from the person, and reads nothing for it": [
+      "the source link of a keyed type > gives no link of a type that is hidden from the person, and reads nothing for it"
+    ]
+  },
+  "services/api/src/source-test/route.test.ts": {
+    "answers NOT_FOUND to a person who may not read the source, and tests nothing": [
+      "POST /v1/sources/{id}/test > answers NOT_FOUND to a person who may not read the source, and tests nothing"
+    ]
+  }
+}

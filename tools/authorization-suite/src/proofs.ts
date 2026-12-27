@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ciRunsOf, runsFile, vitestArguments } from './ci-runs.ts';
 import { ROUTE_LIST_TEST } from './paths.ts';
 import { readRegister } from './register.ts';
-import { reportedIn, unproved, type Reported } from './reported.ts';
+import { CASES, casesListed, casesRun, reportedIn, unlike, unproved, type Reported } from './reported.ts';
 
 // Runs every test the register names as proved, and the test behind the list of routes, each file with the config its CI job runs it with.
 
@@ -48,5 +48,9 @@ for (const { directory, config, environment, files: here } of groups.values()) {
 }
 // the exit of a run says nothing of a named test that was skipped, renamed or left out beside others that passed
 const missing = unproved(files, proved, ran);
+const names = casesRun(proved, ran);
+const write = process.argv.includes('--write');
+if (!write) missing.push(...unlike(casesListed(), names));
 for (const each of missing) process.stderr.write(`${each}\n`);
 process.exitCode = failed || missing.length > 0 ? 1 : 0;
+if (write && process.exitCode === 0) writeFileSync(CASES, `${JSON.stringify(names, null, 2)}\n`);

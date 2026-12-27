@@ -5,6 +5,7 @@ import { sourceAliasesOf } from './aliases.ts';
 import { mutants } from './mutants.ts';
 import { PATHS } from './paths.ts';
 import { readRegister } from './register.ts';
+import { casesListed } from './reported.ts';
 import { problemsOf, select } from './runner.ts';
 import type { Case, Edit, Mutant } from './types.ts';
 
@@ -38,7 +39,6 @@ describe('the mutants of the product', () => {
 const register = readRegister();
 const filled = [...register.proved, ...register.oncePerEpic];
 const testOf = (path: string, file: string, title: string) => `${path}: ${file}: ${title}`;
-/** Each test the register lists on a path, with the concerns it is listed under there. */
 const listed = new Map<string, readonly string[]>();
 for (const row of filled) {
   const [path = '', concern = ''] = row.name.split(' · ');
@@ -54,6 +54,20 @@ function cellsWithoutMutant(of: readonly Mutant[]): string[] {
   const covered = new Set(of.flatMap((mutant) => mutant.cases.flatMap((each) => provedBy(each).map((concern) => `${each.path} · ${concern}`))));
   return [...new Set(filled.map((row) => row.name))].filter((cell) => !covered.has(cell));
 }
+
+describe('the names a run gave the tests the register proves', () => {
+  const listed = casesListed();
+
+  it('are listed for each of those tests and for no other, at least one each', () => {
+    const titles = Object.entries(listed).flatMap(([file, each]) => Object.entries(each).filter(([, names]) => names.length > 0).map(([title]) => `${file}: ${title}`));
+    expect(titles.sort()).toEqual([...new Set(register.proved.map((row) => `${row.file}: ${row.title}`))].sort());
+  });
+
+  it('hold the name of every case of a mutant, so that the row a case names is one that ran', () => {
+    const unknown = mutants.flatMap((mutant) => mutant.cases.filter((each) => !Object.values(listed[each.file] ?? {}).flat().includes(`${each.suite} > ${each.title}`)).map((each) => `${mutant.id}: ${each.suite} > ${each.title}`));
+    expect(unknown).toEqual([]);
+  });
+});
 
 describe('a case of a test the register lists under several concerns', () => {
   const cases = mutants.flatMap((mutant) => mutant.cases.map((each) => ({ id: mutant.id, each })));

@@ -10,6 +10,15 @@ It runs every test the register below names as proved, each with the config its 
 this package. It needs Docker. It reads what each run reports, and fails when a named test is not there under its whole
 title, was skipped or did not pass, whatever the exit of the run.
 
+One title can stand for many tests: a row of a table each, or suites that hold a test of the same name. `cases.json`
+lists the full name of each, as the last full run gave them, and the run fails when it gives other names. After adding,
+renaming or removing such a test on purpose, build what `pnpm test:authorization` builds, write the list again and read
+what changed in it:
+
+```bash
+pnpm --filter @neburyx/authorization-suite proofs --write
+```
+
 The register has a cell for each read path and concern: proved (a file and a test title), run once per epic (with the
 recorded run), pending (what is missing) or not applicable (why). `src/paths.ts` lists the paths, their routes and the
 concerns. The tests of this package fail when:
