@@ -281,20 +281,43 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     await app.app.close();
   });
 
-  it('is refused as too large where what is kept and what is sent are over the limit together', async () => {
-    const work = await saved(words);
-    const filled = (from: { t: string; id: string }, size: number) => ({ from, relTypes: [], neighborTypes: [], window: { note: 'x'.repeat(size) }, sort: 'default', pages: 1 });
-    const unrestricted = await on(work, words, {});
-    const whole = await unrestricted.read();
-    const large = await unrestricted.save(whole, ({ queryContext }) => ({ queryContext: { ...queryContext, expansions: [filled({ t: words.hidden, id: 'S-900' }, 600_000)] } }));
-    expect(large.statusCode).toBe(200);
-    await unrestricted.app.close();
-    const app = await on(work, words, restriction);
-    const before = app.stored();
-    const answer = await app.save(await app.read(), ({ queryContext }) => ({ queryContext: { ...queryContext, expansions: [filled({ t: words.plain, id: 'P-1' }, 600_000)] } }));
+  const filled = (from: { t: string; id: string }, size: number) => ({ from, relTypes: [], neighborTypes: [], window: { note: 'x'.repeat(size) }, sort: 'default', pages: 1 });
+  const withExpansions = (...expansions: ReturnType<typeof filled>[]) => ({ queryContext }: Draft) => ({ queryContext: { ...queryContext, expansions } });
+
+  it('judges the size of what they send alone, and answers the same whether or not something large is kept beside it', async () => {
+    const answers: number[] = [];
+    for (const kept of [[filled({ t: words.hidden, id: 'S-900' }, 600_000)], []]) {
+      const work = await saved(words);
+      const unrestricted = await on(work, words, {});
+      expect((await unrestricted.save(await unrestricted.read(), withExpansions(...kept))).statusCode).toBe(200);
+      await unrestricted.app.close();
+      const app = await on(work, words, restriction);
+      answers.push((await app.save(await app.read(), withExpansions(filled({ t: words.plain, id: 'P-1' }, 600_000)))).statusCode);
+      expect((await whole(work, words)).queryContext.expansions).toHaveLength(kept.length + 1);
+      await app.app.close();
+    }
+    expect(answers).toEqual([200, 200]);
+  });
+
+  it('refuses what they send where it is over the limit by itself', async () => {
+    const { app, read, save, stored } = await restricted();
+    const from = await read();
+    const before = stored();
+    const answer = await save(from, withExpansions(filled({ t: words.plain, id: 'P-1' }, 1_100_000)));
     expect(errorOf(answer)).toMatchObject({ code: 'INVALID_REQUEST' });
-    expect(app.stored()).toEqual(before);
-    await app.app.close();
+    expect(stored()).toEqual(before);
+    await app.close();
+  });
+
+  it('stores nothing of the hidden type that they send, so what is kept beside their work cannot be added to', async () => {
+    const { work, app, read, save } = await restricted();
+    const answer = await save(await read(), ({ layout, queryContext }) => ({
+      layout: { ...layout, nodes: [...layout.nodes, { t: words.hidden, id: 'S-777', pinned: false, hidden: false, groupId: null }] },
+      queryContext: { ...queryContext, loaded: { ...queryContext.loaded, nodes: [...queryContext.loaded.nodes, { t: words.hidden, id: 'S-777' }] }, expansions: [...queryContext.expansions, filled({ t: words.hidden, id: 'S-777' }, 10)] },
+    }));
+    expect(answer.statusCode).toBe(200);
+    expect(holds(await whole(work, words))).toEqual(holds(work.before.draft));
+    await app.close();
   });
 
   const manyOf = (count: number) => Array.from({ length: count }, (_, at) => ({ t: words.plain, id: `P-${String(at + 100)}` }));

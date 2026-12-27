@@ -389,7 +389,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       throw new AppError('CONFLICT', { reason: 'read-access-changed' });
     }
     if (seen === undefined) return { documents: sent, basis: basisOf(sent, projected(row, sent, mappingHash, restricted).documents) };
-    const documents = keepLeftOut(whole, onlySeen(before.stored, storedSeen(row.sourceId, seen)), sent, (filters) => deps.references.keptFilters(row.sourceId, filters));
+    // what they send of a type they do not see is not stored, so nothing they send adds to what is kept beside their work
+    const theirs = restricted === undefined ? sent : { layout: restricted.layout(sent.layout), queryContext: restricted.queryContext(sent.queryContext) };
+    const documents = keepLeftOut(whole, onlySeen(before.stored, storedSeen(row.sourceId, seen)), theirs, (filters) => deps.references.keptFilters(row.sourceId, filters));
     const answered = projected(row, documents, mappingHash, restricted).documents;
     const cost = checkCost(row, restricted, answered);
     // removing and moving are never refused: only a draft made to cost more than it did
@@ -528,17 +530,14 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (source === undefined) throw sourceChangedError('removed');
       const state = sourceStateOf(deps.mapping, stored.investigation);
       if (state !== 'available') throw sourceChangedError(state);
-      const refuseOversize = (checked: Documents): void => {
-        if ([checked.layout, checked.queryContext].some((document) => Buffer.byteLength(JSON.stringify(document)) > MAX_DRAFT_DOCUMENT_BYTES)) throw new AppError('INVALID_REQUEST');
-      };
       let documents: Documents = { layout: deps.references.storedLayout(sourceId, draft.layout), queryContext: deps.references.storedQueryContext(sourceId, draft.queryContext) };
-      refuseOversize(documents);
+      // judged on what was sent alone: what is kept beside it for a person something is hidden from has room of its own, and never changes the answer
+      if ([documents.layout, documents.queryContext].some((document) => Buffer.byteLength(JSON.stringify(document)) > MAX_DRAFT_DOCUMENT_BYTES)) throw new AppError('INVALID_REQUEST');
       let basis: string | undefined;
       if (mark !== undefined && draft.basis !== undefined) {
         // the version is judged first, so that a stale save reads nothing
         if (stored.draft.version !== expectedVersion) throw new AppError('CONFLICTED_VIEW_VERSION');
         ({ documents, basis } = await heldSave({ stored, sent: documents, mappingHash: source.configHash, principal, mark, asked: restrictedBy(held, traceId), basis: draft.basis }));
-        refuseOversize(documents);
       }
       const result = await deps.store.saveDraft({
         investigationId: id,
