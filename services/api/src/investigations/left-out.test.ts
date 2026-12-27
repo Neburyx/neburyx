@@ -37,7 +37,20 @@ describe('what a person was not shown, put back beside what they send', () => {
   it('puts back what the named view holds where the view has it, whatever was taken out and put back since', () => {
     const view = documents([node('a'), node('h'), node('b')]);
     const without = keptOf(view, documents([node('a'), node('b')]), documents([node('a')]));
-    expect(idsOf(keepLeftOut(without, documents([node('a')]), documents([node('a'), node('b')]), (filters) => filters, view).layout.nodes)).toEqual(['a', 'h', 'b']);
+    const based = { stored: view, shown: documents([node('a'), node('b')]).layout };
+    expect(idsOf(keepLeftOut(without, documents([node('a')]), documents([node('a'), node('b')]), (filters) => filters, based).layout.nodes)).toEqual(['a', 'h', 'b']);
+  });
+
+  const shownAs = documents([node('a'), node('b')]);
+  it.each([
+    ['it was taken out of the draft', documents([node('b')]), 'hidden'],
+    ['it was moved into a group of theirs', documents([node('a', 'mine'), node('b')], [group('mine', ['a'])]), 'hidden'],
+    ['the draft already held it in no group', shownAs, null],
+  ])('returns a node to the group they are not shown by the named view where %s', (_case, held, expected) => {
+    const view = { stored: documents([node('a', 'hidden'), node('b')], [group('hidden', ['a'])]), shown: shownAs.layout };
+    const { layout } = keepLeftOut(held, held, shownAs, (filters) => filters, view);
+    expect(layout.nodes.find((each) => each.id === 'a')?.groupId).toBe(expected);
+    expect(layout.groups.map((each) => each.id)).toEqual(expected === null ? [] : [expected]);
   });
 
   it('keeps a group, and a member of a group, where each was stored', () => {

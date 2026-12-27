@@ -415,7 +415,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const unchanged = asShown && mappingHash === stored.draft.mappingHash;
     const { basedOnViewId } = stored.draft;
     const view = asShown || basedOnViewId === null ? undefined : await deps.store.readNamedViewDocuments(row.id, basedOnViewId, principal.id);
-    const documents = unchanged ? whole : keepLeftOut(whole, shownBefore, given, (filters) => deps.references.keptFilters(row.sourceId, filters), view === undefined ? undefined : documentsOf(view));
+    const based = view === undefined ? undefined : documentsOf(view);
+    const documents = unchanged
+      ? whole
+      : keepLeftOut(whole, shownBefore, given, (filters) => deps.references.keptFilters(row.sourceId, filters), based && { stored: based, shown: restricted?.layout(based.layout) ?? based.layout });
     return { documents, basis: basisOf(documents, onlySeen(projected(row, documents, mappingHash, restricted).documents, seen)) };
   }
 

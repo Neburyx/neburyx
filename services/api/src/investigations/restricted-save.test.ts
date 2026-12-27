@@ -399,6 +399,18 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     const { layout, queryContext } = (await read()).draft;
     const changes: Pick<Draft, 'layout' | 'queryContext'>[] = [
       ...layout.nodes.map((changed) => ({ layout: { ...layout, nodes: layout.nodes.map((node) => (node === changed ? { ...node, pinned: !node.pinned } : node)) }, queryContext })),
+      ...layout.nodes.map((taken) => ({ layout: { ...layout, nodes: layout.nodes.filter((node) => node !== taken) }, queryContext })),
+      // into a group of their own, and out of it again by the second save
+      ...layout.nodes
+        .filter((node) => node.groupId === null)
+        .map((moved) => ({
+          layout: {
+            ...layout,
+            nodes: layout.nodes.map((node) => (node === moved ? { ...node, groupId: `type:${node.t}` } : node)),
+            groups: [...layout.groups, { id: `type:${moved.t}`, label: moved.t, by: 'entityType', members: [{ t: moved.t, id: moved.id }] }],
+          },
+          queryContext,
+        })),
       ...queryContext.loaded.nodes.map((taken) => ({ layout, queryContext: { ...queryContext, loaded: { ...queryContext.loaded, nodes: queryContext.loaded.nodes.filter((node) => node !== taken) } } })),
     ];
     for (const change of changes) {

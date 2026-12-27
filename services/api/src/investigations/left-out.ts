@@ -110,41 +110,69 @@ function trimmed({ layout, queryContext }: Documents, seen: Documents): Document
   };
 }
 
-/** The groups as sent, with what the person was not shown of the stored ones: a whole group, or the members of one. A shown node that was in a group they were not shown returns to it while it is still in none. */
-function keptGroups(whole: Layout, seen: Layout, sent: Layout, view: Layout | undefined): Pick<Layout, 'nodes' | 'groups'> {
+/** The named view the draft is based on: its documents, and its layout as the person would be shown it. */
+export interface BasedOn {
+  readonly stored: Documents;
+  readonly shown: Layout;
+}
+
+/**
+ * The groups as sent, with what the person was not shown of the stored ones: a whole group, or the members of one. A shown node that was in a group they were not shown returns to it while it is still in
+ * none; and where the stored draft holds it no longer, or in a group since, to the one the named view has it in.
+ */
+function keptGroups(whole: Layout, seen: Layout, sent: Layout, view: BasedOn | undefined): Pick<Layout, 'nodes' | 'groups'> {
   const hidden = new Set(leftOut(whole.nodes, seen.nodes, nodeKey).map(nodeKey));
   const ungrouped = new Set(sent.nodes.filter((node) => node.groupId === null).map(nodeKey));
-  const groups = [...sent.groups];
-  const unsent: Group[] = [];
+  const stored = new Map(whole.nodes.map((node) => [nodeKey(node), node.groupId]));
   const rejoined = new Map<string, string>();
+  const withheld = new Map<string, Group>();
+  const withhold = (group: Group, members: readonly Node[], returning: readonly Node[]): void => {
+    if (members.length === 0) return;
+    for (const member of returning) rejoined.set(nodeKey(member), group.id);
+    const held = withheld.get(group.id);
+    withheld.set(group.id, { ...(held ?? group), members: [...(held?.members ?? []), ...members] });
+  };
   for (const group of whole.groups) {
     const shown = seen.groups.find((candidate) => candidate.id === group.id);
-    let members: readonly Node[];
     if (shown === undefined) {
-      members = group.members.filter((member) => hidden.has(nodeKey(member)) || ungrouped.has(nodeKey(member)));
-      for (const member of members) if (!hidden.has(nodeKey(member))) rejoined.set(nodeKey(member), group.id);
-    } else {
-      members = leftOut(group.members, shown.members, nodeKey);
-    }
-    if (members.length === 0) continue;
+      const members = group.members.filter((member) => hidden.has(nodeKey(member)) || ungrouped.has(nodeKey(member)));
+      withhold(
+        group,
+        members,
+        members.filter((member) => !hidden.has(nodeKey(member))),
+      );
+    } else withhold(group, leftOut(group.members, shown.members, nodeKey), []);
+  }
+  for (const group of view === undefined ? [] : leftOut(view.stored.layout.groups, view.shown.groups, groupKey)) {
+    // null is a node the stored draft already holds in no group
+    const returning = group.members.filter((member) => ungrouped.has(nodeKey(member)) && !rejoined.has(nodeKey(member)) && stored.get(nodeKey(member)) !== null);
+    withhold(group, returning, returning);
+  }
+  const groups = [...sent.groups];
+  const unsent: Group[] = [];
+  const membersOf = (list: readonly Group[] | undefined, id: string): readonly Node[] | undefined => list?.find((candidate) => candidate.id === id)?.members;
+  for (const group of withheld.values()) {
     const at = groups.findIndex((candidate) => groupKey(candidate) === group.id);
     const held = groups[at];
-    if (held === undefined) unsent.push({ ...group, members: [...members] });
-    else groups[at] = { ...held, members: beside(group.members, held.members, members, nodeKey, view?.groups.find((candidate) => candidate.id === group.id)?.members) };
+    const members = beside(membersOf(whole.groups, group.id) ?? [], held?.members ?? [], group.members, nodeKey, membersOf(view?.stored.layout.groups, group.id));
+    if (held === undefined) unsent.push({ ...group, members });
+    else groups[at] = { ...held, members };
   }
-  return { nodes: sent.nodes.map((node) => ({ ...node, groupId: rejoined.get(nodeKey(node)) ?? node.groupId })), groups: beside(whole.groups, groups, unsent, groupKey, view?.groups) };
+  return {
+    nodes: sent.nodes.map((node) => ({ ...node, groupId: rejoined.get(nodeKey(node)) ?? node.groupId })),
+    groups: beside(whole.groups, groups, unsent, groupKey, view?.stored.layout.groups),
+  };
 }
 
 /**
  * The draft to store when a person something is hidden from saves: what they sent, and beside it everything stored that they were not shown, unchanged, which what they sent cannot change. `seen` is the
- * stored draft as they were shown it, in stored references; `keep` passes the kept property filters by the rule every stored filter passes. `view` is the named view the draft is based on, read for its order
- * alone. Where nothing was left out, what was sent is what is stored.
+ * stored draft as they were shown it, in stored references; `keep` passes the kept property filters by the rule every stored filter passes. Where nothing was left out, what was sent is what is stored.
  */
-export function keepLeftOut(stored: Documents, seen: Documents, sent: Documents, keep: (filters: QueryContext['filters']) => QueryContext['filters'], view?: Documents): Documents {
+export function keepLeftOut(stored: Documents, seen: Documents, sent: Documents, keep: (filters: QueryContext['filters']) => QueryContext['filters'], view?: BasedOn): Documents {
   const whole = trimmed(stored, seen);
-  const { nodes, groups } = keptGroups(whole.layout, seen.layout, sent.layout, view?.layout);
+  const { nodes, groups } = keptGroups(whole.layout, seen.layout, sent.layout, view);
   const kept = <T>(stored: readonly T[], shown: readonly T[], given: readonly T[], key: (item: T) => string, order?: readonly T[]): T[] => beside(stored, given, leftOut(stored, shown, key), key, order);
-  const viewed = view?.queryContext;
+  const viewed = view?.stored.queryContext;
   const before = whole.queryContext;
   const shownBefore = seen.queryContext;
   const given = sent.queryContext;
@@ -154,8 +182,8 @@ export function keepLeftOut(stored: Documents, seen: Documents, sent: Documents,
   return {
     layout: {
       ...sent.layout,
-      nodes: kept(whole.layout.nodes, seen.layout.nodes, nodes, nodeKey, view?.layout.nodes),
-      edges: kept(whole.layout.edges, seen.layout.edges, sent.layout.edges, edgeKey, view?.layout.edges),
+      nodes: kept(whole.layout.nodes, seen.layout.nodes, nodes, nodeKey, view?.stored.layout.nodes),
+      edges: kept(whole.layout.edges, seen.layout.edges, sent.layout.edges, edgeKey, view?.stored.layout.edges),
       groups,
     },
     queryContext: {
