@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DEFAULT_INVESTIGATION_LIST_LIMIT, MAX_INVESTIGATION_LIST_LIMIT, type OversightListItem, type OversightListResponse } from '@neburyx/contracts';
+import { DEFAULT_INVESTIGATION_LIST_LIMIT, MAX_INVESTIGATION_LIST_LIMIT, type OversightListItem, type OversightListResponse, type InvestigationSave } from '@neburyx/contracts';
 import { recordDelivery } from '../audit/delivery.js';
 import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
@@ -11,6 +11,8 @@ import { LIST_SORT, listPositionSchema, shown, type InvestigationListCall } from
 import type { SourceAccess } from './source-access.js';
 import type { StoredReferences } from './stored-references.js';
 import { withheldOf } from './withheld-rows.js';
+import { restrictedViewFor } from './restricted-view.js';
+import { answeredSave } from './shown-save.js';
 
 const OVERSIGHT_LIST_ACTION = 'investigation.list.oversight';
 const OVERSIGHT_LIST_TARGET = 'GET /v1/investigations?oversight=true';
@@ -51,10 +53,11 @@ interface OversightListDeps extends AdministratorCheck {
 
 /** Every undeleted investigation on the sources an Administrator holds a grant for, whoever owns it. */
 export function createOversightList(deps: OversightListDeps): OversightList {
-  function itemOf(row: OwnedListedInvestigation, principal: Principal, without: boolean): OversightListItem {
+  /** `save` is the save state the caller is answered, which only their own row carries. */
+  function itemOf(row: OwnedListedInvestigation, principal: Principal, without: boolean, save: InvestigationSave): OversightListItem {
     const { version, ...investigation } = shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined);
     const listed = { ...investigation, sourceAlias: row.sourceAlias, owner: { name: row.ownerName } };
-    return row.ownerId === principal.id ? { ...listed, version, save: row.save, access: 'owner' } : { ...listed, access: 'oversight' };
+    return row.ownerId === principal.id ? { ...listed, version, save, access: 'owner' } : { ...listed, access: 'oversight' };
   }
 
   return async ({ traceId, principal, limit = DEFAULT_INVESTIGATION_LIST_LIMIT, cursor, status = 'open', deleted = false, sourceId, text }) => {
@@ -81,9 +84,14 @@ export function createOversightList(deps: OversightListDeps): OversightList {
       const all = await reader.countEveryInvestigation(own);
       const rows = found.slice(0, limit);
       const last = rows.at(-1);
+      const items: OversightListItem[] = [];
+      for (const row of rows) {
+        const restricted = row.ownerId === principal.id ? restrictedViewFor(deps.mapping, row.sourceId, access.restrictionOn(row.sourceId)) : undefined;
+        items.push(itemOf(row, principal, withheld.withholds(row), await answeredSave(row.save, restricted, () => reader.readSaveBasis(row.id, principal.id))));
+      }
       return {
         retention: { deletedInvestigationsDays: retentionOf(deps.mapping).deletedInvestigationsDays },
-        items: rows.map((row) => itemOf(row, principal, withheld.withholds(row))),
+        items,
         nextCursor: found.length > limit && last !== undefined ? deps.cursors.mint(binding, { editedKey: last.lastEditedKey, id: last.id }) : null,
         matching: { value: matching, quality: 'exact', scope: 'investigations-matching' },
         counts: {

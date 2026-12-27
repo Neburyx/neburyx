@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { investigationResponseSchema } from '@neburyx/contracts';
+import { investigationResponseSchema, type ProfileExtension } from '@neburyx/contracts';
 import { expect } from 'vitest';
 import { buildApp } from '../app.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -90,6 +90,8 @@ function answering(words: Words, graph: ReadonlyMap<string, readonly string[]>, 
 }
 
 export interface Options {
+  /** Routes of an extension, for an answer only an extension asks for. */
+  readonly extension?: ProfileExtension;
   readonly graph?: ReadonlyMap<string, readonly string[]>;
   /** More properties of a node, by its ID. */
   readonly properties?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
@@ -118,7 +120,7 @@ export async function started(words: Words, hidden: Hidden, store: MemoryAppStor
   const { person } = options;
   const restricting = restrictingPolicy({ [ME]: hidden });
   const seams = { ...community, policy: options.policy?.(restricting) ?? restricting, ...(person === undefined ? {} : { principals: { resolve: () => Promise.resolve(person) } }), ...(options.auditFails === true ? { audit: refusingReads, readAudit: refusingReads } : {}) };
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS, gate: testSourceGate(mapping, { executor, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS }).gate });
+  const app = await buildApp({ ...(options.extension === undefined ? {} : { extension: options.extension }), webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS, gate: testSourceGate(mapping, { executor, seams, declaredTypesOf, referenceKeys: TEST_REFERENCE_KEYS }).gate });
   const open = (entityType: string, stableId: string, caseRef: string) => app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', caseRef, entity: { sourceId: 'demo', entityType, stableId } } });
   const read = (id: string) => app.inject({ method: 'GET', url: `/v1/investigations/${id}` });
   return { app, store, executor, open, read };

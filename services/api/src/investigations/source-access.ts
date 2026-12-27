@@ -42,6 +42,8 @@ interface ListAccess {
   versionOf(sourceId: string): string | undefined;
   /** Whether something of the source is hidden from the person. */
   restrictedOn(sourceId: string): boolean;
+  /** What of the source is hidden from the person; none where nothing is. */
+  restrictionOn(sourceId: string): Restriction | undefined;
 }
 
 /** What the decision that let a person at their saved work says of it: the mark the answer carries, for a signed-in person, and the types to leave out of it. */
@@ -224,12 +226,13 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
       const configured = deps.mapping.sources.map((source) => source.id);
       // a signed-in person's grant is asked for a source that is no longer configured too
       const asked = principal.grantsVersion === undefined ? configured : [...new Set([...configured, ...sourceIds])];
-      const { version, versions, restricted } = await listDecisionOf(deps.seams.policy, { principal, configured: asked, listed: sourceIds }, deps.declaredTypesOf);
+      const { version, versions, restrictions } = await listDecisionOf(deps.seams.policy, { principal, configured: asked, listed: sourceIds }, deps.declaredTypesOf);
       return {
         version,
         sourceIds: sourceIds.filter((id) => !asked.includes(id) || versions.has(id)),
         versionOf: (sourceId) => (configured.includes(sourceId) ? versions.get(sourceId) : unconfiguredVersion(principal)),
-        restrictedOn: (sourceId) => restricted.has(sourceId),
+        restrictedOn: (sourceId) => restrictions.has(sourceId),
+        restrictionOn: (sourceId) => restrictions.get(sourceId),
       };
     },
     async sourceVersion({ principal, sourceId }) {

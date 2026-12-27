@@ -228,6 +228,54 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     await app.close();
   });
 
+  /** A person something is hidden from, over a named view and the draft based on it, both of the stored draft with `change` made to it by a person with nothing hidden. */
+  async function viewing(change: (draft: Draft) => Partial<Draft>) {
+    const work = await saved(words);
+    const all = await on(work, words, {});
+    expect((await all.save(await all.read(), change)).statusCode).toBe(200);
+    const view = await all.app.inject({ method: 'POST', url: `${all.path}/views`, headers: { 'if-match': `"${String((await all.read()).draft.version)}"` }, payload: { name: 'Mine', notes: null } });
+    expect(view.statusCode).toBe(201);
+    await all.app.close();
+    return on(work, words, restriction);
+  }
+
+  /** Makes `change` to what they are shown, saves, undoes it, saves again, and says what the draft is answered as. */
+  async function undone({ read, save }: Awaited<ReturnType<typeof viewing>>, change: (draft: Draft) => Partial<Draft>) {
+    const { layout, queryContext } = (await read()).draft;
+    expect((await save(await read(), change)).statusCode).toBe(200);
+    const back = await save(await read(), () => ({ layout, queryContext }));
+    expect(back.statusCode).toBe(200);
+    return [back.json<{ save: { state: string } }>().save.state, (await read()).save.state];
+  }
+
+  it('says saved after they group and ungroup under the id of a group they are shown none of', async () => {
+    const running = await viewing(({ layout }) => ({
+      layout: {
+        ...layout,
+        nodes: layout.nodes.map((node) => (node.id === 'P-1' ? { ...node, groupId: null } : node)),
+        groups: layout.groups.map((group) => (group.id === 'component:1' ? { ...group, collapsed: true, members: group.members.filter((member) => member.t === words.hidden) } : group)),
+      },
+    }));
+    const theirs = { t: words.plain, id: 'P-1' };
+    const answered = await undone(running, ({ layout }) => ({
+      layout: {
+        ...layout,
+        nodes: layout.nodes.map((node) => (node.id === theirs.id ? { ...node, groupId: 'component:1' } : node)),
+        groups: [...layout.groups, { id: 'component:1', label: 'component', by: 'component', collapsed: false, members: [theirs] }],
+      },
+    }));
+    expect(answered).toEqual(['saved', 'saved']);
+    await running.app.close();
+  });
+
+  it('says saved after they set and take back a time filter where the stored one is of a kind they are not shown', async () => {
+    const running = await viewing(({ queryContext }) => ({ queryContext: { ...queryContext, filters: { ...queryContext.filters, time: { since: 'an earlier form' } } } }));
+    expect((await running.read()).draft.queryContext.filters.time).toBeNull();
+    const answered = await undone(running, ({ queryContext }) => ({ queryContext: { ...queryContext, filters: { ...queryContext.filters, time: { days: 30 } } } }));
+    expect(answered).toEqual(['saved', 'saved']);
+    await running.app.close();
+  });
+
   it('is accepted with a basis held across a rename and a named view, and the view holds the kept items', async () => {
     const { work, app, path, read, save } = await restricted();
     const from = await read();

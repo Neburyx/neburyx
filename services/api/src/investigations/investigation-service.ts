@@ -21,6 +21,7 @@ import type { GrantHeld, SourceAccess } from './source-access.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { reviewedFilters, unmappedItemsOf } from './mapping-change.js';
 import { restrictedViewFor, WITHHELD_TITLE, type RestrictedView } from './restricted-view.js';
+import { answeredSave } from './shown-save.js';
 import { checkCostOf, onlySeen, ranOutOfTime, startOf, type Documents, type SeenCall, type StillSeen } from './visible-items.js';
 import type { DraftBasis } from './draft-basis.js';
 import { keepLeftOut } from './left-out.js';
@@ -251,7 +252,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     return rows.map((row) => ({ ...shown(deps.mapping, deps.references, row, undefined, withheld.withholds(row) ? 'withheld' : undefined), sourceAlias: row.sourceAlias }));
   }
 
-  async function listDeletedOf(call: { readonly withheld: ReturnType<typeof withheldOf>; readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly retention: { readonly deletedInvestigationsDays: number }; readonly sourceId: string | undefined; readonly text: string | undefined; readonly sourceIds: readonly string[]; readonly liveSourceIds: readonly string[]; readonly everySourceIds: readonly string[] | undefined }): Promise<InvestigationListResponse> {
+  async function listDeletedOf(call: { readonly withheld: ReturnType<typeof withheldOf>; readonly restrictedOf: (row: InvestigationRow) => RestrictedView | undefined; readonly principal: Principal; readonly limit: number; readonly position: ListPosition | undefined; readonly binding: CursorBinding; readonly retention: { readonly deletedInvestigationsDays: number }; readonly sourceId: string | undefined; readonly text: string | undefined; readonly sourceIds: readonly string[]; readonly liveSourceIds: readonly string[]; readonly everySourceIds: readonly string[] | undefined }): Promise<InvestigationListResponse> {
     const { principal, limit, binding, sourceIds, liveSourceIds } = call;
     return deps.store.readLibrary(async (reader) => {
       const filters = { ownerId: principal.id, sourceIds, sourceId: call.sourceId, text: call.text, withheld: call.withheld.rows };
@@ -262,12 +263,15 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const all = await everyCountOf(reader, principal.id, call.everySourceIds);
       const page = found.slice(0, limit);
       const last = page.at(-1);
+      const items = [];
+      // one row at a time, so that no more than one draft and one view are held beside the page
+      for (const row of page) {
+        const without = call.withheld.withholds(row);
+        items.push({ ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), startingEntity: without || row.startingEntityType === null ? null : { entityType: row.startingEntityType }, sourceAlias: row.sourceAlias, save: await answeredSave(row.save, call.restrictedOf(row), () => reader.readSaveBasis(row.id, principal.id)), nodeCount: null, edgeCount: null, ...(row.deletedAt === undefined ? {} : { deletedAt: row.deletedAt }), ...(row.purgeAfter === undefined ? {} : { purgeAfter: row.purgeAfter }) });
+      }
       return {
         retention: call.retention,
-        items: page.map((row: ListedInvestigation) => {
-          const without = call.withheld.withholds(row);
-          return { ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), startingEntity: without || row.startingEntityType === null ? null : { entityType: row.startingEntityType }, sourceAlias: row.sourceAlias, save: row.save, nodeCount: null, edgeCount: null, ...(row.deletedAt === undefined ? {} : { deletedAt: row.deletedAt }), ...(row.purgeAfter === undefined ? {} : { purgeAfter: row.purgeAfter }) };
-        }),
+        items,
         nextCursor: found.length > limit && last !== undefined ? deps.cursors.mint(binding, { editedKey: last.lastEditedKey, id: last.id }) : null,
         matching: { value: matching, quality: 'exact' as const, scope: 'investigations-matching' as const },
         counts: {
@@ -339,11 +343,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const change = seen === 'withheld' ? undefined : mappingChange;
     const basis = mark === undefined ? undefined : deps.basis({ mark, investigationId: id, stored: whole, answered });
     const accessChanged = available && narrowedSince(stored.draft.access, mark?.record);
+    const save = await answeredSave(stored.savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: stored.savedAt }, restricted, () => deps.store.readSaveBasis(id, principal.id));
     return (row) =>
       investigationResponseSchema.parse({
         investigation: shown(deps.mapping, deps.references, row, restricted, seen),
         draft: { version: stored.draft.version, ...answered, notes: stored.draft.notes, basedOnViewId: stored.draft.basedOnViewId },
-        save: stored.savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: stored.savedAt },
+        save,
         ...(unmapped === undefined ? {} : { unmapped }),
         ...(change === undefined ? {} : { mappingChange: change }),
         ...(basis === undefined ? {} : { basis }),
@@ -423,10 +428,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
   }
 
   /** The source of the caller's investigation, a deleted one too, once the person's grant on it is asked for; `NOT_FOUND` for one that is not theirs, before the grant is asked. */
-  async function requireOwnGrant(id: string, principal: Principal, traceId: string): Promise<GrantHeld> {
+  async function requireOwnGrant(id: string, principal: Principal, traceId: string): Promise<GrantHeld & { readonly sourceId: string }> {
     const sourceId = await deps.store.readInvestigationSourceId(id, principal.id);
     if (sourceId === undefined) throw new AppError('NOT_FOUND');
-    return deps.access.requireGrant({ traceId, principal, sourceId });
+    return { ...(await deps.access.requireGrant({ traceId, principal, sourceId })), sourceId };
   }
 
   return {
@@ -493,8 +498,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const position = cursor === undefined ? undefined : listPositionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
       const withheld = withheldOf(deps.mapping, principal, access);
+      const restrictedOf = (row: InvestigationRow) => restrictedViewFor(deps.mapping, row.sourceId, access.restrictionOn(row.sourceId));
       const everySourceIds = signedIn ? readable([...liveIds, ...deletedIds]) : undefined;
-      if (deleted) return listDeletedOf({ withheld, principal, limit, position: position?.data, binding, retention, sourceId, text, sourceIds: readable(deletedIds), liveSourceIds: readable(liveIds), everySourceIds });
+      if (deleted) return listDeletedOf({ withheld, restrictedOf, principal, limit, position: position?.data, binding, retention, sourceId, text, sourceIds: readable(deletedIds), liveSourceIds: readable(liveIds), everySourceIds });
       const sourceIds = readable(liveIds);
       return deps.store.readLibrary(async (reader) => {
         const filters = { ownerId: principal.id, sourceIds, status: status ?? 'open', sourceId, text, withheld: withheld.rows };
@@ -505,12 +511,14 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         const all = await everyCountOf(reader, principal.id, everySourceIds);
         const page = found.slice(0, limit);
         const last = page.at(-1);
-        const items = page.map((row) => {
+        const items = [];
+        // one row at a time, so that no more than one draft and one view are held beside the page
+        for (const row of page) {
           const without = withheld.withholds(row);
           // counted on this source as it is now, under the access the person has now
           const countsShown = !without && sourceStateOf(deps.mapping, row) === 'available' && row.countsPolicyVersion === access.versionOf(row.sourceId);
-          return { ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), sourceAlias: row.sourceAlias, save: row.save, nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null, ...(signedIn ? { owner: { name: row.ownerName } } : {}) };
-        });
+          items.push({ ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), sourceAlias: row.sourceAlias, save: await answeredSave(row.save, restrictedOf(row), () => reader.readSaveBasis(row.id, principal.id)), nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null, ...(signedIn ? { owner: { name: row.ownerName } } : {}) });
+        }
         return {
           retention,
           items,
@@ -582,11 +590,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
-      return { version: result.version, save: result.save, notes: draft.notes, ...(basis === undefined ? {} : { basis }) };
+      const save = await answeredSave(result.save, restricted, () => deps.store.readSaveBasis(id, principal.id));
+      return { version: result.version, save, notes: draft.notes, ...(basis === undefined ? {} : { basis }) };
     },
     async appendAiNotes({ traceId, id, principal, expectedVersion, entry, maxRefs }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      await requireOwnGrant(id, principal, traceId);
+      const held = await requireOwnGrant(id, principal, traceId);
       if (entry.sentences.length > AI_NOTES_MAX_SENTENCES || entry.inputRefs.length > maxRefs) throw new AppError('INVALID_REQUEST', { reason: 'ai-notes-entry-too-large' });
       const stored = await deps.store.readInvestigation(id, principal.id);
       if (stored === undefined) throw new AppError('NOT_FOUND');
@@ -606,7 +615,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       if (result.outcome === 'full') throw new AppError('INVALID_REQUEST', { reason: 'ai-notes-full' });
-      return { outcome: result.outcome, version: result.version, save: result.save };
+      const restricted = restrictedViewFor(deps.mapping, held.sourceId, held.restriction);
+      return { outcome: result.outcome, version: result.version, save: await answeredSave(result.save, restricted, () => deps.store.readSaveBasis(id, principal.id)) };
     },
     async checkAiNotesWrite({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -620,10 +630,11 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     },
     async readAiNotes({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      await requireOwnGrant(id, principal, traceId);
+      const held = await requireOwnGrant(id, principal, traceId);
       const result = await deps.store.readAiNotes(id, principal.id);
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
-      return { entries: result.entries, version: result.version, save: result.save };
+      const restricted = restrictedViewFor(deps.mapping, held.sourceId, held.restriction);
+      return { entries: result.entries, version: result.version, save: await answeredSave(result.save, restricted, () => deps.store.readSaveBasis(id, principal.id)) };
     },
     async rename({ traceId, id, principal, expectedVersion, title }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');

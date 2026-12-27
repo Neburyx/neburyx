@@ -1,13 +1,13 @@
 import type { LookupApprovalEntry } from '../db/lookup-approvals-repository.js';
 import { randomBytes } from 'node:crypto';
 import type { AppStore } from '../app-store.js';
-import { MAX_TITLE_LENGTH, layoutDocumentSchema, queryContextDocumentSchema, sourceTestReportSchema, storedAiNotesSchema, type LayoutDocument, type Preferences, type QueryContextDocument } from '@neburyx/contracts';
+import { MAX_TITLE_LENGTH, layoutDocumentSchema, queryContextDocumentSchema, sourceTestReportSchema, storedAiNotesSchema, type LayoutDocument, type Preferences, type QueryContextDocument, type InvestigationSave } from '@neburyx/contracts';
 import type { PingStateChange, SourceCheck } from '../db/source-checks-repository.js';
 import type { SourceRow } from '../db/sources-repository.js';
 import type { Identity } from '../identity/identity.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
 import { planStatusChange } from '../investigations/status-change.js';
-import { validatedDraft, type DeleteResult, type RestoreResult, type CreatedInvestigation, type DraftRow, type DraftWriteResult, type AiNotesAppendResult, type AiNotesReadResult, type StatusChangeResult, type TitleChangeResult, type InvestigationRow, type ListedInvestigation, type OwnedListedInvestigation, type MatchQuery, type NewDraft, type NewInvestigation, type ReusableQuery, type StoredInvestigation, type WithheldRows } from '../db/investigations-repository.js';
+import { validatedDraft, type SaveBasis, type DeleteResult, type RestoreResult, type CreatedInvestigation, type DraftRow, type DraftWriteResult, type AiNotesAppendResult, type AiNotesReadResult, type StatusChangeResult, type TitleChangeResult, type InvestigationRow, type ListedInvestigation, type OwnedListedInvestigation, type MatchQuery, type NewDraft, type NewInvestigation, type ReusableQuery, type StoredInvestigation, type WithheldRows } from '../db/investigations-repository.js';
 import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
 import type { ViewDeleteResult, ViewListResult, ViewRenameResult, ViewRestoreResult, ViewSaveResult } from '../db/views-repository.js';
 import type { SourceModel } from '../mapping/model.js';
@@ -49,6 +49,7 @@ export interface MemoryNamedView {
   readonly notes: string | null;
   readonly layout: LayoutDocument;
   readonly queryContext: QueryContextDocument;
+  readonly aiNotes?: unknown;
   readonly contentHash: string;
   readonly mappingHash?: string;
   readonly createdAt: string;
@@ -102,10 +103,28 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
   const deletedAt = new Map<string, { readonly deletedAt: string; readonly purgeAfter: string }>();
   const liveOf = (id: string, ownerId: string): InvestigationRow | undefined => (deletedAt.has(id) ? undefined : investigations.find((row) => row.id === id && row.ownerId === ownerId));
   const isDeletedView = (view: MemoryNamedView): boolean => view.deletedAt !== undefined;
+  const basisViewOf = (id: string): MemoryNamedView | undefined => {
+    const draft = drafts.find((candidate) => candidate.investigationId === id);
+    return namedViews.find((view) => view.id === draft?.basedOnViewId && view.investigationId === id && !isDeletedView(view));
+  };
+  /** Saved, as the database answers it: the draft holds what its live named view holds. */
+  const saveOf = (id: string): InvestigationSave => {
+    const based = basisViewOf(id);
+    const draft = drafts.find((candidate) => candidate.investigationId === id);
+    return based !== undefined && draft?.contentHash === based.contentHash ? { state: 'saved', savedAt: based.createdAt } : { state: 'unsaved', savedAt: null };
+  };
+  const readSaveBasisOf = (investigationId: string, ownerId: string): Promise<SaveBasis | undefined> => {
+    const draft = drafts.find((candidate) => candidate.investigationId === investigationId);
+    const view = basisViewOf(investigationId);
+    if (draft === undefined || view === undefined || !investigations.some((row) => row.id === investigationId && row.ownerId === ownerId)) return Promise.resolve(undefined);
+    return Promise.resolve({
+      draft: { layout: draft.layout, queryContext: draft.queryContext, notes: draft.notes, aiNotes: draft.aiNotes ?? null },
+      view: { layout: view.layout, queryContext: view.queryContext, notes: view.notes, aiNotes: view.aiNotes ?? null, savedAt: view.createdAt },
+    });
+  };
   const storedOf = (id: string, investigation: InvestigationRow | undefined): Promise<StoredInvestigation | undefined> => {
     const draft = drafts.find((candidate) => candidate.investigationId === id);
-    const based = draft === undefined ? undefined : namedViews.find((view) => view.id === draft.basedOnViewId && view.investigationId === id && !isDeletedView(view));
-    const savedAt = based !== undefined && draft?.contentHash === based.contentHash ? based.createdAt : null;
+    const { savedAt } = saveOf(id);
     return Promise.resolve(investigation === undefined || draft === undefined ? undefined : { investigation, draft: { ...draft, basedOnViewId: namedViews.some((view) => view.id === draft.basedOnViewId && isDeletedView(view)) ? null : draft.basedOnViewId }, savedAt });
   };
   let deletions = 0;
@@ -260,15 +279,15 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       // every accepted write keeps its writer's access, one that changes nothing else too
       const kept = { ...draft, access: write.access };
       drafts[drafts.indexOf(draft)] = kept;
-      if (contentHash === draft.contentHash && draft.mappingHash === write.mappingHash) return Promise.resolve({ outcome: 'unchanged', version: draft.version, save: { state: 'unsaved', savedAt: null } });
+      if (contentHash === draft.contentHash && draft.mappingHash === write.mappingHash) return Promise.resolve({ outcome: 'unchanged', version: draft.version, save: saveOf(write.investigationId) });
       if (contentHash === draft.contentHash) {
         drafts[drafts.indexOf(kept)] = { ...kept, version: draft.version + 1, mappingHash: write.mappingHash };
-        return Promise.resolve({ outcome: 'saved', version: draft.version + 1, save: { state: 'unsaved', savedAt: null } });
+        return Promise.resolve({ outcome: 'saved', version: draft.version + 1, save: saveOf(write.investigationId) });
       }
       const saved = { ...kept, version: draft.version + 1, layout: write.layout, queryContext: write.queryContext, notes: write.notes, mappingHash: write.mappingHash, contentHash, counts: { nodeCount: write.nodeCount, edgeCount: write.edgeCount, countsPolicyVersion: write.countsPolicyVersion } };
       drafts[drafts.indexOf(kept)] = saved;
       investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
-      return Promise.resolve({ outcome: 'saved', version: saved.version, save: { state: 'unsaved', savedAt: null } });
+      return Promise.resolve({ outcome: 'saved', version: saved.version, save: saveOf(write.investigationId) });
     },
     appendAiNotes: (write): Promise<AiNotesAppendResult> => {
       const investigation = liveOf(write.investigationId, write.ownerId);
@@ -277,7 +296,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const readOnly = readOnlyStatusOf(investigation.status);
       if (readOnly !== undefined) return Promise.resolve({ outcome: 'read-only', status: readOnly });
       const stored = draft.aiNotes === undefined || draft.aiNotes === null ? { entries: [] } : storedAiNotesSchema.parse(draft.aiNotes);
-      const save = { state: 'unsaved' as const, savedAt: null };
+      const save = saveOf(write.investigationId);
       if (stored.entries.some((entry) => entry.tokenId === write.entry.tokenId)) return Promise.resolve({ outcome: 'already-stored', version: draft.version, save });
       if (draft.version !== write.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
       if (stored.entries.length >= write.maxEntries) return Promise.resolve({ outcome: 'full' });
@@ -285,14 +304,14 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const contentHash = write.contentHashOf({ layout: layoutDocumentSchema.parse(draft.layout), queryContext: queryContextDocumentSchema.parse(draft.queryContext), notes: draft.notes, aiNotes });
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, aiNotes, contentHash };
       investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
-      return Promise.resolve({ outcome: 'appended', version: draft.version + 1, save });
+      return Promise.resolve({ outcome: 'appended', version: draft.version + 1, save: saveOf(write.investigationId) });
     },
     readAiNotes: (investigationId, ownerId): Promise<AiNotesReadResult> => {
       const investigation = liveOf(investigationId, ownerId);
       const draft = drafts.find((candidate) => candidate.investigationId === investigationId);
       if (investigation === undefined || draft === undefined) return Promise.resolve({ outcome: 'not-found' });
       const stored = draft.aiNotes === undefined || draft.aiNotes === null ? { entries: [] } : storedAiNotesSchema.parse(draft.aiNotes);
-      return Promise.resolve({ outcome: 'read', entries: stored.entries, version: draft.version, save: { state: 'unsaved', savedAt: null } });
+      return Promise.resolve({ outcome: 'read', entries: stored.entries, version: draft.version, save: saveOf(investigationId) });
     },
     renameInvestigation: (change): Promise<TitleChangeResult> => {
       const held = liveOf(change.investigationId, change.ownerId);
@@ -336,7 +355,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const queryContext = queryContextDocumentSchema.parse(draft.queryContext);
       const contentHash = save.contentHashOf({ layout, queryContext, aiNotes: draft.aiNotes ?? null });
       const createdAt = new Date(Date.UTC(2026, 10, 5, 13, 0, namedViews.length)).toISOString();
-      namedViews.push({ id: save.viewId, investigationId: save.investigationId, name: save.name, notes: save.notes, layout, queryContext, contentHash, mappingHash: draft.mappingHash, createdAt, version: 1, access: draft.access });
+      namedViews.push({ id: save.viewId, investigationId: save.investigationId, name: save.name, notes: save.notes, layout, queryContext, aiNotes: draft.aiNotes ?? null, contentHash, mappingHash: draft.mappingHash, createdAt, version: 1, access: draft.access });
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, notes: save.notes, basedOnViewId: save.viewId, contentHash };
       const changed = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString(), ...(save.title === undefined ? {} : { title: save.title.value, titleSource: 'typed' as const, version: investigation.version + 1 }) };
       investigations[investigations.indexOf(investigation)] = changed;
@@ -404,6 +423,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       namedViews[namedViews.indexOf(view)] = renamed;
       return Promise.resolve({ outcome: 'renamed', view: { id: renamed.id, name: renamed.name, notes: renamed.notes, savedBy: { name: LOCAL_IDENTITY.principal.displayName }, createdAt: renamed.createdAt, version: renamed.version } });
     },
+    readSaveBasis: readSaveBasisOf,
     readNamedViewDocuments: (investigationId, viewId, ownerId) => {
       const view = liveOf(investigationId, ownerId) === undefined ? undefined : namedViews.find((candidate) => candidate.id === viewId && candidate.investigationId === investigationId && !isDeletedView(candidate));
       return Promise.resolve(view === undefined ? undefined : { layout: view.layout, queryContext: view.queryContext });
@@ -416,9 +436,10 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const frozen = readOnlyStatusOf(investigation.status);
       if (frozen !== undefined) return { outcome: 'read-only', status: frozen };
       if (draft.version !== restore.expectedDraftVersion) return { outcome: 'draft-conflict' };
+      const alike = draft.contentHash === view.contentHash || restore.shownAlike?.({ ...draft, aiNotes: draft.aiNotes ?? null }, { ...view, aiNotes: view.aiNotes ?? null }) === true;
       await restore.beforeCommit(investigation.sourceId, MEMORY_TRANSACTION);
-      drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id, contentHash: view.contentHash, mappingHash: view.mappingHash ?? draft.mappingHash, access: view.access };
-      if (draft.contentHash !== view.contentHash) investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
+      drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, aiNotes: view.aiNotes ?? null, basedOnViewId: view.id, contentHash: view.contentHash, mappingHash: view.mappingHash ?? draft.mappingHash, access: view.access };
+      if (!alike) investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
       return { outcome: 'restored', savedAt: view.createdAt, mappingHash: view.mappingHash ?? draft.mappingHash, draft: { version: draft.version + 1, layout: view.layout, queryContext: view.queryContext, notes: view.notes, basedOnViewId: view.id, access: view.access } };
     },
     purgeExpiredInvestigations: async (beforeDelete) => {
@@ -478,7 +499,6 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       deletedAt.delete(held.id);
       return { outcome: 'restored', row };
     },
-    // The double has no named views: every draft is unsaved. The Postgres suite proves the saved rule.
     readLibrary: (read) => {
       const snapshot = investigations.filter((row) => !deletedAt.has(row.id));
       // whether a row's title or case reference holds the text, the title being the one the row shows
@@ -503,6 +523,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         );
       };
       return read({
+        readSaveBasis: readSaveBasisOf,
         listInvestigationSourceIds: (ownerId) => {
           if (options.failList === true) return Promise.reject(new Error('the investigations could not be read'));
           return Promise.resolve([...new Set(snapshot.filter((row) => ownedBy(row, ownerId)).map((row) => row.sourceId))]);
@@ -512,7 +533,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
           const keyOf = (row: InvestigationRow): string => `${row.lastEditedAt.slice(0, -1)}000Z`;
           const after = query.after;
           const listed: OwnedListedInvestigation[] = matching(query)
-            .map((row) => ({ ...row, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, ownerName: options.userNames?.[row.ownerId] ?? LOCAL_IDENTITY.principal.displayName, save: { state: 'unsaved' as const, savedAt: null }, ...(drafts.find((draft) => draft.investigationId === row.id)?.counts ?? { nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none' }), lastEditedKey: keyOf(row) }))
+            .map((row) => ({ ...row, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, ownerName: options.userNames?.[row.ownerId] ?? LOCAL_IDENTITY.principal.displayName, save: saveOf(row.id), ...(drafts.find((draft) => draft.investigationId === row.id)?.counts ?? { nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none' }), lastEditedKey: keyOf(row) }))
             .sort((left, right) => (left.lastEditedKey < right.lastEditedKey ? 1 : left.lastEditedKey > right.lastEditedKey ? -1 : left.id < right.id ? 1 : -1))
             .filter((row) => after === undefined || row.lastEditedKey < after.editedKey || (row.lastEditedKey === after.editedKey && row.id < after.id));
           return Promise.resolve(listed.slice(0, query.limit));
@@ -546,7 +567,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
               const marks = deletedAt.get(row.id);
               return marks === undefined || row.ownerId !== query.ownerId || !query.sourceIds.includes(row.sourceId) || (query.sourceId !== undefined && row.sourceId !== query.sourceId) || (fragment !== undefined && !holdsText(row, fragment, query.withheld)) ? [] : [{ row, marks }];
             })
-            .map(({ row, marks }) => ({ ...row, deletedAt: marks.deletedAt, purgeAfter: marks.purgeAfter, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, save: { state: 'unsaved' as const, savedAt: null }, nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none', lastEditedKey: `${marks.deletedAt.slice(0, -1)}000Z` }))
+            .map(({ row, marks }) => ({ ...row, deletedAt: marks.deletedAt, purgeAfter: marks.purgeAfter, sourceAlias: rows.find((source) => source.id === row.sourceId)?.alias ?? row.sourceId, save: saveOf(row.id), nodeCount: 0, edgeCount: 0, countsPolicyVersion: 'none', lastEditedKey: `${marks.deletedAt.slice(0, -1)}000Z` }))
             .sort((left, right) => (left.lastEditedKey < right.lastEditedKey ? 1 : left.lastEditedKey > right.lastEditedKey ? -1 : left.id < right.id ? 1 : -1))
             .filter((row) => query.after === undefined || row.lastEditedKey < query.after.editedKey || (row.lastEditedKey === query.after.editedKey && row.id < query.after.id));
           return Promise.resolve(listed.slice(0, query.limit));

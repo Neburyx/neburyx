@@ -7,6 +7,7 @@ import { createAppStore, type AppStore } from '../app-store.js';
 import { createAuditStore } from '../audit/store-sink.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { createLogger } from '../logger.js';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { communitySeams } from '../seams/community-seams.js';
 import type { Seams } from '../seams/seams.js';
 import { parseMapping } from '../mapping/load.js';
@@ -19,6 +20,7 @@ import type { ExecuteOutcome } from '../gate/executor.js';
 import { TestExecutor } from '../testing/gate.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
+import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { webRoot } from '../testing/start-api.js';
@@ -53,11 +55,11 @@ function openStore(database: TestDatabase): AppStore {
   return store;
 }
 
-async function appOn(database: TestDatabase, appMapping = mapping, answer: ExecuteOutcome | (() => Promise<ExecuteOutcome>) = entityRows(WIDGET), wrap: (store: AppStore) => AppStore = (store) => store, seams?: Seams) {
+async function appOn(database: TestDatabase, appMapping = mapping, answer: ExecuteOutcome | (() => Promise<ExecuteOutcome>) = entityRows(WIDGET), wrap: (store: AppStore) => AppStore = (store) => store, seams?: Seams, declaredTypesOf?: DeclaredTypesOf) {
   const store = wrap(openStore(database));
   const data = typeof answer === 'function' ? answer : () => Promise.resolve(answer);
   const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), data));
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate, ...(seams === undefined ? {} : { seams }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate, ...(seams === undefined ? {} : { seams }), ...(declaredTypesOf === undefined ? {} : { declaredTypesOf }) });
   return { app, store, executor };
 }
 
@@ -705,6 +707,35 @@ describe('restoring a named view against Postgres', () => {
     for (const column of ['layout', 'query_context', 'notes', 'ai_notes', 'mapping_hash', 'node_count', 'edge_count', 'counts_policy_version', 'content_hash']) expect(draft?.[column]).toEqual(viewBefore?.[column]);
     expect(draft).toMatchObject({ mapping_hash: 'older-mapping', counts_policy_version: 'policy-7', based_on_view_id: saved.view.id, version: draftVersion + 1, node_count: 2 });
     expect(await parts.viewRow(saved.view.id)).toEqual(viewBefore);
+    await parts.app.close();
+  });
+
+  it('tells a person something is hidden from that work is saved where the draft and its view are the same as they are shown them', async () => {
+    const parts = await opened();
+    expect((await parts.put(larger(null), 1)).statusCode).toBe(200);
+    const saved = saveViewResponseSchema.parse((await parts.saveView('Larger', 2)).json());
+    /** Stores `documents` as the person with nothing hidden, so the draft differs from its view. */
+    const moved = async (documents: ReturnType<typeof larger>, version: number) => (await parts.put(documents, version)).json<{ version: number; save: { state: string } }>();
+    const pinned = (id: string) => ({ ...larger(null), layout: { ...larger(null).layout, nodes: larger(null).layout.nodes.map((each) => (each.id === id ? { ...each, pinned: true } : each)) } });
+    const policy = restrictingPolicy({ [(await parts.store.localPrincipal()).id]: { entityTypes: ['gizmo'] } });
+    const restricted = await appOn(parts.database, mapping, entityRows(WIDGET), undefined, { ...communitySeams(), policy }, () => ({ entityTypes: new Set(['widget', 'gizmo']), relationshipTypes: new Set() }));
+    const states = async () => [
+      investigationResponseSchema.parse((await restricted.app.inject({ method: 'GET', url: parts.path })).json()).save.state,
+      investigationListResponseSchema.parse((await restricted.app.inject({ method: 'GET', url: '/v1/investigations' })).json()).items[0]?.save.state,
+    ];
+    const editedAt = async () => (await rows(parts.database.ownerUrl, `SELECT last_edited_at FROM investigations WHERE id = $1`, [parts.answer.investigation.id]))[0]?.['last_edited_at'];
+
+    const onlyHidden = await moved(pinned('GZ-1'), saved.draft.version);
+    expect(onlyHidden.save.state).toBe('unsaved');
+    expect(await states()).toEqual(['saved', 'saved']);
+    const before = await editedAt();
+    const restore = await restricted.app.inject({ method: 'POST', url: `${parts.path}/views/${saved.view.id}/restore`, headers: { 'if-match': `"${onlyHidden.version}"` } });
+    expect(restore.statusCode).toBe(200);
+    expect(await editedAt()).toEqual(before);
+
+    expect((await moved(pinned('W-1'), restoreViewResponseSchema.parse(restore.json()).draft.version)).save.state).toBe('unsaved');
+    expect(await states()).toEqual(['unsaved', 'unsaved']);
+    await restricted.app.close();
     await parts.app.close();
   });
 

@@ -276,7 +276,22 @@ interface NamedInvestigation extends InvestigationRow {
 }
 
 /** The reads of one list call, all at the snapshot the first of them took. */
+/** What a view save snapshots, as stored. */
+export interface SavedWork {
+  readonly layout: unknown;
+  readonly queryContext: unknown;
+  readonly notes: string | null;
+  readonly aiNotes: unknown;
+}
+
+/** A draft and the live named view it is based on; `savedAt` is when the view was made. */
+export interface SaveBasis {
+  readonly draft: SavedWork;
+  readonly view: SavedWork & { readonly savedAt: string };
+}
+
 export interface LibraryReader {
+  readSaveBasis(investigationId: string, ownerId: string): Promise<SaveBasis | undefined>;
   listInvestigationSourceIds(ownerId: Owners): Promise<string[]>;
   readNamedInvestigations(query: NamedQuery): Promise<NamedInvestigation[]>;
   listInvestigations(query: ListQuery): Promise<OwnedListedInvestigation[]>;
@@ -291,6 +306,8 @@ export interface LibraryReader {
 }
 
 export interface InvestigationStore {
+  /** Nothing where the draft is based on no live named view. A deleted investigation's is read too. */
+  readSaveBasis(investigationId: string, ownerId: string): Promise<SaveBasis | undefined>;
   /** Writes the investigation and its draft, or, when the input has a case reference and the owner already has an open investigation for it, returns that one and writes nothing. The two are decided in one step, so two calls at once make one investigation. */
   createInvestigation(input: NewInvestigation): Promise<CreatedInvestigation>;
   findReusableInvestigation(query: ReusableQuery): Promise<InvestigationRow | undefined>;
@@ -618,6 +635,35 @@ export async function appendAiNotes(pool: pg.Pool, write: AiNotesAppendWrite): P
   }
 }
 
+interface SaveBasisRecord {
+  readonly layout: unknown;
+  readonly query_context: unknown;
+  readonly notes: string | null;
+  readonly ai_notes: unknown;
+  readonly view_layout: unknown;
+  readonly view_query_context: unknown;
+  readonly view_notes: string | null;
+  readonly view_ai_notes: unknown;
+  readonly view_saved_at: Date;
+}
+
+export async function readSaveBasis(db: pg.Pool | pg.PoolClient, investigationId: string, ownerId: string): Promise<SaveBasis | undefined> {
+  const found = await db.query<SaveBasisRecord>(
+    `SELECT draft.layout, draft.query_context, draft.notes, draft.ai_notes, named.layout AS view_layout, named.query_context AS view_query_context, named.notes AS view_notes, named.ai_notes AS view_ai_notes, named.created_at AS view_saved_at
+     FROM saved_views draft
+     JOIN investigations i ON i.id = draft.investigation_id AND i.owner_id = draft.created_by
+     JOIN saved_views named ON named.id = draft.based_on_view_id AND named.kind = 'named' AND named.deleted_at IS NULL
+     WHERE i.id = $1 AND i.owner_id = $2 AND draft.kind = 'draft'`,
+    [investigationId, ownerId],
+  );
+  const [record] = found.rows;
+  if (record === undefined) return undefined;
+  return {
+    draft: { layout: record.layout, queryContext: record.query_context, notes: record.notes, aiNotes: record.ai_notes },
+    view: { layout: record.view_layout, queryContext: record.view_query_context, notes: record.view_notes, aiNotes: record.view_ai_notes, savedAt: record.view_saved_at.toISOString() },
+  };
+}
+
 export async function readAiNotes(pool: pg.Pool, investigationId: string, ownerId: string): Promise<AiNotesReadResult> {
   const found = await pool.query<DraftRecord>(DRAFT_STATE, [investigationId, ownerId]);
   const [held] = found.rows;
@@ -941,6 +987,7 @@ export async function readLibrary<T>(pool: pg.Pool, read: (reader: LibraryReader
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const answer = await read({
+      readSaveBasis: (investigationId, ownerId) => readSaveBasis(client, investigationId, ownerId),
       listInvestigationSourceIds: (ownerId) => listInvestigationSourceIds(client, ownerId),
       listInvestigations: (query) => listInvestigations(client, query),
       readNamedInvestigations: (query) => readNamedInvestigations(client, query),

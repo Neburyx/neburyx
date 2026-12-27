@@ -1,5 +1,6 @@
 import { layoutDocumentSchema, queryContextDocumentSchema, type AuditTransaction, type InvestigationSave, type LayoutDocument, type NamedView, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
+import type { SavedWork } from './investigations-repository.js';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
 import { lockLiveInvestigation } from './locks.js';
 
@@ -99,6 +100,8 @@ export interface ViewRestore {
   readonly expectedDraftVersion: number;
   /** Called inside the transaction of a restore that changes the draft, with the source of the investigation; when it rejects, the draft is not changed. */
   readonly beforeCommit: (sourceId: string, transaction: AuditTransaction) => Promise<void>;
+  /** Given where the caller is shown less than is stored: a restore that changes nothing they are shown is no edit of the investigation. */
+  readonly shownAlike?: (draft: SavedWork, view: SavedWork) => boolean;
 }
 
 /** The draft as the restore wrote it, read in the same transaction; `savedAt` is when the view was made, which the draft now equals. */
@@ -328,6 +331,14 @@ interface RestoredFrom {
   readonly created_at: Date;
 }
 
+async function shownAlikeOf(client: pg.PoolClient, draftId: string, viewId: string, alike: NonNullable<ViewRestore['shownAlike']>): Promise<boolean> {
+  const found = await client.query<{ id: string; layout: unknown; query_context: unknown; notes: string | null; ai_notes: unknown }>(`SELECT id, layout, query_context, notes, ai_notes FROM saved_views WHERE id IN ($1, $2) AND deleted_at IS NULL`, [draftId, viewId]);
+  const [draft, view] = [draftId, viewId].map((id) => found.rows.find((row) => row.id === id));
+  if (draft === undefined || view === undefined) throw new Error('the draft and the view were not both read');
+  const workOf = (row: typeof draft): SavedWork => ({ layout: row.layout, queryContext: row.query_context, notes: row.notes, aiNotes: row.ai_notes });
+  return alike(workOf(draft), workOf(view));
+}
+
 export async function restoreNamedView(pool: pg.Pool, restore: ViewRestore): Promise<ViewRestoreResult> {
   const client = await pool.connect();
   try {
@@ -356,6 +367,7 @@ export async function restoreNamedView(pool: pg.Pool, restore: ViewRestore): Pro
       await client.query('ROLLBACK');
       return { outcome: 'draft-conflict' };
     }
+    const alike = held.content_hash === from.content_hash || (restore.shownAlike !== undefined && (await shownAlikeOf(client, held.id, from.id, restore.shownAlike)));
     const written = await client.query<{ version: number; layout: unknown; query_context: unknown; notes: string | null; mapping_hash: string; saved_access: unknown }>(
       `UPDATE saved_views AS draft SET layout = v.layout, query_context = v.query_context, notes = v.notes, ai_notes = v.ai_notes, mapping_hash = v.mapping_hash, node_count = v.node_count, edge_count = v.edge_count,
          counts_policy_version = v.counts_policy_version, saved_access = v.saved_access, content_hash = v.content_hash, based_on_view_id = v.id, version = draft.version + 1, updated_at = now()
@@ -365,7 +377,7 @@ export async function restoreNamedView(pool: pg.Pool, restore: ViewRestore): Pro
     );
     const [draftNow] = written.rows;
     if (draftNow === undefined) throw new Error('the draft was not returned after its restore');
-    if (held.content_hash !== from.content_hash) await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [restore.investigationId]);
+    if (!alike) await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [restore.investigationId]);
     await restore.beforeCommit(held.source_id, client);
     await commitTransaction(client);
     return { outcome: 'restored', savedAt: from.created_at.toISOString(), mappingHash: draftNow.mapping_hash, draft: { version: draftNow.version, layout: draftNow.layout, queryContext: draftNow.query_context, notes: draftNow.notes, basedOnViewId: from.id, access: draftNow.saved_access } };
