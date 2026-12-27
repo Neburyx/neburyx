@@ -5645,7 +5645,7 @@
                 "schema": {
                   "oneOf": [
                     {
-                      "$ref": "#/components/schemas/Export"
+                      "$ref": "#/components/schemas/CreatedExport"
                     },
                     {
                       "$ref": "#/components/schemas/PngExport"
@@ -38816,6 +38816,73 @@
           "expiresAt": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "format",
+          "filename",
+          "sizeBytes",
+          "createdAt",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "CreatedExport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ready",
+              "failed",
+              "expired"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "csv"
+            ]
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sizeBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expiresAt": {
+            "type": "string",
+            "minLength": 1
           },
           "allowanceTag": {
             "type": "string",
@@ -44713,17 +44780,6 @@
                         }
                       ]
                     },
-                    "allowanceTag": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{43}$"
-                    },
-                    "sourceTag": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{43}$"
-                    },
-                    "reusable": {
-                      "type": "boolean"
-                    },
                     "owner": {
                       "type": "object",
                       "properties": {
@@ -44841,17 +44897,6 @@
                     "sourceAlias": {
                       "type": "string",
                       "minLength": 1
-                    },
-                    "allowanceTag": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{43}$"
-                    },
-                    "sourceTag": {
-                      "type": "string",
-                      "pattern": "^[A-Za-z0-9_-]{43}$"
-                    },
-                    "reusable": {
-                      "type": "boolean"
                     },
                     "owner": {
                       "type": "object",

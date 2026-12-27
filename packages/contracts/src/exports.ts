@@ -81,7 +81,7 @@ const tableExportRequestSchema = z
 export const exportRequestSchema = z.discriminatedUnion('kind', [viewExportRequestSchema, tableExportRequestSchema]);
 
 /** An export as a client sees it: never its storage key or hash. */
-export const exportSchema = z.strictObject({
+export const exportRecordSchema = z.strictObject({
   id: z.uuid(),
   status: z.enum(EXPORT_STATUSES),
   format: z.enum(EXPORT_FORMATS),
@@ -89,8 +89,10 @@ export const exportSchema = z.strictObject({
   sizeBytes: z.number().int().nonnegative().nullable(),
   createdAt: z.string().min(1),
   expiresAt: z.string().min(1),
-  ...answerTagFields,
 });
+
+/** The record as the answer that creates it carries it, which also says what its source allowed. */
+export const exportSchema = z.strictObject({ ...exportRecordSchema.shape, ...answerTagFields });
 
 /** What the header says about masking: `off` (not asked for and nothing masked), or how many distinct fields in the file are masked, which is zero when masking was asked for and nothing needed it. */
 export const exportMaskingSchema = z.union([z.literal('off'), z.strictObject({ maskedFields: z.number().int().nonnegative() })]);
@@ -131,7 +133,7 @@ export type ViewExportRequest = z.infer<typeof viewExportRequestSchema>;
 export type TableExportRequest = z.infer<typeof tableExportRequestSchema>;
 export type PngExport = z.infer<typeof pngExportSchema>;
 export type CreateExportResponse = z.infer<typeof createExportResponseSchema>;
-export type ExportRecord = z.infer<typeof exportSchema>;
+export type ExportRecord = z.infer<typeof exportRecordSchema>;
 export type ExportHeader = z.infer<typeof exportHeaderSchema>;
 export type ExportFile = z.infer<typeof exportFileSchema>;
 

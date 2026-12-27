@@ -126,6 +126,8 @@ describe('a row of the oversight list', () => {
     ['another person\'s with its save', { ...others, save: own.save }],
     ['another person\'s with its version', { ...others, version: 1 }],
     ['a row with no owner', { ...others, owner: undefined }],
+    ['the caller\'s own with what a source allows', { ...own, reusable: true }],
+    ['another person\'s with what a source allows', { ...others, allowanceTag: 'a'.repeat(43) }],
     ['a row with no access', { ...others, access: undefined }],
   ])('refuses %s', (_name, item) => {
     expect(oversightListItemSchema.safeParse(item).success).toBe(false);

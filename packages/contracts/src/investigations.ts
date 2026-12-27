@@ -104,7 +104,7 @@ export const investigationListCountsSchema = z.strictObject({
 });
 
 /** A row of the oversight list: the caller's own as `owner`, another person's as `oversight`, without its save and version. Neither carries a count of what it holds. */
-const oversightRowSchema = investigationListItemSchema.omit({ nodeCount: true, edgeCount: true, deletedAt: true, purgeAfter: true, owner: true }).extend({ owner: z.strictObject({ name: text }) });
+const oversightRowSchema = investigationListItemSchema.omit({ nodeCount: true, edgeCount: true, deletedAt: true, purgeAfter: true, owner: true, allowanceTag: true, sourceTag: true, reusable: true }).extend({ owner: z.strictObject({ name: text }) });
 export const oversightListItemSchema = z.discriminatedUnion('access', [oversightRowSchema.extend({ access: z.literal('owner') }), oversightRowSchema.omit({ save: true, version: true }).extend({ access: z.literal('oversight') })]);
 
 /** How long a deleted investigation stays restorable, from the configuration. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createExportResponseSchema, exportFileSchema, exportRequestSchema, exportSchema, IDEMPOTENCY_KEY_PATTERN, exportedTimeLine, maskedFieldCountOf, pngExportSchema } from './exports.js';
+import { createExportResponseSchema, exportFileSchema, exportRecordSchema, exportRequestSchema, exportSchema, IDEMPOTENCY_KEY_PATTERN, exportedTimeLine, maskedFieldCountOf, pngExportSchema } from './exports.js';
 import { errorBodySchema } from './error-codes.js';
 
 const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
@@ -37,6 +37,14 @@ describe('the export contract', () => {
     expect(exportSchema.parse(record)).toEqual(record);
     expect(exportSchema.safeParse({ ...record, storageKey: 'x' }).success).toBe(false);
     expect(exportSchema.safeParse({ ...record, sha256: 'x' }).success).toBe(false);
+  });
+
+  it('says what a source allows on the answer that creates an export, and not on the export read afterwards', () => {
+    const record = { id: '0192f000-0000-7000-8000-000000000001', status: 'ready', format: 'json', filename: 'neburyx-export-20261110T101500Z.json', sizeBytes: 12, createdAt: '2026-11-10T10:15:00.000Z', expiresAt: '2026-11-17T10:15:00.000Z' };
+    const tagged = { ...record, allowanceTag: 'a'.repeat(43), sourceTag: 'b'.repeat(43), reusable: true };
+    expect(createExportResponseSchema.parse(tagged)).toEqual(tagged);
+    expect(exportRecordSchema.safeParse(tagged).success).toBe(false);
+    expect(exportRecordSchema.parse(record)).toEqual(record);
   });
 
   it('requires the header first, five lines at least, and the masking as off or a count', () => {
