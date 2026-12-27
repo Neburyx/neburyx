@@ -92,6 +92,20 @@ describe('the list where something of a source is hidden', () => {
     await app.close();
   });
 
+  it('names the owner of a signed-in person\'s row whose values are withheld, with no key another row has not', async () => {
+    const role = createRolePolicy();
+    // the role policy's answer for a signed-in person, with one type of `north` taken out of it
+    const policy: Seams['policy'] = { ...role, decideSource: async (request) => ({ ...(await (role.decideSource?.(request) ?? Promise.reject(new Error('the role policy decides sources')))), ...(request.sourceId === 'north' ? { restrictedEntityTypes: ['vault'] } : {}) }) };
+    const { app, store, list } = await started({ ...communitySeams(), policy, principals: { resolve: () => Promise.resolve(signedIn) } });
+    store.investigations.push(...rows());
+    const { items } = await list();
+    const whole = items.find((item) => item.sourceId === 'south');
+    const withheld = items.find((item) => item.title === 'Investigation');
+    expect(withheld).toMatchObject({ sourceId: 'north', startingEntity: null, nodeCount: null, edgeCount: null, owner: { name: LOCAL_IDENTITY.principal.displayName } });
+    expect(Object.keys(withheld ?? {}).sort()).toEqual(Object.keys(whole ?? {}).sort());
+    await app.close();
+  });
+
   it('matches a search against what each row shows, and counts the rows that match', async () => {
     const { app, store, list, shown } = await started({ ...communitySeams(), policy: restrictingNorth });
     store.investigations.push(...rows());

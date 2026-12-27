@@ -761,11 +761,11 @@ describe('the lists of signed-in people against Postgres', () => {
   }
 
   /** One investigation in each of the four lists, each with a named view, all titled "Widget ...". */
-  async function work(at: Running, sourceId: string, owner: string, from: number) {
+  async function work(at: Running, sourceId: string, owner: string, from: number, madeOn?: string) {
     const ids: Record<'open' | 'closed' | 'archived' | 'deleted', string> = { open: '', closed: '', archived: '', deleted: '' };
     const viewIds: string[] = [];
     for (const [index, kind] of (['open', 'closed', 'archived', 'deleted'] as const).entries()) {
-      const id = await at.add(sourceId, new Date(Date.UTC(2026, 10, 5, 12, from + index)).toISOString(), { owner, status: kind === 'deleted' ? 'open' : kind });
+      const id = await at.add(sourceId, new Date(Date.UTC(2026, 10, 5, 12, from + index)).toISOString(), { owner, status: kind === 'deleted' ? 'open' : kind, ...(madeOn === undefined ? {} : { model: madeOn }) });
       const viewId = uuidv7();
       await rows(
         at.database.ownerUrl,
@@ -831,19 +831,16 @@ describe('the lists of signed-in people against Postgres', () => {
   ] as const)('leave out everything of %s once its grant is removed, and end the pages minted before', async (_name, sourceId, madeOn) => {
     const at = await running([], { signedIn: { role: 'investigator', grants: ['demo', sourceId] } });
     const kept = await work(at, 'demo', at.ownerId, 0);
-    const lost = await at.add(sourceId, new Date(Date.UTC(2026, 10, 5, 12, 30)).toISOString(), madeOn === undefined ? {} : { model: madeOn });
-    await rows(
-      at.database.ownerUrl,
-      `INSERT INTO saved_views (id, investigation_id, kind, name, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, created_at, updated_at)
-       SELECT $1, investigation_id, 'named', 'A view', layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, $3, $3 FROM saved_views WHERE investigation_id = $2 AND kind = 'draft'`,
-      [uuidv7(), lost, '2026-11-05T14:00:00Z'],
-    );
+    // the lost source holds work in each of the four lists too, so that no list can keep its rows unseen
+    const lost = await work(at, sourceId, at.ownerId, 30, madeOn);
     const rowsCursor = (await at.list('?limit=1')).body.nextCursor;
     const viewsCursor = ownedViewListResponseSchema.parse((await viewsAnswer(at.app, '?limit=1')).body).nextCursor;
-    expect((await at.list()).body.items.map((item) => item.id)).toEqual([lost, kept.ids.open]);
+    for (const [query, kind] of [['', 'open'], ['?status=closed', 'closed'], ['?status=archived', 'archived'], ['?deleted=true', 'deleted']] as const) expect((await at.list(query)).body.items.map((item) => item.id)).toEqual([lost.ids[kind], kept.ids[kind]]);
+    expect(await all(at)).toBe(8);
 
     at.signIn({ role: 'investigator', grants: ['demo'] });
     expect(await everything(at)).toEqual(ownOnly(kept));
+    expect(await all(at)).toBe(4);
     for (const url of [`/v1/investigations?limit=1&cursor=${encodeURIComponent(rowsCursor ?? '')}`, `/v1/views?limit=1&cursor=${encodeURIComponent(viewsCursor ?? '')}`]) {
       const response = await at.app.inject({ method: 'GET', url });
       expect([response.statusCode, Object.keys(response.json()), response.json().error.code]).toEqual([409, ['error'], 'CURSOR_INVALIDATED']);
