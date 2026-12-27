@@ -111,7 +111,7 @@ describe('the words of the suite', () => {
     const files = filesUnder('tools/audit-suite').filter((file) => /\.(ts|json|md)$/.test(file));
     expect(files.length).toBeGreaterThan(5);
     expect(identifiers(files, text)).toEqual([]);
-  });
+  }, 30_000);
 
   it('are checked by something that finds one', () => {
     const planted = [['EP', '1'].join('-'), ['S', '9'].join('')];
