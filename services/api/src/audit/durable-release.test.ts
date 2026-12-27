@@ -182,6 +182,11 @@ const ELSEWHERE: Readonly<Record<string, { readonly file: string; readonly title
   'POST /v1/lookup/send': { file: '../lookup/send.test.ts', title: 'sends nothing, and says so, when the first record cannot be stored' },
 };
 
+/** A line that opens a test which runs, by name or as the end of a table; a comment, a group name and a skipped test open none. */
+const OPENS_A_RUNNING_TEST = /^\s*((it|test)(\.each\(.*\))?|\]( as const)?\))\(/;
+const MAY_NOT_RUN = /^\s*(describe\.(skip|skipIf|runIf|todo)\b|(describe|it|test)\.only\b)/m;
+const declaresRunning = (source: string, title: string): boolean => !MAY_NOT_RUN.test(source) && source.split('\n').some((line) => line.includes(`'${title}'`) && OPENS_A_RUNNING_TEST.test(line));
+
 describe('a durable writer that rejects', () => {
   it.each(Object.entries(GRAPH))('refuses %s with AUDIT_UNAVAILABLE and nothing of the source', async (_route, call) => {
     down = true;
@@ -197,7 +202,12 @@ describe('a durable writer that rejects', () => {
   });
 
   it.each(Object.entries(ELSEWHERE))('%s is proved by a test that is declared where this says', (_route, { file, title }) => {
-    expect(readFileSync(new URL(file, import.meta.url), 'utf8')).toContain(`'${title}'`);
+    expect(declaresRunning(readFileSync(new URL(file, import.meta.url), 'utf8'), title)).toBe(true);
+  });
+
+  it('takes a title for proof only on the line that opens a test which runs', () => {
+    expect(["it('a', () => {", "  test.each(rows)('a', () => {", "] as const)('a', () => {"].map((line) => declaresRunning(line, 'a'))).toEqual([true, true, true]);
+    expect(["// it('a')", "describe('a', () => {", "it.skip('a', () => {", "it.todo('a');", "const title = 'a';", "describe.skip('g', () => {\n  it('a', () => {"].map((line) => declaresRunning(line, 'a'))).toEqual([false, false, false, false, false, false]);
   });
 
   it('has a case for every route whose answer waits for a durable event, a HEAD included, and fails for one without', () => {
