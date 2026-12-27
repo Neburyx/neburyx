@@ -3,7 +3,7 @@ import { AppError } from '../errors.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import type { PatternRow, PatternStore } from '../db/patterns-repository.js';
 import { createTemplateRunService } from '../graph/template-run-service.js';
-import type { TemplateProbe } from '../graph/template-probes.js';
+import { defaultTemplateProbes, type TemplateProbe } from '../graph/template-probes.js';
 import { createStoredReferences } from '../investigations/stored-references.js';
 import { createSourceAccess, type SourceAccess } from '../investigations/source-access.js';
 import { communitySeams } from '../seams/community-seams.js';
@@ -392,5 +392,54 @@ describe('running a saved pattern across the fan, time order and cycle', () => {
     const closed = await cycle.save({ definition: { anchorType: 'maker', steps: [LINKS, LINKS, { ...LINKS, closesAtAnchor: true }] } });
     expect((await failureOf(cycle.saveRun(closed)))?.code).toBe('QUERY_BUDGET_EXCEEDED');
     expect(cycle.calls('pattern')).toHaveLength(0);
+  });
+});
+
+describe('a run whose person loses access between the planning and the read', () => {
+  const changed = () => new AppError('CONFLICT', { reason: 'read-access-changed' });
+  const shared = () => ({ kind: 'preset-run' as const, presetId: SHARED_PRESET.id, templateId: 'shared-attribute', templateVersion: 1, params: {}, definition: null });
+
+  /** A look at the person that refuses, and what had been read when it was taken. */
+  const refusing = (parts: ReturnType<typeof rig>, error: AppError) => {
+    const taken: number[] = [];
+    return { taken, confirmPerson: () => (taken.push(parts.executor.calls.length), Promise.reject(error)) };
+  };
+
+  it.each([
+    ['a definition', {}, {}],
+    ['a continued definition', {}, { continue: true }],
+    ['a linked-entities preset', preset(), {}],
+    ['a continued preset', preset(), { continue: true }],
+    ['a shared-attribute preset', shared(), {}],
+  ])('reads nothing for %s, the estimate included, and rejects as the look did', async (_name, saved, over) => {
+    const parts = rig({ probes: defaultTemplateProbes() });
+    const row = await parts.save(saved);
+    const error = changed();
+    const look = refusing(parts, error);
+    await expect(parts.saveRun(row, { ...over, confirmPerson: look.confirmPerson })).rejects.toBe(error);
+    expect(look.taken).toEqual([0]);
+    expect(parts.executor.calls).toEqual([]);
+    // the person was settled as far as planning goes: the run was asked for and counted
+    expect(parts.counted.requests).toBe(1);
+    expect((await parts.patterns.readPattern(row.id, OWNER.id))?.lastRunAt).toBeNull();
+  });
+
+  it('reads nothing for a run of a definition or of a preset made on its own', async () => {
+    const parts = rig({ probes: defaultTemplateProbes() });
+    const error = changed();
+    const base = { traceId: 'tr', principal: OWNER, sourceId: 'demo', mask: false, confirmPerson: () => Promise.reject(error) };
+    await expect(parts.patternRuns.run({ ...base, definition: DEFINITION, anchor: ENTITY })).rejects.toBe(error);
+    await expect(parts.templateRuns.run({ ...base, id: LINKED_PRESET.id, params: { ref: ENTITY } })).rejects.toBe(error);
+    expect(parts.executor.calls).toEqual([]);
+  });
+
+  it('looks once for a run that reads', async () => {
+    for (const saved of [{}, preset()]) {
+      const parts = rig();
+      let looks = 0;
+      const answer = await parts.saveRun(await parts.save(saved), { confirmPerson: () => ((looks += 1), Promise.resolve()) });
+      expect(answer.status).toBe('ok');
+      expect(looks).toBe(1);
+    }
   });
 });

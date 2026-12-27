@@ -28,6 +28,8 @@ interface SavedPatternRunCall extends ChangeCall {
   readonly continue?: boolean | undefined;
   readonly cursor?: string | undefined;
   readonly signal?: AbortSignal | undefined;
+  /** Reads the person again once the run is planned and before anything of it is read; rejects when their access has changed. */
+  readonly confirmPerson?: (() => Promise<void>) | undefined;
 }
 
 export interface SavedPatternRunService {
@@ -88,7 +90,7 @@ export function createSavedPatternRunService(deps: {
       const anchor = call.anchor ?? held;
       if (anchor === undefined || anchor.entityType !== startTypeOf(row, source)) throw new AppError('INVALID_REQUEST');
       if (row.kind !== 'definition' && call.cursor !== undefined) throw new AppError('INVALID_REQUEST');
-      const run = { traceId: call.traceId, principal, sourceId: row.sourceId, mask: call.mask, continue: call.continue, signal: call.signal, plannedFrom };
+      const run = { traceId: call.traceId, principal, sourceId: row.sourceId, mask: call.mask, continue: call.continue, signal: call.signal, plannedFrom, confirmPerson: call.confirmPerson };
       const answer: SavedPatternRunResponse =
         row.kind === 'definition'
           ? await deps.patternRuns.run({ ...run, definition: row.definition, anchor, limit: call.limit, cursor: call.cursor })

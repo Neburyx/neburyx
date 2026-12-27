@@ -31,6 +31,8 @@ export interface PatternRunCall {
   readonly signal?: AbortSignal | undefined;
   /** The access the caller's own checks were made under: a run that finds another reads nothing and answers `CONFLICT`. */
   readonly plannedFrom?: PlannedFrom;
+  /** Reads the person again once the run is planned and before anything of it is read; rejects when their access has changed. */
+  readonly confirmPerson?: (() => Promise<void>) | undefined;
 }
 
 export interface PatternRunService {
@@ -89,6 +91,7 @@ export function createPatternRunService(deps: { readonly gate: Gate; readonly ac
       const limit = call.continue === true && !aboveMaxPage ? continueLimitOf(call.limit, source) : (call.limit ?? source.budgets.defaultPage);
       const run: GateRequest = { traceId: call.traceId, principal: call.principal, sourceId: call.sourceId, templateId: patternTemplate.id, params, limit, mask: call.mask, plannedFrom: planned, ...(call.cursor === undefined ? {} : { cursor: call.cursor }), ...(call.signal === undefined ? {} : { signal: call.signal }) };
       const probe = call.continue === true || call.cursor !== undefined || aboveMaxPage ? undefined : probes.get(patternTemplate.id);
+      await call.confirmPerson?.();
       if (probe !== undefined) {
         const { estimate, heavy, threshold, notices } = await probeEstimateOf(deps.gate, run, params, probe, source, allowlist, `${PATTERN_SCOPE}:estimate`);
         if (heavy) return { status: 'heavy', templateVersion: patternTemplate.version, estimate, threshold, continueLimit: continueLimitOf(call.limit, source), notices: [...notices], warnings: [] };

@@ -1,5 +1,6 @@
 import { PACK_PATTERN_TEMPLATE_ID, type AskRun, type PatternDefinition } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import { AppError } from '../errors.js';
 import { parseMapping } from '../mapping/load.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
@@ -70,6 +71,21 @@ describe('the run of a pack pattern whose access changes between the checks made
   it.each(['reach-one', 'shared-one'])('answers not found when access to the source ends between them (%s)', async (patternId) => {
     const { asked, run } = changed('ended', patternId);
     expect(await refusalOf(asked())).toMatchObject({ code: 'NOT_FOUND' });
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('the run of a pack pattern that the look at the person refuses once it is planned', () => {
+  it.each(['reach-one', 'shared-one'])('answers as the look did and reads nothing (%s)', async (patternId) => {
+    const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) });
+    const views = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: communitySeams(), declaredTypesOf, logger: { warn: () => undefined } });
+    const run = vi.fn(() => Promise.reject(new Error('the source was read')));
+    const gate = { run } as never;
+    const services = { patternRuns: createPatternRunService({ gate, access: views }), templateRuns: createTemplateRunService({ gate, mapping, access: views }), mapping, views } as unknown as AskRunnerServices;
+    const confirmPerson = vi.fn(() => Promise.reject(new AppError('CONFLICT', { reason: 'read-access-changed' })));
+    const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', confirmPerson })({ sourceId: SOURCE, mask: true });
+    expect(await refusalOf(runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion: VERSION, ref: REF } }))).toEqual({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(confirmPerson).toHaveBeenCalledTimes(1);
     expect(run).not.toHaveBeenCalled();
   });
 });

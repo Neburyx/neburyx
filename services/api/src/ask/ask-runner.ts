@@ -48,6 +48,8 @@ export interface AskRunContext {
   readonly principal: Principal;
   readonly traceId: string;
   readonly signal?: AbortSignal;
+  /** Reads the person again once a run is planned and before anything of it is read; rejects with the application's error when their access has changed. */
+  readonly confirmPerson?: () => Promise<void>;
 }
 
 const invalidRun: ExtensionRefusalFields = { code: 'ASK_INTENT_INVALID' };
@@ -137,7 +139,7 @@ export function createAskRunnerFactory(services: AskRunnerServices): (context: A
       if (call === undefined) return { status: 'refused', refusal: invalidRun };
       const base = { traceId: context.traceId, principal: context.principal, sourceId: scope.sourceId, mask: scope.mask, ...(call.signal === undefined ? {} : { signal: call.signal }) };
       try {
-        const result = await runOf(services, base, asked, options?.continue === true);
+        const result = await runOf(services, base, asked, options?.continue === true, context.confirmPerson);
         return settled<AskRun>(call, result === undefined ? { status: 'refused', refusal: invalidRun } : { status: 'ok', result });
       } catch (error) {
         const refusal = refusalOfError(error);
@@ -244,8 +246,12 @@ interface Base {
 }
 
 /** The result of one input, a template run or a file query, or undefined when the parameters it holds are not the template's. */
-async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput, continuing: boolean): Promise<AskRunResult | undefined> {
+async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput, continuing: boolean, confirmPerson: AskRunContext['confirmPerson']): Promise<AskRunResult | undefined> {
+  // a pattern run takes the look itself, once it has planned; every other run takes it here, right before its service
+  const look = async (): Promise<void> => confirmPerson?.();
+  const planned = confirmPerson === undefined ? {} : { confirmPerson };
   if ('fileQuery' in asked) {
+    await look();
     const result = await services.fileQueries.run({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, intent: asked.fileQuery.intent, values: asked.fileQuery.values, mask: base.mask, ...(base.signal === undefined ? {} : { signal: base.signal }) });
     return { templateId: FILE_QUERY_RESULT_ID, result };
   }
@@ -254,7 +260,7 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
     case 'linked-entities': {
       const parsed = ASK_TEMPLATE_PARAMS[asked.templateId].safeParse(asked.params);
       if (!parsed.success) return undefined;
-      const result = await services.templateRuns.run({ ...base, id: asked.templateId, params: parsed.data, continue: continuing });
+      const result = await services.templateRuns.run({ ...base, ...planned, id: asked.templateId, params: parsed.data, continue: continuing });
       return { templateId: asked.templateId, result };
     }
     case SAVED_PATTERN_TEMPLATE_ID: {
@@ -265,7 +271,7 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       const pattern = await services.savedRuns.find({ principal: base.principal, id: patternId });
       if (pattern.sourceId !== base.sourceId) throw new AppError('NOT_FOUND');
       if (pattern.version !== patternVersion) throw new AppError('CONFLICT', { reason: 'pattern-changed' });
-      const answer = await services.savedRuns.run({ traceId: base.traceId, principal: base.principal, pattern, mask: base.mask, ...(ref === undefined ? {} : { anchor: ref }), continue: continuing, ...(base.signal === undefined ? {} : { signal: base.signal }) });
+      const answer = await services.savedRuns.run({ traceId: base.traceId, principal: base.principal, pattern, mask: base.mask, ...(ref === undefined ? {} : { anchor: ref }), continue: continuing, ...planned, ...(base.signal === undefined ? {} : { signal: base.signal }) });
       if (answer.status === 'unavailable') throw new AppError('CONFLICT', { reason: 'pattern-unavailable' });
       return { templateId: SAVED_PATTERN_TEMPLATE_ID, result: answer };
     }
@@ -285,27 +291,30 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       if (pattern.anchorType !== ref.entityType) throw new AppError('INVALID_REQUEST');
       const signal = base.signal === undefined ? {} : { signal: base.signal };
       if (pattern.form.kind === 'preset') {
-        const result = await services.templateRuns.run({ ...base, id: pattern.id, params: { ref, ...(limit === undefined ? {} : { limit }) }, continue: continuing, plannedFrom });
+        const result = await services.templateRuns.run({ ...base, ...planned, id: pattern.id, params: { ref, ...(limit === undefined ? {} : { limit }) }, continue: continuing, plannedFrom });
         return { templateId: PACK_PATTERN_TEMPLATE_ID, result };
       }
       if (services.patternRuns === undefined) throw new AppError('NOT_FOUND');
-      const result = await services.patternRuns.run({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, mask: base.mask, definition: pattern.form.definition, anchor: ref, limit, continue: continuing, plannedFrom, ...signal });
+      const result = await services.patternRuns.run({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, mask: base.mask, definition: pattern.form.definition, anchor: ref, limit, continue: continuing, plannedFrom, ...planned, ...signal });
       return { templateId: PACK_PATTERN_TEMPLATE_ID, result };
     }
     case 'entity': {
       const parsed = ASK_TEMPLATE_PARAMS.entity.safeParse(asked.params);
       if (!parsed.success) return undefined;
+      await look();
       return { templateId: 'entity', result: await services.entities.read({ ...base, ...parsed.data.ref, rate: 'count' }) };
     }
     case 'degree-preview': {
       const parsed = ASK_TEMPLATE_PARAMS['degree-preview'].safeParse(asked.params);
       if (!parsed.success) return undefined;
+      await look();
       return { templateId: 'degree-preview', result: await services.degrees.preview({ ...base, ...parsed.data.ref }) };
     }
     case 'expand': {
       const parsed = ASK_TEMPLATE_PARAMS.expand.safeParse(asked.params);
       if (!parsed.success) return undefined;
       const { ref, relTypes, neighborTypes, direction, window, limit } = parsed.data;
+      await look();
       const result = await services.expansions.expand({ ...base, ...ref, ...(relTypes === undefined ? {} : { relTypes }), neighborTypes, direction: direction ?? 'both', ...(window === undefined ? {} : { window }), ...(limit === undefined ? {} : { limit }) });
       return { templateId: 'expand', result };
     }
@@ -317,6 +326,7 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       const { view, policyVersion, masksValues } = await services.views.requireView({ traceId: base.traceId, principal: base.principal, sourceId: base.sourceId, auditAction: derivedRuleRunTemplate.auditAction });
       const rule = view.source.derived.find((candidate) => candidate.id === ruleId);
       if (rule === undefined) return undefined;
+      await look();
       const answer = await services.derivedNeighbors.derive({ ...base, ...ref, plannedFrom: { restriction: view.restriction, mask: masksValues(base.mask), policyVersion } });
       const kept = answer.results.filter((result) => result.ruleId === ruleId);
       // a rule that gives no ends for this entity (its own type is another) answers with an exact zero, not an error
@@ -329,17 +339,20 @@ async function runOf(services: AskRunnerServices, base: Base, asked: AskRunInput
       const [from, to] = parsed.data.ends;
       const ref = { sourceId: base.sourceId, derived: { ruleId: parsed.data.ruleId, from: { sourceId: base.sourceId, ...from }, to: { sourceId: base.sourceId, ...to } } };
       const { traceId, principal, mask, signal } = base;
+      await look();
       return { templateId: 'derived-edge-support', result: await services.edges.read({ traceId, principal, mask, ref, rate: 'count', ...(signal === undefined ? {} : { signal }) }) };
     }
     case 'search': {
       const parsed = ASK_TEMPLATE_PARAMS.search.safeParse(asked.params);
       if (!parsed.success) return undefined;
+      await look();
       return { templateId: 'search', result: await services.searching.search({ ...base, text: parsed.data.text, entityTypes: parsed.data.entityTypes }) };
     }
     case 'shortest-paths': {
       const parsed = ASK_TEMPLATE_PARAMS['shortest-paths'].safeParse(asked.params);
       if (!parsed.success) return undefined;
       const { ends: [from, to], relTypes, maxHops, limit, direction } = parsed.data;
+      await look();
       return { templateId: 'shortest-paths', result: await services.paths.find({ ...base, from, to, relTypes, maxHops, limit, ...(direction === undefined ? {} : { direction }), continue: continuing }) };
     }
     default: {

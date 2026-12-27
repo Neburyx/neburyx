@@ -28,6 +28,8 @@ interface TemplateRunServiceRequest {
   readonly signal?: AbortSignal;
   /** The access the caller's own checks were made under: a run that finds another reads nothing and answers `CONFLICT`. */
   readonly plannedFrom?: PlannedFrom;
+  /** Reads the person again once the run is planned and before anything of it is read; rejects when their access has changed. */
+  readonly confirmPerson?: (() => Promise<void>) | undefined;
 }
 
 export interface TemplateRunService {
@@ -220,6 +222,7 @@ export function createTemplateRunService(deps: { readonly gate: Gate; readonly m
       const hops = request.params['maxHops'];
       const aboveHopCap = resolved.templateId === LINKED_ENTITIES_ID && typeof hops === 'number' && hops > Math.min(LINKED_MAX_HOPS, source.budgets.maxHops);
       const probe = request.continue === true || aboveMaxPage || aboveHopCap ? undefined : probes.get(resolved.templateId);
+      await request.confirmPerson?.();
       if (probe !== undefined) {
         const stopped = await heavyStopOf(deps.gate, gateRequest, params, probe, resolved, source, allowlist, requested);
         if (stopped !== undefined) return stopped;

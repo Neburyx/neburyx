@@ -1,4 +1,4 @@
-import { parseExtensionRefusal, type AskRun } from '@neburyx/contracts';
+import { parseExtensionRefusal, SAVED_PATTERN_TEMPLATE_ID, type AskRun } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError, RequestCancelled } from '../errors.js';
 import { parseMapping } from '../mapping/load.js';
@@ -13,7 +13,7 @@ const REF = { entityType: 'node_a', stableId: 'a-1' };
 const signal = new AbortController().signal;
 
 /** Services that record how they were called and answer a marked result, so what the runner passes and what it returns can be read. */
-function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping' | 'views'>, unknown>> = {}) {
+function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping' | 'views'>, unknown>> = {}, confirmPerson?: () => Promise<void>) {
   const calls: { service: string; request: Record<string, unknown> }[] = [];
   const answering = (service: string, answer: unknown) =>
     vi.fn(async (request: Record<string, unknown>) => {
@@ -34,7 +34,7 @@ function rig(overrides: Partial<Record<keyof Omit<AskRunnerServices, 'mapping' |
     mapping,
     views: wholeViewsOf(mapping),
   } as unknown as AskRunnerServices;
-  const runnerFor = (scope = { sourceId: SOURCE, mask: true }) => createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', signal })(scope);
+  const runnerFor = (scope = { sourceId: SOURCE, mask: true }) => createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', signal, ...(confirmPerson === undefined ? {} : { confirmPerson }) })(scope);
   return { calls, runnerFor };
 }
 
@@ -257,5 +257,42 @@ describe('the run of shortest-paths', () => {
     const { runnerFor, calls } = rig();
     await runnerFor().run({ templateId: 'shortest-paths', params: PARAMS });
     expect(calls[0]?.request['signal']).toBe(signal);
+  });
+});
+
+describe('the look at the person before a run reads', () => {
+  const changed = () => Promise.reject(new AppError('CONFLICT', { reason: 'read-access-changed' }));
+  const OTHER_END = { entityType: 'node_a', stableId: 'a-2' };
+
+  it.each([
+    ['a file query', { fileQuery: { intent: 'byName', values: { name: 'Ada' } } }],
+    ['an entity', { templateId: 'entity', params: { ref: REF } }],
+    ['a degree preview', { templateId: 'degree-preview', params: { ref: REF } }],
+    ['an expansion', { templateId: 'expand', params: { ref: REF, neighborTypes: ['node_b'] } }],
+    ['a derived rule', { templateId: 'derived-rule-run', params: { ref: REF, ruleId: 'rule_one' } }],
+    ['the support of a derived edge', { templateId: 'derived-edge-support', params: { ruleId: 'rule_one', ends: [REF, OTHER_END] } }],
+    ['a search', { templateId: 'search', params: { entityTypes: ['node_a'], text: 'ref 77' } }],
+    ['the shortest paths', { templateId: 'shortest-paths', params: { ends: [REF, OTHER_END], relTypes: ['link_a'], maxHops: 3, limit: 5 } }],
+  ] as const)('refuses %s as the look did, a continued run too, and reads nothing', async (_name, asked) => {
+    const { calls, runnerFor } = rig({}, changed);
+    for (const options of [undefined, { continue: true }]) expect(await refusedWith(runnerFor().run(asked, options))).toEqual({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(calls).toEqual([]);
+  });
+
+  it.each(['shared-attribute', 'linked-entities'] as const)('hands the look to the run of %s, which takes it once it is planned', async (templateId) => {
+    const look = () => Promise.resolve();
+    const { calls, runnerFor } = rig({}, look);
+    await runnerFor().run({ templateId, params: templateId === 'shared-attribute' ? { ref: REF } : { ref: REF, targetType: 'node_b' } });
+    expect(calls).toMatchObject([{ service: 'templateRuns', request: { confirmPerson: look } }]);
+  });
+
+  it('hands the look to the run of a saved pattern', async () => {
+    const look = () => Promise.resolve();
+    const run = vi.fn(async () => ({ status: 'ok' }));
+    // asserted, because only the services a saved pattern run reaches are given
+    const services = { savedRuns: { find: vi.fn(async () => ({ sourceId: SOURCE, version: 1 })), run }, mapping, views: wholeViewsOf(mapping) } as unknown as AskRunnerServices;
+    const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1', confirmPerson: look })({ sourceId: SOURCE, mask: true });
+    await runner.run({ templateId: SAVED_PATTERN_TEMPLATE_ID, params: { patternId: '0192f000-0000-7000-8000-000000000001', patternVersion: 1, ref: REF } });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ confirmPerson: look }));
   });
 });
