@@ -170,6 +170,11 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
     [loadFirst],
   );
 
+  // a tab that was left can still ask for this: it is the list of the filters on screen that is read again
+  const startOverNow = useRef(startOver);
+  startOverNow.current = startOver;
+  const invalidate = useCallback(() => startOverNow.current(false), []);
+
   const showMore = useCallback(() => {
     const shown = latest.current;
     if (moreInFlight.current || shown.loadingMore || shown.loading || shown.nextCursor === null) return;
@@ -194,7 +199,7 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
     state: switchedTo(state, oversight),
     showMore,
     retry: loadFirst,
-    invalidate: useCallback(() => startOver(false), [startOver]),
+    invalidate,
     replaceRow: useCallback((item) => dispatch({ type: 'replace-row', item }), []),
     removeRow: useCallback((id, note) => dispatch({ type: 'remove-row', id, note }), []),
     focusTaken: useCallback(() => dispatch({ type: 'focus-taken' }), []),

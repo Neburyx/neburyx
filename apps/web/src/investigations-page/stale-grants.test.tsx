@@ -271,6 +271,39 @@ describe('the saved views when a tab that was left and come back to is told what
   });
 });
 
+describe('the investigations read again for news from a tab left while they showed other filters', () => {
+  it('are those of the filters on screen now', async () => {
+    const parts = signedInClient([...rowsOf(1), ...rowsOf(2, () => ({ status: 'closed' })).slice(1)]);
+    let settle: () => void = () => undefined;
+    const asked: (string | undefined)[] = [];
+    const client: ApiClient = {
+      ...parts.client,
+      listInvestigationPage: async (query, signal) => {
+        asked.push(query.status);
+        return parts.client.listInvestigationPage(query, signal);
+      },
+      listOwnedViews: async (page) => {
+        if (page.cursor === undefined) return { ok: true, value: { items: viewsOf(40).slice(0, 25), nextCursor: '25', count: { value: 40, quality: 'exact', scope: 'named-views' } } };
+        return new Promise((resolve) => (settle = () => resolve(invalidated)));
+      },
+    };
+    const view = renderApp('/investigations', client);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await user.click(screen.getByRole('tab', { name: /^Saved views/ }));
+    await screen.findByRole('button', { name: /Open “View 1”/ });
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
+    await user.click(screen.getByRole('tab', { name: /^Investigations/ }));
+    await act(async () => void (await view.router.navigate('/investigations?status=closed')));
+    await screen.findByRole('link', { name: 'Case 2' });
+    asked.length = 0;
+    await act(async () => settle());
+    await screen.findByRole('link', { name: 'Case 2' });
+    expect(asked).toEqual(['closed']);
+    expect(screen.queryByRole('link', { name: 'Case 1' })).toBeNull();
+  });
+});
+
 describe('a recount of the saved views that is under way when what may be read changes', () => {
   it('is let go', async () => {
     const parts = signedInClient(rowsOf(30));
@@ -385,6 +418,36 @@ function countingNothingOpen(record: (read: number) => Promise<ReturnType<typeof
   };
 }
 
+describe('a record that names no source, confirmed, beside work listed before', () => {
+  it('leaves no row or count of that list, also when the read in its place fails', async () => {
+    let granted: string[] = ['source-a'];
+    let rows: () => void = () => undefined;
+    let lists = 0;
+    let reads = 0;
+    const parts = signedInClient(rowsOf(1, () => ({ status: 'closed' })));
+    const client: ApiClient = {
+      ...parts.client,
+      // the page itself is shown to a person who holds a grant when they arrive
+      getMe: async () => personOf(...((reads += 1) === 1 ? ['source-a'] : granted)),
+      listInvestigationPage: async (query, signal) => {
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        if (query.status !== 'closed') return answer.ok ? { ok: true, value: { ...answer.value, counts: { ...answer.value.counts, all: { value: 0, quality: 'exact', scope: 'all-investigations' } } } } : answer;
+        if ((lists += 1) > 1) return unreachable;
+        // read while the grant still held, and delivered after it was removed
+        return new Promise((resolve) => (rows = () => resolve(answer)));
+      },
+    };
+    granted = [];
+    const view = renderApp('/investigations', client);
+    await screen.findByText('No source is granted to you');
+    await act(async () => void (await view.router.navigate('/investigations?status=closed')));
+    await act(async () => rows());
+    await screen.findByText('The investigations could not be read.');
+    expect(screen.queryByRole('link', { name: 'Case 1' })).toBeNull();
+    expect(bodyRows()).toHaveLength(0);
+  });
+});
+
 describe('a record that names no source and a list that says otherwise', () => {
   const sidebar = (): string | null => screen.getByRole('region', { name: 'Source' }).textContent;
 
@@ -427,6 +490,41 @@ describe('a record that names no source and a list that says otherwise', () => {
     await screen.findByRole('link', { name: 'Case 1' });
     await waitFor(() => expect(sidebar()).not.toContain('No source granted'));
     expect(reads).toBe(3);
+  });
+});
+
+describe('a record that still names a source lost since, on its way when the next list is asked for', () => {
+  it('is given up before it can name that source or drop the filter', async () => {
+    const parts = signedInClient(rowsOf(1, () => ({ status: 'closed', sourceId: 'source-b' })));
+    let reads = 0;
+    let record: () => void = () => undefined;
+    let rows: () => void = () => undefined;
+    let given: AbortSignal | undefined;
+    const client: ApiClient = {
+      ...parts.client,
+      getMe: async (signal) => {
+        reads += 1;
+        if (reads === 1) return personOf('source-a', 'source-b');
+        if (reads > 2) return personOf('source-b');
+        given = signal;
+        return new Promise((resolve) => (record = () => resolve(signal?.aborted === true ? { ok: false, failure: { code: 'ABORTED' } } : personOf('source-a'))));
+      },
+      listInvestigationPage: async (query, signal) => {
+        const answer = await parts.client.listInvestigationPage(query, signal);
+        if (query.status === 'closed') return new Promise((resolve) => (rows = () => resolve(answer)));
+        return answer.ok ? { ok: true, value: { ...answer.value, counts: { ...answer.value.counts, all: { value: 0, quality: 'exact', scope: 'all-investigations' } } } } : answer;
+      },
+    };
+    const view = renderApp('/investigations', client);
+    await waitFor(() => expect(reads).toBe(2));
+    await act(async () => void (await view.router.navigate('/investigations?status=closed&source=source-b')));
+    await waitFor(() => expect(given?.aborted).toBe(true));
+    await act(async () => record());
+    await act(async () => rows());
+    await screen.findByRole('link', { name: 'Case 1' });
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-b']));
+    expect(underHeading()).toContain('Source source-b');
+    expect(view.router.state.location.search).toBe('?status=closed&source=source-b');
   });
 });
 

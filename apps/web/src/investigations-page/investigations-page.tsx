@@ -234,14 +234,18 @@ export function InvestigationsPage() {
   const items = state.items;
   // an empty oversight list says nothing about the grants of a person who has investigations of their own
   const grants = useGrantCheck(signedIn && (state.all === 0 || (filters.oversight === true && state.items?.length === 0)) ? state.answer : undefined, state.loading);
-  // a record that names no source cannot stand beside work listed for the person: it is read again, once for each such answer
+  // a record that names no source cannot stand beside work listed for the person: one of the two is out of date, so what is held is dropped and both are read again
   const contradicted = signedIn && person?.sources.length === 0 && !state.loading && (state.all ?? 0) > 0;
-  const askedAgain = useRef<number | undefined>(undefined);
+  const granted = signedIn && (person?.sources.length ?? 0) > 0;
+  // once, until a record names a source again, so that two answers which keep disagreeing do not read for ever
+  const readOverContradiction = useRef(false);
   useEffect(() => {
-    if (!contradicted || askedAgain.current === state.answer) return;
-    askedAgain.current = state.answer;
-    reloadMe();
-  }, [contradicted, state.answer, reloadMe]);
+    if (granted) readOverContradiction.current = false;
+    if (!contradicted || readOverContradiction.current) return;
+    readOverContradiction.current = true;
+    listInvalidated();
+    invalidate();
+  }, [contradicted, granted, listInvalidated, invalidate]);
   const notGranted = grants.status === 'read' && person?.sources.length === 0;
   const emptyMessage = useRef<HTMLParagraphElement>(null);
   const { focusId, focusTaken } = { focusId: state.focusId, focusTaken: list.focusTaken };
