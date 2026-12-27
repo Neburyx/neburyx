@@ -20,16 +20,53 @@ const leftOut = <T>(whole: readonly T[], seen: readonly T[], key: (item: T) => s
   return whole.filter((item) => !shown.has(key(item)));
 };
 
-/** What was sent, with the kept ones in place of anything sent under their keys. */
-const beside = <T>(sent: readonly T[], kept: readonly T[], key: (item: T) => string): T[] => {
-  const taken = new Set(kept.map(key));
-  return [...sent.filter((item) => !taken.has(key(item))), ...kept];
+/** What was sent, with each kept item after the sent one it follows in `order`, else before the one it precedes, and in place of anything sent under its key. */
+const placed = <T>(order: readonly T[], sent: readonly T[], kept: readonly T[], key: (item: T) => string): T[] => {
+  const unplaced = new Map(kept.map((item) => [key(item), item]));
+  const taken = new Set(unplaced.keys());
+  const given = sent.filter((item) => !taken.has(key(item)));
+  const anchors = new Set(given.map(key));
+  const before = new Map<string, T[]>();
+  const after = new Map<string, T[]>();
+  let leading: T[] = [];
+  let last: string | undefined;
+  for (const item of order) {
+    const id = key(item);
+    const held = unplaced.get(id);
+    if (held !== undefined) {
+      unplaced.delete(id);
+      const followers = last === undefined ? leading : (after.get(last) ?? []);
+      followers.push(held);
+      if (last !== undefined) after.set(last, followers);
+    } else if (anchors.has(id)) {
+      if (last === undefined && leading.length > 0) {
+        before.set(id, leading);
+        leading = [];
+      }
+      last = id;
+    }
+  }
+  const merged = given.flatMap((item) => {
+    const id = key(item);
+    const around = [...(before.get(id) ?? []), item, ...(after.get(id) ?? [])];
+    before.delete(id);
+    after.delete(id);
+    return around;
+  });
+  return [...merged, ...leading, ...unplaced.values()];
 };
 
 /**
- * The stored items without those past the room that what is kept has, one document's worth, so that a stored draft cannot grow without end as what a person is shown changes. The newest of what is kept
- * goes: it is written after what was sent, so what has been kept longest is last.
+ * `placed` by the order of the named view the draft is based on, for what the view holds, and by the stored order for the rest. A save that restores what the view shows so restores the view, and the
+ * answer says it is saved as it would with nothing kept, also where an item was taken out and put back in between.
  */
+const beside = <T>(stored: readonly T[], sent: readonly T[], kept: readonly T[], key: (item: T) => string, view: readonly T[] = []): T[] => {
+  const viewed = new Set(view.map(key));
+  const rest = placed(stored, sent, kept.filter((item) => !viewed.has(key(item))), key);
+  return placed(view, rest, kept.filter((item) => viewed.has(key(item))), key);
+};
+
+/** The stored items without those past the room that what is kept has, one document's worth for each document, so that a stored draft cannot grow without end as what a person is shown changes. */
 function withinRoom(): <T>(stored: readonly T[], shown: readonly T[], key: (item: T) => string) => T[] {
   let room = MAX_DRAFT_DOCUMENT_BYTES;
   return <T>(stored: readonly T[], shown: readonly T[], key: (item: T) => string): T[] => {
@@ -48,7 +85,12 @@ function trimmed({ layout, queryContext }: Documents, seen: Documents): Document
   const nodes = inLayout(layout.nodes, seen.layout.nodes, nodeKey);
   const gone = new Set(leftOut(layout.nodes, nodes, nodeKey).map(nodeKey));
   const edges = inLayout(layout.edges, seen.layout.edges, edgeKey);
-  const groups = inLayout(layout.groups, seen.layout.groups, groupKey).map((group) => ({ ...group, members: group.members.filter((member) => !gone.has(nodeKey(member))) }));
+  // a group they were shown none of takes its room whole, and one they were shown part of by each member they were not
+  const groups = inLayout(layout.groups, seen.layout.groups, groupKey).map((group) => {
+    const shown = seen.layout.groups.find((candidate) => candidate.id === group.id);
+    const members = shown === undefined ? group.members : inLayout(group.members, shown.members, nodeKey);
+    return { ...group, members: members.filter((member) => !gone.has(nodeKey(member))) };
+  });
   const inContext = withinRoom();
   const { loaded, filters } = queryContext;
   const before = seen.queryContext;
@@ -69,10 +111,11 @@ function trimmed({ layout, queryContext }: Documents, seen: Documents): Document
 }
 
 /** The groups as sent, with what the person was not shown of the stored ones: a whole group, or the members of one. A shown node that was in a group they were not shown returns to it while it is still in none. */
-function keptGroups(whole: Layout, seen: Layout, sent: Layout): Pick<Layout, 'nodes' | 'groups'> {
+function keptGroups(whole: Layout, seen: Layout, sent: Layout, view: Layout | undefined): Pick<Layout, 'nodes' | 'groups'> {
   const hidden = new Set(leftOut(whole.nodes, seen.nodes, nodeKey).map(nodeKey));
   const ungrouped = new Set(sent.nodes.filter((node) => node.groupId === null).map(nodeKey));
   const groups = [...sent.groups];
+  const unsent: Group[] = [];
   const rejoined = new Map<string, string>();
   for (const group of whole.groups) {
     const shown = seen.groups.find((candidate) => candidate.id === group.id);
@@ -86,42 +129,49 @@ function keptGroups(whole: Layout, seen: Layout, sent: Layout): Pick<Layout, 'no
     if (members.length === 0) continue;
     const at = groups.findIndex((candidate) => groupKey(candidate) === group.id);
     const held = groups[at];
-    if (held === undefined) groups.push({ ...group, members: [...members] });
-    else groups[at] = { ...held, members: beside(held.members, members, nodeKey) };
+    if (held === undefined) unsent.push({ ...group, members: [...members] });
+    else groups[at] = { ...held, members: beside(group.members, held.members, members, nodeKey, view?.groups.find((candidate) => candidate.id === group.id)?.members) };
   }
-  return { nodes: sent.nodes.map((node) => ({ ...node, groupId: rejoined.get(nodeKey(node)) ?? node.groupId })), groups };
+  return { nodes: sent.nodes.map((node) => ({ ...node, groupId: rejoined.get(nodeKey(node)) ?? node.groupId })), groups: beside(whole.groups, groups, unsent, groupKey, view?.groups) };
 }
 
 /**
  * The draft to store when a person something is hidden from saves: what they sent, and beside it everything stored that they were not shown, unchanged, which what they sent cannot change. `seen` is the
- * stored draft as they were shown it, in stored references; `keep` passes the kept property filters by the rule every stored filter passes. Where nothing was left out, what was sent is what is stored.
+ * stored draft as they were shown it, in stored references; `keep` passes the kept property filters by the rule every stored filter passes. `view` is the named view the draft is based on, read for its order
+ * alone. Where nothing was left out, what was sent is what is stored.
  */
-export function keepLeftOut(stored: Documents, seen: Documents, sent: Documents, keep: (filters: QueryContext['filters']) => QueryContext['filters']): Documents {
+export function keepLeftOut(stored: Documents, seen: Documents, sent: Documents, keep: (filters: QueryContext['filters']) => QueryContext['filters'], view?: Documents): Documents {
   const whole = trimmed(stored, seen);
-  const { nodes, groups } = keptGroups(whole.layout, seen.layout, sent.layout);
-  const kept = <T>(stored: readonly T[], shown: readonly T[], given: readonly T[], key: (item: T) => string): T[] => beside(given, leftOut(stored, shown, key), key);
+  const { nodes, groups } = keptGroups(whole.layout, seen.layout, sent.layout, view?.layout);
+  const kept = <T>(stored: readonly T[], shown: readonly T[], given: readonly T[], key: (item: T) => string, order?: readonly T[]): T[] => beside(stored, given, leftOut(stored, shown, key), key, order);
+  const viewed = view?.queryContext;
   const before = whole.queryContext;
   const shownBefore = seen.queryContext;
   const given = sent.queryContext;
-  const keptProperties = keep({ ...before.filters, properties: [...leftOut(before.filters.properties, shownBefore.filters.properties, canonicalText)] }).properties;
+  // a property filter they set takes the place of one kept for the same property
+  const set = new Set(given.filters.properties.map(propertyKey));
+  const keptProperties = keep({ ...before.filters, properties: [...leftOut(before.filters.properties, shownBefore.filters.properties, canonicalText)] }).properties.filter((entry) => !set.has(propertyKey(entry)));
   return {
     layout: {
       ...sent.layout,
-      nodes: beside(nodes, leftOut(whole.layout.nodes, seen.layout.nodes, nodeKey), nodeKey),
-      edges: kept(whole.layout.edges, seen.layout.edges, sent.layout.edges, edgeKey),
+      nodes: kept(whole.layout.nodes, seen.layout.nodes, nodes, nodeKey, view?.layout.nodes),
+      edges: kept(whole.layout.edges, seen.layout.edges, sent.layout.edges, edgeKey, view?.layout.edges),
       groups,
     },
     queryContext: {
       ...given,
-      loaded: { nodes: kept(before.loaded.nodes, shownBefore.loaded.nodes, given.loaded.nodes, nodeKey), edges: kept(before.loaded.edges, shownBefore.loaded.edges, given.loaded.edges, edgeKey) },
-      expansions: kept(before.expansions, shownBefore.expansions, given.expansions, canonicalText),
+      loaded: {
+        nodes: kept(before.loaded.nodes, shownBefore.loaded.nodes, given.loaded.nodes, nodeKey, viewed?.loaded.nodes),
+        edges: kept(before.loaded.edges, shownBefore.loaded.edges, given.loaded.edges, edgeKey, viewed?.loaded.edges),
+      },
+      expansions: kept(before.expansions, shownBefore.expansions, given.expansions, canonicalText, viewed?.expansions),
       filters: {
         ...given.filters,
         // a stored time filter they were not shown stays until they set one of their own
         time: shownBefore.filters.time === null && given.filters.time === null ? before.filters.time : given.filters.time,
-        entityTypes: kept(before.filters.entityTypes, shownBefore.filters.entityTypes, given.filters.entityTypes, String),
-        relTypes: kept(before.filters.relTypes, shownBefore.filters.relTypes, given.filters.relTypes, String),
-        properties: beside(given.filters.properties, keptProperties, propertyKey),
+        entityTypes: kept(before.filters.entityTypes, shownBefore.filters.entityTypes, given.filters.entityTypes, String, viewed?.filters.entityTypes),
+        relTypes: kept(before.filters.relTypes, shownBefore.filters.relTypes, given.filters.relTypes, String, viewed?.filters.relTypes),
+        properties: beside(before.filters.properties, given.filters.properties, keptProperties, canonicalText, viewed?.filters.properties),
       },
     },
   };

@@ -390,6 +390,37 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     await app.close();
   });
 
+  it('leaves the draft as its named view holds it after a change they make and undo', async () => {
+    const { app, path, read, save, stored } = await restricted();
+    const view = await app.inject({ method: 'POST', url: `${path}/views`, headers: { 'if-match': `"${String((await read()).draft.version)}"` }, payload: { name: 'Mine', notes: null } });
+    expect(view.statusCode).toBe(201);
+    const documents = () => stored().map(({ layout, queryContext }) => ({ layout, queryContext }));
+    const before = documents();
+    const { layout, queryContext } = (await read()).draft;
+    const changes: Pick<Draft, 'layout' | 'queryContext'>[] = [
+      ...layout.nodes.map((changed) => ({ layout: { ...layout, nodes: layout.nodes.map((node) => (node === changed ? { ...node, pinned: !node.pinned } : node)) }, queryContext })),
+      ...queryContext.loaded.nodes.map((taken) => ({ layout, queryContext: { ...queryContext, loaded: { ...queryContext.loaded, nodes: queryContext.loaded.nodes.filter((node) => node !== taken) } } })),
+    ];
+    for (const change of changes) {
+      expect((await save(await read(), () => change)).statusCode).toBe(200);
+      expect((await save(await read(), () => ({ layout, queryContext }))).statusCode).toBe(200);
+      expect(documents()).toEqual(before);
+    }
+    await app.close();
+  });
+
+  it('keeps the stored items in their order where they save what they were shown under a mapping that has changed', async () => {
+    const work = await saved(words);
+    const mapping = mappingFor(words);
+    const app = await on(work, words, restriction, { mapping: { ...mapping, sources: mapping.sources.map((source) => ({ ...source, configHash: 'changed' })) } });
+    const documents = () => app.stored().map(({ layout, queryContext }) => ({ layout, queryContext }));
+    const before = documents();
+    expect((await app.save(await app.read())).statusCode).toBe(200);
+    expect(documents()).toEqual(before);
+    expect(app.stored().map((draft) => draft.mappingHash)).toEqual(['changed']);
+    await app.app.close();
+  });
+
   it('keeps a stored draft within the size of two documents, however often what they are shown changes', async () => {
     const work = await saved(words);
     const ids = manyOf(5).map(({ id }) => id);
@@ -401,7 +432,6 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     }
     const after = await whole(work, words);
     expect(Buffer.byteLength(JSON.stringify(after.queryContext))).toBeLessThan(2 * MAX_DRAFT_DOCUMENT_BYTES);
-    // what was kept longest stays
     expect(after.queryContext.loaded.nodes).toContainEqual({ t: words.hidden, id: 'S-900' });
     expect(after.queryContext.expansions.map((expansion) => expansion.from.id)).toContain(ids[0]);
   });

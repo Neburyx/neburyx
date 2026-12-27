@@ -9,6 +9,7 @@ import { viewChanged } from '../gate/planned-from.js';
 import type { PlannedFrom } from '../gate/types.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { InvestigationRow, InvestigationStore, LibraryReader, ListedInvestigation, StoredInvestigation } from '../db/investigations-repository.js';
+import type { ViewStore } from '../db/views-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { uuidv7 } from '../identity/uuid.js';
 import { canonicalText } from '../mapping/hash.js';
@@ -98,7 +99,7 @@ export const listPositionSchema = z.strictObject({ editedKey: z.string().regex(/
 
 export interface InvestigationServiceDeps {
   readonly cursors: CursorCodec;
-  readonly store: InvestigationStore;
+  readonly store: InvestigationStore & Pick<ViewStore, 'readNamedViewDocuments'>;
   readonly entities: EntityReader;
   readonly mapping: MappingModel;
   readonly access: SourceAccess;
@@ -410,8 +411,11 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     // only what they would be shown of what they send is stored, so nothing they send adds to what is kept beside their work
     const given = onlySeen(sent, found);
     // a save of what they were shown stores what is stored, so it answers as it would with nothing kept beside their work
-    const unchanged = mappingHash === stored.draft.mappingHash && canonicalText(given) === canonicalText(shownBefore);
-    const documents = unchanged ? whole : keepLeftOut(whole, shownBefore, given, (filters) => deps.references.keptFilters(row.sourceId, filters));
+    const asShown = canonicalText(given) === canonicalText(shownBefore);
+    const unchanged = asShown && mappingHash === stored.draft.mappingHash;
+    const { basedOnViewId } = stored.draft;
+    const view = asShown || basedOnViewId === null ? undefined : await deps.store.readNamedViewDocuments(row.id, basedOnViewId, principal.id);
+    const documents = unchanged ? whole : keepLeftOut(whole, shownBefore, given, (filters) => deps.references.keptFilters(row.sourceId, filters), view === undefined ? undefined : documentsOf(view));
     return { documents, basis: basisOf(documents, onlySeen(projected(row, documents, mappingHash, restricted).documents, seen)) };
   }
 
