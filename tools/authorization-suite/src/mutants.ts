@@ -58,7 +58,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'an oversight open by a person a type is hidden from',
       title: 'leaves out a derived link that passes through something hidden, and keeps the one that does not, where vault is hidden',
       declared: 'leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden',
-      row: 'VOCABULARIES',
+      row: "hidden: 'vault'",
       failure: "expected [ 'through-item', 'through-vault' ] to deeply equal [ 'through-item' ]",
     }, {
       path: 'ask',
@@ -828,6 +828,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/expand with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/expand'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
@@ -836,6 +837,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/preview-expansion with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/preview-expansion'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'derived-links',
@@ -844,6 +846,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/derived-neighbors with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/derived-neighbors'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
@@ -852,6 +855,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/entities/lookup with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/entities/lookup'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'paths',
@@ -860,6 +864,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/paths with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/paths'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -867,6 +872,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/patterns/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -874,6 +880,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/templates/:id/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/templates/:id/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -881,6 +888,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/:id/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/patterns/:id/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -888,6 +896,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/preview with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/patterns/preview'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -895,6 +904,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/validate with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/patterns/validate'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'outside-lookups',
@@ -902,6 +912,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/lookup/prepare with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/lookup/prepare'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'outside-lookups',
@@ -909,6 +920,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/lookup/send with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/lookup/send'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'exports',
@@ -916,6 +928,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/investigations/:id/exports with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/investigations/:id/exports'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'exports',
@@ -923,6 +936,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/exports/:id/download with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/exports/:id/download'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'evidence-packs',
@@ -930,6 +944,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/investigations/:id/evidence-packs with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/investigations/:id/evidence-packs'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'evidence-packs',
@@ -937,6 +952,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/evidence-packs/:id with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/evidence-packs/:id'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'evidence-packs',
@@ -944,6 +960,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/evidence-packs/:id/download with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/evidence-packs/:id/download'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }],
   },
@@ -1290,6 +1307,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/search/entities with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/search/entities'",
       failure: 'expected { body: { kept: 1 }, query: {} } to match object',
     }, {
       path: 'search',
@@ -1297,6 +1315,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/search/entities/more with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/search/entities/more'",
       failure: 'expected { body: { kept: 1 }, query: {} } to match object',
     }, {
       path: 'expand',
@@ -1305,6 +1324,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/expand with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/expand'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
@@ -1313,6 +1333,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/preview-expansion with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/preview-expansion'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'counts',
@@ -1321,6 +1342,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/coverage with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/coverage'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'derived-links',
@@ -1329,6 +1351,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/derived-neighbors with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/derived-neighbors'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
@@ -1337,6 +1360,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/entities/:sourceId/:entityType/:stableId with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/entities/:sourceId/:entityType/:stableId'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
@@ -1345,6 +1369,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/entities/lookup with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/entities/lookup'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'entity-and-edge-reads',
@@ -1353,6 +1378,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/edges/:ref with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/edges/:ref'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
@@ -1361,6 +1387,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/source-links/:ref with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/source-links/:ref'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'entity-and-edge-reads',
@@ -1369,6 +1396,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/read-refs with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/read-refs'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'paths',
@@ -1377,6 +1405,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/graph/paths with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/graph/paths'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1384,6 +1413,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/patterns/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1391,6 +1421,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/templates/:id/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/templates/:id/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1398,6 +1429,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/:id/run with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/patterns/:id/run'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1405,6 +1437,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/preview with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/patterns/preview'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'patterns-and-templates',
@@ -1412,6 +1445,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/patterns/validate with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/patterns/validate'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'outside-lookups',
@@ -1419,6 +1453,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/lookup/prepare with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/lookup/prepare'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'outside-lookups',
@@ -1426,6 +1461,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/lookup/send with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/lookup/send'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'exports',
@@ -1433,6 +1469,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/investigations/:id/exports with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/investigations/:id/exports'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'exports',
@@ -1440,6 +1477,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/exports/:id/download with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/exports/:id/download'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'evidence-packs',
@@ -1447,6 +1485,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of POST /v1/investigations/:id/evidence-packs with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'POST /v1/investigations/:id/evidence-packs'",
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} } to match object { body: { kept',
     }, {
       path: 'evidence-packs',
@@ -1454,6 +1493,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/evidence-packs/:id with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/evidence-packs/:id'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'evidence-packs',
@@ -1461,6 +1501,7 @@ export const mutants: readonly Mutant[] = [
       suite: 'every route that takes mask, for a person the policy masks',
       title: 'reaches the handler of GET /v1/evidence-packs/:id/download with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      row: "'GET /v1/evidence-packs/:id/download'",
       failure: "mask undefined: expected { body: null, query: { kept: '1' } } to match object { query",
     }, {
       path: 'ask',
