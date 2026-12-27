@@ -10,6 +10,7 @@ import type { MappingModel, SourceModel } from '../mapping/model.js';
 import { isRevealed } from '../masking/reveal-permit.js';
 import type { RequestLimiter } from '../rate/request-limiter.js';
 import type { AuditEvent, AuditSink, Principal, Seams } from '../seams/seams.js';
+import { faultsWhenUnanswered } from '../seams/work-person.js';
 import { holdDecision } from '../gate/one-decision.js';
 import { noteSourceOf } from '../identity/request-sources.js';
 
@@ -175,7 +176,7 @@ export function createSourceAccess(deps: { readonly mapping: MappingModel; reado
     const source = deps.mapping.sources.find((candidate) => candidate.id === call.sourceId);
     // asked for an ID no source has too, so that a policy that fails answers both alike
     const decision = await decisionOn(call);
-    if (call.unanswered === 'fault' && !decision.allowed && decision.reason === 'policy-unavailable') {
+    if (faultsWhenUnanswered(call.unanswered) && !decision.allowed && decision.reason === 'policy-unavailable') {
       deps.logger.warn({ event: 'identity.source_check_failed', traceId: call.traceId }, 'whether the person may read the source could not be read; the request is not run');
       throw new AppError('INTERNAL_ERROR');
     }

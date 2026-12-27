@@ -34,6 +34,9 @@ export function asWorkFor<T>(person: PersonNow, work: () => T): T {
   return working.run(person, work);
 }
 
+/** Whether a read the policy could not answer for ends as a fault: where the caller asks for it, and always in work that outlives its request, which records no refusal that nobody decided. */
+export const faultsWhenUnanswered = (asked: 'fault' | undefined): boolean => asked === 'fault' || working.getStore() !== undefined;
+
 /** For a read the application makes as itself on behalf of such work: refused as the work's own reads would be. Outside such work there is no one to ask about. */
 export async function checkWorkPerson(): Promise<void> {
   await working.getStore()?.();

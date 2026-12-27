@@ -227,11 +227,8 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           };
           // one for the request, shared by every gate built for its work: access lost under one is lost under all of them
           const workPerson = mount.currentPrincipal === undefined ? undefined : unchangedPerson(principal, mount.currentPrincipal);
-          const gateForWork = (traceId: string, signal: AbortSignal): RequestGate => {
-            const built = gateOf(principal, traceId, signal);
-            if (workPerson === undefined) return built;
-            return currentGate(built, { person: workPerson, gateOf: (person) => gateOf(person, traceId, signal) });
-          };
+          const gateForWork = (traceId: string, signal: AbortSignal): RequestGate =>
+            currentGate(gateOf(principal, traceId, signal), { person: workPerson ?? (() => Promise.resolve(principal)), gateOf: (person) => gateOf(person, traceId, signal) });
           // nothing of the answer, a part of a stream or a stored one included, leaves for access the person no longer has
           const release = mount.release?.of(request);
           if (route.refusalAction !== undefined) release?.actsAs(route.refusalAction);

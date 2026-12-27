@@ -215,3 +215,47 @@ describe('a waiting run whose source the policy cannot decide on', () => {
     await rig.stop();
   });
 });
+
+describe('a run the policy stops answering for while its steps run', () => {
+  it('stops with a fault whichever decision is the first not made: nothing more is read, and no refusal or lost access is recorded', { timeout: 120_000 }, async () => {
+    const [pack] = PACKS;
+    if (pack === undefined) throw new Error('no pack');
+    const base = communitySeams().policy;
+    const wrong: unknown[] = [];
+    let during = 0;
+    for (let allowed = 0, unanswered = true; unanswered; allowed += 1) {
+      const made = { left: Number.POSITIVE_INFINITY, failed: false, reads: 0 };
+      let reads = (): number => 0;
+      const policy = {
+        ...base,
+        authorizeSource: (request: Parameters<typeof base.authorizeSource>[0]) => {
+          if (made.left-- > 0) return base.authorizeSource(request);
+          if (!made.failed) made.reads = reads();
+          made.failed = true;
+          return Promise.resolve({ allowed: false, reason: 'policy-unavailable' }) as ReturnType<typeof base.authorizeSource>;
+        },
+      };
+      const rig = await packRig(pack, {}, undefined, undefined, { policy });
+      reads = () => rig.gateCalls.length;
+      rig.gateCalls.length = 0;
+      made.left = allowed;
+      const started = await rig.app.app.inject({ method: 'POST', url: rig.url, headers: { 'content-type': 'application/json', 'idempotency-key': 'agent-run-policy-fault-1' }, payload: { sourceId: rig.source.id, selection: [entityViewKey({ sourceId: rig.source.id, entityType: rig.shape.anchor.type, stableId: 'S-1' })] } });
+      const runId = started.statusCode === 200 ? (started.json() as { runId: string }).runId : undefined;
+      if (runId !== undefined) await vi.waitFor(() => expect(['running', 'waiting']).not.toContain(rig.store.rows.get(runId)?.state), { timeout: 10_000, interval: 5 });
+      unanswered = made.failed;
+      const row = runId === undefined ? undefined : rig.store.rows.get(runId);
+      const denied = [...rig.durable, ...rig.app.events].filter((event) => event.result === 'denied').map((event) => event.action);
+      const lost = JSON.stringify(rig.durable).includes('access-lost');
+      if (runId === undefined) {
+        if (started.statusCode !== 500 || denied.length > 0) wrong.push({ allowed, start: started.statusCode, denied });
+      } else if (made.failed) {
+        during += 1;
+        const more = rig.gateCalls.length - made.reads;
+        if (denied.length > 0 || lost || more > 0 || row?.state !== 'failed' || row.cause !== 'dispatch-error') wrong.push({ allowed, state: row?.state, cause: row?.cause, denied, lost, more });
+      }
+      await rig.stop();
+    }
+    expect(during).toBeGreaterThan(0);
+    expect(wrong).toEqual([]);
+  });
+});

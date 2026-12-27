@@ -9,7 +9,7 @@ import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/na
 import { holdDecision } from './one-decision.js';
 import { viewChanged } from './planned-from.js';
 import { isRevealed } from '../masking/reveal-permit.js';
-import { personOfRead } from '../seams/work-person.js';
+import { faultsWhenUnanswered, personOfRead } from '../seams/work-person.js';
 import { readAuditOf, type AuditEvent, type ReadRole } from '../seams/seams.js';
 import { auditResultFor, FALLBACK_AUDIT_ACTION } from './audit.js';
 import { authorizeRequest } from './authorize.js';
@@ -83,7 +83,7 @@ async function resolveContext(deps: GateDeps, request: InternalRequest, system: 
   const principal = system ? request.principal : await personOfRead(request.principal);
   // decided before the validate stage, which refuses a request that could use a masked property as an oracle
   const decision = system ? undefined : await decisionFor(deps, { ...request, principal });
-  if (request.unanswered === 'fault' && decision?.allowed === false && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
+  if (faultsWhenUnanswered(request.unanswered) && decision?.allowed === false && decision.reason === 'policy-unavailable') throw new AppError('INTERNAL_ERROR');
   if (decision?.allowed === true) noteSourceOf(principal, request.sourceId, deps.catalog.find(request.templateId)?.auditAction ?? FALLBACK_AUDIT_ACTION);
   // a refused decision refuses the read at authorize; until then it is masked
   const policyMasks = decision !== undefined && (!decision.allowed || decision.maskSensitive);
