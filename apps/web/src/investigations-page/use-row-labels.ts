@@ -22,10 +22,10 @@ interface ReadLabel {
 
 /**
  * Reads the labels of the starting entities of the rows shown, one call for each source, after the rows are drawn. Only rows not asked for before are read, a row of a source that is removed or
- * re-pointed is not, and an answer that comes after the filters changed is dropped, its rows being asked for again if they are still shown. A label is given only while the record gives its source the
+ * re-pointed is not, nor one that may not be asked about, and an answer that comes after the filters changed is dropped, its rows being asked for again if they are still shown. A label is given only while the record gives its source the
  * access it was read under, and is read again under another. Nothing is written back, and a failure leaves the row as it is until the list is read again.
  */
-export function useRowLabels(client: ApiClient, items: readonly Labelled[] | undefined, listKey: string, grantsLost: number): Labels {
+export function useRowLabels<Row extends Labelled>(client: ApiClient, items: readonly Row[] | undefined, listKey: string, grantsLost: number, mayAsk: (item: Row) => boolean): Labels {
   const [labels, setLabels] = useState<ReadonlyMap<string, ReadLabel & { readonly sourceId: string }>>(new Map());
   const [dropped, setDropped] = useState(0);
   const asked = useRef(new Set<string>());
@@ -35,6 +35,8 @@ export function useRowLabels(client: ApiClient, items: readonly Labelled[] | und
   const readUnder = useReadUnder();
   const under = useRef(readUnder);
   under.current = readUnder;
+  const admitted = useRef<(item: Row) => boolean>(mayAsk);
+  admitted.current = mayAsk;
   const known = useRef(labels);
   known.current = labels;
   /** The answers the record was read again for, each once: a server that goes on answering otherwise is not asked about for ever. */
@@ -58,7 +60,7 @@ export function useRowLabels(client: ApiClient, items: readonly Labelled[] | und
       const read = known.current.get(key);
       // a label read under another access is asked for again
       if (read !== undefined && under.current.moved(read.sourceId, read.access)) asked.current.delete(key);
-      if (asked.current.has(key)) continue;
+      if (asked.current.has(key) || !admitted.current(item)) continue;
       asked.current.add(key);
       bySource.set(item.sourceId, [...(bySource.get(item.sourceId) ?? []), item]);
     }

@@ -620,4 +620,50 @@ describe('the list of investigations, when access changes', () => {
     await act(async () => release());
     expect(await screen.findAllByText('Label E-1')).not.toHaveLength(0);
   });
+
+  it('asks again for a page that arrives under access the person has no longer, and asks no source about its rows', async () => {
+    const state = createClientState();
+    let tags: typeof TAGS = TAGS;
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const readRefs = vi.fn(pagedClient(rows()).client.readRefs);
+    const { client, listInvestigationPage } = list(
+      () => tags,
+      () => ({ readRefs }),
+    );
+    const answer = listInvestigationPage.getMockImplementation()!;
+    listInvestigationPage.mockImplementationOnce(async (query) => {
+      const old = await answer(query);
+      await gate;
+      return old;
+    });
+    renderApp('/investigations', client, state);
+    const record = heldRecord(state);
+    await record.change(OTHER_ALLOWANCE);
+    tags = OTHER_ALLOWANCE;
+    expect(readRefs).not.toHaveBeenCalled();
+    await act(async () => release());
+    expect(await screen.findByRole('link', { name: 'Case 1' })).toBeTruthy();
+    expect(listInvestigationPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a title typed and not sent while its row is covered', async () => {
+    const state = createClientState();
+    renderApp('/investigations', list(() => TAGS).client, state);
+    const record = heldRecord(state);
+    await screen.findByRole('link', { name: 'Case 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Case 1' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    const name = () => within(screen.getByRole('dialog')).getByRole('textbox');
+    await userEvent.clear(name());
+    await userEvent.type(name(), 'Typed by hand');
+    await record.change(undefined);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await record.change(TAGS);
+    expect((name() as HTMLInputElement).value).toBe('Typed by hand');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await record.change(undefined);
+    await record.change(TAGS);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

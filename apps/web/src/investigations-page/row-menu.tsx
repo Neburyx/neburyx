@@ -32,15 +32,17 @@ export interface RowMenuProps {
   readonly onGone: (item: InvestigationListItem) => void;
   /** The list may be out of date (the row changed elsewhere): read it again. */
   readonly onStale: () => void;
+  /** The titles typed and not sent, by investigation: a row covered or read again takes its menu down, and its dialog comes back with it. */
+  readonly renames: Map<string, string>;
 }
 
 /** The "···" menu of one row: Open, then what the investigation's status allows (Rename, Close, Reopen, Archive), and Delete; a change shows on the row from the server's answer. */
-export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotice, onDeleted, onGone, onStale }: RowMenuProps) {
+export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotice, onDeleted, onGone, onStale, renames }: RowMenuProps) {
   const navigate = useNavigate();
   const workspace = useClientStateWhenProvided();
   const viewOnly = useViewOnlyWhenProvided();
   const [busy, setBusy] = useState(false);
-  const [renaming, setRenaming] = useState(false);
+  const [renaming, setRenaming] = useState(() => renames.has(item.id));
   const [deleting, setDeleting] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const busyNow = useRef(false);
@@ -127,6 +129,7 @@ export function RowMenu({ item, client, statusFilter, onChanged, onLeft, onNotic
           refresh={refresh}
           onReadOnlyRefusal={() => void refresh()}
           onClose={() => setRenaming(false)}
+          draft={{ value: renames.get(item.id), keep: (value) => (value === undefined ? void renames.delete(item.id) : void renames.set(item.id, value)) }}
         />
       ) : null}
       {deleting && !viewOnly ? (

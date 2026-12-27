@@ -121,6 +121,8 @@ export interface InvestigationList {
   readonly dropRows: () => void;
   /** Whether a row's words may be drawn under the access the person has now; a row that may not is covered until the list is read again. */
   readonly mayDraw: (row: ListRow) => boolean;
+  /** Whether a source may be asked about a row. */
+  readonly mayAsk: (row: ListRow) => boolean;
   readonly reread: () => void;
 }
 
@@ -214,10 +216,11 @@ export function useInvestigationList(client: ApiClient, filters: ListFilters, he
     });
   }, [readPage, startOver, onInvalidated]);
 
-  const { mayDraw, reread } = useSavedRows(state.items, loadFirst);
+  const { mayDraw, mayAsk, reread } = useSavedRows(state.items, loadFirst);
 
   return {
     mayDraw,
+    mayAsk,
     reread,
     // the rows of the other list are never drawn, not even before the new read starts
     state: switchedTo(state, oversight),

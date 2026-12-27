@@ -48,7 +48,7 @@ export function CoveredRow({ columns, onRetry }: { readonly columns: number; rea
   );
 }
 
-export interface InvestigationsTableProps extends Pick<RowMenuProps, 'onChanged' | 'onLeft' | 'onNotice' | 'client' | 'statusFilter' | 'onDeleted' | 'onGone' | 'onStale'> {
+export interface InvestigationsTableProps extends Pick<RowMenuProps, 'onChanged' | 'onLeft' | 'onNotice' | 'client' | 'statusFilter' | 'onDeleted' | 'onGone' | 'onStale' | 'renames'> {
   readonly items: readonly ListRow[];
   readonly profiles: ReadonlyMap<string, SourceProfile>;
   readonly labels: Labels;

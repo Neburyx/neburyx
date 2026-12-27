@@ -51,7 +51,10 @@ function onMadeOutOfDate(state: ClientState, rows: () => readonly Made[], heed: 
  * Whether a row of a list of saved work may be drawn: its title is its source's words. The list is asked for again once the access a row was read under is no longer given. A row of the list of everyone's work
  * names no access and is not read under the person's own, so it is drawn as the server answers it.
  */
-export function useSavedRows(rows: readonly { readonly sourceId: string }[] | undefined, readAgain: () => void): { readonly mayDraw: (row: { readonly sourceId: string }) => boolean; readonly reread: () => void } {
+export function useSavedRows(
+  rows: readonly { readonly sourceId: string }[] | undefined,
+  readAgain: () => void,
+): { readonly mayDraw: (row: { readonly sourceId: string }) => boolean; readonly mayAsk: (row: { readonly sourceId: string }) => boolean; readonly reread: () => void } {
   const state = useClientStateWhenProvided();
   const listed = useListedRows();
   const latest = useRef({ rows, readAgain });
@@ -64,8 +67,26 @@ export function useSavedRows(rows: readonly { readonly sourceId: string }[] | un
       () => latest.current.readAgain(),
     );
   }, [state]);
+  /** The pages that arrived under other access, each asked for again once: the record moved before they were here, so it does not move for them. */
+  const late = useRef(new Set<string>());
+  useEffect(() => {
+    if (state === undefined) return;
+    const access = heldAccessOf(state);
+    if (!access.watched()) return;
+    for (const row of rows ?? []) {
+      const now = tagsKeyOf(access.tagsOf(row.sourceId));
+      const read = tagsKeyOf(heldUnderOf(row));
+      const mismatch = `${row.sourceId}\u0000${now ?? ''}\u0000${read ?? ''}`;
+      if ('access' in row || now === undefined || now === read || late.current.has(mismatch)) continue;
+      late.current.add(mismatch);
+      latest.current.readAgain();
+      return;
+    }
+  }, [state, rows]);
   return {
     mayDraw: (row) => 'access' in row || listed.mayDraw(row, true),
+    // a read of a source about a row is the person's own, whoever's the row is
+    mayAsk: (row) => state === undefined || ('access' in row ? heldAccessOf(state).offerable(row.sourceId) : listed.mayDraw(row, true)),
     reread: () => {
       listed.reread();
       latest.current.readAgain();

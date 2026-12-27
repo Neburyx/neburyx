@@ -112,6 +112,7 @@ export function InvestigationsPage() {
   }, []);
   // the page is inert while the drawer is open: the focus goes back to the row once the drawer has gone
   const lastOpener = useRef<HTMLElement | undefined>(undefined);
+  const renames = useRef(new Map<string, string>()).current;
   // a list read again may no longer hold the open pack
   const drawerGone = openPack !== undefined && packs.state.rows !== undefined && !packs.state.rows.some((row) => row.id === openPack.packId);
   useEffect(() => {
@@ -209,7 +210,7 @@ export function InvestigationsPage() {
   const [grantsLost, setGrantsLost] = useState(0);
   const profiles = useSourceProfiles(client, state.items, grantsLost);
   // a deleted investigation is not read from its source, so its row carries no label
-  const labels = useRowLabels(client, filters.deleted === true ? undefined : state.items, JSON.stringify([filters.status, filters.sourceId, filters.text, filters.oversight]), grantsLost);
+  const labels = useRowLabels(client, filters.deleted === true ? undefined : state.items, JSON.stringify([filters.status, filters.sourceId, filters.text, filters.oversight]), grantsLost, list.mayAsk);
 
   const changeFilters = useCallback(
     (next: ListFilters): void => {
@@ -447,6 +448,7 @@ export function InvestigationsPage() {
               list.retry();
             }}
             onStale={list.retry}
+            renames={renames}
           />
           )}
           {state.nextCursor === null ? null : (

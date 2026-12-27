@@ -42,6 +42,8 @@ export interface RenameDialogViewProps {
   /** Called when a rename is refused because the investigation is closed or archived, after the caller's copy was refreshed. */
   readonly onReadOnlyRefusal: () => void;
   readonly onClose: () => void;
+  /** Keeps what is typed where the dialog can be taken down under it, so the next one starts with it. */
+  readonly draft?: { readonly value: string | undefined; readonly keep: (value: string | undefined) => void };
 }
 
 /** The "Rename investigation" dialog of the investigation on screen. */
@@ -64,10 +66,14 @@ export function RenameDialog({ client, onClose }: { readonly client: ApiClient; 
 }
 
 /** One name, validated as the server does, with the server's own message when the change is refused. */
-export function RenameDialogView({ client, target, onRenamed, begin: beginRequest, refresh, onReadOnlyRefusal, onClose }: RenameDialogViewProps) {
+export function RenameDialogView({ client, target, onRenamed, begin: beginRequest, refresh, onReadOnlyRefusal, onClose, draft }: RenameDialogViewProps) {
   const record = target;
   const investigationId = target.id;
-  const [title, setTitle] = useState(record.title);
+  const [title, setTitle] = useState(draft?.value ?? record.title);
+  const close = (): void => {
+    draft?.keep(undefined);
+    onClose();
+  };
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'none' });
   const dialog = useRef<HTMLDivElement>(null);
@@ -98,7 +104,7 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
     setSending(false);
     if (result.ok) {
       onRenamed(result.value.investigation, ticket);
-      onClose();
+      close();
       return;
     }
     if (isReadOnlyRefusal(result.failure)) onReadOnlyRefusal();
@@ -114,7 +120,7 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      close();
       return;
     }
     if (event.key !== 'Tab') return;
@@ -144,7 +150,7 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
           <h2 id={headingId} className="sheet-heading">
             {RENAME_TITLE}
           </h2>
-          <button type="button" className="sheet-close" aria-label="Close" onClick={onClose}>
+          <button type="button" className="sheet-close" aria-label="Close" onClick={close}>
             <UiIcon name="close" />
           </button>
         </div>
@@ -159,6 +165,7 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
             aria-invalid={shownProblem === undefined ? undefined : true}
             onChange={(event) => {
               setTitle(event.target.value);
+              draft?.keep(event.target.value === record.title ? undefined : event.target.value);
               setOutcome({ kind: 'none' });
             }}
           />
@@ -192,7 +199,7 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
             </p>
           )}
           <div className="rename-actions">
-            <button type="button" className="secondary" onClick={onClose}>
+            <button type="button" className="secondary" onClick={close}>
               {CANCEL}
             </button>
             <button type="submit" className="primary" disabled={!canSend}>
