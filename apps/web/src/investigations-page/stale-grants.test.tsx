@@ -403,7 +403,7 @@ describe('a record asked for before the list that came after it', () => {
 });
 
 /** A person whose Open list counts nothing, so their record is read again, and who has one closed investigation. */
-function countingNothingOpen(record: (read: number) => Promise<ReturnType<typeof personOf>> | ReturnType<typeof personOf>, closed: () => Promise<void>): ApiClient {
+function countingNothingOpen(record: (read: number) => Promise<ReturnType<typeof personOf>> | ReturnType<typeof personOf> | typeof unreachable, closed: () => Promise<void>): ApiClient {
   const parts = signedInClient(rowsOf(1, () => ({ status: 'closed' })));
   let reads = 0;
   return {
@@ -417,6 +417,29 @@ function countingNothingOpen(record: (read: number) => Promise<ReturnType<typeof
     },
   };
 }
+
+describe('a record read over a contradiction that fails', () => {
+  it('is read again at the next change of filters, so that the sidebar stops saying that no source is granted', async () => {
+    let reads = 0;
+    const client = countingNothingOpen(
+      (read) => {
+        reads = read;
+        if (read === 2) return personOf();
+        return read === 3 ? unreachable : personOf('source-a');
+      },
+      async () => undefined,
+    );
+    const view = renderApp('/investigations', client);
+    await screen.findByText('No source is granted to you');
+    await act(async () => void (await view.router.navigate('/investigations?status=closed')));
+    await screen.findByRole('link', { name: 'Case 1' });
+    await waitFor(() => expect(reads).toBe(3));
+    await act(async () => void (await view.router.navigate('/investigations?status=closed&q=Case')));
+    await screen.findByRole('link', { name: 'Case 1' });
+    await waitFor(() => expect(sourceOptions()).toEqual(['All sources', 'Source source-a']));
+    expect(screen.getByRole('region', { name: 'Source' }).textContent).not.toContain('No source granted');
+  });
+});
 
 describe('a record that names no source, confirmed, beside work listed before', () => {
   it('leaves no row or count of that list, also when the read in its place fails', async () => {

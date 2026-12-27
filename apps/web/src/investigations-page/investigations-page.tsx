@@ -237,15 +237,15 @@ export function InvestigationsPage() {
   // a record that names no source cannot stand beside work listed for the person: one of the two is out of date, so what is held is dropped and both are read again
   const contradicted = signedIn && person?.sources.length === 0 && !state.loading && (state.all ?? 0) > 0;
   const granted = signedIn && (person?.sources.length ?? 0) > 0;
-  // once, until a record names a source again, so that two answers which keep disagreeing do not read for ever
-  const readOverContradiction = useRef(false);
+  // once for the filters shown, or again once a record has named a source: two answers which keep disagreeing do not read for ever, and a read that failed is tried again
+  const readOverContradiction = useRef<ListFilters | undefined>(undefined);
   useEffect(() => {
-    if (granted) readOverContradiction.current = false;
-    if (!contradicted || readOverContradiction.current) return;
-    readOverContradiction.current = true;
+    if (granted) readOverContradiction.current = undefined;
+    if (!contradicted || readOverContradiction.current === filters) return;
+    readOverContradiction.current = filters;
     listInvalidated();
     invalidate();
-  }, [contradicted, granted, listInvalidated, invalidate]);
+  }, [contradicted, granted, filters, listInvalidated, invalidate]);
   const notGranted = grants.status === 'read' && person?.sources.length === 0;
   const emptyMessage = useRef<HTMLParagraphElement>(null);
   const { focusId, focusTaken } = { focusId: state.focusId, focusTaken: list.focusTaken };
