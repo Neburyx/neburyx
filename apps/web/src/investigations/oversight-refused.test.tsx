@@ -4,9 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MeResponse, OversightListItem, OversightListResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiFailure, ApiResult } from '../api/client.js';
 import { pagedClient, rowsOf } from '../investigations-page/page-fixtures.js';
+import { useReloadMeWhenProvided } from '../shell/shell-data.js';
 import { createClientState } from '../state/client-state.js';
 import { renderApp, stubFactory } from '../test-utils.js';
-import { noteDropped } from './dropped.js';
+import { createSlotRegistry } from '../workspace/slots.js';
 import { NOT_FOUND_TITLE, REFUSED_SOURCE_TITLE } from './messages.js';
 import { oversightOf, reviewer, THEIRS } from './oversight-test-data.js';
 import { INVESTIGATION_B } from './test-data.js';
@@ -212,44 +213,68 @@ describe('access lost while oversight is on screen', () => {
     noRefusal();
   });
 
+  /** Has the person's record read again, as any refused request of the page does. */
+  function Reread() {
+    return <button onClick={useReloadMeWhenProvided()}>Read my record again</button>;
+  }
+
   const opened = async () => {
     const kit = server();
     kit.world.open = { ok: true, value: oversightOf(THEIRS.investigation) };
-    const view = render(kit.client);
+    const slots = createSlotRegistry();
+    slots.register('floating', Reread);
+    const state = createClientState();
+    const view = renderApp('/investigations?oversight=1', kit.client, state, slots, stubFactory().create);
     await choose();
     await screen.findByRole('heading', { name: 'Their case', level: 1 });
-    return { kit, ...view };
+    const reread = async (): Promise<void> => userEvent.click(screen.getByRole('button', { name: 'Read my record again' }));
+    return { kit, ...view, state, reread };
   };
 
-  it('drops an open workspace and shows the not-found page when the role is found to be gone', async () => {
-    const { kit, state } = await opened();
-    kit.loseRole();
-    kit.world.open = failure('ACCESS_DENIED');
-    act(() => noteDropped(state, INVESTIGATION_B));
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+  /** Holds the answer of every later open until it is given. */
+  const holdOpen = (kit: ReturnType<typeof server>) => {
+    let answer: (value: typeof kit.world.open) => void = () => undefined;
+    kit.world.open = new Promise<typeof kit.world.open>((resolve) => (answer = resolve)) as unknown as typeof kit.world.open;
+    return (value: typeof kit.world.open): void => answer(value);
+  };
+
+  const nothingOfIt = (state: ReturnType<typeof createClientState>): void => {
     expect(state.investigation.getState().id).toBeNull();
     expect(screen.queryByText('Their case')).toBeNull();
+  };
+
+  it('drops an open workspace and shows the not-found page when the record says the role is gone, the grant unchanged', async () => {
+    const { kit, state, reread } = await opened();
+    kit.loseRole();
+    const asked = kit.asked.length;
+    await reread();
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    nothingOfIt(state);
+    expect(kit.asked.slice(asked)).toEqual([]);
   });
 
   it('keeps showing one whose source was removed from the configuration while the grant is held', async () => {
-    const { kit, state } = await opened();
+    const { kit, state, reread } = await opened();
     kit.loseSource();
     kit.world.open = { ok: true, value: oversightOf(THEIRS.investigation, { investigation: { ...oversightOf(THEIRS.investigation).investigation, sourceState: 'removed' } }) };
-    act(() => noteDropped(state, INVESTIGATION_B));
+    await reread();
     await waitFor(() => expect(state.investigation.getState().record?.sourceState).toBe('removed'));
     await screen.findByRole('heading', { name: 'Their case', level: 1 });
     expect(screen.queryByRole('heading', { name: NOT_FOUND_TITLE })).toBeNull();
     noRefusal();
   });
 
-  it('drops an open workspace and shows the not-found state, not the refusal of a chosen row, when the grant is found to be gone', async () => {
-    const { kit, state } = await opened();
+  it('takes an open workspace off the screen before the next answer is here, and shows the not-found state, not the refusal of a chosen row, when the record says the grant is gone', async () => {
+    const { kit, state, reread } = await opened();
     kit.loseSource();
-    kit.world.open = failure('NOT_FOUND');
-    act(() => noteDropped(state, INVESTIGATION_B));
+    const answer = holdOpen(kit);
+    const asked = kit.asked.length;
+    await reread();
+    await waitFor(() => expect(kit.asked.slice(asked)).toContain(`oversight ${INVESTIGATION_B}`));
+    nothingOfIt(state);
+    await act(async () => answer(failure('NOT_FOUND')));
     await notFound();
     noRefusal();
-    expect(state.investigation.getState().id).toBeNull();
-    expect(screen.queryByText('Their case')).toBeNull();
+    nothingOfIt(state);
   });
 });
