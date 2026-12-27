@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_CLEAR_OUTCOME_HEADER, assistantChatLookupResponseSchema, assistantThreadListResponseSchema, ASSISTANT_CLEAR_OUTCOME_UNKNOWN, ASSISTANT_REFUSAL_SENTENCES, assistantThreadResponseSchema, assistantTurnAnswerSchema, type AuditCounts, type AuditEvent, type AuditSink, type RecordJob, type RecordQueue } from '@neburyx/contracts';
+import { ASSISTANT_CLEAR_OUTCOME_HEADER, assistantChatLookupResponseSchema, assistantThreadListResponseSchema, ASSISTANT_CLEAR_OUTCOME_UNKNOWN, ASSISTANT_REFUSAL_SENTENCES, assistantThreadResponseSchema, assistantTurnAnswerSchema, type AuditCounts, type AuditEvent, type AuditSink, type PrincipalResolver, type RecordJob, type RecordQueue } from '@neburyx/contracts';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantRunStore, createMemoryAssistantPendingStore, createMemoryAssistantThreadStore, sealToken } from '@neburyx/ee-ask';
 import fc from 'fast-check';
 import { fuzzParams } from '../testing/fuzz-corpus.js';
@@ -80,7 +80,7 @@ function tokenKeyFile(): string {
   return file;
 }
 
-async function assistantRig(options: { queuedAudit?: AuditSink; maxSteps?: number; withSummary?: boolean; principal?: ExportRigOptions['principal']; unexportableNode?: string; reply?: string | (() => string); hang?: boolean; runStore?: AssistantRunStore; threadStore?: AssistantThreadStore; principalId?: () => string; logLines?: string[]; recordQueue?: RecordQueue; auditCounts?: () => AuditCounts; requestAudit?: AuditSink; features?: { ask: boolean; summary: boolean; assistant: boolean }; env?: Record<string, string>; modelAudit?: AuditSink; fileQuery?: ExecuteOutcome; answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined; grantsVersion?: () => number; denied?: () => boolean; policy?: ExportRigOptions['policy']; declaredTypesOf?: ExportRigOptions['declaredTypesOf'] } = {}) {
+async function assistantRig(options: { queuedAudit?: AuditSink; maxSteps?: number; withSummary?: boolean; principal?: ExportRigOptions['principal']; unexportableNode?: string; reply?: string | (() => string); hang?: boolean; runStore?: AssistantRunStore; threadStore?: AssistantThreadStore; principalId?: () => string; logLines?: string[]; recordQueue?: RecordQueue; auditCounts?: () => AuditCounts; requestAudit?: AuditSink; features?: { ask: boolean; summary: boolean; assistant: boolean }; env?: Record<string, string>; modelAudit?: AuditSink; fileQuery?: ExecuteOutcome; answer?: (call: ExecuteCall) => ExecuteOutcome | Promise<ExecuteOutcome> | undefined; grantsVersion?: () => number; denied?: () => boolean; policy?: ExportRigOptions['policy']; declaredTypesOf?: ExportRigOptions['declaredTypesOf']; principals?: PrincipalResolver } = {}) {
   const stub = await modelStub(options.reply ?? '{"route":"refuse","cause":"verdict"}', options.hang === true);
   const extension = createEnterpriseExtension({ checks: createInlineCheckRunner(), modelBaseUrl: stub.url, assistantRunStore: () => options.runStore ?? createMemoryAssistantRunStore(), assistantThreadStore: () => options.threadStore ?? createMemoryAssistantThreadStore(), assistantPendingStore: () => createMemoryAssistantPendingStore() });
   const features = options.features ?? { ask: false, summary: options.withSummary === true, assistant: true };
@@ -93,7 +93,7 @@ async function assistantRig(options: { queuedAudit?: AuditSink; maxSteps?: numbe
   const kept = options.modelAudit ?? { record: async (event: AuditEvent) => void events.push(event) };
   extension.attachAudit?.(options.queuedAudit ?? kept);
   extension.attachDurableAudit?.(kept);
-  const rig = await startExportRig({ extension, links: ['L-1'], ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.denied === undefined ? {} : { deny: options.denied }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.principal === undefined ? {} : { principal: options.principal }), ...(options.unexportableNode === undefined ? {} : { unexportableNode: options.unexportableNode }), previewOn: true, directAudit: true, ...(options.logLines === undefined ? {} : { logLines: options.logLines }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() }) }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), ...(options.requestAudit === undefined ? {} : { auditMember: options.requestAudit }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), ...(options.fileQuery === undefined && options.answer === undefined ? {} : { answer: (call) => (call.templateId === 'file-query' ? options.fileQuery : armed.open ? options.answer?.(call) : undefined) }) });
+  const rig = await startExportRig({ extension, links: ['L-1'], ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), ...(options.grantsVersion === undefined ? {} : { grantsVersion: options.grantsVersion }), ...(options.denied === undefined ? {} : { deny: options.denied }), ...(options.policy === undefined ? {} : { policy: options.policy }), ...(options.principal === undefined ? {} : { principal: options.principal }), ...(options.unexportableNode === undefined ? {} : { unexportableNode: options.unexportableNode }), previewOn: true, directAudit: true, ...(options.logLines === undefined ? {} : { logLines: options.logLines }), ...(options.principalId === undefined ? {} : { principal: () => ({ id: options.principalId?.() }) }), ...(options.auditCounts === undefined ? {} : { auditCounts: options.auditCounts }), ...(options.requestAudit === undefined ? {} : { auditMember: options.requestAudit }), fileQueries: fileQueryDepsOf(() => extension.askFolder()), ...(options.principals === undefined ? {} : { principals: options.principals }), ...(options.fileQuery === undefined && options.answer === undefined ? {} : { answer: (call) => (call.templateId === 'file-query' ? options.fileQuery : armed.open ? options.answer?.(call) : undefined) }) });
   const investigation = await rig.open();
   armed.open = true;
   const body = { sourceId: 'demo', investigationId: investigation.id, message: 'Is this person guilty?', viewElementKeys: [] };
@@ -513,6 +513,46 @@ describe('a heavy step of the loop through the real gate in the running applicat
   const everything = (rig: Awaited<ReturnType<typeof assistantRig>>): AuditEvent[] => [...rig.events, ...rig.rig.events];
   const pages = (rig: Awaited<ReturnType<typeof assistantRig>>) => rig.rig.executor.calls.filter((call) => call.templateId === 'shared-attribute').length;
   const MESSAGE = 'Show W-1 and the widgets that share a gadget with it';
+
+  describe('for a person signed out or disabled since the step was offered', () => {
+    const offered = async () => {
+      const person: { gone: boolean } = { gone: false };
+      const look = () => Promise.resolve(person.gone ? undefined : LOCAL_IDENTITY.principal);
+      const rig = await assistantRig({ threadStore: createMemoryAssistantThreadStore(), maxSteps: 4, reply: sequence(ROUTE, '{"tool":"sharedGadget","values":{"id":"W-1"}}', '{"done":true}', ANSWER), answer: source, principals: { resolve: () => Promise.resolve(LOCAL_IDENTITY.principal), current: look, again: look } });
+      const waiting = assistantTurnAnswerSchema.parse((await rig.post({ ...rig.body, message: MESSAGE })).json());
+      if (waiting.status !== 'confirmation') throw new Error('not waiting');
+      const decide = (decision: 'confirm' | 'skip' | 'cancel') => rig.post({ ...rig.body, message: MESSAGE, confirmation: { pendingId: waiting.pendingId, plan: waiting.plan, decision } });
+      const causes = () => everything(rig).filter((event) => event.action === 'assistant.confirmation').map((event) => (event.detail as { turn: { cause: string } }).turn.cause);
+      /** The step still waits: the person as they were can still confirm it. */
+      const stillWaits = async (): Promise<void> => {
+        person.gone = false;
+        expect(assistantTurnAnswerSchema.parse((await decide('confirm')).json())).toMatchObject({ status: 'answered' });
+        expect(pages(rig)).toBe(1);
+      };
+      person.gone = true;
+      return { rig, decide, causes, stillWaits };
+    };
+
+    it.each(['confirm', 'skip', 'cancel'] as const)('refuses a decision to %s: nothing is claimed, read or sent', async (decision) => {
+      const { rig, decide, causes, stillWaits } = await offered();
+      const sent = rig.stub.bodies.length;
+      const refused = await decide(decision);
+      expect([refused.statusCode, refused.json()]).toMatchObject([401, { error: { code: 'UNAUTHENTICATED' } }]);
+      expect([pages(rig), rig.stub.bodies.length, causes()]).toEqual([0, sent, ['shown']]);
+      await stillWaits();
+      await rig.stop();
+    });
+
+    it('refuses a new message without replacing the step that waits', async () => {
+      const { rig, causes, stillWaits } = await offered();
+      const sent = rig.stub.bodies.length;
+      const refused = await rig.post({ ...rig.body, message: MESSAGE });
+      expect([refused.statusCode, refused.json()]).toMatchObject([401, { error: { code: 'UNAUTHENTICATED' } }]);
+      expect([rig.stub.bodies.length, causes()]).toEqual([sent, ['shown']]);
+      await stillWaits();
+      await rig.stop();
+    });
+  });
 
   it('waits for the analyst, reads no page before the decision, reads one after Confirm, and refuses the same plan again, with every step of it audited', async () => {
     const rig = await assistantRig({ threadStore: createMemoryAssistantThreadStore(), maxSteps: 4, reply: sequence(ROUTE, '{"tool":"sharedGadget","values":{"id":"W-1"}}', '{"done":true}', ANSWER), answer: source });

@@ -26,7 +26,7 @@ const answer = (call: ExecuteCall): Promise<ExecuteOutcome> =>
 
 /** The application with a saved definition and a saved preset run, and one person the test can change between a request's arrival and its read. */
 async function started() {
-  const person: { now: ResolvedPrincipal } = { now: STARTED };
+  const person: { now: ResolvedPrincipal | undefined } = { now: STARTED };
   const reads = recordingAudit();
   const context = await patternApp({ policy: createRolePolicy(), person: () => STARTED, personNow: () => person.now, answer, readAudit: reads.sink });
   const save = async (body: object): Promise<string> => savedPatternSchema.parse((await context.app.inject({ method: 'POST', url: '/v1/patterns', payload: { sourceId: 'demo', ...body } })).json()).id;
@@ -60,6 +60,16 @@ describe.each(RUNS)('%s by a person whose access changed once the run was planne
     const given = await run(held);
     expect(given.statusCode, given.body).toBe(200);
     expect(held.context.executor.calls).not.toEqual([]);
+    await held.context.app.close();
+  });
+
+  it('is refused as signed out and reads nothing, when the person was signed out or disabled', async () => {
+    const held = await started();
+    held.person.now = undefined;
+    const refused = await run(held);
+    expect([refused.statusCode, codeOf(refused)]).toEqual([401, 'UNAUTHENTICATED']);
+    expect(held.context.executor.calls).toEqual([]);
+    expect(held.context.store.patternRows.map((row) => row.lastRunAt)).toEqual([null, null]);
     await held.context.app.close();
   });
 

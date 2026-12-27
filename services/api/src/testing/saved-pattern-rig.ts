@@ -77,7 +77,7 @@ export interface PatternAppOptions extends MemoryAppStoreOptions {
   /** A signed-in person the application answers for, read at each request and decided by the given policy. */
   readonly person?: () => ResolvedPrincipal;
   /** The signed-in person as they are read again before a write or an answer; absent, they are not read again. */
-  readonly personNow?: () => ResolvedPrincipal;
+  readonly personNow?: () => ResolvedPrincipal | undefined;
   /** A policy in place of the Community one. */
   readonly policy?: PolicyProvider;
   /** The audit sink refuses every event after recording it. */
