@@ -17,7 +17,7 @@ export interface ReadOnlyFound {
 }
 
 /** The reason a mapping check puts on the state: the first failing message and how many more there are, then what to do. */
-export function mappingReason(mapping: MappingChecks): string | null {
+function mappingReason(mapping: MappingChecks): string | null {
   const failing = mapping.findings.filter((entry) => entry.severity === 'fail');
   const [first] = failing;
   if (first !== undefined) {

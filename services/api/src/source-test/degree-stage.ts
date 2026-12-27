@@ -13,7 +13,7 @@ const SEVERITY: Readonly<Record<DegreeType['result'], number>> = { cheap: 0, 'co
 const COULD_NOT_CHECK = (entityType: string, why: string): string => `Degree counts could not be checked for ${entityType}: ${why}`;
 
 /** The one sentence a type that is not `cheap` adds to the warnings. */
-export function degreeWarningOf(entry: DegreeType): string | undefined {
+function degreeWarningOf(entry: DegreeType): string | undefined {
   switch (entry.basis) {
     case 'degree-operator':
       return undefined;
@@ -101,7 +101,7 @@ const keyOf = ({ entityType, relationshipType }: Pair): string => JSON.stringify
  * One entry for each entity type, or, with `apart`, one for each verdict an entity type got, so that what is said of a type can be worked out again from a part
  * of its relationship types. The worst pair gives the result and, among equals, the first in mapping order gives the basis.
  */
-function entriesOf(found: readonly (Pair & Verdict)[], apart: boolean): DegreeType[] {
+function degreeEntriesOf(found: readonly (Pair & Verdict)[], apart: boolean): DegreeType[] {
   const entries = new Map<string, DegreeType>();
   for (const { entityType, relationshipType, result, basis } of found) {
     const key = JSON.stringify(apart ? [entityType, result, basis] : [entityType]);
@@ -128,7 +128,7 @@ export function degreesSeenIn(checks: DegreeChecks, seen: SourceModel): DegreeCh
     const entry = checks.types.find((each) => each.entityType === pair.entityType && each.relationshipTypes.includes(pair.relationshipType));
     return entry === undefined ? [] : [{ ...pair, result: entry.result, basis: entry.basis }];
   });
-  return degreeChecksOf(entriesOf(found, false), checks.foundOn);
+  return degreeChecksOf(degreeEntriesOf(found, false), checks.foundOn);
 }
 
 /**
@@ -158,5 +158,5 @@ export async function checkDegrees(source: SourceModel, run: CheckRun, traceId: 
     const verdict = verdicts.get(keyOf(pair));
     return verdict === undefined ? [] : [{ ...pair, ...verdict }];
   });
-  return degreeChecksOf(entriesOf(found, views.length > 0), foundOn);
+  return degreeChecksOf(degreeEntriesOf(found, views.length > 0), foundOn);
 }
