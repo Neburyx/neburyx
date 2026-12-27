@@ -230,7 +230,7 @@ Cookies are not separated by port, so keep the host name of the public address f
 | `demo_case` | no | The entity and case reference the product opens first; only on a synthetic source. See [the demo case](../domain-packs/README.md#the-demo-case) |
 | `budgets` | no | Limits, each up to its ceiling, see [the budgets](#the-budgets) |
 | `vocabulary` | no | What this domain calls the case reference |
-| `hidden_types` | no | Types to hide from a role: a map of `administrator`, `investigator` and `viewer`, each with `entities` and `relationships` lists of types this source declares. The people of a role see nothing of the types named for it on this source; a hidden entity type also hides every type that shares a label with it. Needs a sign-in mode |
+| `hidden_types` | no | Types to hide from a role: a map of `administrator`, `investigator` and `viewer`, each with `entities` and `relationships` lists of types this source declares. The people of a role see nothing of the types named for it on this source; a hidden entity type also hides every type that shares a label with it. Text of your own that names something hidden is not sent to an AI model for those people ([restricted types](technical-architecture.md#restricted-types)). Needs a sign-in mode |
 | `entities` | yes | The entity types, at least one |
 | `relationships` | no | The relationship types between entity types |
 | `derived` | no | Relationships Neburyx computes along a path of mapped types; always shown as derived |
