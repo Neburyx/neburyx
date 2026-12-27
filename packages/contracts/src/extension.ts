@@ -551,9 +551,9 @@ export interface ExtensionRoute {
     readonly recheck?: (request: ExtensionRequest) => Promise<boolean | 'unavailable'>;
     /**
      * `facts`: the stored answer holds IDs and facts of what was made and no element and no count, so it is replayed to a person the source's decision hides a type from. Absent, a stored success is never replayed to such a person:
-     * the repeat is `CONFLICT`, and a new key runs it.
+     * the repeat is `CONFLICT`, and a new key runs it. A function: the references the stored answer was made from, taken from the request and the answer; it is replayed to such a person only while all of them still come back.
      */
-    readonly restricted?: 'facts';
+    readonly restricted?: 'facts' | ((body: unknown, answer: unknown) => StoredElements);
     /** True for an answer that must not be kept, such as the failure of a provider: a retry with the key runs again. */
     readonly retryable?: (answer: unknown) => boolean;
     /** Called when the handler's answer was made and could not be stored for replay, before the caller is answered `INTERNAL_ERROR`: the key is forgotten, so a retry runs the handler again. A rejection is logged and changes nothing. */

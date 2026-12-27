@@ -1,7 +1,7 @@
 import { markAskRunner, markReadElements } from './ai-reads.js';
 import { currentGate } from './current-gate.js';
 import { unchangedPerson } from '../seams/work-person.js';
-import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AnswerTags, type ExtensionRoute, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate } from '@neburyx/contracts';
+import { EXTENSION_STREAM_RESERVED_EVENTS, parseExtensionRefusal, type AnswerTags, type ExtensionRoute, type AskClassifier, type CaseSummarizer, type ExtensionRefusalFields, type AuditSink, type ExtensionLogger, type ExtensionRequest, type InvestigationResponse, type ProfileExtension, type RequestGate, type StoredElements } from '@neburyx/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AppStore } from '../app-store.js';
 import { z } from 'zod';
@@ -10,7 +10,7 @@ import { holdDecision, underOneDecision } from '../gate/one-decision.js';
 import { restrictionOf } from '../mapping/narrow.js';
 import { noteWithheld, replayDelivery, replayRefusal } from '../audit/delivery.js';
 import { principalOf } from '../identity/request-principal.js';
-import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce } from '../exports/idempotency.js';
+import { IDEMPOTENT_REPLAY_HEADER, fingerprintOf, idempotencyKeyOf, runOnce, type ReplayedUnder } from '../exports/idempotency.js';
 import { AI_ROUTE_CAPABILITY } from '../identity/ai-capability.js';
 import { maskWasRaised, replayedBodyOf } from '../masking/floor.js';
 import { hasRevealPermit, revealedSourceOf } from '../masking/reveal-permit.js';
@@ -38,6 +38,8 @@ interface ExtensionIdempotency {
   readonly replayAudit: AuditSink;
   /** Where the event of a refused replay goes: the queue. */
   readonly refusalAudit: AuditSink;
+  /** Whether everything the references name still comes back to a person a type is hidden from; rejects when the source gave no answer. Absent, no answer with references is replayed to them. */
+  readonly stillShown?: (call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly signal: AbortSignal }, under: ReplayedUnder, elements: StoredElements) => Promise<boolean>;
 }
 
 export interface ExtensionMount {
@@ -382,7 +384,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
           const key = idempotencyKeyOf(request.headers['idempotency-key']);
           if (key === undefined) throw new AppError('INVALID_REQUEST');
           const sourceId = route.idempotent.sourceOf(body, investigation);
-          const { recheck, retryable } = route.idempotent;
+          const { recheck, restricted, retryable } = route.idempotent;
           // the answer the handler made, so a failure after it (the answer could not be stored) is told apart from a failure of the handler
           let made: { readonly value: unknown } | undefined;
           const answer = await runOnce(
@@ -395,7 +397,12 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               traceId: request.id,
               sourceConfigured: () => idempotency.stillReadable(sourceId),
               ...(recheck === undefined ? {} : { stillReadable: () => recheck(build()) }),
-              ...(route.idempotent.restricted === 'facts' ? { shownUnderRestriction: () => Promise.resolve(true) } : {}),
+              ...(restricted === undefined
+                ? {}
+                : {
+                    shownUnderRestriction: (stored: unknown, under: ReplayedUnder) =>
+                      restricted === 'facts' ? Promise.resolve(true) : (idempotency.stillShown?.({ traceId: request.id, principal, sourceId, signal: mount.signalOf?.(request) ?? NEVER_ABORTED.signal }, under, restricted(body, stored)) ?? Promise.resolve(false)),
+                  }),
               onReplay: replayDelivery({ sink: idempotency.replayAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
               onRefused: replayRefusal({ sink: idempotency.refusalAudit, logger: request.log, route: route.url, traceId: request.id, principal, sourceId }),
             },

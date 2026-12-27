@@ -417,17 +417,43 @@ describe('an idempotent pattern run of a person a type is hidden from', () => {
     const declared = { entityTypes: new Set([...PATTERN_ENTITIES, 'vault'].map((entry) => (typeof entry === 'string' ? entry : entry.type))), relationshipTypes: new Set<string>() };
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor, declaredTypesOf: () => declared, seams: { policy: HIDING, coordinator: defaults.coordinator, audit: sink, readAudit: sink } }).gate, seams, declaredTypesOf: () => declared, templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
     const loads = () => executor.calls.filter((call) => call.templateId === 'entity-load-many').length;
-    return { app, executor, after, loads };
+    return { app, executor, after, loads, mapping };
   }
 
-  it('is CONFLICT on the repeat of an answer that states a count, reads nothing again, and runs under a new key', async () => {
+  it('sends a first refusal again as it was, beside a success, and reads nothing for either refusal', async () => {
     const { app, executor, loads } = await hidden();
+    const unknown = request({ definition: { anchorType: 'maker', steps: [step({ arrivesAt: 'vault' })] } });
+    const refused = await post(app, unknown, 'a-second-key-of-sixteen-chars');
+    expect(refused.statusCode).toBeGreaterThanOrEqual(400);
     expect((await post(app, request())).statusCode).toBe(200);
-    const repeat = await post(app, request());
-    expect({ status: repeat.statusCode, code: codeOf(repeat) }).toEqual({ status: 409, code: 'CONFLICT' });
+    const again = await post(app, unknown, 'a-second-key-of-sixteen-chars');
+    expect({ status: again.statusCode, code: codeOf(again) }).toEqual({ status: refused.statusCode, code: codeOf(refused) });
     expect([reads(executor).length, loads()]).toEqual([1, 0]);
-    expect((await post(app, request(), 'another-key-of-sixteen-chars')).statusCode).toBe(200);
-    expect(reads(executor)).toHaveLength(2);
+    await app.close();
+  });
+
+  it('is CONFLICT for the key with another request, and NOT_FOUND once the source is no longer configured', async () => {
+    const { app, loads, mapping } = await hidden();
+    expect((await post(app, request())).statusCode).toBe(200);
+    const other = await post(app, request({ anchor: { entityType: 'maker', stableId: 'W-9' } }));
+    expect({ status: other.statusCode, code: codeOf(other) }).toEqual({ status: 409, code: 'CONFLICT' });
+    (mapping.sources as unknown[]).splice(0);
+    const missing = await post(app, request());
+    expect({ status: missing.statusCode, code: codeOf(missing) }).toEqual({ status: 404, code: 'NOT_FOUND' });
+    expect(loads()).toBe(0);
+    await app.close();
+  });
+
+  it('replays an unchanged answer whose count is of the matches it lists, once everything it names is read again', async () => {
+    const { app, executor, loads } = await hidden();
+    const first = await post(app, request());
+    expect(first.statusCode).toBe(200);
+    const repeat = await post(app, request());
+    expect(repeat.statusCode, repeat.body).toBe(200);
+    expect(repeat.headers['idempotent-replay']).toBe('true');
+    expect(repeat.json()).toEqual(first.json());
+    expect(loads()).toBeGreaterThan(0);
+    expect(reads(executor)).toHaveLength(1);
     await app.close();
   });
 

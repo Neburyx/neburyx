@@ -21,12 +21,18 @@ describe('what a stored answer of a run names', () => {
     expect(ids(template)).toEqual(expect.arrayContaining(['W-7', 'W-8']));
   });
 
+  it('allows a count that is of the matches the answer lists', () => {
+    expect(ids({ ...pattern, count: { value: 1, quality: 'exact', scope: 'matches' } })).toContain('W-3');
+    expect(ids({ ...template, count: { value: 1, quality: 'lowerBound', scope: 'matches' } })).toContain('W-7');
+  });
+
   it('is nothing for a pattern that was unavailable', () => {
     expect(elementsOfStoredRun({ status: 'unavailable', reasons: [{ code: PATTERN_UNAVAILABLE_CODES[0] }] })).toEqual({ entities: [], relationships: [] });
   });
 
   it.each([
-    ['states a count of matches', { ...pattern, count: { value: 1, quality: 'exact', scope: 'matches' } }],
+    ['counts more matches than it lists', { ...pattern, count: { value: 2, quality: 'exact', scope: 'matches' } }],
+    ['counts more template matches than it lists', { ...template, count: { value: 2, quality: 'lowerBound', scope: 'matches' } }],
     ['states a count of rows left out', { ...pattern, warnings: ['1 row was left out.'] }],
     ['states the members of an aggregate', { ...pattern, edges: [{ ...edge, memberCount: { value: 3, quality: 'exact', scope: 'aggregate:members' } }] }],
     ['is a heavy stop, which states an estimate', { status: 'heavy', templateVersion: '1', estimate: { value: 10, quality: 'lowerBound', scope: 'matches' }, threshold: 10, continueLimit: 10, notices: [], warnings: [] }],

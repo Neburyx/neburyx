@@ -3,7 +3,7 @@ import type { Socket } from 'node:net';
 import { basename } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import { entryPageOf } from './identity/entry-page.js';
-import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsQuerySchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportRecordSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, oversightListResponseSchema, investigationResponseSchema, meResponseSchema, entityReadResponseSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema, type AnswerTags, type ResolvedPrincipal } from '@neburyx/contracts';
+import { type ExtensionCursorBinding, EVIDENCE_PACK_CAPTURE_URL, EVIDENCE_PACK_INVESTIGATION_LIST_URL, EVIDENCE_PACK_LIST_MAX_LIMIT, EVIDENCE_PACK_LIST_URL, evidencePackListQuerySchema, INVESTIGATION_LABEL_IDS_MAX, EVIDENCE_PACK_DOWNLOAD_URL, EVIDENCE_PACK_READ_URL, evidencePackReadParamsSchema, evidencePackReadQuerySchema, type EvidencePackStatus, type AuditCounts, type ErrorCode, type ProfileExtension, aiStatusResponseSchema, evidencePackStatusSchema, lookupDestinationsQuerySchema, lookupDestinationsResponseSchema, lookupDenyRequestSchema, lookupDenyResponseSchema, lookupPrepareRequestSchema, lookupPrepareResponseSchema, lookupSendRequestSchema, lookupSendResponseSchema, preferencesResponseSchema, preferencesWriteRequestSchema, deleteInvestigationResponseSchema, deleteViewRequestSchema, pathsRequestSchema, pathsResponseSchema, deleteViewResponseSchema, restoreInvestigationRequestSchema, MAX_DRAFT_DOCUMENT_BYTES, readRefsRequestSchema, readRefsResponseSchema, exportRequestSchema, exportRecordSchema, createExportResponseSchema, draftWriteRequestSchema, draftWriteResponseSchema, renameRequestSchema, renameResponseSchema, statusChangeRequestSchema, statusChangeResponseSchema, derivedNeighborsRequestSchema, derivedNeighborsResponseSchema, templateListQuerySchema, patternValidateRequestSchema, patternRunRequestSchema, patternRunResponseSchema, savedPatternRunRequestSchema, savedPatternRunResponseSchema, patternPreviewResponseSchema, patternValidateResponseSchema, savePatternRequestSchema, savedPatternSchema, patternListQuerySchema, patternListResponseSchema, changePatternRequestSchema, deletePatternResponseSchema, templateListResponseSchema, templateRunRequestSchema, templateRunResponseSchema, coverageRequestSchema, coverageResponseSchema, degreePreviewRequestSchema, edgeDetailSchema, edgePathSchema, entityLookupRequestSchema, degreePreviewSchema, entityPathSchema, entityQuerySchema, expandRequestSchema, expandResponseSchema, healthResponseSchema, signInFactsSchema, investigationListQuerySchema, investigationListResponseSchema, oversightListResponseSchema, investigationResponseSchema, meResponseSchema, entityReadResponseSchema, parseEdgeRefSegment, parseSourceLinkSegment, sourceLinkPathSchema, sourceLinkQuerySchema, openInvestigationRequestSchema, openInvestigationResponseSchema, readyResponseSchema, searchMoreRequestSchema, searchMoreAnswerSchema, searchRequestSchema, searchResultSchema, sourceProfileSchema, sourceTestReportSchema, sourcesResponseSchema, watchlistsResponseSchema, renameViewRequestSchema, restoreViewResponseSchema, saveViewRequestSchema, saveViewResponseSchema, viewListQuerySchema, viewListResponseSchema, ownedViewListResponseSchema, namedViewSchema, type AnswerTags, type ResolvedPrincipal, exportSchema, type StoredElements } from '@neburyx/contracts';
 import { z } from 'zod';
 import Fastify, {
   type FastifyBaseLogger,
@@ -616,6 +616,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const captureReaders: { current?: NonNullable<ExtensionMount['readCaptureFor']> } = {};
   const elementReaders: { current?: NonNullable<ExtensionMount['readElementsFor']>; source?: NonNullable<ExtensionMount['readSourceElementsFor']> } = {};
   const investigationChecks: { current?: NonNullable<ExtensionMount['investigationReadableFor']> } = {};
+  const replayChecks: { current?: NonNullable<NonNullable<ExtensionMount['idempotency']>['stillShown']> } = {};
   const storedChecks: { current?: NonNullable<ExtensionMount['checkStoredFor']> } = {};
   const investigationIdentities: { current?: NonNullable<ExtensionMount['investigationIdentityFor']> } = {};
   const investigationAnchors: { current?: NonNullable<ExtensionMount['investigationAnchorFor']> } = {};
@@ -642,6 +643,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
         sourceIdentity: (sourceId) => replayedSourceOf(mapping.sources, sourceId),
         replayAudit: readAuditOf(options.seams ?? communitySeams()),
         refusalAudit: (options.seams ?? communitySeams()).audit,
+        stillShown: (call, under, elements) => replayChecks.current?.(call, under, elements) ?? Promise.resolve(false),
       },
       signText: createSigner(options.signingKey ?? deriveSigningKey(fallbackKeyMaterial)),
       ...(principals.current === undefined ? {} : { currentPrincipal: principals.current }),
@@ -907,15 +909,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
     const readRefs = createReadRefsService({ gate: options.gate, access, audit: auditSink, logger: options.logger });
     const checkStoredRefs = createReferenceCheck({ access, readRefs });
-    /** Whether a stored answer of a run may be sent again to a person a type is hidden from: it states no count and everything it names still comes back to them. */
-    const storedRunShown = async (call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly signal: AbortSignal }, under: ReplayedUnder, response: unknown): Promise<boolean> => {
-      const elements = elementsOfStoredRun(response);
-      if (elements === undefined) return false;
+    /** Whether everything the references name still comes back to a person a type is hidden from: what a stored answer is replayed to them by. */
+    const storedElementsShown = async (call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly signal: AbortSignal }, under: ReplayedUnder, elements: StoredElements): Promise<boolean> => {
       let failure: AppError | undefined;
       const [result] = await checkStoredRefs({ ...call, restriction: under.restriction, judgedUnder: under.policyVersion, copies: [elements], onUnchecked: (error) => void (failure = error) });
       // the source gave no answer: the read's own error, and the key is kept
       if (failure !== undefined) throw failure;
       return result === 'checked';
+    };
+    replayChecks.current = storedElementsShown;
+    /** A stored answer of a run is replayed to them only when it states no figure over elements it does not list and everything it names still comes back. */
+    const storedRunShown = (call: Parameters<typeof storedElementsShown>[0], under: ReplayedUnder, response: unknown): Promise<boolean> => {
+      const elements = elementsOfStoredRun(response);
+      return elements === undefined ? Promise.resolve(false) : storedElementsShown(call, under, elements);
     };
     const templateRuns = createTemplateRunService({ gate: options.gate, mapping, access, ...(options.templateRunClock === undefined ? {} : { now: options.templateRunClock }), ...(options.templateProbes === undefined ? {} : { probes: options.templateProbes }) });
     const runSeams = options.seams ?? communitySeams();

@@ -60,6 +60,13 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
         }
       },
       retryable: (answer) => summaryResponseSchema.safeParse(answer).data?.status === 'failed' || summaryResponseSchema.safeParse(answer).data?.status === 'timeLimit',
+      restricted: (body, answer) => {
+        const stored = summaryResponseSchema.safeParse(answer).data;
+        // refused for the number of references alone, before anything was read
+        if (stored?.status === 'tooLarge' && stored.limit === 'elements') return { entities: [], relationships: [] };
+        const { entities, edges, aggregates, derived } = summaryRequestSchema.parse(body);
+        return { entities, relationships: [...edges, ...aggregates, ...derived] };
+      },
     },
     async handler(request): Promise<SummaryResponse> {
       const role = request.principalRole;
