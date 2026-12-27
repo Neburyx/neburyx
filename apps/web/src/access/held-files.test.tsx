@@ -8,6 +8,7 @@ import { ApiClientProvider } from '../api/client-context.js';
 import { fakeClient } from '../api/fake-client.js';
 import { BannerProvider } from '../banner/banner-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
+import { PACK_DOWNLOAD_BUSY } from '../exports/copy.js';
 import { renderExport, shownState } from '../exports/harness.js';
 import { InvestigationsPage } from '../investigations-page/investigations-page.js';
 import { pagedClient, rowsOf, viewsOf } from '../investigations-page/page-fixtures.js';
@@ -20,8 +21,10 @@ import { packEdge, packNode, packOf, PACKS } from '../table/table-kit.js';
 import type { ListedTable } from '../table/table-csv.js';
 import { TableCsvAnnouncer, TableCsvSection } from '../table/table-csv-section.js';
 import { CLEARED_LINE, HELD_RETRY, UNCHECKED_LINE } from './copy.js';
-import { heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
+import { ACCESS, heldRecord, OTHER_ALLOWANCE, OTHER_IDENTITY, TAGS, under } from './held-kit.js';
 import { refReads } from './held-restricted-kit.js';
+
+vi.mock('../exports/picture.js', async (original) => ({ ...(await original<typeof import('../exports/picture.js')>()), composePicture: async () => new Blob(['final'], { type: 'image/png' }) }));
 
 const UNREACHABLE = 'The source did not answer. Try again shortly.';
 const SOURCE_LINE = 'The source of this export changed since it was made. The file is no longer available.';
@@ -157,6 +160,23 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     expect(clicks).not.toHaveBeenCalled();
   });
 
+  it('offers no other download while a kept file is judged', async () => {
+    const h = await dialog();
+    await h.record.change(undefined);
+    await h.arrive();
+    await h.record.change(TAGS);
+    const release = h.record.hold();
+    // the kept file, and asking for the file anew
+    const buttons = () => within(screen.getByRole('dialog')).getAllByRole('button', { name: /^(Download|Try again)/ }) as HTMLButtonElement[];
+    expect(buttons().map((button) => button.disabled)).toEqual([false, false]);
+    await userEvent.click(buttons()[0] as HTMLElement);
+    expect(buttons().map((button) => button.disabled)).toEqual([true, true]);
+    await act(async () => release());
+    await settle();
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(h.downloads).toHaveBeenCalledTimes(1);
+  });
+
   it('offers nothing while the record cannot be read', async () => {
     const h = await dialog();
     h.record.fail();
@@ -164,6 +184,28 @@ describe('a file the export dialog holds or waits for, when access changes', () 
     await h.arrive();
     expect(clicks).not.toHaveBeenCalled();
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: HELD_RETRY })).toBeTruthy();
+  });
+});
+
+describe('a picture drawn in the browser, for a person for whom a type is restricted', () => {
+  const picture = { format: 'png' as const, filename: 'view.png', header: { source: 'demo', exported: '2026-11-10T10:15:00.000Z', scope: 'current view (partial)' as const, coverage: { shown: 1, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'not yet retrieved' }, uncounted: 0 }, masking: 'off' as const, lines: ['source: demo'] } };
+
+  it.each([
+    ['is saved when everything in it still reads', false, 1],
+    ['is not saved when something in it no longer reads, though the tags are the same', true, 0],
+  ])('%s', async (_name, gone, saved) => {
+    savingSpy();
+    const state = shownState('open');
+    const record = heldRecord(state, { sourceId: 'demo', restricted: true });
+    await settle();
+    const readRefs = vi.fn<ApiClient['readRefs']>(async (request) => ({ ok: true, value: { nodes: [], edges: [], missing: { entities: gone ? request.entities.slice(0, 1) : [], edges: [] }, access: ACCESS } }));
+    renderExport(state, { createExport: () => ok(under(picture, TAGS)), readRefs, evidencePackStatus: () => ok({ available: false, reason: 'not-configured' }) }, async () => new Blob(['drawing'], { type: 'image/png' }), record.shell);
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: 'PNG' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Download/ }));
+    await settle();
+    expect(readRefs).toHaveBeenCalled();
+    expect(clicks).toHaveBeenCalledTimes(saved);
   });
 });
 
@@ -439,6 +481,20 @@ describe('an evidence pack the export dialog made, when access changes', () => {
     await act(async () => release());
     await settle();
     expect(clicks).not.toHaveBeenCalled();
+  });
+
+  it('reads as busy until the arrived pack is judged, not only until it has arrived', async () => {
+    const answer = deferred<ApiResult<DownloadedFile>>();
+    const h = await made({ downloadEvidencePack: () => answer.promise });
+    await userEvent.click(h.box().getByRole('button', { name: 'Download pack' }));
+    const release = h.record.hold();
+    await act(async () => answer.resolve({ ok: true, value: file }));
+    expect(h.box().getByRole('button', { name: PACK_DOWNLOAD_BUSY })).toBeTruthy();
+    expect(h.box().queryByRole('button', { name: 'Download pack' })).toBeNull();
+    await act(async () => release());
+    await settle();
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect(h.box().queryByRole('button', { name: PACK_DOWNLOAD_BUSY })).toBeNull();
   });
 
   it.each([

@@ -26,6 +26,7 @@ import { composePicture, drawingBoundsFor } from './picture.js';
 import { readMaskedView } from './masked-read.js';
 import { madeUnderReply, releasesKept, saveArrived, saveKept, type Released } from '../access/file-held.js';
 import { judge, type Held, pressedHere } from '../access/gate.js';
+import { recordedRefs } from '../access/refs-held.js';
 import { useRows } from '../access/list-held.js';
 import { readPackSummary } from '../access/packs-held.js';
 import { askedOnce, heldAccessOf, isOutOfDate, tagsKeyOf, useHeld } from '../access/held-access.js';
@@ -104,6 +105,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const keptPack = useRef<Held<DownloadedFile> | undefined>(undefined);
   const [chosen, setChosen] = useState(false);
   const [sending, setSending] = useState(false);
+  // a kept file is being judged: nothing else is asked for or saved until it is
+  const [saving, setSaving] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'none' });
   const access = heldAccessOf(state);
   const rows = useRows(state);
@@ -134,17 +137,27 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   const open = useRef(true);
   const latest = useRef(settings);
   latest.current = settings;
+  // counted, so that a choice changed and changed back still gives up what was asked for under it
+  const choices = `${choice} ${chosen} ${include}`;
+  const choosing = useRef({ choices, turn: 0 });
+  if (choosing.current.choices !== choices) choosing.current = { choices, turn: choosing.current.turn + 1 };
   useEffect(() => {
     open.current = true;
     return () => {
       open.current = false;
     };
   }, []);
-  /** Whether a file that is to be saved is still waited for once the record has been read: the dialog is open, and its settings and the workspace are as they are now. */
+  /** Asked at the press: whether its file is still waited for, as the dialog is open, nothing in it was chosen anew and the person is where they were. */
+  const stillAsked = (where: { readonly masked: boolean }): (() => boolean) => {
+    const at = choosing.current.turn;
+    const here = pressedHere(state, where);
+    return () => open.current && choosing.current.turn === at && here();
+  };
+  /** For a file already here: saved only while the dialog and the mask are also as they were. */
   const stillWanted = (): (() => boolean) => {
     const at = latest.current;
-    const here = pressedHere(state);
-    return () => open.current && latest.current === at && here();
+    const asked = stillAsked({ masked: true });
+    return () => latest.current === at && asked();
   };
 
   useEffect(() => {
@@ -215,7 +228,25 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     return false;
   };
 
-  const release = async (file: DownloadedFile): Promise<boolean> => settle(await saveArrived(state, asked.current ?? askedOnce(state, sourceId), file, stillWanted()));
+  const release = async (file: DownloadedFile, wanted: () => boolean, drawn?: Parameters<typeof saveArrived>[4]): Promise<boolean> => settle(await saveArrived(state, asked.current ?? askedOnce(state, sourceId), file, wanted, drawn));
+
+  /** The kept file, on a press of its own. */
+  const saveAgain = async (file: Held<DownloadedFile>): Promise<void> => {
+    if (sendingNow.current) return;
+    sendingNow.current = true;
+    setSaving(true);
+    try {
+      if (!settle(await saveKept(state, file, stillWanted()))) return;
+      onDone?.();
+      onClose();
+    } finally {
+      sendingNow.current = false;
+      setSaving(false);
+    }
+  };
+
+  /** The items read again for a picture, each answer under what the file was made under. */
+  const readAgain = (made: () => Made | undefined) => recordedRefs(state, client, made);
 
   /** Takes what the reply that made it says as what the file or pack was made under; false, with its line, where that is not what it was asked under. */
   const stampedBy = (reply: object): boolean => {
@@ -229,7 +260,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
   };
 
   /** The picture of the canvas as it is, when it shows the values the file is to show; with the mask added by the button it is drawn from masked data instead, after the server has agreed to the export. */
-  const sendPicture = async (refs: ReturnType<typeof exportRequestOf>, id: string, apart: PictureCapture | undefined): Promise<void> => {
+  const sendPicture = async (refs: ReturnType<typeof exportRequestOf>, id: string, apart: PictureCapture | undefined, wanted: () => boolean): Promise<void> => {
     let drawing: Blob | undefined;
     const canvasMasked = state.mask.getState();
     if (apart === undefined) {
@@ -255,7 +286,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       if (late) drawing = undefined;
       const redraw = late ? commands?.capture() : apart;
       if (redraw !== undefined) {
-        const read = await readMaskedView(client, sourceId, refs, created.value.header);
+        const read = await readMaskedView(readAgain(() => asked.current), sourceId, refs, created.value.header);
         if (!read.ok) throw new Error('the masked items cannot be drawn');
         drawing = await redraw.draw({ nodes: read.nodes, edges: read.edges }, drawingBoundsFor());
       }
@@ -263,7 +294,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
       const picture = await composePicture(drawing, created.value.header.lines);
       // the floor arrived meanwhile: a drawing of the canvas made without the mask is not saved
       if (apart === undefined && !canvasMasked && !late && state.maskLocked.getState()) throw new Error('the drawing shows what the file must not');
-      if (!(await release({ blob: picture, filename: created.value.filename }))) return;
+      if (!(await release({ blob: picture, filename: created.value.filename }, wanted, { client, named: { refs, mask: maskOn } }))) return;
     } catch {
       key.current = newExportKey();
       stopSending({ kind: 'picture-failed' });
@@ -284,7 +315,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     }
   };
 
-  const pictureOf = async (refs: Parameters<typeof readMaskedView>[2], under: string | undefined): Promise<string | undefined> => {
+  const pictureOf = async (refs: Parameters<typeof readMaskedView>[2], made: Made): Promise<string | undefined> => {
+    const under = tagsKeyOf(made.under);
     const drawn = picture.current;
     if (drawn?.key === key.current) {
       if (drawn.mask === maskOn && drawn.under === under) return drawn.image;
@@ -301,7 +333,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
         return commands.snapshot(bounds);
       },
       ...(apart === undefined ? {} : { apart }),
-      readMasked: () => readMaskedView(client, sourceId, refs, undefined),
+      readMasked: () => readMaskedView(readAgain(() => made), sourceId, refs, undefined),
     });
     const image = bytes === undefined ? undefined : base64Of(bytes);
     // the floor arrived while it was drawn: the drawing may show what the pack must not
@@ -312,7 +344,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
 
   const sendPack = async (id: string, made: Made): Promise<void> => {
     const request = packRequestOf(state.visibleGraph(), maskOn);
-    const image = await pictureOf(request, tagsKeyOf(made.under));
+    const image = await pictureOf(request, made);
     // judged after the drawing, which takes as long as the canvas needs: nothing drawn under other access leaves
     const { withheld } = await judge(state, client, made, { refs: request, mask: maskOn });
     if (withheld === 'unchecked') {
@@ -352,6 +384,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     });
   };
 
+  /** The button reads as busy until the file is judged, not only until it has arrived. */
   const downloadPack = async (): Promise<void> => {
     if (stored === undefined || downloadAbort.current !== undefined) return;
     const made = asked.current ?? askedOnce(state, stored.sourceId ?? sourceId);
@@ -365,25 +398,26 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     // the attempt is given up by cancelling, closing the dialog or changing what it is set to, up to the moment the file is saved
     const waited = stillWanted();
     const wanted = (): boolean => !controller.signal.aborted && waited();
-    const ended = (): void => {
-      if (downloadAbort.current === controller) downloadAbort.current = undefined;
-    };
-    if (keptPack.current !== undefined && releasesKept(state, made.sourceId)) {
-      settlePack(await saveKept(state, keptPack.current, wanted));
-      ended();
-      return;
-    }
     setDownload({ kind: 'busy' });
-    const result = await client.downloadEvidencePack(stored.packId, controller.signal, stored.sourceId);
-    if (controller.signal.aborted) return;
-    if (result.ok) {
-      setDownload({ kind: 'idle' });
-      settlePack(await saveArrived(state, made, result.value, wanted));
-      ended();
-      return;
+    try {
+      if (keptPack.current !== undefined && releasesKept(state, made.sourceId)) {
+        settlePack(await saveKept(state, keptPack.current, wanted));
+        return;
+      }
+      const result = await client.downloadEvidencePack(stored.packId, controller.signal, stored.sourceId);
+      if (controller.signal.aborted) return;
+      if (result.ok) {
+        settlePack(await saveArrived(state, made, result.value, wanted));
+        return;
+      }
+      setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, retry: true });
+    } finally {
+      // a press given up leaves the button to the one made after it
+      if (downloadAbort.current === controller) {
+        downloadAbort.current = undefined;
+        setDownload((held) => (held.kind === 'busy' ? { kind: 'idle' } : held));
+      }
     }
-    ended();
-    setDownload(result.failure.code === 'EVIDENCE_PACK_DAMAGED' ? { kind: 'failed', title: EVIDENCE_CANNOT_DOWNLOAD, body: EVIDENCE_CANNOT_DOWNLOAD_WHY, retry: false } : { kind: 'failed', title: COULD_NOT_DOWNLOAD_PACK, retry: true });
   };
 
   const cancelDownload = (): void => {
@@ -397,6 +431,8 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     sendingNow.current = true;
     setSending(true);
     setOutcome({ kind: 'none' });
+    // a file asked for is the view as it was at the press, masked or not as it was then
+    const wanted = stillAsked({ masked: false });
     const made = askedOnce(state, state.sourceOfInvestigation(investigationId) ?? sourceId);
     asked.current = made;
     if (isPack) {
@@ -405,7 +441,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     }
     const refs = exportRequestOf(state.visibleGraph(), format, maskOn, summaryToken);
     if (format === 'png') {
-      await sendPicture(refs, investigationId, maskOn && !sessionMask ? commands?.capture() : undefined);
+      await sendPicture(refs, investigationId, maskOn && !sessionMask ? commands?.capture() : undefined, wanted);
       return;
     }
     const created = await client.createExport(investigationId, refs, key.current);
@@ -429,7 +465,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
     }
     const downloaded = await client.downloadExport(created.value.id, undefined, state.sourceOfInvestigation(investigationId));
     if (downloaded.ok) {
-      if (!(await release(downloaded.value))) return;
+      if (!(await release(downloaded.value, wanted))) return;
       stopSending({ kind: 'none' });
       onDone?.();
       onClose();
@@ -550,17 +586,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
           {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
           {outcome.kind === 'unsent' ? <HeldUnavailable onRetry={() => void send()} /> : null}
           {outcome.kind === 'withheld' && held === 'current' && outcome.settings === settings ? (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                void saveKept(state, outcome.file, stillWanted()).then((released) => {
-                  if (!settle(released)) return;
-                  onDone?.();
-                  onClose();
-                });
-              }}
-            >
+            <button type="button" className="secondary" disabled={saving} onClick={() => void saveAgain(outcome.file)}>
               {downloadLabel(format, maskOn)}
             </button>
           ) : null}
@@ -605,7 +631,7 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
               <button type="button" className="secondary" onClick={onClose} disabled={sending}>
                 {CANCEL}
               </button>
-              <button type="button" className="primary" disabled={sending || investigationId === null} aria-busy={sending} onClick={() => void send()}>
+              <button type="button" className="primary" disabled={sending || saving || investigationId === null} aria-busy={sending} onClick={() => void send()}>
                 {sending ? (isPack ? CREATING : PREPARING) : (isPack ? notice?.retry === true : failed) ? TRY_AGAIN : isPack ? CREATE_PACK : downloadLabel(format, maskOn)}
               </button>
             </>

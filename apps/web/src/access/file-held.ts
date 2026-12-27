@@ -1,7 +1,7 @@
-import type { DownloadedFile } from '../api/client.js';
+import type { ApiClient, DownloadedFile } from '../api/client.js';
 import { saveFile } from '../exports/save-file.js';
 import type { ClientState } from '../state/client-state.js';
-import { hold, judge, madeBy, useIn, type Held } from './gate.js';
+import { hold, judge, madeBy, useIn, type Held, type NamedRefs } from './gate.js';
 import { heldAccessOf } from './held-access.js';
 import { mixedAs, type Made, type OutOfDate } from './held-made.js';
 import { markUntagged } from './held-record.js';
@@ -21,14 +21,17 @@ export function madeUnderReply(state: ClientState, asked: Made, reply: object): 
   return mixedAs(asked, made) ?? made;
 }
 
-/** Saves a file that has just arrived, if the record still gives the access it was made under. `wanted` is asked last. */
-export async function saveArrived(state: ClientState | undefined, made: Made | undefined, file: DownloadedFile, wanted: () => boolean = () => true): Promise<Released> {
+/**
+ * Saves a file that has just arrived, if the record still gives the access it was made under. `drawn` names what a picture drawn in the browser shows: the server has not judged those bytes, so all of it is
+ * read again first where a type is restricted. `wanted` is asked last.
+ */
+export async function saveArrived(state: ClientState | undefined, made: Made | undefined, file: DownloadedFile, wanted: () => boolean = () => true, drawn?: { readonly client: ApiClient; readonly named: NamedRefs }): Promise<Released> {
   // a view drawn without the app's state has no record to compare with
   if (state === undefined || made === undefined) {
     saveFile(file);
     return { saved: true };
   }
-  const { withheld } = await judge(state, undefined, made, undefined, { arrived: true });
+  const { withheld } = await judge(state, drawn?.client, made, drawn?.named, { arrived: drawn === undefined });
   if (!wanted()) return { saved: false, why: 'not-wanted' };
   if (withheld === 'unchecked') return { saved: false, why: withheld, kept: hold(made, file) };
   if (withheld !== undefined) return { saved: false, why: withheld };

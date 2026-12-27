@@ -120,11 +120,11 @@ export async function judge(state: ClientState, client: ApiClient | undefined, m
   return { withheld: 'unchecked', checked: false };
 }
 
-/** Marks where a press was made, and says later whether the person is still there: the same workspace, source and mask. */
-export function pressedHere(state: ClientState): () => boolean {
+/** Marks where a press was made, and says later whether the person is still there: the same workspace, source and, unless `masked` is false, mask. */
+export function pressedHere(state: ClientState, { masked = true } = {}): () => boolean {
   const where = (): string => {
     const investigation = state.investigation.getState();
-    return JSON.stringify([workspaceOf(investigation), investigation.sourceId, state.mask.getState()]);
+    return JSON.stringify([workspaceOf(investigation), investigation.sourceId, masked && state.mask.getState()]);
   };
   const pressed = where();
   return () => where() === pressed;
