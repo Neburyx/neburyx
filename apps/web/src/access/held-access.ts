@@ -51,7 +51,8 @@ export function useStanding(state: ClientState, made: Made | undefined, holds: b
   // before the first answer nothing is known either way
   const unanswered = useStoreSelector(access.record, (record) => holds && made?.under !== undefined && access.watched() && record.me === undefined && !record.failed);
   const standing = read === 'checking' || unanswered ? 'checking' : read === 'failed' ? 'unchecked' : access.standing(made);
-  return { standing, again: () => setRead(readMe === undefined ? 'read' : 'checking') };
+  // where nobody signs in there is nothing to compare with, so nothing is read again
+  return { standing, again: () => setRead(readMe === undefined || me?.identityMode === 'none' ? 'read' : 'checking') };
 }
 
 /** How something held stands, followed as the record is read; current while nothing is held, and in a part of the app drawn without its state, where nobody's record is read. */
