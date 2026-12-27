@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { STORE_QUERY_TIMEOUT_MS, STORE_STATEMENT_TIMEOUT_MS } from '../app-store.js';
 import { createAuditStore, type AuditStore } from '../audit/store-sink.js';
 import { databaseMessage, errorCode } from '../database-errors.js';
-import { ensureAuditPartition } from '../db/audit-partitions-repository.js';
+import { ensureAuditPartitionWithin } from '../db/audit-partitions-repository.js';
 import { createPool } from '../db/pool.js';
 import { RecordOutcomeUnknownError, recordTypeRules, type BeforeRecordCommit } from '../db/type-rules-repository.js';
 import { uuidv7 } from '../identity/uuid.js';
@@ -29,20 +29,16 @@ export interface TypeRulesRecorder {
   close(): Promise<void>;
 }
 
-/** Two first runs can both find the month without a partition, and one of them then fails to make it: the second try finds it made. */
-export async function makePartitionOfThisMonth(pool: pg.Pool): Promise<void> {
-  for (const month of monthsToKeep(new Date(), 0)) await ensureAuditPartition(pool, month).catch(() => ensureAuditPartition(pool, month));
-}
-
 /** Not the opener of the other commands: that one refuses a database no API has started on, and rules are recorded before the first start. */
 function openRecorder(url: string): TypeRulesRecorder {
   const pool = createPool(url, () => undefined, { max: 1, statementTimeoutMs: STORE_STATEMENT_TIMEOUT_MS, queryTimeoutMs: STORE_QUERY_TIMEOUT_MS });
   return {
-    async recordRules(file, sourceIds, beforeCommit) {
-      // the trail takes no event for a month without a partition, and nothing else may have run for months to make this one
-      await makePartitionOfThisMonth(pool);
-      return recordTypeRules(pool, file, sourceIds, beforeCommit);
-    },
+    recordRules: (file, sourceIds, beforeCommit) =>
+      recordTypeRules(pool, file, sourceIds, async (changes, transaction) => {
+        // the trail takes no event for a month without a partition, and nothing else may have run for months to make this one
+        for (const month of monthsToKeep(new Date(), 0)) await ensureAuditPartitionWithin(transaction, month);
+        await beforeCommit(changes, transaction);
+      }),
     close: () => pool.end(),
   };
 }

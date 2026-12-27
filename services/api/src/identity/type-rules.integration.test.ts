@@ -150,6 +150,35 @@ describe('type-rules record on a migrated database that no API has started on', 
   });
 });
 
+const partitionOfThisMonth = async (database: TestDatabase) => {
+  const [year, month] = new Date().toISOString().slice(0, 7).split('-');
+  const name = `audit_events_y${year}m${month}`;
+  return { name, missing: async () => (await rows(database.ownerUrl, 'SELECT to_regclass($1) IS NULL AS missing', [`public.${name}`]))[0]?.['missing'] };
+};
+
+describe('a run that records nothing where the month has no audit partition', () => {
+  it('makes none when the file is what is recorded', async () => {
+    const database = await migrated();
+    await record(database, fileText(RULE));
+    const partition = await partitionOfThisMonth(database);
+    await rows(database.ownerUrl, `DROP TABLE public.${partition.name}`);
+
+    expect(await record(database, fileText(RULE))).toEqual({ code: 0, out: UNCHANGED, err: '' });
+    expect(await partition.missing()).toBe(true);
+  });
+
+  it('leaves none when the event of the change is refused', async () => {
+    const database = await migrated();
+    const partition = await partitionOfThisMonth(database);
+    await rows(database.ownerUrl, `DROP TABLE public.${partition.name}`);
+    await rows(database.ownerUrl, `REVOKE EXECUTE ON FUNCTION ${APPEND} FROM ${database.appRole}`);
+
+    expect(await record(database, fileText(RULE))).toMatchObject({ code: 1, out: '' });
+    expect(await partition.missing()).toBe(true);
+    expect(await recordedRows(database)).toEqual({});
+  });
+});
+
 describe('a record whose event the database refuses', () => {
   const REFUSED = { code: 1, out: '', err: 'nothing was recorded: the event of the change could not be stored\n' };
 
