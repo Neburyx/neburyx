@@ -31,6 +31,7 @@ import {
   type ExtensionRefusalFields,
   type ExtensionRequest,
   type ExtensionRoute,
+  isAccessChanged,
 } from '@neburyx/contracts';
 import { gateClientOf, type GateClient } from '@neburyx/ee-ai-runtime';
 import { createHash, randomUUID } from 'node:crypto';
@@ -38,7 +39,6 @@ import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { refusalFactsOf, refusalRowOf, type RefusalRecorder } from '../audit-refusal.js';
 import { buildPatternCatalog, type BuiltPatternCatalog } from '../patterns/index.js';
 import { summarizeRun } from './run-summary.js';
-import { isAccessChanged } from '../access-changed.js';
 import { currentRunId, isReplaying, noteEventLost, noteRun } from '../assistant/turn-audit.js';
 import { summaryOfFileQuery, summaryOfRun } from '../summary/attach.js';
 import { canonicalText } from './canonical.js';

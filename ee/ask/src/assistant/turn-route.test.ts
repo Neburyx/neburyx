@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { BODY, MESSAGE, VIEW_BODY, answerOf, offerOf, ok, okResult, refusalOf, rig, routeAsk } from '../testing/assistant-rig.js';
 import { ROUTER_AUDIT_ACTION, ROUTER_PROMPT_VERSION } from './router.js';
 import { STEP_PART_ACTION } from './steps.js';
+import { createMemoryAssistantThreadStore } from './thread-store.js';
 
 const PATTERN = offerOf('11111111-1111-4111-8111-111111111111', 'Mine');
 const codeOf = async (promise: Promise<unknown>): Promise<string | undefined> => (await refusalOf(promise))?.code;
@@ -300,6 +301,23 @@ describe('an assistant turn whose access changes while it runs', () => {
     const { route, request, fixture } = await rig({ routerMaxCalls: 3, reply: () => ((granted = false), ok('not a route')) });
     expect(await codeOf(route.handler(request(BODY, over)))).toBe('NOT_FOUND');
     expect([asked, fixture.calls.length]).toEqual([2, 1]);
+  });
+
+  it('asks for the source again before a model call when no version of the decision can be told, then or now', async () => {
+    let asked = 0;
+    let granted = true;
+    const over: Partial<ExtensionRequest> = {
+      policyVersion: () => Promise.reject(new Error('the decision cannot be told')),
+      askSourceReadable: async () => {
+        asked += 1;
+        if (!granted) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      },
+    };
+    const threads = createMemoryAssistantThreadStore();
+    const { route, request, fixture } = await rig({ threadStore: threads, investigationAnchor: async () => ((granted = false), undefined) });
+    expect(await codeOf(route.handler(request(BODY, over)))).toBe('NOT_FOUND');
+    expect([asked, fixture.calls.length]).toEqual([2, 0]);
+    expect([...threads.threads.values()].flatMap((thread) => thread.turns)).toEqual([]);
   });
 
   it('answers as before while access stays the same', async () => {

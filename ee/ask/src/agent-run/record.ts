@@ -1,8 +1,7 @@
-import type { AgentRunEntry, AgentRunLead } from '@neburyx/contracts';
+import { isAccessChanged, type AgentRunEntry, type AgentRunLead } from '@neburyx/contracts';
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
-import { isAccessChanged } from '../access-changed.js';
 import { sourceChangedSince } from './status.js';
 
 export type RunRecordAnswer =

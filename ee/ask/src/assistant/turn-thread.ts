@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { ASSISTANT_EPOCH_HEADER, COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy } from '@neburyx/contracts';
+import { ASSISTANT_EPOCH_HEADER, COMMUNITY_POLICY_VERSION, ExtensionRefusal, assistantThreadTurnWriteSchema, type AssistantThreadResponse, type AssistantThreadTurnWrite, type ExtensionLogger, type ExtensionRequest, type RecordQueue, sourceVersionNow, withheldByPolicy, isAccessChanged } from '@neburyx/contracts';
 import { gateCodeOf } from '@neburyx/ee-assistant-agent';
-import { isAccessChanged } from '../access-changed.js';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
 import { recordLostAccess } from '../agent-run/lost-access.js';
 import { THREAD_CONTEXT_ACTION } from './thread-delivery.js';

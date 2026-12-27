@@ -1,7 +1,6 @@
-import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, STOP_LISTED_FLAG, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, STOP_LISTED_FLAG, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading, isAccessChanged } from '@neburyx/contracts';
 import type { CountLabel } from '@neburyx-kit/contracts';
 import { authorizeStepElements, gateCodeOf, type AnalysisRetrieval, type AnalysisToolName } from '@neburyx/ee-assistant-agent';
-import { isAccessChanged } from '../access-changed.js';
 import { buildProjection, type ProjectionInput, type ProjectionOutcome } from './projection/build.js';
 import type { ProjectionRoles } from './projection/roles.js';
 

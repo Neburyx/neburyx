@@ -609,6 +609,9 @@ describe('the thread as a turn of a person who lost the right to values reads it
   // the right to values is no part of the version, so the earlier turns are still of the person's access
   const VERSION = 'investigator.g1.s0.m0';
   const written = (question: string, maskOn?: boolean): AssistantThreadTurnWrite => ({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: maskOn === undefined ? 'waiting' : 'answered', questionHash: 'a'.repeat(64), ...(maskOn === undefined ? {} : { question, maskOn }), entities: [], citationRefs: [], steps: 0, policyVersion: VERSION });
+  /** A signed-in person the policy masks for, whose refused reads are noted in `recorded`. */
+  const maskedReader = async (recorded: AuditEvent[]): Promise<ExtensionRequest> =>
+    (await rig({})).request(BODY, { principalId: PERSON, principalRole: 'investigator', policyMasks: async () => true, mayReveal: async () => false, audit: { record: async (event) => void recorded.push(event) }, policyVersion: async () => VERSION, checkStored: async (_scope, copies) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) });
 
   it.each([
     ['one turn was written without the mask', false, 1, 1],
@@ -619,8 +622,8 @@ describe('the thread as a turn of a person who lost the right to values reads it
     await threads.append(written('Who?', firstMasked), 0);
     await threads.append(written('And where?', true), 0);
     const recorded: AuditEvent[] = [];
-    const request = { principalId: PERSON, principalRole: 'investigator', traceId: 'tr-1', policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event: AuditEvent) => void recorded.push(event) }, policyVersion: async () => VERSION, checkStored: async (_scope: unknown, copies: readonly unknown[]) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) };
-    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as unknown as Parameters<typeof openTurnThread>[1], { sourceId: 'demo', investigationId: INVESTIGATION });
+    const request = await maskedReader(recorded);
+    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request, { sourceId: 'demo', investigationId: INVESTIGATION });
     expect(await thread?.context(10)).toHaveLength(kept);
     await thread?.context(10);
     await thread?.text(10, true, () => undefined);
@@ -632,8 +635,8 @@ describe('the thread as a turn of a person who lost the right to values reads it
     const threads = createMemoryAssistantThreadStore();
     await threads.append({ ...written('Who?', false), policyVersion: 'investigator.g1.s1.m0' }, 0);
     const recorded: AuditEvent[] = [];
-    const request = { principalId: PERSON, principalRole: 'investigator', traceId: 'tr-1', policyMasks: async () => true, mayReveal: async () => false, sourceReadable: async () => true, audit: { record: async (event: AuditEvent) => void recorded.push(event) }, policyVersion: async () => VERSION, checkStored: async (_scope: unknown, copies: readonly unknown[]) => ({ restricted: false, sourceChanged: false, copies: copies.map(() => 'checked' as const) }) };
-    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request as unknown as Parameters<typeof openTurnThread>[1], { sourceId: 'demo', investigationId: INVESTIGATION });
+    const request = await maskedReader(recorded);
+    const thread = await openTurnThread({ threads: () => threads, queue: () => undefined, now: () => 0, logger: () => undefined }, request, { sourceId: 'demo', investigationId: INVESTIGATION });
     const refused = [{ actorId: PERSON, actorRole: 'investigator', action: 'assistant.thread.context', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' }];
     expect(await thread?.context(10)).toEqual([]);
     expect(recorded).toEqual(refused);

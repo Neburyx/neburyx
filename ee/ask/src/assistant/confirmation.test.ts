@@ -528,6 +528,25 @@ describe('the text a decision keeps in the thread', () => {
     }
   });
 
+  it('makes no further model call when the earlier questions of the thread are refused on the way to the resumed turn, and gives that refusal', async () => {
+    const threads = createMemoryAssistantThreadStore();
+    await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 0, question: 'What is listed?', maskOn: false, sensitivityVersion: 'sv1:a' }, 0);
+    const template = { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } };
+    const r = await rig({ reply: SHARED, step: sequence(byId('A-2'), byId('A-9'), DONE), answer: GOOD, pending: createMemoryAssistantPendingStore(), run: runOf(), threadStore: threads, records: immediate, intents: { shared: template, byId: template } });
+    // a signed-in person, so what an earlier turn cites is checked again before its question is read
+    const signedIn = { principalId: PERSON, policyVersion: () => Promise.resolve('investigator.g1.s0.m0'), checkStored: () => Promise.resolve({ restricted: false, sourceChanged: false, copies: [] }) };
+    const first = await answerOf(r.route.handler(r.request(BASE, signedIn)));
+    if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
+    await drain();
+    const [calls, reads] = [agentCalls(r), r.runs.length];
+    // the questions are read only for a person something is hidden from
+    const hiddenTypes = () => hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['listed'] });
+    const checkStored = () => Promise.reject(new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' }));
+    await expect(r.route.handler(r.request({ ...BASE, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { ...signedIn, hiddenTypes, checkStored }))).rejects.toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(agentCalls(r)).toBe(calls);
+    expect(r.runs).toHaveLength(reads);
+  });
+
   it('keeps no text for the waiting turn, the typed question and the answer for the resumed turn when it is kept, and nothing for a cancelled decision', async () => {
     const threads = createMemoryAssistantThreadStore();
     const { r, first } = await waitingIn(threads);

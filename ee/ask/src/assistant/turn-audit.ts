@@ -16,10 +16,10 @@ import {
   type AuditSink,
   type ExtensionLogger,
   type ExtensionRequest,
+  isAccessChanged,
 } from '@neburyx/contracts';
 import { gateClientOf, type ModelAnswer } from '@neburyx/ee-ai-runtime';
 import { gateCodeOf } from '@neburyx/ee-assistant-agent';
-import { isAccessChanged } from '../access-changed.js';
 import { refusalFactsOf, refusalRowOf, type RefusalFacts, type RefusalRecorder } from '../audit-refusal.js';
 import { bookkeepingAnswerOf } from './turn-classification.js';
 import { createTurnRun, type CallRecord, type TurnRun, type TurnRunDeps } from './turn-run.js';
@@ -174,7 +174,12 @@ export function checkTurnAccess(): Promise<void> {
   const access = notes?.access;
   if (notes === undefined || access === undefined) return Promise.resolve();
   access.checked = access.checked.then(async () => {
-    if ((await sourceVersionNow(notes.request, access.sourceId)) === access.version) return;
+    const version = await sourceVersionNow(notes.request, access.sourceId);
+    if (version === access.version) {
+      // with no version then or now there is nothing to compare, so the source itself is asked for again
+      if (version === undefined) await gateClientOf(notes.request).sourceReadable?.(access.sourceId);
+      return;
+    }
     access.differs = true;
     await gateClientOf(notes.request).sourceReadable?.(access.sourceId);
     throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });

@@ -293,12 +293,12 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
 
   /**
    * The questions of the person's earlier turns, read only when a type is hidden from them: a name they wrote there is no more a reason to remove it from a draft than one in this message. They are compared here and sent nowhere;
-   * a thread that cannot be read gives none, so more is removed and never less.
+   * a thread that cannot be read gives none, so more is removed and never less. A refusal of the read is the turn's own and ends it.
    */
   async function askedBeforeOf(request: ExtensionRequest, body: { readonly sourceId: string; readonly mask?: boolean | undefined }): Promise<{ readonly askedBefore?: readonly string[] }> {
     const limit = options.contextTurns?.();
     if (limit === undefined || (request.hiddenTypes?.(body.sourceId)?.names.length ?? 0) === 0) return {};
-    const thread = await readTurnText(limit, body.mask === true, () => request.sensitivityVersion?.(body.sourceId)).catch(() => undefined);
+    const thread = await readTurnText(limit, body.mask === true, () => request.sensitivityVersion?.(body.sourceId));
     return { askedBefore: thread?.turns.flatMap((turn) => turn.question ?? []) ?? [] };
   }
 

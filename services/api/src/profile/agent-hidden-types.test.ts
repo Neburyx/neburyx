@@ -113,4 +113,3 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a
     expect(counted(narrowed)).toBeLessThan(counted(whole));
   });
 });
-
