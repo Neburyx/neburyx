@@ -280,11 +280,12 @@ COMMIT;
 
 Run it with the migration role, from a file: `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f audit-rollback.sql` (the `BEGIN` and `COMMIT` are in the script). A month the retention removed stays removed. A second run stops at the first check and changes nothing. After it the previous image starts, and a later `neburyx migrate` of this release converts the table again and keeps every event written in between. The time is that of the upgrade. Apart from those runs, the script leaves the tables and the migration history of the AI extension as they are.
 
-Version 0.2.2 does not read all of what was written after it. None of this is removed, and this release reads it again once it runs:
+Version 0.2.2 does not read all of what was written after it. Except for an export downloaded there, none of this is removed, and this release reads it again once it runs:
 
 - an AI note that a signed-in person added to a draft is listed as one that cannot be read;
 - the stored text of an assistant answer that holds a sentence written by the server is not shown, while its turn stays in the thread;
-- an evidence pack that a signed-in person made is reported as damaged;
-- the checked list of a run that ended because the access check could not be made can fail to load, since its closing event keeps that cause. Audit events are never rewritten.
+- an evidence pack that a signed-in person made is refused as made under other access, and the `verify-pack` command of that release does not accept it;
+- an export that a signed-in person made is refused at download as made under other access, and that release then deletes its file: download it before you go back;
+- the checked list of a run that ended because the access check could not be made can fail to load, since its closing event keeps that cause. Audit events are never rewritten. Such a run whose final state was not yet stored stays running there, and its person cannot start another until its investigation is closed or this release runs again.
 
 It also knows no source grants: a person with a role reads every configured source there, whatever was granted in this release. Decide who may sign in before you go back.
