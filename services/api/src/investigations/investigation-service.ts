@@ -1,4 +1,4 @@
-import { type AuditTransaction, type ChatInvestigation, CHAT_INVESTIGATION_IDS_MAX, AI_NOTES_MAX_ENTRIES, AI_NOTES_MAX_SENTENCES, DEFAULT_INVESTIGATION_LIST_LIMIT, MAX_DRAFT_DOCUMENT_BYTES, MAX_INVESTIGATION_LIST_LIMIT, investigationResponseSchema, layoutDocumentSchema, MAX_TITLE_LENGTH, queryContextDocumentSchema, type AiNotesAppended, type AiNotesEntryInput, type AiNotesRead, type GraphNode, type Investigation, type InvestigationListResponse, type DraftWriteRequest, type DraftWriteResponse, type InvestigationResponse, type InvestigationSourceState, type MappingChange, type ReferenceOpenRequest, type OpenDraft, type OpenInvestigationResponse, type RenameResponse, type StatusChangeResponse, type DeleteInvestigationResponse, type Investigation as InvestigationShown } from '@neburyx/contracts';
+import { type InvestigationSave, type AuditTransaction, type ChatInvestigation, CHAT_INVESTIGATION_IDS_MAX, AI_NOTES_MAX_ENTRIES, AI_NOTES_MAX_SENTENCES, DEFAULT_INVESTIGATION_LIST_LIMIT, MAX_DRAFT_DOCUMENT_BYTES, MAX_INVESTIGATION_LIST_LIMIT, investigationResponseSchema, layoutDocumentSchema, MAX_TITLE_LENGTH, queryContextDocumentSchema, type AiNotesAppended, type AiNotesEntryInput, type AiNotesRead, type GraphNode, type Investigation, type InvestigationListResponse, type DraftWriteRequest, type DraftWriteResponse, type InvestigationResponse, type InvestigationSourceState, type MappingChange, type ReferenceOpenRequest, type OpenDraft, type OpenInvestigationResponse, type RenameResponse, type StatusChangeResponse, type DeleteInvestigationResponse, type Investigation as InvestigationShown } from '@neburyx/contracts';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
@@ -8,7 +8,7 @@ import { decodeStored } from '../reference/stored-text.js';
 import { viewChanged } from '../gate/planned-from.js';
 import type { PlannedFrom } from '../gate/types.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
-import type { InvestigationRow, InvestigationStore, LibraryReader, ListedInvestigation, StoredInvestigation } from '../db/investigations-repository.js';
+import type { AlikeFor, InvestigationRow, InvestigationStore, LibraryReader, ListedInvestigation, StoredInvestigation } from '../db/investigations-repository.js';
 import type { ViewStore } from '../db/views-repository.js';
 import type { EntityReader } from '../entities/entity-reader.js';
 import { uuidv7 } from '../identity/uuid.js';
@@ -21,7 +21,7 @@ import type { GrantHeld, SourceAccess } from './source-access.js';
 import type { Restriction } from '../mapping/narrow.js';
 import { reviewedFilters, unmappedItemsOf } from './mapping-change.js';
 import { restrictedViewFor, WITHHELD_TITLE, type RestrictedView } from './restricted-view.js';
-import { answeredSave } from './shown-save.js';
+import { alikeFor, answeredSave } from './shown-save.js';
 import { checkCostOf, onlySeen, ranOutOfTime, startOf, type Documents, type SeenCall, type StillSeen } from './visible-items.js';
 import type { DraftBasis } from './draft-basis.js';
 import { keepLeftOut } from './left-out.js';
@@ -267,7 +267,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       // one row at a time, so that no more than one draft and one view are held beside the page
       for (const row of page) {
         const without = call.withheld.withholds(row);
-        items.push({ ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), startingEntity: without || row.startingEntityType === null ? null : { entityType: row.startingEntityType }, sourceAlias: row.sourceAlias, save: await answeredSave(row.save, call.restrictedOf(row), () => reader.readSaveBasis(row.id, principal.id)), nodeCount: null, edgeCount: null, ...(row.deletedAt === undefined ? {} : { deletedAt: row.deletedAt }), ...(row.purgeAfter === undefined ? {} : { purgeAfter: row.purgeAfter }) });
+        items.push({ ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), startingEntity: without || row.startingEntityType === null ? null : { entityType: row.startingEntityType }, sourceAlias: row.sourceAlias, save: await answeredSave(row.save, alikeFor(call.restrictedOf(row)), () => reader.readSaveBasis(row.id, principal.id)), nodeCount: null, edgeCount: null, ...(row.deletedAt === undefined ? {} : { deletedAt: row.deletedAt }), ...(row.purgeAfter === undefined ? {} : { purgeAfter: row.purgeAfter }) });
       }
       return {
         retention: call.retention,
@@ -343,7 +343,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const change = seen === 'withheld' ? undefined : mappingChange;
     const basis = mark === undefined ? undefined : deps.basis({ mark, investigationId: id, stored: whole, answered });
     const accessChanged = available && narrowedSince(stored.draft.access, mark?.record);
-    const save = await answeredSave(stored.savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: stored.savedAt }, restricted, () => deps.store.readSaveBasis(id, principal.id));
+    const save: InvestigationSave = stored.savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: stored.savedAt };
     return (row) =>
       investigationResponseSchema.parse({
         investigation: shown(deps.mapping, deps.references, row, restricted, seen),
@@ -356,8 +356,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       });
   }
 
+  const shownAs = (restriction: Restriction | undefined): AlikeFor => (sourceId) => alikeFor(restrictedViewFor(deps.mapping, sourceId, restriction));
+
   async function readStored(id: string, principal: Principal, mark: AccessMark | undefined, asked?: Restricted, signal?: AbortSignal): Promise<InvestigationResponse> {
-    const stored = await deps.store.readInvestigation(id, principal.id);
+    const stored = await deps.store.readInvestigation(id, principal.id, shownAs(asked?.restriction));
     if (stored === undefined) throw new AppError('NOT_FOUND');
     return (await prepared(stored, principal, mark, asked, signal))(stored.investigation);
   }
@@ -517,7 +519,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
           const without = withheld.withholds(row);
           // counted on this source as it is now, under the access the person has now
           const countsShown = !without && sourceStateOf(deps.mapping, row) === 'available' && row.countsPolicyVersion === access.versionOf(row.sourceId);
-          items.push({ ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), sourceAlias: row.sourceAlias, save: await answeredSave(row.save, restrictedOf(row), () => reader.readSaveBasis(row.id, principal.id)), nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null, ...(signedIn ? { owner: { name: row.ownerName } } : {}) });
+          items.push({ ...shown(deps.mapping, deps.references, row, undefined, without ? 'withheld' : undefined), sourceAlias: row.sourceAlias, save: await answeredSave(row.save, alikeFor(restrictedOf(row)), () => reader.readSaveBasis(row.id, principal.id)), nodeCount: countsShown ? row.nodeCount : null, edgeCount: countsShown ? row.edgeCount : null, ...(signedIn ? { owner: { name: row.ownerName } } : {}) });
         }
         return {
           retention,
@@ -586,12 +588,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         countsPolicyVersion: held.policyVersion,
         access: mark?.record,
         contentHashOf: ({ aiNotes }) => contentHashOf(documents, draft.notes, aiNotes),
+        shownAlike: alikeFor(restricted),
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
-      const save = await answeredSave(result.save, restricted, () => deps.store.readSaveBasis(id, principal.id));
-      return { version: result.version, save, notes: draft.notes, ...(basis === undefined ? {} : { basis }) };
+      return { version: result.version, save: result.save, notes: draft.notes, ...(basis === undefined ? {} : { basis }) };
     },
     async appendAiNotes({ traceId, id, principal, expectedVersion, entry, maxRefs }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -610,13 +612,13 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         entry,
         maxEntries: AI_NOTES_MAX_ENTRIES,
         contentHashOf: ({ layout, queryContext, notes, aiNotes }) => contentHashOf({ layout, queryContext }, notes, aiNotes),
+        shownAlike: alikeFor(restrictedViewFor(deps.mapping, stored.investigation.sourceId, held.restriction)),
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       if (result.outcome === 'full') throw new AppError('INVALID_REQUEST', { reason: 'ai-notes-full' });
-      const restricted = restrictedViewFor(deps.mapping, held.sourceId, held.restriction);
-      return { outcome: result.outcome, version: result.version, save: await answeredSave(result.save, restricted, () => deps.store.readSaveBasis(id, principal.id)) };
+      return { outcome: result.outcome, version: result.version, save: result.save };
     },
     async checkAiNotesWrite({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -631,10 +633,9 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     async readAiNotes({ traceId, id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
       const held = await requireOwnGrant(id, principal, traceId);
-      const result = await deps.store.readAiNotes(id, principal.id);
+      const result = await deps.store.readAiNotes(id, principal.id, alikeFor(restrictedViewFor(deps.mapping, held.sourceId, held.restriction)));
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
-      const restricted = restrictedViewFor(deps.mapping, held.sourceId, held.restriction);
-      return { entries: result.entries, version: result.version, save: await answeredSave(result.save, restricted, () => deps.store.readSaveBasis(id, principal.id)) };
+      return { entries: result.entries, version: result.version, save: result.save };
     },
     async rename({ traceId, id, principal, expectedVersion, title }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
@@ -719,7 +720,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       // for a person something is hidden from, the answer's reads are made before the restore, so a refusal there restores nothing
       let answer: ((row: InvestigationRow) => InvestigationResponse) | undefined;
       if (asked !== undefined) {
-        const deleted = await deps.store.readDeletedInvestigation(id, principal.id);
+        const deleted = await deps.store.readDeletedInvestigation(id, principal.id, shownAs(asked.restriction));
         if (deleted === undefined) throw new AppError('NOT_FOUND');
         answer = await prepared(deleted, principal, held.mark, asked, signal);
       }

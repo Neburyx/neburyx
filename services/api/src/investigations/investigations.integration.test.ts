@@ -739,6 +739,28 @@ describe('restoring a named view against Postgres', () => {
     await parts.app.close();
   });
 
+  it('does not move the last edit for a save that changes nothing its writer is shown, and answers the state that save leaves', async () => {
+    const parts = await opened();
+    expect((await parts.put(larger(null), 1)).statusCode).toBe(200);
+    const saved = saveViewResponseSchema.parse((await parts.saveView('Larger', 2)).json());
+    const policy = restrictingPolicy({ [(await parts.store.localPrincipal()).id]: { entityTypes: ['gizmo'] } });
+    const restricted = await appOn(parts.database, mapping, entityRows(WIDGET), undefined, { ...communitySeams(), policy }, () => ({ entityTypes: new Set(['widget', 'gizmo']), relationshipTypes: new Set() }));
+    const shownDraft = investigationResponseSchema.parse((await restricted.app.inject({ method: 'GET', url: parts.path })).json()).draft;
+    const send = (layout: typeof shownDraft.layout, version: number) => restricted.app.inject({ method: 'PUT', url: `${parts.path}/draft`, headers: { 'if-match': `"${version}"` }, payload: { layout, queryContext: shownDraft.queryContext, notes: shownDraft.notes } });
+    const before = await parts.lastEdited();
+
+    const same = await send(shownDraft.layout, saved.draft.version);
+    expect(same.statusCode, same.body).toBe(200);
+    expect(same.json()).toMatchObject({ version: saved.draft.version + 1, save: { state: 'saved', savedAt: saved.save.savedAt } });
+    expect(await parts.lastEdited()).toBe(before);
+
+    const changed = await send({ ...shownDraft.layout, nodes: shownDraft.layout.nodes.map((each) => ({ ...each, pinned: true })) }, saved.draft.version + 1);
+    expect(changed.json()).toMatchObject({ save: { state: 'unsaved' } });
+    expect(await parts.lastEdited()).toBeGreaterThan(before);
+    await restricted.app.close();
+    await parts.app.close();
+  });
+
   it('builds the answer from the draft the restore wrote, in the same transaction', async () => {
     const parts = await opened();
     const { saved, draftVersion } = await withViewAndMovedDraft(parts);

@@ -10,7 +10,7 @@ import { uuidv7 } from '../identity/uuid.js';
 import type { Principal } from '../seams/seams.js';
 import type { MappingModel } from '../mapping/model.js';
 import { contentHashOf } from './draft.js';
-import { answeredSave, shownAlike } from './shown-save.js';
+import { alikeFor } from './shown-save.js';
 import { sourceStateOf } from './investigation-service.js';
 import { reviewedFilters } from './mapping-change.js';
 import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from './read-only.js';
@@ -151,13 +151,12 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
     async delete({ traceId, id, viewId, principal, expectedVersion, note }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
       const { sourceId, restriction } = await requireWritable(id, principal, traceId);
-      const result = await deps.store.deleteNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, note: note === null || note === '' ? null : note });
+      const result = await deps.store.deleteNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, note: note === null || note === '' ? null : note, shownAlike: alikeFor(restrictedViewFor(deps.mapping, sourceId, restriction)) });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       await recordChange(DELETE_AUDIT_ACTION, { traceId, principal, sourceId, investigationId: id, viewId });
-      const save = await answeredSave(result.save, restrictedViewFor(deps.mapping, sourceId, restriction), () => deps.store.readSaveBasis(id, principal.id));
-      return { id: result.id, version: result.version, deletedAt: result.deletedAt, draft: result.draft, save, count: { value: result.count, quality: 'exact', scope: 'named-views' } };
+      return { id: result.id, version: result.version, deletedAt: result.deletedAt, draft: result.draft, save: result.save, count: { value: result.count, quality: 'exact', scope: 'named-views' } };
     },
     async restore({ traceId, id, viewId, principal, expectedDraftVersion, signal }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
@@ -189,7 +188,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
         viewId,
         ownerId: principal.id,
         expectedDraftVersion,
-        ...(restricted === undefined ? {} : { shownAlike: (draft, view) => shownAlike(restricted, draft, view) }),
+        shownAlike: alikeFor(restricted),
         beforeCommit: (restored, transaction) => recordViewRestore(deps.restoreAudit, { traceId, principal, sourceId: restored, investigationId: id, viewId }, transaction),
       });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');

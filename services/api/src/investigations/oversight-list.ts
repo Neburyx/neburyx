@@ -12,7 +12,7 @@ import type { SourceAccess } from './source-access.js';
 import type { StoredReferences } from './stored-references.js';
 import { withheldOf } from './withheld-rows.js';
 import { restrictedViewFor } from './restricted-view.js';
-import { answeredSave } from './shown-save.js';
+import { alikeFor, answeredSave } from './shown-save.js';
 
 const OVERSIGHT_LIST_ACTION = 'investigation.list.oversight';
 const OVERSIGHT_LIST_TARGET = 'GET /v1/investigations?oversight=true';
@@ -87,7 +87,7 @@ export function createOversightList(deps: OversightListDeps): OversightList {
       const items: OversightListItem[] = [];
       for (const row of rows) {
         const restricted = row.ownerId === principal.id ? restrictedViewFor(deps.mapping, row.sourceId, access.restrictionOn(row.sourceId)) : undefined;
-        items.push(itemOf(row, principal, withheld.withholds(row), await answeredSave(row.save, restricted, () => reader.readSaveBasis(row.id, principal.id))));
+        items.push(itemOf(row, principal, withheld.withholds(row), await answeredSave(row.save, alikeFor(restricted), () => reader.readSaveBasis(row.id, principal.id))));
       }
       return {
         retention: { deletedInvestigationsDays: retentionOf(deps.mapping).deletedInvestigationsDays },

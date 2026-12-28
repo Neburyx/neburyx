@@ -1,7 +1,8 @@
 import { layoutDocumentSchema, queryContextDocumentSchema, type AuditTransaction, type InvestigationSave, type LayoutDocument, type NamedView, type QueryContextDocument, commitTransaction } from '@neburyx/contracts';
 import type pg from 'pg';
-import type { SavedWork } from './investigations-repository.js';
+import { readSaveBasis, type SavedWork } from './investigations-repository.js';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
+import { answeredSave, type ShownAlike } from '../investigations/shown-save.js';
 import { lockLiveInvestigation } from './locks.js';
 
 /** What a view save writes. `contentHashOf` is given the draft as it is stored, with the `ai_notes` it holds, and returns the hash of the draft once it carries the new notes. */
@@ -101,7 +102,7 @@ export interface ViewRestore {
   /** Called inside the transaction of a restore that changes the draft, with the source of the investigation; when it rejects, the draft is not changed. */
   readonly beforeCommit: (sourceId: string, transaction: AuditTransaction) => Promise<void>;
   /** Given where the caller is shown less than is stored: a restore that changes nothing they are shown is no edit of the investigation. */
-  readonly shownAlike?: (draft: SavedWork, view: SavedWork) => boolean;
+  readonly shownAlike?: ShownAlike | undefined;
 }
 
 /** The draft as the restore wrote it, read in the same transaction; `savedAt` is when the view was made, which the draft now equals. */
@@ -118,6 +119,8 @@ export interface ViewDelete {
   readonly expectedVersion: number;
   /** Why, as the person typed it; `null` when there is no note. Kept with the deleted view and returned by no read. */
   readonly note: string | null;
+  /** For a person something is hidden from: the answered save state is judged as they are shown the work. */
+  readonly shownAlike?: ShownAlike | undefined;
 }
 
 export type ViewDeleteResult =
@@ -331,7 +334,7 @@ interface RestoredFrom {
   readonly created_at: Date;
 }
 
-async function shownAlikeOf(client: pg.PoolClient, draftId: string, viewId: string, alike: NonNullable<ViewRestore['shownAlike']>): Promise<boolean> {
+async function shownAlikeOf(client: pg.PoolClient, draftId: string, viewId: string, alike: ShownAlike): Promise<boolean> {
   const found = await client.query<{ id: string; layout: unknown; query_context: unknown; notes: string | null; ai_notes: unknown }>(`SELECT id, layout, query_context, notes, ai_notes FROM saved_views WHERE id IN ($1, $2) AND deleted_at IS NULL`, [draftId, viewId]);
   const [draft, view] = [draftId, viewId].map((id) => found.rows.find((row) => row.id === id));
   if (draft === undefined || view === undefined) throw new Error('the draft and the view were not both read');
@@ -429,17 +432,18 @@ export async function deleteNamedView(pool: pg.Pool, deletion: ViewDelete): Prom
        FROM saved_views WHERE investigation_id = $1 AND kind = 'named' AND deleted_at IS NULL`,
       [deletion.investigationId, draft.based_on_view_id, draft.content_hash],
     );
-    await commitTransaction(client);
     const [changed] = deleted.rows;
     const [after] = counted.rows;
     if (changed === undefined || after === undefined) throw new Error('the deleted view was not returned');
+    const save = await answeredSave(after.saved_at === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: after.saved_at.toISOString() }, deletion.shownAlike, () => readSaveBasis(client, deletion.investigationId, deletion.ownerId));
+    await commitTransaction(client);
     return {
       outcome: 'deleted',
       id: deletion.viewId,
       version: changed.version,
       deletedAt: changed.deleted_at.toISOString(),
       draft: { version: draft.version, basedOnViewId: after.based_on },
-      save: after.saved_at === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: after.saved_at.toISOString() },
+      save,
       count: after.total,
     };
   } catch (error) {

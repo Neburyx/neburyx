@@ -7,8 +7,9 @@ import type { SourceRow } from '../db/sources-repository.js';
 import type { Identity } from '../identity/identity.js';
 import { readOnlyStatusOf } from '../investigations/read-only.js';
 import { planStatusChange } from '../investigations/status-change.js';
-import { validatedDraft, type SaveBasis, type DeleteResult, type RestoreResult, type CreatedInvestigation, type DraftRow, type DraftWriteResult, type AiNotesAppendResult, type AiNotesReadResult, type StatusChangeResult, type TitleChangeResult, type InvestigationRow, type ListedInvestigation, type OwnedListedInvestigation, type MatchQuery, type NewDraft, type NewInvestigation, type ReusableQuery, type StoredInvestigation, type WithheldRows } from '../db/investigations-repository.js';
+import { validatedDraft, type AlikeFor, type SaveBasis, type DeleteResult, type RestoreResult, type CreatedInvestigation, type DraftRow, type DraftWriteResult, type AiNotesAppendResult, type AiNotesReadResult, type StatusChangeResult, type TitleChangeResult, type InvestigationRow, type ListedInvestigation, type OwnedListedInvestigation, type MatchQuery, type NewDraft, type NewInvestigation, type ReusableQuery, type StoredInvestigation, type WithheldRows } from '../db/investigations-repository.js';
 import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
+import { answeredSave, type ShownAlike } from '../investigations/shown-save.js';
 import type { ViewDeleteResult, ViewListResult, ViewRenameResult, ViewRestoreResult, ViewSaveResult } from '../db/views-repository.js';
 import type { SourceModel } from '../mapping/model.js';
 import { memoryExports, type MemoryExports } from './memory-exports.js';
@@ -122,10 +123,13 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       view: { layout: view.layout, queryContext: view.queryContext, notes: view.notes, aiNotes: view.aiNotes ?? null, savedAt: view.createdAt },
     });
   };
-  const storedOf = (id: string, investigation: InvestigationRow | undefined): Promise<StoredInvestigation | undefined> => {
+  /** The save state as the database answers it to the person, judged as they are shown the work where something is hidden from them. */
+  const answeredOf = (investigationId: string, ownerId: string, alike: ShownAlike | undefined): Promise<InvestigationSave> => answeredSave(saveOf(investigationId), alike, () => readSaveBasisOf(investigationId, ownerId));
+  const storedOf = async (id: string, investigation: InvestigationRow | undefined, alikeFor?: AlikeFor): Promise<StoredInvestigation | undefined> => {
     const draft = drafts.find((candidate) => candidate.investigationId === id);
-    const { savedAt } = saveOf(id);
-    return Promise.resolve(investigation === undefined || draft === undefined ? undefined : { investigation, draft: { ...draft, basedOnViewId: namedViews.some((view) => view.id === draft.basedOnViewId && isDeletedView(view)) ? null : draft.basedOnViewId }, savedAt });
+    if (investigation === undefined || draft === undefined) return undefined;
+    const { savedAt } = await answeredOf(id, investigation.ownerId, alikeFor?.(investigation.sourceId));
+    return { investigation, draft: { ...draft, basedOnViewId: namedViews.some((view) => view.id === draft.basedOnViewId && isDeletedView(view)) ? null : draft.basedOnViewId }, savedAt };
   };
   let deletions = 0;
   const exports = memoryExports({ investigations, isDeleted: (id) => deletedAt.has(id), now: () => Date.UTC(2026, 10, 7, 12, 0, deletions) });
@@ -254,7 +258,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     },
     findReusableInvestigation: (query) => Promise.resolve(reusableOf(investigations, query)),
     readInvestigationSourceId: (id, ownerId) => Promise.resolve(investigations.find((candidate) => candidate.id === id && candidate.ownerId === ownerId)?.sourceId),
-    readInvestigation: (id, ownerId) => storedOf(id, liveOf(id, ownerId)),
+    readInvestigation: (id, ownerId, alikeFor) => storedOf(id, liveOf(id, ownerId), alikeFor),
     readOversightTarget: (id) => {
       const row = investigations.find((candidate) => candidate.id === id && !deletedAt.has(id));
       return Promise.resolve(row === undefined ? undefined : { ownerId: row.ownerId, sourceId: row.sourceId });
@@ -267,51 +271,51 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const { layout, queryContext } = newest ?? draft;
       return Promise.resolve({ investigation, ownerName: options.userNames?.[investigation.ownerId] ?? LOCAL_IDENTITY.principal.displayName, layout, queryContext, mappingHash: newest?.mappingHash ?? draft.mappingHash });
     },
-    readDeletedInvestigation: (id, ownerId) => storedOf(id, deletedAt.has(id) ? investigations.find((row) => row.id === id && row.ownerId === ownerId) : undefined),
-    saveDraft: (write): Promise<DraftWriteResult> => {
+    readDeletedInvestigation: (id, ownerId, alikeFor) => storedOf(id, deletedAt.has(id) ? investigations.find((row) => row.id === id && row.ownerId === ownerId) : undefined, alikeFor),
+    saveDraft: async (write): Promise<DraftWriteResult> => {
       const investigation = liveOf(write.investigationId, write.ownerId);
       const draft = drafts.find((candidate) => candidate.investigationId === write.investigationId);
-      if (investigation === undefined || draft === undefined) return Promise.resolve({ outcome: 'not-found' });
+      if (investigation === undefined || draft === undefined) return { outcome: 'not-found' };
       const readOnly = readOnlyStatusOf(investigation.status);
-      if (readOnly !== undefined) return Promise.resolve({ outcome: 'read-only', status: readOnly });
-      if (draft.version !== write.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
+      if (readOnly !== undefined) return { outcome: 'read-only', status: readOnly };
+      if (draft.version !== write.expectedVersion) return { outcome: 'conflict' };
       const contentHash = write.contentHashOf({ aiNotes: draft.aiNotes ?? null });
       // every accepted write keeps its writer's access, one that changes nothing else too
       const kept = { ...draft, access: write.access };
       drafts[drafts.indexOf(draft)] = kept;
-      if (contentHash === draft.contentHash && draft.mappingHash === write.mappingHash) return Promise.resolve({ outcome: 'unchanged', version: draft.version, save: saveOf(write.investigationId) });
+      if (contentHash === draft.contentHash && draft.mappingHash === write.mappingHash) return { outcome: 'unchanged', version: draft.version, save: await answeredOf(write.investigationId, write.ownerId, write.shownAlike) };
       if (contentHash === draft.contentHash) {
         drafts[drafts.indexOf(kept)] = { ...kept, version: draft.version + 1, mappingHash: write.mappingHash };
-        return Promise.resolve({ outcome: 'saved', version: draft.version + 1, save: saveOf(write.investigationId) });
+        return { outcome: 'saved', version: draft.version + 1, save: await answeredOf(write.investigationId, write.ownerId, write.shownAlike) };
       }
       const saved = { ...kept, version: draft.version + 1, layout: write.layout, queryContext: write.queryContext, notes: write.notes, mappingHash: write.mappingHash, contentHash, counts: { nodeCount: write.nodeCount, edgeCount: write.edgeCount, countsPolicyVersion: write.countsPolicyVersion } };
+      const edit = write.shownAlike?.({ layout: draft.layout, queryContext: draft.queryContext, notes: draft.notes, aiNotes: draft.aiNotes ?? null }, { layout: write.layout, queryContext: write.queryContext, notes: write.notes, aiNotes: draft.aiNotes ?? null }) !== true;
       drafts[drafts.indexOf(kept)] = saved;
-      investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
-      return Promise.resolve({ outcome: 'saved', version: saved.version, save: saveOf(write.investigationId) });
+      if (edit) investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
+      return { outcome: 'saved', version: saved.version, save: await answeredOf(write.investigationId, write.ownerId, write.shownAlike) };
     },
-    appendAiNotes: (write): Promise<AiNotesAppendResult> => {
+    appendAiNotes: async (write): Promise<AiNotesAppendResult> => {
       const investigation = liveOf(write.investigationId, write.ownerId);
       const draft = drafts.find((candidate) => candidate.investigationId === write.investigationId);
-      if (investigation === undefined || draft === undefined) return Promise.resolve({ outcome: 'not-found' });
+      if (investigation === undefined || draft === undefined) return { outcome: 'not-found' };
       const readOnly = readOnlyStatusOf(investigation.status);
-      if (readOnly !== undefined) return Promise.resolve({ outcome: 'read-only', status: readOnly });
+      if (readOnly !== undefined) return { outcome: 'read-only', status: readOnly };
       const stored = draft.aiNotes === undefined || draft.aiNotes === null ? { entries: [] } : storedAiNotesSchema.parse(draft.aiNotes);
-      const save = saveOf(write.investigationId);
-      if (stored.entries.some((entry) => entry.tokenId === write.entry.tokenId)) return Promise.resolve({ outcome: 'already-stored', version: draft.version, save });
-      if (draft.version !== write.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
-      if (stored.entries.length >= write.maxEntries) return Promise.resolve({ outcome: 'full' });
+      if (stored.entries.some((entry) => entry.tokenId === write.entry.tokenId)) return { outcome: 'already-stored', version: draft.version, save: await answeredOf(write.investigationId, write.ownerId, write.shownAlike) };
+      if (draft.version !== write.expectedVersion) return { outcome: 'conflict' };
+      if (stored.entries.length >= write.maxEntries) return { outcome: 'full' };
       const aiNotes = { entries: [...stored.entries, write.entry] };
       const contentHash = write.contentHashOf({ layout: layoutDocumentSchema.parse(draft.layout), queryContext: queryContextDocumentSchema.parse(draft.queryContext), notes: draft.notes, aiNotes });
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, aiNotes, contentHash };
       investigations[investigations.indexOf(investigation)] = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString() };
-      return Promise.resolve({ outcome: 'appended', version: draft.version + 1, save: saveOf(write.investigationId) });
+      return { outcome: 'appended', version: draft.version + 1, save: await answeredOf(write.investigationId, write.ownerId, write.shownAlike) };
     },
-    readAiNotes: (investigationId, ownerId): Promise<AiNotesReadResult> => {
+    readAiNotes: async (investigationId, ownerId, shownAlike): Promise<AiNotesReadResult> => {
       const investigation = liveOf(investigationId, ownerId);
       const draft = drafts.find((candidate) => candidate.investigationId === investigationId);
-      if (investigation === undefined || draft === undefined) return Promise.resolve({ outcome: 'not-found' });
+      if (investigation === undefined || draft === undefined) return { outcome: 'not-found' };
       const stored = draft.aiNotes === undefined || draft.aiNotes === null ? { entries: [] } : storedAiNotesSchema.parse(draft.aiNotes);
-      return Promise.resolve({ outcome: 'read', entries: stored.entries, version: draft.version, save: saveOf(investigationId) });
+      return { outcome: 'read', entries: stored.entries, version: draft.version, save: await answeredOf(investigationId, ownerId, shownAlike) };
     },
     renameInvestigation: (change): Promise<TitleChangeResult> => {
       const held = liveOf(change.investigationId, change.ownerId);
@@ -453,28 +457,29 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       }
       return expired.length;
     },
-    deleteNamedView: (deletion): Promise<ViewDeleteResult> => {
+    deleteNamedView: async (deletion): Promise<ViewDeleteResult> => {
       const investigation = liveOf(deletion.investigationId, deletion.ownerId);
       const view = namedViews.find((candidate) => candidate.id === deletion.viewId && candidate.investigationId === deletion.investigationId && !isDeletedView(candidate));
       const draft = drafts.find((candidate) => candidate.investigationId === deletion.investigationId);
-      if (investigation === undefined || view === undefined || draft === undefined) return Promise.resolve({ outcome: 'not-found' });
+      if (investigation === undefined || view === undefined || draft === undefined) return { outcome: 'not-found' };
       const frozen = readOnlyStatusOf(investigation.status);
-      if (frozen !== undefined) return Promise.resolve({ outcome: 'read-only', status: frozen });
-      if (view.version !== deletion.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
+      if (frozen !== undefined) return { outcome: 'read-only', status: frozen };
+      if (view.version !== deletion.expectedVersion) return { outcome: 'conflict' };
       const when = new Date(Date.UTC(2026, 10, 7, 12, 0, deletions++)).toISOString();
       const marked = { ...view, version: view.version + 1, deletedAt: when, deletionNote: deletion.note };
       namedViews[namedViews.indexOf(view)] = marked;
       const based = namedViews.find((candidate) => candidate.id === draft.basedOnViewId && !isDeletedView(candidate));
       const saved = based !== undefined && based.contentHash === draft.contentHash;
-      return Promise.resolve({
+      const stored: InvestigationSave = saved && based !== undefined ? { state: 'saved', savedAt: based.createdAt } : { state: 'unsaved', savedAt: null };
+      return {
         outcome: 'deleted',
         id: view.id,
         version: marked.version,
         deletedAt: when,
         draft: { version: draft.version, basedOnViewId: based?.id ?? null },
-        save: saved && based !== undefined ? { state: 'saved', savedAt: based.createdAt } : { state: 'unsaved', savedAt: null },
+        save: await answeredSave(stored, deletion.shownAlike, () => readSaveBasisOf(deletion.investigationId, deletion.ownerId)),
         count: namedViews.filter((candidate) => candidate.investigationId === deletion.investigationId && !isDeletedView(candidate)).length,
-      });
+      };
     },
     deleteInvestigation: async (change): Promise<DeleteResult> => {
       const held = liveOf(change.investigationId, change.ownerId);

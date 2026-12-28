@@ -321,6 +321,30 @@ describe.each(VOCABULARIES)('every other answer that says whether work is saved,
     await app.close();
   });
 
+  it.each(differences)('reads it with the open or the write it answers, never by a read of its own afterwards, which could fail after the write is stored: %s, %s', async (_name, state, change) => {
+    const work = await saved(words);
+    work.store.readSaveBasis = () => Promise.reject(new Error('a read of its own'));
+    const { app, read } = await started(words, restriction, work.store, { extension: notesRoutes(work.id) });
+    const [view, draft] = [workOf(words), changed(workOf(words), change)];
+    const kept = { aiNotes: { entries: [NOTE] } };
+    put(work.store, { ...view, ...kept }, { ...draft, ...kept });
+    work.store.namedViews.push({ ...found(work.store.namedViews[0]), id: '00000000-0000-4000-8000-0000000000aa', name: 'Other' });
+    const path = `/v1/investigations/${work.id}`;
+    const states = [investigationSaveSchema.parse((await app.inject({ method: 'GET', url: '/v1/probe' })).json()).state];
+    states.push(investigationSaveSchema.parse((await app.inject({ method: 'POST', url: '/v1/probe' })).json()).state);
+    const other = found(work.store.namedViews[1]);
+    const dropped = await app.inject({ method: 'POST', url: `${path}/views/${other.id}/delete`, headers: { 'if-match': `"${String(other.version)}"` }, payload: { note: null } });
+    expect(dropped.statusCode, dropped.body).toBe(200);
+    states.push(deleteViewResponseSchema.parse(dropped.json()).save.state);
+    const opened = investigationResponseSchema.parse((await read(work.id)).json());
+    states.push(opened.save.state);
+    const written = await app.inject({ method: 'PUT', url: `${path}/draft`, headers: { 'if-match': `"${String(opened.draft.version)}"` }, payload: { layout: opened.draft.layout, queryContext: opened.draft.queryContext, notes: opened.draft.notes, basis: opened.basis } });
+    expect(written.statusCode, written.body).toBe(200);
+    states.push(draftWriteResponseSchema.parse(written.json()).save.state);
+    expect(states).toEqual([state, state, state, state, state]);
+    await app.close();
+  });
+
   it.each(differences)('a restore of the view is an edit of the investigation only where the person is shown a change: %s, %s', async (_name, state, change) => {
     const { app, work, path, versionOf } = await stand(change);
     const editedAt = () => found(work.store.investigations[0]).lastEditedAt;
@@ -329,6 +353,50 @@ describe.each(VOCABULARIES)('every other answer that says whether work is saved,
     expect(answer.statusCode, answer.body).toBe(200);
     expect(editedAt() === before).toBe(state === 'saved');
     await app.close();
+  });
+});
+
+describe.each(VOCABULARIES)('the last edit, where a person who may not see $hidden saves their draft as they are shown it', (words) => {
+  const restriction: Hidden = { entityTypes: [words.hidden] };
+  const cases = casesOf(words);
+  const mapping = mappingFor(words);
+  const mappings = [
+    ['the mapping it was written under', mapping],
+    ['another mapping', { ...mapping, sources: mapping.sources.map((source) => ({ ...source, configHash: 'changed' })) }],
+    ["a mapping that makes the hidden type's property personal data", mappingFor(words, ['tier'], [words.hiddenKey])],
+  ] as const;
+
+  /** Saves the draft the person is shown, with what `change` does to it, and says whether the investigation's last edit moved. */
+  async function moves(under: (typeof mappings)[number][1], view: Work, draft: Work, change: (layout: LayoutDocument) => LayoutDocument = (layout) => layout): Promise<boolean> {
+    const work = await saved(words);
+    const { app, read } = await started(words, restriction, work.store, { policy: signedIn(), mapping: under });
+    put(work.store, view, draft);
+    const before = found(work.store.investigations[0]).lastEditedAt;
+    const { draft: shown, basis } = investigationResponseSchema.parse((await read(work.id)).json());
+    const written = await app.inject({ method: 'PUT', url: `/v1/investigations/${work.id}/draft`, headers: { 'if-match': `"${String(shown.version)}"` }, payload: { layout: change(shown.layout), queryContext: shown.queryContext, notes: shown.notes, basis } });
+    expect(written.statusCode, written.body).toBe(200);
+    await app.close();
+    return found(work.store.investigations[0]).lastEditedAt !== before;
+  }
+
+  const differences = Object.entries(cases).flatMap(([field, { seen, unseen }]) => [
+    ...(seen === undefined ? [] : [[field, 'what they are shown', undefined, seen] as const]),
+    ...(unseen === undefined ? [] : [[field, 'what they are not shown', unseen.before, unseen.draft] as const]),
+  ]);
+
+  it.each(mappings)('moves as it does with nothing hidden, for a difference in every field, under %s', async (_name, under) => {
+    const differs: string[] = [];
+    for (const [field, side, before, change] of differences) {
+      const view = changed(workOf(words), before);
+      const draft = changed(view, change);
+      if ((await moves(under, view, draft)) !== (await moves(under, withoutHidden(words, view), withoutHidden(words, draft)))) differs.push(`${field}, ${side}`);
+    }
+    expect(differs).toEqual([]);
+  }, 60_000);
+
+  it.each(mappings)('moves where they changed what they are shown, under %s', async (_name, under) => {
+    const work = workOf(words);
+    expect(await moves(under, work, work, (layout) => ({ ...layout, layout: 'tree' }))).toBe(true);
   });
 });
 

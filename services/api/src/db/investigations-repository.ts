@@ -2,6 +2,7 @@ import { layoutDocumentSchema, MAX_TITLE_LENGTH, queryContextDocumentSchema, sto
 import type pg from 'pg';
 import type { SavedAccess } from '../identity/saved-access.js';
 import { readOnlyStatusOf, type ReadOnlyStatus } from '../investigations/read-only.js';
+import { answeredSave, type ShownAlike } from '../investigations/shown-save.js';
 import { WITHHELD_TITLE } from '../investigations/restricted-view.js';
 import { lockLiveInvestigation } from './locks.js';
 import { planStatusChange, type StatusChangePlan } from '../investigations/status-change.js';
@@ -80,6 +81,8 @@ export interface DraftWrite {
   /** The writer's access, kept by every accepted write, one that changes no content too. */
   readonly access?: SavedAccess | undefined;
   readonly contentHashOf: (held: { readonly aiNotes: unknown }) => string;
+  /** For a person something is hidden from: the answered save state is judged as they are shown the work, and a write that changes nothing they are shown is not an edit. */
+  readonly shownAlike?: ShownAlike | undefined;
 }
 
 /** `unchanged` is a write whose content equals the stored one: nothing was written and `version` is the one that was sent. */
@@ -93,6 +96,8 @@ export interface AiNotesAppendWrite {
   readonly entry: AiNotesEntryInput;
   readonly maxEntries: number;
   readonly contentHashOf: (held: { readonly layout: LayoutDocument; readonly queryContext: QueryContextDocument; readonly notes: string | null; readonly aiNotes: unknown }) => string;
+  /** For a person something is hidden from: the answered save state is judged as they are shown the work. */
+  readonly shownAlike?: ShownAlike | undefined;
 }
 
 export type AiNotesAppendResult =
@@ -275,7 +280,6 @@ interface NamedInvestigation extends InvestigationRow {
   readonly sourceAlias: string;
 }
 
-/** The reads of one list call, all at the snapshot the first of them took. */
 /** What a view save snapshots, as stored. */
 export interface SavedWork {
   readonly layout: unknown;
@@ -284,12 +288,16 @@ export interface SavedWork {
   readonly aiNotes: unknown;
 }
 
+/** How a person something is hidden from is shown the work of a source; `undefined` for one nothing of it is hidden from. */
+export type AlikeFor = (sourceId: string) => ShownAlike | undefined;
+
 /** A draft and the live named view it is based on; `savedAt` is when the view was made. */
 export interface SaveBasis {
   readonly draft: SavedWork;
   readonly view: SavedWork & { readonly savedAt: string };
 }
 
+/** The reads of one list call, all at the snapshot the first of them took. */
 export interface LibraryReader {
   readSaveBasis(investigationId: string, ownerId: string): Promise<SaveBasis | undefined>;
   listInvestigationSourceIds(ownerId: Owners): Promise<string[]>;
@@ -311,21 +319,22 @@ export interface InvestigationStore {
   /** Writes the investigation and its draft, or, when the input has a case reference and the owner already has an open investigation for it, returns that one and writes nothing. The two are decided in one step, so two calls at once make one investigation. */
   createInvestigation(input: NewInvestigation): Promise<CreatedInvestigation>;
   findReusableInvestigation(query: ReusableQuery): Promise<InvestigationRow | undefined>;
-  readInvestigation(id: string, ownerId: string): Promise<StoredInvestigation | undefined>;
+  /** `alikeFor` is given where the draft is answered to its owner: `savedAt` is then as a person something is hidden from is shown the work, read with the draft. */
+  readInvestigation(id: string, ownerId: string, alikeFor?: AlikeFor): Promise<StoredInvestigation | undefined>;
   /** Whose an undeleted investigation is and on which source, whoever owns it: what the oversight open decides on before it reads the documents. */
   readOversightTarget(id: string): Promise<Pick<InvestigationRow, 'ownerId' | 'sourceId'> | undefined>;
   /** Whoever owns it: only for the oversight open, which decides who may have it. */
   readForOversight(id: string): Promise<ReviewedInvestigation | undefined>;
   /** The owner's deleted investigation that can still be restored, read as `readInvestigation` reads a live one: what a restore would answer with. */
-  readDeletedInvestigation(id: string, ownerId: string): Promise<StoredInvestigation | undefined>;
+  readDeletedInvestigation(id: string, ownerId: string, alikeFor?: AlikeFor): Promise<StoredInvestigation | undefined>;
   /** The source of the owner's investigation, a deleted one too, and nothing else of it. */
   readInvestigationSourceId(id: string, ownerId: string): Promise<string | undefined>;
-  /** Replaces the owner's draft when `expectedVersion` is its version, in one transaction under a lock on the draft row, so two writes with one version make one winner. `last_edited_at` of the investigation moves only when the content changed. */
+  /** Replaces the owner's draft when `expectedVersion` is its version, in one transaction under a lock on the draft row, so two writes with one version make one winner. `last_edited_at` of the investigation moves only when the content changed, and for a write with `shownAlike` only when what that person is shown of it changed. */
   saveDraft(write: DraftWrite): Promise<DraftWriteResult>;
   /** Adds an entry to the AI notes of the owner's draft in one transaction under a lock on the draft row: a token id already stored changes nothing (and is decided before the version is compared), else a stale version is a conflict, a full list is refused, and an append raises the version, rehashes the draft and moves `last_edited_at`. */
   appendAiNotes(write: AiNotesAppendWrite): Promise<AiNotesAppendResult>;
   /** The AI notes of the owner's draft with its version and save state. */
-  readAiNotes(investigationId: string, ownerId: string): Promise<AiNotesReadResult>;
+  readAiNotes(investigationId: string, ownerId: string, shownAlike?: ShownAlike): Promise<AiNotesReadResult>;
   /** Changes the title in one transaction under a lock on the investigation: the order of checks is the owner's investigation, then read-only, then the version. `last_edited_at` does not move. */
   renameInvestigation(change: TitleChange): Promise<TitleChangeResult>;
   /** Moves the investigation to another status in one transaction under a lock on the investigation; a request for its current status writes nothing, and a stale `expectedVersion` is a conflict. `last_edited_at` does not move. */
@@ -457,15 +466,35 @@ interface StoredRecord extends InvestigationRecord {
   readonly saved_at: Date | null;
 }
 
-export function readInvestigation(db: pg.Pool, id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
-  return readStoredRow(db, 'i.deleted_at IS NULL', id, ownerId);
+type StoredState = 'i.deleted_at IS NULL' | 'i.deleted_at IS NOT NULL AND i.purge_after > now()';
+
+export function readInvestigation(db: pg.Pool, id: string, ownerId: string, alikeFor?: AlikeFor): Promise<StoredInvestigation | undefined> {
+  return readShownRow(db, 'i.deleted_at IS NULL', id, ownerId, alikeFor);
 }
 
-export function readDeletedInvestigation(db: pg.Pool, id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
-  return readStoredRow(db, 'i.deleted_at IS NOT NULL AND i.purge_after > now()', id, ownerId);
+export function readDeletedInvestigation(db: pg.Pool, id: string, ownerId: string, alikeFor?: AlikeFor): Promise<StoredInvestigation | undefined> {
+  return readShownRow(db, 'i.deleted_at IS NOT NULL AND i.purge_after > now()', id, ownerId, alikeFor);
 }
 
-async function readStoredRow(db: pg.Pool, state: 'i.deleted_at IS NULL' | 'i.deleted_at IS NOT NULL AND i.purge_after > now()', id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
+/** Runs `work` with every read of it at the snapshot the first takes. */
+function atOneSnapshot<T>(pool: pg.Pool, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  return inTransaction(pool, async (client) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    return work(client);
+  });
+}
+
+async function readShownRow(pool: pg.Pool, state: StoredState, id: string, ownerId: string, alikeFor: AlikeFor | undefined): Promise<StoredInvestigation | undefined> {
+  if (alikeFor === undefined) return readStoredRow(pool, state, id, ownerId);
+  return atOneSnapshot(pool, async (client) => {
+    const stored = await readStoredRow(client, state, id, ownerId);
+    if (stored === undefined) return undefined;
+    const save = await answeredSave(stored.savedAt === null ? saveOf(null) : { state: 'saved', savedAt: stored.savedAt }, alikeFor(stored.investigation.sourceId), () => readSaveBasis(client, id, ownerId));
+    return { ...stored, savedAt: save.savedAt };
+  });
+}
+
+async function readStoredRow(db: pg.Pool | pg.PoolClient, state: StoredState, id: string, ownerId: string): Promise<StoredInvestigation | undefined> {
   const result = await db.query<StoredRecord>(
     `SELECT ${QUALIFIED_COLUMNS}, v.id AS draft_id, v.version AS draft_version, v.layout, v.query_context, v.notes, v.mapping_hash, v.saved_access, named.id AS based_on_view_id, CASE WHEN named.content_hash = v.content_hash THEN named.created_at END AS saved_at
      FROM investigations i JOIN saved_views v ON v.investigation_id = i.id AND v.kind = 'draft' AND v.created_by = i.owner_id
@@ -526,6 +555,21 @@ const accessColumn = (access: SavedAccess | undefined): string | null => (access
 
 const saveOf = (savedAt: Date | null): InvestigationSave => (savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: savedAt.toISOString() });
 
+interface HeldDocuments {
+  readonly layout: unknown;
+  readonly query_context: unknown;
+}
+
+const HELD_DOCUMENTS = `SELECT draft.layout, draft.query_context FROM saved_views draft WHERE draft.id = $1 AND draft.kind = 'draft'`;
+
+/** Whether the person is shown the same of what a write stores as of the draft it replaces, which has not been written yet. */
+async function writesWhatIsShown(client: pg.PoolClient, held: DraftRecord, written: SavedWork, alike: ShownAlike): Promise<boolean> {
+  const found = await client.query<HeldDocuments>(HELD_DOCUMENTS, [held.id]);
+  const [row] = found.rows;
+  if (row === undefined) throw new Error('the draft was not returned before its write');
+  return alike({ layout: row.layout, queryContext: row.query_context, notes: held.notes, aiNotes: held.ai_notes }, written);
+}
+
 export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<DraftWriteResult> {
   const layout = layoutDocumentSchema.parse(write.layout);
   const queryContext = queryContextDocumentSchema.parse(write.queryContext);
@@ -550,29 +594,35 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
     }
     const contentHash = write.contentHashOf({ aiNotes: held.ai_notes });
     await client.query(`UPDATE saved_views SET saved_access = $2 WHERE id = $1`, [held.id, accessColumn(write.access)]);
+    // read before the commit, so that it is of this write and a read that fails stores nothing
+    const answered = (savedAt: Date | null) => answeredSave(saveOf(savedAt), write.shownAlike, () => readSaveBasis(client, write.investigationId, write.ownerId));
     if (contentHash === held.content_hash) {
       if (held.mapping_hash === write.mappingHash) {
+        const save = await answered(held.saved_at);
         await commitTransaction(client);
-        return { outcome: 'unchanged', version: held.version, save: saveOf(held.saved_at) };
+        return { outcome: 'unchanged', version: held.version, save };
       }
       // the content is the same but was written under another mapping: only the hash moves, and the investigation's last edit does not
       await client.query(`UPDATE saved_views SET mapping_hash = $2, version = version + 1, updated_at = now() WHERE id = $1`, [held.id, write.mappingHash]);
       const rehashed = await client.query<DraftRecord>(DRAFT_STATE, [write.investigationId, write.ownerId]);
-      await commitTransaction(client);
       const [current] = rehashed.rows;
       if (current === undefined) throw new Error('the draft was not returned after its write');
-      return { outcome: 'saved', version: current.version, save: saveOf(current.saved_at) };
+      const save = await answered(current.saved_at);
+      await commitTransaction(client);
+      return { outcome: 'saved', version: current.version, save };
     }
+    const edit = write.shownAlike === undefined || !(await writesWhatIsShown(client, held, { layout, queryContext, notes: write.notes, aiNotes: held.ai_notes }, write.shownAlike));
     await client.query(
       `UPDATE saved_views SET layout = $2, query_context = $3, notes = $8, mapping_hash = $4, content_hash = $5, node_count = $6, edge_count = $7, counts_policy_version = $9, version = version + 1, updated_at = now() WHERE id = $1`,
       [held.id, JSON.stringify(layout), JSON.stringify(queryContext), write.mappingHash, contentHash, write.nodeCount, write.edgeCount, write.notes, write.countsPolicyVersion],
     );
-    await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [write.investigationId]);
+    if (edit) await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [write.investigationId]);
     const after = await client.query<DraftRecord>(DRAFT_STATE, [write.investigationId, write.ownerId]);
-    await commitTransaction(client);
     const [now] = after.rows;
     if (now === undefined) throw new Error('the draft was not returned after its write');
-    return { outcome: 'saved', version: now.version, save: saveOf(now.saved_at) };
+    const save = await answered(now.saved_at);
+    await commitTransaction(client);
+    return { outcome: 'saved', version: now.version, save };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
@@ -581,10 +631,7 @@ export async function saveDraft(pool: pg.Pool, write: DraftWrite): Promise<Draft
   }
 }
 
-interface HeldAiNotes {
-  readonly layout: unknown;
-  readonly query_context: unknown;
-}
+
 
 export async function appendAiNotes(pool: pg.Pool, write: AiNotesAppendWrite): Promise<AiNotesAppendResult> {
   const client = await pool.connect();
@@ -603,9 +650,11 @@ export async function appendAiNotes(pool: pg.Pool, write: AiNotesAppendWrite): P
       return { outcome: 'read-only', status: readOnly };
     }
     const stored = held.ai_notes === null ? { entries: [] } : storedAiNotesSchema.parse(held.ai_notes);
+    const answered = (savedAt: Date | null) => answeredSave(saveOf(savedAt), write.shownAlike, () => readSaveBasis(client, write.investigationId, write.ownerId));
     if (stored.entries.some((entry) => entry.tokenId === write.entry.tokenId)) {
+      const save = await answered(held.saved_at);
       await commitTransaction(client);
-      return { outcome: 'already-stored', version: held.version, save: saveOf(held.saved_at) };
+      return { outcome: 'already-stored', version: held.version, save };
     }
     if (held.version !== write.expectedVersion) {
       await client.query('ROLLBACK');
@@ -615,7 +664,7 @@ export async function appendAiNotes(pool: pg.Pool, write: AiNotesAppendWrite): P
       await client.query('ROLLBACK');
       return { outcome: 'full' };
     }
-    const documents = await client.query<HeldAiNotes>(`SELECT draft.layout, draft.query_context FROM saved_views draft WHERE draft.id = $1 AND draft.kind = 'draft'`, [held.id]);
+    const documents = await client.query<HeldDocuments>(HELD_DOCUMENTS, [held.id]);
     const [row] = documents.rows;
     if (row === undefined) throw new Error('the draft was not returned for its AI notes');
     const aiNotes = { entries: [...stored.entries, write.entry] };
@@ -623,10 +672,11 @@ export async function appendAiNotes(pool: pg.Pool, write: AiNotesAppendWrite): P
     await client.query(`UPDATE saved_views SET ai_notes = $2, content_hash = $3, version = version + 1, updated_at = now() WHERE id = $1`, [held.id, JSON.stringify(aiNotes), contentHash]);
     await client.query(`UPDATE investigations SET last_edited_at = now() WHERE id = $1`, [write.investigationId]);
     const after = await client.query<DraftRecord>(DRAFT_STATE, [write.investigationId, write.ownerId]);
-    await commitTransaction(client);
     const [now] = after.rows;
     if (now === undefined) throw new Error('the draft was not returned after its AI notes were written');
-    return { outcome: 'appended', version: now.version, save: saveOf(now.saved_at) };
+    const save = await answered(now.saved_at);
+    await commitTransaction(client);
+    return { outcome: 'appended', version: now.version, save };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
@@ -664,12 +714,15 @@ export async function readSaveBasis(db: pg.Pool | pg.PoolClient, investigationId
   };
 }
 
-export async function readAiNotes(pool: pg.Pool, investigationId: string, ownerId: string): Promise<AiNotesReadResult> {
-  const found = await pool.query<DraftRecord>(DRAFT_STATE, [investigationId, ownerId]);
-  const [held] = found.rows;
-  if (held === undefined) return { outcome: 'not-found' };
-  const stored = held.ai_notes === null ? { entries: [] } : storedAiNotesSchema.parse(held.ai_notes);
-  return { outcome: 'read', entries: stored.entries, version: held.version, save: saveOf(held.saved_at) };
+export function readAiNotes(pool: pg.Pool, investigationId: string, ownerId: string, shownAlike?: ShownAlike): Promise<AiNotesReadResult> {
+  return atOneSnapshot(pool, async (client): Promise<AiNotesReadResult> => {
+    const found = await client.query<DraftRecord>(DRAFT_STATE, [investigationId, ownerId]);
+    const [held] = found.rows;
+    if (held === undefined) return { outcome: 'not-found' };
+    const stored = held.ai_notes === null ? { entries: [] } : storedAiNotesSchema.parse(held.ai_notes);
+    const save = await answeredSave(saveOf(held.saved_at), shownAlike, () => readSaveBasis(client, investigationId, ownerId));
+    return { outcome: 'read', entries: stored.entries, version: held.version, save };
+  });
 }
 
 /** Runs `work` in a transaction on one connection; a throw rolls back, and the error that caused it is the one reported. */
