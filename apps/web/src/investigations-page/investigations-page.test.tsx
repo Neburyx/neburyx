@@ -1,6 +1,7 @@
 import { act, configure, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { InvestigationListItem } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
 import { me, renderApp, source } from '../test-utils.js';
 import { pagedClient, rowsOf, signedInClient, viewsOf } from './page-fixtures.js';
@@ -36,6 +37,19 @@ async function archiveCase(user: ReturnType<typeof userEvent.setup>, index: numb
 }
 
 describe('the Investigations page: the table', () => {
+  it('puts no number on the tab while a row of the list is left out', async () => {
+    const tags = { allowanceTag: 'a'.repeat(43), sourceTag: 's'.repeat(43) };
+    const person = me({ identityMode: 'user_based', edition: 'enterprise', sources: ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, ...tags })) });
+    // the rows of the second source name access the record no longer gives
+    const rows = rowsOf(2, (index) => (index % 2 === 0 ? tags : { ...tags, allowanceTag: 'b'.repeat(43) }) as Partial<InvestigationListItem>);
+    const { client } = pagedClient(rows, [], { getMe: async () => ({ ok: true, value: person }) });
+    await openPage(client);
+    await screen.findByRole('link', { name: 'Case 1' });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Case 2' })).toBeNull());
+    expect(screen.getAllByRole('tab')[0]?.textContent).toBe('Investigations');
+    expect(status()).toBe('');
+  });
+
   it('shows the heading, the three tabs, the columns and the first 25 of the open investigations', async () => {
     const { client } = pagedClient(rowsOf(60), []);
     await openPage(client);

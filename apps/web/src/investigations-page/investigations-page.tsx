@@ -472,7 +472,7 @@ export function InvestigationsPage() {
           active={tab}
           onSelect={selectTab}
           tabs={[
-            { id: TABS.investigations, label: tabWithCount(TAB_INVESTIGATIONS, notGranted ? 0 : items === undefined || filters.deleted === true ? undefined : state.matching), panel: investigationsPanel },
+            { id: TABS.investigations, label: tabWithCount(TAB_INVESTIGATIONS, notGranted ? 0 : items === undefined || filters.deleted === true || covered ? undefined : state.matching), panel: investigationsPanel },
             { id: TABS.views, label: tabWithCount(TAB_SAVED_VIEWS, notGranted ? 0 : savedViews), panel: <SavedViewsTab key={viewsReadOver} onCount={countViews} onInvalidated={viewsInvalidated} /> },
             viewOnly
               ? { id: TABS.evidence, label: EVIDENCE_UNAVAILABLE_TAB, panel: <EvidencePacksRolePanel /> }
