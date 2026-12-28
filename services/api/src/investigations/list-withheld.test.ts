@@ -156,6 +156,18 @@ describe('the list of a signed-in person after a source was removed or re-pointe
     await app.close();
   });
 
+  it('shows the plain title on a saved view of each of them', async () => {
+    const seams = { ...communitySeams(), policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(signedIn) } };
+    const { app, store } = await started(seams);
+    const made = changed();
+    store.investigations.push(...made);
+    made.forEach((each, index) => store.namedViews.push({ id: `0192f000-0000-7000-9000-${String(index).padStart(12, '0')}`, investigationId: each.id, name: `View ${index}`, notes: null, ...initialDraftDocuments({ entityType: 'widget', stableId: 'W-1' }), contentHash: 'c', createdAt: '2026-11-05T13:00:00.000Z', version: 1 }));
+    const views = ownedViewListResponseSchema.parse((await app.inject({ url: '/v1/views' })).json());
+    const titleOf = new Map(views.items.map((view) => [view.investigation.id, view.investigation.title]));
+    expect(made.map((each) => titleOf.get(each.id))).toEqual(['Investigation', 'Investigation', 'My own plan', 'Widget Cedar']);
+    await app.close();
+  });
+
   it('shows them as before to a person no sign-in resolved', async () => {
     const { app, store, shown } = await started(communitySeams());
     store.investigations.push(...changed());

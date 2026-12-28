@@ -182,7 +182,7 @@ describe('AI notes of a source that cannot be read', () => {
     Object.assign(h.rig.store.investigations[0] as object, change);
     const reads = source.reads;
     const answer = await notes(h);
-    expect([answer.statusCode, answer.json<{ error: { code: string } }>().error.code]).toEqual([status, code]);
+    expect([answer.statusCode, answer.json<{ error?: { code: string } }>().error?.code]).toEqual([status, code]);
     expect(answer.body).not.toMatch(/Widget W-[12] is|sentences/);
     expect(source.reads).toBe(reads);
     await h.rig.stop();

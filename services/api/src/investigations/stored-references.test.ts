@@ -125,6 +125,20 @@ describe('listing and reading an investigation stored before its type was keyed'
     await app.close();
   });
 
+  it('answers no stored filter value of a property that is personal data now', async () => {
+    const store = memoryAppStore();
+    store.investigations.push(row);
+    const initial = initialDraftDocuments({ entityType: 'phone', stableId: VALUE });
+    const filters = { entityTypes: [], relTypes: [], time: null, properties: [{ on: 'entity' as const, type: 'phone', key: 'phoneNumber', kind: 'text' as const, op: 'in' as const, values: [VALUE] }, { on: 'entity' as const, type: 'person', key: 'personId', kind: 'text' as const, op: 'in' as const, values: ['P-1'] }] };
+    store.drafts.push({ id: '0192f000-0000-7000-8000-0000000000d1', version: 1, notes: null, basedOnViewId: null, investigationId: id, layout: initial.layout, queryContext: { ...initial.queryContext, filters }, mappingHash: demo.configHash });
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: keyedMapping, gate: testSourceGate(keyedMapping).gate, referenceKeys: TEST_REFERENCE_KEYS });
+    const read = await app.inject({ method: 'GET', url: `/v1/investigations/${id}` });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.body).not.toContain(VALUE);
+    expect(read.json()).toMatchObject({ draft: { queryContext: { filters: { properties: [{ key: 'personId' }] } } } });
+    await app.close();
+  });
+
   it('names a stored relationship of a type the mapping lacks, in the unmapped items of the read, by its own ID as it was sent', async () => {
     const plain = mappingOf(false);
     const [source] = plain.sources;

@@ -635,6 +635,13 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/agent-result-route.test.ts` | answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/checked-list-display.test.ts` | keeps each state, reason and fixed figure under a changed policy, mapping or mask, withholds every other figure, and does not say a binding changed |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/checked-list-display.test.ts` | keeps its states and the plan’s fixed figures, reads nothing and records no denied event: %s |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/saved-list-lifecycle.test.ts` | compares the policy and mapping versions on every display, the saver included, and never the mask it was saved under |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/saved-list-lifecycle.test.ts` | withholds every non-fixed figure for the saver and another reader alike after a policy or mapping change, drops no check for it and does not say so |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/saved-list-lifecycle.test.ts` | shows a list whose source was re-pointed as a changed binding, with no read of the gate |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/saved-list-lifecycle.test.ts` | answers the same not found when access is lost while the references are read, after one read and with no part of the list |
+| agent-runs-lists-and-notes | access changed since | `services/api/src/profile/ee-notes.test.ts` | sends no sentence of a source since %s and reads nothing of what stands there now |
 | saved-work | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what work saved before it was hidden now answers |
 | saved-work | source grant | `services/api/src/investigations/saved-work-grant.test.ts` | answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal |
 | saved-work | source grant | `services/api/src/investigations/investigation-list.test.ts` | leaves out the rows of a source the policy refuses, writes no audit event and reads no source |
@@ -647,10 +654,16 @@ that skips itself as it runs is listed, and is found by the run.
 | saved-work | derived links | `services/api/src/investigations/hidden-types-reopen.test.ts` | leaves out a derived edge whose support the person no longer sees, and keeps its ends |
 | saved-work | counts | `services/api/src/investigations/counts-version.test.ts` | shows no count once %s |
 | saved-work | masked values | `services/api/src/investigations/title-source.test.ts` | is shown as the type’s name when it was recorded as %s |
+| saved-work | masked values | `services/api/src/investigations/stored-references.test.ts` | returns no raw value from the list or the read, and writes nothing back |
 | saved-work | conditions on a masked property | `services/api/src/investigations/search-shown.test.ts` | finds no row by a value its title does not show, in the rows, the total or a page |
+| saved-work | conditions on a masked property | `services/api/src/investigations/stored-references.test.ts` | answers no stored filter value of a property that is personal data now |
+| saved-work | conditions on a masked property | `services/api/src/investigations/stored-references.test.ts` | drops a stored property filter that names a personal-data property, and keeps the others |
 | saved-work | access changed since | `services/api/src/investigations/list-cursor-version.test.ts` | ends the pages of %s once %s |
 | saved-work | access changed since | `services/api/src/investigations/access-narrowed.test.ts` | says so when %s, until the next accepted save, changed content or not |
 | saved-work | access changed since | `services/api/src/investigations/changed-source.test.ts` | answers GET of the investigation (%s) with its state and case reference and nothing stored of the source |
+| saved-work | access changed since | `services/api/src/investigations/changed-source.test.ts` | refuses %s with source-changed, stores nothing and reads nothing |
+| saved-work | access changed since | `services/api/src/investigations/list-withheld.test.ts` | shows no generated title, starting entity or count of those rows, and a search finds nothing of them |
+| saved-work | access changed since | `services/api/src/investigations/list-withheld.test.ts` | shows the plain title on a saved view of each of them |
 | signed-and-deep-links | source grant | `services/api/src/identity/signed-links.integration.test.ts` | gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does |
 | signed-and-deep-links | source grant | `services/api/src/investigations/source-access.test.ts` | answers an open as a source that is not configured and as an entity the source does not hold: one status, one body, no read, no row |
 | signed-and-deep-links | source grant | `services/api/src/investigations/source-isolation.test.ts` | refuses a request that names one source and %s, before any read or write |

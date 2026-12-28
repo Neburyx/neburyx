@@ -184,7 +184,7 @@ describe('the list of a run is told only while the grant of its source is held',
 });
 
 describe('the list of a run whose source was removed or re-pointed', () => {
-  it.each(KEPT_AND_CLEARED)('keeps its states and the plan\'s fixed figures, reads nothing and records no denied event: %s', async (_label, row) => {
+  it.each(KEPT_AND_CLEARED)('keeps its states and the plan’s fixed figures, reads nothing and records no denied event: %s', async (_label, row) => {
     const current = await listWith({}, row()).list();
     const changed = listWith(CHANGED_SOURCE, row());
     const answer = await changed.list();

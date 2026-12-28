@@ -14,6 +14,13 @@
     ]
   },
   "ee/ask/src/agent-run/checked-list-display.test.ts": {
+    "keeps each state, reason and fixed figure under a changed policy, mapping or mask, withholds every other figure, and does not say a binding changed": [
+      "a stale binding keeps the states and withholds the figures, as the status route does > keeps each state, reason and fixed figure under a changed policy, mapping or mask, withholds every other figure, and does not say a binding changed"
+    ],
+    "keeps its states and the plan’s fixed figures, reads nothing and records no denied event: %s": [
+      "the list of a run whose source was removed or re-pointed > keeps its states and the plan’s fixed figures, reads nothing and records no denied event: a cleared record",
+      "the list of a run whose source was removed or re-pointed > keeps its states and the plan’s fixed figures, reads nothing and records no denied event: a kept record"
+    ],
     "recomputes the read figures of a check with a reference withheld, withholds its work, source and finding figures, and keeps every state": [
       "a figure the viewer may no longer see is recomputed or withheld without a trace > recomputes the read figures of a check with a reference withheld, withholds its work, source and finding figures, and keeps every state"
     ],
@@ -53,6 +60,20 @@
     ],
     "recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored": [
       "a saved list's figures, recomputed for each reader > recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored"
+    ]
+  },
+  "ee/ask/src/agent-run/saved-list-lifecycle.test.ts": {
+    "answers the same not found when access is lost while the references are read, after one read and with no part of the list": [
+      "a saved list's bindings and lifecycle, on every display > answers the same not found when access is lost while the references are read, after one read and with no part of the list"
+    ],
+    "compares the policy and mapping versions on every display, the saver included, and never the mask it was saved under": [
+      "a saved list's bindings and lifecycle, on every display > compares the policy and mapping versions on every display, the saver included, and never the mask it was saved under"
+    ],
+    "shows a list whose source was re-pointed as a changed binding, with no read of the gate": [
+      "a saved list's bindings and lifecycle, on every display > shows a list whose source was re-pointed as a changed binding, with no read of the gate"
+    ],
+    "withholds every non-fixed figure for the saver and another reader alike after a policy or mapping change, drops no check for it and does not say so": [
+      "a saved list's bindings and lifecycle, on every display > withholds every non-fixed figure for the saver and another reader alike after a policy or mapping change, drops no check for it and does not say so"
     ]
   },
   "ee/ask/src/agent/agent-widen.test.ts": {
@@ -1211,6 +1232,14 @@
     "answers GET of the investigation (%s) with its state and case reference and nothing stored of the source": [
       "a re-pointed or removed source, to a signed-in person > answers GET of the investigation (0192f000-0000-7000-8000-0000000000c1) with its state and case reference and nothing stored of the source",
       "a re-pointed or removed source, to a signed-in person > answers GET of the investigation (0192f000-0000-7000-8000-0000000000c2) with its state and case reference and nothing stored of the source"
+    ],
+    "refuses %s with source-changed, stores nothing and reads nothing": [
+      "a re-pointed or removed source refuses writes > refuses deleteView with source-changed, stores nothing and reads nothing",
+      "a re-pointed or removed source refuses writes > refuses draft with source-changed, stores nothing and reads nothing",
+      "a re-pointed or removed source refuses writes > refuses rename with source-changed, stores nothing and reads nothing",
+      "a re-pointed or removed source refuses writes > refuses renameView with source-changed, stores nothing and reads nothing",
+      "a re-pointed or removed source refuses writes > refuses restore with source-changed, stores nothing and reads nothing",
+      "a re-pointed or removed source refuses writes > refuses saveView with source-changed, stores nothing and reads nothing"
     ]
   },
   "services/api/src/investigations/chat-investigations.test.ts": {
@@ -1288,6 +1317,12 @@
       "the list where something of a source is hidden > shows no generated title, starting entity or count of an archived investigation on that source, and all of the others",
       "the list where something of a source is hidden > shows no generated title, starting entity or count of an closed investigation on that source, and all of the others",
       "the list where something of a source is hidden > shows no generated title, starting entity or count of an open investigation on that source, and all of the others"
+    ],
+    "shows no generated title, starting entity or count of those rows, and a search finds nothing of them": [
+      "the list of a signed-in person after a source was removed or re-pointed > shows no generated title, starting entity or count of those rows, and a search finds nothing of them"
+    ],
+    "shows the plain title on a saved view of each of them": [
+      "the list of a signed-in person after a source was removed or re-pointed > shows the plain title on a saved view of each of them"
     ]
   },
   "services/api/src/investigations/oversight-hidden-types.test.ts": {
@@ -1408,6 +1443,17 @@
       "opening an entity of one source with another source configured > refuses a request that names one source and a reference that names the other, before any read or write",
       "opening an entity of one source with another source configured > refuses a request that names one source and a value of one that is not configured, before any read or write",
       "opening an entity of one source with another source configured > refuses a request that names one source and a value of the other, before any read or write"
+    ]
+  },
+  "services/api/src/investigations/stored-references.test.ts": {
+    "answers no stored filter value of a property that is personal data now": [
+      "listing and reading an investigation stored before its type was keyed > answers no stored filter value of a property that is personal data now"
+    ],
+    "drops a stored property filter that names a personal-data property, and keeps the others": [
+      "stored documents with typed edge ends > drops a stored property filter that names a personal-data property, and keeps the others"
+    ],
+    "returns no raw value from the list or the read, and writes nothing back": [
+      "listing and reading an investigation stored before its type was keyed > returns no raw value from the list or the read, and writes nothing back"
     ]
   },
   "services/api/src/investigations/title-source.test.ts": {
@@ -2041,6 +2087,10 @@
     ],
     "leaves out each sentence that cites an element of the type, and holds no name or value of it": [
       "AI notes read by a person a type is hidden from > leaves out each sentence that cites an element of the type, and holds no name or value of it"
+    ],
+    "sends no sentence of a source since %s and reads nothing of what stands there now": [
+      "AI notes of a source that cannot be read > sends no sentence of a source since re-pointed and reads nothing of what stands there now",
+      "AI notes of a source that cannot be read > sends no sentence of a source since removed and reads nothing of what stands there now"
     ]
   },
   "services/api/src/profile/ee-summary.test.ts": {

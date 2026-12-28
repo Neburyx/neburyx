@@ -239,6 +239,13 @@ export const mutants: readonly Mutant[] = [
       suite: 'the check of a signed link, user_based',
       title: 'gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does',
       failure: "expected [ 201, undefined, undefined ] to deeply equal [ 404, 'NOT_FOUND'",
+    }, {
+      path: 'saved-work',
+      file: 'services/api/src/investigations/saved-work-grant.test.ts',
+      suite: 'POST /v1/investigations/:id/views/:viewId/restore and the grant on the source',
+      title: 'answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal',
+      declared: 'answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal',
+      failure: 'expected 200 to be 404',
     }],
   },
   {
@@ -4484,6 +4491,18 @@ export const mutants: readonly Mutant[] = [
       suite: 'the investigations a list of chats may name',
       title: 'names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was',
       failure: 'to have a length of 1 but got 2',
+    }, {
+      path: 'saved-work',
+      file: 'services/api/src/investigations/investigation-list.test.ts',
+      suite: 'the sources a person may read in the list',
+      title: 'leaves out the rows of a source the policy refuses, writes no audit event and reads no source',
+      failure: 'to deeply equal [ \'0192f000-0000-7000-8000-000000000001\' ]',
+    }, {
+      path: 'saved-work',
+      file: 'services/api/src/investigations/owned-views.test.ts',
+      suite: 'the named views across the caller\'s investigations',
+      title: 'never lists another person’s views, or those of a source the caller may not read',
+      failure: 'to deeply equal [ \'0192f000-0000-7000-8000-000000000004\' ]',
     }],
   },
   // the labels of the investigations and the version of the source each refuse this list, so neither can be seen without the other
@@ -4690,6 +4709,12 @@ export const mutants: readonly Mutant[] = [
       suite: "a keyed value in another person's work",
       title: 'is a token in every place of the open, and no part of its generated title',
       failure: "not to contain '555-0100'",
+    }, {
+      path: 'saved-work',
+      file: 'services/api/src/investigations/stored-references.test.ts',
+      suite: 'listing and reading an investigation stored before its type was keyed',
+      title: 'returns no raw value from the list or the read, and writes nothing back',
+      failure: 'not to contain \'+1-212-555-0100\'',
     }],
   },
   {
@@ -6696,6 +6721,147 @@ export const mutants: readonly Mutant[] = [
       title: 'ends the pages of investigations once a grant changed',
       declared: 'ends the pages of %s once %s',
       failure: "expected 'next page' to be 'CURSOR_INVALIDATED'",
+    }],
+  },
+  {
+    // a person would be answered what was saved of a source that was removed or re-pointed since
+    id: 'a-changed-source-answers-what-was-saved-of-it',
+    edits: [{
+      file: 'services/api/src/investigations/investigation-service.ts',
+      find: 'if (asked !== undefined || (!available && principal.grantsVersion !== undefined)) {',
+      replace: 'if (asked !== undefined) {',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/changed-source.test.ts',
+      suite: 'a re-pointed or removed source, to a signed-in person',
+      title: 'answers GET of the investigation (0192f000-0000-7000-8000-0000000000c1) with its state and case reference and nothing stored of the source',
+      declared: 'answers GET of the investigation (%s) with its state and case reference and nothing stored of the source',
+      failure: 'to deeply equal [ \'Investigation\', null ]',
+    }, {
+      path: 'saved-work',
+      file: 'services/api/src/investigations/changed-source.test.ts',
+      suite: 'a re-pointed or removed source, to a signed-in person',
+      title: 'answers GET of the investigation (0192f000-0000-7000-8000-0000000000c2) with its state and case reference and nothing stored of the source',
+      declared: 'answers GET of the investigation (%s) with its state and case reference and nothing stored of the source',
+      failure: 'to deeply equal [ \'Investigation\', null ]',
+    }],
+  },
+  {
+    // a view saved of one database would be restored onto what stands there now
+    id: 'a-view-is-restored-onto-a-changed-source',
+    edits: [{
+      file: 'services/api/src/investigations/view-service.ts',
+      find: '      const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));\n      if (changed !== undefined) throw changed;\n      const { sourceId } = stored.investigation;',
+      replace: '      const { sourceId } = stored.investigation;',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/changed-source.test.ts',
+      suite: 'a re-pointed or removed source refuses writes',
+      title: 'refuses restore with source-changed, stores nothing and reads nothing',
+      declared: 'refuses %s with source-changed, stores nothing and reads nothing',
+      failure: 'expected 200 to be 409',
+    }],
+  },
+  {
+    // a list would show the generated title of a source that was removed or re-pointed since
+    id: 'a-list-titles-a-changed-source-as-before',
+    edits: [{
+      file: 'services/api/src/investigations/withheld-rows.ts',
+      find: 'const current = principal.grantsVersion === undefined ? undefined : mapping.sources.map((source) => ({ sourceId: source.id, identityHash: identityHashOf(source) }));',
+      replace: 'const current: WithheldRows[\'current\'] = undefined;',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/list-withheld.test.ts',
+      suite: 'the list of a signed-in person after a source was removed or re-pointed',
+      title: 'shows no generated title, starting entity or count of those rows, and a search finds nothing of them',
+      failure: '\'Widget Birch / widget\', \'Widget Alder / widget\' ] to deeply equal',
+    }, {
+      path: 'saved-work',
+      file: 'services/api/src/investigations/list-withheld.test.ts',
+      suite: 'the list of a signed-in person after a source was removed or re-pointed',
+      title: 'shows the plain title on a saved view of each of them',
+      failure: 'expected [ \'Widget Alder\', \'Widget Birch\', \'My own plan\', \'Widget Cedar\' ]',
+    }],
+  },
+  {
+    // a saved filter would answer a value of a property that is personal data now
+    id: 'a-saved-filter-keeps-a-value-that-is-now-personal',
+    edits: [{
+      file: 'services/api/src/investigations/stored-references.ts',
+      find: 'return { ...filters, properties: filters.properties.filter((entry) => !personalFilter(entry)) };',
+      replace: 'return filters;',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/stored-references.test.ts',
+      suite: 'listing and reading an investigation stored before its type was keyed',
+      title: 'answers no stored filter value of a property that is personal data now',
+      failure: 'not to contain \'+1-212-555-0100\'',
+    }, {
+      path: 'saved-work',
+      file: 'services/api/src/investigations/stored-references.test.ts',
+      suite: 'stored documents with typed edge ends',
+      title: 'drops a stored property filter that names a personal-data property, and keeps the others',
+      failure: 'values: [ \'SECRET-A\' ] }',
+    }],
+  },
+  {
+    // a list of a run made under wider access would keep its figures for a person who sees less now
+    id: 'a-run-list-keeps-its-figures-under-other-access',
+    edits: [{
+      file: 'ee/ask/src/agent-run/record.ts',
+      find: 'const stale = current.scope.policyVersion !== row.policyVersion || ',
+      replace: 'const stale = ',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/checked-list-display.test.ts',
+      suite: 'a stale binding keeps the states and withholds the figures, as the status route does',
+      title: 'keeps each state, reason and fixed figure under a changed policy, mapping or mask, withholds every other figure, and does not say a binding changed',
+      failure: 'expected [ { kind: \'read\', unit: \'entities\'',
+    }],
+  },
+  {
+    // a saved list made under wider access would keep its figures for a person who sees less now
+    id: 'a-saved-list-keeps-its-figures-under-other-access',
+    edits: [{
+      file: 'ee/ask/src/agent-run/saved-list.ts',
+      find: '(await sourceVersionNow(request, sourceId)) !== bindings.policyVersion || request.mappingVersion',
+      replace: 'request.mappingVersion',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/saved-list-lifecycle.test.ts',
+      suite: 'a saved list\'s bindings and lifecycle, on every display',
+      title: 'withholds every non-fixed figure for the saver and another reader alike after a policy or mapping change, drops no check for it and does not say so',
+      failure: 'expected [ [ { kind: \'read\', unit: \'entities\'',
+    }],
+  },
+  {
+    // the notes of a source would be read against whatever database stands there now
+    id: 'a-stored-note-is-read-against-a-changed-source',
+    edits: [{
+      file: 'services/api/src/graph/elements-reader.ts',
+      find: '  const changed = sourceChangedRefusal(investigation.sourceState);\n  if (changed !== undefined) throw changed;\n}',
+      replace: '}',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/profile/ee-notes.test.ts',
+      suite: 'AI notes of a source that cannot be read',
+      title: 'sends no sentence of a source since re-pointed and reads nothing of what stands there now',
+      declared: 'sends no sentence of a source since %s and reads nothing of what stands there now',
+      failure: 'expected [ 200, undefined ] to deeply equal [ 409, \'CONFLICT\' ]',
+    }, {
+      path: 'agent-runs-lists-and-notes',
+      file: 'services/api/src/profile/ee-notes.test.ts',
+      suite: 'AI notes of a source that cannot be read',
+      title: 'sends no sentence of a source since removed and reads nothing of what stands there now',
+      declared: 'sends no sentence of a source since %s and reads nothing of what stands there now',
+      failure: 'expected [ 404, \'NOT_FOUND\' ] to deeply equal [ 409, \'CONFLICT\' ]',
     }],
   },
   {
