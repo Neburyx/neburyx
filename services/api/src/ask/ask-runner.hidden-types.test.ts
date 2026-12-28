@@ -71,7 +71,7 @@ describe('an Ask run for a person a type is hidden from', () => {
     expect(derive).not.toHaveBeenCalled();
   });
 
-  it('reads the evidence of a derived pair through the read the route answers from, so a pair with a hidden support is as one with no chain', async () => {
+  it('reads the evidence of a derived pair through the read the route answers from, so a pair with no support that can be seen is as one with no chain', async () => {
     const { support, read } = rig({ entityTypes: ['vault'] });
     expect(await support()).toMatchObject({ status: 'refused', refusal: { code: 'NOT_FOUND' } });
     expect(read).toHaveBeenCalledWith(expect.objectContaining({ ref: { sourceId: 'demo', derived: expect.objectContaining({ ruleId: 'through-item' }) as unknown } }));

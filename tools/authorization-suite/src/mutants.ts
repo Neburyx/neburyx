@@ -2806,6 +2806,42 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-derived-count-is-always-called-exact',
+    edits: [{
+      file: 'services/api/src/graph/derived-neighbors-service.ts',
+      find: "quality: page.hasMore ? 'lowerBound' : 'exact', scope: SCOPE }",
+      replace: "quality: 'exact', scope: SCOPE }",
+    }],
+    cases: [{
+      path: 'derived-links',
+      file: 'services/api/src/graph/derived-hidden-types.test.ts',
+      suite: 'the count of a derived rule for a person something is hidden from',
+      title: 'is labelled as anyone’s: exact when the read was not cut, a lower bound of the cap when it was',
+      failure: "expected { value: 25, quality: 'exact', scope: 'derived:neighbors' } to deeply equal",
+    }],
+  },
+  {
+    id: 'a-derived-count-is-narrowed-for-a-person-something-is-hidden-from',
+    edits: [{
+      file: 'services/api/src/graph/derived-neighbors-service.ts',
+      find: 'return resultOf(rule, page);',
+      replace: "const result = resultOf(rule, page);\n        return allowlist.hidden === undefined ? result : { ...result, count: result.count.value === 0 ? { quality: 'unknown', scope: SCOPE } : { value: result.count.value, quality: 'lowerBound', scope: SCOPE } };",
+    }],
+    cases: [{
+      path: 'derived-links',
+      file: 'services/api/src/graph/derived-hidden-types.test.ts',
+      suite: 'the count of a derived rule for a person something is hidden from',
+      title: 'is an exact 0 when no end is listed, as for anyone',
+      failure: "expected { quality: 'unknown', scope: 'derived:neighbors' } to deeply equal",
+    }, {
+      path: 'derived-links',
+      file: 'services/api/src/graph/derived-hidden-types.test.ts',
+      suite: 'the count of a derived rule for a person something is hidden from',
+      title: 'is labelled as anyone’s: exact when the read was not cut, a lower bound of the cap when it was',
+      failure: "expected { value: 25, quality: 'lowerBound', scope: 'derived:neighbors' } to deeply equal",
+    }],
+  },
+  {
     id: 'a-derived-support-read-ends-at-a-hidden-record',
     edits: [{
       file: 'services/api/src/gate/templates/derived-rule-statement.ts',

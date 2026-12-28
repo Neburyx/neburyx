@@ -282,8 +282,8 @@ async function expectAnswered(at: At, hidden: Hidden): Promise<void> {
   expect(stored).not.toContain('no-stable-id');
 }
 
-/** The derived links the saved investigation of `pa` holds: with one hidden chain beside a visible one, with hidden chains only, with none hidden, to a hidden end, and through a vault. */
-const SAVED_LINKS = [['w1', 'through-item'], ['w2', 'through-item'], ['w3', 'through-item'], ['wx', 'through-item'], ['r1', 'through-vault'], ['r2', 'through-vault']] as const;
+/** The derived links the saved investigation of `pa` holds: never linked, with one hidden chain beside a visible one, with hidden chains only, with none hidden, to a hidden end, and through a vault. */
+const SAVED_LINKS = [['w0', 'through-item'], ['w1', 'through-item'], ['w2', 'through-item'], ['w3', 'through-item'], ['wx', 'through-item'], ['r1', 'through-vault'], ['r2', 'through-vault']] as const;
 
 /** An investigation of `pa` that holds those links, saved by a person nothing is hidden from. */
 async function saveLinks(app: FastifyInstance, sourceId: string): Promise<string> {

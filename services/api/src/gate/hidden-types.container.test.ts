@@ -167,7 +167,7 @@ async function recordsOf(session: Session, id: string, params: object, allowlist
 /** The statements that are not paged and state no order, so the server may give their rows in any. */
 const UNORDERED: ReadonlySet<string> = new Set([DERIVED_RULE_RUN_ID, DERIVED_EDGE_SUPPORT_ID]);
 
-/** Each row as text, so that two reads can be cases whole. */
+/** Each row as text, so that two reads can be compared whole. */
 const rowsOf = async (...read: Parameters<typeof recordsOf>): Promise<readonly string[]> => {
   const rows = (await recordsOf(...read)).map((row) => JSON.stringify(row));
   return UNORDERED.has(read[1]) ? [...rows].sort() : rows;
