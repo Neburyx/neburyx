@@ -195,6 +195,18 @@ describe('the Assistant chat held on the page when access changes', () => {
     expect(h.reads()).toBe(1);
   });
 
+  it('gives no example question of an empty chat while the source has no tag', async () => {
+    const h = harness({ turns: [], earlierTurns: 0, previousThreadClearedAt: null });
+    await h.reopen();
+    expect(await screen.findByText(ASSISTANT_COPY.forExample)).toBeTruthy();
+    await h.record.change(undefined);
+    expect(screen.queryByText(ASSISTANT_COPY.forExample)).toBeNull();
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    expect(field()).toBeTruthy();
+    await h.record.change(TAGS);
+    expect(screen.getByText(ASSISTANT_COPY.forExample)).toBeTruthy();
+  });
+
   it('reads a thread first read while its source had no tag again, once it has one', async () => {
     const h = harness();
     await h.record.change(undefined);

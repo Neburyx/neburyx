@@ -1,4 +1,5 @@
 import { useChatShown } from '../access/chat-held.js';
+import { useCovered } from '../access/use-covered.js';
 import { heldLine, HeldNotice } from '../access/held-notice.js';
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { useApiClient } from '../api/client-context.js';
@@ -104,19 +105,23 @@ function Compose({ page, children }: { readonly page: boolean; readonly children
 
 function Intro({ limit }: { readonly limit: number | undefined }) {
   const suggestions = useSuggestions(limit);
+  const covered = useCovered(useClientState());
   return (
     <div className="assistant-intro">
       <IntroIcon />
       <h3>{ASSISTANT_COPY.introTitle}</h3>
       <p>{ASSISTANT_COPY.intro}</p>
-      <div className="assistant-examples">
-        <p>{ASSISTANT_COPY.forExample}</p>
-        <ul>
-          {suggestions.map((suggestion) => (
-            <li key={suggestion.question}>{`“${suggestion.label}”`}</li>
-          ))}
-        </ul>
-      </div>
+      {/* the examples are worded from what the source holds, and this panel covers itself */}
+      {covered ? null : (
+        <div className="assistant-examples">
+          <p>{ASSISTANT_COPY.forExample}</p>
+          <ul>
+            {suggestions.map((suggestion) => (
+              <li key={suggestion.question}>{`“${suggestion.label}”`}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="ask-note">{ASSISTANT_COPY.introNote}</p>
     </div>
   );
