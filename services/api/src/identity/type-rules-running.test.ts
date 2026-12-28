@@ -120,7 +120,7 @@ describe('a running process while the record holds other rules for a source', ()
   });
 
   it('refuses the restores, the copy, the oversight and the lists over stored work as the API description says', async () => {
-    for (const how of ['differ', 'fail'] as const) {
+    for (const how of ['differ', 'damage', 'fail'] as const) {
       const { rig, record, person } = await running();
       const work = await prepared(rig);
       const removed = await rig.open();
@@ -138,8 +138,8 @@ describe('a running process while the record holds other rules for a source', ()
       await answers('POST /v1/investigations/{id}/restore', status, post(`${of(removed)}/restore`, { expectedVersion: gone.version })(rig));
       await answers('POST /v1/investigations/{id}/views/{viewId}/restore', status, rig.app.inject({ method: 'POST', url: `${of(work.investigation)}/views/${work.view.id}/restore`, headers: { 'if-match': `"${current.draft.version}"` } }));
       await answers('POST /v1/patterns/{id}/copy', status, post(`/v1/patterns/${work.saved.id}/copy`, {})(rig));
-      // a list keeps the rows of a source whose rules differ, so only a record that cannot be read refuses it
-      const listed = how === 'differ' ? 200 : 500;
+      // a list keeps the rows of a source whose rules differ or cannot be read by itself, so only a record that cannot be read at all refuses it
+      const listed = how === 'fail' ? 500 : 200;
       for (const list of ['/v1/sources', '/v1/investigations', '/v1/views']) await answers(`GET ${list}`, listed, get(list)(rig));
       Object.assign(person, { role: 'administrator', id: '01a2b9c7-0000-7000-8000-000000000999' });
       await answers('GET /v1/investigations/{id}/oversight', status, get(`${of(work.investigation)}/oversight`)(rig));
@@ -273,12 +273,17 @@ describe('a running process while the record holds other rules for a source', ()
 describe('what names several sources while the record holds other rules for one', () => {
   const listSchema = z.object({ items: z.array(z.object({ id: z.string(), title: z.string(), sourceId: z.string(), startingEntity: z.unknown(), nodeCount: z.number().nullable() })) });
 
-  it('keeps the rows of that source in the list of investigations, with no generated title, starting entity or count, and leaves the others as they were', async () => {
+  const ONE_SOURCE = [
+    ['other rules are recorded for it', 'differ'],
+    ['its row cannot be read', 'damage'],
+  ] as const;
+
+  it.each(ONE_SOURCE)('keeps the rows of a source in the list of investigations where %s, with no generated title, starting entity or count, and leaves the others as they were', async (_why, change) => {
     const { rig, record } = await running();
     const work = await prepared(rig);
     const listed = async () => listSchema.parse((await get('/v1/investigations')(rig)).json()).items;
     const before = await listed();
-    record.differ();
+    record[change]();
     const after = await listed();
 
     expect(after.map((item) => item.id).sort()).toEqual([work.investigation.id, work.other.id].sort());
@@ -289,12 +294,12 @@ describe('what names several sources while the record holds other rules for one'
     await rig.stop();
   });
 
-  it('keeps the source in the list of sources, and fails that list where the record cannot be read', async () => {
+  it.each(ONE_SOURCE)('keeps the source in the list of sources where %s, and fails that list where the record cannot be read', async (_why, change) => {
     const { rig, record } = await running();
     const sources = async () => sourcesResponseSchema.parse((await get('/v1/sources')(rig)).json()).items.map((source) => source.id);
     expect(await sources()).toEqual(BOTH);
 
-    record.differ();
+    record[change]();
     expect(await sources()).toEqual(BOTH);
     record.fail();
     expect(errorOf(await get('/v1/sources')(rig)).code).toBe('INTERNAL_ERROR');
@@ -308,10 +313,7 @@ describe('what names several sources while the record holds other rules for one'
     return { sources: Object.fromEntries(meResponseSchema.parse(response.json()).sources.map((source) => [source.sourceId, source])), headers: response.headers };
   };
 
-  it.each([
-    ['other rules are recorded for it', 'differ'],
-    ['its row cannot be read', 'damage'],
-  ] as const)('keeps the source on /v1/me with no access tag where %s, and gives the other source its tag as before', async (_why, change) => {
+  it.each(ONE_SOURCE)('keeps the source on /v1/me with no access tag where %s, and gives the other source its tag as before', async (_why, change) => {
     const { rig, record } = await running();
     const before = await meOf(rig);
     expect(BOTH.map((id) => typeof before.sources[id]?.access)).toEqual(['string', 'string']);
@@ -340,12 +342,12 @@ describe('what names several sources while the record holds other rules for one'
     await rig.stop();
   });
 
-  it('keeps the rows of named views, under the name the person gave and no generated title of that source', async () => {
+  it.each(ONE_SOURCE)('keeps the rows of named views where %s, under the name the person gave and no generated title of that source', async (_why, change) => {
     const { rig, record } = await running();
     const work = await prepared(rig);
     const listed = async () => ownedViewListResponseSchema.parse((await get('/v1/views')(rig)).json());
     const before = await listed();
-    record.differ();
+    record[change]();
     const after = await listed();
 
     expect(before.items.map((view) => view.investigation.title)).toEqual([work.investigation.title]);
@@ -354,7 +356,7 @@ describe('what names several sources while the record holds other rules for one'
     await rig.stop();
   });
 
-  it('names no generated title of that source to a list of chats, and leaves the other source as it was', async () => {
+  it.each(ONE_SOURCE)('names no generated title of a source to a list of chats where %s, and leaves the other source as it was', async (_why, change) => {
     const { rig, record, chats } = await running();
     const work = await prepared(rig);
     const listed = async () => {
@@ -362,7 +364,7 @@ describe('what names several sources while the record holds other rules for one'
       return z.array(z.object({ id: z.string(), title: z.string(), caseRef: z.string().nullable() })).parse((await get('/v1/probe-chats')(rig)).json());
     };
     const before = await listed();
-    record.differ();
+    record[change]();
     const after = await listed();
 
     expect(after.map((chat) => chat.id).sort()).toEqual([work.investigation.id, work.other.id].sort());
@@ -371,13 +373,13 @@ describe('what names several sources while the record holds other rules for one'
     await rig.stop();
   });
 
-  it('matches the text filter against what each row shows, and counts and pages the rows that match', async () => {
+  it.each(ONE_SOURCE)('matches the text filter against what each row shows where %s, and counts and pages the rows that match', async (_why, change) => {
     const { rig, record } = await running();
     const work = await prepared(rig);
     const found = async (query: string) => investigationListResponseSchema.parse((await get(`/v1/investigations?${query}`)(rig)).json());
     const shownOf = encodeURIComponent(work.investigation.title);
     expect((await found(`q=${shownOf}`)).items.map((item) => item.sourceId).sort()).toEqual(BOTH);
-    record.differ();
+    record[change]();
 
     const hidden = await found(`q=${shownOf}`);
     expect([hidden.items.map((item) => item.sourceId), hidden.matching.value]).toEqual([['second'], 1]);

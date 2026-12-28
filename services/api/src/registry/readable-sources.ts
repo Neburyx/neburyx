@@ -1,5 +1,5 @@
 import type { PolicyDecision, PolicyProvider } from '@neburyx/contracts';
-import { AppError, RulesRefusal, UnrecordedRules } from '../errors.js';
+import { AppError, RulesRefusal, UnrecordedRules, UnreadSourceRules } from '../errors.js';
 import { sourceViewOf, type SourceView } from '../gate/source-view.js';
 import { readingTogether, sourceDecisionOf, withoutRulesRecord, type DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
@@ -20,7 +20,7 @@ type ReadableDecision = Extract<PolicyDecision, { allowed: true }>;
 
 /** For a source the policy allows the person and this process may not serve by its rules, there is no decision to make anything of. */
 function unrecorded(error: unknown): 'unrecorded' {
-  if (!(error instanceof UnrecordedRules)) throw error;
+  if (!(error instanceof UnrecordedRules || error instanceof UnreadSourceRules)) throw error;
   return 'unrecorded';
 }
 

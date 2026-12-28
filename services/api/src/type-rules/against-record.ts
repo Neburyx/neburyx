@@ -1,5 +1,5 @@
 import type { RecordCondition, RecordOfSources } from '../db/type-rules-repository.js';
-import { UnrecordedRules, UnreadTypeRules } from '../errors.js';
+import { UnrecordedRules, UnreadSourceRules, UnreadTypeRules } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
 import { effectiveRulesOf, type EffectiveRules } from '../mapping/type-rules.js';
 import { ruleChangesOf } from './changes.js';
@@ -54,7 +54,7 @@ export async function confirmRecorded(mapping: MappingModel, sourceId: string, r
   } catch {
     throw new UnreadTypeRules();
   }
-  if (record?.unreadable.has(sourceId)) throw new UnreadTypeRules();
+  if (record?.unreadable.has(sourceId)) throw new UnreadSourceRules();
   heldAsRecorded(mapping, sourceId)(record?.rules);
 }
 

@@ -203,11 +203,12 @@ const TYPE_RULES_OPERATIONS: ReadonlySet<string> = new Set([
   'get /v1/evidence-packs/{id}',
   'get /v1/evidence-packs/{id}/download',
 ]);
-/** The lists over several sources: one whose rules differ keeps its rows, so only a record that cannot be read refuses them. */
+/** The lists over several sources: one whose rules differ, or whose own row cannot be read, keeps its rows, so only a record that cannot be read at all refuses them. */
 const TYPE_RULES_LISTS: ReadonlySet<string> = new Set(['get /v1/sources', 'get /v1/investigations', 'get /v1/views', 'get /v1/assistant/threads']);
 const PROFILE_TAG_HEADERS = { ETag: { description: "A strong tag of the view served: the source's mapping hash for the whole source, and a hash of the profile as served for one that leaves something out, which changes with what it leaves out", schema: { type: 'string' } } };
 const RULES_DIFFER = 'The recorded type rules of the source are not those of the answering process (SOURCE_UNAVAILABLE with the reason unreachable, retryable)';
 const RULES_UNREAD = 'The recorded type rules of the source could not be read (INTERNAL_ERROR)';
+const RECORD_UNREAD = 'The recorded type rules could not be read at all (INTERNAL_ERROR)';
 
 const PROOF_HEADERS = { 'x-neburyx-proof': { description: 'With a sign-in mode: the proof of the cookie the browser holds, which it sends back in the header of the same name', schema: { type: 'string' } } };
 
@@ -222,7 +223,8 @@ function withRefusals(paths: Readonly<Record<string, unknown>>): Readonly<Record
   const refused = (method: string, path: string, operation: unknown): unknown => {
     const { responses: declared, ...rest } = operationSchema.parse(operation);
     const byRules = TYPE_RULES_OPERATIONS.has(`${method} ${path}`);
-    const unreadable = byRules || TYPE_RULES_LISTS.has(`${method} ${path}`) ? { ...declared, '500': alsoDenied(declared['500'], RULES_UNREAD) } : declared;
+    const unread = byRules ? RULES_UNREAD : TYPE_RULES_LISTS.has(`${method} ${path}`) ? RECORD_UNREAD : undefined;
+    const unreadable = unread === undefined ? declared : { ...declared, '500': alsoDenied(declared['500'], unread) };
     const ruled = byRules ? { ...unreadable, '503': alsoDenied(declared['503'], RULES_DIFFER) } : unreadable;
     const responses = SAVING_OPERATIONS.has(`${method} ${path}`) ? { ...ruled, '403': alsoDenied(ruled['403'], SAVE_DENIAL) } : ruled;
     const nobody = { description: 'The request names nobody (UNAUTHENTICATED)', content: jsonBody('ErrorResponse') };
@@ -1959,7 +1961,7 @@ export function buildOpenApiDocument(
           operationId: 'listSources',
           summary: 'The sources the person may read, with their state and a summary of their mapping',
           description:
-            'Returns every configured source the person may read in one response (none when they may read none), ordered by id, with nextCursor always null: the configuration file defines the list and it is small, so it is not paged (an exception to the pagination convention). mappingSummary holds exact counts of configured definitions, not of graph data. A source whose recorded type rules are not those the answering process holds is listed as unavailable with mappingSummary, lastTest and demoCase null and no timeoutMs or maxHops; its stateReason tells an administrator that the rules differ and anyone else that the source could not be reached; neither is written to the stored state of the source. lastTest summarizes the newest stored test made for the current connection and mapping of the source (null when there is none): when it ran, its outcome, the server product and version, the read-only check, and the degree status and warnings; it holds no address, credential or query text. It is read from the stored record of the product, not from the source. timeoutMs, when present, is the server-side transaction timeout in milliseconds, which the app shows a running request against. maxHops, when present, is the most steps a pattern may have on the source (its max_hops budget, default and ceiling 4). The list takes no query parameters.',
+            'Returns every configured source the person may read in one response (none when they may read none), ordered by id, with nextCursor always null: the configuration file defines the list and it is small, so it is not paged (an exception to the pagination convention). mappingSummary holds exact counts of configured definitions, not of graph data. A source whose recorded type rules are not those the answering process holds, or whose own row of the record cannot be read, is listed as unavailable with mappingSummary, lastTest and demoCase null and no timeoutMs or maxHops; its stateReason tells an administrator that the rules differ and anyone else that the source could not be reached; neither is written to the stored state of the source. lastTest summarizes the newest stored test made for the current connection and mapping of the source (null when there is none): when it ran, its outcome, the server product and version, the read-only check, and the degree status and warnings; it holds no address, credential or query text. It is read from the stored record of the product, not from the source. timeoutMs, when present, is the server-side transaction timeout in milliseconds, which the app shows a running request against. maxHops, when present, is the most steps a pattern may have on the source (its max_hops budget, default and ceiling 4). The list takes no query parameters.',
           responses: {
             '200': { description: 'The sources the person may read', content: jsonBody('SourcesResponse') },
             '400': { description: 'A query parameter was sent', content: jsonBody('ErrorResponse') },

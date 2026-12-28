@@ -75,6 +75,9 @@ export class UnreadTypeRules extends RulesRefusal {
   }
 }
 
+/** The row of one source in the record is of another shape: nothing is known of its rules, and the record of every other source is read as before. */
+export class UnreadSourceRules extends UnreadTypeRules {}
+
 /**
  * The request was cancelled by the client (its connection closed before the answer). It is not an `AppError` and has no error code: nobody is left to read an answer, so the route writes none,
  * and the gate passes it on unchanged and audits it as a failed read.

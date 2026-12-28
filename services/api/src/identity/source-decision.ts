@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { allowanceOf, COMMUNITY_POLICY_VERSION, policyDecisionSchema, type PolicyDecision, type SourceAuthorizationRequest, type TypeRestriction } from '@neburyx/contracts';
 import { z } from 'zod';
 import { restrictionKeyOf, restrictionOf, type Restriction } from '../mapping/narrow.js';
-import { AppError, UnrecordedRules } from '../errors.js';
+import { AppError, UnrecordedRules, UnreadSourceRules } from '../errors.js';
 import type { MappingModel } from '../mapping/model.js';
 import { MARK_REVISION, markDigestOf, personalMarksOf } from '../mapping/sensitivity.js';
 import { effectiveRuleOf, RULE_REVISION, ruleDigestOf } from '../mapping/type-rules.js';
@@ -196,7 +196,7 @@ async function listedSourceOf(policy: PolicyProvider, request: SourceAuthorizati
     const decision = await sourceDecisionOf(policy, request, declaredTypesOf);
     return decision.allowed ? { sourceId, version: decision.policyVersion, restriction: restrictionOf(decision) } : undefined;
   } catch (error) {
-    if (!(error instanceof UnrecordedRules)) throw error;
+    if (!(error instanceof UnrecordedRules || error instanceof UnreadSourceRules)) throw error;
     const declared = declaredTypesOf?.(sourceId);
     return { sourceId, version: 'unrecorded', restriction: { entityTypes: [...(declared?.entityTypes ?? [])], relationshipTypes: [...(declared?.relationshipTypes ?? [])] } };
   }

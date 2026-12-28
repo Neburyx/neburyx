@@ -2285,7 +2285,7 @@
                 }
               }
             },
-            "description": "INTERNAL_ERROR, also when the chats cannot be listed (no text of the failure); or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+            "description": "INTERNAL_ERROR, also when the chats cannot be listed (no text of the failure); or the recorded type rules could not be read at all (INTERNAL_ERROR)"
           }
         }
       }
@@ -4951,7 +4951,7 @@
                 }
               }
             },
-            "description": "The investigations could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+            "description": "The investigations could not be read; or the recorded type rules could not be read at all (INTERNAL_ERROR)"
           },
           "503": {
             "description": "AUDIT_UNAVAILABLE: the page of the oversight list could not be recorded, so nothing of it is answered",
@@ -7062,7 +7062,7 @@
                 }
               }
             },
-            "description": "The views could not be read; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+            "description": "The views could not be read; or the recorded type rules could not be read at all (INTERNAL_ERROR)"
           }
         }
       }
@@ -10600,7 +10600,7 @@
       "get": {
         "operationId": "listSources",
         "summary": "The sources the person may read, with their state and a summary of their mapping",
-        "description": "Returns every configured source the person may read in one response (none when they may read none), ordered by id, with nextCursor always null: the configuration file defines the list and it is small, so it is not paged (an exception to the pagination convention). mappingSummary holds exact counts of configured definitions, not of graph data. A source whose recorded type rules are not those the answering process holds is listed as unavailable with mappingSummary, lastTest and demoCase null and no timeoutMs or maxHops; its stateReason tells an administrator that the rules differ and anyone else that the source could not be reached; neither is written to the stored state of the source. lastTest summarizes the newest stored test made for the current connection and mapping of the source (null when there is none): when it ran, its outcome, the server product and version, the read-only check, and the degree status and warnings; it holds no address, credential or query text. It is read from the stored record of the product, not from the source. timeoutMs, when present, is the server-side transaction timeout in milliseconds, which the app shows a running request against. maxHops, when present, is the most steps a pattern may have on the source (its max_hops budget, default and ceiling 4). The list takes no query parameters.",
+        "description": "Returns every configured source the person may read in one response (none when they may read none), ordered by id, with nextCursor always null: the configuration file defines the list and it is small, so it is not paged (an exception to the pagination convention). mappingSummary holds exact counts of configured definitions, not of graph data. A source whose recorded type rules are not those the answering process holds, or whose own row of the record cannot be read, is listed as unavailable with mappingSummary, lastTest and demoCase null and no timeoutMs or maxHops; its stateReason tells an administrator that the rules differ and anyone else that the source could not be reached; neither is written to the stored state of the source. lastTest summarizes the newest stored test made for the current connection and mapping of the source (null when there is none): when it ran, its outcome, the server product and version, the read-only check, and the degree status and warnings; it holds no address, credential or query text. It is read from the stored record of the product, not from the source. timeoutMs, when present, is the server-side transaction timeout in milliseconds, which the app shows a running request against. maxHops, when present, is the most steps a pattern may have on the source (its max_hops budget, default and ceiling 4). The list takes no query parameters.",
         "responses": {
           "200": {
             "description": "The sources the person may read",
@@ -10650,7 +10650,7 @@
                 }
               }
             },
-            "description": "The sources could not be read, or whether the person may read them could not be decided; or the recorded type rules of the source could not be read (INTERNAL_ERROR)"
+            "description": "The sources could not be read, or whether the person may read them could not be decided; or the recorded type rules could not be read at all (INTERNAL_ERROR)"
           },
           "503": {
             "description": "A stored check of a listed source was to be recorded as delivered and could not be (AUDIT_UNAVAILABLE); nothing is returned",
