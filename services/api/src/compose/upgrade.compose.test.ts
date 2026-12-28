@@ -165,6 +165,13 @@ async function saveWork(stack: Stack): Promise<string> {
   return id;
 }
 
+/** Saves one more named view of the draft as it stands. */
+async function saveAnotherView(stack: Stack, id: string, name: string): Promise<void> {
+  const current = await json<{ draft: { version: number } }>(`${stack.url}/v1/investigations/${id}`);
+  const view = await json<unknown>(`${stack.url}/v1/investigations/${id}/views`, jsonInit('POST', { name, notes: 'A view saved after the rollback.' }, { 'if-match': `"${current.body.draft.version}"` }));
+  expect(view.status, 'the named view is saved').toBe(201);
+}
+
 /** Restores the named view into the draft and answers the layout the draft then holds. */
 async function restoredLayout(stack: Stack, id: string): Promise<Read<unknown>> {
   const views = await read<{ items: { id: string }[] }>(`${stack.url}/v1/investigations/${id}/views`);
@@ -364,6 +371,13 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       expect((await fetch(`${stack.url}/readyz`)).status).toBe(200);
       expect(compareSavedWork(restored, await readSavedWork(stack, id))).toEqual([]);
       expect(await readRunThere(stack, UNCHECKED_RUN)).toEqual({ state: 'failed', cause: 'store' });
+      // the column this release added to saved views stays, and the previous image, which does not know it, saves and lists views beside it
+      const column = await stack.psql("SELECT data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'saved_views' AND column_name = 'name_generated'", 'neburyx_migrate');
+      expect(column.code, column.stderr).toBe(0);
+      expect(column.stdout.trim()).toBe('boolean|YES');
+      await saveAnotherView(stack, id, 'Saved by the previous image');
+      const savedThere = await readSavedWork(stack, id);
+      expect(savedThere.views.ok && savedThere.views.value.map((view) => view['name'])).toEqual(['Saved by the previous image', 'Before the upgrade']);
 
       stack.setTag(TAG);
       const forward = await stack.up();
@@ -372,7 +386,7 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       expect(await appliedMigrations(stack), 'this release applies again what the rollback took out').toEqual(appliedAfter);
       expect((await extensionMigrations(stack)).filter((name) => ROLLED_BACK_EE_MIGRATIONS.includes(name))).toEqual(ROLLED_BACK_EE_MIGRATIONS);
       expect((await fetch(`${stack.url}/readyz`)).status).toBe(200);
-      expect(compareSavedWork(restored, await readSavedWork(stack, id))).toEqual([]);
+      expect(compareSavedWork(savedThere, await readSavedWork(stack, id))).toEqual([]);
     });
   });
 
