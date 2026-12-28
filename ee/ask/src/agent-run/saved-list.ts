@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   COMMUNITY_POLICY_VERSION,
   ExtensionRefusal,
+  readViewKeys,
   runShortIdOf,
   SAVED_CHECKED_LIST_RUN_STATES,
   savedCheckedListParamsSchema,
@@ -288,14 +289,20 @@ async function requireHiddenAsBegan(request: ExtensionRequest, sourceId: string)
   if (narrowedFrom(began, now) || narrowedFrom(now, began)) throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
 }
 
-/** What of the plan is theirs to be told of now, by the catalogs a run of theirs would be planned from and the selection the saved run read. */
+/** What of the plan is theirs to be told of now, by the catalogs a run of theirs would be planned from and what they may see of the selection the saved run read. */
 function planSeenBy(request: ExtensionRequest, sourceId: string, document: SavedCheckedListDocument): NonNullable<SavedListDisplay['narrowed']> {
   const patterns = request.packPatterns?.(sourceId).patterns ?? [];
   const roles = request.analysisRoles?.(sourceId);
   // the day decides only the windows of the widening, never whether it has anything to go along
   const widen = widenScopeOf(roles, request.typeDescriptions?.(sourceId), request.relationshipEnds?.(sourceId), patterns, new Date().toISOString().slice(0, 10));
-  const selection = document.items.find(({ check }) => check.checkId === 'read-selection')?.refs.flatMap((at) => document.references[at] ?? []) ?? [];
-  return { unmapped: unmappedChecksOf(roles, widen, selection, sourceId) };
+  const typeOf = (key: string): string | undefined => {
+    const read = readViewKeys([key], sourceId);
+    return read.ok ? read.refs.entities[0]?.entityType : undefined;
+  };
+  const hidden = new Set(request.hiddenTypes?.(sourceId)?.entityTypes);
+  const selected = document.items.find(({ check }) => check.checkId === 'read-selection')?.refs.flatMap((at) => document.references[at] ?? []).filter((key) => typeOf(key) !== undefined) ?? [];
+  const selection = selected.filter((key) => !hidden.has(typeOf(key) ?? ''));
+  return { unmapped: unmappedChecksOf(roles, widen, selection, sourceId), unanchored: selection.length === 0 && selected.length > 0 };
 }
 
 /** How the saved list may be shown now: stale when the source changed or the policy or mapping it was saved under is no longer the source's; else current, with the references the gate returns to the reader under their mask now. */

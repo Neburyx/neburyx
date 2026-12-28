@@ -39,12 +39,12 @@ const WHOLE = { bindings: 'current', readable: new Set<string>(), restricted: fa
 const STALE = { bindings: 'stale' } as const;
 
 describe.each(PACKS)('a saved list read by a person who may no longer see what $hidden reads', ({ open, hidden }) => {
-  const narrowed = { unmapped: new Set<string>() };
+  const narrowed = { unmapped: new Set<string>(), unanchored: false };
   const withoutPatterns = (document: SavedCheckedListDocument, audience: 'saver' | 'other') => withoutPatternChecks(savedListOf(document, { ...RESTRICTED, narrowed }, false, audience));
   it('says of a check their view maps no role for only that it is not mapped, whatever it came to for the saver', () => {
     const document = savedFrom(open);
     const ran = savedCheckedListDocumentSchema.parse({ ...document, items: [...document.items, { check: { checkId: 'shared-identifiers', version: { plan: PLAN }, state: 'completed', figures: [] }, refs: [] }] });
-    const list = savedListOf(ran, { ...RESTRICTED, narrowed: { unmapped: new Set(['shared-identifiers']) } }, false, 'saver');
+    const list = savedListOf(ran, { ...RESTRICTED, narrowed: { unmapped: new Set(['shared-identifiers']), unanchored: false } }, false, 'saver');
     expect(list.items.at(-1)).toEqual({ checkId: 'shared-identifiers', version: { plan: PLAN }, state: 'not-run', reason: 'not-mapped', reasonClass: expect.any(String), figures: [] });
   });
 

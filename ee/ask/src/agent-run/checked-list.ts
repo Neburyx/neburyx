@@ -318,6 +318,8 @@ export type SavedListDisplay = Exclude<Display, { readonly bindings: 'stored' }>
     | {
         /** The checks a run of theirs would not make, for want of a role their view maps. */
         readonly unmapped: ReadonlySet<string>;
+        /** Whether the saved run's selection held entities and none of them is of a type they may see, so that a widening of theirs would have nothing to start from. */
+        readonly unanchored: boolean;
       }
     | undefined;
 };
@@ -350,16 +352,19 @@ function shownSavedCheck(document: SavedCheckedListDocument, { check, refs }: Sa
 
 type SavedChecks = SavedCheckedListDocument['items'];
 
-/** The saved checks of a reader something is hidden from: a check their view maps no role for says only that. */
-function ofNarrowed(saved: SavedChecks, { unmapped }: NonNullable<SavedListDisplay['narrowed']>): SavedChecks {
-  return saved.map(({ check, refs }) => (unmapped.has(check.checkId) ? { check: itemOf(check.checkId, check.version, { state: { state: 'not-run', reason: 'not-mapped' }, figures: [] }), refs: [] } : { check, refs }));
+/** The saved checks of a reader something is hidden from: a check their view maps no role for says only that, and so does a widening their run would have nothing to start from. */
+function ofNarrowed(saved: SavedChecks, { unmapped, unanchored }: NonNullable<SavedListDisplay['narrowed']>): SavedChecks {
+  return saved.map(({ check, refs }) => {
+    const reason = unmapped.has(check.checkId) ? 'not-mapped' : unanchored && check.checkId === WIDEN ? 'no-anchor-found' : undefined;
+    return reason === undefined ? { check, refs } : { check: itemOf(check.checkId, check.version, { state: { state: 'not-run', reason }, figures: [] }), refs: [] };
+  });
 }
 
 /** How a check says that a limit, a budget, a deadline or a stop left it unfinished: the reasons, `refused` among them since a call past a ceiling of the run is refused, and, by their spelling, the codes of a failed one. */
 const LIMIT_REASONS: ReadonlySet<AgentCheckNotRunReason> = new Set(['over-limit', 'stopped', 'not-reached', 'refused']);
 const isLimitFailure = (code: string): boolean => code.endsWith('deadline') || code.endsWith('cancelled') || code.includes('limit-') || code === 'budget';
-/** What a partial check may still say it did not do: what came of its own data and calls, or of the person's own choice. Every other code can come of the run's shared budget. */
-const NOT_DONE_OF_ITS_OWN: ReadonlySet<AgentCheckNotDoneCode> = new Set(['skipped-masked', 'call-failed', 'declined', 'confirmation-expired', 'incomplete']);
+/** What a partial check may still say it did not do: that a call of its own failed, or the person's own choice. Every other code can come of the run's shared budget, or says something of the data read, part of which may be hidden from them. */
+const NOT_DONE_OF_ITS_OWN: ReadonlySet<AgentCheckNotDoneCode> = new Set(['call-failed', 'declined', 'confirmation-expired', 'incomplete']);
 
 /**
  * A check without the limit that stopped it, for a reader something is hidden from: a run's budget is shared, so which check a limit reached may rest on what is hidden from them. The check keeps its state and says no
