@@ -7,6 +7,7 @@ import type { Clock, GateLogger } from '../gate/types.js';
 import type { SourceModel } from '../mapping/model.js';
 import type { CheckRun } from './check.js';
 import { judgePlan } from './degree-judge.js';
+import { stageTime, type SeenBy } from './stage-window.js';
 
 const SEVERITY: Readonly<Record<DegreeType['result'], number>> = { cheap: 0, 'could-not-tell': 1, 'not-cheap': 2 };
 
@@ -33,7 +34,10 @@ function degreeWarningOf(entry: DegreeType): string | undefined {
   }
 }
 
-/** The stage starts a probe only while less than this long has passed since it began, so it ends at most one gate deadline after that. */
+/**
+ * The stage starts a probe only while less than this long has passed since it began, so it ends at most one gate deadline after that. Where roles see
+ * different pairs, the time of a probe of a pair one of them does not see is not counted for the others, so the stage can last that long for each.
+ */
 export const DEGREE_START_WINDOW_MS = DEFAULT_BUDGETS.requestTimeoutMs;
 
 export const NOT_RUN_DEGREES: DegreeChecks = { status: 'not-run', foundOn: null, types: [], warnings: [] };
@@ -137,19 +141,20 @@ export function degreesSeenIn(checks: DegreeChecks, seen: SourceModel): DegreeCh
  * and its refusal ends nothing, so that it cannot change what is found about the rest.
  */
 export async function checkDegrees(source: SourceModel, run: CheckRun, traceId: string, foundOn: string, deps: DegreeStageDeps): Promise<DegreeChecks> {
-  const started = deps.clock();
+  const time = stageTime(deps.clock);
   const views = deps.roleViews ?? [];
   const seenByEvery = views.map((view) => new Set(degreePairs(view).map(keyOf)));
-  const sharedByAll = (pair: Pair): boolean => seenByEvery.every((seen) => seen.has(keyOf(pair)));
+  const seenBy = (pair: Pair): SeenBy => seenByEvery.map((seen) => seen.has(keyOf(pair)));
+  const sharedByAll = (pair: Pair): boolean => seenBy(pair).every(Boolean);
   const pairs = degreePairs(source);
   const verdicts = new Map<string, Verdict>();
   let refused = false;
   for (const pair of [...pairs.filter(sharedByAll), ...pairs.filter((pair) => !sharedByAll(pair))]) {
     let verdict: Verdict;
     if (refused) verdict = COULD_NOT_TELL('refused');
-    else if (deps.clock() - started >= DEGREE_START_WINDOW_MS) verdict = COULD_NOT_TELL('skipped');
+    else if (time.spentFor(seenBy(pair)) >= DEGREE_START_WINDOW_MS) verdict = COULD_NOT_TELL('skipped');
     else {
-      verdict = await probe(source, run, traceId, pair, deps);
+      verdict = await time.timed(seenBy(pair), () => probe(source, run, traceId, pair, deps));
       refused = verdict.basis === 'refused' && sharedByAll(pair);
     }
     verdicts.set(keyOf(pair), verdict);

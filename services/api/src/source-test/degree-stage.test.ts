@@ -5,6 +5,8 @@ import { memoryAppStore } from '../testing/app-store.js';
 import { CHEAP_PLAN } from '../testing/fitting-schema.js';
 import { communitySeams } from '../seams/community-seams.js';
 import { auditing, mappingOf, sourceWith } from '../testing/gate-fixtures.js';
+import { ruledFileOf } from '../testing/file-rules.js';
+import { parseMapping } from '../mapping/load.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { firstSource } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -29,17 +31,18 @@ const mapping = mappingOf(
 const request = { traceId: 'tr-test', principal: LOCAL_PRINCIPAL, sourceId: 'alpha' };
 const NOW = Date.UTC(2026, 10, 2, 10, 0, 0);
 
-function rig(options: { readonly degree?: (call: ExecuteCall) => ExecuteOutcome; readonly capabilities?: ExecuteOutcome; readonly schema?: (call: ExecuteCall) => ExecuteOutcome; readonly clock?: () => number; readonly probe?: () => Promise<'can-write' | 'cannot-write' | 'inconclusive'>; readonly busyAfter?: number } = {}) {
+function rig(options: { readonly degree?: (call: ExecuteCall) => ExecuteOutcome; readonly capabilities?: ExecuteOutcome; readonly schema?: (call: ExecuteCall) => ExecuteOutcome; readonly clock?: () => number; readonly probe?: () => Promise<'can-write' | 'cannot-write' | 'inconclusive'>; readonly busyAfter?: number; readonly mapping?: typeof mapping } = {}) {
+  const probed = options.mapping ?? mapping;
   const logs: { fields: Record<string, unknown>; message: string }[] = [];
   const executor = serverExecutor(options.capabilities, { status: 'unavailable', reason: 'refused' }, (call) => (call.templateId === 'degree-probe' && options.degree !== undefined ? options.degree(call) : (options.schema ?? fittingSchemaAnswer)(call)));
   const recording = auditing();
   const defaults = communitySeams();
   let admitted = 0;
   const coordinator = options.busyAfter === undefined ? defaults.coordinator : { acquireRead: (read: Parameters<typeof defaults.coordinator.acquireRead>[0]) => (++admitted > (options.busyAfter ?? 0) ? Promise.resolve({ status: 'busy' as const }) : defaults.coordinator.acquireRead(read)) };
-  const parts = testSourceGate(mapping, { executor, seams: { policy: recording.seams.policy, audit: recording.seams.audit, readAudit: recording.seams.readAudit, coordinator } });
+  const parts = testSourceGate(probed, { executor, seams: { policy: recording.seams.policy, audit: recording.seams.audit, readAudit: recording.seams.readAudit, coordinator } });
   const store = memoryAppStore();
   const logger = { warn: (fields: object, message: string) => void logs.push({ fields: { ...fields }, message }) };
-  const tester = createSourceTester({ gate: parts.gate, mapping, store, logger, clock: options.clock ?? (() => NOW), ...(options.probe === undefined ? {} : { probe: options.probe }) });
+  const tester = createSourceTester({ gate: parts.gate, mapping: probed, store, logger, clock: options.clock ?? (() => NOW), ...(options.probe === undefined ? {} : { probe: options.probe }) });
   const probes = () => executor.calls.filter((call) => call.templateId === 'degree-probe');
   return { tester, store, logs, probes, executor, events: recording.events };
 }
@@ -294,6 +297,23 @@ describe('a probe that fails', () => {
     });
     const report = await tester.run(request);
     expect(report.degreeChecks.types).toMatchObject([{ entityType: 'gadget', result: 'cheap' }, { entityType: 'person', result: 'could-not-tell', basis: 'skipped', relationshipTypes: ['MADE_BY', 'SEEN_BY', 'KNOWS'] }]);
+  });
+
+  it('counts against a pair only the time of probes that every role that sees it sees too', async () => {
+    const [source] = mapping.sources;
+    const hidden = { viewer: { relationships: ['MADE_BY'] }, investigator: { relationships: ['SEEN_BY'] } };
+    const ruled = parseMapping(ruledFileOf(sourceWith('alpha', { entities: source?.entities.map(({ type, label, stableId }) => ({ type, label, stable_id: stableId })), relationships: source?.relationships.map(({ type, from, to }) => ({ type, from, to })), hidden_types: hidden })), 'neburyx.yaml');
+    let now = NOW;
+    const { tester, probes } = rig({
+      mapping: ruled,
+      clock: () => now,
+      degree: (call) => {
+        now += String(call.cypher).includes('(n:`Gadget`)') && String(call.cypher).includes('[:`MADE_BY`]') ? DEGREE_START_WINDOW_MS : 1;
+        return rows(CHEAP_PLAN);
+      },
+    });
+    await tester.run(request);
+    expect(probes().map((call) => call.cypher.match(/\(n:`(\w+)`\)/)?.[1] + '/' + call.cypher.match(/-\[:`(\w+)`\]->/)?.[1])).toEqual(['Person/KNOWS', 'Gadget/MADE_BY', 'Gadget/SEEN_BY', 'Person/SEEN_BY']);
   });
 
   it('answers an answer the template cannot read as unreadable, writes a log line with no value, and goes on', async () => {

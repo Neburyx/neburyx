@@ -10,8 +10,12 @@ import type { Clock, GateLogger, GatePage } from '../gate/types.js';
 import type { EntityModel, SourceModel } from '../mapping/model.js';
 import { entitiesToScan, checksOf, judgeIndexes, judgeScan, judgeTokens, refusedFinding, unreadableFinding, unscannedFinding, type SchemaReads } from './mapping-checks.js';
 import type { CheckRun } from './check.js';
+import { stageTime, type SeenBy } from './stage-window.js';
 
-/** The stage starts a read only while less than this long has passed since it began, so it ends at most one gate deadline after that. */
+/**
+ * The stage starts a read only while less than this long has passed since it began, so it ends at most one gate deadline after that. Where roles see
+ * different types, the time of a scan of a type one of them does not see is not counted for the others, so the stage can last that long for each.
+ */
 export const STAGE_START_WINDOW_MS = 2 * DEFAULT_BUDGETS.requestTimeoutMs;
 
 type Read<T> = { readonly kind: 'item'; readonly item: T } | { readonly kind: 'refused' } | { readonly kind: 'unreadable'; readonly shape: readonly Record<string, string>[] } | { readonly kind: 'timeout' };
@@ -58,7 +62,7 @@ export interface MappingStageDeps {
  * A read that fails for any other reason is rethrown and the whole check stores nothing.
  */
 export async function checkMapping(source: SourceModel, run: CheckRun, traceId: string, deps: MappingStageDeps): Promise<MappingChecks> {
-  const started = deps.clock();
+  const time = stageTime(deps.clock);
   const request = (templateId: string, params: unknown) => ({ traceId, sourceId: source.id, templateId, params });
   const findings: MappingFinding[] = [];
 
@@ -82,18 +86,19 @@ export async function checkMapping(source: SourceModel, run: CheckRun, traceId: 
   const reads: SchemaReads = { ...present, indexes: indexes.item.indexes };
   findings.push(...judgeIndexes(source, reads));
 
-  const sharedByAll = (entity: EntityModel): boolean => (deps.roleViews ?? []).every((view) => view.entities.some((each) => each.type === entity.type));
+  const seenBy = (entity: EntityModel): SeenBy => (deps.roleViews ?? []).map((view) => view.entities.some((each) => each.type === entity.type));
+  const sharedByAll = (entity: EntityModel): boolean => seenBy(entity).every(Boolean);
   const toScan = entitiesToScan(source, reads);
   const scanned = new Map<EntityModel, MappingFinding[]>();
   // the findings stay in mapping order, whatever order the scans were made in
   const checked = (...last: MappingFinding[]): MappingChecks => checksOf([...findings, ...toScan.flatMap((entity) => scanned.get(entity) ?? []), ...last]);
   // a type that some role does not see is scanned after all the others, and its refusal ends nothing, so that it cannot change what is found about the rest
   for (const entity of [...toScan.filter(sharedByAll), ...toScan.filter((entity) => !sharedByAll(entity))]) {
-    if (deps.clock() - started >= STAGE_START_WINDOW_MS) {
+    if (time.spentFor(seenBy(entity)) >= STAGE_START_WINDOW_MS) {
       scanned.set(entity, judgeScan(entity, 'unverified'));
       continue;
     }
-    const scan = await readOne(run, request(STABLE_ID_DUPLICATES_ID, { entityType: entity.type }), duplicatesItemSchema, true);
+    const scan = await time.timed(seenBy(entity), () => readOne(run, request(STABLE_ID_DUPLICATES_ID, { entityType: entity.type }), duplicatesItemSchema, true));
     if (scan.kind === 'unreadable') logUnreadable(deps.logger, source.id, 'scan', scan.shape);
     if (scan.kind === 'refused' || scan.kind === 'unreadable') {
       if (sharedByAll(entity)) return checked(scan.kind === 'refused' ? refusedFinding('scan') : unreadableFinding('scan'));

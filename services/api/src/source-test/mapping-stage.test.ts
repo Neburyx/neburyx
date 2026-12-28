@@ -5,6 +5,8 @@ import type { IndexEntry } from '../gate/templates/schema-indexes.js';
 import { memoryAppStore } from '../testing/app-store.js';
 import { fittingIndexes, fittingTokens } from '../testing/fitting-schema.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
+import { ruledFileOf } from '../testing/file-rules.js';
+import { parseMapping } from '../mapping/load.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { fittingSchemaAnswer, SERVER_ROW, serverExecutor } from '../testing/source-tester.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -246,6 +248,28 @@ describe('the duplicate scan', () => {
       ['stable-id-unenforced', 'gadget'],
       ['stable-id-unverified', 'person'],
     ]);
+  });
+
+  it('counts against an entity type only the time of scans that every role that sees it sees too', async () => {
+    const entities = ['thing', 'gadget', 'person'].map((type) => ({ type, label: `${type[0]?.toUpperCase()}${type.slice(1)}`, stable_id: `${type}Id` }));
+    const hidden = { viewer: { entities: ['gadget'] }, investigator: { entities: ['person'] } };
+    const ruled = parseMapping(ruledFileOf(sourceWith('alpha', { entities, relationships: [], hidden_types: hidden })), 'neburyx.yaml');
+    let now = Date.UTC(2026, 10, 2, 10, 0, 0);
+    const scans: string[] = [];
+    const unconstrained = rows({ indexes: entities.map(({ label, stable_id }) => node(label, stable_id)), truncated: false });
+    const { tester } = rig(
+      {
+        indexes: unconstrained,
+        scan: (call) => {
+          scans.push(String(call.cypher).match(/:`(\w+)`/)?.[1] ?? '');
+          now += scans.at(-1) === 'Gadget' ? STAGE_START_WINDOW_MS : 1;
+          return rows({ duplicated: 0 });
+        },
+      },
+      { clock: () => now, mapping: ruled },
+    );
+    await tester.run(request);
+    expect(scans).toEqual(['Thing', 'Gadget', 'Person']);
   });
 
   it('makes no scan read when the only RANGE index on the stable id is still being built, and warns that it is', async () => {
