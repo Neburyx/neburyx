@@ -216,6 +216,19 @@ describe('a later model call of one request', () => {
   });
 
   it.each([
+    ['before the answer exists', 'assistant.route', 'failed'],
+    ['as the turn is being closed', 'assistant.turn.closed', 'success'],
+  ])('leaves a turn whose grant is withdrawn %s one closing event, and records the refusal under the read', async (_when, action, closed) => {
+    const held = await started();
+    held.changeAfter(action, WITHDRAWN);
+    const answer = await turn(held);
+    expect(answer.statusCode, answer.body).toBe(404);
+    expect(held.of('assistant.turn.closed').map((event) => event.result)).toEqual([closed]);
+    expect(held.events.filter((event) => event.result === 'denied').map((event) => event.action)).toEqual(['graph.read_refs']);
+    await held.rig.stop();
+  });
+
+  it.each([
     ['the answer from the view', '{"route":"view"}'],
     ['the overview beside a refused verdict', '{"route":"refuse","cause":"verdict"}'],
   ])('is not made for %s, which is drafted while nothing changed', async (_path, route) => {

@@ -195,16 +195,23 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             }
           }
           const catalogs = await mount.catalogsFor?.(principal);
-          const refusedAs = route.refusalAction === undefined ? {} : { auditAction: route.refusalAction };
+          // the route's action until the route says its end has an event of its own, and each read's own from then on
+          let ownEnding = false;
+          const refusedAs = () => (route.refusalAction === undefined || ownEnding ? {} : { auditAction: route.refusalAction });
+          /** A member whose refusal is recorded under the action in force when it is called: built once for the route's, and again where that no longer holds. */
+          const underTheAction = <Args extends unknown[], Result>(build: () => ((...args: Args) => Promise<Result>) | undefined): ((...args: Args) => Promise<Result>) | undefined => {
+            const first = build();
+            return first === undefined ? undefined : (...args) => ((ownEnding ? build() : undefined) ?? first)(...args);
+          };
           /** The members that reach the gate or read the caller's records, bound to this caller and to a trace and a signal: the request's own, or those of work that outlives it (`gateFor`). */
           const gateOf = (principal: Principal, traceId: string, signal: AbortSignal | undefined, look?: () => Promise<void>): RequestGate => {
-            const askSourceReadable = mount.askSourceReadableFor?.({ principal, traceId, ...refusedAs });
-            const unmarkedElements = signal === undefined ? undefined : mount.readElementsFor?.({ principal, traceId, signal, ...refusedAs });
+            const askSourceReadable = underTheAction(() => mount.askSourceReadableFor?.({ principal, traceId, ...refusedAs() }));
+            const unmarkedElements = signal === undefined ? undefined : underTheAction(() => mount.readElementsFor?.({ principal, traceId, signal, ...refusedAs() }));
             const readElements = unmarkedElements === undefined ? undefined : markReadElements(unmarkedElements);
-            const unmarkedSourceElements = signal === undefined ? undefined : mount.readSourceElementsFor?.({ principal, traceId, signal, ...refusedAs });
+            const unmarkedSourceElements = signal === undefined ? undefined : underTheAction(() => mount.readSourceElementsFor?.({ principal, traceId, signal, ...refusedAs() }));
             const readSourceElements = unmarkedSourceElements === undefined ? undefined : markReadElements(unmarkedSourceElements);
             const investigationReadable = mount.investigationReadableFor?.({ principal, traceId });
-            const checkStored = mount.checkStoredFor?.({ principal, traceId, ...(signal === undefined ? {} : { signal }), ...refusedAs });
+            const checkStored = underTheAction(() => mount.checkStoredFor?.({ principal, traceId, ...(signal === undefined ? {} : { signal }), ...refusedAs() }));
             const investigationIdentity = mount.investigationIdentityFor?.({ principal, traceId });
             const investigationAnchor = mount.investigationAnchorFor?.({ principal, traceId });
             const askPatterns = mount.askPatternsFor?.({ principal, traceId });
@@ -264,6 +271,10 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(maskWasRaised(request) ? { maskRaised: true } : {}),
               ...(revealValues === undefined ? {} : { revealValues }),
               ...(release?.applies() === true ? personChecksOf(release) : {}),
+              recordsItsEnding: () => {
+                ownEnding = true;
+                release?.actsAs(SOURCE_READ_AUDIT_ACTION);
+              },
               audit: mount.audit,
               askClassifier: mount.askClassifier !== communityAskClassifier ? mount.askClassifier : (extension.askClassifier?.() ?? mount.askClassifier),
               caseSummarizer: mount.caseSummarizer !== communityCaseSummarizer ? mount.caseSummarizer : (extension.caseSummarizer?.() ?? mount.caseSummarizer),

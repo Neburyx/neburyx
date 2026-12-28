@@ -198,6 +198,11 @@ export interface ExtensionRequest {
    */
   readonly confirmPerson?: () => Promise<void>;
   /**
+   * Says that the request has begun something whose end it records in one event of its own. From then on a source found refused to the person is recorded under the action of the read that was refused and
+   * not under the route's, so that the route's action says only how it ended. Absent, the application records no refusal under a route's action.
+   */
+  readonly recordsItsEnding?: () => void;
+  /**
    * The same look, right before something is stored: inside the transaction, after its locks, where the write waits on one, so that a refusal keeps nothing. The answer is still checked before it is released. `changedAs` is
    * the reason a changed access answers with, for this look and the ones after it.
    */

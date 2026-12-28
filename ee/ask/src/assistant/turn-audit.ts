@@ -221,6 +221,8 @@ export const noteTurnStarted = async (started: { readonly sourceId: string; read
   const notes = scope.getStore();
   if (notes === undefined) return;
   notes.started = { sourceId: started.sourceId, investigationId: started.investigationId };
+  // the closing event is certain from here on
+  notes.request.recordsItsEnding?.();
   notes.steps = 0;
   if (started.questionHash !== undefined) notes.questionHash = started.questionHash;
   if (started.question !== undefined) notes.question = started.question;

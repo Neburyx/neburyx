@@ -317,6 +317,8 @@ describe('an assistant turn whose access changes while it runs, in the running a
     expect(answer.json().error).toMatchObject({ code: 'NOT_FOUND' });
     expect(rig.stub.bodies).toHaveLength(1);
     expect(everything(rig).filter((event) => event.result === 'denied')).toHaveLength(1);
+    // one ending: the refusal of the source is on record under the read, not under the event that closes the turn
+    expect(everything(rig).filter((event) => event.action === 'assistant.turn.closed').map((event) => event.result)).toEqual(['failed']);
     await rig.stop();
   });
 
