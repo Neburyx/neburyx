@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, type PolicyDecision, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, TransactionNotCommittedError, type SourceProfile, type StoredElements, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
+import { type AuditTransaction, type CaseSummarizer, type ElementRef, type CreateExportResponse, type ExportFormat, type ExportRecord, type ExportRequest, type ExportSummary, type GraphEdge, type GraphNode, type PolicyDecision, latestObservedOf, loadedNeighborCountsOf, tableEntityKey, TransactionNotCommittedError, sameAllowance, type SourceProfile, type StoredElements, type TableColumn, type TableExportRequest, type TableRowContext, type TableTab, type ViewExportRequest } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
 import type { ExportRow, ExportStore } from '../db/exports-repository.js';
 import type { InvestigationStore } from '../db/investigations-repository.js';
@@ -263,7 +263,8 @@ export function createExportService(deps: Deps): ExportService {
     if (!decision.allowed) return deletes('access-changed');
     // a person who has lost the Export capability since the file was made may not take it
     if (!person.allowed || !person.capabilities.includes('export')) return deletes('export-not-allowed');
-    if (decision.policyVersion !== row.policyVersion) return deletes('access-changed');
+    // the version also counts the person's grants, which a grant on another source moves, so what is compared is what this source allows; a hidden type rule is judged by reading the file's elements again
+    if (!sameAllowance(row.policyVersion, decision.policyVersion)) return deletes('access-changed');
     // a file that was not made masked is not handed to a person the policy masks, unless this request asked for its values and that is on record
     if (row.sha256 !== null && !row.masked && decision.maskSensitive && !isRevealPermitted(principal, investigation.sourceId, decision.policyVersion)) {
       // one who may still reveal only did not ask: nothing is handed out, and the file is kept for a request that does

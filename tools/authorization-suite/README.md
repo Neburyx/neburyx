@@ -408,7 +408,7 @@ that are there.
 | exports | access changed since | `services/api/src/exports/export-routes.test.ts` | refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route |
 | exports | access changed since | `services/api/src/exports/table-export.test.ts` | cannot download a file made before the requester became a Viewer: the file is deleted and the export expires |
 | exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND |
-| exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the policy version changed since the file was made |
+| exports | access changed since | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when what the source allows changed since the file was made |
 | exports | access changed since | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
 | evidence-packs | source grant | `ee/evidence/src/pack-routes.test.ts` | refuses the %s to a person who may not read the source any more, whatever version they are under |
 | evidence-packs | source grant | `services/api/src/evidence/list-route.test.ts` | lists no pack of an own investigation whose source can no longer be read, in the whole list or in its own list |

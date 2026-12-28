@@ -278,18 +278,6 @@ describe('GET /v1/exports/{id}/download', () => {
     await rig.stop();
   });
 
-  it('refuses with ACCESS_DENIED when the policy version changed since the file was made', async () => {
-    let version = 1;
-    const rig = await startExportRig({ grantsVersion: () => version });
-    const { record } = await ready(rig);
-    expect((await rig.download(record.id)).statusCode).toBe(200);
-    version = 2;
-    const refused = await rig.download(record.id);
-    expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
-    expect(await rig.files.list()).toEqual([]);
-    await rig.stop();
-  });
-
   type Grants = NonNullable<Principal['grants']>;
   const granted = (viewSensitive: boolean): Grants => [{ sourceId: 'demo', viewSensitive }];
   const signedIn = (over: Partial<Principal> = {}): Principal => ({ ...LOCAL_PRINCIPAL, id: LOCAL_IDENTITY.principal.id, role: 'investigator', grantsVersion: 1, grants: granted(false), ...over });
@@ -298,18 +286,33 @@ describe('GET /v1/exports/{id}/download', () => {
     const who = { person };
     const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(who.person) } });
     const { record } = await ready(rig);
-    expect((await rig.download(record.id)).statusCode).toBe(200);
+    const download = () => rig.download(record.id);
+    expect((await download()).statusCode).toBe(200);
     const refusedAndGone = async () => {
       expect((await rig.download(record.id)).json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
       expect(await rig.files.list()).toEqual([]);
       expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired' });
     };
-    return { rig, who, refusedAndGone };
+    return { rig, who, record, download, refusedAndGone };
   }
 
+  it('refuses with ACCESS_DENIED when what the source allows changed since the file was made', async () => {
+    const { rig, who, refusedAndGone } = await madeBy(signedIn());
+    who.person = signedIn({ role: 'administrator' });
+    await refusedAndGone();
+    await rig.stop();
+  });
+
+  it('hands a file out after a grant on another source, which leaves what its own source allows as it was', async () => {
+    const { rig, who, record, download } = await madeBy(signedIn());
+    who.person = signedIn({ grantsVersion: 2, grants: [...granted(false), { sourceId: 'other', viewSensitive: true }] });
+    expect((await rig.app.inject({ url: `/v1/exports/${record.id}` })).statusCode).toBe(200);
+    expect((await download()).statusCode).toBe(200);
+    expect(firstRow(rig)).toMatchObject({ status: 'ready' });
+    await rig.stop();
+  });
+
   it.each([
-    ['after a change of role', signedIn(), signedIn({ role: 'administrator' })],
-    ['after a change of grants', signedIn(), signedIn({ grantsVersion: 2 })],
     ['made with the sensitive-properties grant and asked for without it', signedIn({ grants: granted(true) }), signedIn()],
     ['made without the sensitive-properties grant and asked for with it', signedIn(), signedIn({ grants: granted(true) })],
   ])('refuses a file %s, and deletes it', async (_name, made, asked) => {
@@ -482,7 +485,7 @@ describe.each([
     ['the file is read', 'read', ['denied']],
     ['its event is stored', 'event', ['success', 'denied']],
   ] as const)('as %s', (_moment, moment, events) => {
-    it('refuses and keeps the file for a grant on another source', async () => {
+    it('refuses and keeps the file for a grant on another source, and the next download serves it', async () => {
       const held = await changing(moment, elsewhere);
       const refused = await held.download();
       expect([refused.statusCode, refused.json()], refused.body).toMatchObject(refusedAsChanged);
@@ -490,6 +493,8 @@ describe.each([
       expect(downloads(held.rig)).toEqual(events);
       expect(firstRow(held.rig)).toMatchObject({ status: 'ready' });
       expect(await held.rig.files.list()).toHaveLength(1);
+      const next = await held.download();
+      expect(next.statusCode, next.body).toBe(200);
       await held.rig.stop();
     });
 

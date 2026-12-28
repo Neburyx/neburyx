@@ -412,7 +412,8 @@ describe('a download that meets a row another transaction holds', () => {
     const { rig, files, create } = await running();
     const opened = await rig.open();
     const record = exportSchema.parse((await create(opened.investigation.id)).json());
-    await rows(rig.database.ownerUrl, `UPDATE exports SET policy_version = 'earlier' WHERE id = $1`, [record.id]);
+    // the file of another database is refused and expired
+    await rows(rig.database.ownerUrl, `UPDATE exports SET source_identity_hash = 'another-database' WHERE id = $1`, [record.id]);
     const pool = testPool(rig.database.ownerUrl);
     const holder = await pool.connect();
     try {

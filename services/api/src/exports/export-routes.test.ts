@@ -446,7 +446,6 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
   const changes: readonly (readonly [string, string, (access: Held, rig: ExportRig) => void])[] = [
     ['the grant on the source was removed', 'access-changed', (access) => { access.allowed = false; }],
     ['the person\'s role changed', 'access-changed', (access) => { access.version = 'administrator.g1'; }],
-    ['the person\'s grants changed', 'access-changed', (access) => { access.version = 'investigator.g2'; }],
     ['the person lost the Export capability', 'export-not-allowed', (access) => { access.exports = false; }],
     ['the source was re-pointed', 'export-source-changed', (_access, rig) => {
       const [row] = rows(rig);
@@ -491,6 +490,17 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
     await rig.stop();
   });
 
+  it('answers the record after a grant on another source, which moves only the count of grants in the version', async () => {
+    const access = held();
+    const rig = await startExportRig({ policy: policyOf(access) });
+    const { response } = await made(rig);
+    const record = exportSchema.parse(response.json());
+    access.version = 'investigator.g2';
+    expect((await rig.get(record.id)).statusCode).toBe(200);
+    expect((await rig.download(record.id)).statusCode).toBe(200);
+    await rig.stop();
+  });
+
   it('refuses the details of a file with values to a request that may not have them now, and keeps the file', async () => {
     const rig = await startExportRig({ policy: revealingPolicy(), principal: () => grantedOn(true) });
     const investigation = await rig.open();
@@ -509,7 +519,7 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
     const rig = await startExportRig({ policy: policyOf(access), failAudit: (action) => action === 'export.download', directAudit: true });
     const { response } = await made(rig);
     const record = exportSchema.parse(response.json());
-    access.version = 'investigator.g2';
+    access.version = 'administrator.g1';
     const refused = await rig.get(record.id);
     expect(refused.statusCode).toBe(403);
     expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });

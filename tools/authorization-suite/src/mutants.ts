@@ -4309,14 +4309,14 @@ export const mutants: readonly Mutant[] = [
     id: 'a-file-outlives-the-policy-version',
     edits: [{
       file: 'services/api/src/exports/export-service.ts',
-      find: 'if (decision.policyVersion !== row.policyVersion) return',
+      find: 'if (!sameAllowance(row.policyVersion, decision.policyVersion)) return',
       replace: 'if (false) return',
     }],
     cases: [{
       path: 'exports',
       file: 'services/api/src/exports/export-download.test.ts',
       suite: 'GET /v1/exports/{id}/download',
-      title: 'refuses with ACCESS_DENIED when the policy version changed since the file was made',
+      title: 'refuses with ACCESS_DENIED when what the source allows changed since the file was made',
       failure: "expected { header: { source: 'demo', exported",
     }],
   },

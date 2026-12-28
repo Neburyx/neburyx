@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCaptureRoute, readPack } from '@neburyx/ee-evidence';
+import { createRolePolicy } from '@neburyx/ee-policy';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -11,12 +12,14 @@ import { createReadRefsService } from '../graph/read-refs-service.js';
 import { createCaptureReader, sourceDatabaseOf } from '../graph/capture-reader.js';
 import { sourceIdentityOf } from '../registry/identity-hash.js';
 import { communitySeams } from '../seams/community-seams.js';
+import type { Principal, Seams } from '../seams/seams.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { createExportResponseSchema, errorDetailsSchema, errorResponseSchema, evidencePackCreatedSchema, investigationResponseSchema, type DegreePreview } from '@neburyx/contracts';
 import { derivedRef, el, endIdsOf, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig } from '../testing/export-rig.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { principalFixture } from '../testing/principal-fixture.js';
+import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import type { ReadLog } from '../gate/read-log.js';
 import { createShownReader } from './shown-reader.js';
 import { createElementsReader } from '../graph/elements-reader.js';
@@ -412,6 +415,42 @@ describe('a file made before an element it names was labelled as a hidden type',
     expect(response.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
     expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired' });
     expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+});
+
+/** The role policy with a rule of hidden types the test can change, which no version tells of. */
+function ruledRolePolicy(hidden: () => readonly string[]): Seams['policy'] {
+  const role = createRolePolicy();
+  return {
+    ...role,
+    decideSource: async (request) => {
+      const decided = await role.decideSource?.(request);
+      if (decided === undefined) throw new Error('the role policy decides a source');
+      return decided.allowed ? { ...decided, restrictedEntityTypes: [...hidden()] } : decided;
+    },
+  };
+}
+
+describe('a file after a grant on another source and a change of the hidden type rules', () => {
+  it.each([
+    ['is served where no type has come to be hidden', [], 200],
+    ['is served where the type that has come to be hidden is none it names', ['gadget'], 200],
+    ['is refused and deleted where a type it names has come to be hidden', ['widget'], 403],
+  ] as const)('%s', async (_name, hiddenSince, status) => {
+    let hidden: readonly string[] = [];
+    const started: Principal = { ...LOCAL_PRINCIPAL, id: LOCAL_IDENTITY.principal.id, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+    const person = { now: started };
+    const current = () => Promise.resolve(person.now);
+    const rig = await startExportRig({ policy: ruledRolePolicy(() => hidden), principals: { resolve: current, current, again: current }, declaredTypesOf });
+    const investigation = await rig.open();
+    const made = createExportResponseSchema.parse((await rig.create(investigation.id, view('json'))).json());
+    if (!('id' in made)) throw new Error('the export left no file');
+    person.now = { ...started, grantsVersion: 2, grants: [...(started.grants ?? []), { sourceId: 'other', viewSensitive: false }] };
+    hidden = hiddenSince;
+    const response = await rig.download(made.id);
+    expect(response.statusCode, response.body).toBe(status);
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: status === 200 ? 'ready' : 'expired' });
     await rig.stop();
   });
 });
