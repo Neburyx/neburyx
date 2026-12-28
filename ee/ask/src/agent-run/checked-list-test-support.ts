@@ -34,7 +34,7 @@ export const call = (stepId: string, stepKey: string, outcome: AgentRunEntry['ou
 
 export const step = (stepKey: string, state: SummaryEntry['state'], outcomes?: SummaryEntry['outcomes'], producesLeads = false): SummaryEntry => ({ key: stepKey, producesLeads, state, ...(outcomes === undefined ? {} : { outcomes }) });
 
-/** The fixture run of the feature's first proof: one check completed, one partial page, one failed analysis the plan went past, one skipped step and one tool whose roles are unmapped. */
+/** The fixture run of the feature's first proof: one check completed, one partial page, one failed analysis the plan went past, one skipped step and one tool whose roles are unmapped. It started with the type the rigs hide already hidden. */
 export function finishedRun(over: Partial<RunRow> = {}): RunRow {
   return {
     id: RUN,
@@ -46,6 +46,7 @@ export function finishedRun(over: Partial<RunRow> = {}): RunRow {
     mappingVersion: 'm1',
     patternListVersion: LIST,
     planVersion: PLAN,
+    hiddenTypes: { entityTypes: ['Vault'], relationshipTypes: [] },
     state: 'finished',
     cause: undefined,
     closing: undefined,

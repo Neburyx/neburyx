@@ -45,6 +45,7 @@ function row(over: Partial<RunRow> = {}): RunRow {
     mappingVersion: 'm1',
     patternListVersion: LIST,
     planVersion: PLAN,
+    hiddenTypes: { entityTypes: ['Hidden'], relationshipTypes: [] },
     state: 'finished',
     cause: undefined,
     closing: undefined,

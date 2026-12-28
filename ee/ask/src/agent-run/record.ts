@@ -2,7 +2,7 @@ import { isAccessChanged, isFault, type AgentRunEntry, type AgentRunLead } from 
 import type { ScopeResolution, StartRequest } from './lifecycle.js';
 import { hasResultOf, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
-import { sourceChangedSince } from './status.js';
+import { narrowedSinceStart, sourceChangedSince } from './status.js';
 
 export type RunRecordAnswer =
   | { readonly ok: true; readonly runId: string; readonly entries: readonly AgentRunEntry[]; readonly leads: readonly AgentRunLead[]; /** The row the record was read from, for the result route's other parts (its summary, usage and state). */ readonly row: RunRow; /** The pages the run's steps read, for information; absent when a step's entry is not in the record. */ readonly pages?: number }
@@ -47,7 +47,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
       if (isAccessChanged(error) || isFault(error)) throw error;
       return { status: 'not-available' as const };
     }).then(decidedOf);
-    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion) return { ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: row.mask };
+    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion || narrowedSinceStart(request, row)) return { ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: row.mask };
     const pages = pageTotalOf(row);
     return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, row, ...(pages === undefined ? {} : { pages }) };
   };

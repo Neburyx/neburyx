@@ -23,6 +23,12 @@ function hiddenTypesOf(source: SourceModel, view: SourceView | undefined): Hidde
   return { entityTypes: entities.map((entity) => entity.type), relationshipTypes, names: [...new Set(names)], shown };
 }
 
+/** What is hidden of one source from the person as they are now; every type of it for a source they may not read. A policy that cannot be asked rejects. */
+export async function hiddenTypesNowOf(policy: PolicyProvider, mapping: MappingModel, principal: Principal, sourceId: string, declaredTypesOf?: DeclaredTypesOf): Promise<HiddenTypes | undefined> {
+  const source = mapping.sources.find((candidate) => candidate.id === sourceId);
+  return source === undefined ? undefined : hiddenTypesOf(source, await describedView(policy, mapping, principal, sourceId, declaredTypesOf));
+}
+
 /** What a reading under this view may name of a source: the names of its types as the person sees them, and what is hidden of it. */
 export function namesOfView(source: SourceModel, view: SourceView): Pick<ReadingDecision, 'hiddenTypes' | 'typeDescriptions'> {
   return { hiddenTypes: hiddenTypesOf(source, view), typeDescriptions: typeDescriptionsOf(view.source) };

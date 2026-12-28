@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react';
 import { createStore, useStoreSelector } from '../state/store.js';
-import { AGENT_CHECK_STATES, type AgentCheckedListResponse } from '@neburyx/contracts';
+import { AGENT_CHECK_STATES, type AgentCheckedListResponse, type SavedCheckedListResponse } from '@neburyx/contracts';
 import { isServerFailure, type ApiClient, type ApiFailure } from '../api/client.js';
 import { useRunSession, useRunSessionState } from './agent-context.js';
 import { AgentAlert } from './banner.js';
@@ -56,7 +56,10 @@ function CheckedListSkeleton() {
   );
 }
 
-function Counts({ list, saved }: { readonly list: AgentCheckedListResponse; readonly saved: boolean }) {
+/** A list as drawn: a saved one may come without a run state. */
+type ListDrawn = SavedCheckedListResponse['list'];
+
+function Counts({ list, saved }: { readonly list: ListDrawn; readonly saved: boolean }) {
   const states = saved ? AGENT_CHECK_STATES.filter((state) => (list.counts[state] ?? 0) > 0) : AGENT_CHECK_STATES;
   return (
     <div className="checked-list-counts">
@@ -91,7 +94,7 @@ function Banners({ lines, saved }: { readonly lines: readonly Line[]; readonly s
 }
 
 /** The lines above a list's counts, and below them the line of a saved list's changed plan. */
-function linesOf(list: AgentCheckedListResponse, limits: LimitFigures | undefined, saved: boolean): { readonly above: Line[]; readonly below: Line[] } {
+function linesOf(list: ListDrawn, limits: LimitFigures | undefined, saved: boolean): { readonly above: Line[]; readonly below: Line[] } {
   const above: Line[] = [];
   const below: Line[] = [];
   if (list.resultKind === 'partial' && list.limit !== undefined) above.push({ text: partialBanner(list.limit, limits), tone: 'amber' });
@@ -106,7 +109,7 @@ function linesOf(list: AgentCheckedListResponse, limits: LimitFigures | undefine
  * A checked list as the route answered it: its banners, its counts by state unless it was read from the audit (a saved list shows only the states it has, without the total, and its changed plan below them), its check cards in order, the
  * fixed line being the foot's. A saved list with no check says so in place of the counts and cards.
  */
-export function CheckedListItems({ list, limits, saved = false }: { readonly list: AgentCheckedListResponse; readonly limits: LimitFigures | undefined; readonly saved?: boolean }) {
+export function CheckedListItems({ list, limits, saved = false }: { readonly list: ListDrawn; readonly limits: LimitFigures | undefined; readonly saved?: boolean }) {
   const fromAudit = list.source === 'audit';
   const { above, below } = linesOf(list, limits, saved);
   if (saved && list.items.length === 0)

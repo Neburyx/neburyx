@@ -161,6 +161,7 @@ describe('the waiting step of a run, described to its owner (failure cases first
   it('sends no cost, reads left or run time left for a person a type is hidden from under the same access, and keeps the time to decide', async () => {
     const r = rig();
     const run = await startWaiting(r);
+    r.store.rows.set(run.runId, { ...rowOf(r, run.runId), hiddenTypes: { entityTypes: ['Hidden'], relationshipTypes: [] } });
     const hidden = { ...readRequest(run.runId), hiddenTypes: () => ({ entityTypes: ['Hidden'], relationshipTypes: [], names: [], shown: { entityTypes: [], relationshipTypes: [], derivedRules: [] } }) } as unknown as ExtensionRequest;
     const answer = agentRunContinuationResponseSchema.parse(await routeOf(r).handler(hidden));
     expect(answer).toEqual({ runId: run.runId, waitId: rowOf(r, run.runId).wait?.id, stepKey: 'run-patterns', position: 1, label: LABELS[1], decideTimeLeftMs: WAIT_EXPIRY_MS, decided: false });

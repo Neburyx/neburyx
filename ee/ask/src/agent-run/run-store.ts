@@ -1,5 +1,5 @@
 import type { AgentRunEntry, AgentRunLead, AuditTransaction } from '@neburyx/contracts';
-import { decisionLossOf, EXPIRY_BATCH, EXPIRY_HOLD_MS, LEASE_MS, type DecisionLoss, type EndedState, type RunBinding, type RunCause, type RunLimits, type RunRow, type RunUsage, type RunWait, type SummaryEntry } from './model.js';
+import { decisionLossOf, EXPIRY_BATCH, EXPIRY_HOLD_MS, LEASE_MS, type DecisionLoss, type EndedState, type HiddenNames, type RunBinding, type RunCause, type RunLimits, type RunRow, type RunUsage, type RunWait, type SummaryEntry } from './model.js';
 
 /** What a failed statement says: a fixed message, never the driver's text or a stored value. */
 export class AgentRunStoreError extends Error {
@@ -26,6 +26,8 @@ interface NewRun extends Omit<RunBinding, 'patternListVersion'> {
   readonly patternListVersion?: string;
   /** How many patterns the plan considers in the run; absent for a plan that considers none. */
   readonly patternsConsidered?: number;
+  /** What is hidden from the person as the run starts; a row with none is one written before it was kept. */
+  readonly hiddenTypes?: HiddenNames;
   readonly id: string;
   readonly planVersion: string;
   readonly limits: RunLimits;

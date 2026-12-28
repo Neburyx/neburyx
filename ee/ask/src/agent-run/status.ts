@@ -1,5 +1,5 @@
 import { AGENT_PATTERN_LABEL_MAX, AGENT_STEP_NOT_RUN_REASONS, ExtensionRefusal, agentRunStatusParamsSchema, agentRunStatusQuerySchema, agentRunStatusResponseSchema, type AgentRunStatusParams, type AgentRunStatusResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
-import { INCOMPLETE_STEP_STATES, RUN_PATTERNS, type RunRow } from './model.js';
+import { INCOMPLETE_STEP_STATES, RUN_PATTERNS, type HiddenNames, type RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 import { requireRunGrant, RUN_STATUS_READ_ACTION } from './lost-access.js';
 
@@ -34,6 +34,17 @@ export const answerable = (row: RunRow, nowMs: number): boolean => row.released 
 
 /** Whether a type of the source is hidden from the person: what a run used and counted then cannot be told, since it cannot be counted again. */
 export const hidesTypes = (request: Pick<ExtensionRequest, 'hiddenTypes'>, sourceId: string): boolean => request.hiddenTypes?.(sourceId) !== undefined;
+
+/** Whether a type is hidden from the person now that was not when the run started, or the row does not say what was: a run made with more in view may tell of what is no longer theirs to see. */
+export function narrowedSinceStart(request: Pick<ExtensionRequest, 'hiddenTypes'>, row: Pick<RunRow, 'sourceId' | 'hiddenTypes'>): boolean {
+  return narrowedFrom(row.hiddenTypes, request.hiddenTypes?.(row.sourceId));
+}
+
+/** `narrowedSinceStart`, for what is hidden at the moment a running run asks. */
+export function narrowedFrom(then: HiddenNames | undefined, now: HiddenNames | undefined): boolean {
+  if (now === undefined) return false;
+  return then === undefined || now.entityTypes.some((type) => !then.entityTypes.includes(type)) || now.relationshipTypes.some((type) => !then.relationshipTypes.includes(type));
+}
 
 /**
  * Whether the patterns a run numbered may be shown: nothing of the source is hidden from the reader, or their own pattern list holds a pattern, is the run's and the source's mapping, which defines the
@@ -119,7 +130,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
         row = await options.store.get(runId);
       }
       if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigation.id || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
-      if (await withheldByPolicy(request, row.mask)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      if ((await withheldByPolicy(request, row.mask)) || narrowedSinceStart(request, row)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const current = await options.currentBinding(request, row.sourceId, row.mask);
       const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;
       const list = request.packPatterns?.(row.sourceId);

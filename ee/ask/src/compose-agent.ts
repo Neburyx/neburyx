@@ -127,7 +127,7 @@ export async function resolveRecordScope(request: StartRequest, investigationId:
 const RUN_CEILING_LIMITS = { ...CEILING_LIMITS, steps: { setting: RUN_VARIABLES.steps, max: RUN_RANGES.steps.max } };
 
 /** Every member of a request that reaches the gate, one entry each, so a member added to the gate cannot be left out: none of the start request's own is ever called by a run. */
-const GATE_MEMBER_SET = { readElements: true, readSourceElements: true, askRunner: true, askSourceReadable: true, investigationReadable: true, investigationIdentity: true, investigationAnchor: true, askPatterns: true, askPatternFind: true, policyVersion: true, sourceReadable: true, mayReveal: true, sourceGranted: true, checkStored: true, policyMasks: true } as const satisfies Record<keyof RequestGate, true>;
+const GATE_MEMBER_SET = { readElements: true, readSourceElements: true, askRunner: true, askSourceReadable: true, investigationReadable: true, investigationIdentity: true, investigationAnchor: true, askPatterns: true, askPatternFind: true, policyVersion: true, sourceReadable: true, mayReveal: true, sourceGranted: true, checkStored: true, policyMasks: true, hiddenTypesNow: true } as const satisfies Record<keyof RequestGate, true>;
 const GATE_MEMBERS = Object.keys(GATE_MEMBER_SET) as (keyof RequestGate)[];
 
 /**

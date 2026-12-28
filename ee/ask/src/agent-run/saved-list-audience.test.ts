@@ -10,7 +10,7 @@ import {
   savedCheckedListResponseSchema,
   type AgentCheckFigure,
   type AgentCheckedListItem,
-  type AgentCheckedListResponse,
+  type SavedCheckedListResponse,
   type SavedCheckedListDocument,
 } from '@neburyx/contracts';
 import { describe, expect, expectTypeOf, it } from 'vitest';
@@ -75,17 +75,17 @@ const readable = (document: SavedCheckedListDocument, hidden: readonly string[] 
 });
 
 /** The list as a reader is answered it: parsed by the saved list's response schema, so a list the contract would refuse fails the test. */
-const shown = (document: SavedCheckedListDocument, display: SavedListDisplay, audience: SavedListAudience, planChanged = false): AgentCheckedListResponse =>
+const shown = (document: SavedCheckedListDocument, display: SavedListDisplay, audience: SavedListAudience, planChanged = false): SavedCheckedListResponse['list'] =>
   savedCheckedListResponseSchema.parse({ savedAt: document.savedAt, runShortId: document.runShortId, list: savedListOf(document, display, planChanged, audience) }).list;
 
-const ids = (list: AgentCheckedListResponse): string[] => list.items.map((item) => item.checkId);
+const ids = (list: SavedCheckedListResponse['list']): string[] => list.items.map((item) => item.checkId);
 const codeOfThrown = (thrown: unknown): unknown => (typeof thrown === 'object' && thrown !== null && 'code' in thrown ? thrown.code : undefined);
 
 /**
  * What another reader must never be answered: a check of which a figure was withheld for their access, a check whose state or codes the rules do not show them, a reason of a check that did not run, a figure the stored check did not hold or
  * one larger than stored, a count of a check not listed, and any value. Throws with what leaked.
  */
-function expectNothingLeaksToOther(list: AgentCheckedListResponse, document: SavedCheckedListDocument, mayList: readonly string[]): void {
+function expectNothingLeaksToOther(list: SavedCheckedListResponse['list'], document: SavedCheckedListDocument, mayList: readonly string[]): void {
   const stored = new Map(document.items.map((item) => [item.check.checkId, item.check]));
   const leaks: string[] = [];
   for (const item of list.items) {

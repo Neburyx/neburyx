@@ -22,12 +22,12 @@ import {
 } from '@neburyx/contracts';
 import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { checkedListOf, savedListOf, withoutPatternChecks, type SavedListDisplay } from './checked-list.js';
+import { hidesTypes, seesRunPatterns, shownLabel } from './status.js';
 import { recordedMappingVersion, type RunRow } from './model.js';
 import type { RunRecordAnswer } from './record.js';
 import { codeOf, listKeysNow } from './list-access.js';
 import type { AgentRunStore } from './run-store.js';
 import type { HeldInvestigation, SavedListStore, SavedListTransaction } from './saved-list-store.js';
-import { seesRunPatterns } from './status.js';
 import { recordLostAccess, requireListGrant } from './lost-access.js';
 
 export const CHECKED_LIST_SAVE_ACTION = 'checked-list.save';
@@ -341,7 +341,8 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       const display = await displayOf(request, document, bound.id, bound.sourceId, mask);
       // with a sign-in the grant is held, and a source removed or re-pointed is not a lost one; with none, a stale list of a source that can no longer be read is recorded
       if (display.bindings === 'stale' && (await sourceVersionNow(request, bound.sourceId)) === COMMUNITY_POLICY_VERSION) await recordLostAccess(request, bound.sourceId, lost, { stillShown: true });
-      const built = savedListOf(document, display, document.bindings.planVersion !== options.planVersion(), audience);
+      const offered = hidesTypes(request, bound.sourceId) ? new Set((request.packPatterns?.(bound.sourceId).patterns ?? []).flatMap((pattern) => shownLabel(pattern.label) ?? [])) : undefined;
+      const built = savedListOf(document, { ...display, offered }, document.bindings.planVersion !== options.planVersion(), audience);
       // the pattern checks name the list that numbered them
       const patternListVersion = document.items.map(({ check }) => check.version.patternList).find((version) => version !== undefined);
       const list = seesRunPatterns(request, bound.sourceId, { patternListVersion, mappingVersion: document.bindings.mappingVersion }) ? built : withoutPatternChecks(built);

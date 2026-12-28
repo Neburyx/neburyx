@@ -82,6 +82,12 @@ export interface RunBinding {
   readonly patternListVersion: string;
 }
 
+/** The types of a source hidden from a person, by name. Kept on a run's row and never sent in an answer, an event or a log. */
+export interface HiddenNames {
+  readonly entityTypes: readonly string[];
+  readonly relationshipTypes: readonly string[];
+}
+
 /** Which wait a run is in and what its waiting step is: identifiers and counts, never a value. The tool, the pattern's position and the declared maximum are absent for a wait that did not give them. */
 export interface RunWait {
   readonly id: string;
@@ -114,6 +120,8 @@ export interface RunRow extends RunBinding {
   readonly planVersion: string;
   /** How many patterns of the pack's list the plan considered, kept with the shell so a cleared record still lists the patterns never reached; absent on a row written before it was kept. */
   readonly patternsConsidered?: number;
+  /** What was hidden from the person when the run started; absent on a row written before it was kept. */
+  readonly hiddenTypes?: HiddenNames;
   readonly state: RunState;
   readonly cause: RunCause | undefined;
   readonly closing: { readonly state: EndedState; readonly cause: RunCause | undefined } | undefined;

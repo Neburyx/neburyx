@@ -94,6 +94,8 @@ export interface ExtensionMount {
   readonly askPatternFindFor?: (context: { readonly principal: Principal; readonly traceId: string }) => ExtensionRequest['askPatternFind'];
   /** The type names, roles, patterns and relationship ends the routes are handed, made from what the caller may see; absent, a route is handed none. */
   readonly catalogsFor?: (principal: Principal) => Promise<RouteCatalogs>;
+  /** The read of what is hidden from a person as they are at each call, of the gate of work that outlives a request. */
+  readonly hiddenTypesNowFor?: (principal: Principal) => NonNullable<ExtensionRequest['hiddenTypesNow']>;
   readonly sensitiveKeys?: ExtensionRequest['sensitiveKeys'];
   readonly sensitivityVersion?: ExtensionRequest['sensitivityVersion'];
   readonly mappingVersion?: ExtensionRequest['mappingVersion'];
@@ -230,6 +232,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               ...(checkStored === undefined ? {} : { checkStored }),
               ...(investigationIdentity === undefined ? {} : { investigationIdentity }),
               ...(investigationAnchor === undefined ? {} : { investigationAnchor }),
+              ...(mount.hiddenTypesNowFor === undefined ? {} : { hiddenTypesNow: mount.hiddenTypesNowFor(principal) }),
             };
           };
           // one for the request, shared by every gate built for its work: access lost under one is lost under all of them

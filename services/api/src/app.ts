@@ -88,7 +88,7 @@ import type { SchemaReadTally } from './gate/schema-read-tally.js';
 import type { JobRunner } from './jobs/runner.js';
 import type { MappingModel } from './mapping/model.js';
 import { buildSourceProfile } from './registry/profile.js';
-import { routeCatalogsFor } from './registry/route-catalogs.js';
+import { hiddenTypesNowOf, routeCatalogsFor } from './registry/route-catalogs.js';
 import { sensitiveKeysOf, sensitivityVersionOf } from './mapping/sensitivity.js';
 import { matchesEntityTag, profileTagOf } from './registry/etag.js';
 import { identityHashOf, sourceIdentityOf } from './registry/identity-hash.js';
@@ -665,6 +665,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       askPatternsFor: (context) => askPatternLists.current?.(context),
       askPatternFindFor: (context) => askPatternFinders.current?.(context),
       catalogsFor: (principal) => routeCatalogsFor((options.seams ?? communitySeams()).policy, mapping, principal, options.declaredTypesOf),
+      hiddenTypesNowFor: (principal) => (sourceId) => hiddenTypesNowOf((options.seams ?? communitySeams()).policy, mapping, principal, sourceId, options.declaredTypesOf),
       sensitiveKeys: (sourceId) => sensitiveKeysOf(mapping.sources.find((source) => source.id === sourceId)),
       sensitivityVersion: (sourceId) => sensitivityVersionOf(mapping.sources.find((source) => source.id === sourceId)),
       // a source that is no longer in the mapping has no version, so nothing bound to one matches it

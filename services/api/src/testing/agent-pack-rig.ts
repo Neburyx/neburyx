@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { agentRunAuditDetailSchema, agentRunStatusResponseSchema, assistantStepAuditDetailSchema, entityViewKey, openInvestigationResponseSchema, type AuditEvent } from '@neburyx/contracts';
-import { createEnterpriseExtension, createMemoryAgentRunStore, runTraceOf, type AgentRunDeps, type AgentRunStore, type RunAuditReader } from '@neburyx/ee-ask';
+import { createEnterpriseExtension, createMemoryAgentRunStore, runTraceOf, type AgentRunDeps, type AgentRunStore, type RunAuditReader, type SavedListStore } from '@neburyx/ee-ask';
 import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { expect, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
@@ -80,7 +80,8 @@ function shapeOf(source: SourceModel) {
  */
 /** `compose` sees the lifecycle's members and runs as they are composed, after the rig takes them: a test hook of the extension's own. */
 /** `gate` sets the gate's own options: the schema read reuse and the count of schema reads, which a canary switches off, and a policy that restricts the person. */
-export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally' | 'policy' | 'declaredTypesOf'> = {}) {
+export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally' | 'policy' | 'declaredTypesOf'> & { readonly linksReadBack?: boolean } = {}) {
+  const { linksReadBack = false, ...seams } = gate;
   const model = await countingModel();
   const durable: AuditEvent[] = [];
   const memory = createMemoryAgentRunStore();
@@ -89,8 +90,28 @@ export async function packRig(pack: Pack, env: Readonly<Record<string, string>> 
   const source = mapping.sources[0] as SourceModel;
   const shape = shapeOf(source);
   let owner: RunsOf | undefined;
+  let savedList: Awaited<ReturnType<SavedListStore['readShown']>>;
+  const held = { status: 'open', sourceIdentity: 'the-source' } as const;
+  const savedLists: SavedListStore = {
+    transaction: (work) =>
+      work({
+        holdInvestigation: async () => held,
+        findOwn: async () => undefined,
+        runBindings: async (runId) => memory.get(runId),
+        replaceOwn: async (_investigationId, document) => {
+          savedList = { id: document.listId, document, saverName: 'Synthetic Person' };
+          return {};
+        },
+        audit: { query: async () => undefined },
+      }),
+    readInvestigation: async () => held,
+    readShown: async () => savedList,
+    hasShown: async () => savedList !== undefined,
+    close: async () => undefined,
+  };
   const extension = createEnterpriseExtension({
     modelBaseUrl: model.url,
+    savedListStore: () => savedLists,
     agentStores: {
       runStore: () => Object.assign(Object.create(memory) as typeof memory, { close: async () => undefined }),
       auditReader: () => ({ read: memoryReader(durable), close: async () => undefined }),
@@ -148,6 +169,22 @@ export async function packRig(pack: Pack, env: Readonly<Record<string, string>> 
         rows: [{ a: start, skipped: false, bounded: false, b: other, xs: [shared], ras: [shape.link(start, shared, 'L-1')], rbs: [shape.link(other, shared, 'L-2')], shared: 1, evidenceCut: false }],
       };
     }
+    // what a check of references reads again: the two scripted links, as stored relationships or as aggregates of the mapping
+    if (linksReadBack && call.templateId === 'edge-load-many') {
+      const refs = call.parameters['refs'] as readonly { readonly stableId: string }[];
+      return {
+        status: 'rows',
+        rows: refs.map(({ stableId }, i) => {
+          const from = stableId === 'L-1' ? start : other;
+          return { i, dup: false, a: from, r: shape.link(from, shared, stableId), b: shared };
+        }),
+      };
+    }
+    if (linksReadBack && call.templateId === 'aggregate-sample') {
+      const [from, to] = call.parameters['ends'] as readonly { readonly stableId: string }[];
+      return { status: 'rows', rows: [{ a: shape.titled(shape.anchor, String(from?.stableId)), b: shape.titled(shape.attribute, String(to?.stableId)), sample: [{}] }] };
+    }
+    if (linksReadBack && call.templateId === 'aggregate-summary') return { status: 'rows', rows: [{ members: 1, first: null, last: null }] };
     // any other pattern finds its start and nothing from it
     if (['shared-attribute', 'linked-entities', 'pattern'].includes(call.templateId)) {
       return { status: 'rows', rows: [{ a: shape.titled(shape.anchor, String(call.parameters['stableId'] ?? 'S-1')) }] };
@@ -160,7 +197,7 @@ export async function packRig(pack: Pack, env: Readonly<Record<string, string>> 
     if (hold !== undefined && armed) await hold;
     return (await lookupAnswer(call, mapping, scripted)) ?? scripted(call);
   };
-  const app = await startSearchApp({ mapping, respond, ...gate, appOptions: { extension, previewOn: true } });
+  const app = await startSearchApp({ mapping, respond, ...seams, appOptions: { extension, previewOn: true } });
   const opened = await app.app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: source.id, entity: { sourceId: source.id, entityType: shape.anchor.type, stableId: 'S-1' } } });
   const investigation = openInvestigationResponseSchema.parse(opened.json()).investigation;
   const url = `/v1/agent/investigations/${investigation.id}/runs`;

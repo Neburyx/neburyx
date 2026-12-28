@@ -12051,7 +12051,6 @@
             },
             "required": [
               "runId",
-              "runState",
               "planVersion",
               "counts",
               "items"

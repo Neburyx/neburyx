@@ -10,8 +10,8 @@ const RUN_POOL_SIZE = 2;
 
 const IN_PROGRESS = "state IN ('running', 'waiting')";
 
-const INSERT = `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary, pattern_list_version, patterns_considered)
-  SELECT $1::uuid, $2::uuid, i.id, $4::text, $5::boolean, $6::text, $7::text, $8::text, 'running', $9::int, $10::int, $11::int, $12::int, $13::int, now(), now() + $10::int * interval '1 millisecond', $14::text, now() + $15::int * interval '1 millisecond', $16::jsonb, $17::text, $18::int
+const INSERT = `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary, pattern_list_version, patterns_considered, hidden_types)
+  SELECT $1::uuid, $2::uuid, i.id, $4::text, $5::boolean, $6::text, $7::text, $8::text, 'running', $9::int, $10::int, $11::int, $12::int, $13::int, now(), now() + $10::int * interval '1 millisecond', $14::text, now() + $15::int * interval '1 millisecond', $16::jsonb, $17::text, $18::int, $19::jsonb
   FROM investigations i WHERE i.id = $3::uuid AND i.status = 'open' AND i.deleted_at IS NULL FOR SHARE OF i
   ON CONFLICT (user_id) WHERE ${IN_PROGRESS} DO NOTHING RETURNING id`;
 const FIND_BUSY = `SELECT id FROM agent_runs WHERE user_id = $1 AND ${IN_PROGRESS} LIMIT 1`;
@@ -83,6 +83,7 @@ const endedOf = z.enum(AGENT_RUN_ENDED_STATES);
 const causeOf = z.enum(AGENT_RUN_CAUSES);
 const entriesOf = z.array(agentRunEntrySchema);
 const summaryOf = z.array(agentRunStepSchema);
+const hiddenOf = z.strictObject({ entityTypes: z.array(z.string()), relationshipTypes: z.array(z.string()) });
 
 const count = (value: unknown): number => Number(value);
 const optionalNumber = (value: unknown): number | undefined => (value === null || value === undefined ? undefined : Number(value));
@@ -106,6 +107,7 @@ function rowOf(found: Readonly<Record<string, unknown>>): RunRow {
     mappingVersion: String(found['mapping_version']),
     patternListVersion: String(found['pattern_list_version'] ?? ''),
     ...(found['patterns_considered'] === null || found['patterns_considered'] === undefined ? {} : { patternsConsidered: count(found['patterns_considered']) }),
+    ...(found['hidden_types'] === null || found['hidden_types'] === undefined ? {} : { hiddenTypes: hiddenOf.parse(found['hidden_types']) }),
     planVersion: String(found['plan_version']),
     state: stateOf.parse(found['state']),
     cause: found['cause'] === null ? undefined : causeOf.parse(found['cause']),
@@ -211,7 +213,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
   return {
     insert: (run, beforeWrite) =>
       withClient(async (client, discard) => {
-        const values = [run.id, run.userId, run.investigationId, run.sourceId, run.mask, run.policyVersion, run.mappingVersion, run.planVersion, run.limits.reads, run.limits.timeMs, run.limits.steps, run.limits.rows, run.limits.references, run.ownerId, LEASE_MS, JSON.stringify(run.summary), run.patternListVersion ?? '', run.patternsConsidered ?? null];
+        const values = [run.id, run.userId, run.investigationId, run.sourceId, run.mask, run.policyVersion, run.mappingVersion, run.planVersion, run.limits.reads, run.limits.timeMs, run.limits.steps, run.limits.rows, run.limits.references, run.ownerId, LEASE_MS, JSON.stringify(run.summary), run.patternListVersion ?? '', run.patternsConsidered ?? null, run.hiddenTypes === undefined ? null : JSON.stringify(run.hiddenTypes)];
         for (let attempt = 0; attempt < 2; attempt += 1) {
           if (await looked(client, discard, INSERT, values, beforeWrite)) return { status: 'inserted' as const };
           const busy = (await client.query(FIND_BUSY, [run.userId])).rows[0];

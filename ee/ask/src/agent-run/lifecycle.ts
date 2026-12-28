@@ -30,6 +30,7 @@ import {
   type SummaryEntry,
   recordedMappingVersion,
 } from './model.js';
+import { narrowedFrom } from './status.js';
 import { isAuditComplete, runTraceOf, type RunAuditReader } from './audit-reader.js';
 import { DEFAULT_WAIT_EXPIRY_MS } from './settings.js';
 import { AgentRunStoreError, type AgentRunStore, type DecisionWrite, type LoggedWrite, type RemovalHook } from './run-store.js';
@@ -479,13 +480,22 @@ export function createAgentRuns(deps: AgentRunDeps) {
       return { ok: false, code: 'NOT_AVAILABLE' };
     }
     const binding: RunBinding = { userId: request.principalId, investigationId: input.investigationId, ...resolved.scope, patternListVersion: resolved.scope.patternListVersion ?? '' };
+    // read now and not taken from the request's catalogs: those hide every type when the policy could not be asked, and a row saying so would never be narrowed again
+    let hidden;
+    try {
+      hidden = request.hiddenTypesNow === undefined ? request.hiddenTypes?.(binding.sourceId) : await request.hiddenTypesNow(binding.sourceId);
+    } catch {
+      deps.queue(refusedEvent(request, 'not-available', binding, 'failed'));
+      return { ok: false, code: 'NOT_AVAILABLE' };
+    }
+    const hiddenTypes = { entityTypes: [...(hidden?.entityTypes ?? [])], relationshipTypes: [...(hidden?.relationshipTypes ?? [])] };
     const id = newId();
     const summary = initialSummary(descriptor);
     // the person is read again inside the insert, while it holds the investigation's row: a refusal of that is no fault of the store
     const look = writeLook(() => request.confirmBeforeKeeping?.());
     let inserted;
     try {
-      inserted = await store.insert({ ...binding, id, planVersion: descriptor.version, ...(descriptor.patterns === undefined ? {} : { patternsConsidered: descriptor.patterns }), limits: deps.limits, ownerId, summary }, look.beforeWrite);
+      inserted = await store.insert({ ...binding, hiddenTypes, id, planVersion: descriptor.version, ...(descriptor.patterns === undefined ? {} : { patternsConsidered: descriptor.patterns }), limits: deps.limits, ownerId, summary }, look.beforeWrite);
     } catch {
       look.throwRefusal();
       return { ok: false, code: 'STORE_UNAVAILABLE' };
@@ -766,7 +776,12 @@ export function createAgentRuns(deps: AgentRunDeps) {
       const current = await resolveNow();
       if (isFault(current)) return 'unchecked';
       const holds = current.status === 'ok' && current.scope.policyVersion === binding.policyVersion && current.scope.mappingVersion === binding.mappingVersion && (current.scope.patternListVersion ?? '') === binding.patternListVersion && current.scope.mask === binding.mask && current.scope.sourceId === binding.sourceId;
-      return holds ? undefined : 'lost';
+      if (!holds) return 'lost';
+      try {
+        return narrowedFrom(hiddenTypes, await standing.hiddenTypesNow?.(binding.sourceId)) ? 'lost' : undefined;
+      } catch {
+        return 'unchecked';
+      }
     };
     let checking = false;
     const checkBinding = async (): Promise<void> => {

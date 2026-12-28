@@ -120,8 +120,7 @@ export const hasNotRunReason = (item: AgentCheckedListItem): boolean => item.sta
 /** The most checks one list holds: the plan's own steps and one for each pattern it may consider, with the patterns past its limit. */
 export const AGENT_CHECKED_LIST_MAX = 100;
 
-/** A checked list as any reader is shown it: the rules every list keeps. */
-const shownCheckedListSchema = z.strictObject({
+const checkedListObject = z.strictObject({
   runId: z.uuid(),
   runState: z.enum(AGENT_RUN_ENDED_STATES),
   planVersion: z.string().min(1).max(64),
@@ -139,12 +138,21 @@ const shownCheckedListSchema = z.strictObject({
   /** How many checks are in each state: derived from the items, exact, and absent for a state with none. Checks, never steps. */
   counts: z.strictObject(Object.fromEntries(AGENT_CHECK_STATES.map((state) => [state, z.number().int().positive().optional()])) as Record<AgentCheckState, z.ZodOptional<z.ZodNumber>>),
   items: z.array(agentCheckedListItemSchema).max(AGENT_CHECKED_LIST_MAX),
-})
-  .refine((list) => list.resultKind !== undefined || list.limit === undefined, { message: 'only a partial result names a limit' })
-  .refine((list) => list.resultKind === undefined || list.source === undefined, { message: 'a partial result is read from its record, never from the audit' })
-  .refine((list) => list.incomplete === undefined || list.source === 'audit', { message: 'only a list read from the audit can be incomplete' })
-  .refine((list) => list.source === undefined || list.items.every((item) => item.figures.every((figure) => figure.kind === 'fixed')), { message: 'a list read from the audit has no figure but the fixed ones' })
-  .refine((list) => AGENT_CHECK_STATES.every((state) => (list.counts[state] ?? 0) === list.items.filter((item) => item.state === state).length), { message: 'the counts by state are the items\' own' });
+});
+
+type CheckedListObject = z.infer<typeof checkedListObject>;
+type ListRead = Omit<CheckedListObject, 'runState'> & { readonly runState?: CheckedListObject['runState'] | undefined };
+
+const keepsListRules = <T extends z.ZodType<ListRead>>(schema: T): T =>
+  schema
+    .refine((list) => list.resultKind !== undefined || list.limit === undefined, { message: 'only a partial result names a limit' })
+    .refine((list) => list.resultKind === undefined || list.source === undefined, { message: 'a partial result is read from its record, never from the audit' })
+    .refine((list) => list.incomplete === undefined || list.source === 'audit', { message: 'only a list read from the audit can be incomplete' })
+    .refine((list) => list.source === undefined || list.items.every((item) => item.figures.every((figure) => figure.kind === 'fixed')), { message: 'a list read from the audit has no figure but the fixed ones' })
+    .refine((list) => AGENT_CHECK_STATES.every((state) => (list.counts[state] ?? 0) === list.items.filter((item) => item.state === state).length), { message: 'the counts by state are the items\' own' });
+
+/** A checked list as any reader is shown it: the rules every list keeps. */
+const shownCheckedListSchema = keepsListRules(checkedListObject);
 
 /** The checked list of a run that ended, for the person who started it: the run's state and plan version, and one item per check in the plan's order. Built from the run's record when it is displayed; stored nowhere. */
 export const agentCheckedListResponseSchema = shownCheckedListSchema
@@ -155,6 +163,7 @@ export type AgentCheckedListResponse = z.infer<typeof agentCheckedListResponseSc
 
 /**
  * A saved checked list as a reader is shown it. To any other reader than its saver a check that did not run carries no reason and a partial result names its limit only when the limit is time or steps: the rest tells of the saver's
- * access or data. The answer does not say which reader it is for, so it holds only what both share: the run list's rules that every not-run check has a reason and every partial result a limit are not checked here.
+ * access or data. The answer does not say which reader it is for, so it holds only what both share: the run list's rules that every not-run check has a reason and every partial result a limit are not checked here. A reader
+ * something is hidden from is not told how the run ended, so a saved list may come without a run state.
  */
-export const shownSavedCheckedListSchema = shownCheckedListSchema;
+export const shownSavedCheckedListSchema = keepsListRules(checkedListObject.extend({ runState: z.enum(AGENT_RUN_ENDED_STATES).optional() }));

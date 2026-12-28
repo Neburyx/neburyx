@@ -96,7 +96,7 @@ describe('the table of the agent runs', () => {
       'id', 'user_id', 'investigation_id', 'source_id', 'mask', 'policy_version', 'mapping_version', 'plan_version', 'state', 'cause', 'closing_state', 'closing_cause',
       'limit_reads', 'limit_time_ms', 'limit_steps', 'limit_rows', 'limit_references', 'usage_reads', 'usage_steps', 'usage_rows', 'usage_refused_steps', 'usage_model_calls', 'completed_calls',
       'released', 'started_at', 'deadline_at', 'ended_at', 'expires_at', 'owner_id', 'lease_until', 'cancel_requested', 'wait_started_at', 'wait_expires_at', 'waited_ms', 'wait_decision', 'step_summary', 'steps', 'leads', 'close_logged', 'expiry_logged', 'expiry_claim_until', 'pattern_list_version',
-      'wait_id', 'wait_step_key', 'wait_tool', 'wait_position', 'wait_max_reads', 'wait_reads_left', 'patterns_considered',
+      'wait_id', 'wait_step_key', 'wait_tool', 'wait_position', 'wait_max_reads', 'wait_reads_left', 'patterns_considered', 'hidden_types',
     ]);
   });
 
@@ -463,6 +463,21 @@ await store.close();
       const older = run({ investigationId: SECOND, userId: OTHER });
       await rows(database.ownerUrl, `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, owner_id, lease_until, step_summary) VALUES ('${older.id}', '${OTHER}', '${SECOND}', 'alpha', false, 'p', 'm', 'v', 'finished', 1, 1, 1, 1, 1, now(), now(), 'o', now(), '[{"key":"look","producesLeads":false,"state":"done"}]')`);
       expect(await store.get(older.id)).toMatchObject({ patternListVersion: '', summary: [{ key: 'look', producesLeads: false, state: 'done' }] });
+    });
+  });
+
+  it('keeps the names of the types hidden from the person at the start, empty lists where nothing was, and reads a row written without them as having none', async () => {
+    const database = await seeded();
+    await withStores(database, async (store) => {
+      const hidden = { entityTypes: ['Vault'], relationshipTypes: ['HOLDS'] };
+      const bound = run({ hiddenTypes: hidden });
+      await store.insert(bound);
+      expect((await store.get(bound.id))?.hiddenTypes).toEqual(hidden);
+      const open = run({ investigationId: SECOND, userId: OTHER, hiddenTypes: { entityTypes: [], relationshipTypes: [] } });
+      await store.insert(open);
+      expect((await store.get(open.id))?.hiddenTypes).toEqual({ entityTypes: [], relationshipTypes: [] });
+      await rows(database.ownerUrl, `UPDATE agent_runs SET hidden_types = NULL WHERE id = '${open.id}'`);
+      expect(await store.get(open.id)).not.toHaveProperty('hiddenTypes');
     });
   });
 
@@ -873,8 +888,8 @@ describe('the wait a run is in, on its row', () => {
     const upgrade = await migrateOn(database, loader);
     expect([upgrade.code, upgrade.stderr]).toEqual([0, '']);
     const after = await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`);
-    // the later count of the patterns considered comes with the upgrade, empty on a row from before it
-    expect(after).toEqual(old.map((row) => ({ ...row, ...NO_WAIT, patterns_considered: null })));
+    // the later columns come with the upgrade, empty on a row from before them
+    expect(after).toEqual(old.map((row) => ({ ...row, ...NO_WAIT, patterns_considered: null, hidden_types: null })));
     const columns = await rows(database.ownerUrl, `SELECT column_name, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' AND column_name LIKE 'wait\\_%' AND column_name NOT IN ('wait_started_at', 'wait_expires_at', 'wait_decision') ORDER BY column_name`);
     expect(columns).toEqual([...WAIT_COLUMNS].sort().map((column) => ({ column_name: column, is_nullable: 'YES', column_default: null })));
     const indexes = await rows(database.ownerUrl, `SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'agent_runs'`);
@@ -890,9 +905,9 @@ describe('the wait a run is in, on its row', () => {
     const old = await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`);
     const upgrade = await migrateOn(database, loader);
     expect([upgrade.code, upgrade.stderr]).toEqual([0, '']);
-    expect(await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`)).toEqual(old.map((row) => ({ ...row, patterns_considered: null })));
-    const columns = await rows(database.ownerUrl, `SELECT is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' AND column_name = 'patterns_considered'`);
-    expect(columns).toEqual([{ is_nullable: 'YES', column_default: null }]);
+    expect(await rows(database.ownerUrl, `SELECT * FROM agent_runs ORDER BY id`)).toEqual(old.map((row) => ({ ...row, patterns_considered: null, hidden_types: null })));
+    const columns = await rows(database.ownerUrl, `SELECT column_name, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'agent_runs' AND column_name IN ('patterns_considered', 'hidden_types') ORDER BY column_name`);
+    expect(columns).toEqual(['hidden_types', 'patterns_considered'].map((column) => ({ column_name: column, is_nullable: 'YES', column_default: null })));
     const counted = run({ userId: OTHER, patternsConsidered: 3 });
     await withStores(database, async (store) => {
       await store.insert(counted);

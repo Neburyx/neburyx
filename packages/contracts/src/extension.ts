@@ -299,6 +299,8 @@ export interface ExtensionRequest {
    * every type of the source is hidden. Never sent to a model. Absent, nothing is hidden.
    */
   readonly hiddenTypes?: (sourceId: string) => HiddenTypes | undefined;
+  /** `hiddenTypes` read anew, for work that outlives its request: the one above says what was hidden as the request began. Rejects when the policy cannot be asked. */
+  readonly hiddenTypesNow?: (sourceId: string) => Promise<HiddenTypes | undefined>;
   /**
    * The members of this request that reach the gate, built again for the same caller with another trace ID and abort signal: for work that outlives the request, such as an agent run, whose reads carry the run's trace and stop on the run's
    * signal, never the request's. Each of them reads the person's role and grants anew when it is called, and refuses when they cannot be read. Absent, such work cannot read.
@@ -341,7 +343,7 @@ export interface StoredCheck {
 }
 
 /** The members of a request that reach the gate or read the caller's records for it, each bound to a caller, a trace ID and (for a read) an abort signal. */
-export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'mayReveal' | 'sourceGranted' | 'checkStored' | 'policyMasks'>;
+export type RequestGate = Pick<ExtensionRequest, 'readElements' | 'readSourceElements' | 'askRunner' | 'askSourceReadable' | 'investigationReadable' | 'investigationIdentity' | 'investigationAnchor' | 'askPatterns' | 'askPatternFind' | 'policyVersion' | 'sourceReadable' | 'mayReveal' | 'sourceGranted' | 'checkStored' | 'policyMasks' | 'hiddenTypesNow'>;
 
 
 /** How a unit is given: a fixed text, or the property that holds it. */

@@ -48,13 +48,13 @@ describe('a save whose list is no longer what the saver saw', () => {
 });
 
 describe('a saved list read by a person from whom a type is hidden', () => {
-  it('shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures', async () => {
-    const document = await savedDocument();
+  it('shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures, and no limit as the cause of a stop', async () => {
+    const document = await savedDocument({ patterns: PACK_A });
     const whole = await showRig({ stored: { document, saverName: 'One' } }).show();
     // a reader whose own patterns are the run's, so that its pattern checks are listed to them
     const restricted = showRig({ stored: { document, saverName: 'One' }, restricted: true, patterns: PACK_A });
     const { list } = await restricted.show();
-    expect(list.items.map((item) => [item.checkId, item.state, item.reason])).toEqual(whole.list.items.map((item) => [item.checkId, item.state, item.reason]));
+    expect(list.items.map((item) => [item.checkId, item.state, item.reason])).toEqual(whole.list.items.map((item) => [item.checkId, item.state, item.reason === 'over-limit' ? undefined : item.reason]));
     expect(list.items.map((item) => item.figures)).toEqual(whole.list.items.map((item) => item.figures.filter((figure) => figure.kind === 'read' || figure.kind === 'fixed')));
     expect(whole.list.items.some((item) => item.figures.some((figure) => figure.kind === 'work'))).toBe(true);
     expect([restricted.checks.length, restricted.reads.calls]).toEqual([1, 0]);

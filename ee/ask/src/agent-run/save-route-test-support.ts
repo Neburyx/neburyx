@@ -196,8 +196,8 @@ export const CURRENT_PLAN = 'plan.1';
 export const SHOWN_LIST_ID = '0192f000-0000-7000-8000-00000000cc01';
 
 /** The document the save route stored for the fixture run. */
-export async function savedDocument(): Promise<SavedCheckedListDocument> {
-  const rig = saveRig();
+export async function savedDocument(options: SaveRigOptions = {}): Promise<SavedCheckedListDocument> {
+  const rig = saveRig(options);
   await rig.save();
   const document = rig.rows.get(PERSON)?.document;
   if (document === undefined) throw new Error('the fixture run was not saved');
@@ -235,6 +235,8 @@ export interface ShowOptions extends AccessOptions {
   readonly versionFailure?: Error;
   /** The check of the source's version fails as one that could not be made. */
   readonly policyFault?: boolean;
+  /** The labels of the patterns the reader is offered now; absent, the host lists none. */
+  readonly offered?: readonly string[];
 }
 
 export function showRig(options: ShowOptions) {
@@ -274,7 +276,7 @@ export function showRig(options: ShowOptions) {
         return options.readable === false && options.policyVersion !== 'none' ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1');
       },
       mappingVersion: () => options.mappingVersion ?? 'm1',
-      packPatterns: () => options.patterns ?? { version: finishedRun().patternListVersion, patterns: [] },
+      packPatterns: () => options.patterns ?? { version: finishedRun().patternListVersion, patterns: (options.offered ?? []).map((label, at) => ({ id: `p${at}`, label, anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } })) },
       readElements: async (scope: { mask: boolean }, refs: ElementRefs) => {
         reads.calls += 1;
         reads.masks.push(scope.mask);

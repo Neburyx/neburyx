@@ -12,6 +12,8 @@ const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
 const ME = LOCAL_IDENTITY.principal.id;
 const UNDER = 'investigator.g2.s0.m0';
 const SCOPE = { status: 'ok' as const, scope: { sourceId: 'demo', mask: false, policyVersion: UNDER, mappingVersion: 'm1' } };
+/** The person is shown the same at the start of the run and when its result is read. */
+const hiddenTypes = () => ({ entityTypes: ['vault'], relationshipTypes: [] });
 
 async function rig(named: number, options: { readonly read?: (call: ReadRefsCall, at: number) => Promise<void>; readonly timeoutMs?: number; readonly mostReferences?: number } = {}) {
   const store = createMemoryAgentRunStore();
@@ -39,7 +41,7 @@ async function rig(named: number, options: { readonly read?: (call: ReadRefsCall
     runEvents: async () => ({ started: undefined, closed: undefined, steps: 0, refusedSteps: 0, duplicateSteps: 0 }),
   });
   const started = await agent.start({
-    request: { principalId: ME, principalRole: 'investigator', previewOn: true, traceId: 't', audit: sink } as never,
+    request: { principalId: ME, principalRole: 'investigator', previewOn: true, traceId: 't', audit: sink, hiddenTypes } as never,
     investigationId: INVESTIGATION,
     descriptor: { version: 'plan.1', steps: steps.map(({ key }) => ({ key, producesLeads: false })) },
     plan: async (run) => {
@@ -77,7 +79,7 @@ async function rig(named: number, options: { readonly read?: (call: ReadRefsCall
     audit: sink,
     checkStored,
     sourceGranted: async () => true,
-    hiddenTypes: () => ({ entityTypes: ['vault'], relationshipTypes: [] }),
+    hiddenTypes,
   } as unknown as ExtensionRequest;
   return { call: () => route.handler(request), reads, delivered, admissions: () => views.filter((view) => view.rate === 'count').length };
 }

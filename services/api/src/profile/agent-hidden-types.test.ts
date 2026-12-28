@@ -1,4 +1,4 @@
-import { agentCheckedListResponseSchema, agentRunAuditDetailSchema, agentRunResultResponseSchema, communityDecision, entityViewKey } from '@neburyx/contracts';
+import { savedCheckedListResponseSchema, agentRunAuditDetailSchema, agentRunResultResponseSchema, communityDecision, entityViewKey } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { parseMapping } from '../mapping/load.js';
 import { packRig } from '../testing/agent-pack-rig.js';
@@ -79,17 +79,20 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a
     await vi.waitFor(() => expect(rig.gateCalls.length).toBeGreaterThan(0));
     restricted = [hidden.type];
     release();
-    const { state } = await rig.ended(runId);
-    const closing = rig.events(runId).find((event) => event.action === 'agent.run.closed');
+    const closed = () => rig.events(runId).find((event) => event.action === 'agent.run.closed');
+    // the run's status is not for a person narrowed since its start, so its end is read from the trail
+    await vi.waitFor(() => expect(closed()).toBeDefined(), { timeout: 4000, interval: 10 });
+    const closing = closed();
+    const status = await rig.app.app.inject({ url: `${rig.url}/${runId}` });
     const answer = await rig.result(runId);
     await rig.stop();
 
-    expect(state).toBe('cancelled');
+    expect(status.statusCode).toBe(404);
     expect(agentRunAuditDetailSchema.parse((closing?.detail as { run: unknown }).run)).toMatchObject({ phase: 'closed', state: 'cancelled', cause: 'access-lost' });
     expect(answer.statusCode).not.toBe(200);
   });
 
-  it('gives a checked list read once a type its checks found is hidden no work figure, and no count over what may no longer be read', async () => {
+  it('gives no checked list of the run once a type its checks found is hidden, and on the saved one no work figure and no count over what may no longer be read', async () => {
     const { declared } = hiddenTypeOf(pack);
     let restricted: readonly string[] = [];
     const policy: Seams['policy'] = {
@@ -97,15 +100,23 @@ describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a
       decidePerson: () => Promise.resolve(communityDecision()),
       decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: [...restricted], restrictedRelationshipTypes: [] }),
     };
-    const rig = await packRig(pack, {}, undefined, undefined, { policy, declaredTypesOf: () => declared });
+    const rig = await packRig(pack, {}, undefined, undefined, { policy, declaredTypesOf: () => declared, linksReadBack: true });
     const runId = await rig.begin();
     await rig.ended(runId);
-    const read = async () => agentCheckedListResponseSchema.parse((await rig.app.app.inject({ url: `${rig.url}/${runId}/checked-list` })).json()).items.flatMap((item) => item.figures);
-    const whole = await read();
+    const investigation = rig.url.replace('/v1/agent/', '/v1/').replace(/\/runs$/, '');
+    const ofRun = () => rig.app.app.inject({ url: `${rig.url}/${runId}/checked-list` });
+    const saved = await rig.app.app.inject({ method: 'POST', url: `${investigation}/checked-lists`, headers: { 'content-type': 'application/json' }, payload: { runId } });
+    expect(saved.statusCode, saved.body).toBe(201);
+    const readSaved = async () => savedCheckedListResponseSchema.parse((await rig.app.app.inject({ url: `${investigation}/checked-list` })).json()).list.items.flatMap((item) => item.figures);
+    expect((await ofRun()).statusCode).toBe(200);
+    const whole = await readSaved();
     // the type the checks reached through, which the source now hides
     restricted = [rig.shape.attribute.type];
-    const narrowed = await read();
+    const gone = await ofRun();
+    const narrowed = await readSaved();
     await rig.stop();
+
+    expect(gone.statusCode).toBe(404);
 
     const counted = (figures: typeof whole) => figures.filter((figure) => figure.kind === 'read').reduce((sum, figure) => sum + (figure.count.quality === 'unknown' ? 0 : figure.count.value), 0);
     expect(whole.some((figure) => figure.kind === 'work')).toBe(true);
