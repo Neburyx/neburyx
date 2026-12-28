@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import type { CapabilitiesItem } from '../gate/templates/capabilities.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { reportFromServer } from '../source-test/report.js';
 import { runCli } from '../testing/cli.js';
-import { attempt, rows, runInProcess } from '../testing/database.js';
+import { attempt, fixtureFolder, removeFixtureFolders, rows, runInProcess } from '../testing/database.js';
 import { mappingOf, sourceWith } from '../testing/gate-fixtures.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { startApi, stopApi, webRoot } from '../testing/start-api.js';
@@ -27,6 +27,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await postgres.stop();
   for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+  removeFixtureFolders();
   rmSync(webRoot, { recursive: true, force: true });
 });
 
@@ -125,6 +126,34 @@ describe('the investigations and saved_views tables', () => {
       'deleted_by uuid null',
       'deletion_note text null',
       'saved_access jsonb null',
+      'name_generated boolean null',
+    ]);
+  });
+
+  it('mark an older view as bearing the made title where the investigation still has that title, and no other', async () => {
+    const database = await postgres.newDatabase();
+    const files = readdirSync(SHIPPED).filter((name) => name.endsWith('.sql'));
+    const added = files.find((name) => name.endsWith('-view-name-generated.sql')) ?? '';
+    const earlier = fixtureFolder(Object.fromEntries(files.filter((name) => name < added).map((name) => [name, readFileSync(join(SHIPPED, name), 'utf8')])));
+    expect((await runInProcess(envFor(database), earlier)).code).toBe(0);
+    await rows(database.ownerUrl, `INSERT INTO users (id, issuer, subject, display_name) VALUES ('${OWNER}', 'issuer', 'one', 'One')`);
+    await rows(database.ownerUrl, `INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('alpha', 'alpha', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')`);
+    await rows(database.ownerUrl, investigation());
+    await rows(database.ownerUrl, investigation({ id: `'${SECOND}'`, title_source: `'typed'` }));
+    const stored: readonly Readonly<Record<string, string>>[] = [
+      { id: NAMED, kind: `'named'`, name: `'Account A-1'` },
+      { id: '0192f000-0000-7000-8000-0000000000b3', kind: `'named'`, name: `'Before the call'` },
+      { id: DRAFT, kind: `'draft'` },
+      { id: '0192f000-0000-7000-8000-0000000000b4', investigation_id: `'${SECOND}'`, kind: `'named'`, name: `'Account A-1'` },
+    ];
+    for (const { id, ...columns } of stored) await rows(database.ownerUrl, view({ id: `'${id}'`, ...columns }));
+
+    expect((await runCli(['migrate'], envFor(database)).done).code).toBe(0);
+    expect(await rows(database.ownerUrl, 'SELECT id, name_generated FROM saved_views ORDER BY id')).toEqual([
+      { id: DRAFT, name_generated: null },
+      { id: NAMED, name_generated: true },
+      { id: '0192f000-0000-7000-8000-0000000000b3', name_generated: null },
+      { id: '0192f000-0000-7000-8000-0000000000b4', name_generated: null },
     ]);
   });
 

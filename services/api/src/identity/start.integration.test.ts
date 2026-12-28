@@ -205,7 +205,7 @@ describe('the identity mode of a database', () => {
     await stopApi(result);
 
     // the upgrade adds its new columns empty and changes nothing else
-    expect(await work()).toEqual({ investigations: before.investigations.map((row) => ({ ...row, title_source: null })), views: before.views.map((row) => ({ ...row, saved_access: null })) });
+    expect(await work()).toEqual({ investigations: before.investigations.map((row) => ({ ...row, title_source: null })), views: before.views.map((row) => ({ ...row, saved_access: null, name_generated: null })) });
     expect(before.views).toHaveLength(2);
     expect(await rows(database.ownerUrl, 'SELECT identity_mode FROM deployment')).toEqual([{ identity_mode: 'none' }]);
     expect(await rows(database.ownerUrl, 'SELECT id, role FROM users')).toEqual([{ id: user, role: 'administrator' }]);
