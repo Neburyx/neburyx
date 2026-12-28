@@ -596,6 +596,8 @@ that are there.
 | agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/saved-list-audience.test.ts` | answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan |
 | agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/saved-list-audience.test.ts` | recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored |
 | agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/checked-list-display.test.ts` | recomputes the read figures of a check with a reference withheld, withholds its work, source and finding figures, and keeps every state |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/checked-list-display.test.ts` | shows no source, finding or work figure where every key is read, and keeps the states, the read and the fixed figures |
+| agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/save-stale.test.ts` | shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures |
 | agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/agent-result-route.test.ts` | never shows a count whose counted scope holds a withheld reference: the step and its outcomes are unknown, other steps keep their figure |
 | agent-runs-lists-and-notes | counts | `ee/ask/src/agent-run/agent-result-route.test.ts` | drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld |
 | agent-runs-lists-and-notes | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |

@@ -6479,6 +6479,36 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-run-checked-list-keeps-figures-for-a-person-a-type-is-hidden-from',
+    edits: [{
+      file: 'ee/ask/src/agent-run/checked-list.ts',
+      find: 'const whole = !display.restricted && keysOf(calls).every((each) => display.readable.has(each));',
+      replace: 'const whole = keysOf(calls).every((each) => display.readable.has(each));',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/checked-list-display.test.ts',
+      suite: 'the list of a run read by a person from whom a type is hidden',
+      title: 'shows no source, finding or work figure where every key is read, and keeps the states, the read and the fixed figures',
+      failure: "to deeply equal [ [ { kind: 'read'",
+    }],
+  },
+  {
+    id: 'a-saved-checked-list-keeps-figures-for-a-person-a-type-is-hidden-from',
+    edits: [{
+      file: 'ee/ask/src/agent-run/checked-list.ts',
+      find: 'if (!display.restricted && keys.every((key) => display.readable.has(key))) return { check, withheld: false };',
+      replace: 'if (keys.every((key) => display.readable.has(key))) return { check, withheld: false };',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/save-stale.test.ts',
+      suite: 'a saved list read by a person from whom a type is hidden',
+      title: 'shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures',
+      failure: "to deeply equal [ [ { kind: 'read'",
+    }],
+  },
+  {
     id: 'a-run-result-counts-a-step-that-holds-a-withheld-element',
     edits: [{
       file: 'ee/ask/src/agent-run/result.ts',
