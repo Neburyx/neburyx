@@ -426,7 +426,7 @@ export function buildOpenApiDocument(
         get: {
           operationId: 'getMe',
           summary: 'The calling principal, the edition and the permitted sources',
-          description: 'A permitted source has no access tag where the server cannot confirm its type rules for it: the recorded rules differ from those of the answering process, or cannot be read. The source stays listed and the answer is still a 200.',
+          description: 'A permitted source has no `access`, `allowanceTag` or `sourceTag`, and `reusable` is false, where the server cannot confirm its type rules for it: the recorded rules differ from those of the answering process, or cannot be read. The source stays listed and the answer is still a 200.',
           responses: {
             '200': { description: 'The principal', headers: { ...PROOF_HEADERS, 'Cache-Control': PRIVATE_HEADERS['Cache-Control'] }, content: jsonBody('MeResponse') },
             '500': { description: 'The identity could not be read', content: jsonBody('ErrorResponse') },
