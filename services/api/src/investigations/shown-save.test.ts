@@ -290,7 +290,7 @@ describe.each(VOCABULARIES)('every other answer that says whether work is saved,
     expect(investigationSaveSchema.parse(await get('/v1/probe')).state).toBe(state);
     const overseeing = await started(words, restriction, work.store, { person: administrator, policy: () => restrictingRoles(words.hidden) });
     const listed = oversightListResponseSchema.parse((await overseeing.app.inject({ method: 'GET', url: '/v1/investigations?oversight=true' })).json());
-    expect(listed.items.map((item) => (item.access === 'owner' ? item.save.state : item.access))).toEqual([state]);
+    expect(listed.items.map((item) => ('save' in item ? item.save.state : item.access))).toEqual([state]);
     await overseeing.app.close();
 
     work.store.namedViews.push({ ...found(work.store.namedViews[0]), id: '00000000-0000-4000-8000-0000000000aa', name: 'Other' });
