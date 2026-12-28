@@ -148,6 +148,11 @@ describe('the image as built', () => {
     expect(await insideImage(`find /app \\( -name 'oidc-provider*' -o -name 'test-idp' \\)`)).toEqual({ code: 0, stdout: '' });
   });
 
+  it('holds no copy of the contracts package with its test helpers', async () => {
+    const found = await insideImage(`find /app -path '*/contracts/dist/index.js' | grep -c . && find /app -path '*/contracts/dist/testing.*'`);
+    expect(found.stdout.trim()).toMatch(/^[1-9]\d*$/u);
+  });
+
   it('is built in more than one stage, the first of them named builder', () => {
     const stages = readFileSync(dockerfile, 'utf8').split('\n').filter((line) => /^FROM\s/i.test(line));
     expect(stages.length).toBeGreaterThanOrEqual(2);

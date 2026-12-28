@@ -16,6 +16,7 @@
   },
   "files": [
     "dist",
+    "!dist/testing.*",
     "openapi.json"
   ],
   "scripts": {
