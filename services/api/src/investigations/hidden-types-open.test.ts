@@ -3,7 +3,6 @@ import { rmSync } from 'node:fs';
 import { linkCheckResponseSchema, type ProfileExtension } from '@neburyx/contracts';
 import { createIdentityExtension } from '@neburyx/ee-auth';
 import { afterAll, describe, expect, it } from 'vitest';
-import { queuedAudit } from '../testing/queued-audit.js';
 import { buildApp } from '../app.js';
 import { createLogger } from '../logger.js';
 import { communitySeams } from '../seams/community-seams.js';
@@ -15,6 +14,7 @@ import { makeToken } from '../reference/token.js';
 import type { MappingModel } from '../mapping/model.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { firstSource } from '../testing/mapping.js';
+import { queuedAudit } from '../testing/queued-audit.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { signatureOf } from '../testing/signed-link.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -106,6 +106,7 @@ describe('opening a link to something hidden', () => {
     const after = await started({ entityTypes: ['vault'] }, store, ['Vault']);
     expect((await after.open('vault', 'p1', 'CASE-7')).statusCode).toBe(404);
     expect(after.executor.calls).toEqual([]);
+    expect(after.events.filter((event) => event.action === 'entity.load')).toMatchObject([{ result: 'denied', sourceId: 'demo' }]);
     await after.app.close();
   });
 
