@@ -115,14 +115,16 @@ describe('a turn that reads the person\'s own AI notes', () => {
 });
 
 describe('the notes a model is given', () => {
+  const MADE_UNDER = 'investigator.g0.s0.m0';
   const counted = (): Record<string, unknown> => {
     const entry = stored('tok-1');
     const relationship = { sourceId: 'demo', aggregate: { type: 'LINKED', from: A1, to: A2 } };
     const [plain] = entry['sentences'] as Record<string, unknown>[];
-    return { ...entry, sentences: [plain, { text: 'SENTINEL-COUNT ‹count#1› times.', placeholders: [{ name: '‹count#1›', descriptor: { kind: 'count', relationship, scope: 'members' } }], cites: [{ key: 'n1', kind: 'entity', ref: A1 }] }] };
+    // made under the access the reading below is made under: one made under other access gives a person something is hidden from no sentence at all
+    return { ...entry, policyVersion: MADE_UNDER, sentences: [plain, { text: 'SENTINEL-COUNT ‹count#1› times.', placeholders: [{ name: '‹count#1›', descriptor: { kind: 'count', relationship, scope: 'members' } }], cites: [{ key: 'n1', kind: 'entity', ref: A1 }] }] };
   };
   type NotesReading = Awaited<ReturnType<NonNullable<ExtensionRequest['readElements']>>>;
-  const reading = (restricted: boolean): NotesReading => ({ nodes: [nodeOf('A-1'), nodeOf('A-2')], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0, ...(restricted ? { readUnder: { policyVersion: 'p2', hiddenTypes: { entityTypes: ['gadget'], relationshipTypes: [], names: ['gadget'], shown: { entityTypes: ['widget'], relationshipTypes: [], derivedRules: [] } } } } : {}) });
+  const reading = (restricted: boolean): NotesReading => ({ nodes: [nodeOf('A-1'), nodeOf('A-2')], edges: [], unresolved: 0, omitted: false, notRetrieved: { value: 0, quality: 'exact' as const, scope: 'coverage' }, uncounted: 0, ...(restricted ? { readUnder: { policyVersion: MADE_UNDER, hiddenTypes: { entityTypes: ['gadget'], relationshipTypes: [], names: ['gadget'], shown: { entityTypes: ['widget'], relationshipTypes: [], derivedRules: [] } } } } : {}) });
   /** A turn that asked for the notes: how it ended, how often the model was called and everything it was sent. */
   const given = async (readElements: NonNullable<ExtensionRequest['readElements']>): Promise<{ readonly ended: string; readonly calls: number; readonly sent: string }> => {
     const call = (name: string, args: Record<string, unknown>) => new AIMessage({ content: '', tool_calls: [{ name, args, id: name, type: 'tool_call' }] });
