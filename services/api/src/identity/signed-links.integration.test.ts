@@ -1,8 +1,9 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { errorResponseSchema, linkCheckResponseSchema, openInvestigationResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { LINKS_WITHOUT_MODE_MESSAGE } from './mode.js';
 import { MODES, useInstallations, type Installation, type Mode, type Session } from '../testing/installation.js';
+import { signatureOf } from '../testing/signed-link.js';
 
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
@@ -10,12 +11,6 @@ const VARIABLE = 'NEBURYX_TEST_LINK_SECRET';
 const SECRET = randomBytes(32);
 const VERIFY = '/v1/auth/links/verify';
 const PARTS = { sourceId: 'demo', entityType: 'widget', stableId: 'LINKED-9q7', caseRef: 'REF-4e1' };
-
-/** The signature as another system would make it, from the documented text alone. */
-function signatureOf(parts: Readonly<{ sourceId: string; entityType: string; stableId: string; caseRef?: string; expires: string }>, secret: Buffer = SECRET): string {
-  const text = [parts.sourceId, parts.entityType, parts.stableId, parts.caseRef ?? '', parts.expires].map((field) => `${Buffer.byteLength(field)}:${field}`).join('');
-  return createHmac('sha256', secret).update(`neburyx-link-v1${text}`).digest('base64url');
-}
 
 const inAnHour = (): string => String(Math.floor(Date.now() / 1000) + 3600);
 const anHourAgo = (): string => String(Math.floor(Date.now() / 1000) - 3600);
@@ -38,6 +33,16 @@ async function outcomeOf(installation: Installation, session: Session, payload: 
 
 const events = (installation: Installation) => installation.sql(`SELECT * FROM audit_events WHERE action = 'link.verify'`);
 
+/** The open a link leads to: the same request whether the link was signed or not. A refusal is told apart by its status and its body without the trace. */
+async function openOf(installation: Installation, session: Session, sourceId: string, entityType: string, stableId: string) {
+  const answer = await installation.call(session, { method: 'POST', url: '/v1/investigations', payload: { sourceId, entity: { sourceId, entityType, stableId } } });
+  const { error } = errorResponseSchema.safeParse(answer.json()).data ?? {};
+  return { traceId: String(answer.headers['x-trace-id']), answered: [answer.statusCode, error?.code, error?.message] };
+}
+
+const loadsRecorded = (installation: Installation, traceId: string) =>
+  installation.sql(`SELECT result, source_id, resource_ref FROM audit_events WHERE action = 'entity.load' AND trace_id = $1`, [traceId]);
+
 describe.each(MODES)('the check of a signed link, %s', (mode) => {
   it('accepts a genuine link, calls an expired one expired, and answers every changed or foreign one the same way', async () => {
     const installation = await installed(mode);
@@ -56,7 +61,7 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
       { ...genuine, stableId: 'LINKED-9q8' },
       { ...genuine, caseRef: 'REF-4e2' },
       { ...genuine, expires: String(Number(genuine.expires) + 1) },
-      { ...genuine, signature: signatureOf({ ...PARTS, stableId: 'other', expires: genuine.expires }) },
+      { ...genuine, signature: signatureOf({ ...PARTS, stableId: 'other', expires: genuine.expires }, SECRET) },
       withoutCaseRef,
       withoutSignature,
       withoutExpiry,
@@ -114,7 +119,7 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
     const genuine = signed();
     const codeOf = async (sent: ReturnType<typeof check>) => {
       const answer = await sent;
-      return [answer.statusCode, errorResponseSchema.parse(answer.json()).error.code];
+      return [answer.statusCode, errorResponseSchema.safeParse(answer.json()).data?.error.code];
     };
     expect(await codeOf(check(installation, undefined, genuine))).toEqual([401, 'UNAUTHENTICATED']);
     expect(await codeOf(check(installation, person, genuine, { 'x-neburyx-proof': 'not-the-proof' }))).toEqual([403, 'ACCESS_DENIED']);
@@ -156,15 +161,19 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
   it('gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does', async () => {
     const installation = await installed(mode);
     const person = await installation.signIn(installation.people.first);
-    const open = async (stableId: string) => {
-      const answer = await installation.call(person, { method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', entity: { sourceId: 'demo', entityType: 'widget', stableId }, mask: false } });
-      return [answer.statusCode, errorResponseSchema.safeParse(answer.json()).data?.error.code];
-    };
     expect(await outcomeOf(installation, person, signed())).toBe('accepted');
     await installation.sql('DELETE FROM source_grants WHERE user_id = $1', [person.userId]);
-    const refused = await open(PARTS.stableId);
-    expect(refused).toEqual([404, 'NOT_FOUND']);
-    expect(await outcomeOf(installation, person, signed())).toBe('accepted');
+    const readBefore = installation.executor.calls.length;
+    const unknown = await openOf(installation, person, 'unconfigured', PARTS.entityType, PARTS.stableId);
+    // signed, then plain
+    for (const link of [signed(), {}]) {
+      expect(await outcomeOf(installation, person, link)).toBe('accepted');
+      const opened = await openOf(installation, person, PARTS.sourceId, PARTS.entityType, PARTS.stableId);
+      expect(opened.answered).toEqual([404, 'NOT_FOUND', unknown.answered[2]]);
+      // this refusal's event is queued, so it is written after the answer
+      await vi.waitFor(async () => expect(await loadsRecorded(installation, opened.traceId)).toEqual([{ result: 'denied', source_id: PARTS.sourceId, resource_ref: null }]));
+    }
+    expect(installation.executor.calls).toHaveLength(readBefore);
   });
 
   it('does not start with links and no usable secret, and says which key without its value', async () => {

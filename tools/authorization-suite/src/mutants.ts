@@ -74,6 +74,13 @@ export const mutants: readonly Mutant[] = [
       suite: 'a run by a person a type is hidden from',
       title: 'completes on the visible types with no model, and its status, checked list, result and record name nothing hidden',
       failure: 'expected 1 to be +0',
+    }, {
+      path: 'signed-and-deep-links',
+      concerns: ['hidden types', 'access changed since'],
+      file: 'services/api/src/investigations/hidden-types-open.test.ts',
+      suite: 'opening a link to something hidden',
+      title: 'answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one',
+      failure: "expected [ 201, undefined, undefined ] to deeply equal [ 404, 'NOT_FOUND'",
     }],
   },
   {
@@ -212,6 +219,13 @@ export const mutants: readonly Mutant[] = [
       suite: 'the checked list of a run, saved by a person with no grant on its source',
       title: 'is refused, with nothing saved, for a person whose grant on the source is gone',
       failure: 'the save once the grant is gone: expected [ 201',
+    }, {
+      path: 'signed-and-deep-links',
+      concerns: ['source grant', 'access changed since'],
+      file: 'services/api/src/identity/signed-links.integration.test.ts',
+      suite: 'the check of a signed link, user_based',
+      title: 'gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does',
+      failure: "expected [ 201, undefined, undefined ] to deeply equal [ 404, 'NOT_FOUND'",
     }],
   },
   {
@@ -359,6 +373,12 @@ export const mutants: readonly Mutant[] = [
       suite: 'the reader of the elements of a view',
       title: 'reads nothing for a person with no grant on the source, by the check of the source alone',
       failure: "expected 'read' to be 'NOT_FOUND'",
+    }, {
+      path: 'signed-and-deep-links',
+      file: 'services/api/src/investigations/source-access.test.ts',
+      suite: 'a source the person may not read',
+      title: 'answers an open as a source that is not configured and as an entity the source does not hold: one status, one body, no read, no row',
+      failure: 'expected 400 to be 404',
     }],
   },
   {
@@ -521,6 +541,12 @@ export const mutants: readonly Mutant[] = [
       title: 'is refused by every route but their own facts, with the evidence extension',
       declared: 'is refused by every route but their own facts, %s',
       failure: '[GET /v1/evidence-packs/:id answered 503 EVIDENCE_UNAVAILABLE]',
+    }, {
+      path: 'signed-and-deep-links',
+      file: 'services/api/src/identity/signed-links.integration.test.ts',
+      suite: 'the check of a signed link, user_based',
+      title: 'judges nothing for a request with no session, no proof or no role, or one outside its bounds',
+      failure: "expected [ 200, undefined ] to deeply equal [ 403, 'ACCESS_DENIED' ]",
     }],
   },
   {
@@ -1477,6 +1503,13 @@ export const mutants: readonly Mutant[] = [
       title: 'reaches the handler of POST /v1/investigations/:id/draft/ai-notes with the mask on, whether it was sent off, on or not at all',
       declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
       failure: 'mask undefined: expected { body: { kept: 1 }, query: {} }',
+    }, {
+      path: 'signed-and-deep-links',
+      file: 'services/api/src/masking/floor.test.ts',
+      suite: 'every route that takes mask, for a person the policy masks',
+      title: 'reaches the handler of POST /v1/investigations with the mask on, whether it was sent off, on or not at all',
+      declared: 'reaches the handler of %s with the mask on, whether it was sent off, on or not at all',
+      failure: 'expected { body: { kept: 1 }, query: {} } to match object',
     }],
   },
   {
@@ -6660,6 +6693,38 @@ export const mutants: readonly Mutant[] = [
       suite: 'a decision on a waiting step refused (failure cases first)',
       title: 'answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing',
       failure: 'the route did not refuse',
+    }],
+  },
+  {
+    id: 'the-open-of-a-hidden-type-is-not-refused-by-the-service',
+    edits: [{
+      file: 'services/api/src/investigations/investigation-service.ts',
+      find: 'if (unseen) await deps.access.refuseHidden({ traceId: call.traceId, principal: call.principal, sourceId: request.sourceId });',
+      replace: '',
+    }],
+    cases: [{
+      path: 'signed-and-deep-links',
+      concerns: ['hidden types', 'access changed since'],
+      file: 'services/api/src/investigations/hidden-types-open.test.ts',
+      suite: 'opening a link to something hidden',
+      title: 'answers NOT_FOUND for a hidden type whose investigation is of a source that now points elsewhere, where no read could refuse it',
+      failure: 'expected 200 to be 404',
+    }],
+  },
+  {
+    id: 'a-reference-to-another-source-is-opened',
+    edits: [{
+      file: 'services/api/src/investigations/investigation-service.ts',
+      find: "if (request.entity.sourceId !== request.sourceId) throw new AppError('SOURCE_MISMATCH');",
+      replace: '',
+    }],
+    cases: [{
+      path: 'signed-and-deep-links',
+      file: 'services/api/src/investigations/source-isolation.test.ts',
+      suite: 'opening an entity of one source with another source configured',
+      title: 'refuses a request that names one source and a reference that names the other, before any read or write',
+      declared: 'refuses a request that names one source and %s, before any read or write',
+      failure: 'expected 201 to be 400',
     }],
   },
 ];

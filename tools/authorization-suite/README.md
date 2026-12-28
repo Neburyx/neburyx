@@ -629,6 +629,19 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | masked values | `services/api/src/masking/stores.integration.test.ts` | after an agent run and its saved checked list |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
+| signed-and-deep-links | source grant | `services/api/src/identity/signed-links.integration.test.ts` | gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does |
+| signed-and-deep-links | source grant | `services/api/src/investigations/source-access.test.ts` | answers an open as a source that is not configured and as an entity the source does not hold: one status, one body, no read, no row |
+| signed-and-deep-links | source grant | `services/api/src/investigations/source-isolation.test.ts` | refuses a request that names one source and %s, before any read or write |
+| signed-and-deep-links | source grant | `services/api/src/investigations/source-isolation.integration.test.ts` | writes nothing for a reference that names the other source, and nothing when the second source times out, and leaves the first source’s rows as they were |
+| signed-and-deep-links | role | `services/api/src/identity/signed-links.integration.test.ts` | judges nothing for a request with no session, no proof or no role, or one outside its bounds |
+| signed-and-deep-links | hidden types | `services/api/src/investigations/hidden-types-open.test.ts` | answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one |
+| signed-and-deep-links | hidden types | `services/api/src/investigations/hidden-types-open.test.ts` | answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation |
+| signed-and-deep-links | hidden types | `services/api/src/investigations/hidden-types-open.test.ts` | answers NOT_FOUND for a hidden type whose investigation is of a source that now points elsewhere, where no read could refuse it |
+| signed-and-deep-links | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
+| signed-and-deep-links | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
+| signed-and-deep-links | access changed since | `services/api/src/identity/signed-links.integration.test.ts` | gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does |
+| signed-and-deep-links | access changed since | `services/api/src/investigations/hidden-types-open.test.ts` | answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one |
+| signed-and-deep-links | access changed since | `services/api/src/investigations/hidden-types-open.test.ts` | answers NOT_FOUND for a hidden type whose investigation is of a source that now points elsewhere, where no read could refuse it |
 
 ## Run once per epic
 
@@ -648,14 +661,6 @@ that skips itself as it runs is listed, and is found by the run.
 | saved-work | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
 | saved-work | access changed since | a named test of access that changes after something was made |
 | outside-lookups | access changed since | a named test of what is kept of a lookup once the access has changed; it comes later |
-| signed-and-deep-links | source grant | a named test for a source the person holds no grant on |
-| signed-and-deep-links | role | a named test of what each role may do here |
-| signed-and-deep-links | hidden types | a named test for a person a type is hidden from |
-| signed-and-deep-links | derived links | a named test of a derived link that passes through something hidden |
-| signed-and-deep-links | counts | a named test of a count that could tell what is hidden |
-| signed-and-deep-links | masked values | a named test of a masked value in what is answered |
-| signed-and-deep-links | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| signed-and-deep-links | access changed since | a named test of access that changes after something was made |
 | ask | access changed since | a named test of a stored answer or a continued one after access changes |
 | assistant-and-summary | access changed since | a named test of a stored turn, a choice or a replay after access changes |
 | agent-runs-lists-and-notes | access changed since | a named test of a stored run, list or note after access changes |
@@ -674,3 +679,6 @@ that skips itself as it runs is listed, and is found by the run.
 | outside-lookups | conditions on a masked property | a preparation takes a record and a destination, and no condition or filter |
 | exports | conditions on a masked property | an export request holds references and column names, and no condition or filter |
 | evidence-packs | conditions on a masked property | a capture takes references, and a list takes a limit and a cursor |
+| signed-and-deep-links | derived links | a link names one entity: its check reads no source, and the open it leads to reads that entity and follows no relationship |
+| signed-and-deep-links | counts | a check answers an outcome alone, and the open it leads to counts nothing |
+| signed-and-deep-links | conditions on a masked property | a link names an entity by its type and ID, and takes no condition, rank or filter |

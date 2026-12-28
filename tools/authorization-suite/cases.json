@@ -1166,9 +1166,31 @@
       "what a route that changes an investigation or a pattern, or hands out a file, needs > is declared by the route, or the route is on the reviewed list with its reason"
     ]
   },
+  "services/api/src/identity/signed-links.integration.test.ts": {
+    "gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does": [
+      "the check of a signed link, sso > gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does",
+      "the check of a signed link, user_based > gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does"
+    ],
+    "judges nothing for a request with no session, no proof or no role, or one outside its bounds": [
+      "the check of a signed link, sso > judges nothing for a request with no session, no proof or no role, or one outside its bounds",
+      "the check of a signed link, user_based > judges nothing for a request with no session, no proof or no role, or one outside its bounds"
+    ]
+  },
   "services/api/src/investigations/chat-investigations.test.ts": {
     "names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was": [
       "the investigations a list of chats may name > names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was"
+    ]
+  },
+  "services/api/src/investigations/hidden-types-open.test.ts": {
+    "answers NOT_FOUND for a hidden type whose investigation is of a source that now points elsewhere, where no read could refuse it": [
+      "opening a link to something hidden > answers NOT_FOUND for a hidden type whose investigation is of a source that now points elsewhere, where no read could refuse it"
+    ],
+    "answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation": [
+      "opening a link to something hidden > answers NOT_FOUND for the hidden type member, reads nothing and makes no investigation",
+      "opening a link to something hidden > answers NOT_FOUND for the hidden type vault, reads nothing and makes no investigation"
+    ],
+    "answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one": [
+      "opening a link to something hidden > answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one"
     ]
   },
   "services/api/src/investigations/oversight-hidden-types.test.ts": {
@@ -1246,6 +1268,22 @@
     ],
     "answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial": [
       "a source the person may not read > answers an entity read the same when the policy allows the check in front and the gate refuses the read, and the gate records the one denial"
+    ],
+    "answers an open as a source that is not configured and as an entity the source does not hold: one status, one body, no read, no row": [
+      "a source the person may not read > answers an open as a source that is not configured and as an entity the source does not hold: one status, one body, no read, no row"
+    ]
+  },
+  "services/api/src/investigations/source-isolation.integration.test.ts": {
+    "writes nothing for a reference that names the other source, and nothing when the second source times out, and leaves the first source’s rows as they were": [
+      "opening in a second source against Postgres > writes nothing for a reference that names the other source, and nothing when the second source times out, and leaves the first source’s rows as they were"
+    ]
+  },
+  "services/api/src/investigations/source-isolation.test.ts": {
+    "refuses a request that names one source and %s, before any read or write": [
+      "opening an entity of one source with another source configured > refuses a request that names one source and a reference that names one that is not configured, before any read or write",
+      "opening an entity of one source with another source configured > refuses a request that names one source and a reference that names the other, before any read or write",
+      "opening an entity of one source with another source configured > refuses a request that names one source and a value of one that is not configured, before any read or write",
+      "opening an entity of one source with another source configured > refuses a request that names one source and a value of the other, before any read or write"
     ]
   },
   "services/api/src/lookup/destinations-route.test.ts": {
