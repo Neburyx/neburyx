@@ -4,26 +4,12 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { AGGREGATE_PRESENCE_ID, AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import type { Seams } from '../seams/seams.js';
 import type { Hidden } from '../testing/hidden-types-fixtures.js';
-import { documentsOf, graphOf, mappingFor, saved, started, VOCABULARIES, type Options } from '../testing/reopen-rig.js';
+import { documentsOf, graphOf, mappingFor, saved, signedIn, started, VOCABULARIES, type Options } from '../testing/reopen-rig.js';
 
 type Words = (typeof VOCABULARIES)[number];
 type Draft = InvestigationResponse['draft'];
 
 /** Signs people in: every decision has a signed-in person's policy version, whose grants `grants` may change between two requests. */
-const signedIn = (grants: () => number = () => 1) => (restricting: Seams['policy']): Seams['policy'] => {
-  const personVersion = () => `investigator.g${String(grants())}`;
-  const { decidePerson, decideSource } = restricting;
-  if (decidePerson === undefined || decideSource === undefined) throw new Error('the policy under test decides the person and the source');
-  return {
-    ...restricting,
-    decidePerson: async (asked) => ({ ...(await decidePerson(asked)), policyVersion: personVersion() }),
-    decideSource: async (asked) => {
-      const decision = await decideSource(asked);
-      return decision.allowed ? { ...decision, policyVersion: `${personVersion()}.s${decision.sensitiveGrant ? '1' : '0'}.m${decision.maskSensitive ? '1' : '0'}` } : decision;
-    },
-  };
-};
-
 const sortedBy = <T>(list: readonly T[]): T[] => [...list].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
 /** What a draft holds, in an order that does not depend on the order it was stored in. */

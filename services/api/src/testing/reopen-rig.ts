@@ -210,3 +210,18 @@ export async function saved(words: Words) {
 
 /** The source as it is once a node has gained the hidden label since the draft was stored. */
 export const relabelled = (words: Words, id: string) => new Map([...graphOf(words), [id, [...(graphOf(words).get(id) ?? []), words.Hidden]]]);
+
+/** The policy under test with its answers versioned by the person's grants, as a signed-in person's are, so that a read carries a basis. */
+export const signedIn = (grants: () => number = () => 1) => (restricting: Seams['policy']): Seams['policy'] => {
+  const personVersion = () => `investigator.g${String(grants())}`;
+  const { decidePerson, decideSource } = restricting;
+  if (decidePerson === undefined || decideSource === undefined) throw new Error('the policy under test decides the person and the source');
+  return {
+    ...restricting,
+    decidePerson: async (asked) => ({ ...(await decidePerson(asked)), policyVersion: personVersion() }),
+    decideSource: async (asked) => {
+      const decision = await decideSource(asked);
+      return decision.allowed ? { ...decision, policyVersion: `${personVersion()}.s${decision.sensitiveGrant ? '1' : '0'}.m${decision.maskSensitive ? '1' : '0'}` } : decision;
+    },
+  };
+};

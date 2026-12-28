@@ -18,7 +18,7 @@ import { z } from 'zod';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY, type MemoryAppStore } from '../testing/app-store.js';
 import type { Hidden } from '../testing/hidden-types-fixtures.js';
-import { documentsOf, graphOf, HIDDEN_ID, mappingFor, saved, started, VOCABULARIES, type Words } from '../testing/reopen-rig.js';
+import { documentsOf, graphOf, HIDDEN_ID, mappingFor, saved, signedIn, started, VOCABULARIES, type Words } from '../testing/reopen-rig.js';
 import { contentHashOf } from './draft.js';
 import { restrictedViewFor } from './restricted-view.js';
 
@@ -355,7 +355,8 @@ const comparable = (answers: unknown): unknown =>
     JSON.stringify(answers)
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID')
       .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, 'TIME')
-      .replace(/"traceId":"[^"]*"/g, '"traceId":""'),
+      .replace(/"traceId":"[^"]*"/g, '"traceId":""')
+      .replace(/"basis":"[^"]*"/g, '"basis":""'),
   ) as unknown;
 
 describe.each(VOCABULARIES)('a node the source has given a $hidden label, beside one it no longer holds, to a person who may not see it', (words) => {
@@ -370,7 +371,7 @@ describe.each(VOCABULARIES)('a node the source has given a $hidden label, beside
   /** Everything the person is answered about one draft and its view, over one graph. */
   async function answersOver(graph: ReadonlyMap<string, readonly string[]>, view: Change | undefined, draft: Change | undefined) {
     const work = await saved(words);
-    const { app, read } = await started(words, restriction, work.store, { graph, extension: notesRoutes(work.id) });
+    const { app, read } = await started(words, restriction, work.store, { graph, policy: signedIn(), extension: notesRoutes(work.id) });
     put(work.store, changed(workOf(words), view), changed(workOf(words), draft));
     const path = `/v1/investigations/${work.id}`;
     const ask = async (method: 'GET' | 'POST', url: string) => (await app.inject({ method, url })).json<unknown>();
@@ -387,10 +388,11 @@ describe.each(VOCABULARIES)('a node the source has given a $hidden label, beside
     const reopened = investigationResponseSchema.parse((await read(work.id)).json());
     const written = await app.inject({ method: 'PUT', url: `${path}/draft`, headers: { 'if-match': `"${String(reopened.draft.version)}"` }, payload: { layout: reopened.draft.layout, queryContext: reopened.draft.queryContext, notes: reopened.draft.notes, basis: reopened.basis } });
     answers['saved'] = [written.statusCode, written.json()];
+    const stored = structuredClone(work.store.drafts);
     answers['opened after'] = (await read(work.id)).json();
     answers['list after'] = await ask('GET', '/v1/investigations');
     await app.close();
-    return { opened, answers: comparable(answers) };
+    return { opened, stored, answers: comparable(answers) };
   }
 
   it.each([
@@ -405,6 +407,8 @@ describe.each(VOCABULARIES)('a node the source has given a $hidden label, beside
     expect(hidden.opened.draft.layout.nodes.map((node) => node.id)).not.toContain('P-2');
     expect(hidden.opened.save.state).toBe(word);
     expect(hidden.answers).toMatchObject({ saved: [200, {}], 'view deleted': [200, {}] });
+    expect(hidden.opened.basis).toBeDefined();
+    expect(JSON.stringify(hidden.stored).includes('"P-2"')).toBe(draft !== withoutSecondPlain);
     expect(hidden.answers).toEqual(gone.answers);
   });
 });
