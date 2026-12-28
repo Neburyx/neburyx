@@ -751,8 +751,17 @@ describe('restoring a named view against Postgres', () => {
 
     const same = await send(shownDraft.layout, saved.draft.version);
     expect(same.statusCode, same.body).toBe(200);
-    expect(same.json()).toMatchObject({ version: saved.draft.version + 1, save: { state: 'saved', savedAt: saved.save.savedAt } });
+    expect(same.json()).toMatchObject({ version: saved.draft.version, save: { state: 'saved', savedAt: saved.save.savedAt } });
     expect(await parts.lastEdited()).toBe(before);
+
+    // under another mapping the same request writes a draft without what is hidden, which its writer is shown no change of
+    const moved = { ...mapping, sources: mapping.sources.map((source) => ({ ...source, configHash: 'changed' })) };
+    const other = await appOn(parts.database, moved, entityRows(WIDGET), undefined, { ...communitySeams(), policy }, () => ({ entityTypes: new Set(['widget', 'gizmo']), relationshipTypes: new Set() }));
+    const rewritten = await other.app.inject({ method: 'PUT', url: `${parts.path}/draft`, headers: { 'if-match': `"${saved.draft.version}"` }, payload: { layout: shownDraft.layout, queryContext: shownDraft.queryContext, notes: shownDraft.notes } });
+    expect(rewritten.statusCode, rewritten.body).toBe(200);
+    expect(rewritten.json()).toMatchObject({ version: saved.draft.version + 1, save: { state: 'saved' } });
+    expect(await parts.lastEdited()).toBe(before);
+    await other.app.close();
 
     const changed = await send({ ...shownDraft.layout, nodes: shownDraft.layout.nodes.map((each) => ({ ...each, pinned: true })) }, saved.draft.version + 1);
     expect(changed.json()).toMatchObject({ save: { state: 'unsaved' } });

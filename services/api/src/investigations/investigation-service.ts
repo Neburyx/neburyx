@@ -575,6 +575,10 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         // the version is judged first, so that a stale save reads nothing
         if (stored.draft.version !== expectedVersion) throw new AppError('CONFLICTED_VIEW_VERSION');
         ({ documents, basis } = await heldSave({ stored, sent: documents, mappingHash: source.configHash, principal, mark, asked: restrictedBy(held, traceId), basis: draft.basis }));
+      } else if (restricted !== undefined) {
+        // a save of what they are shown stores what is stored, so it answers as it would with nothing hidden
+        const whole = documentsOf(stored.draft);
+        if (canonicalText(documents) === canonicalText({ layout: restricted.layout(whole.layout), queryContext: restricted.queryContext(whole.queryContext) })) documents = whole;
       }
       const result = await deps.store.saveDraft({
         investigationId: id,

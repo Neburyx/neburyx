@@ -356,6 +356,16 @@ describe.each(VOCABULARIES)('every other answer that says whether work is saved,
   });
 });
 
+/** The answers with every ID and time made alike, so that two runs of the same work can be compared. */
+const comparable = (answers: unknown): unknown =>
+  JSON.parse(
+    JSON.stringify(answers)
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID')
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, 'TIME')
+      .replace(/"traceId":"[^"]*"/g, '"traceId":""')
+      .replace(/"basis":"[^"]*"/g, '"basis":""'),
+  ) as unknown;
+
 describe.each(VOCABULARIES)('the last edit, where a person who may not see $hidden saves their draft as they are shown it', (words) => {
   const restriction: Hidden = { entityTypes: [words.hidden] };
   const cases = casesOf(words);
@@ -366,17 +376,41 @@ describe.each(VOCABULARIES)('the last edit, where a person who may not see $hidd
     ["a mapping that makes the hidden type's property personal data", mappingFor(words, ['tier'], [words.hiddenKey])],
   ] as const;
 
-  /** Saves the draft the person is shown, with what `change` does to it, and says whether the investigation's last edit moved. */
-  async function moves(under: (typeof mappings)[number][1], view: Work, draft: Work, change: (layout: LayoutDocument) => LayoutDocument = (layout) => layout): Promise<boolean> {
+  const policies = [
+    ['with a basis', signedIn()],
+    ['without a basis', undefined],
+  ] as const;
+  const ways = mappings.flatMap(([name, under]) => policies.map(([how, policy]) => [name, how, under, policy] as const));
+
+  /** Saves the draft the person is shown, with what `change` does to it: everything the write answers and records, and what the next open reads. */
+  async function written(under: (typeof mappings)[number][1], policy: (typeof policies)[number][1], view: Work, draft: Work, change: (layout: LayoutDocument) => LayoutDocument = (layout) => layout) {
     const work = await saved(words);
-    const { app, read } = await started(words, restriction, work.store, { policy: signedIn(), mapping: under });
+    const events: object[] = [];
+    const { app, read } = await started(words, restriction, work.store, { ...(policy === undefined ? {} : { policy }), mapping: under, events });
     put(work.store, view, draft);
     const before = found(work.store.investigations[0]).lastEditedAt;
     const { draft: shown, basis } = investigationResponseSchema.parse((await read(work.id)).json());
-    const written = await app.inject({ method: 'PUT', url: `/v1/investigations/${work.id}/draft`, headers: { 'if-match': `"${String(shown.version)}"` }, payload: { layout: change(shown.layout), queryContext: shown.queryContext, notes: shown.notes, basis } });
-    expect(written.statusCode, written.body).toBe(200);
+    const opening = events.length;
+    const answer = await app.inject({
+      method: 'PUT',
+      url: `/v1/investigations/${work.id}/draft`,
+      headers: { 'if-match': `"${String(shown.version)}"` },
+      payload: { layout: change(shown.layout), queryContext: shown.queryContext, notes: shown.notes, ...(basis === undefined ? {} : { basis }) },
+    });
+    expect(answer.statusCode, answer.body).toBe(200);
+    const recorded = events.slice(opening);
+    const body = draftWriteResponseSchema.parse(answer.json());
+    const next = investigationResponseSchema.parse((await read(work.id)).json());
     await app.close();
-    return found(work.store.investigations[0]).lastEditedAt !== before;
+    return comparable({
+      moved: found(work.store.investigations[0]).lastEditedAt !== before,
+      version: body.version - shown.version,
+      tag: answer.headers['etag'] === `"${String(body.version)}"`,
+      save: body.save,
+      basis: body.basis === undefined ? 'none' : body.basis === basis ? 'kept' : 'new',
+      recorded,
+      next: { version: next.draft.version - shown.version, save: next.save, basis: next.basis === basis ? 'kept' : 'new' },
+    }) as Record<string, unknown>;
   }
 
   const differences = Object.entries(cases).flatMap(([field, { seen, unseen }]) => [
@@ -384,19 +418,20 @@ describe.each(VOCABULARIES)('the last edit, where a person who may not see $hidd
     ...(unseen === undefined ? [] : [[field, 'what they are not shown', unseen.before, unseen.draft] as const]),
   ]);
 
-  it.each(mappings)('moves as it does with nothing hidden, for a difference in every field, under %s', async (_name, under) => {
-    const differs: string[] = [];
+  it.each(ways)('answers and records as it does with nothing hidden, for a difference in every field, under %s, %s', async (_name, _how, under, policy) => {
     for (const [field, side, before, change] of differences) {
       const view = changed(workOf(words), before);
       const draft = changed(view, change);
-      if ((await moves(under, view, draft)) !== (await moves(under, withoutHidden(words, view), withoutHidden(words, draft)))) differs.push(`${field}, ${side}`);
+      expect(await written(under, policy, view, draft), `${field}, ${side}`).toEqual(await written(under, policy, withoutHidden(words, view), withoutHidden(words, draft)));
     }
-    expect(differs).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 
-  it.each(mappings)('moves where they changed what they are shown, under %s', async (_name, under) => {
+  it.each(ways)('moves the last edit where they changed what they are shown, under %s, %s', async (_name, _how, under, policy) => {
     const work = workOf(words);
-    expect(await moves(under, work, work, (layout) => ({ ...layout, layout: 'tree' }))).toBe(true);
+    const answer = await written(under, policy, work, work, (layout) => ({ ...layout, layout: 'tree' }));
+    expect(answer).toMatchObject({ moved: true, version: 1 });
+    // so that what is compared above holds the events of a save that records them
+    expect((answer['recorded'] as object[]).length > 0).toBe(policy !== undefined);
   });
 });
 
@@ -416,16 +451,6 @@ const moved =
   (work) => {
     for (const node of work.layout.nodes.filter((each) => ids.includes(each.id))) node.x = 40;
   };
-
-/** The answers with every ID and time made alike, so that two runs of the same work can be compared. */
-const comparable = (answers: unknown): unknown =>
-  JSON.parse(
-    JSON.stringify(answers)
-      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID')
-      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, 'TIME')
-      .replace(/"traceId":"[^"]*"/g, '"traceId":""')
-      .replace(/"basis":"[^"]*"/g, '"basis":""'),
-  ) as unknown;
 
 describe.each(VOCABULARIES)('a node the source has given a $hidden label, beside one it no longer holds, to a person who may not see it', (words) => {
   const restriction: Hidden = { entityTypes: [words.hidden] };
