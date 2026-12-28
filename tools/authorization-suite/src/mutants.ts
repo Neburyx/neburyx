@@ -6571,6 +6571,51 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-saved-list-keeps-the-savers-patterns-for-a-reader-with-another-list',
+    edits: [{
+      file: 'ee/ask/src/agent-run/checked-list.ts',
+      find: 'return patterns === undefined ? checks : withOwnPatterns(checks, patterns);',
+      replace: 'return checks;',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/hidden-patterns.test.ts',
+      suite: 'a saved checked list and a type hidden since',
+      title: 'lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists',
+      failure: 'expected [ \'run-patterns:0\', \'run-patterns:1\', \'run-patterns:past-limit\' ] to deeply equal [ \'run-patterns:0\' ]',
+    }],
+  },
+  {
+    id: 'a-saved-list-keeps-the-savers-number-past-the-limit',
+    edits: [{
+      file: 'ee/ask/src/agent-run/checked-list.ts',
+      find: 'const beyond = past > 0 ? [{ check: pastLimit(version, { quality: \'exact\', value: past }), refs: [] }] : [];',
+      replace: 'const beyond = checks.filter((item) => item.check.checkId === AGENT_CHECK_PAST_LIMIT);',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/hidden-patterns.test.ts',
+      suite: 'a saved checked list and a type hidden since',
+      title: 'lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists',
+      failure: 'expected [ \'run-patterns:0\', \'run-patterns:past-limit\' ] to deeply equal [ \'run-patterns:0\' ]',
+    }],
+  },
+  {
+    id: 'a-saved-list-names-patterns-under-a-mapping-changed-since',
+    edits: [{
+      file: 'ee/ask/src/agent-run/saved-list.ts',
+      find: ' || run.patternListVersion === undefined || request.mappingVersion?.(sourceId) !== run.mappingVersion) return undefined;',
+      replace: ' || run.patternListVersion === undefined) return undefined;',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/hidden-patterns.test.ts',
+      suite: 'a saved checked list and a type hidden since',
+      title: 'lists no pattern where the source\'s mapping changed since, though the pack lists the same IDs',
+      failure: 'expected [ \'run-patterns:0\', \'run-patterns:1\', \'run-patterns:2\' ] to deeply equal []',
+    }],
+  },
+  {
     id: 'a-run-result-counts-a-step-that-holds-a-withheld-element',
     edits: [{
       file: 'ee/ask/src/agent-run/result.ts',

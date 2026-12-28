@@ -23,8 +23,8 @@ import {
 } from '@neburyx/contracts';
 import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { checkedListOf, savedListOf, withoutPatternChecks, type SavedListDisplay } from './checked-list.js';
-import { unmappedChecksOf, widenScopeOf } from '../agent/plan.js';
-import { hidesTypes, narrowedFrom, seesRunPatterns } from './status.js';
+import { consideredPatterns, PLAN_CONSTANTS, unmappedChecksOf, widenScopeOf } from '../agent/plan.js';
+import { hidesTypes, narrowedFrom, seesRunPatterns, shownLabel } from './status.js';
 import { recordedMappingVersion, type RunRow } from './model.js';
 import type { RunRecordAnswer } from './record.js';
 import { codeOf, listKeysNow } from './list-access.js';
@@ -289,6 +289,14 @@ async function requireHiddenAsBegan(request: ExtensionRequest, sourceId: string)
   if (narrowedFrom(began, now) || narrowedFrom(now, began)) throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
 }
 
+/** The patterns a run of theirs would list, where the run's list is not theirs; none where the mapping, which defines the patterns, changed since the run, or the run's checks name no list. */
+function ownPatterns(request: ExtensionRequest, sourceId: string, run: { readonly patternListVersion: string | undefined; readonly mappingVersion: string }): NonNullable<SavedListDisplay['narrowed']>['patterns'] {
+  const own = request.packPatterns?.(sourceId);
+  if (own === undefined || own.patterns.length === 0 || run.patternListVersion === undefined || request.mappingVersion?.(sourceId) !== run.mappingVersion) return undefined;
+  const considered = consideredPatterns(own.patterns, PLAN_CONSTANTS);
+  return { version: own.version, labels: own.patterns.slice(0, considered).map((pattern) => shownLabel(pattern.label)), past: own.patterns.length - considered };
+}
+
 /** What of the plan is theirs to be told of now, by the catalogs a run of theirs would be planned from and what they may see of the selection the saved run read. */
 function planSeenBy(request: ExtensionRequest, sourceId: string, document: SavedCheckedListDocument): NonNullable<SavedListDisplay['narrowed']> {
   const patterns = request.packPatterns?.(sourceId).patterns ?? [];
@@ -369,11 +377,13 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       // with a sign-in the grant is held, and a source removed or re-pointed is not a lost one; with none, a stale list of a source that can no longer be read is recorded
       if (display.bindings === 'stale' && (await sourceVersionNow(request, bound.sourceId)) === COMMUNITY_POLICY_VERSION) await recordLostAccess(request, bound.sourceId, lost, { stillShown: true });
       await requireHiddenAsBegan(request, bound.sourceId);
-      const narrowed = hidesTypes(request, bound.sourceId) ? planSeenBy(request, bound.sourceId, document) : undefined;
-      const built = savedListOf(document, { ...display, narrowed }, document.bindings.planVersion !== options.planVersion(), audience);
       // the pattern checks name the list that numbered them
-      const patternListVersion = document.items.map(({ check }) => check.version.patternList).find((version) => version !== undefined);
-      const list = seesRunPatterns(request, bound.sourceId, { patternListVersion, mappingVersion: document.bindings.mappingVersion }) ? built : withoutPatternChecks(built);
+      const run = { patternListVersion: document.items.map(({ check }) => check.version.patternList).find((version) => version !== undefined), mappingVersion: document.bindings.mappingVersion };
+      const asRun = seesRunPatterns(request, bound.sourceId, run);
+      const patterns = asRun ? undefined : ownPatterns(request, bound.sourceId, run);
+      const narrowed = hidesTypes(request, bound.sourceId) ? { ...planSeenBy(request, bound.sourceId, document), patterns } : undefined;
+      const built = savedListOf(document, { ...display, narrowed }, document.bindings.planVersion !== options.planVersion(), audience);
+      const list = asRun || patterns !== undefined ? built : withoutPatternChecks(built);
       await storeThreadDelivery(options.durable, request, CHECKED_LIST_READ_ACTION, { id: bound.id, sourceId: bound.sourceId }, { resourceType: 'checked-list', resourceRef: stored.id, detail: { delivered: { items: list.items.length } } });
       return { savedAt: document.savedAt, ...(stored.saverName === '' ? {} : { saverName: stored.saverName }), runShortId: document.runShortId, list };
     },

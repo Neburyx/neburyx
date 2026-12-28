@@ -58,17 +58,22 @@ function relationshipsTouching(pack: Pack, entityType: string): Hidden {
 }
 
 /**
- * A run made and saved while nothing was hidden, of the pack's seeded pattern alone or with the pattern after it; then what `hide` names is hidden, by default what the second pattern reads, and every route of the run and of its saved list is asked. The person's own next run is given too.
+ * A run made and saved of the pack's seeded pattern alone or with the pattern after it, with what `hide` names hidden once it is saved, or `from the start`; by default what the second pattern reads. Every route of the run and of its saved list is then
+ * asked. The person's own next run is given too.
  */
-async function answersOnceHidden(pack: Pack, fewPatterns: 'seeded' | 'seeded-and-next', hide?: (selected: string) => Hidden) {
+async function answersOnceHidden(pack: Pack, fewPatterns: 'seeded' | 'seeded-and-next', hide?: (selected: string) => Hidden, since: 'once saved' | 'from the start' = 'once saved') {
   const { declared } = hiddenTypeOf(pack);
   let restricted: Hidden = { entityTypes: [], relationshipTypes: [] };
+  const hideNow = (selected: string): void => {
+    restricted = hide?.(selected) ?? { entityTypes: [rig.shape.nextReads], relationshipTypes: [] };
+  };
   const policy: Seams['policy'] = {
     authorizeSource: () => Promise.resolve({ allowed: true }),
     decidePerson: () => Promise.resolve(communityDecision()),
     decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: [...restricted.entityTypes], restrictedRelationshipTypes: [...restricted.relationshipTypes] }),
   };
   const rig = await packRig(pack, {}, undefined, undefined, { policy, declaredTypesOf: () => declared, linksReadBack: true, fewPatterns });
+  if (since === 'from the start') hideNow(rig.shape.anchor.type);
   const runId = await rig.begin();
   await rig.ended(runId);
   const investigation = rig.url.replace('/v1/agent/', '/v1/').replace(/\/runs$/, '');
@@ -79,7 +84,7 @@ async function answersOnceHidden(pack: Pack, fewPatterns: 'seeded' | 'seeded-and
   const save = () => ask(`${investigation}/checked-lists`, { runId });
   expect((await save()).status).toBe(201);
   const wide = await ask(`${investigation}/checked-list`);
-  restricted = hide?.(rig.shape.anchor.type) ?? { entityTypes: [rig.shape.nextReads], relationshipTypes: [] };
+  if (since === 'once saved') hideNow(rig.shape.anchor.type);
   const answers = {
     status: await ask(`${rig.url}/${runId}`),
     result: await ask(`${rig.url}/${runId}/result`),
@@ -115,6 +120,19 @@ describe.each(PACKS.map((pack) => [pack] as const))('every route of a run on the
     expect(held.answers).toEqual(absent.answers);
     expect(Object.fromEntries(Object.entries(held.answers).map(([route, { status }]) => [route, status]))).toEqual({ status: 404, result: 409, checkedList: 404, savedList: 200, save: 409, continuation: 409, decision: 409, cancel: 404 });
     expect(asked(itemsOf(held.answers.savedList.body))).toEqual(asked(held.next.items));
+  });
+});
+
+describe.each(PACKS.map((pack) => [pack] as const))('every route of a run on the %s pack, made with what its second pattern reads hidden', (pack) => {
+  it('is answered, and answers the same whether the pack had that pattern or not: its status and its checked list among them', async () => {
+    const held = await answersOnceHidden(pack, 'seeded-and-next', undefined, 'from the start');
+    const absent = await answersOnceHidden(pack, 'seeded', undefined, 'from the start');
+
+    expect([held.answers.status.status, held.answers.checkedList.status, held.answers.savedList.status]).toEqual([200, 200, 200]);
+    // the run did run a pattern, or the two would be equal for want of any
+    expect((held.answers.checkedList.body as AgentCheckedListResponse).items.map((item) => item.checkId)).toContain('run-patterns:0');
+    expect(held.answers).toEqual(absent.answers);
+    expect(held.wide).toEqual(absent.wide);
   });
 });
 

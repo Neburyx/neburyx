@@ -320,6 +320,11 @@ export type SavedListDisplay = Exclude<Display, { readonly bindings: 'stored' }>
         readonly unmapped: ReadonlySet<string>;
         /** Whether the saved run's selection held entities and none of them is of a type they may see, so that a widening of theirs would have nothing to start from. */
         readonly unanchored: boolean;
+        /**
+         * Given where their pattern list is not the run's while the mapping is: what a run of theirs would list of it, the label of each pattern considered (absent for one not shown), how many are past the limit and the
+         * list's version.
+         */
+        readonly patterns?: { readonly version: string; readonly labels: readonly (string | undefined)[]; readonly past: number } | undefined;
       }
     | undefined;
 };
@@ -352,12 +357,43 @@ function shownSavedCheck(document: SavedCheckedListDocument, { check, refs }: Sa
 
 type SavedChecks = SavedCheckedListDocument['items'];
 
-/** The saved checks of a reader something is hidden from: a check their view maps no role for says only that, and so does a widening their run would have nothing to start from. */
-function ofNarrowed(saved: SavedChecks, { unmapped, unanchored }: NonNullable<SavedListDisplay['narrowed']>): SavedChecks {
-  return saved.map(({ check, refs }) => {
+/** The one check of the patterns past the plan's limit, with their number where it is known. */
+const pastLimit = (version: AgentCheckedListItem['version'], count: StepCount | undefined): AgentCheckedListItem =>
+  ({ checkId: AGENT_CHECK_PAST_LIMIT, version, state: 'not-run', reason: 'over-limit', reasonClass: 'plan', figures: count === undefined ? [] : [{ kind: 'fixed', unit: 'patterns', count: countOf(count) }] });
+
+/**
+ * The saved checks with the pattern checks a run of the reader's would list in place of the saver's: one for each pattern of theirs, in their order and numbered from nought, under their list's version, then the number of their own past the
+ * limit. A pattern the saved run did not come to is listed as not run, with no reason, and so is one whose saved check cannot be told by its name: a pattern with no name shown, or a name more saved checks carry than the reader has patterns of.
+ */
+function withOwnPatterns(checks: SavedChecks, { version: patternList, labels, past }: NonNullable<NonNullable<SavedListDisplay['narrowed']>['patterns']>): SavedChecks {
+  const isPattern = ({ check }: SavedChecks[number]): boolean => check.checkId.startsWith(`${RUN_PATTERNS}:`);
+  // the saver's number past the limit goes with their checks: its ID starts the same way, and it has no name to be kept by
+  const others = checks.filter((item) => !isPattern(item));
+  const plan = others[0]?.check.version.plan;
+  if (plan === undefined) return others;
+  const version = { plan, patternList };
+  const left = checks.filter(isPattern);
+  // of two patterns under one name, one hidden, which saved check is the reader's cannot be told
+  const told = new Set(labels.filter((label) => label !== undefined && left.filter((item) => item.check.label === label).length <= labels.filter((each) => each === label).length));
+  const patterns = labels.map((label, position) => {
+    const checkId = `${RUN_PATTERNS}:${position}`;
+    const at = told.has(label) ? left.findIndex((item) => item.check.label === label) : -1;
+    const [found] = at < 0 ? [] : left.splice(at, 1);
+    return found === undefined ? { check: itemOf(checkId, version, { state: { state: 'not-run' }, figures: [] }, label), refs: [] } : { ...found, check: { ...found.check, checkId, version } };
+  });
+  const beyond = past > 0 ? [{ check: pastLimit(version, { quality: 'exact', value: past }), refs: [] }] : [];
+  const first = checks.findIndex(isPattern);
+  const after = first >= 0 ? first : others.findIndex(({ check }) => check.checkId === WIDEN) + 1;
+  return [...others.slice(0, after), ...patterns, ...beyond, ...others.slice(after)];
+}
+
+/** The saved checks of a reader something is hidden from: a check their view maps no role for says only that, so does a widening their run would have nothing to start from, and the pattern checks are theirs where their list is not the run's. */
+function ofNarrowed(saved: SavedChecks, { unmapped, unanchored, patterns }: NonNullable<SavedListDisplay['narrowed']>): SavedChecks {
+  const checks = saved.map(({ check, refs }) => {
     const reason = unmapped.has(check.checkId) ? 'not-mapped' : unanchored && check.checkId === WIDEN ? 'no-anchor-found' : undefined;
     return reason === undefined ? { check, refs } : { check: itemOf(check.checkId, check.version, { state: { state: 'not-run', reason }, figures: [] }), refs: [] };
   });
+  return patterns === undefined ? checks : withOwnPatterns(checks, patterns);
 }
 
 /** How a check says that a limit, a budget, a deadline or a stop left it unfinished: the reasons, `refused` among them since a call past a ceiling of the run is refused, and, by their spelling, the codes of a failed one. */
@@ -477,8 +513,7 @@ function patternItems(outcomes: readonly Outcome[], stepCalls: readonly AgentRun
   });
   const past = outcomes.find((outcome) => outcome.code === 'over-plan-limit');
   if (past !== undefined) {
-    const figures: AgentCheckFigure[] = past.count === undefined ? [] : [{ kind: 'fixed', unit: 'patterns', count: countOf(past.count) }];
-    items.push({ checkId: AGENT_CHECK_PAST_LIMIT, version, state: 'not-run', reason: 'over-limit', reasonClass: 'plan', figures });
+    items.push(pastLimit(version, past.count));
     collect?.(AGENT_CHECK_PAST_LIMIT, []);
   }
   return items;

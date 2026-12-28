@@ -36,15 +36,15 @@ async function storedList(): Promise<SavedCheckedListDocument> {
 const showTo = async (document: SavedCheckedListDocument, reader: { readonly restricted?: boolean; readonly patterns: PackPatternList }) => showRig({ stored: { document, saverName: 'One' }, ...reader }).show();
 
 describe('a saved checked list and a type hidden since', () => {
-  it('lists no pattern, label or number past the limit where the reader\'s patterns are not the run\'s, and counts what it lists', async () => {
+  it('lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists', async () => {
     const document = await storedList();
     expect(ofPatterns(document.items.map((item) => item.check))).toEqual(['run-patterns:0', 'run-patterns:1', AGENT_CHECK_PAST_LIMIT]);
     const shown = await showTo(document, { restricted: true, patterns: NARROWED });
-    expect(ofPatterns(shown.list.items)).toEqual([]);
-    expect(shown.list.items.length).toBeGreaterThan(0);
+    expect(ofPatterns(shown.list.items)).toEqual(['run-patterns:0']);
+    expect(shown.list.items.find((item) => item.checkId === 'run-patterns:0')).toMatchObject({ label: LABEL_A, version: { patternList: NARROWED.version } });
     expect(shown.list.counts).toEqual(countsOf(shown.list.items));
-    expect(JSON.stringify(shown)).not.toContain(LABEL_A);
     expect(JSON.stringify(shown)).not.toContain(LABEL_B);
+    expect(JSON.stringify(shown)).not.toContain(LIST);
   });
 
   it('keeps every pattern where what is hidden changes no pattern of theirs', async () => {
@@ -53,7 +53,7 @@ describe('a saved checked list and a type hidden since', () => {
     expect(ofPatterns(shown.list.items)).toEqual(['run-patterns:0', 'run-patterns:1', AGENT_CHECK_PAST_LIMIT]);
   });
 
-  it('lists no pattern where the source\'s mapping changed since, though the pack lists the same IDs', async () => {
+  it("lists no pattern where the source's mapping changed since, though the pack lists the same IDs", async () => {
     const document = await storedList();
     const shown = await showRig({ stored: { document, saverName: 'One' }, restricted: true, patterns: BOTH, mappingVersion: 'm2' }).show();
     expect(ofPatterns(shown.list.items)).toEqual([]);

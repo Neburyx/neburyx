@@ -590,6 +590,8 @@ that are there.
 | agent-runs-lists-and-notes | hidden types | `services/api/src/profile/ee-notes.test.ts` | leaves out each sentence that cites an element of the type, and holds no name or value of it |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept |
 | agent-runs-lists-and-notes | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is in no part of an agent run started from its reference, which reaches no model |
+| agent-runs-lists-and-notes | hidden types | `ee/ask/src/agent-run/hidden-patterns.test.ts` | lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists |
+| agent-runs-lists-and-notes | hidden types | `ee/ask/src/agent-run/hidden-patterns.test.ts` | lists no pattern where the source's mapping changed since, though the pack lists the same IDs |
 | agent-runs-lists-and-notes | derived links | `ee/ask/src/agent/plan.test.ts` | reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat |
 | agent-runs-lists-and-notes | derived links | `services/api/src/profile/ee-notes.test.ts` | leaves out a sentence that cites a derived link through the type |
 | agent-runs-lists-and-notes | counts | `services/api/src/profile/ee-notes.test.ts` | are rebuilt through the mounted route with their sentences and no coverage line |
