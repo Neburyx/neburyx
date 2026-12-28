@@ -2794,7 +2794,7 @@ Lengths count Unicode code points.
 | Route | Limit |
 |---|---|
 | Every route by default | 1,048,576 bytes (the Fastify default; the application does not override it). A larger body answers `400 INVALID_REQUEST`. |
-| `PUT /v1/investigations/:id/draft` | 2,101,248 bytes (`2 x MAX_DRAFT_DOCUMENT_BYTES + 4096`) |
+| `PUT /v1/investigations/:id/draft` | 4,198,400 bytes (`4 x MAX_DRAFT_DOCUMENT_BYTES + 4096`) |
 | `POST /v1/investigations/:id/exports` | 1,048,576 bytes |
 | `POST /v1/investigations/:id/evidence-packs` | 12,582,912 bytes (12 MiB), for the view picture |
 | `POST /v1/auth/local/login`, `/v1/auth/local/mfa`, `/v1/auth/local/links/redeem`, `POST /v1/me/password` | 8,192 bytes each |
