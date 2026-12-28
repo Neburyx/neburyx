@@ -114,11 +114,12 @@ type Ask = (send: Send) => Promise<Reply>;
 /** An application database whose recorded rules are those of the file the latest start was given, so that two starts of one test share what was saved. */
 function database() {
   let held: EffectiveRules = {};
-  const store = memoryStoreWith({
+  // one deployment key, so that two applications tag the same answer alike
+  const store = Object.assign(memoryStoreWith({
     get recordedRules() {
       return held;
     },
-  });
+  }), { referenceKey: () => Promise.resolve(Buffer.alloc(32, 7)) });
   // where the files of exports are kept, which outlive a start as the database does
   const exports = mkdtempSync(join(folder, 'exports-'));
   return { store, exports, record: (rules: EffectiveRules): void => void (held = rules) };
@@ -644,6 +645,9 @@ describe('work saved before the rule', () => {
   });
 });
 
+/** Without the tags of an answer, which are each person's own, for two people compared. */
+const untagged = <T extends Reply>(reply: T): T => ({ ...reply, body: reply.body.replace(/"(allowanceTag|sourceTag)":"[^"]*"/g, '"$1":"X"') });
+
 describe('a role with no rule, and a file with no rule', () => {
   it.each(SHOWN)('answer $name alike, with the same statements and no condition', async ({ ask, paged: small, saves }) => {
     const [withRule, without] = small === undefined ? [ruled, plain] : [paged, pagedPlain];
@@ -651,7 +655,7 @@ describe('a role with no rule, and a file with no rule', () => {
     // without a rule the person the rule is for is answered as everyone is
     const unruled = await answered('investigator', ask, { rules: without });
     const free = await answered('administrator', ask, { rules: withRule });
-    const others = [[unruled, before], [free, before]];
+    const others = [[untagged(unruled), untagged(before)], [free, before]];
     if (saves === undefined) others.push([await answered('viewer', ask, { rules: withRule }), await answered('viewer', ask, { rules: without })]);
 
     expect(sentBy(before.statements).filter((statement) => REFUSAL.test(statement))).toEqual([]);

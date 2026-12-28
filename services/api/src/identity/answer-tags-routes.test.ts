@@ -61,7 +61,7 @@ async function started(options: ExportRigOptions) {
   return { rig, me, answers, capture, exported };
 }
 
-/** A signed-in person from whom the test hides types while the policy version stays the same. */
+/** A signed-in person from whom the test hides types. */
 function hidingPolicy(hidden: () => readonly string[]): PolicyProvider {
   const decided = () => ({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1', restrictedEntityTypes: [...hidden()] });
   return { ...versionedPolicy(() => 1), decidePerson: () => Promise.resolve({ ...decided(), restrictedEntityTypes: [] }), decideSource: () => Promise.resolve({ ...decided(), policyVersion: 'investigator.g1.s0.m0' }) };
@@ -85,12 +85,13 @@ describe('what the application’s own answers say of their source to a signed-i
 
 describe('a replay after something of the source was hidden', () => {
   it('says what its first answer was made under, which /v1/me no longer says, and that it cannot be kept now', async () => {
-    let hidden: readonly string[] = [];
-    const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) });
+    // a type is hidden from the start and every rule has one name, so that hiding another leaves the policy version as it was
+    let hidden: readonly string[] = ['sprocket'];
+    const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget', 'sprocket']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: () => '0123456789abcdef' });
     const person = await started({ policy: hidingPolicy(() => hidden), declaredTypesOf });
     const before = await person.me();
     const first = { pack: await person.capture(), file: await person.exported() };
-    hidden = ['gadget'];
+    hidden = ['sprocket', 'gadget'];
     const again = { pack: await person.capture(), file: await person.exported() };
     const after = await person.me();
 

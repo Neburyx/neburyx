@@ -255,8 +255,8 @@ describe('the decision the texts of an answer are taken from', () => {
   it('is the one the request was answered under, for that person and source alone', async () => {
     await keepingDecisions(async () => {
       expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
-      await sourceDecisionOf(roles(), asked);
-      await sourceDecisionOf(roles(), asked);
+      await sourceDecisionOf(roles(), asked, undefined);
+      await sourceDecisionOf(roles(), asked, undefined);
       expect(decisionMadeFor(signedIn.id, 'demo')).toMatchObject({ policyVersion: 'investigator.g3.s0.m1' });
       expect(decisionMadeFor('another-person', 'demo')).toBeUndefined();
       expect(decisionMadeFor(signedIn.id, 'other')).toBeUndefined();
@@ -270,20 +270,20 @@ describe('the decision the texts of an answer are taken from', () => {
     let decision: PolicyDecision = onSource();
     const policy = roles(() => decision);
     await keepingDecisions(async () => {
-      await sourceDecisionOf(policy, asked);
+      await sourceDecisionOf(policy, asked, undefined);
       decision = later;
-      await sourceDecisionOf(policy, asked);
+      await sourceDecisionOf(policy, asked, undefined);
       expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
     });
   });
 
   it('is none where the source was refused or the policy answer could not be honored, and none outside a request', async () => {
     await keepingDecisions(async () => {
-      await sourceDecisionOf(roles(() => ({ allowed: false, reason: 'no-grant' })), asked);
-      await sourceDecisionOf(roles(() => onSource({ policyVersion: 'none' })), asked);
+      await sourceDecisionOf(roles(() => ({ allowed: false, reason: 'no-grant' })), asked, undefined);
+      await sourceDecisionOf(roles(() => onSource({ policyVersion: 'none' })), asked, undefined);
       expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
     });
-    await sourceDecisionOf(roles(), asked);
+    await sourceDecisionOf(roles(), asked, undefined);
     expect(decisionMadeFor(signedIn.id, 'demo')).toBeUndefined();
   });
 });
