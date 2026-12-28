@@ -7,6 +7,7 @@ import { createStore, readable, type ReadableStore } from '../state/store.js';
 import { noteRefusal, refreshRecord } from '../lifecycle/refresh-record.js';
 import { draftOf, keptFrom, NOTHING_KEPT, type CarriedContext, type KeptItems } from './draft-document.js';
 import { conditionOf } from './property-conditions.js';
+import { accessMoved } from '../access/use-covered.js';
 import { noteDropped } from '../investigations/dropped.js';
 import { dropOutsideReads } from '../investigations/outside-reads.js';
 
@@ -534,6 +535,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   function dropForAccessChange(id: string, session: Session): void {
     // a refusal that answers a draft session an adoption has replaced says nothing of the one that is held now
     if (sessions.get(id) !== session) return;
+    // where the workspace already covers it for other access, the open that reads it again replaces it: nothing is taken off, so that what is typed over it stays
+    if (state.investigation.getState().id === id && accessMoved(state)) return;
     sessions.delete(id);
     noteCleared();
     // taking it off the screen must not send the draft once more

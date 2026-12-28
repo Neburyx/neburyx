@@ -15,6 +15,7 @@ import { isOpeningDraft, readDraftItems } from '../draft/restore.js';
 import { isUnmappedStart, notReadEdge, notReadNode } from '../draft/unmapped.js';
 import { accessNoticesOf } from '../draft/access-notice.js';
 import { listsNoAccess } from '../access/held-record.js';
+import { accessMoved } from '../access/use-covered.js';
 import { mappingNoticesOf } from '../draft/mapping-notice.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
 import { dropOutsideReads } from './outside-reads.js';
@@ -36,6 +37,8 @@ export interface OpenContext {
   readonly oversight?: boolean;
   /** Asks for the person's record again and applies it, given where people sign in. */
   readonly readMe?: () => Promise<ApiResult<MeResponse>>;
+  /** Drops what the answer being shown replaces, in the same step as the showing. */
+  readonly replacing?: () => void;
 }
 
 const failedIn = (sourceId: string, failure: ApiFailure): OpenOutcome => ({ kind: 'failed', failure, sourceId });
@@ -48,6 +51,7 @@ export function openedKey(sourceId: string, principalId: string, investigationId
 /** Shows an investigation whose items are read: nothing is applied when the page was left meanwhile, and the source, the investigation and the graph change together. */
 function show(state: ClientState, investigation: Investigation, access: string | undefined, items: { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] }, context: OpenContext, mask: boolean, signal: AbortSignal | undefined, save: SaveState = { kind: 'unsaved' }): OpenOutcome {
   if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
+  context.replacing?.();
   // read with the setting its source had then; a change since refuses it
   const key = openedKey(investigation.sourceId, context.principalId, investigation.id, mask, access);
   try {
@@ -176,6 +180,7 @@ async function showRefusedWork(client: ApiClient, state: ClientState, read: Inve
   const refused = await refusedByRecord(read, context);
   if (refused !== undefined) return refused;
   if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
+  state.conceal(investigation.id);
   state.forget(investigation.id, { keepConcealed: true });
   dropOutsideReads(state);
   const save: SaveState = read.save.state === 'saved' ? { kind: 'saved', at: read.save.savedAt } : { kind: 'unsaved' };
@@ -236,9 +241,13 @@ async function showRead(client: ApiClient, state: ClientState, read: Investigati
 
 /** One opening by ID: shows what the session holds (for a signed-in person, once the server has answered for it, and dropped when it answers that there is no such investigation), else reads the investigation and, when its source is as it was, the items of its draft: its first entity when the draft is no more than that, otherwise every item the draft names, in bounded calls. */
 async function openOnce(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
+  // where the record already names other access than what is shown was read under, the workspace covers it: it stays in place until the new read replaces it, so that what the person typed over it stays
+  const covered = context.signedIn === true && state.investigation.getState().id === id && accessMoved(state);
   // nothing of a signed-in person's investigation is on screen while the server is asked
   if (context.signedIn === true) {
     state.conceal(id);
+    // put straight back, which sends what waited to be written as taking it off does, with no frame that shows neither
+    if (covered) state.resume(id);
     // what waited to be written is written before the server is asked, so that the answer holds it and nothing is dropped unwritten
     const unwritten = await draftSyncOf(state, client).written(id);
     if (unwritten !== undefined) return (await uncheckedOutcome(state, id, context, signal)) ?? { kind: 'failed', failure: unwritten };
@@ -269,9 +278,15 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   if (context.signedIn === true && state.holds(id)) {
     // what is held was read under the access it was opened with: under another, or where a type is hidden, it is dropped and the investigation opens as new
     if (reusable !== true || access === undefined || state.accessOf(id) !== access) {
-      draftSyncOf(state, client).discard(id);
-      state.forget(id, { keepConcealed: true });
-      dropOutsideReads(state);
+      const drop = (): void => {
+        // the draft goes first, so that taking the investigation off sends nothing of it
+        draftSyncOf(state, client).discard(id);
+        state.conceal(id);
+        state.forget(id, { keepConcealed: true });
+        dropOutsideReads(state);
+      };
+      if (covered) return showRead(client, state, read.value, { ...context, replacing: drop }, signal);
+      drop();
     } else {
       const refused = await refusedByRecord(read.value, context);
       if (refused !== undefined) return refused;

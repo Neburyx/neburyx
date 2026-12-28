@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { ApiClient, ApiFailure } from '../api/client.js';
+import { useAccessMoved } from '../access/use-covered.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { EXPLORE_PATH } from '../shell/navigation.js';
 import { usePeopleSignInWhenProvided, useReadMeWhenProvided, useReloadMeWhenProvided, useViewOnlyWhenProvided } from '../shell/shell-data.js';
@@ -47,6 +48,12 @@ export function useOpenInvestigation(client: ApiClient, investigationId: string 
       setAttempt((count) => count + 1);
     });
   }, [state, investigationId]);
+
+  // what was answered under another access than the record names now is asked for again
+  const moved = useAccessMoved(state);
+  useEffect(() => {
+    if (moved && status.kind === 'ready' && state.investigation.getState().id === investigationId) setAttempt((count) => count + 1);
+  }, [moved, status.kind]);
 
   // A layout effect, so that a new address never paints the previous investigation before the page has marked it as loading.
   useLayoutEffect(() => {

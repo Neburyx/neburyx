@@ -8,7 +8,7 @@ import { heldAccessOf, heldUnderOf } from './held-record.js';
  */
 export function useCovered(state: ClientState): boolean {
   const sourceId = useStoreSelector(state.investigation, (held) => held.sourceId);
-  const readUnder = useStoreSelector(state.investigation, (held) => held.access);
+  const moved = useAccessMoved(state);
   const access = heldAccessOf(state);
   return useStoreSelector(access.record, ({ me, failed }) => {
     if (sourceId === null || me === undefined || !access.watched()) return false;
@@ -16,8 +16,31 @@ export function useCovered(state: ClientState): boolean {
     const listed = me.sources.find((source) => source.sourceId === sourceId);
     // a source that is not listed is removed, or its grant is gone and what is held of it is dropped elsewhere
     if (listed === undefined) return false;
-    return (listed.access === undefined && heldUnderOf(listed) === undefined) || (readUnder !== undefined && listed.access !== readUnder);
+    return (listed.access === undefined && heldUnderOf(listed) === undefined) || moved;
   });
+}
+
+type RecordRead = ReturnType<ReturnType<typeof heldAccessOf>['record']['getState']>;
+
+function namesOtherAccess(access: ReturnType<typeof heldAccessOf>, { me, failed }: RecordRead, sourceId: string | null, readUnder: string | undefined): boolean {
+  if (readUnder === undefined || me === undefined || failed || !access.watched()) return false;
+  const now = me.sources.find((source) => source.sourceId === sourceId)?.access;
+  return now !== undefined && now !== readUnder;
+}
+
+/** Whether the record names another access than the shown investigation was answered under. Never where nobody's record is read, and not while the record cannot be read. */
+export function useAccessMoved(state: ClientState): boolean {
+  const sourceId = useStoreSelector(state.investigation, (held) => held.sourceId);
+  const readUnder = useStoreSelector(state.investigation, (held) => held.access);
+  const access = heldAccessOf(state);
+  return useStoreSelector(access.record, (record) => namesOtherAccess(access, record, sourceId, readUnder));
+}
+
+/** The same, asked once. */
+export function accessMoved(state: ClientState): boolean {
+  const { sourceId, access: readUnder } = state.investigation.getState();
+  const access = heldAccessOf(state);
+  return namesOtherAccess(access, access.record.getState(), sourceId, readUnder);
 }
 
 /** The title of the shown investigation, and none while it is covered: it may be made from what the source holds. */

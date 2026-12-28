@@ -11,6 +11,8 @@ import { maskSwitchOf } from '../mask/mask-switch.js';
 import { elementKey } from '../state/keys.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { me, renderApp, stubFactory } from '../test-utils.js';
+import { registerInvestigationMenu } from '../lifecycle/register-menu.js';
+import { createSlotRegistry } from '../workspace/slots.js';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, readOf } from './test-data.js';
 import type { ApiClient } from '../api/client.js';
 import { BACK_TO_HOME, NOT_FOUND_TITLE, OPENING, TRY_AGAIN } from './messages.js';
@@ -436,5 +438,114 @@ describe('/explore/{id} of a source the person loses while the page is open', ()
     sources = ['source-a'];
     await userEvent.click(again);
     expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+  });
+});
+
+describe('/explore/{id} of a source whose access changes while the page is open', () => {
+  const sources = (access: string) => me({ identityMode: 'user_based', edition: 'enterprise', sources: [{ sourceId: 'source-a', viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true, access }] });
+
+  function served() {
+    const served = { listed: 'access-a', read: 'access-a', reads: 0, refuses: false, log: [] as string[] };
+    const { client } = knowing([A]);
+    const answering: ApiClient = {
+      ...client,
+      getMe: async () => ({ ok: true, value: sources(served.listed) }),
+      getInvestigation: async (id, signal) => {
+        served.reads += 1;
+        served.log.push('read');
+        const read = await client.getInvestigation(id, signal);
+        return read.ok ? { ok: true, value: { ...read.value, access: served.read, reusable: true } } : read;
+      },
+      getEntity: async (ref, options, signal) => ({ ...(await client.getEntity(ref, options, signal)), access: served.read }),
+      saveDraft: async (id, version, body, sending) => {
+        served.log.push('write');
+        return served.refuses ? { ok: false, failure: { code: 'CONFLICT', details: { reason: 'read-access-changed' } } as never } : client.saveDraft(id, version, body, sending);
+      },
+    };
+    return { served, client: answering };
+  }
+
+  it('opens the investigation again under the new access, once', async () => {
+    const { served: now, client } = served();
+    const state = createClientState();
+    renderApp(`/explore/${INVESTIGATION_A}`, client, state);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    now.listed = 'access-b';
+    now.read = 'access-b';
+    act(() => state.lockMask('another-source'));
+    await waitFor(() => expect(state.investigation.getState().access).toBe('access-b'));
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    expect(now.reads).toBe(2);
+  });
+
+  it('asks once more, then draws nothing of it, where the read and the record still differ', async () => {
+    const { served: now, client } = served();
+    const state = createClientState();
+    renderApp(`/explore/${INVESTIGATION_A}`, client, state);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    now.listed = 'access-b';
+    act(() => state.lockMask('another-source'));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText('kind-a A-1')).toBeNull();
+    expect(now.reads).toBe(3);
+  });
+
+  it('keeps what is typed in the rename dialog through the new read', async () => {
+    const { served: now, client } = served();
+    const state = createClientState();
+    const slots = createSlotRegistry();
+    registerInvestigationMenu(slots, client);
+    renderApp(`/explore/${INVESTIGATION_A}`, client, state, slots);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Investigation menu' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    await userEvent.clear(screen.getByRole('textbox'));
+    await userEvent.type(screen.getByRole('textbox'), 'typed words');
+    // the unsent words of the AI panels are dropped where the investigation is reported gone and not concealed
+    let reportedGone = 0;
+    state.investigation.subscribe(() => {
+      const { id, concealed } = state.investigation.getState();
+      if (id === null && concealed === undefined) reportedGone += 1;
+    });
+    now.listed = 'access-b';
+    now.read = 'access-b';
+    act(() => state.lockMask('another-source'));
+    await waitFor(() => expect(state.investigation.getState().access).toBe('access-b'));
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('typed words');
+    expect(reportedGone).toBe(0);
+  });
+
+  it('writes what waits to be written before it reads again', async () => {
+    const { served: now, client } = served();
+    const state = createClientState();
+    renderApp(`/explore/${INVESTIGATION_A}`, client, state);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    act(() => state.presentation.pin([elementKey(A.node.ref)]));
+    now.listed = 'access-b';
+    now.read = 'access-b';
+    act(() => state.lockMask('another-source'));
+    await waitFor(() => expect(state.investigation.getState().access).toBe('access-b'));
+    expect(now.log).toEqual(['read', 'write', 'read']);
+  });
+
+  it('takes nothing off the screen when that write is refused for the access the record already names', async () => {
+    const { served: now, client } = served();
+    const state = createClientState();
+    const slots = createSlotRegistry();
+    registerInvestigationMenu(slots, client);
+    renderApp(`/explore/${INVESTIGATION_A}`, client, state, slots);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Investigation menu' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    await userEvent.clear(screen.getByRole('textbox'));
+    await userEvent.type(screen.getByRole('textbox'), 'typed words');
+    act(() => state.presentation.pin([elementKey(A.node.ref)]));
+    now.listed = 'access-b';
+    now.read = 'access-b';
+    now.refuses = true;
+    act(() => state.lockMask('another-source'));
+    await waitFor(() => expect(state.investigation.getState().access).toBe('access-b'));
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('typed words');
+    expect(now.log).toEqual(['read', 'write', 'read']);
   });
 });
