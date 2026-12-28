@@ -86,7 +86,7 @@ describe('the closing event of an assistant turn, stored before the answer is re
     return () => ((looks += 1) === 1 ? Promise.resolve() : later());
   };
 
-  it('confirms the person before it closes a turn as answered: a refusal there closes it as failed and keeps no text of it', async () => {
+  it('confirms the person before it closes a turn as answered: a refusal there closes it as refused and keeps no text of it', async () => {
     const threads = createMemoryAssistantThreadStore();
     const runs = createMemoryAssistantRunStore();
     const refusal = new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
@@ -96,9 +96,9 @@ describe('the closing event of an assistant turn, stored before the answer is re
     expect(await failure(r.route.handler(r.request({ ...BODY, investigationId: INVESTIGATION }, { principalId: PERSON, confirmBeforeKeeping })))).toBe(refusal);
     await settle();
     expect(eventsAtTheLook).toEqual([0]);
-    expect(closedEvents(r)).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict' }) }) })]);
+    expect(closedEvents(r)).toEqual([expect.objectContaining({ result: 'refused', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'refused', cause: 'read-access-changed' }) }) })]);
     expect((await threads.read(INVESTIGATION, PERSON, 10)).turns).toHaveLength(0);
-    expect(runs.runs[0]?.outcome).toBe('failed');
+    expect(runs.runs[0]?.outcome).toBe('refused');
     expect(runs.runs[0]?.callEnds.length).toBeGreaterThan(0);
     expect(runs.runs[0]?.callEnds.some((end) => 'replyText' in end)).toBe(false);
   });

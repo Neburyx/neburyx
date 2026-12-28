@@ -413,7 +413,7 @@ describe('a streamed assistant turn', () => {
     held.changeAfter(action, CHANGES[1]?.[1]);
     const answer = await turn(held, true);
     expect(answer.body).not.toContain(ANSWER_TEXT);
-    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed', detail: { turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict' }) } })]);
+    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'refused', detail: { turn: expect.objectContaining({ outcome: 'refused', cause: 'read-access-changed' }) } })]);
     await held.rig.stop();
   });
 

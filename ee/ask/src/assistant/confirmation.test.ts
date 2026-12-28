@@ -665,7 +665,7 @@ describe('a waiting confirmation and a person whose access is lost', () => {
     expect(events(r).map((event) => event.cause)).toEqual(['shown']);
     expect(r.runs).toHaveLength(3);
     expect(agentCalls(r)).toBe(3);
-    expect(closings(r).at(-1)).toMatchObject({ outcome: 'failed', failureKind: 'conflict', modelCalls: 0 });
+    expect(closings(r).at(-1)).toMatchObject({ outcome: 'refused', cause: 'read-access-changed', modelCalls: 0 });
   });
 
   it('is not dropped by a new message: it still waits, with no event of its replacement', async () => {
@@ -676,7 +676,7 @@ describe('a waiting confirmation and a person whose access is lost', () => {
     expect(statuses(pending)).toEqual(['waiting']);
     expect(events(r).map((event) => event.cause)).toEqual(['shown']);
     expect(agentCalls(r)).toBe(3);
-    expect(closings(r).at(-1)).toMatchObject({ outcome: 'failed', modelCalls: 0 });
+    expect(closings(r).at(-1)).toMatchObject({ outcome: 'refused', cause: 'read-access-changed', modelCalls: 0 });
   });
 
   it('is not stored and not shown when the access is lost by the time a heavy step is reached', async () => {
@@ -792,7 +792,7 @@ describe('a waiting confirmation and a person whose access is lost while the tur
         throw error;
       });
     expect(await thrownBy(r.route.handler(r.request(decisionOf(first, 'confirm'), { confirmPerson: late })))).toBe(refusal);
-    expect(closings(r).at(-1)).toMatchObject({ outcome: 'failed', failureKind: 'conflict' });
+    expect(closings(r).at(-1)).toMatchObject({ outcome: 'refused', cause: 'read-access-changed' });
   });
 
   it.each([

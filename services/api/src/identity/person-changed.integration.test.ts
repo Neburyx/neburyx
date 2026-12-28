@@ -253,8 +253,9 @@ type WithModel = Awaited<ReturnType<typeof withModel>>;
 const summaryOf = (of: WithModel): Sent => post('/v1/summary', { investigationId: of.investigation, sourceId: 'demo', entities: [IN_DEMO], edges: [], aggregates: [], derived: [] }, true);
 const turnOf = (of: WithModel, over: object = {}): Sent => post('/v1/assistant/turns', { sourceId: 'demo', investigationId: of.investigation, message: 'Which widgets are shown?', viewElementKeys: [], ...over });
 /** How the turn of a request was closed on record. */
-const closingOf = (of: Held, answer: LightMyRequestResponse) => of.installation.sql("SELECT result, detail->'turn'->>'failureKind' AS kind FROM audit_events WHERE trace_id = $1 AND action = 'assistant.turn.closed'", [String(answer.headers['x-trace-id'])]);
-const KIND: Readonly<Record<Change, string>> = { withdrawn: 'not-found', role: 'conflict', disabled: 'unauthenticated' };
+const closingOf = (of: Held, answer: LightMyRequestResponse) => of.installation.sql("SELECT result, detail->'turn'->>'failureKind' AS kind, detail->'turn'->>'cause' AS cause FROM audit_events WHERE trace_id = $1 AND action = 'assistant.turn.closed'", [String(answer.headers['x-trace-id'])]);
+/** How the closing event of a turn says each change ended it: access that changed is a refusal of the turn, the other two are how it failed. */
+const CLOSED: Readonly<Record<Change, object>> = { withdrawn: { result: 'failed', kind: 'not-found', cause: null }, role: { result: 'refused', kind: null, cause: 'read-access-changed' }, disabled: { result: 'failed', kind: 'unauthenticated', cause: null } };
 const STREAMED: Readonly<Record<Change, string>> = { withdrawn: 'NOT_FOUND', role: 'CONFLICT', disabled: 'UNAUTHENTICATED' };
 
 describe('the AI answers of a person who changes while one is made', () => {
@@ -335,7 +336,7 @@ describe('the AI answers of a person who changes while one is made', () => {
       expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
       expect(answer.body).not.toContain(ANSWER_TEXT);
       expect(of.stub.bodies.length, change).toBe(sent + 1);
-      expect(await closingOf(of, answer), change).toEqual([{ result: 'failed', kind: KIND[change] }]);
+      expect(await closingOf(of, answer), change).toEqual([CLOSED[change]]);
       await of.restore();
       // records are written in the order they were queued, so once the row of a later turn is there nothing of the refused one is still to come
       expect((await turn()).statusCode).toBe(200);
@@ -400,7 +401,7 @@ describe('the AI answers of a person who changes while one is made', () => {
       expect(await of.changed()).toBe(true);
       expect(early.body).not.toContain(ANSWER_TEXT);
       expect(of.stub.bodies.length, change).toBe(sent + 1);
-      expect(await closingOf(of, early), change).toEqual([{ result: 'failed', kind: KIND[change] }]);
+      expect(await closingOf(of, early), change).toEqual([CLOSED[change]]);
       await of.restore();
     }
   });

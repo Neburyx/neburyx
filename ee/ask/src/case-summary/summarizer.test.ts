@@ -771,7 +771,7 @@ describe('a summary drafted in an assistant turn', () => {
   it('calls no model once the access of the turn has changed, and ends as that refusal', async () => {
     const { summarizer, requests } = summarizerWith([GOOD]);
     let version = 'investigator.g1.s0.m0';
-    const request = { policyVersion: () => Promise.resolve(version), askSourceReadable: async () => undefined } as unknown as ExtensionRequest;
+    const request = { policyVersion: () => Promise.resolve(version), askSourceReadable: async () => undefined, signal: new AbortController().signal } as unknown as ExtensionRequest;
     const turn = withTurnAudit({ durable: () => undefined, logger: () => undefined }, async () => {
       await noteTurnDecision('demo');
       version = 'investigator.g2.s0.m0';
@@ -787,7 +787,7 @@ describe('a summary drafted in an assistant turn', () => {
   it('begins no model call for a person who changed with the decision on the source as it was', async () => {
     const { summarizer, requests, store } = summarizerWith([GOOD]);
     const confirmPerson = () => Promise.reject(new ExtensionRefusal({ code: 'ACCESS_DENIED' }));
-    const request = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0'), askSourceReadable: async () => undefined, confirmPerson } as unknown as ExtensionRequest;
+    const request = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0'), askSourceReadable: async () => undefined, confirmPerson, signal: new AbortController().signal } as unknown as ExtensionRequest;
     const turn = withTurnAudit({ durable: () => undefined, logger: () => undefined }, async () => {
       await noteTurnDecision('demo');
       await summarizer.summarize(input(), new AbortController().signal);
