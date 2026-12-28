@@ -269,7 +269,7 @@ BEGIN
       ADD CONSTRAINT agent_runs_closing_cause_known CHECK (closing_cause IS NULL OR closing_cause IN ('cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size'));
     DELETE FROM public.kysely_migration_ee WHERE name = '0046-agent-run-check-cause';
   END IF;
-  DELETE FROM public.kysely_migration WHERE name IN ('0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention', '0042-title-source-and-saved-access', '0043-replayed-refusals', '0044-export-references');
+  DELETE FROM public.kysely_migration WHERE name IN ('0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention', '0042-title-source-and-saved-access', '0043-replayed-refusals', '0047-export-references');
   IF to_regclass('graphile_worker._private_jobs') IS NOT NULL THEN
     DELETE FROM graphile_worker._private_jobs WHERE task_id IN (SELECT id FROM graphile_worker._private_tasks WHERE identifier IN ('audit-partitions', 'audit-seals', 'audit-retention', 'purge-pattern-history'));
   END IF;

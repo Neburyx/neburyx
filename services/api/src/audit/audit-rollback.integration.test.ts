@@ -151,7 +151,7 @@ describe('the rollback script of docs/audit-storage.md', () => {
     await insert('0192f000-0000-7000-8000-0000000000f1', held);
     await insert('0192f000-0000-7000-8000-0000000000f2', null);
     const stored = () => rows(database.ownerUrl, 'SELECT held_references FROM exports ORDER BY id');
-    const applied = async () => (await rows(database.ownerUrl, `SELECT name FROM kysely_migration WHERE name = '0044-export-references'`)).length;
+    const applied = async () => (await rows(database.ownerUrl, `SELECT name FROM kysely_migration WHERE name = '0047-export-references'`)).length;
     expect(await rollback(database)).toBe('rolled back');
     expect(await applied()).toBe(0);
     expect((await migratePlain(database)).code).toBe(0);
