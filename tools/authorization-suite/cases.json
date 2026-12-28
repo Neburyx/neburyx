@@ -1,4 +1,311 @@
 {
+  "ee/ask/src/agent-run/agent-result-route.test.ts": {
+    "drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld": [
+      "the result route (failure cases first) > drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld"
+    ],
+    "never shows a count whose counted scope holds a withheld reference: the step and its outcomes are unknown, other steps keep their figure": [
+      "the result route (failure cases first) > never shows a count whose counted scope holds a withheld reference: the step and its outcomes are unknown, other steps keep their figure"
+    ],
+    "sends no used figure, coverage or cost for a person a type is hidden from under the same access, and keeps the states, the outcomes and the leads": [
+      "the result route (failure cases first) > sends no used figure, coverage or cost for a person a type is hidden from under the same access, and keeps the states, the outcomes and the leads"
+    ]
+  },
+  "ee/ask/src/agent-run/checked-list-display.test.ts": {
+    "recomputes the read figures of a check with a reference withheld, withholds its work, source and finding figures, and keeps every state": [
+      "a figure the viewer may no longer see is recomputed or withheld without a trace > recomputes the read figures of a check with a reference withheld, withholds its work, source and finding figures, and keeps every state"
+    ],
+    "shows no source, finding or work figure where every key is read, and keeps the states, the read and the fixed figures": [
+      "the list of a run read by a person from whom a type is hidden > shows no source, finding or work figure where every key is read, and keeps the states, the read and the fixed figures"
+    ]
+  },
+  "ee/ask/src/agent-run/continuation-refuse.test.ts": {
+    "answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing": [
+      "a decision on a waiting step refused (failure cases first) > answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing"
+    ],
+    "answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost": [
+      "a decision on a waiting step refused (failure cases first) > answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost"
+    ]
+  },
+  "ee/ask/src/agent-run/run-status.test.ts": {
+    "answers no figure for a person a type is hidden from, under the same version of the access": [
+      "the status of a run when the access it was made under no longer holds > answers no figure for a person a type is hidden from, under the same version of the access"
+    ]
+  },
+  "ee/ask/src/agent-run/save-stale.test.ts": {
+    "shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures": [
+      "a saved list read by a person from whom a type is hidden > shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures"
+    ]
+  },
+  "ee/ask/src/agent-run/saved-list-audience.test.ts": {
+    "answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan": [
+      "a saved list's figures, recomputed for each reader > answers the same fields and header shape whether one, ten or no checks are dropped, with no count of what was dropped and no total of the plan"
+    ],
+    "recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored": [
+      "a saved list's figures, recomputed for each reader > recounts a read figure as the references still readable, never with a stronger label, and shows a fixed figure as stored"
+    ]
+  },
+  "ee/ask/src/agent/agent-widen.test.ts": {
+    "counts as selected, for a person a type is hidden from, the entities the read returned": [
+      "the widening > says it widened to none only when it can know the selected entities have no relationship > counts as selected, for a person a type is hidden from, the entities the read returned"
+    ]
+  },
+  "ee/ask/src/agent/plan.test.ts": {
+    "reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat": [
+      "the plan of a start > reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat"
+    ]
+  },
+  "ee/ask/src/assistant/agent-turn.starter-elements.test.ts": {
+    "counts, for a person a type is hidden from, the elements the read returned, so one gone since its line leaves what a key never named leaves": [
+      "get_elements in the live turn > counts, for a person a type is hidden from, the elements the read returned, so one gone since its line leaves what a key never named leaves"
+    ]
+  },
+  "ee/ask/src/assistant/agent-turn.test.ts": {
+    "asks for its instructions and the typology without what is hidden from the person": [
+      "the names of hidden types in what the agent drafts > asks for its instructions and the typology without what is hidden from the person"
+    ],
+    "holds, on a confirmation, %s": [
+      "a heavy read of the agent waits for the analyst > holds, on a confirmation, every element in view as the client holds it, where nothing is hidden",
+      "a heavy read of the agent waits for the analyst > holds, on a confirmation, only the elements in view that a read still gives back, where something of the source is hidden from the person"
+    ],
+    "is refused a question the router sends to the agent, before its model is asked": [
+      "a role that may not use AI features, at the turn itself > is refused a question the router sends to the agent, before its model is asked"
+    ],
+    "is refused a question the router sends to the view, before an element is read": [
+      "a role that may not use AI features, at the turn itself > is refused a question the router sends to the view, before an element is read"
+    ],
+    "offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person": [
+      "a heavy read of the agent waits for the analyst > offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person"
+    ],
+    "repeats to the model no rejected sentence and no refused column label that names one": [
+      "the names of hidden types in what the agent drafts > repeats to the model no rejected sentence and no refused column label that names one"
+    ]
+  },
+  "ee/ask/src/assistant/answer-blocks.test.ts": {
+    "shows no label that names a hidden type, though it is a heading a list may carry": [
+      "the answer of several blocks > shows no label that names a hidden type, though it is a heading a list may carry"
+    ]
+  },
+  "ee/ask/src/assistant/follow-up.test.ts": {
+    "does not look up a value the person does not hold": [
+      "the values a clarification sends back with each choice > does not look up a value the person does not hold"
+    ],
+    "ends as unplaced, with the text in no answer, when another value is one the person does not hold and %s": [
+      "the values a clarification sends back with each choice > ends as unplaced, with the text in no answer, when another value is one the person does not hold and the router asks for a choice",
+      "the values a clarification sends back with each choice > ends as unplaced, with the text in no answer, when another value is one the person does not hold and the router names a key that is not held"
+    ],
+    "leaves in the stored turn no element made of what the model wrote for it": [
+      "a read the gate refuses > leaves in the stored turn no element made of what the model wrote for it"
+    ],
+    "looks nothing up, before the choices are offered, for a value whose role needs a type the person does not see": [
+      "a written value that travels through a clarification > looks nothing up, before the choices are offered, for a value whose role needs a type the person does not see"
+    ],
+    "offers no choice that names a type hidden from the person": [
+      "the values a clarification sends back with each choice > offers no choice that names a type hidden from the person"
+    ],
+    "sends back no input the question type does not declare": [
+      "the values a clarification sends back with each choice > sends back no input the question type does not declare"
+    ]
+  },
+  "ee/ask/src/assistant/meaning.test.ts": {
+    "refuses a viewer as the view route does, before anything is answered, and writes no answered event": [
+      "the meaning route of a turn > refuses a viewer as the view route does, before anything is answered, and writes no answered event"
+    ]
+  },
+  "ee/ask/src/assistant/model-text.test.ts": {
+    "does not reach the person: %s": [
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: a sentence of an answer from the view",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: a value of a step that is heavy",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: an undeclared value beside a key that is not held",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: another value beside a key that is not held",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: another value of a choice it asks for",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the cause of a refusal",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the name of a value beside those of a step",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the name of a value of a step",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the name of an input of the question it routes to",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the name of the question type it routes to",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the names beside a view route",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the names it asks the meaning of",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the question type it asks a choice for",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the role it asks a choice for",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the role of an element it names by key",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the text of the answer after steps",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the tool of a step",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the type value of a choice it asks for",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the type value of a question of a step",
+      "a name of a hidden type that the model writes into a field of its reply > does not reach the person: the type value of a step"
+    ],
+    "holds nothing a step the gate refused was given": [
+      "the plan of a wait > holds nothing a step the gate refused was given"
+    ],
+    "is shown only as what the read ran with, for %s": [
+      "a value the model wrote that a read ran with > is shown only as what the read ran with, for a step",
+      "a value the model wrote that a read ran with > is shown only as what the read ran with, for the question it routes to"
+    ],
+    "shows nothing of %s to whoever holds it": [
+      "the plan of a wait > shows nothing of a step that ran with it to whoever holds it",
+      "the plan of a wait > shows nothing of a step that searched for it to whoever holds it"
+    ]
+  },
+  "ee/ask/src/assistant/permitted-folder.test.ts": {
+    "leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike": [
+      "the folder a route is given > leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike"
+    ],
+    "leaves out every query and each intent that names the hidden entity type %s": [
+      "the folder a route is given > leaves out every query and each intent that names the hidden entity type gadget",
+      "the folder a route is given > leaves out every query and each intent that names the hidden entity type maker",
+      "the folder a route is given > leaves out every query and each intent that names the hidden entity type shape",
+      "the folder a route is given > leaves out every query and each intent that names the hidden entity type widget"
+    ]
+  },
+  "ee/ask/src/assistant/restricted-registry.test.ts": {
+    "name no intent, label, parameter or type that is hidden, in any request to a model": [
+      "the tools and the requests of a turn of a person with a hidden type > name no intent, label, parameter or type that is hidden, in any request to a model"
+    ]
+  },
+  "ee/ask/src/assistant/screening-masked.test.ts": {
+    "shows no match on a name the person may not see (query \"%s\")": [
+      "a screening read by a person the policy masks > shows no match on a name the person may not see (query \"\")",
+      "a screening read by a person the policy masks > shows no match on a name the person may not see (query \"?mask=false\")",
+      "a screening read by a person the policy masks > shows no match on a name the person may not see (query \"?mask=true\")"
+    ]
+  },
+  "ee/ask/src/assistant/screening-route.test.ts": {
+    "reads the screened elements again for this viewer with the mask of the request, in calls of at most the gate’s limit, and not the skipped ones": [
+      "the route that reads a screening > reads the screened elements again for this viewer with the mask of the request, in calls of at most the gate’s limit, and not the skipped ones"
+    ],
+    "shows an element that no longer resolves as skipped (unavailable), as it does one the viewer may not read": [
+      "the route that reads a screening > shows an element that no longer resolves as skipped (unavailable), as it does one the viewer may not read"
+    ]
+  },
+  "ee/ask/src/assistant/step-events.test.ts": {
+    "asks nobody to confirm a read whose subject they cannot be shown: the step ends as not read": [
+      "what a line tells of a value the model wrote > asks nobody to confirm a read whose subject they cannot be shown: the step ends as not read"
+    ],
+    "tells no line a value the person does not hold (%s)": [
+      "what a line tells of a value the model wrote > tells no line a value the person does not hold (Account A-1)",
+      "what a line tells of a value the model wrote > tells no line a value the person does not hold (Gadget)"
+    ],
+    "tells no line a value the person does not hold for a read that found nothing": [
+      "what a line tells of a value the model wrote > tells no line a value the person does not hold for a read that found nothing"
+    ],
+    "tells no line of a turn with no tool loop a value the person does not hold": [
+      "what a line tells of a value the model wrote > tells no line of a turn with no tool loop a value the person does not hold"
+    ],
+    "tells no subject for a read whose value names, where the read takes a type, one the person does not see": [
+      "the steps a streamed turn reports > tells no subject for a read whose value names, where the read takes a type, one the person does not see"
+    ],
+    "tells no such subject for the one read of a turn with no tool loop": [
+      "the steps a streamed turn reports > tells no such subject for the one read of a turn with no tool loop"
+    ]
+  },
+  "ee/ask/src/assistant/table.test.ts": {
+    "removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one": [
+      "the rows of a table judged against the count of the cited elements > removes a row that names a hidden type and does not repeat it, and keeps nothing of a table whose column label names one"
+    ]
+  },
+  "ee/ask/src/assistant/told.test.ts": {
+    "holds an input a question type declares under that name to the rule of every other input": [
+      "the values a line about a read may tell > holds an input a question type declares under that name to the rule of every other input"
+    ],
+    "keeps only what a read returns": [
+      "what a prompt may name of a view, for a person a type is hidden from > keeps only what a read returns"
+    ],
+    "leaves out a made-up value, the title of an element, and the id of an element of another type": [
+      "the values a line about a read may tell > leaves out a made-up value, the title of an element, and the id of an element of another type"
+    ],
+    "leaves out an element whose type has been hidden from the person": [
+      "the values a line about a read may tell > leaves out an element whose type has been hidden from the person"
+    ],
+    "tells no name of a type or of a rule for %s": [
+      "the values a line about a read may tell > tells no name of a type or of a rule for a name of another kind",
+      "the values a line about a read may tell > tells no name of a type or of a rule for another spelling of one",
+      "the values a line about a read may tell > tells no name of a type or of a rule for one nothing declares"
+    ]
+  },
+  "ee/ask/src/assistant/turn-route.test.ts": {
+    "answers NOT_FOUND for a source the caller cannot read, with no model call": [
+      "an assistant turn: the checks before the model > answers NOT_FOUND for a source the caller cannot read, with no model call"
+    ]
+  },
+  "ee/ask/src/assistant/verdict-overview.test.ts": {
+    "is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED": [
+      "a verdict refusal with no overview to show > is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED"
+    ],
+    "tells no name of a type hidden from the person that the model writes into the overview": [
+      "a verdict refusal with an overview > tells no name of a type hidden from the person that the model writes into the overview"
+    ]
+  },
+  "ee/ask/src/assistant/view-answer.test.ts": {
+    "keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name": [
+      "the form of the view answer is the router's to choose > keeps a sentence that uses the name the mapping shows for the type of an element in view, when a hidden type has that name"
+    ]
+  },
+  "ee/ask/src/assistant/view-instructions.test.ts": {
+    "leave out, of the instructions and of the typology read as a tool, each item that names a hidden type": [
+      "the instructions of the view answer > leave out, of the instructions and of the typology read as a tool, each item that names a hidden type"
+    ]
+  },
+  "ee/ask/src/assistant/written-value-check.test.ts": {
+    "is not checked when its role needs a hidden type: nothing is read and nothing is named": [
+      "a written value of a person with a hidden type > is not checked when its role needs a hidden type: nothing is read and nothing is named"
+    ]
+  },
+  "ee/ask/src/case-summary/copy-route.test.ts": {
+    "appends nothing for a viewer, by the role itself": [
+      "copy to notes > appends nothing for a viewer, by the role itself"
+    ]
+  },
+  "ee/ask/src/case-summary/load-instructions.test.ts": {
+    "leave out of the typology each item that names a hidden type, and hash what is left": [
+      "loading the shipped summary files > leave out of the typology each item that names a hidden type, and hash what is left"
+    ]
+  },
+  "ee/ask/src/case-summary/notes-rebuild.test.ts": {
+    "leaves out, silently, a sentence that states a member count, and sends no coverage line": [
+      "rebuilding a stored sentence for a viewer something is hidden from > leaves out, silently, a sentence that states a member count, and sends no coverage line"
+    ]
+  },
+  "ee/ask/src/case-summary/summary-route.test.ts": {
+    "gives the summarizer the names of the hidden types beside what the gate returned, and no name when nothing is hidden": [
+      "the case summary of a person with a hidden type > gives the summarizer the names of the hidden types beside what the gate returned, and no name when nothing is hidden"
+    ]
+  },
+  "ee/ask/src/questions/question-routes.test.ts": {
+    "does not reach the person from %s: not in the answer, an event or a row, and nothing runs": [
+      "a name of a hidden type that the classifier writes into a field of its reply > does not reach the person from an input beside those of the question: not in the answer, an event or a row, and nothing runs",
+      "a name of a hidden type that the classifier writes into a field of its reply > does not reach the person from the input of a query the person is not offered: not in the answer, an event or a row, and nothing runs",
+      "a name of a hidden type that the classifier writes into a field of its reply > does not reach the person from the name of an input: not in the answer, an event or a row, and nothing runs",
+      "a name of a hidden type that the classifier writes into a field of its reply > does not reach the person from the name of the question type: not in the answer, an event or a row, and nothing runs"
+    ],
+    "gets no intent that names one and no query of the folder, each as an intent the folder does not have": [
+      "a person with a hidden type > gets no intent that names one and no query of the folder, each as an intent the folder does not have"
+    ],
+    "leaves out a relationship type that is hidden, and runs an intent that names none": [
+      "a person with a hidden type > leaves out a relationship type that is hidden, and runs an intent that names none"
+    ],
+    "looks nothing up for a value whose role needs a type the person does not see": [
+      "a written value on Ask > looks nothing up for a value whose role needs a type the person does not see"
+    ],
+    "passes the mask of the request to the run": [
+      "a question of a template intent > passes the mask of the request to the run"
+    ],
+    "refuses a source the person may not read before the classifier is asked": [
+      "what comes before a question is classified > refuses a source the person may not read before the classifier is asked"
+    ],
+    "refuses before anything when the application gives no signing capability, and a source the person may not read after the token": [
+      "a result that stops as heavy, and Continue > refuses before anything when the application gives no signing capability, and a source the person may not read after the token"
+    ],
+    "runs nothing and says which (%s)": [
+      "a question whose entities are not the intent's parameters > runs nothing and says which (extra)",
+      "a question whose entities are not the intent's parameters > runs nothing and says which (missing)"
+    ]
+  },
+  "ee/ask/src/record-masking.test.ts": {
+    "is not available where %s": [
+      "the source of a stored record, each check of it alone > is not available where the person has no version of access to the source",
+      "the source of a stored record, each check of it alone > is not available where the source is not readable"
+    ]
+  },
   "ee/evidence/src/pack-routes.test.ts": {
     "refuses the %s once the source of the investigation is another than the pack was captured from": [
       "a stored pack read after what it was captured under has changed > refuses the download once the source of the investigation is another than the pack was captured from",
@@ -11,6 +318,44 @@
     "refuses the %s under another version of the policy than the pack was captured under": [
       "a stored pack read after what it was captured under has changed > refuses the download under another version of the policy than the pack was captured under",
       "a stored pack read after what it was captured under has changed > refuses the read under another version of the policy than the pack was captured under"
+    ]
+  },
+  "services/api/src/ask/ask-runner.hidden-types.test.ts": {
+    "answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not": [
+      "an Ask run for a person a type is hidden from > answers a pack pattern that names a hidden type as one the list does not hold, and runs one that does not"
+    ],
+    "answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name": [
+      "an Ask run for a person a type is hidden from > answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name"
+    ],
+    "gives the count of a rule as the route gave it, with no number when it has none": [
+      "an Ask run for a person a type is hidden from > gives the count of a rule as the route gave it, with no number when it has none"
+    ]
+  },
+  "services/api/src/ask/ask-runner.masked-condition.test.ts": {
+    "refuses it and asks the gate for nothing, without relying on the gate to see it": [
+      "Ask running a pattern with a condition on a masked property, before the gate is asked > refuses it and asks the gate for nothing, without relying on the gate to see it"
+    ],
+    "refuses it under the mask and reads nothing": [
+      "Ask running a shared-attribute intent whose stop-list property is personal data > refuses it under the mask and reads nothing"
+    ]
+  },
+  "services/api/src/ask/ask-runner.searchable.test.ts": {
+    "are those of the types they may see, and no hidden type is named": [
+      "the searchable properties for a person with a hidden type > are those of the types they may see, and no hidden type is named"
+    ],
+    "is not listed for a masked request where it is personal data": [
+      "a property a person may not search by > is not listed for a masked request where it is personal data"
+    ],
+    "is refused, with no read, where it counts what a type hidden from the person adds to": [
+      "a property a person may not search by > is refused, with no read, where it counts what a type hidden from the person adds to"
+    ]
+  },
+  "services/api/src/ask/patterns-lister.test.ts": {
+    "holds none that names a type the person may not see, in the list and by id": [
+      "the saved patterns offered to Ask > holds none that names a type the person may not see, in the list and by id"
+    ],
+    "holds none the narrowed mapping cannot run, though nothing says the view was narrowed": [
+      "the saved patterns offered to Ask > holds none the narrowed mapping cannot run, though nothing says the view was narrowed"
     ]
   },
   "services/api/src/count-register.test.ts": {
@@ -220,6 +565,123 @@
       "the pages and cursors of an expansion > refuses, as CURSOR_INVALIDATED and before any read, a cursor used for another node, neighbor type, direction, relationship types or masking"
     ]
   },
+  "services/api/src/gate/file-query-mask.test.ts": {
+    "refuses %s under the mask before the source is called, and runs it without": [
+      "a masked file query is no way to learn a masked value > refuses a backticked function under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a backticked name under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a comment between the dot and the name under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a constructor given a property that can hold a node under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a constructor given a variable under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a constructor given two arguments under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a decomposed spelling of a non-ASCII name under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a function that is not listed under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a later key of a property map under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a line comment between the dot and the name under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a map projection of everything under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a map projection under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a property in WHERE under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a property of a type that does not mark it under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a relationship property map under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a returned expression that chooses under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a sort under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a subquery under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a subscript by a parameter under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a subscript by text under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a subscript of a parenthesized variable under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a subscript of a property named like a keyword under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a subscript of a variable named like a keyword under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a unicode escape in a comment under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a unicode escape in a name under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses a unicode escape in a string under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses an inline property map under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses an integer subscript under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses keys() under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses properties in capitals under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses properties() under the mask before the source is called, and runs it without",
+      "a masked file query is no way to learn a masked value > refuses whitespace around the dot under the mask before the source is called, and runs it without"
+    ]
+  },
+  "services/api/src/gate/file-query-restricted.test.ts": {
+    "is refused before it is sent when %s is hidden, masked or not": [
+      "a file query for a person a type is hidden from > is refused before it is sent when a relationship type is hidden, masked or not",
+      "a file query for a person a type is hidden from > is refused before it is sent when an entity type is hidden, masked or not",
+      "a file query for a person a type is hidden from > is refused before it is sent when both is hidden, masked or not"
+    ]
+  },
+  "services/api/src/gate/hidden-read-register.test.ts": {
+    "%s, %s: refuses the hidden label on every node before it is chosen, counted or returned": [
+      "the register of every read of the gate > aggregate-presence, a timed type: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > aggregate-presence, members with no usable stable ID: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > aggregate-sample, a timed type: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > aggregate-sample, members with no usable stable ID: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > aggregate-summary, a timed type: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > aggregate-summary, members with no usable stable ID: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > degree-preview-bounded, every pair: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > derived-edge-support, a stop-listed middle: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > derived-edge-support, two middles: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > derived-rule-run, a stop-listed middle: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > derived-rule-run, two middles: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > edge-load, one edge: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > edge-load-many, many edges: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-load, one entity: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-load-many, many entities: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-related, reference text: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-related, reference values: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-related-context, both directions: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-search, exact text: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-search, exact values: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-search-prefix, ordered values: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > entity-search-prefix, unordered text: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-count, a window over an untimed type: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-count, a window: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-count, filters: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-neighbors, a window: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-neighbors, filters: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-neighbors, ranked by the neighbor: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-neighbors, ranked by the relationship: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-neighbors, rows with and without a stable ID: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-neighbors, rows with no stable ID: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > expand-neighbors, timed rows: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > linked-entities, a window: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > linked-entities, both directions: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > linked-entities, one hop: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > linked-entities, two hops past a stop list: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > linked-entities-count, a window: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > linked-entities-count, both directions: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > linked-entities-count, one hop: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > linked-entities-count, two hops past a stop list: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern, a cycle of three steps: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern, a step against the direction: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern, a windowed and delayed step: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern, fanned steps: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern, one step: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern, steps either way: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern-count, a cycle of three steps: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern-count, a step against the direction: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern-count, a windowed and delayed step: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern-count, fanned steps: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern-count, one step: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > pattern-count, steps either way: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > relationship-evidence, evidence text: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > relationship-evidence, evidence values: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > search-facets, entity text: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > search-facets, entity values: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > search-facets, evidence text: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > search-facets, evidence values: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shared-attribute, a stop list: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shared-attribute, a window: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shared-attribute, no stop list: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shared-attribute-count, a stop list: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shared-attribute-count, a window: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shared-attribute-count, no stop list: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shortest-paths, against it: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shortest-paths, along the direction: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shortest-paths, either way: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shortest-paths-count, against it: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shortest-paths-count, along the direction: refuses the hidden label on every node before it is chosen, counted or returned",
+      "the register of every read of the gate > shortest-paths-count, either way: refuses the hidden label on every node before it is chosen, counted or returned"
+    ]
+  },
   "services/api/src/gate/hidden-refusals.test.ts": {
     "is answered %s as for a type the source does not declare": [
       "a person a type is hidden from asks for something of it > is answered a lookup by value as for a type the source does not declare",
@@ -243,6 +705,60 @@
     "answers nothing from a row that holds %s": [
       "the entity read of a person a type is hidden from > answers nothing from a row that holds a hidden label",
       "the entity read of a person a type is hidden from > answers nothing from a row that holds a relationship of a hidden type"
+    ]
+  },
+  "services/api/src/gate/hostile-source.test.ts": {
+    "shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept": [
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 1 thread history, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 10 AI notes copy, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 2 thread list, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 5 assistant turn, JSON, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 5 assistant turn, NDJSON, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 6 confirmation resume, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 7 stored answer text as agent context, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 8 ask continue, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 8 ask, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of 9 AI notes read, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of a case summary, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of a screening, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of a stored screening, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of an agent run, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in the AI answer of the thread of a turn over the view, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 1 thread history, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 10 AI notes copy, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 2 thread list, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 5 assistant turn, JSON, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 5 assistant turn, NDJSON, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 6 confirmation resume, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 7 stored answer text as agent context, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 8 ask continue, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 8 ask, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of 9 AI notes read, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of a case summary, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of a screening, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of a stored screening, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of an agent run, or in what was sent to the model or kept",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in the AI answer of the thread of a turn over the view, or in what was sent to the model or kept"
+    ],
+    "shows nothing of $of in what $name answers": [
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in what a derived link answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in what a path search answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in what a pattern or template answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in what an entity or edge read answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in what an expansion answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in what search answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in what a derived link answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in what a path search answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in what a pattern or template answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in what an entity or edge read answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in what an expansion answers",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in what search answers"
+    ],
+    "shows nothing of $of in what $name answers or keeps": [
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in what an evidence pack answers or keeps",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden node in what an export answers or keeps",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in what an evidence pack answers or keeps",
+      "a source that answers with hidden records whatever a statement asks > shows nothing of a hidden relationship in what an export answers or keeps"
     ]
   },
   "services/api/src/gate/policy-cursor.route.test.ts": {
@@ -479,6 +995,11 @@
       "POST /v1/graph/derived-neighbors > neither counts nor returns a derived edge whose end the person cannot see, nor its other end, middle entity or supporting edges, and says nothing of it: no warning, no count of what was left out"
     ]
   },
+  "services/api/src/graph/elements-reader.test.ts": {
+    "reads nothing for a person with no grant on the source, by the check of the source alone": [
+      "the reader of the elements of a view > reads nothing for a person with no grant on the source, by the check of the source alone"
+    ]
+  },
   "services/api/src/graph/entity-degree-hidden-types.test.ts": {
     "holds no precomputed degree or its date when the record is read as %s": [
       "an entity read by a person a type is hidden from > holds no precomputed degree or its date when the record is read as member",
@@ -645,6 +1166,11 @@
       "what a route that changes an investigation or a pattern, or hands out a file, needs > is declared by the route, or the route is on the reviewed list with its reason"
     ]
   },
+  "services/api/src/investigations/chat-investigations.test.ts": {
+    "names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was": [
+      "the investigations a list of chats may name > names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was"
+    ]
+  },
   "services/api/src/investigations/oversight-hidden-types.test.ts": {
     "leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden": [
       "an oversight open by a person a type is hidden from > leaves out a derived link that passes through something hidden, and keeps the one that does not, where hangar is hidden",
@@ -738,6 +1264,9 @@
     "lists a masked, a partly masked and an empty field as not sent with one identical reason, and sends the rest": [
       "POST /v1/lookup/prepare > lists a masked, a partly masked and an empty field as not sent with one identical reason, and sends the rest"
     ],
+    "offers nothing of a hidden record the source answers in place of the one asked for": [
+      "POST /v1/lookup/prepare > offers nothing of a hidden record the source answers in place of the one asked for"
+    ],
     "refuses at the gate a person it will not read for, whatever the check in front allows": [
       "POST /v1/lookup/prepare > refuses at the gate a person it will not read for, whatever the check in front allows"
     ],
@@ -746,6 +1275,9 @@
     ]
   },
   "services/api/src/lookup/send.test.ts": {
+    "is expired once the access changed, with nothing read or sent, and is used up": [
+      "an approval made under other access, or for a source since changed > is expired once the access changed, with nothing read or sent, and is used up"
+    ],
     "leaves the masked field out, whatever mask is asked, and sends only what was approved": [
       "an outside lookup of a person the policy masks > leaves the masked field out, whatever mask is asked, and sends only what was approved"
     ],
@@ -767,8 +1299,15 @@
     "sends nothing for a person who may no longer read the source of what they approved": [
       "POST /v1/lookup/send > sends nothing for a person who may no longer read the source of what they approved"
     ],
+    "sends nothing when the person becomes a Viewer while their send is under way": [
+      "an outside lookup and the Viewer role > sends nothing when the person becomes a Viewer while their send is under way"
+    ],
     "the mask, the access, and the status of the investigation": [
       "POST /v1/lookup/send > refuses with one answer, before any request and with no value, when what was approved changed > the mask, the access, and the status of the investigation"
+    ],
+    "withholds a result that says the value back when the grant is withdrawn while %s": [
+      "an outside lookup of a person who may reveal on the source > withholds a result that says the value back when the grant is withdrawn while the destination answers",
+      "an outside lookup of a person who may reveal on the source > withholds a result that says the value back when the grant is withdrawn while the record of the answer is stored"
     ]
   },
   "services/api/src/masking/counts.test.ts": {
@@ -823,6 +1362,14 @@
       "every route that takes mask, for a person the policy masks > reaches the handler of POST /v1/templates/:id/run with the mask on, whether it was sent off, on or not at all"
     ]
   },
+  "services/api/src/masking/pack-sweep.test.ts": {
+    "shows the %s every entity with a marked field, and no marked value": [
+      "the mapping of the banking-fraud pack, for a person the policy masks > shows the investigator every entity with a marked field, and no marked value",
+      "the mapping of the banking-fraud pack, for a person the policy masks > shows the viewer every entity with a marked field, and no marked value",
+      "the mapping of the insurance-claims pack, for a person the policy masks > shows the investigator every entity with a marked field, and no marked value",
+      "the mapping of the insurance-claims pack, for a person the policy masks > shows the viewer every entity with a marked field, and no marked value"
+    ]
+  },
   "services/api/src/masking/reveal.test.ts": {
     "is masked with %s": [
       "a gate read that says mask: false > is masked with a copy of the person who was permitted",
@@ -834,9 +1381,68 @@
       "a person who may read a source and may not reveal there > is refused as today, with nothing on record of a reveal, without a grant on the source, an Administrator too"
     ]
   },
+  "services/api/src/masking/stores.integration.test.ts": {
+    "after $name": [
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 1 thread history",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 10 AI notes copy",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 2 thread list",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 5 assistant turn, JSON",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 5 assistant turn, NDJSON",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 6 confirmation resume",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 7 stored answer text as agent context",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 8 ask",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 8 ask continue",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after 9 AI notes read",
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after an agent run and its saved checked list"
+    ],
+    "after an agent run and its saved checked list": [
+      "no row the features keep in PostgreSQL holds a marked value of a person the policy masks > after an agent run and its saved checked list"
+    ]
+  },
   "services/api/src/masking/sweep.test.ts": {
+    "AI delivery: $name": [
+      "no output shows a marked value to a person the policy masks > AI delivery: 1 thread history, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 1 thread history, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 1 thread history, mask undefined",
+      "no output shows a marked value to a person the policy masks > AI delivery: 10 AI notes copy, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 10 AI notes copy, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 10 AI notes copy, mask undefined",
+      "no output shows a marked value to a person the policy masks > AI delivery: 2 thread list, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 2 thread list, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 2 thread list, mask undefined",
+      "no output shows a marked value to a person the policy masks > AI delivery: 5 assistant turn, JSON, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 5 assistant turn, JSON, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 5 assistant turn, JSON, mask undefined",
+      "no output shows a marked value to a person the policy masks > AI delivery: 5 assistant turn, NDJSON, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 5 assistant turn, NDJSON, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 5 assistant turn, NDJSON, mask undefined",
+      "no output shows a marked value to a person the policy masks > AI delivery: 6 confirmation resume, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 6 confirmation resume, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 6 confirmation resume, mask undefined",
+      "no output shows a marked value to a person the policy masks > AI delivery: 7 stored answer text as agent context, …",
+      "no output shows a marked value to a person the policy masks > AI delivery: 7 stored answer text as agent context, …",
+      "no output shows a marked value to a person the policy masks > AI delivery: 7 stored answer text as agent context, …",
+      "no output shows a marked value to a person the policy masks > AI delivery: 8 ask continue, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 8 ask continue, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 8 ask continue, mask undefined",
+      "no output shows a marked value to a person the policy masks > AI delivery: 8 ask, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 8 ask, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 8 ask, mask undefined",
+      "no output shows a marked value to a person the policy masks > AI delivery: 9 AI notes read, mask false",
+      "no output shows a marked value to a person the policy masks > AI delivery: 9 AI notes read, mask true",
+      "no output shows a marked value to a person the policy masks > AI delivery: 9 AI notes read, mask undefined"
+    ],
+    "every file an export writes, and every answer about it": [
+      "no output shows a marked value to a person the policy masks > every file an export writes, and every answer about it"
+    ],
     "every read a viewer can make": [
       "no output shows a marked value to a person the policy masks > every read a viewer can make"
+    ],
+    "every read an investigator can make with every choice the mapping allows": [
+      "no output shows a marked value to a person the policy masks > every read an investigator can make with every choice the mapping allows"
+    ],
+    "reports a marked value that only a cursor holds, and one that only the degree cache holds": [
+      "the sweep can fail > reports a marked value that only a cursor holds, and one that only the degree cache holds"
     ]
   },
   "services/api/src/patterns/hidden-pattern-checks.test.ts": {
@@ -1039,6 +1645,219 @@
       "finding the pattern to run > says a replay may be answered only while the caller still finds the pattern and the source is still configured"
     ]
   },
+  "services/api/src/profile/agent-cycles.test.ts": {
+    "counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other": [
+      "a run of the fixed plan over cycles of aggregate relationships, with no analysis role and no pack pattern (failure cases first) > counts as selected, for a person a type is hidden from, the holders the read gives back, so one it does not give leaves the exact nothing of the other"
+    ]
+  },
+  "services/api/src/profile/agent-start.test.ts": {
+    "completes on the visible types with no model, and its status, checked list, result and record name nothing hidden": [
+      "a run by a person a type is hidden from > completes on the visible types with no model, and its status, checked list, result and record name nothing hidden"
+    ],
+    "reads with the bound actor, investigation, source and mask and the run's trace after the request's signal was aborted and its answer sent": [
+      "a run reads through gate members built for the run, never the start request's > reads with the bound actor, investigation, source and mask and the run's trace after the request's signal was aborted and its answer sent"
+    ]
+  },
+  "services/api/src/profile/ai-notes-capability.test.ts": {
+    "refuses %s as not found, and writes nothing": [
+      "the AI notes capability of a person with no grant on the source > refuses an append as not found, and writes nothing",
+      "the AI notes capability of a person with no grant on the source > refuses the check of a write as not found, and writes nothing"
+    ]
+  },
+  "services/api/src/profile/ee-ai-reveal.test.ts": {
+    "is not copied without mask=false, or by a person who may no longer reveal": [
+      "a case summary under a reveal, its copy and what was kept > is not copied without mask=false, or by a person who may no longer reveal"
+    ],
+    "is refused, with nothing saved, for a person whose grant on the source is gone": [
+      "the checked list of a run, saved by a person with no grant on its source > is refused, with nothing saved, for a person whose grant on the source is gone"
+    ]
+  },
+  "services/api/src/profile/ee-ai-role-lock.test.ts": {
+    "answers a question as a source that is not there, before the model or the source is reached": [
+      "Ask, the assistant and the case summary for a person with no grant for the source > answers a question as a source that is not there, before the model or the source is reached"
+    ],
+    "drafts no case summary": [
+      "Ask, the assistant and the case summary for a person with no grant for the source > drafts no case summary"
+    ],
+    "leaves the notes as they were when it refuses the copy of a draft made before the role changed": [
+      "the AI case summary and a role that may not use AI features > leaves the notes as they were when it refuses the copy of a draft made before the role changed"
+    ],
+    "names the investigation in neither the list of chats nor the lookup": [
+      "Ask, the assistant and the case summary for a person with no grant for the source > names the investigation in neither the list of chats nor the lookup"
+    ],
+    "refuses a Viewer %s": [
+      "Ask and a role that may not use AI features > refuses a Viewer a continued answer the same way, one whose token was made before the role changed included",
+      "Ask and a role that may not use AI features > refuses a Viewer a question before the provider or the source is reached, and records it as denied",
+      "Ask and a role that may not use AI features > refuses a Viewer at /v1/ask before the body is judged",
+      "Ask and a role that may not use AI features > refuses a Viewer at /v1/ask/continue before the body is judged",
+      "Ask and a role that may not use AI features > refuses a Viewer without a grant for the source both routes",
+      "a deployment with the agent off and features switched off, and a role that may not use AI features > refuses a Viewer a draft of the summary, which is off, for the role before the switch",
+      "a deployment with the agent off and features switched off, and a role that may not use AI features > refuses a Viewer a turn of the Assistant, which is off, for the role before the switch",
+      "a deployment with the agent off and features switched off, and a role that may not use AI features > refuses a Viewer the chats of the Assistant, which is off, for the role before the switch",
+      "a deployment with the agent off and features switched off, and a role that may not use AI features > refuses a Viewer the notes of the summary, which is off, for the role before the switch",
+      "a deployment with the agent off and features switched off, and a role that may not use AI features > refuses a Viewer the saved checked list, for the role before the switch",
+      "the AI case summary and a role that may not use AI features > refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds",
+      "the AI case summary and a role that may not use AI features > refuses a Viewer without a grant for the source the same way",
+      "the Assistant and a role that may not use AI features > refuses a Viewer a streamed turn",
+      "the Assistant and a role that may not use AI features > refuses a Viewer a turn",
+      "the Assistant and a role that may not use AI features > refuses a Viewer a turn that fits no schema",
+      "the Assistant and a role that may not use AI features > refuses a Viewer the clear of a thread",
+      "the Assistant and a role that may not use AI features > refuses a Viewer the list of chats",
+      "the Assistant and a role that may not use AI features > refuses a Viewer the list of chats with a query that fits no schema",
+      "the Assistant and a role that may not use AI features > refuses a Viewer the lookup of chats",
+      "the Assistant and a role that may not use AI features > refuses a Viewer the read of a screening",
+      "the Assistant and a role that may not use AI features > refuses a Viewer the read of a thread",
+      "the Assistant and a role that may not use AI features > refuses a Viewer the read of a thread at a path that fits no schema",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source a streamed turn",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source a turn",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source a turn that fits no schema",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source the clear of a thread",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source the list of chats",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source the list of chats with a query that fits no schema",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source the lookup of chats",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source the read of a screening",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source the read of a thread",
+      "the Assistant and a role that may not use AI features > refuses a Viewer without a grant for the source the read of a thread at a path that fits no schema",
+      "the agent and a role that may not use AI features > refuses a Viewer a decision on a waiting step, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer a run start that fits no schema, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer a run start, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the cancel of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the checked list of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the decision on a run that waits, which the owner can then make",
+      "the agent and a role that may not use AI features > refuses a Viewer the plan, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the result of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the save of a checked list, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the saved checked list, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the status of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the waiting step of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source a decision on a waiting step",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source a run start",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source a run start that fits no schema",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source the cancel of a run",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source the checked list of a run",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source the plan",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source the result of a run",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source the save of a checked list",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source the saved checked list",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source the status of a run",
+      "the agent and a role that may not use AI features > refuses a Viewer without a grant for the source the waiting step of a run"
+    ],
+    "refuses a Viewer %s, and changes no run": [
+      "the agent and a role that may not use AI features > refuses a Viewer a decision on a waiting step, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer a run start that fits no schema, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer a run start, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the cancel of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the checked list of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the plan, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the result of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the save of a checked list, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the saved checked list, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the status of a run, and changes no run",
+      "the agent and a role that may not use AI features > refuses a Viewer the waiting step of a run, and changes no run"
+    ],
+    "refuses a Viewer a continued answer the same way, one whose token was made before the role changed included": [
+      "Ask and a role that may not use AI features > refuses a Viewer a continued answer the same way, one whose token was made before the role changed included"
+    ],
+    "refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds": [
+      "the AI case summary and a role that may not use AI features > refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds"
+    ],
+    "refuses a Viewer a question before the provider or the source is reached, and records it as denied": [
+      "Ask and a role that may not use AI features > refuses a Viewer a question before the provider or the source is reached, and records it as denied"
+    ],
+    "refuses a Viewer at %s before the body is judged": [
+      "Ask and a role that may not use AI features > refuses a Viewer at /v1/ask before the body is judged",
+      "Ask and a role that may not use AI features > refuses a Viewer at /v1/ask/continue before the body is judged"
+    ],
+    "refuses a Viewer the decision on a run that waits, which the owner can then make": [
+      "the agent and a role that may not use AI features > refuses a Viewer the decision on a run that waits, which the owner can then make"
+    ],
+    "starts no run": [
+      "Ask, the assistant and the case summary for a person with no grant for the source > starts no run"
+    ],
+    "takes no assistant turn": [
+      "Ask, the assistant and the case summary for a person with no grant for the source > takes no assistant turn"
+    ]
+  },
+  "services/api/src/profile/ee-ai-withheld.test.ts": {
+    "gets a case summary that says nothing of a reference of it": [
+      "a person a type is hidden from, over instructions that name no type > gets a case summary that says nothing of a reference of it"
+    ],
+    "gets a case summary with no marked value in it or in what was sent for it": [
+      "a person the policy masks > gets a case summary with no marked value in it or in what was sent for it"
+    ],
+    "gets an intent over it as one the folder does not have, with no read of the source": [
+      "a person a type is hidden from, over instructions that name no type > gets an intent over it as one the folder does not have, with no read of the source"
+    ],
+    "gets no marked value from the assistant, and none is sent to the model or stored": [
+      "a person the policy masks > gets no marked value from the assistant, and none is sent to the model or stored"
+    ],
+    "gets no marked value in an answer to a question, though the request asks for no mask": [
+      "a person the policy masks > gets no marked value in an answer to a question, though the request asks for no mask"
+    ],
+    "has what is of it left out of the view it sends, before any request to the model": [
+      "a person a type is hidden from, over instructions that name no type > has what is of it left out of the view it sends, before any request to the model"
+    ],
+    "is answered by the assistant with no name of it in the answer, the stored turn or any request to the model": [
+      "a person a type is hidden from, over instructions that name no type > is answered by the assistant with no name of it in the answer, the stored turn or any request to the model"
+    ],
+    "is in no part of an agent run started from its reference, which reaches no model": [
+      "an element of a shown type that has become hidden since the view was made > is in no part of an agent run started from its reference, which reaches no model"
+    ],
+    "is in no request of a case summary asked for by its reference": [
+      "an element of a shown type that has become hidden since the view was made > is in no request of a case summary asked for by its reference"
+    ],
+    "is left out of the view until a read returns it, by its own ID and by a relationship to it": [
+      "an element of a shown type that has become hidden since the view was made > is left out of the view until a read returns it, by its own ID and by a relationship to it"
+    ],
+    "keeps %s that uses it out of an answer from the view and of the stored turn": [
+      "a name of a hidden type the model repeats from instructions that name it > keeps a list item that uses it out of an answer from the view and of the stored turn",
+      "a name of a hidden type the model repeats from instructions that name it > keeps a list label that uses it out of an answer from the view and of the stored turn",
+      "a name of a hidden type the model repeats from instructions that name it > keeps a sentence that uses it out of an answer from the view and of the stored turn",
+      "a name of a hidden type the model repeats from instructions that name it > keeps a table cell that uses it out of an answer from the view and of the stored turn",
+      "a name of a hidden type the model repeats from instructions that name it > keeps a table column that uses it out of an answer from the view and of the stored turn"
+    ],
+    "keeps a sentence that uses it out of a case summary": [
+      "a name of a hidden type the model repeats from instructions that name it > keeps a sentence that uses it out of a case summary"
+    ],
+    "leaves, for a person a type is hidden from, what the same request without them leaves: $name": [
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: AI notes copied from a summary and read…",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a case summary and the answer beside it",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a checked list saved and read back",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a clarification and its choice",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a confirmation and the step after it",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a screening and its results",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a turn on a view",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a turn on a view of nothing else",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a verdict overview",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: an agent run",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: an agent run whose record was not kept",
+      "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: an export with a summary and its file"
+    ]
+  },
+  "services/api/src/profile/ee-ask-questions.test.ts": {
+    "refuses a source the person may not read as not found, before the classifier is asked": [
+      "a question through the real mount of the enterprise extension > refuses a source the person may not read as not found, before the classifier is asked"
+    ]
+  },
+  "services/api/src/profile/ee-notes.test.ts": {
+    "are rebuilt through the mounted route with their sentences and no coverage line": [
+      "AI notes read by a person something is hidden from > are rebuilt through the mounted route with their sentences and no coverage line"
+    ],
+    "leaves out a sentence that cites a derived link through the type": [
+      "AI notes read by a person a type is hidden from > leaves out a sentence that cites a derived link through the type"
+    ],
+    "leaves out each sentence that cites an element of the type, and holds no name or value of it": [
+      "AI notes read by a person a type is hidden from > leaves out each sentence that cites an element of the type, and holds no name or value of it"
+    ]
+  },
+  "services/api/src/profile/ee-summary.test.ts": {
+    "applies the mask of the request": [
+      "POST /v1/summary and the re-read of the view > applies the mask of the request"
+    ],
+    "refuses a viewer with ACCESS_DENIED and does not call the summarizer": [
+      "POST /v1/summary > refuses a viewer with ACCESS_DENIED and does not call the summarizer"
+    ]
+  },
   "services/api/src/reference/lookup.test.ts": {
     "refuses %s with the same body as any other bad reference": [
       "POST /v1/entities/lookup > refuses a bit-flipped token with the same body as any other bad reference",
@@ -1228,6 +2047,11 @@
   "services/api/src/source-test/route.test.ts": {
     "answers NOT_FOUND to a person who may not read the source, and tests nothing": [
       "POST /v1/sources/{id}/test > answers NOT_FOUND to a person who may not read the source, and tests nothing"
+    ]
+  },
+  "tools/summary-suite/src/hidden-names.test.ts": {
+    "keeps no sentence that names it, and sends its name in no request to the model": [
+      "the case summary of a person with a hidden type > keeps no sentence that names it, and sends its name in no request to the model"
     ]
   }
 }

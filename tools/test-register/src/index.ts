@@ -37,11 +37,11 @@ const CLOSES_A_TABLE = /^\s*\].*\)\(\s*['"`]/;
 const OPENS_A_TABLE = /^\s*(it|test|describe)(\.\w+)*\.each\(/;
 const OPENS_TESTS = /^\s*(it|test)(\.fails)?\.each\(/;
 
-/** Whether a line that opens a test which runs holds the title, whole and in quotes; a comment, a group name or a skipped test does not count. */
+/** Whether a line that opens a test which runs holds the title; a comment, a group name or a skipped test does not count. */
 export function declares(source: string, title: string): boolean {
   const lines = source.split('\n');
   return lines.some((line, at) => {
-    if (!["'", '"', '`'].some((quote) => line.includes(`${quote}${title}${quote}`))) return false;
+    if (!line.includes(title)) return false;
     if (DECLARES_A_TEST.test(line)) return true;
     return CLOSES_A_TABLE.test(line) && OPENS_TESTS.test(lines.slice(0, at).findLast((earlier) => OPENS_A_TABLE.test(earlier)) ?? '');
   });

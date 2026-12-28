@@ -4461,9 +4461,9 @@ export const mutants: readonly Mutant[] = [
       find: 'sourceIds: sourceIds.filter((id) => !asked.includes(id) || versions.has(id)),',
       replace: 'sourceIds: [...sourceIds],',
     }, {
-      file: 'services/api/src/identity/source-decision.ts',
-      find: "if (!decision.allowed) throw new AppError('ACCESS_DENIED');\n  return decision.policyVersion;",
-      replace: "return decision.allowed ? decision.policyVersion : 'refused';",
+      file: 'services/api/src/profile/mount.ts',
+      find: "if (!decision.allowed) throw new AppError('ACCESS_DENIED');\n    // a route held to one decision",
+      replace: "if (!decision.allowed) return 'refused';\n    // a route held to one decision",
     }],
     cases: [{
       path: 'evidence-packs',
