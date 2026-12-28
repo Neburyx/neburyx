@@ -5,7 +5,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { DECLARED, hiddenMapping, restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
 import { startSearchApp, type SearchAppOptions } from '../testing/search-app.js';
-import { routeCatalogsFor, type RouteCatalogs } from './route-catalogs.js';
+import { hiddenTypesNowOf, routeCatalogsFor, type RouteCatalogs } from './route-catalogs.js';
+import type { PolicyProvider } from '../seams/seams.js';
 import { makeWebRoot } from '../testing/web-root.js';
 
 const webRoot = makeWebRoot();
@@ -99,5 +100,23 @@ describe('the catalogs a route of an extension is handed', () => {
     const [first, second] = await Promise.all([person('first'), person('second')]);
     expect(namesOf(first).entityTypes).toEqual(['person', 'member', 'item']);
     expect(namesOf(second).entityTypes).toEqual(['person', 'member', 'vault']);
+  });
+});
+
+describe('what is hidden of a source, read anew', () => {
+  const now = (policy: PolicyProvider) => hiddenTypesNowOf(policy, mapping, LOCAL_IDENTITY.principal, 'demo', DECLARED);
+  const answering = (decideSource: NonNullable<ReturnType<typeof restrictingPolicy>['decideSource']>) => ({ ...restrictingPolicy({}), decideSource });
+
+  it('is the types the policy hides, nothing where it hides none, and every type of a source it refuses', async () => {
+    expect((await now(restrictingPolicy({ [ME]: { entityTypes: ['vault'] } })))?.entityTypes).toEqual(['vault']);
+    expect(await now(restrictingPolicy({}))).toBeUndefined();
+    expect((await now(answering(() => Promise.resolve({ allowed: false, reason: 'no-grant' }))))?.entityTypes).toEqual(['person', 'member', 'item', 'vault']);
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('down'))],
+    ['says it cannot answer', () => Promise.resolve({ allowed: false as const, reason: 'policy-unavailable' as const })],
+  ])('is a failure, and not a hidden type, where the policy %s', async (_how, decideSource) => {
+    await expect(now(answering(decideSource))).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
   });
 });

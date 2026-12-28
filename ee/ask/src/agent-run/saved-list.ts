@@ -22,7 +22,8 @@ import {
 } from '@neburyx/contracts';
 import { storeThreadDelivery } from '../assistant/thread-delivery.js';
 import { checkedListOf, savedListOf, withoutPatternChecks, type SavedListDisplay } from './checked-list.js';
-import { hidesTypes, seesRunPatterns, shownLabel } from './status.js';
+import { unmappedChecksOf, widenScopeOf } from '../agent/plan.js';
+import { hidesTypes, narrowedFrom, seesRunPatterns } from './status.js';
 import { recordedMappingVersion, type RunRow } from './model.js';
 import type { RunRecordAnswer } from './record.js';
 import { codeOf, listKeysNow } from './list-access.js';
@@ -278,6 +279,25 @@ function withChunkRetried(request: ExtensionRequest): ExtensionRequest {
   };
 }
 
+/**
+ * Refuses the list where what is hidden of the source is no longer what the request's catalogs hid as it began: those choose the checks and the pattern names it shows, and a type hidden since would be named.
+ */
+async function requireHiddenAsBegan(request: ExtensionRequest, sourceId: string): Promise<void> {
+  if (request.hiddenTypesNow === undefined) return;
+  const [began, now] = [request.hiddenTypes?.(sourceId), await request.hiddenTypesNow(sourceId)];
+  if (narrowedFrom(began, now) || narrowedFrom(now, began)) throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
+}
+
+/** What of the plan is theirs to be told of now, by the catalogs a run of theirs would be planned from and the selection the saved run read. */
+function planSeenBy(request: ExtensionRequest, sourceId: string, document: SavedCheckedListDocument): NonNullable<SavedListDisplay['narrowed']> {
+  const patterns = request.packPatterns?.(sourceId).patterns ?? [];
+  const roles = request.analysisRoles?.(sourceId);
+  // the day decides only the windows of the widening, never whether it has anything to go along
+  const widen = widenScopeOf(roles, request.typeDescriptions?.(sourceId), request.relationshipEnds?.(sourceId), patterns, new Date().toISOString().slice(0, 10));
+  const selection = document.items.find(({ check }) => check.checkId === 'read-selection')?.refs.flatMap((at) => document.references[at] ?? []) ?? [];
+  return { unmapped: unmappedChecksOf(roles, widen, selection, sourceId) };
+}
+
 /** How the saved list may be shown now: stale when the source changed or the policy or mapping it was saved under is no longer the source's; else current, with the references the gate returns to the reader under their mask now. */
 async function displayOf(request: ExtensionRequest, document: SavedCheckedListDocument, investigationId: string, sourceId: string, mask: boolean): Promise<SavedListDisplay> {
   const check = request.investigationReadable;
@@ -341,8 +361,9 @@ export function createShowSavedListRoute(options: ShowSavedListOptions): Extensi
       const display = await displayOf(request, document, bound.id, bound.sourceId, mask);
       // with a sign-in the grant is held, and a source removed or re-pointed is not a lost one; with none, a stale list of a source that can no longer be read is recorded
       if (display.bindings === 'stale' && (await sourceVersionNow(request, bound.sourceId)) === COMMUNITY_POLICY_VERSION) await recordLostAccess(request, bound.sourceId, lost, { stillShown: true });
-      const offered = hidesTypes(request, bound.sourceId) ? new Set((request.packPatterns?.(bound.sourceId).patterns ?? []).flatMap((pattern) => shownLabel(pattern.label) ?? [])) : undefined;
-      const built = savedListOf(document, { ...display, offered }, document.bindings.planVersion !== options.planVersion(), audience);
+      await requireHiddenAsBegan(request, bound.sourceId);
+      const narrowed = hidesTypes(request, bound.sourceId) ? planSeenBy(request, bound.sourceId, document) : undefined;
+      const built = savedListOf(document, { ...display, narrowed }, document.bindings.planVersion !== options.planVersion(), audience);
       // the pattern checks name the list that numbered them
       const patternListVersion = document.items.map(({ check }) => check.version.patternList).find((version) => version !== undefined);
       const list = seesRunPatterns(request, bound.sourceId, { patternListVersion, mappingVersion: document.bindings.mappingVersion }) ? built : withoutPatternChecks(built);

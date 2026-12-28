@@ -26,7 +26,11 @@ async function checkContinuation(request: StartRequest, row: RunRow, resolveScop
   const current = await resolveScope(request, row.investigationId, row.mask).catch((): ScopeResolution => ({ status: 'not-available', fault: true }));
   if (current.status !== 'ok') return { ok: false, refusal: 'access', ...(current.status === 'not-available' && current.fault === true ? { fault: true as const } : {}) };
   const { scope } = current;
-  if (scope.policyVersion !== row.policyVersion || scope.mappingVersion !== row.mappingVersion || (scope.patternListVersion ?? '') !== row.patternListVersion || scope.mask !== row.mask || scope.sourceId !== row.sourceId || narrowedSinceStart(request, row)) return { ok: false, refusal: 'binding' };
+  if (scope.policyVersion !== row.policyVersion || scope.mappingVersion !== row.mappingVersion || (scope.patternListVersion ?? '') !== row.patternListVersion || scope.mask !== row.mask || scope.sourceId !== row.sourceId) return { ok: false, refusal: 'binding' };
+  // a policy that cannot be asked is a fault: it ends no run and records no denial
+  const narrowed = await narrowedSinceStart(request, row).catch(() => undefined);
+  if (narrowed === undefined) return { ok: false, refusal: 'access', fault: true };
+  if (narrowed) return { ok: false, refusal: 'binding' };
   const nowMs = await store.now();
   const { wait } = row;
   const open = row.state === 'waiting' && row.closing === undefined && row.waitDecision !== 'cancel' && wait !== undefined && row.waitExpiresAtMs !== undefined && row.waitExpiresAtMs > nowMs && row.leaseUntilMs > nowMs;

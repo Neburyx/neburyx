@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import {
   ExtensionRefusal,
+  type HiddenTypes,
   savedCheckedListDocumentSchema,
   savedCheckedListResponseSchema,
   saveCheckedListResponseSchema,
@@ -237,6 +238,8 @@ export interface ShowOptions extends AccessOptions {
   readonly policyFault?: boolean;
   /** The labels of the patterns the reader is offered now; absent, the host lists none. */
   readonly offered?: readonly string[];
+  /** What is hidden of the source when read anew during the request; absent, the host cannot read it anew. */
+  readonly hiddenNow?: { readonly types: HiddenTypes | undefined };
 }
 
 export function showRig(options: ShowOptions) {
@@ -252,11 +255,16 @@ export function showRig(options: ShowOptions) {
   const request = (principalId = PERSON) =>
     ({
       ...accessOf(options, checks),
+      ...(options.hiddenNow === undefined ? {} : { hiddenTypesNow: async () => options.hiddenNow?.types }),
       principalId,
       principalRole: 'investigator',
       traceId: 'trace-1',
       policyMasks: async () => options.policyMasks === true,
       ...(options.mayReveal === undefined ? {} : { mayReveal: async () => options.mayReveal === true }),
+      // a view that maps every role, so that the reader's own run would make every check of the plan
+      analysisRoles: () => ({ actors: ['Item'], identifiers: [{ entityType: 'Item' }], relationships: [{ type: 'HOLDS', valueProperty: 'heft', hasTime: true }], intermediaries: [] }),
+      typeDescriptions: () => ({ entityTypes: [{ type: 'Item' }], relationshipTypes: [{ type: 'HOLDS' }] }),
+      relationshipEnds: () => [{ type: 'HOLDS', from: 'Item', to: 'Item' }],
       params: { id: INVESTIGATION },
       query: options.query ?? {},
       // the host binds the investigation only for a reader who may open it: today, its owner
@@ -276,7 +284,7 @@ export function showRig(options: ShowOptions) {
         return options.readable === false && options.policyVersion !== 'none' ? Promise.reject(new Error('no decision')) : Promise.resolve(options.policyVersion ?? 'p1');
       },
       mappingVersion: () => options.mappingVersion ?? 'm1',
-      packPatterns: () => options.patterns ?? { version: finishedRun().patternListVersion, patterns: (options.offered ?? []).map((label, at) => ({ id: `p${at}`, label, anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } })) },
+      packPatterns: () => options.patterns ?? { version: options.offered === undefined ? finishedRun().patternListVersion : `patterns:${options.offered.join('|')}`, patterns: (options.offered ?? []).map((label, at) => ({ id: `p${at}`, label, anchorType: 'Item', form: { kind: 'preset', template: 'shared-attribute', parameters: {} } })) },
       readElements: async (scope: { mask: boolean }, refs: ElementRefs) => {
         reads.calls += 1;
         reads.masks.push(scope.mask);

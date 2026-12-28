@@ -1,5 +1,6 @@
 import { ExtensionRefusal, type AuditEvent, type AuditSink, type ExtensionRequest, type HiddenTypes } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { createAgentRunCancelRoute } from './cancel.js';
 import { finishedRun, rig as checkedListRig, INVESTIGATION, LIST, PERSON, RUN, SOURCE, storeWith } from './checked-list-test-support.js';
 import { createAgentRunContinuationRoute, createAgentRunDecisionRoute } from './continuation.js';
 import { createAgentRuns, type AgentRunDeps, type RunPlan, type StartRequest } from './lifecycle.js';
@@ -138,6 +139,44 @@ describe.each(VOCABULARIES)('a run read by a person who may no longer see $entit
   });
 });
 
+/** What Cancel answers, and the runs it asked to have stopped. */
+async function cancelOf(row: RunRow, now: Names, unreadable = false) {
+  const asked: string[] = [];
+  const route = createAgentRunCancelRoute({ store: storeWith(row), cancel: async (runId) => (asked.push(runId), 'cancelling') });
+  const request = { ...requestOf(now), ...(unreadable ? { hiddenTypesNow: () => Promise.reject(new Error('the policy cannot be asked')) } : {}) } as ExtensionRequest;
+  const answer = await Promise.resolve(route.handler(request)).then(
+    (body) => (body as { outcome: string }).outcome,
+    (error: unknown) => (error instanceof ExtensionRefusal ? error.code : Promise.reject(error)),
+  );
+  return { answer, asked };
+}
+
+describe.each(VOCABULARIES)('a cancel by a person who may no longer see $entityTypes $relationshipTypes', (restriction) => {
+  it('does not tell how an ended run ended', async () => {
+    expect((await cancelOf(startedWith(NOTHING), restriction)).answer).toBe('NOT_FOUND');
+    expect((await cancelOf(startedWith(restriction), restriction)).answer).toBe('already-ended');
+  });
+
+  it('still stops a running run, as it does when the policy cannot be asked', async () => {
+    const live = startedWith(NOTHING, { state: 'running', endedAtMs: undefined, expiresAtMs: undefined, leaseUntilMs: 2_000_000 });
+    expect(await cancelOf(live, restriction)).toEqual({ answer: 'cancelling', asked: [RUN] });
+    expect(await cancelOf(live, restriction, true)).toEqual({ answer: 'cancelling', asked: [RUN] });
+  });
+});
+
+describe('a waiting run whose hidden types cannot be read', () => {
+  it('records a failed check and no denial, and the run is not ended', async () => {
+    const events: AuditEvent[] = [];
+    const lost: string[] = [];
+    const request = { ...requestOf(NOTHING, events), hiddenTypesNow: () => Promise.reject(new Error('the policy cannot be asked')) } as ExtensionRequest;
+    const durable = () => ({ record: async (event: AuditEvent) => void events.push(event) });
+    const decided = createAgentRunDecisionRoute({ store: storeWith(waiting(NOTHING)), resolveScope, decide: async () => ({ won: true }), accessLost: async (runId) => lost.push(runId) > 0, durable });
+    await expect(Promise.resolve(decided.handler(request))).rejects.toBeInstanceOf(ExtensionRefusal);
+    expect(events.map((event) => event.result)).toEqual(['failed']);
+    expect(lost).toEqual([]);
+  });
+});
+
 describe('a run read by a person from whom nothing is hidden', () => {
   it.each([
     ['started with nothing hidden', NOTHING],
@@ -208,6 +247,13 @@ describe.each(VOCABULARIES)('a run of a person who stops seeing $entityTypes $re
       r.held.names = restriction;
     });
     expect(row).toMatchObject({ state: 'cancelled', cause: 'access-lost', recordCleared: true, entries: [] });
+  });
+
+  it('is narrowed for a type hidden after its plan was made and before its row was written', async () => {
+    const r = working(NOTHING);
+    r.held.names = restriction;
+    const { row } = await r.run();
+    expect(row).toMatchObject({ hiddenTypes: NOTHING, state: 'cancelled', cause: 'access-lost' });
   });
 
   it('finishes where the restriction it started under is lifted', async () => {

@@ -36,11 +36,12 @@ export const answerable = (row: RunRow, nowMs: number): boolean => row.released 
 export const hidesTypes = (request: Pick<ExtensionRequest, 'hiddenTypes'>, sourceId: string): boolean => request.hiddenTypes?.(sourceId) !== undefined;
 
 /** Whether a type is hidden from the person now that was not when the run started, or the row does not say what was: a run made with more in view may tell of what is no longer theirs to see. */
-export function narrowedSinceStart(request: Pick<ExtensionRequest, 'hiddenTypes'>, row: Pick<RunRow, 'sourceId' | 'hiddenTypes'>): boolean {
-  return narrowedFrom(row.hiddenTypes, request.hiddenTypes?.(row.sourceId));
+export async function narrowedSinceStart(request: Pick<ExtensionRequest, 'hiddenTypes' | 'hiddenTypesNow'>, row: Pick<RunRow, 'sourceId' | 'hiddenTypes'>): Promise<boolean> {
+  // read anew where the host can: the request's catalogs hide every type when the policy could not be asked, which is a failed request and not a run that is no longer theirs
+  return narrowedFrom(row.hiddenTypes, request.hiddenTypesNow === undefined ? request.hiddenTypes?.(row.sourceId) : await request.hiddenTypesNow(row.sourceId));
 }
 
-/** `narrowedSinceStart`, for what is hidden at the moment a running run asks. */
+/** `narrowedSinceStart`, for names already read. */
 export function narrowedFrom(then: HiddenNames | undefined, now: HiddenNames | undefined): boolean {
   if (now === undefined) return false;
   return then === undefined || now.entityTypes.some((type) => !then.entityTypes.includes(type)) || now.relationshipTypes.some((type) => !then.relationshipTypes.includes(type));
@@ -130,7 +131,7 @@ export function createAgentRunStatusRoute(options: AgentRunStatusOptions): Exten
         row = await options.store.get(runId);
       }
       if (row === undefined || row.userId !== request.principalId || row.investigationId !== investigation.id || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
-      if ((await withheldByPolicy(request, row.mask)) || narrowedSinceStart(request, row)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
+      if ((await withheldByPolicy(request, row.mask)) || (await narrowedSinceStart(request, row))) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const current = await options.currentBinding(request, row.sourceId, row.mask);
       const matches = current !== undefined && current.policyVersion === row.policyVersion && current.mappingVersion === row.mappingVersion && current.mask === row.mask;
       const list = request.packPatterns?.(row.sourceId);

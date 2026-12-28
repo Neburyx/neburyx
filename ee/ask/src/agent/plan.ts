@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AGENT_PLAN_PATTERNS_MAX, AGENT_RUN_MAX_LEADS, AGENT_RUN_SELECTION_MAX, DEFAULT_HEAVY_STEP_PERCENT, MAX_READ_REFS, patternDefinitionSchema, PRESET_TEMPLATES, readViewKeys, type AgentStepOutcomeCode, type AnalysisRoles, type ElementRef, type PackPattern, type RelationshipEnds, type TypeDescriptions } from '@neburyx/contracts';
-import { EXPAND_GATE_READS, PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
+import { analysisOffer, EXPAND_GATE_READS, PACK_PATTERN_GATE_READS, PACK_PATTERN_MATCH_KEYS } from '@neburyx/ee-assistant-agent';
 import type { PlanResult, RunHandle, RunPlan, RunRemaining, StepAnswer, StepRequest, StepTag } from '../agent-run/lifecycle.js';
 import type { PlanDescriptor, PlanStep } from '../agent-run/model.js';
 import { buildLeads } from './leads.js';
@@ -292,6 +292,17 @@ async function callPattern(run: RunHandle, call: StepRequest, tag: StepTag, boun
     answer = waited.answer;
   }
   return answer;
+}
+
+/**
+ * The checks of the plan a run of a person with these roles and this widening scope would not make from this selection: each is noted `not-mapped` there. With no entity of the selection known, only a scope with nothing to go along
+ * rules the widening out.
+ */
+export function unmappedChecksOf(roles: AnalysisRoles | undefined, widen: WidenScope, selection: readonly string[], sourceId: string): ReadonlySet<string> {
+  const offer = analysisOffer(roles);
+  const from = new Set(entitiesOf(selection, sourceId).map((entity) => entity.entityType));
+  const widens = from.size === 0 ? widen.neighbourTypes.length > 0 : widen.ends.some((end) => (from.has(end.from) && widen.neighbourTypes.includes(end.to)) || (from.has(end.to) && widen.neighbourTypes.includes(end.from)));
+  return new Set([...(widens ? [] : [WIDEN]), ...ANALYSES.filter((name) => !offer[name]).map(analysisKeyOf)]);
 }
 
 /** The constant arguments of each analysis: the plan's own, never the model's or the request's. */

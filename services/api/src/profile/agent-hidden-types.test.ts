@@ -1,4 +1,4 @@
-import { savedCheckedListResponseSchema, agentRunAuditDetailSchema, agentRunResultResponseSchema, communityDecision, entityViewKey } from '@neburyx/contracts';
+import { type AgentCheckedListResponse, agentCheckedListResponseSchema, savedCheckedListResponseSchema, agentRunAuditDetailSchema, agentRunResultResponseSchema, communityDecision, entityViewKey, runShortIdOf } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { parseMapping } from '../mapping/load.js';
 import { packRig } from '../testing/agent-pack-rig.js';
@@ -38,6 +38,97 @@ async function statementsOf(pack: Pack, restriction: Parameters<typeof packRig>[
   await rig.stop();
   return { state, figures, told, resultTold, statements, reads };
 }
+
+/** The answer of a route with what differs from one run to another taken out: the run's and the list's ids, the instants and the trace. */
+const sameForEitherRun = (body: unknown, runId: string): unknown =>
+  JSON.parse(
+    JSON.stringify(body)
+      .replaceAll(runId, 'RUN')
+      .replaceAll(runShortIdOf(runId), 'SHORT')
+      .replace(/"(listId|savedListId|traceId|requestId)":"[^"]*"/g, '"$1":"ID"')
+      .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, 'THEN'),
+  );
+
+type Hidden = { readonly entityTypes: readonly string[]; readonly relationshipTypes: readonly string[] };
+
+/** Every relationship type of the pack that joins an entity type to another or to itself, so that nothing is left to widen along from one of it. */
+function relationshipsTouching(pack: Pack, entityType: string): Hidden {
+  const relationships = parseMapping(packMappingText(pack), 'neburyx.yaml').sources[0]?.relationships ?? [];
+  return { entityTypes: [], relationshipTypes: relationships.filter((each) => each.from === entityType || each.to === entityType).map((each) => each.type) };
+}
+
+/**
+ * A run made and saved while nothing was hidden, of the pack's seeded pattern alone or with the pattern after it; then what `hide` names is hidden, by default what the second pattern reads, and every route of the run and of its saved list is asked. The person's own next run is given too.
+ */
+async function answersOnceHidden(pack: Pack, fewPatterns: 'seeded' | 'seeded-and-next', hide?: (selected: string) => Hidden) {
+  const { declared } = hiddenTypeOf(pack);
+  let restricted: Hidden = { entityTypes: [], relationshipTypes: [] };
+  const policy: Seams['policy'] = {
+    authorizeSource: () => Promise.resolve({ allowed: true }),
+    decidePerson: () => Promise.resolve(communityDecision()),
+    decideSource: () => Promise.resolve({ ...communityDecision(), restrictedEntityTypes: [...restricted.entityTypes], restrictedRelationshipTypes: [...restricted.relationshipTypes] }),
+  };
+  const rig = await packRig(pack, {}, undefined, undefined, { policy, declaredTypesOf: () => declared, linksReadBack: true, fewPatterns });
+  const runId = await rig.begin();
+  await rig.ended(runId);
+  const investigation = rig.url.replace('/v1/agent/', '/v1/').replace(/\/runs$/, '');
+  const ask = async (url: string, payload?: object) => {
+    const response = await rig.app.app.inject(payload === undefined ? { url } : { method: 'POST', url, headers: { 'content-type': 'application/json' }, payload });
+    return { status: response.statusCode, body: sameForEitherRun(response.json(), runId) };
+  };
+  const save = () => ask(`${investigation}/checked-lists`, { runId });
+  expect((await save()).status).toBe(201);
+  const wide = await ask(`${investigation}/checked-list`);
+  restricted = hide?.(rig.shape.anchor.type) ?? { entityTypes: [rig.shape.nextReads], relationshipTypes: [] };
+  const answers = {
+    status: await ask(`${rig.url}/${runId}`),
+    result: await ask(`${rig.url}/${runId}/result`),
+    checkedList: await ask(`${rig.url}/${runId}/checked-list`),
+    savedList: await ask(`${investigation}/checked-list`),
+    save: await save(),
+    continuation: await ask(`${rig.url}/${runId}/continuation`),
+    decision: await ask(`${rig.url}/${runId}/continuation`, { waitId: runId, decision: 'confirm' }),
+    cancel: await ask(`${rig.url}/${runId}/cancel`, {}),
+  };
+  const nextId = await rig.begin();
+  await rig.ended(nextId);
+  const next = agentCheckedListResponseSchema.parse((await rig.app.app.inject({ url: `${rig.url}/${nextId}/checked-list` })).json());
+  await rig.stop();
+  return { wide, answers, next };
+}
+
+/** The items of a saved list's body, whose ids and instants were taken out. */
+const itemsOf = (body: unknown) => (body as { readonly list: AgentCheckedListResponse }).list.items;
+
+/** Which checks a list has, which of them the view maps no role for, and the version each names: what a saved list and the reader's own run have to agree on. */
+const asked = (items: AgentCheckedListResponse['items']) => items.map((item) => [item.checkId, item.reason === 'not-mapped', item.version.plan]);
+
+describe.each(PACKS.map((pack) => [pack] as const))('every route of a run on the %s pack, once what its second pattern reads is hidden', (pack) => {
+  it('answers the same whether the pack had that pattern or not, and lists of the saved checks what a run of theirs would', async () => {
+    const held = await answersOnceHidden(pack, 'seeded-and-next');
+    const absent = await answersOnceHidden(pack, 'seeded');
+    // every check of both runs finished: one a ceiling cut short is compared on stored lists, in the extension's own tests
+    expect([held, absent].flatMap(({ wide }) => itemsOf(wide.body).filter((item) => item.state !== 'completed' && item.reason !== 'not-mapped'))).toEqual([]);
+
+    // while nothing was hidden the two told apart, or the rest proves nothing
+    expect(held.wide).not.toEqual(absent.wide);
+    expect(held.answers).toEqual(absent.answers);
+    expect(Object.fromEntries(Object.entries(held.answers).map(([route, { status }]) => [route, status]))).toEqual({ status: 404, result: 409, checkedList: 404, savedList: 200, save: 409, continuation: 409, decision: 409, cancel: 404 });
+    expect(asked(itemsOf(held.answers.savedList.body))).toEqual(asked(held.next.items));
+  });
+});
+
+describe.each(PACKS.map((pack) => [pack] as const))('the saved list of a run on the %s pack, once every relationship of what it started from is hidden', (pack) => {
+  it('says of the widening what a run of theirs would: the view maps nothing to widen along', async () => {
+    const { wide, answers, next } = await answersOnceHidden(pack, 'seeded-and-next', (selected) => relationshipsTouching(pack, selected));
+    const saved = itemsOf(answers.savedList.body);
+    const widen = (items: AgentCheckedListResponse['items']) => items.find((item) => item.checkId === 'widen');
+
+    expect(widen(itemsOf(wide.body))?.state).toBe('completed');
+    expect(widen(saved)).toMatchObject({ state: 'not-run', reason: 'not-mapped' });
+    expect(asked(saved)).toEqual(asked(next.items));
+  });
+});
 
 describe.each(PACKS.map((pack) => [pack] as const))('an agent run for a person a type is hidden from, on the %s pack', (pack) => {
   it('reads every step under the restriction, so its figures are counted from what that person may see', async () => {

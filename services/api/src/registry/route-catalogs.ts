@@ -1,4 +1,5 @@
 import type { ExtensionRequest, HiddenTypes, ReadingDecision } from '@neburyx/contracts';
+import { AppError } from '../errors.js';
 import type { SourceView } from '../gate/source-view.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel, SourceModel } from '../mapping/model.js';
@@ -6,7 +7,7 @@ import { packPatternsOf } from '../mapping/pack-patterns.js';
 import { analysisRolesOf, relationshipEndsOf, screeningRolesOf } from '../mapping/roles.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { typeDescriptionsOf } from './profile.js';
-import { describedView } from './readable-sources.js';
+import { describedSource, describedView } from './readable-sources.js';
 
 /** What a route of an extension may offer about a source: the names and descriptions of its types, roles, patterns and relationship ends, and what of the source is hidden from the person. */
 export type RouteCatalogs = Required<Pick<ExtensionRequest, 'typeDescriptions' | 'screeningRoles' | 'analysisRoles' | 'packPatterns' | 'relationshipEnds' | 'hiddenTypes'>>;
@@ -26,7 +27,10 @@ function hiddenTypesOf(source: SourceModel, view: SourceView | undefined): Hidde
 /** What is hidden of one source from the person as they are now; every type of it for a source they may not read. A policy that cannot be asked rejects. */
 export async function hiddenTypesNowOf(policy: PolicyProvider, mapping: MappingModel, principal: Principal, sourceId: string, declaredTypesOf?: DeclaredTypesOf): Promise<HiddenTypes | undefined> {
   const source = mapping.sources.find((candidate) => candidate.id === sourceId);
-  return source === undefined ? undefined : hiddenTypesOf(source, await describedView(policy, mapping, principal, sourceId, declaredTypesOf));
+  if (source === undefined) return undefined;
+  const { view, policyUnavailable } = await describedSource(policy, mapping, principal, sourceId, declaredTypesOf);
+  if (policyUnavailable) throw new AppError('INTERNAL_ERROR');
+  return hiddenTypesOf(source, view);
 }
 
 /** What a reading under this view may name of a source: the names of its types as the person sees them, and what is hidden of it. */

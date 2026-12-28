@@ -480,7 +480,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
       return { ok: false, code: 'NOT_AVAILABLE' };
     }
     const binding: RunBinding = { userId: request.principalId, investigationId: input.investigationId, ...resolved.scope, patternListVersion: resolved.scope.patternListVersion ?? '' };
-    // read now and not taken from the request's catalogs: those hide every type when the policy could not be asked, and a row saying so would never be narrowed again
+    // Kept only what was hidden both when the plan was made and now. Read now, since the request's catalogs hide every type when the policy could not be asked, and a row saying so would never be narrowed again; held to the catalogs,
+    // since a type hidden after them was in view of the plan, so the run is narrowed for it
     let hidden;
     try {
       hidden = request.hiddenTypesNow === undefined ? request.hiddenTypes?.(binding.sourceId) : await request.hiddenTypesNow(binding.sourceId);
@@ -488,7 +489,11 @@ export function createAgentRuns(deps: AgentRunDeps) {
       deps.queue(refusedEvent(request, 'not-available', binding, 'failed'));
       return { ok: false, code: 'NOT_AVAILABLE' };
     }
-    const hiddenTypes = { entityTypes: [...(hidden?.entityTypes ?? [])], relationshipTypes: [...(hidden?.relationshipTypes ?? [])] };
+    const planned = request.hiddenTypes === undefined ? hidden : request.hiddenTypes(binding.sourceId);
+    const hiddenTypes = {
+      entityTypes: (hidden?.entityTypes ?? []).filter((type) => planned?.entityTypes.includes(type)),
+      relationshipTypes: (hidden?.relationshipTypes ?? []).filter((type) => planned?.relationshipTypes.includes(type)),
+    };
     const id = newId();
     const summary = initialSummary(descriptor);
     // the person is read again inside the insert, while it holds the investigation's row: a refusal of that is no fault of the store

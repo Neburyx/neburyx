@@ -71,7 +71,10 @@ function shapeOf(source: SourceModel) {
     );
   const link = (from: ReturnType<typeof titled>, to: ReturnType<typeof titled>, id: string) =>
     plainRelationship(via.type, from, to, via.stableId === undefined ? {} : { [via.stableId]: id }, `5:s:${id}`);
-  return { preset, anchor, attribute, via, titled, link };
+  // the pattern after the seeded one, and the type it reads besides where it starts: one the seeded pattern does not read
+  const next = source.presets.find((each) => each.id !== preset.id) as PresetModel;
+  const nextReads = String(next.bind['attribute'] ?? next.bind['target']);
+  return { preset, next, nextReads, anchor, attribute, via, titled, link };
 }
 
 /**
@@ -80,15 +83,19 @@ function shapeOf(source: SourceModel) {
  */
 /** `compose` sees the lifecycle's members and runs as they are composed, after the rig takes them: a test hook of the extension's own. */
 /** `gate` sets the gate's own options: the schema read reuse and the count of schema reads, which a canary switches off, and a policy that restricts the person. */
-export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally' | 'policy' | 'declaredTypesOf'> & { readonly linksReadBack?: boolean } = {}) {
-  const { linksReadBack = false, ...seams } = gate;
+export async function packRig(pack: Pack, env: Readonly<Record<string, string>> = {}, hold?: Promise<void>, compose?: (deps: AgentRunDeps, runs: RunsOf) => void, gate: Pick<SearchAppOptions, 'schemaReadReuseMs' | 'schemaReadTally' | 'policy' | 'declaredTypesOf'> & { readonly linksReadBack?: boolean; readonly fewPatterns?: 'seeded' | 'seeded-and-next' } = {}) {
+  const { linksReadBack = false, fewPatterns, ...seams } = gate;
   const model = await countingModel();
   const durable: AuditEvent[] = [];
   const memory = createMemoryAgentRunStore();
   const store: AgentRunStore & { readonly rows: ReadonlyMap<string, RunRowOf> } = memory;
-  const mapping = parseMapping(packMappingText(pack), 'neburyx.yaml');
-  const source = mapping.sources[0] as SourceModel;
+  const whole = parseMapping(packMappingText(pack), 'neburyx.yaml');
+  const source = whole.sources[0] as SourceModel;
   const shape = shapeOf(source);
+  // the pack with few enough patterns that a run's ceilings cut none: the seeded one, with or without the pattern after it
+  const kept = new Set(fewPatterns === 'seeded' ? [shape.preset.id] : [shape.preset.id, shape.next.id]);
+  const short = (each: SourceModel): SourceModel => ({ ...each, presets: each.presets.filter(({ id }) => kept.has(id)), ...(each.patternOrder === undefined ? {} : { patternOrder: each.patternOrder.filter(({ id }) => kept.has(id)) }) });
+  const mapping = fewPatterns === undefined ? whole : { ...whole, sources: whole.sources.map(short) };
   let owner: RunsOf | undefined;
   let savedList: Awaited<ReturnType<SavedListStore['readShown']>>;
   const held = { status: 'open', sourceIdentity: 'the-source' } as const;

@@ -313,8 +313,13 @@ export function checkedListOf(row: Pick<RunRow, 'id' | 'state' | 'cause' | 'sour
 
 /** What a reader may see of a saved list's figures: `stale` when the policy, the mapping or the source changed since the save, else `current` with the keys the gate returned to the reader now and whether a type is hidden from them. */
 export type SavedListDisplay = Exclude<Display, { readonly bindings: 'stored' }> & {
-  /** Given for a reader something is hidden from: the labels of the patterns they are offered now. */
-  readonly offered?: ReadonlySet<string> | undefined;
+  /** Given for a reader something is hidden from: what of the plan is theirs to be told of now. */
+  readonly narrowed?:
+    | {
+        /** The checks a run of theirs would not make, for want of a role their view maps. */
+        readonly unmapped: ReadonlySet<string>;
+      }
+    | undefined;
 };
 
 const countsOf = (items: readonly AgentCheckedListItem[]): AgentCheckedListResponse['counts'] =>
@@ -324,7 +329,7 @@ const countsOf = (items: readonly AgentCheckedListItem[]): AgentCheckedListRespo
   }));
 
 /** The list without the checks that number the pack's patterns, with the counts of what is left: for a reader who may not be shown them. Nothing says any was left out. */
-export function withoutPatternChecks(list: AgentCheckedListResponse): AgentCheckedListResponse {
+export function withoutPatternChecks<List extends Pick<AgentCheckedListResponse, 'items' | 'counts' | 'patternsChanged'>>(list: List): Omit<List, 'patternsChanged'> {
   const { patternsChanged: _, ...rest } = list;
   const items = list.items.filter((item) => item.checkId !== AGENT_CHECK_PAST_LIMIT && !item.checkId.startsWith(`${RUN_PATTERNS}:`));
   return { ...rest, counts: countsOf(items), items };
@@ -345,24 +350,16 @@ function shownSavedCheck(document: SavedCheckedListDocument, { check, refs }: Sa
 
 type SavedChecks = SavedCheckedListDocument['items'];
 
-/** The saved checks of a reader something is hidden from: every check of the plan, and of the pattern checks those of a pattern they are offered, numbered from nought. The count past the run's limit goes with the rest. */
-function ofPatternsOffered(saved: SavedChecks, offered: ReadonlySet<string>): SavedChecks {
-  let position = 0;
-  return saved.flatMap((item) => {
-    const { checkId, label } = item.check;
-    if (checkId === AGENT_CHECK_PAST_LIMIT) return [];
-    if (!checkId.startsWith(`${RUN_PATTERNS}:`)) return [item];
-    if (label === undefined || !offered.has(label)) return [];
-    const numbered = { ...item, check: { ...item.check, checkId: `${RUN_PATTERNS}:${position}` } };
-    position += 1;
-    return [numbered];
-  });
+/** The saved checks of a reader something is hidden from: a check their view maps no role for says only that. */
+function ofNarrowed(saved: SavedChecks, { unmapped }: NonNullable<SavedListDisplay['narrowed']>): SavedChecks {
+  return saved.map(({ check, refs }) => (unmapped.has(check.checkId) ? { check: itemOf(check.checkId, check.version, { state: { state: 'not-run', reason: 'not-mapped' }, figures: [] }), refs: [] } : { check, refs }));
 }
 
-/** How a check says that a limit, a budget, a deadline or a stop left it unfinished: the reasons, the codes of a partial check and, by their spelling, the codes of a failed one. */
-const LIMIT_REASONS: ReadonlySet<AgentCheckNotRunReason> = new Set(['over-limit', 'stopped', 'not-reached']);
-const LIMIT_NOT_DONE: ReadonlySet<AgentCheckNotDoneCode> = new Set(['page-limit', 'read-budget', 'deadline', 'stopped', 'call-stopped', 'over-limit']);
+/** How a check says that a limit, a budget, a deadline or a stop left it unfinished: the reasons, `refused` among them since a call past a ceiling of the run is refused, and, by their spelling, the codes of a failed one. */
+const LIMIT_REASONS: ReadonlySet<AgentCheckNotRunReason> = new Set(['over-limit', 'stopped', 'not-reached', 'refused']);
 const isLimitFailure = (code: string): boolean => code.endsWith('deadline') || code.endsWith('cancelled') || code.includes('limit-') || code === 'budget';
+/** What a partial check may still say it did not do: what came of its own data and calls, or of the person's own choice. Every other code can come of the run's shared budget. */
+const NOT_DONE_OF_ITS_OWN: ReadonlySet<AgentCheckNotDoneCode> = new Set(['skipped-masked', 'call-failed', 'declined', 'confirmation-expired', 'incomplete']);
 
 /**
  * A check without the limit that stopped it, for a reader something is hidden from: a run's budget is shared, so which check a limit reached may rest on what is hidden from them. The check keeps its state and says no
@@ -373,7 +370,7 @@ function withoutLimitCause(check: AgentCheckedListItem): AgentCheckedListItem {
     const { reason: _reason, reasonClass: _reasonClass, ...shown } = check;
     return shown;
   }
-  if (check.state === 'partial' && (check.notDone ?? []).some((code) => LIMIT_NOT_DONE.has(code))) return { ...check, notDone: ['incomplete'] };
+  if (check.state === 'partial' && !(check.notDone ?? []).every((code) => NOT_DONE_OF_ITS_OWN.has(code))) return { ...check, notDone: ['incomplete'] };
   if (check.state === 'failed' && check.failure !== undefined && isLimitFailure(check.failure)) return { ...check, failure: 'unknown' };
   return check;
 }
@@ -384,17 +381,17 @@ function withoutLimitCause(check: AgentCheckedListItem): AgentCheckedListItem {
  * Nothing says a figure was withheld.
  * For `other`, a reader who is not the saver, a check is listed only when no figure of it is withheld for the reader's access and its state and codes tell nothing of the saver's (`shown-to-others.ts`), a check that did not run without its
  * reason, and a partial result's limit only when it is time or steps. The counts are the listed checks' own.
- * For a reader something is hidden from (the display's `offered`), how the run ended may rest on what is hidden from them, so no run state, partial result or limit is shown, and of the
- * pattern checks only those of a pattern they are offered, numbered as if the run had no other. No check names the limit that stopped it.
+ * For a reader something is hidden from (the display's `narrowed`), how the run ended may rest on what is hidden from them, so no run state, partial result or limit is shown; the checks are those a run of theirs would list, and no
+ * check names the limit that stopped it.
  */
 export function savedListOf(document: SavedCheckedListDocument, display: SavedListDisplay, planChanged: boolean, audience: SavedListAudience): SavedCheckedListResponse['list'] {
-  const { offered } = display;
-  const saved = offered === undefined ? document.items : ofPatternsOffered(document.items, offered);
+  const { narrowed } = display;
+  const saved = narrowed === undefined ? document.items : ofNarrowed(document.items, narrowed);
   const shown = saved.map((item) => shownSavedCheck(document, item, display));
   const listed = audience === 'saver' ? shown.map(({ check }) => check) : shown.filter(({ check, withheld }) => !withheld && isShownToOthers(check)).map(({ check }) => asShownToOthers(check));
-  const items = offered === undefined ? listed : listed.map(withoutLimitCause);
+  const items = narrowed === undefined ? listed : listed.map(withoutLimitCause);
   const limit = document.limit === undefined || (audience === 'other' && !isLimitShownToOthers(document.limit)) ? undefined : document.limit;
-  const ending = offered === undefined ? { runState: document.runState, ...(document.resultKind === undefined ? {} : { resultKind: document.resultKind }), ...(limit === undefined ? {} : { limit }) } : {};
+  const ending = narrowed === undefined ? { runState: document.runState, ...(document.resultKind === undefined ? {} : { resultKind: document.resultKind }), ...(limit === undefined ? {} : { limit }) } : {};
   return {
     runId: document.runId,
     ...ending,
@@ -556,7 +553,7 @@ export function createAgentRunCheckedListRoute(options: AgentRunCheckedListOptio
       }
       if (!theirs(row) || !answerable(row, nowMs)) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       const lost = { action: CHECKED_LIST_READ_ACTION, investigationId: id, resourceType: 'agent-run', resourceRef: runId };
-      if ((await withheldByPolicy(request, row.mask)) || narrowedSinceStart(request, row)) {
+      if ((await withheldByPolicy(request, row.mask)) || (await narrowedSinceStart(request, row))) {
         await recordLostAccess(request, row.sourceId, lost, { madeMasked: row.mask });
         throw new ExtensionRefusal({ code: 'NOT_FOUND' });
       }

@@ -47,7 +47,7 @@ export function createRunRecordReader(options: RunRecordOptions) {
       if (isAccessChanged(error) || isFault(error)) throw error;
       return { status: 'not-available' as const };
     }).then(decidedOf);
-    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion || narrowedSinceStart(request, row)) return { ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: row.mask };
+    if (current.status !== 'ok' || current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion ?? '') !== row.patternListVersion || current.scope.mask !== row.mask || current.scope.sourceId !== row.sourceId || options.planVersion !== row.planVersion || (await narrowedSinceStart(request, row))) return { ok: false, code: 'RECORD_NO_LONGER_VALID', madeMasked: row.mask };
     const pages = pageTotalOf(row);
     return { ok: true, runId: row.id, entries: row.entries, leads: row.leads, row, ...(pages === undefined ? {} : { pages }) };
   };
