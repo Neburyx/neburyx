@@ -4701,8 +4701,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-run-starts-with-no-version-of-access',
     edits: [{
       file: 'ee/ask/src/compose-agent.ts',
-      find: "if (policyVersion === undefined) return { status: 'not-available' };",
-      replace: '',
+      find: 'policyVersion = await request.policyVersion(bound.sourceId);',
+      replace: "policyVersion = await request.policyVersion(bound.sourceId).catch(() => 'none');",
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
@@ -4718,8 +4718,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-waiting-step-says-the-source-is-only-unavailable',
     edits: [{
       file: 'ee/ask/src/agent-run/continuation.ts',
-      find: "if (current.status !== 'ok') return { ok: false, refusal: 'access' };",
-      replace: "if (current.status !== 'ok') return { ok: false, refusal: 'unavailable' };",
+      find: "if (current.status !== 'ok') return { ok: false, refusal: 'access',",
+      replace: "if (current.status !== 'ok') return { ok: false, refusal: 'unavailable',",
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
@@ -6467,8 +6467,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-run-checked-list-keeps-figures-worked-out-over-a-withheld-element',
     edits: [{
       file: 'ee/ask/src/agent-run/checked-list.ts',
-      find: 'const whole = keysOf(calls).every((each) => display.readable.has(each));',
-      replace: 'const whole = true;',
+      find: 'const whole = !display.restricted && keysOf(calls).every((each) => display.readable.has(each));',
+      replace: 'const whole = !display.restricted;',
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
@@ -6512,7 +6512,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-lookup-is-sent-on-an-approval-made-under-another-access',
     edits: [{
       file: 'services/api/src/lookup/send.ts',
-      find: 'return approval.policyVersion === version && approval.sourceMark === mark;',
+      find: 'return sameAllowance(approval.policyVersion, version) && approval.sourceMark === mark;',
       replace: 'return approval.sourceMark === mark;',
     }],
     cases: [{

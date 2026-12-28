@@ -283,7 +283,8 @@ const draftOf = async (rig: DeliveryRig, asks: Asks, extra: readonly string[]): 
 };
 
 const theSummaryAndTheAnswerBesideIt: Sent = async (rig, asks, extra) => {
-  rig.stub.script(JSON.stringify({ sentences: [SEEN] }), '{"route":"view"}', JSON.stringify({ sentences: [SEEN] }));
+  // the draft lists the gadget first, and a sentence that names an element it does not cite states a number
+  rig.stub.script(JSON.stringify({ sentences: [{ ...SEEN, cites: ['n2'] }] }), '{"route":"view"}', JSON.stringify({ sentences: [SEEN] }));
   const summaryToken = await draftOf(rig, asks, extra);
   await asks('the turn', () => rig.turn('What is in view?', { viewElementKeys: [...VISIBLE, ...extra], summaryToken }, true));
 };

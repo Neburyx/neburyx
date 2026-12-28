@@ -1,4 +1,4 @@
-import { withheldByPolicy, type ExtensionRequest } from '@neburyx/contracts';
+import { ExtensionRefusal, withheldByPolicy, type ExtensionRequest } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { createRunRecordReader } from './agent-run/record.js';
 import { finishedRun, INVESTIGATION, PERSON, PLAN, RUN, SOURCE, storeWith } from './agent-run/checked-list-test-support.js';
@@ -39,7 +39,7 @@ describe('a stored record and the masking policy', () => {
 describe('the source of a stored record, each check of it alone', () => {
   it.each([
     ['the source is not readable', { sourceReadable: async () => false }],
-    ['the person has no version of access to the source', { policyVersion: () => Promise.resolve(undefined) }],
+    ['the person has no version of access to the source', { policyVersion: () => Promise.reject(new ExtensionRefusal({ code: 'NOT_FOUND' })) }],
   ])('is not available where %s', async (_where, over) => {
     const resolved = await resolveRecordScope({ ...requestOf(async () => false), ...over } as unknown as ExtensionRequest, INVESTIGATION, false);
     expect(resolved.status).toBe('not-available');
