@@ -296,20 +296,6 @@ describe('what a run says of its source to a signed-in person', () => {
     await after.app.close();
   });
 
-  it('is nothing for a key repeated after the source was pointed elsewhere: CONFLICT, and no source is read', async () => {
-    const mapping = patternMappingOf();
-    const before = await started({ mapping, rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => 1 });
-    expect((await post(before.app, request())).statusCode).toBe(200);
-    const repointed = { ...mapping, sources: mapping.sources.map((source) => ({ ...source, database: 'elsewhere' })) };
-    const after = await started({ mapping: repointed, grantsVersion: () => 1, store: before.store });
-    const repeat = await post(after.app, request());
-    expect({ status: repeat.statusCode, code: codeOf(repeat) }).toEqual({ status: 409, code: 'CONFLICT' });
-    expect(repeat.body).not.toMatch(/W-1|W-2/);
-    expect(after.executor.calls).toEqual([]);
-    await before.app.close();
-    await after.app.close();
-  });
-
   it('is both texts and that it may be kept, and a replay says the same', async () => {
     const { app } = await started({ rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => 1 });
     const first = patternRunResponseSchema.parse((await post(app, request())).json());

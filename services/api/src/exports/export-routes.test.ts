@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CAPABILITIES, communityDecision, exportFileSchema, exportSchema, type PolicyProvider } from '@neburyx/contracts';
+import { CAPABILITIES, communityDecision, exportFileSchema, exportRecordSchema, exportSchema, type PolicyProvider } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
 import { el, exportWebRoot, idsOf, linkRef, startExportRig, type ExportRig } from '../testing/export-rig.js';
 import { grantedOn, revealingPolicy } from '../testing/masking-policy.js';
@@ -485,7 +485,8 @@ describe('GET /v1/exports/{id} of a file the person may no longer download', () 
     const { response } = await made(rig);
     const record = exportSchema.parse(response.json());
     const events = rig.events.length;
-    expect((await rig.get(record.id)).json()).toEqual(record);
+    // the record holds none of the texts the answer that made it says of the source
+    expect(record).toMatchObject(exportRecordSchema.parse((await rig.get(record.id)).json()));
     expect(rig.events.slice(events)).toEqual([]);
     await rig.stop();
   });
