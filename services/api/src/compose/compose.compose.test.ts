@@ -445,7 +445,7 @@ describe('an upgrade by changing the image tag', () => {
 
   /** Puts the database back to before the migration of the recorded type rules: the table and its line of the history. */
   async function takeRecordTableBack(stack: Stack): Promise<void> {
-    const taken = await stack.psql("DROP TABLE recorded_type_rules; DELETE FROM kysely_migration WHERE name >= '0045'", 'neburyx_migrate');
+    const taken = await stack.psql("DROP TABLE recorded_type_rules; DELETE FROM kysely_migration WHERE name >= '0050'", 'neburyx_migrate');
     expect(taken.code, taken.stderr).toBe(0);
   }
 

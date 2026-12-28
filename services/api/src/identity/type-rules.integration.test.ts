@@ -475,7 +475,7 @@ describe('an upgrade of a database that migrate has not brought up to date', () 
   it('starts without a rule where only the table of the record is missing, is not ready, and is ready once migrate has run, without a restart', async () => {
     const database = await installed();
     await rows(database.ownerUrl, 'DROP TABLE recorded_type_rules');
-    await rows(database.ownerUrl, "DELETE FROM kysely_migration WHERE name = '0045-recorded-type-rules'");
+    await rows(database.ownerUrl, "DELETE FROM kysely_migration WHERE name = '0050-recorded-type-rules'");
     const file = written(fileText(undefined));
     const openSourceGate = (_options: SourceGateOptions): SourceGate => ({ ...testSourceGate(loadMappingFile(file), { executor: serverExecutor() }), close: () => Promise.resolve() });
     const { result, stderr } = await startApi({ DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...START_ENV }, undefined, { ...BUILD, openSourceGate, startJobRunner: () => Promise.resolve(undefined), startupProblem: () => undefined });

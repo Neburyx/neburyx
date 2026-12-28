@@ -14,8 +14,8 @@ import { hiddenSource } from '../testing/hidden-types-fixtures.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { runTypeRulesCommand } from '../type-rules/command.js';
 
-const MIGRATION = fileURLToPath(new URL('../../migrations/0045-recorded-type-rules.sql', import.meta.url));
-const BEFORE = '0043';
+const MIGRATION = fileURLToPath(new URL('../../migrations/0050-recorded-type-rules.sql', import.meta.url));
+const BEFORE = '0049';
 const RULE = { viewer: { entities: ['member'], relationships: ['OWNS'] } };
 
 let postgres: TestPostgres;

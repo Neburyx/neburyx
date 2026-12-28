@@ -163,7 +163,7 @@ describe('the rollback script of docs/audit-storage.md', () => {
     const database = await upgraded();
     await rows(database.ownerUrl, `INSERT INTO recorded_type_rules (source_id, rules) VALUES ('demo', '{"viewer": {"entities": [], "labels": [], "relationships": ["LINKS"]}}'::jsonb)`);
     const recorded = () => rows(database.ownerUrl, 'SELECT source_id, rules FROM recorded_type_rules');
-    const applied = async () => (await rows(database.ownerUrl, `SELECT name FROM kysely_migration WHERE name = '0045-recorded-type-rules'`)).length;
+    const applied = async () => (await rows(database.ownerUrl, `SELECT name FROM kysely_migration WHERE name = '0050-recorded-type-rules'`)).length;
     const before = await recorded();
     expect(await rollback(database)).toBe('rolled back');
     expect(await applied()).toBe(0);
