@@ -33,6 +33,10 @@ export const HIDDEN_ONLY: Readonly<Record<string, readonly string[]>> = {
   'POST /v1/investigations/:id/restore': ['graph.read_refs durable'],
   'POST /v1/investigations/:id/views/:viewId/restore': ['graph.read_refs durable'],
   'GET /v1/assistant/investigations/:id/thread': ['graph.read_refs durable'],
+  'GET /v1/exports/:id': ['graph.read_refs durable'],
+  'GET /v1/exports/:id/download': ['graph.read_refs durable'],
+  'GET /v1/evidence-packs/:id': ['graph.read_refs durable'],
+  'GET /v1/evidence-packs/:id/download': ['graph.read_refs durable'],
 };
 
 /** What a read by references writes of its own, for which the `graph.read_refs` of its row stands. */
@@ -153,6 +157,7 @@ const REFUSED_UNDER: Readonly<Record<string, readonly string[]>> = {
   ...under(AI_REFUSED, ['POST /v1/ask', 'POST /v1/ask/continue', 'POST /v1/assistant/turns', 'GET /v1/assistant/investigations/:id/thread', 'GET /v1/assistant/threads', 'POST /v1/assistant/threads/lookup', 'POST /v1/assistant/investigations/:id/thread/clear', 'GET /v1/investigations/:id/screenings/:screeningId', 'POST /v1/investigations/:id/draft/ai-notes']),
   ...under(OPENED, ['PUT /v1/investigations/:id', 'DELETE /v1/investigations/:id', 'POST /v1/investigations/:id/status', 'POST /v1/investigations/:id/restore', 'PUT /v1/investigations/:id/draft', 'GET /v1/investigations/:id/views', 'POST /v1/investigations/:id/views', 'PUT /v1/investigations/:id/views/:viewId', 'POST /v1/investigations/:id/views/:viewId/delete', 'POST /v1/investigations/:id/views/:viewId/restore']),
   ...under(UNMASKED, ['GET /v1/entities/:sourceId/:entityType/:stableId', 'POST /v1/entities/lookup', 'GET /v1/edges/:ref', 'GET /v1/source-links/:ref', 'POST /v1/search/entities', 'POST /v1/search/entities/more', 'POST /v1/graph/expand', 'POST /v1/graph/preview-expansion', 'POST /v1/graph/derived-neighbors', 'POST /v1/graph/coverage', 'POST /v1/graph/paths', 'POST /v1/graph/read-refs', 'POST /v1/lookup/send', 'POST /v1/patterns/run', 'POST /v1/patterns/:id/run']),
+  'GET /v1/exports/:id': ['export.download'],
   'POST /v1/summary': ['ai.case-summary.read', AI_REFUSED],
   'GET /v1/investigations/:id/draft/ai-notes': [OPENED, AI_REFUSED],
   'POST /v1/agent/investigations/:id/runs': ['agent.run.refused'],

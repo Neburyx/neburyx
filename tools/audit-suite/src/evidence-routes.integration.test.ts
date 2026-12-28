@@ -5,7 +5,7 @@ import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import type { Sent } from '../../../services/api/src/testing/installation.js';
 import { useMarkedInstallations } from './marked-installations.js';
 import { callsOf, durable, privileged, proveCall, proveWaits, waitedOn, queued, unsigned, type Call, type Calls } from './route-calls.js';
-import { documentProblems, eventProblems, type Expected } from './route-events.js';
+import { documentProblems, eventProblems, HIDDEN_ONLY, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
 
@@ -100,7 +100,7 @@ const CALLS: Calls = {
 
 describe('the evidence pack routes', () => {
   it('have a call for each row, which expects what the table says', () => {
-    expect(eventProblems(ROUTE_GROUPS.evidence.rows, CALLS, ROUTE_RULES)).toEqual([]);
+    expect(eventProblems(ROUTE_GROUPS.evidence.rows, CALLS, ROUTE_RULES, HIDDEN_ONLY)).toEqual([]);
   });
 
   it('expect, refusals included, only what the events table says, and are refused at each row', () => {

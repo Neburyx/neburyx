@@ -278,12 +278,12 @@ const CALLS: Calls = {
     ],
   },
   'GET /v1/exports/:id': {
-    success: [
-      own('by its owner', 200, [], async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}` })),
-      // the record of their own export is the application's, and holds nothing of the source: it stays theirs to see
-      lost(async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}` }), [], 200),
+    success: [own('by its owner', 200, [], async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}` }))],
+    refusal: [
+      another(async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}` })),
+      // the name and size of a file are told only where it would be handed out, so this refusal is the download's
+      lost(async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}` }), [queued('export.download', 'denied')], 403),
     ],
-    refusal: [another(async (world) => ({ method: 'GET', url: `/v1/exports/${(await exportOf(world, await openInvestigation(world))).id}` }))],
   },
   'GET /v1/exports/:id/download': {
     success: [own('by its owner', 200, [privileged('export.download')], exportDownload, holds(MARKED_PROPERTY))],

@@ -524,7 +524,7 @@ const CALLS: Calls = {
       needing('shown link', signed('a turn whose verdict is refused', 200, [durable('assistant.route'), ...FIRST_READ, durable('edge.load'), durable('assistant.overview'), durable('assistant.turn.closed', 'refused')], turnScripted(shownWithLink, '{"route":"refuse","cause":"verdict"}', cited('e1')))),
       signed('a turn that summarizes the view', 200, [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.load'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), ...READ_AGAIN, durable('ai.case-summary'), queued('ai.case-summary.closed'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')], turnScripted(shown, ROUTE_TO_W1, '{"tool":"ai-summary","values":{}}', MARKED_SUMMARY, DONE, ANSWER_OF_THE_READ)),
       signed('a turn that runs a query of the folder', 200, [durable('assistant.route'), durable('assistant.agent'), durable('ask.file_query'), durable('assistant.ask'), durable('assistant.turn.step'), durable('assistant.agent'), durable('assistant.turn.closed')], turnScripted({}, '{"route":"ask","intent":"widgetsByQuery","entities":{"id":"W-1"}}', DONE, ANSWER_OF_THE_READ)),
-      needing('heavy read', signed('a turn that stops at a heavy read', 200, [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.shared_attribute_count'), durable('assistant.ask', 'partial'), durable('assistant.turn.step', 'partial'), queued('assistant.confirmation'), durable('assistant.turn.closed')], turnScripted({}, ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ))),
+      needing('heavy read', signed('a turn that stops at a heavy read', 200, [durable('assistant.route'), durable('assistant.agent'), ...FIRST_READ, durable('entity.shared_attribute_count'), durable('assistant.ask', 'partial'), durable('assistant.turn.step', 'partial'), queued('assistant.confirmation'), durable('assistant.turn.closed')], turnScripted({ message: HEAVY_QUESTION }, ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ))),
       needing(
         'heavy read',
         signed(
@@ -534,10 +534,10 @@ const CALLS: Calls = {
           sending(async (world) => {
             const id = await openInvestigation(world);
             stub.script(ROUTE_HEAVY, DONE, ANSWER_OF_THE_READ);
-            const waits = assistantTurnAnswerSchema.parse((await ok(world, turnOf(id))).json());
+            const waits = assistantTurnAnswerSchema.parse((await ok(world, turnOf(id, { message: HEAVY_QUESTION }))).json());
             if (waits.status !== 'confirmation') throw new Error(`the turn did not wait: ${JSON.stringify(waits)}`);
             stub.script(DONE, ANSWER_OF_THE_READ);
-            return turnOf(id, { confirmation: { pendingId: waits.pendingId, plan: waits.plan, decision: 'confirm' } });
+            return turnOf(id, { message: HEAVY_QUESTION, confirmation: { pendingId: waits.pendingId, plan: waits.plan, decision: 'confirm' } });
           }),
         ),
       ),
