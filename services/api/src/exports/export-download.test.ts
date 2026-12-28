@@ -262,6 +262,21 @@ describe('GET /v1/exports/{id}/download', () => {
     await rig.stop();
   });
 
+  it('answers a policy that cannot answer for the source as a fault, keeps the file, and sends it once the policy answers', async () => {
+    let down = false;
+    const rig = await startExportRig({ policy: { ...communitySeams().policy, authorizeSource: () => Promise.resolve(down ? { allowed: false as const, reason: 'policy-unavailable' as const } : { allowed: true as const }) } });
+    const { record } = await ready(rig);
+    down = true;
+    const faulted = await rig.download(record.id);
+    expect([faulted.statusCode, faulted.json()]).toMatchObject([500, { error: { code: 'INTERNAL_ERROR' } }]);
+    expect(await rig.files.list()).toEqual([expect.any(String)]);
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'ready' });
+    expect(rig.events.filter((event) => event.action === 'export.download')).toEqual([]);
+    down = false;
+    expect((await rig.download(record.id)).statusCode).toBe(200);
+    await rig.stop();
+  });
+
   it('refuses with ACCESS_DENIED when the policy version changed since the file was made', async () => {
     let version = 1;
     const rig = await startExportRig({ grantsVersion: () => version });
