@@ -1,5 +1,6 @@
 import { meResponseSchema } from '@neburyx/contracts';
 import { expect, test, type Page } from '@playwright/test';
+import { ACCESS, readUnderAccess, withAccess } from './support/access.ts';
 import { expectInsideViewport } from './support/regions.ts';
 import { openFixture } from './support/states.ts';
 
@@ -14,16 +15,17 @@ const pill = (page: Page) => header(page).locator('.header-pill-state');
 async function signedIn(page: Page, role: 'administrator' | 'investigator' | 'viewer', caseRef: string | null = CASE_REF): Promise<void> {
   // every control the header can hold, so that the widest header is the one checked
   await page.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: { ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, agent: { available: true } } }));
+  await readUnderAccess(page);
   await page.route((url) => url.pathname === '/v1/me', async (route) => {
     const body = meResponseSchema.parse(await (await route.fetch()).json());
     const capabilities = role === 'viewer' ? ['explore'] : ['explore', 'save', 'export', 'ai'];
-    await route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'proof-1' }, body: JSON.stringify({ ...body, principal: { ...body.principal, role }, capabilities, edition: 'enterprise', identityMode: 'user_based' }) });
+    await route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'proof-1' }, body: JSON.stringify({ ...body, principal: { ...body.principal, role }, capabilities, edition: 'enterprise', identityMode: 'user_based', sources: withAccess(body.sources) }) });
   });
   await page.route((url) => /^\/v1\/investigations\/[^/]+$/.test(url.pathname), async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { investigation?: { caseRef: string | null } };
     if (body.investigation !== undefined) body.investigation.caseRef = caseRef;
-    await route.fulfill({ response, json: body });
+    await route.fulfill({ response, json: route.request().method() === 'GET' && response.ok() ? { ...body, access: ACCESS } : body });
   });
 }
 

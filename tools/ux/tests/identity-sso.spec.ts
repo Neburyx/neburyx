@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { meResponseSchema, ssoLoginRequestSchema } from '@neburyx/contracts';
+import { withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 
@@ -44,7 +45,7 @@ async function deployment(context: BrowserContext): Promise<Deployment> {
     if (state.person === undefined) return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.', retryable: false, traceId: 'ux' } }) });
     const response = await route.fetch();
     const body = meResponseSchema.parse(await response.json());
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: state.person, edition: 'enterprise', identityMode: 'sso', ...(state.noSource ? { sources: [] } : {}) }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: state.person, edition: 'enterprise', identityMode: 'sso', sources: state.noSource ? [] : withAccess(body.sources) }) });
   });
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'before' }, body: JSON.stringify({ identityMode: 'sso', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/auth/oidc/login', (route) => {

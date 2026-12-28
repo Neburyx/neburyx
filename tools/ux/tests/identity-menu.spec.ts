@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport } from './support/regions.ts';
 import { canvasOf, openWithDraft, positions } from './support/workspace.ts';
@@ -26,8 +27,8 @@ async function signedIn(context: BrowserContext, identityMode: 'user_based' | 's
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (sessions.person === undefined) return route.fulfill({ status: 401, contentType: 'application/json', body: refusal('UNAUTHENTICATED', 'Sign in to continue.') });
     const response = await route.fetch();
-    const body = (await response.json()) as { sources: unknown };
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': sessions.proof }, body: JSON.stringify({ ...body, principal: sessions.person, edition: 'enterprise', identityMode }) });
+    const body = (await response.json()) as { sources: object[] };
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': sessions.proof }, body: JSON.stringify({ ...body, principal: sessions.person, edition: 'enterprise', identityMode, sources: withAccess(body.sources) }) });
   });
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode, organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/auth/logout', (route) => {

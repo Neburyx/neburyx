@@ -1,5 +1,6 @@
 import { ERROR_TABLE, INVALID_REQUEST_ENTRIES, type ErrorCode, type InvalidRequestReason } from '@neburyx/contracts';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport } from './support/regions.ts';
 import { canvasOf, openWithDraft, positions, tabTo } from './support/workspace.ts';
@@ -41,8 +42,8 @@ async function browser(context: BrowserContext, state: Server, device: 'this' | 
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (!live()) return refusal(route, 401, 'UNAUTHENTICATED');
     const response = await route.fetch();
-    const body = (await response.json()) as { sources: unknown };
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': device === 'this' ? state.proof : 'other' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: state.mode }) });
+    const body = (await response.json()) as { sources: object[] };
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': device === 'this' ? state.proof : 'other' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: state.mode, sources: withAccess(body.sources) }) });
   });
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'before' }, body: JSON.stringify({ identityMode: state.mode, organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/me/password', (route) => {

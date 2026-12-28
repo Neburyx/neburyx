@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { ERROR_TABLE, meResponseSchema } from '@neburyx/contracts';
+import { readUnderAccess, withAccess } from './support/access.ts';
 import { canvasOf, openWithDraft } from './support/workspace.ts';
 
 const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'investigator' };
@@ -17,11 +18,12 @@ const readOf = (url: URL): boolean => /^\/v1\/investigations\/[0-9a-f-]{36}$/.te
 /** Stands for a deployment where people sign in, whose server can start refusing the read of a saved investigation. */
 async function deployment(context: BrowserContext): Promise<Server> {
   const server: Server = { refusal: undefined, reads: 0, meReads: 0 };
+  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route: Route) => {
     server.meReads++;
     const response = await route.fetch();
     const body = meResponseSchema.parse(await response.json());
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: 'user_based' }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: 'user_based', sources: withAccess(body.sources) }) });
   });
   await context.route(readOf, (route: Route) => {
     if (route.request().method() !== 'GET') return route.fallback();

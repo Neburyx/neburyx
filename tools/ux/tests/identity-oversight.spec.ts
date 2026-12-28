@@ -1,5 +1,6 @@
 import { investigationListResponseSchema, investigationResponseSchema, meResponseSchema, oversightListResponseSchema, oversightOpenResponseSchema } from '@neburyx/contracts';
 import { expect, test, type Page } from '@playwright/test';
+import { readUnderAccess, withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport, expectNoScroll } from './support/regions.ts';
 import { openFixture } from './support/states.ts';
@@ -52,8 +53,9 @@ async function deployment(page: Page, sourceState?: 'repointed' | 'removed'): Pr
     const principal = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: 'administrator' };
     // once its grant is removed they still hold another: with no source at all the whole application says so instead
     const sources = state.granted ? body.sources : body.sources.map((source) => (source.sourceId === SOURCE ? { ...source, sourceId: 'other-demo' } : source));
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'proof-1' }, body: JSON.stringify({ ...body, principal, capabilities: ['explore', 'save', 'export', 'ai'], sources, edition: 'enterprise', identityMode: 'user_based' }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'proof-1' }, body: JSON.stringify({ ...body, principal, capabilities: ['explore', 'save', 'export', 'ai'], sources: withAccess(sources), edition: 'enterprise', identityMode: 'user_based' }) });
   });
+  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/ai/status', (route) => route.fulfill({ json: { ask: { available: true }, summary: { available: true }, assistant: { available: true, messageWords: 1000, model: 'claude-sonnet-5-5' }, agent: { available: true } } }));
   await context.route((url) => url.pathname === '/v1/investigations' && url.searchParams.get('oversight') === 'true', (route) => {

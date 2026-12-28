@@ -90,6 +90,7 @@ export const ONLY_1280: readonly string[] = ['left-panel.spec.ts', 'short-canvas
 /** Specs that carry a width marker and are in neither list, each with the reason one width (or their own sizes) is enough. */
 export const EXEMPT: Readonly<Record<string, string>> = {
   'benchmark.spec.ts': 'runs in the benchmark project, at its own size',
+  'held-gate.spec.ts': 'sets 1440 × 900 and 1280 × 720 itself for its captures, and asserts words and states, not boxes',
   'deletion.spec.ts': 'sets 1280 and 1440 itself in one test',
   'draft-reload.spec.ts': 'drags from offsets of the canvas box, so the result does not depend on the width',
   'evidence-selection.spec.ts': 'clicks near the edge of the canvas box, relative to the box',

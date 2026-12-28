@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Route } from '@playwright/test';
 import { investigationResponseSchema, meResponseSchema, sourcesResponseSchema } from '@neburyx/contracts';
+import { ACCESS, readUnderAccess, withAccess } from './support/access.ts';
 import { canvasOf, openWithDraft } from './support/workspace.ts';
 
 const IDS = ['AC-1', 'AC-2', 'AC-3'];
@@ -8,17 +9,18 @@ const PERSON = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery
 
 /** Stands for a deployment where people sign in, which answers nothing stored of a source that is gone. */
 async function answersNothingStored(context: BrowserContext): Promise<void> {
+  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route: Route) => {
     const response = await route.fetch();
     const body = meResponseSchema.parse(await response.json());
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: 'user_based' }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: 'user_based', sources: withAccess(body.sources) }) });
   });
   await context.route((url) => /^\/v1\/investigations\/[0-9a-f-]{36}$/.test(url.pathname), async (route: Route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
     const read = investigationResponseSchema.parse(await response.json());
     const draft = { ...read.draft, layout: { ...read.draft.layout, nodes: [], edges: [], groups: [] }, queryContext: { ...read.draft.queryContext, loaded: { nodes: [], edges: [] }, expansions: [] } };
-    return route.fulfill({ response, json: { ...read, investigation: { ...read.investigation, title: 'Investigation', startingEntity: null }, draft } });
+    return route.fulfill({ response, json: { ...read, access: ACCESS, investigation: { ...read.investigation, title: 'Investigation', startingEntity: null }, draft } });
   });
 }
 

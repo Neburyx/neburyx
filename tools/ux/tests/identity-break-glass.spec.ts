@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { localMfaRequestSchema, meResponseSchema } from '@neburyx/contracts';
+import { withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 import { canvasOf, grabbablePoint, openWithDraft, tabTo } from './support/workspace.ts';
@@ -46,7 +47,7 @@ async function deployment(context: BrowserContext, mode: 'sso' | 'user_based' = 
     if (!state.signedIn) return route.fulfill({ status: 401, contentType: 'application/json', body: refusal('UNAUTHENTICATED', 'Sign in to continue.') });
     const response = await route.fetch();
     const body = meResponseSchema.parse(await response.json());
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: mode }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'session' }, body: JSON.stringify({ ...body, principal: PERSON, edition: 'enterprise', identityMode: mode, sources: withAccess(body.sources) }) });
   });
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) =>
     route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'before' }, body: JSON.stringify({ identityMode: mode, organization: 'Example Bank (synthetic)', syntheticData: true }) }),

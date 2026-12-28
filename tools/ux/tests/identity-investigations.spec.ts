@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { investigationListResponseSchema } from '@neburyx/contracts';
+import { withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport } from './support/regions.ts';
 
@@ -41,10 +42,10 @@ async function deployment(context: BrowserContext, role: Role, own: number): Pro
   const state: Deployment = { role, granted: true, own };
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     const response = await route.fetch();
-    const body = (await response.json()) as { sources: unknown };
+    const body = (await response.json()) as { sources: object[] };
     const principal = { id: '0198c0de-0000-7000-8000-00000000000a', displayName: 'Avery Quinn', role: state.role };
     const capabilities = state.role === 'viewer' ? ['explore'] : ['explore', 'save', 'export'];
-    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'proof-1' }, body: JSON.stringify({ ...body, principal, capabilities, sources: state.granted ? body.sources : [], edition: 'enterprise', identityMode: 'user_based' }) });
+    return route.fulfill({ headers: { 'content-type': 'application/json', 'x-neburyx-proof': 'proof-1' }, body: JSON.stringify({ ...body, principal, capabilities, sources: state.granted ? withAccess(body.sources) : [], edition: 'enterprise', identityMode: 'user_based' }) });
   });
   await context.route((url) => url.pathname === '/v1/auth/sign-in', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true }) }));
   await context.route((url) => url.pathname === '/v1/investigations', (route) => {
