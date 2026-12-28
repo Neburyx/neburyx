@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { localMfaRequestSchema, meResponseSchema } from '@neburyx/contracts';
-import { withAccess } from './support/access.ts';
+import { readUnderAccess, withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 import { canvasOf, grabbablePoint, openWithDraft, tabTo } from './support/workspace.ts';
@@ -43,6 +43,7 @@ async function deployment(context: BrowserContext, mode: 'sso' | 'user_based' = 
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replace('</head>', `<meta name="neburyx-identity" content="${mode}" /></head>`) });
   });
+  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (!state.signedIn) return route.fulfill({ status: 401, contentType: 'application/json', body: refusal('UNAUTHENTICATED', 'Sign in to continue.') });
     const response = await route.fetch();

@@ -1,6 +1,6 @@
 import { ERROR_TABLE, INVALID_REQUEST_ENTRIES, type ErrorCode, type InvalidRequestReason } from '@neburyx/contracts';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
-import { withAccess } from './support/access.ts';
+import { readUnderAccess, withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport } from './support/regions.ts';
 import { canvasOf, openWithDraft, positions, tabTo } from './support/workspace.ts';
@@ -39,6 +39,7 @@ async function browser(context: BrowserContext, state: Server, device: 'this' | 
   const live = () => (device === 'this' ? state.signedIn : state.otherDevice);
   // the routes registered later are asked first; whatever they leave is refused without a session
   await context.route((url) => url.pathname.startsWith('/v1/'), (route) => (live() ? route.fallback() : refusal(route, 401, 'UNAUTHENTICATED')));
+  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (!live()) return refusal(route, 401, 'UNAUTHENTICATED');
     const response = await route.fetch();

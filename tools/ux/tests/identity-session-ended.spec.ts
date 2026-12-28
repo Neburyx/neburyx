@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { meResponseSchema } from '@neburyx/contracts';
-import { withAccess } from './support/access.ts';
+import { readUnderAccess, withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 import { canvasOf, grabbablePoint, openWithDraft } from './support/workspace.ts';
@@ -22,6 +22,7 @@ async function deployment(context: BrowserContext): Promise<Server> {
   const server: Server = { signedIn: true, signOuts: 0 };
   // the routes registered later are asked first; whatever they leave is refused without a session
   await context.route((url) => url.pathname.startsWith('/v1/'), (route) => (server.signedIn ? route.fallback() : route.fulfill(refusal())));
+  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (!server.signedIn) return route.fulfill(refusal());
     const response = await route.fetch();

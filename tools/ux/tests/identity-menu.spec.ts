@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { withAccess } from './support/access.ts';
+import { readUnderAccess, withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport } from './support/regions.ts';
 import { canvasOf, openWithDraft, positions } from './support/workspace.ts';
@@ -24,6 +24,7 @@ const refusal = (code: string, message: string) => JSON.stringify({ error: { cod
 /** Stands for a deployment where people sign in: who is signed in, the organization and the sign-out, over the support server. */
 async function signedIn(context: BrowserContext, identityMode: 'user_based' | 'sso' = 'user_based'): Promise<Sessions> {
   const sessions: Sessions = { person: PERSON, proof: 'proof-1', signOuts: [], failing: false };
+  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (sessions.person === undefined) return route.fulfill({ status: 401, contentType: 'application/json', body: refusal('UNAUTHENTICATED', 'Sign in to continue.') });
     const response = await route.fetch();

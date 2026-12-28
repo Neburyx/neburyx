@@ -1,6 +1,6 @@
 import { investigationListResponseSchema, investigationResponseSchema, meResponseSchema, oversightListResponseSchema, oversightOpenResponseSchema } from '@neburyx/contracts';
 import { expect, test, type Page } from '@playwright/test';
-import { readUnderAccess, withAccess } from './support/access.ts';
+import { ACCESS, readUnderAccess, withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { boxOf, expectInsideViewport, expectNoScroll } from './support/regions.ts';
 import { openFixture } from './support/states.ts';
@@ -40,7 +40,7 @@ async function deployment(page: Page, sourceState?: 'repointed' | 'removed'): Pr
   const startingEntity = gone ? null : investigation.startingEntity;
   const layout = gone ? { ...read.draft.layout, nodes: [], edges: [], groups: [] } : read.draft.layout;
   const queryContext = gone ? { ...read.draft.queryContext, loaded: { nodes: [], edges: [] }, expansions: [] } : read.draft.queryContext;
-  const theirs = oversightOpenResponseSchema.parse({ investigation: { ...investigation, title, caseRef: CASE, startingEntity, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout, queryContext });
+  const theirs = oversightOpenResponseSchema.parse({ investigation: { ...investigation, title, caseRef: CASE, startingEntity, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout, queryContext, access: ACCESS });
   const state: Deployment = { granted: true, theirs: true, own: true, writes: [] };
   const context = page.context();
   page.on('request', (request) => {
