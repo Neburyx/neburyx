@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentRunContinuationResponseSchema, ERROR_TABLE, agentRunStartResponseSchema, agentRunStatusResponseSchema, askAnswerSchema, assistantTurnAnswerSchema, copyToNotesResponseSchema, entityViewKey, HEAVY_STEP_PERCENT_VARIABLE, summaryResponseSchema, savedCheckedListResponseSchema } from '@neburyx/contracts';
+import { agentRunContinuationResponseSchema, ERROR_TABLE, agentRunStartResponseSchema, agentRunStatusResponseSchema, askAnswerSchema, assistantTurnAnswerSchema, copyToNotesResponseSchema, entityViewKey, HEAVY_STEP_PERCENT_VARIABLE, summaryResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import { rows } from '../../../services/api/src/testing/database.js';
@@ -16,7 +16,7 @@ import { MARKER, marked } from '../../../services/api/src/testing/audit-markers.
 import type { Sent } from '../../../services/api/src/testing/installation.js';
 import { plainNode, plainRelationship } from '../../../services/api/src/testing/normalize-fixtures.js';
 import { fixtureList, makeWatchlistsFolder, NAMES_OF_THE_FIXTURE, removeWatchlistsFolders } from '../../../services/api/src/testing/watchlists.js';
-import { MARKED_PROPERTY, useMarkedInstallations } from './marked-installations.js';
+import { useMarkedInstallations } from './marked-installations.js';
 import { callsOf, DENIED, durable, privileged, proveCall, waitedOn, queued, settled, unsigned, type Call, type Calls, type Request, proveWaits, type Answer } from './route-calls.js';
 import { documentProblems, eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
@@ -209,6 +209,8 @@ const released = (status: number, body: object) => (answer: Answer): void => {
 };
 
 const TRACE_ID: unknown = expect.stringMatching(/./u);
+/** What the source allowed the person, which an answer says by tag. */
+const TAG: unknown = expect.stringMatching(/./u);
 
 /** A continue that is refused before any source is read. */
 const CONTINUE_REFUSED = { error: { code: 'INVALID_REQUEST', message: 'This continue is no longer valid. Ask the question again.', retryable: false, traceId: TRACE_ID, details: { reason: 'continue-invalid' } } };
@@ -366,11 +368,6 @@ const saveOf = async (world: World): Promise<Sent> => {
   return post(`${listUrl(run.id)}s`, { runId: run.url.slice(run.url.lastIndexOf('/') + 1) });
 };
 
-let held: readonly string[] = [];
-
-/** The kinds of the figures a saved checked list shows, each once. */
-const figureKinds = (answer: Answer): readonly string[] => [...new Set(savedCheckedListResponseSchema.parse(answer.json()).list.items.flatMap((item) => item.figures.map((figure) => figure.kind)))].sort();
-
 /** A cancel of a run that waits, and what it answers when the end of the run, or the expiry of its record, cannot be stored. */
 function cancelOfAWaitingRun(): Call {
   let left: { readonly world: World; readonly runId: string } | undefined;
@@ -432,7 +429,7 @@ const CALLS: Calls = {
         await world.app.sql(`UPDATE users SET role = 'viewer' WHERE id = $1`, [world.session.userId]);
         return ask;
       })),
-      needing('model down', { ...signed('with the model failing', 200, [durable('ask.classify', 'failed'), durable('ask.question', 'refused')], sending(async () => ask), (answer) => expect(answer.json()).toMatchObject({ refused: { cause: 'model-failed' } })), unrecorded: { 'ask.question refused': released(200, { refused: { cause: 'model-failed', sentence: 'The model could not process this question. Nothing was run.' } }) } }),
+      needing('model down', { ...signed('with the model failing', 200, [durable('ask.classify', 'failed'), durable('ask.question', 'refused')], sending(async () => ask), (answer) => expect(answer.json()).toMatchObject({ refused: { cause: 'model-failed' } })), unrecorded: { 'ask.question refused': released(200, { refused: { cause: 'model-failed', sentence: 'The model could not process this question. Nothing was run.' }, reusable: true, sourceTag: TAG, allowanceTag: TAG }) } }),
     ],
   },
   'POST /v1/ask/continue': {
@@ -757,7 +754,7 @@ const CALLS: Calls = {
   'POST /v1/investigations/:id/checked-lists': {
     success: [signed('of a finished run', 201, [...FIRST_READ, privileged('checked-list.save')], sending(saveOf))],
     refusal: [
-      lost(409, [queued('checked-list.save.refused', 'denied')], saveOf),
+      lost(404, [queued('checked-list.save.refused', 'denied')], saveOf),
       signed(
         'of a list that is already saved',
         409,
@@ -786,22 +783,11 @@ const CALLS: Calls = {
       ),
     ],
     refusal: [
-      // a list saved before the grant was lost is still shown, as a stale one with nothing read, and the loss is recorded beside it
-      {
-        ...lost(200, [queued('checked-list.read', 'denied'), durable('checked-list.read')], async (world) => {
-          const save = await saveOf(world);
-          await ok(world, save);
-          const shown = get(save.url.slice(0, -1));
-          held = figureKinds(await ok(world, shown));
-          return shown;
-        }),
-        // the list had figures read from the source, and only those of the run's own settings are still shown
-        answered: (answer) => {
-          expect(held.filter((kind) => kind !== 'fixed')).not.toEqual([]);
-          expect(figureKinds(answer)).toEqual(held.filter((kind) => kind === 'fixed'));
-          expect(answer.body).not.toContain(MARKED_PROPERTY);
-        },
-      },
+      lost(404, [queued('checked-list.read', 'denied')], async (world) => {
+        const save = await saveOf(world);
+        await ok(world, save);
+        return get(save.url.slice(0, -1));
+      }),
       signed('of an investigation with no list', 404, [], sending(async (world) => get(listUrl(await openInvestigation(world))))),
       unsigned('GET', listUrl(NO_ID)),
       agentOff(async (world) => get(listUrl(await openInvestigation(world)))),
