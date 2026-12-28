@@ -548,9 +548,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       if (listed === undefined) return [];
       const { decision: held, confirmed } = listed;
       const source = mapping.sources.find((candidate) => candidate.id === sourceId);
-      // no tag where the record does not bear the rules out: nothing the page holds of the source is then confirmed
-      const mark = held === undefined || !confirmed ? undefined : accessTags.markOf(principal.id, held, source);
-      const tags = accessTags.tagsOf(principal, sourceId, held, source === undefined ? undefined : identityHashOf(source));
+      // where the record does not bear the rules out, nothing the page holds of the source is confirmed: it says of it what it says where no decision was made
+      const standing = confirmed ? held : undefined;
+      const mark = standing === undefined ? undefined : accessTags.markOf(principal.id, standing, source);
+      const tags = accessTags.tagsOf(principal, sourceId, standing, source === undefined ? undefined : identityHashOf(source));
       // with no decision nothing is offered: no right to values, and they are drawn masked
       const allowed = { viewSensitive: held?.sensitiveGrant === true, maskedByPolicy: held?.maskSensitive !== false, canReveal: held?.mayReveal === true };
       return [{ sourceId, ...allowed, synthetic, ...(mark === undefined ? {} : { access: mark.access }), ...tags }];

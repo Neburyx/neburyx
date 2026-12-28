@@ -1,4 +1,4 @@
-import { draftWriteResponseSchema, errorResponseSchema, exportSchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, ownedViewListResponseSchema, saveViewResponseSchema, savedPatternSchema, sourcesResponseSchema, type Investigation, type ProfileExtension } from '@neburyx/contracts';
+import { draftWriteResponseSchema, errorResponseSchema, exportSchema, investigationListResponseSchema, investigationResponseSchema, meResponseSchema, ownedViewListResponseSchema, saveViewResponseSchema, savedPatternSchema, sourcesResponseSchema, type Investigation, type MeResponse, type ProfileExtension } from '@neburyx/contracts';
 import { createReadAiNotesRoute } from '@neburyx/ee-ask';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { describe, expect, it, vi } from 'vitest';
@@ -313,23 +313,29 @@ describe('what names several sources while the record holds other rules for one'
     return { sources: Object.fromEntries(meResponseSchema.parse(response.json()).sources.map((source) => [source.sourceId, source])), headers: response.headers };
   };
 
-  it.each(ONE_SOURCE)('keeps the source on /v1/me with no access tag where %s, and gives the other source its tag as before', async (_why, change) => {
+  /** What the page holds of a source is confirmed by these texts. */
+  const textsOf = (source: MeResponse['sources'][number] | undefined) => [typeof source?.access, typeof source?.allowanceTag, typeof source?.sourceTag, source?.reusable];
+  const CONFIRMED = ['string', 'string', 'string', true];
+  const UNCONFIRMED = ['undefined', 'undefined', 'undefined', false];
+
+  it.each(ONE_SOURCE)('keeps the source on /v1/me with no text of it and not to be kept where %s, and gives the other source its texts as before', async (_why, change) => {
     const { rig, record } = await running();
     const before = await meOf(rig);
-    expect(BOTH.map((id) => typeof before.sources[id]?.access)).toEqual(['string', 'string']);
+    expect(BOTH.map((id) => textsOf(before.sources[id]))).toEqual([CONFIRMED, CONFIRMED]);
 
     record[change]();
-    const { access: _access, ...untagged } = before.sources['demo'] ?? {};
-    expect((await meOf(rig)).sources).toEqual({ demo: untagged, second: before.sources['second'] });
+    const { access: _access, allowanceTag: _allowance, sourceTag: _source, ...held } = before.sources['demo'] ?? {};
+    expect((await meOf(rig)).sources).toEqual({ demo: { ...held, reusable: false }, second: before.sources['second'] });
     record.restore();
     expect((await meOf(rig)).sources).toEqual(before.sources);
     await rig.stop();
   });
 
-  it('answers /v1/me with no access tag for any source while the record cannot be read at all', async () => {
+  it('answers /v1/me with no text of any source and none to be kept while the record cannot be read at all', async () => {
     const { rig, record } = await running();
     record.fail();
-    expect(Object.values((await meOf(rig)).sources).map((source) => [source.sourceId, source.access])).toEqual([['demo', undefined], ['second', undefined]]);
+    const { sources } = await meOf(rig);
+    expect(BOTH.map((id) => textsOf(sources[id]))).toEqual([UNCONFIRMED, UNCONFIRMED]);
     await rig.stop();
   });
 

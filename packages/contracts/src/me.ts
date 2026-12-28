@@ -18,9 +18,9 @@ export const permittedSourceSchema = z.strictObject({
   /** Whether the person may turn masking off on this source, which they ask for on each request. Saying so permits nothing. */
   canReveal: z.boolean(),
   synthetic: z.boolean(),
-  /** For a signed-in person: what was read of this source under another text is not to be reused. Absent where the server cannot confirm its type rules for the source. */
+  /** For a signed-in person: what was read of this source under another text is not to be reused. */
   access: accessTagSchema.optional(),
-  /** A source whose decision cannot be made is listed all the same, with no text, not to be kept, and nothing offered on it. */
+  /** A source whose decision cannot be made is listed all the same, with no text, not to be kept, and nothing offered on it. One whose type rules the server cannot confirm has no text either and is not to be kept. */
   ...answerTagFields,
 });
 
