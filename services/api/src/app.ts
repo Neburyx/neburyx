@@ -202,8 +202,8 @@ const profileParamsSchema = z.strictObject({ id: z.string() });
 /** A version in `If-Match` is the quoted integer the `ETag` of the same resource carried. */
 const ifMatchSchema = z.string().regex(/^"[1-9][0-9]{0,9}"$/).transform((tag) => Number(tag.slice(1, -1)));
 
-/** The draft is two documents of at most `MAX_DRAFT_DOCUMENT_BYTES` each, so a body may hold twice that and its envelope. */
-const DRAFT_BODY_LIMIT = 2 * MAX_DRAFT_DOCUMENT_BYTES + 4096;
+/** The draft is two documents, each at most twice `MAX_DRAFT_DOCUMENT_BYTES` where the stored one is already past it, so a body may hold four times that and its envelope. */
+const DRAFT_BODY_LIMIT = 4 * MAX_DRAFT_DOCUMENT_BYTES + 4096;
 /** An export names the items it holds by reference, in a body of at most one megabyte. */
 const EXPORT_BODY_LIMIT = 1_048_576;
 const NO_AUDIT_COUNTS = (): AuditCounts => ({ written: 0, failed: 0, dropped: 0, queued: 0 });

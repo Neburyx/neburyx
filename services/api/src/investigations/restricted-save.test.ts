@@ -482,6 +482,29 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     expect(after.queryContext.expansions.map((expansion) => expansion.from.id)).toContain(ids[0]);
   });
 
+  it('lets a person nothing is hidden from save back a draft that what was kept left past the limit', async () => {
+    const work = await saved(words);
+    const large = (t: string, id: string) => filled({ t, id }, 600_000);
+    const before = await on(work, words, {});
+    expect((await before.save(await before.read(), withExpansions(large(words.hidden, 'S-900')))).statusCode).toBe(200);
+    await before.app.close();
+    const under = await on(work, words, restriction);
+    expect((await under.save(await under.read(), withExpansions(large(words.plain, 'P-1')))).statusCode).toBe(200);
+    // the room of what was kept is not theirs: what they send is held to the limit
+    expect(errorOf(await under.save(await under.read(), withExpansions(large(words.plain, 'P-1'), large(words.plain, 'P-2'))))).toMatchObject({ code: 'INVALID_REQUEST' });
+    await under.app.close();
+    const after = await on(work, words, {});
+    const from = await after.read();
+    expect(Buffer.byteLength(JSON.stringify(from.draft.queryContext))).toBeGreaterThan(MAX_DRAFT_DOCUMENT_BYTES);
+    expect((await after.save(from)).statusCode).toBe(200);
+    const again = await after.read();
+    expect(again.draft.queryContext).toEqual(from.draft.queryContext);
+    const unchanged = after.stored();
+    expect(errorOf(await after.save(again, withExpansions(large(words.plain, 'P-1'), large(words.plain, 'P-2'), large(words.plain, 'I-1'), large(words.hidden, 'S-900'))))).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(after.stored()).toEqual(unchanged);
+    await after.app.close();
+  });
+
   it('takes a time window they set over a stored one they were not shown', async () => {
     const work = await saved(words);
     const unrestricted = await on(work, words, {});

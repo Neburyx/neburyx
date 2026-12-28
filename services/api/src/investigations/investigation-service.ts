@@ -576,8 +576,14 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       const given = restricted === undefined ? draft : { layout: restricted.layout(draft.layout), queryContext: restricted.queryContext(draft.queryContext) };
       let documents: Documents = { layout: deps.references.storedLayout(sourceId, given.layout), queryContext: deps.references.storedQueryContext(sourceId, given.queryContext) };
       // judged on what was sent alone: what is kept beside it for a person something is hidden from has room of its own, and never changes the answer
-      const judged = restricted === undefined ? [documents.layout, documents.queryContext] : [draft.layout, draft.queryContext, documents.layout, documents.queryContext];
-      if (judged.some((document) => Buffer.byteLength(JSON.stringify(document)) > MAX_DRAFT_DOCUMENT_BYTES)) throw new AppError('INVALID_REQUEST');
+      // what was kept can leave a stored document past the limit, and a person nothing is hidden from is shown all of it, so they can save it back
+      const before = documentsOf(stored.draft);
+      const bytesOf = (document: unknown) => Buffer.byteLength(JSON.stringify(document));
+      const overLimit = (part: keyof Documents): boolean => {
+        const limit = (restricted === undefined && bytesOf(before[part]) > MAX_DRAFT_DOCUMENT_BYTES ? 2 : 1) * MAX_DRAFT_DOCUMENT_BYTES;
+        return (restricted === undefined ? [documents[part]] : [draft[part], documents[part]]).some((document) => bytesOf(document) > limit);
+      };
+      if (overLimit('layout') || overLimit('queryContext')) throw new AppError('INVALID_REQUEST');
       let basis: string | undefined;
       if (mark !== undefined && draft.basis !== undefined) {
         // the version is judged first, so that a stale save reads nothing
