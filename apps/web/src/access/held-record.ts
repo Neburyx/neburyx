@@ -16,10 +16,10 @@ export const tagsKeyOf = (under: HeldUnder | undefined): string | undefined => (
 /** How something held stands: made under today's access, under another, against another source, never to be compared (`unresolved`), or not known for now. */
 export type Standing = 'current' | 'changed' | 'repointed' | 'unresolved' | 'unchecked';
 
-/** Whether a standing says that what was made may no longer be shown at all. */
 /** Whether a reading of the record lists the source with no access to compare, which is how it shows that the server could decide none. */
 export const listsNoAccess = (me: MeResponse, sourceId: string): boolean => me.sources.some((source) => source.sourceId === sourceId && source.access === undefined);
 
+/** Whether a standing says that what was made may no longer be shown at all. */
 export const isOutOfDate = (standing: Standing | 'checking'): standing is 'changed' | 'repointed' | 'unresolved' => standing === 'changed' || standing === 'repointed' || standing === 'unresolved';
 
 /** The person's record as read last: `me` is `undefined` before the first answer and where none is bound, `failed` says that the newest read of it did not answer. */

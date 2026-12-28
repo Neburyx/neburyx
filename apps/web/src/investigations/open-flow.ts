@@ -123,13 +123,15 @@ function openSavedLayout(state: ClientState, read: InvestigationResponse, save: 
 
 /**
  * Where a request about a held investigation failed, its failure says nothing of the access where the server could decide none, which it answers as a fault or as no such investigation: then the record,
- * read again, lists the source with no access, the outcome says the source did not answer and what is held stays. Nothing otherwise.
+ * read again, lists the source with no access, the outcome says the source did not answer, and where it cannot be read, it is that failure; either way what is held stays. Nothing otherwise.
  */
 async function uncheckedOutcome(state: ClientState, id: string, context: OpenContext, signal: AbortSignal | undefined): Promise<OpenOutcome | undefined> {
   const sourceId = state.sourceOfInvestigation(id);
   if (context.signedIn !== true || context.readMe === undefined || sourceId === undefined || signal?.aborted === true) return undefined;
   const me = await context.readMe();
-  return me.ok && listsNoAccess(me.value, sourceId) ? failedIn(sourceId, SOURCE_UNCHECKED) : undefined;
+  // a record that cannot be read says nothing either way, so the failure is not taken as a decision
+  if (!me.ok) return failedIn(sourceId, me.failure);
+  return listsNoAccess(me.value, sourceId) ? failedIn(sourceId, SOURCE_UNCHECKED) : undefined;
 }
 
 /** What the session holds of the investigation, shown again, unless the page was left meanwhile; nothing when it holds none. */

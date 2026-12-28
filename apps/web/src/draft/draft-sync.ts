@@ -381,8 +381,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   }
 
   /**
-   * Sends one write. A signed-in person's write is answered as of no such investigation also where the server can decide no access: where the record, read again, then lists the source with none, the
-   * answer is a failure that keeps the write to be sent again, and nothing held is dropped.
+   * Sends one write. A signed-in person's write is answered as of no such investigation also where the server can decide no access: that answer stands only where the record, read again, was read and
+   * does not list the source with none. Otherwise it is a failure that keeps the write to be sent again, and nothing held is dropped.
    */
   async function send(id: string, session: Session, body: DraftWriteRequest, sending?: Parameters<ApiClient['saveDraft']>[3]): ReturnType<ApiClient['saveDraft']> {
     const result = await (sending === undefined ? client.saveDraft(id, session.version, sentOf(session, body)) : client.saveDraft(id, session.version, sentOf(session, body), sending));
@@ -391,7 +391,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     const sourceId = state.sourceOfInvestigation(id);
     if (!access.watched() || sourceId === undefined) return result;
     const me = await access.read();
-    return me.ok && listsNoAccess(me.value, sourceId) ? { ok: false, failure: SOURCE_UNCHECKED } : result;
+    return me.ok && !listsNoAccess(me.value, sourceId) ? result : { ok: false, failure: SOURCE_UNCHECKED };
   }
 
   async function attempt(keepalive: boolean): Promise<WriteResult> {

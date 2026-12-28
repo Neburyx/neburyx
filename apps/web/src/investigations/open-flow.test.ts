@@ -515,6 +515,25 @@ describe('opening again an investigation the session holds, for a signed-in pers
     expect(state.presentation.view.getState().hidden.size).toBe(1);
   });
 
+  it('keeps a held investigation whose read is answered as not found while the record cannot be read', async () => {
+    let record: ApiResult<MeResponse> = recordOf('first');
+    let fails = false;
+    const { client: base } = knowing([A]);
+    const answering = tagged(base, () => ({ access: 'first', reusable: true }));
+    const client: ApiClient = { ...answering, getInvestigation: async (id, signal) => (fails ? { ok: false, failure: { code: 'NOT_FOUND', message: 'x', retryable: false, traceId: 't' } } : answering.getInvestigation(id, signal)) };
+    const context = { ...SIGNED, readMe: async () => record };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, context);
+
+    record = { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } };
+    fails = true;
+    expect(await openById(client, state, INVESTIGATION_A, context)).toMatchObject({ kind: 'failed', failure: { code: 'NETWORK_UNAVAILABLE' } });
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
+    record = recordOf('first');
+    expect(await openById(client, state, INVESTIGATION_A, context)).toMatchObject({ kind: 'failed', failure: { code: 'NOT_FOUND' } });
+    expect(state.holds(INVESTIGATION_A)).toBe(false);
+  });
+
   it('opens a removed source whose grant is held, though the record no longer names it', async () => {
     const removed = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1', { sourceState: 'removed' }), node: A.node };
     const { client, calls } = knowing([removed]);

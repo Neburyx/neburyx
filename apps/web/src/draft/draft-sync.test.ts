@@ -1,4 +1,4 @@
-import type { DraftWriteRequest, DraftWriteResponse } from '@neburyx/contracts';
+import type { DraftWriteRequest, DraftWriteResponse, MeResponse } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { heldAccessOf, type Bound } from '../access/held-record.js';
 import { SOURCE_UNCHECKED, type ApiFailure, type ApiResult } from '../api/client.js';
@@ -66,15 +66,17 @@ afterEach(() => vi.useRealTimers());
 
 describe('a write answered as of no such investigation, for a signed-in person', () => {
   /** A rig whose record lists the source with no access to compare, as it does where the server can decide none. */
-  function undecided(answers: (call: number) => ApiResult<DraftWriteResponse>) {
+  function undecided(answers: (call: number) => ApiResult<DraftWriteResponse>, record: ApiResult<MeResponse> = { ok: true, value: me({ identityMode: 'user_based' }) }) {
     const made = rig(answers, false);
-    (heldAccessOf(made.state) as Bound).bind(async () => ({ ok: true, value: me({ identityMode: 'user_based' }) }));
+    (heldAccessOf(made.state) as Bound).bind(async () => record);
     made.sync.adopt(ID, { version: 1, notes: null, basedOnViewId: null, basis: 'b1', writable: true });
     return made;
   }
 
-  it('keeps the draft and sends it again where the record lists the source with no access', async () => {
-    const { writes, state, move } = undecided((call) => (call === 1 ? GONE : OK(2)));
+  const UNREADABLE: ApiResult<MeResponse> = { ok: false, failure: { code: 'NETWORK_UNAVAILABLE' } };
+
+  it.each([['lists the source with no access', undefined], ['cannot be read', UNREADABLE]])('keeps the draft and sends it again where the record %s', async (_what, record) => {
+    const { writes, state, move } = undecided((call) => (call === 1 ? GONE : OK(2)), record);
     move(4);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
     expect(writes).toHaveLength(1);
@@ -84,8 +86,8 @@ describe('a write answered as of no such investigation, for a signed-in person',
     expect(writes[1]?.body).toEqual(writes[0]?.body);
   });
 
-  it('keeps one sent as the investigation is left, and says the source did not answer to the open that waits for it', async () => {
-    const { state, sync, move } = undecided(() => GONE);
+  it.each([['lists the source with no access', undefined], ['cannot be read', UNREADABLE]])('keeps one sent as the investigation is left, and fails the open that waits for it, where the record %s', async (_what, record) => {
+    const { state, sync, move } = undecided(() => GONE, record);
     move(4);
     state.conceal(ID);
     await vi.advanceTimersByTimeAsync(0);
