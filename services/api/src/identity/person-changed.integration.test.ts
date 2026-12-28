@@ -2,14 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { investigationResponseSchema, openInvestigationResponseSchema, pathSegmentOf, savedPatternSchema, summaryResponseSchema, SYSTEM_ACTOR_ID, type ProfileExtension } from '@neburyx/contracts';
+import { agentPlanResponseSchema, entityViewKey, investigationResponseSchema, MAX_READ_REFS, openInvestigationResponseSchema, pathSegmentOf, savedPatternSchema, summaryResponseSchema, SYSTEM_ACTOR_ID, type ProfileExtension } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import type { LightMyRequestResponse } from 'fastify';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createLookupTransport } from '../lookup/transport.js';
 import { startModelStub } from '../testing/ai-delivery-rig.js';
-import { DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
+import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
+import { DONE, ROUTE_TO_W1 } from '../testing/ai-delivery-paths.js';
 import { entityRows } from '../testing/entity-fixtures.js';
 import { useInstallations, type Installation, type Sent, type Session } from '../testing/installation.js';
 import { LOOKUP_HOST, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
@@ -19,6 +20,7 @@ import { plainNode } from '../testing/normalize-fixtures.js';
 /**
  * A change of the person between two reads of one request, over the product's own sign-in, sessions and role policy on Postgres. The change is made by the database itself, in a trigger on the record of an event the
  * request writes on its way, so that it lands after the request has begun and read, and before it answers.
+ * For a case summary whose one model call is its last, the change is made while the stand-in of the model service holds that call's reply.
  */
 const install = useInstallations({ forgetCodeStatement: 'UPDATE local_credentials SET totp_last_step = NULL WHERE user_id = $1' });
 
@@ -27,6 +29,7 @@ const closers: (() => Promise<void>)[] = [];
 afterAll(async () => {
   for (const close of closers.reverse()) await close();
   removeLookupFolders();
+  removeAskFolders();
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -46,6 +49,14 @@ const unshared = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => {
 const EMAIL = 'ivo.lowe@example.test';
 const PERSONAL_DATA = [{ type: 'widget', label: 'Widget', stable_id: 'widgetId', pii: [{ property: 'email', class: 'email' }] }, { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' }];
 const withEmail = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => (call.templateId === 'entity-load' ? Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1', email: EMAIL }))) : undefined);
+
+/** The intents of the source's folder: the one the scripted route names, and one whose read is heavy where the source says so. */
+const INTENTS = {
+  widgetById: { parameters: ['id'], template: 'entity', settings: { ref: { entityType: 'widget', stableId: '$id' } } },
+  sharedGizmo: { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'gizmo', via: 'LINKS' } },
+};
+/** A draft that cites the one element these requests send. */
+const DRAFT = JSON.stringify({ sentences: [{ text: ANSWER_TEXT, cites: ['n1'] }] });
 
 type Change = 'withdrawn' | 'role' | 'disabled';
 const CHANGES: readonly Change[] = ['withdrawn', 'role', 'disabled'];
@@ -234,7 +245,7 @@ async function withModel(options: Parameters<typeof install>[1] = {}) {
   const tokenKey = join(folder, `token-${randomUUID()}.key`);
   writeFileSync(tokenKey, `${'7'.repeat(64)}\n`);
   chmodSync(tokenKey, 0o600);
-  const of = await held({ ...options, enterprise: { modelBaseUrl: stub.url }, env: { NEBURYX_SUMMARY_TOKEN_KEY_FILE: tokenKey, NEBURYX_ASK_MAX_RETRIES: '0', ...options.env } });
+  const of = await held({ ...options, enterprise: { modelBaseUrl: stub.url }, env: { NEBURYX_SUMMARY_TOKEN_KEY_FILE: tokenKey, NEBURYX_ASK_MAX_RETRIES: '0', NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS), ...options.env } });
   return { ...of, stub, investigation: await opened(of) };
 }
 type WithModel = Awaited<ReturnType<typeof withModel>>;
@@ -249,12 +260,12 @@ const STREAMED: Readonly<Record<Change, string>> = { withdrawn: 'NOT_FOUND', rol
 describe('the AI answers of a person who changes while one is made', () => {
   it('send the model nothing more of a case summary, and keep no draft', async () => {
     const of = await withModel();
-    of.stub.script(SUMMARY);
+    of.stub.script(DRAFT);
     expect((await of.call(summaryOf(of))).statusCode).toBe(200);
     for (const change of CHANGES) {
       const sent = of.stub.bodies.length;
-      await of.change('graph.read_refs', change);
-      of.stub.script(SUMMARY);
+      await of.change('ai.case-summary.read', change);
+      of.stub.script(DRAFT);
       const answer = await of.call(summaryOf(of));
       expect(await of.changed()).toBe(true);
       expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
@@ -264,11 +275,35 @@ describe('the AI answers of a person who changes while one is made', () => {
     }
   });
 
+  it('keep no draft, no reply text and no values of a case summary whose access changed while its last model call was out', async () => {
+    const of = await withModel();
+    const calls = (answer: LightMyRequestResponse) =>
+      of.installation.sql('SELECT c.reply_text, c.values_text FROM summary_run_calls c JOIN summary_runs r ON r.id = c.run_id WHERE r.trace_id = $1', [String(answer.headers['x-trace-id'])]);
+    const closed = (answer: LightMyRequestResponse) => of.installation.sql("SELECT result, detail->'summary'->>'outcome' AS outcome FROM audit_events WHERE trace_id = $1 AND action = 'ai.case-summary.closed'", [String(answer.headers['x-trace-id'])]);
+    const before = of.stub.bodies.length;
+    of.stub.script(DRAFT);
+    const given = await of.call(summaryOf(of));
+    expect(given.statusCode, given.body).toBe(200);
+    expect(of.stub.bodies.length, 'a draft of one call').toBe(before + 1);
+    await vi.waitFor(async () => expect(await calls(given)).toEqual([{ reply_text: expect.any(String), values_text: expect.stringMatching(/./) }]));
+    for (const change of CHANGES) {
+      of.stub.script(DRAFT);
+      of.stub.duringNext(() => of.installation.sql(statementOf(change, of.person.userId)));
+      const answer = await of.call(summaryOf(of));
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
+      expect(answer.body).not.toContain('summaryToken');
+      await vi.waitFor(async () => expect(await closed(answer), change).toEqual([{ result: 'refused', outcome: 'access-changed' }]));
+      // the values were stored before the call that was sent, which is what the record says of it
+      await vi.waitFor(async () => expect(await calls(answer), change).toEqual([{ reply_text: null, values_text: expect.stringMatching(/./) }]));
+      await of.restore();
+    }
+  });
+
   it('copy nothing into the AI notes', async () => {
     const of = await withModel();
     const version = async () => investigationResponseSchema.parse((await of.call({ method: 'GET', url: `/v1/investigations/${of.investigation}` })).json()).draft.version;
     for (const change of CHANGES) {
-      of.stub.script(SUMMARY);
+      of.stub.script(DRAFT);
       const drafted = summaryResponseSchema.parse((await of.call(summaryOf(of))).json());
       if (drafted.status !== 'ok') throw new Error('the summary was not drafted');
       const before = await version();
@@ -309,6 +344,37 @@ describe('the AI answers of a person who changes while one is made', () => {
     }
   });
 
+  it('keep no reply text and no answered turn of an assistant turn whose access changed as it was being closed', async () => {
+    const of = await withModel();
+    const threads = async () => (await of.installation.sql('SELECT id FROM assistant_turns')).length;
+    const replies = async (answer: LightMyRequestResponse) =>
+      (await of.installation.sql('SELECT c.reply_text FROM assistant_run_calls c JOIN assistant_runs r ON r.id = c.run_id WHERE r.trace_id = $1 AND c.reply_text IS NOT NULL', [String(answer.headers['x-trace-id'])])).length;
+    const turn = async () => {
+      of.stub.script(ROUTE_TO_W1, DONE, ANSWER);
+      return of.call(turnOf(of));
+    };
+    // records are written in the order they were queued, so once the row of a later turn is there nothing of the earlier one is still to come
+    let kept = 0;
+    const later = async () => {
+      const answer = await turn();
+      expect(answer.statusCode, answer.body).toBe(200);
+      kept += 1;
+      await vi.waitFor(async () => expect(await threads()).toBe(kept));
+      return answer;
+    };
+    const given = await later();
+    await vi.waitFor(async () => expect(await replies(given)).toBeGreaterThan(0));
+    for (const change of CHANGES) {
+      await of.change('assistant.turn.closed', change);
+      const answer = await turn();
+      expect(await of.changed()).toBe(true);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
+      await of.restore();
+      await later();
+      expect(await replies(answer), change).toBe(0);
+    }
+  });
+
   it('stream nothing more to a person who changed, whether at the last model call or earlier, and close an earlier one as refused', async () => {
     const of = await withModel();
     const streamed = async () => {
@@ -337,6 +403,117 @@ describe('the AI answers of a person who changes while one is made', () => {
       expect(await closingOf(of, early), change).toEqual([{ result: 'failed', kind: KIND[change] }]);
       await of.restore();
     }
+  });
+});
+
+/** A source whose shared attribute is so widely shared that a question about it stops to be confirmed, and then answers like the preset's. */
+const heavy = (call: ExecuteCall): Promise<ExecuteOutcome> | undefined =>
+  call.templateId === 'shared-attribute-count' ? Promise.resolve({ status: 'rows', rows: [{ matches: 1_000_000, anchorBounded: false, skipped: false }] }) : unshared(call);
+
+describe('the answers of Ask to a person who changes while the source is read', () => {
+  const recorded = (of: Held, answer: LightMyRequestResponse, action: string) => of.installation.sql('SELECT result FROM audit_events WHERE trace_id = $1 AND action = $2', [String(answer.headers['x-trace-id']), action]);
+
+  it('release nothing of a question or of a continued question, and record neither as answered', async () => {
+    const stub = await startModelStub();
+    closers.push(() => stub.close());
+    const of = await held({ respond: heavy, enterprise: { modelBaseUrl: stub.url }, env: { NEBURYX_ASK_MAPPING_FOLDER: makeAskFolder(['demo'], INTENTS), NEBURYX_ASK_MAX_RETRIES: '0' } });
+    const question = (intent: string): Sent => {
+      stub.script(`{"intent":"${intent}","entities":{"id":"W-1"}}`);
+      return post('/v1/ask', { sourceId: 'demo', question: 'What of widget W-1?' });
+    };
+    // a token is bound to the access it was given under, so every continue asks for one of its own
+    const continued = async (): Promise<Sent> => {
+      const stopped = await of.call(question('sharedGizmo'));
+      const token = (stopped.json() as { readonly answered?: { readonly continueToken?: string } }).answered?.continueToken;
+      expect(token, stopped.body).toEqual(expect.any(String));
+      return post('/v1/ask/continue', { sourceId: 'demo', intent: 'sharedGizmo', entities: { id: 'W-1' }, continueToken: token });
+    };
+    const cases = [
+      { name: 'ask', action: 'ask.question', read: 'entity.load', sent: () => Promise.resolve(question('widgetById')) },
+      { name: 'continue', action: 'ask.continue', read: 'entity.shared_attribute_run', sent: continued },
+    ];
+    for (const { name, action, read, sent } of cases) {
+      const given = await of.call(await sent());
+      expect(given.statusCode, `${name}: ${given.body}`).toBe(200);
+      for (const change of CHANGES) {
+        const label = `${name} with ${change}`;
+        const armed = await sent();
+        await of.change(read, change);
+        const answer = await of.call(armed);
+        expect(await of.changed(), `${label}: the change was made`).toBe(true);
+        expect(shapeOf(answer), `${label}: ${answer.body}`).toEqual(USUAL[change]);
+        await vi.waitFor(async () => expect(await recorded(of, answer, action), label).toContainEqual({ result: 'refused' }));
+        expect(await recorded(of, answer, action), label).not.toContainEqual({ result: 'success' });
+        await of.restore();
+      }
+    }
+  });
+});
+
+/** A finished run of the person with more keys than one read takes, bound to what a run started now would be bound to. */
+async function finishedRun(of: WithModel): Promise<string> {
+  const captured = await of.call(post(`/v1/investigations/${of.investigation}/evidence-packs`, { entities: [IN_DEMO] }, true));
+  expect(captured.statusCode, captured.body).toBeLessThan(300);
+  const [pack] = await of.installation.sql('SELECT policy_version FROM evidence_packs LIMIT 1');
+  const plan = agentPlanResponseSchema.parse((await of.call({ method: 'GET', url: '/v1/agent/plan' })).json());
+  const references = Array.from({ length: MAX_READ_REFS + 1 }, (_, at) => entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: `W-${at + 1}` }));
+  const entry = { stepId: 'step-1', stepKey: 'read-selection', tool: 'a_tool', kind: 'read', outcome: 'ok', coverage: ['exact'], cost: { reads: 1, pages: 1, rows: 1, timeMs: 3 }, references };
+  const runId = randomUUID();
+  await of.installation.sql(
+    `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, pattern_list_version, state, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, started_at, deadline_at, ended_at, expires_at, owner_id, lease_until, step_summary, steps, usage_steps, completed_calls, released)
+     VALUES ($1, $2, $3, 'demo', true, $4, $5, $6, $7, 'finished', 100, 60000, 10, 1000, 1000, now(), now() + interval '1 minute', now(), now() + interval '1 hour', $8, now(), $9::jsonb, $10::jsonb, 1, 1, true)`,
+    [runId, of.person.userId, of.investigation, pack?.['policy_version'], of.installation.versions.mapping, plan.version, of.installation.versions.patterns, randomUUID(), JSON.stringify([{ key: 'read-selection', producesLeads: false, state: 'done' }]), JSON.stringify([entry])],
+  );
+  return runId;
+}
+
+describe('a reading of a run in more than one call for a person who changes between two of them', () => {
+  /** A source that returns every element asked for by reference, and counts the calls that asked. */
+  const everyWidget = () => {
+    const source = {
+      calls: 0,
+      respond: (call: ExecuteCall): Promise<ExecuteOutcome> | undefined => {
+        if (call.templateId !== 'entity-load-many') return undefined;
+        source.calls += 1;
+        const refs = call.parameters['refs'] as readonly { readonly stableId: string }[];
+        return Promise.resolve({ status: 'rows', rows: refs.map(({ stableId }, i) => ({ i, dup: false, n: plainNode(['Widget'], { widgetId: stableId }) })) });
+      },
+    };
+    return source;
+  };
+  const recorded = (of: Held, answer: LightMyRequestResponse) => of.installation.sql("SELECT action, result, source_id FROM audit_events WHERE trace_id = $1 AND (result = 'denied' OR action = 'checked-list.save.refused' OR detail ? 'savedList')", [String(answer.headers['x-trace-id'])]);
+
+  /** A new run for every change, since a run is bound to the access it was made under; `action` is the route's own, under which the gate records each of its reads. */
+  async function refusedBetweenTwoCalls(of: WithModel, source: ReturnType<typeof everyWidget>, sent: (runId: string) => Sent, action: string): Promise<void> {
+    const first = sent(await finishedRun(of));
+    const before = source.calls;
+    const given = await of.call(first);
+    expect(given.statusCode, given.body).toBeLessThan(300);
+    expect(source.calls - before, 'one call for each part of the keys').toBeGreaterThan(1);
+    const saved = async () => (await of.installation.sql('SELECT id FROM checked_lists')).length;
+    for (const change of CHANGES) {
+      const next = sent(await finishedRun(of));
+      const lists = await saved();
+      await of.change(action, change);
+      const answer = await of.call(next);
+      expect(await of.changed()).toBe(true);
+      expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
+      expect(await saved(), change).toBe(lists);
+      await vi.waitFor(async () => expect(await recorded(of, answer), change).toEqual([expect.objectContaining(change === 'withdrawn' ? { action, result: 'denied', source_id: 'demo' } : { action: 'request.withheld', result: 'denied' })]));
+      await of.restore();
+    }
+  }
+
+  it('releases nothing of a run result', async () => {
+    const source = everyWidget();
+    const of = await withModel({ respond: source.respond });
+    await refusedBetweenTwoCalls(of, source, (runId) => ({ method: 'GET', url: `/v1/agent/investigations/${of.investigation}/runs/${runId}/result` }), 'agent.run.result.read');
+  });
+
+  it('saves no checked list', async () => {
+    const source = everyWidget();
+    const of = await withModel({ respond: source.respond });
+    await refusedBetweenTwoCalls(of, source, (runId) => post(`/v1/investigations/${of.investigation}/checked-lists`, { runId }), 'checked-list.save');
   });
 });
 

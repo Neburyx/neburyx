@@ -84,6 +84,8 @@ interface ModelStub {
   script(...replies: string[]): void;
   /** Answers this many of the next requests as a provider that failed. */
   failNext(count: number): void;
+  /** Does this once, while the next request waits for its reply. */
+  duringNext(work: () => Promise<unknown>): void;
   close(): Promise<void>;
 }
 
@@ -94,12 +96,12 @@ export async function startModelStub(): Promise<ModelStub> {
   let replies: string[] = ['{"done":true}'];
   let next = 0;
   let failing = 0;
+  let meanwhile: (() => Promise<unknown>) | undefined;
   const reply = (): string => replies[Math.min(next++, replies.length - 1)] ?? '{"done":true}';
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
-    request.on('end', () => {
-      bodies.push(body);
+    const answer = (): void => {
       if (failing > 0) {
         failing -= 1;
         response.writeHead(500, { 'content-type': 'application/json' });
@@ -109,6 +111,13 @@ export async function startModelStub(): Promise<ModelStub> {
       const content = agent.content(body, reply);
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ id: `msg_${bodies.length}`, type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content, stop_reason: content.some((block) => block['type'] === 'tool_use') ? 'tool_use' : 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }));
+    };
+    request.on('end', () => {
+      bodies.push(body);
+      const work = meanwhile;
+      meanwhile = undefined;
+      if (work === undefined) return answer();
+      void work().then(answer, () => response.destroy());
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -121,6 +130,9 @@ export async function startModelStub(): Promise<ModelStub> {
     },
     failNext: (count) => {
       failing = count;
+    },
+    duringNext: (work) => {
+      meanwhile = work;
     },
     close: () => {
       server.closeAllConnections();
