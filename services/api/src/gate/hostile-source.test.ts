@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { AGENT_RUN_ENDED_STATES, ERROR_TABLE, agentRunStartResponseSchema, agentRunStatusResponseSchema, communityDecision, edgeRefSegmentOf, entityViewKey, type EvidencePackStore, type PolicyProvider } from '@neburyx/contracts';
 import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, readPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
@@ -360,9 +361,18 @@ const DRAFT = {
   queryContext: { schemaVersion: 1, loaded: { nodes: [node('W-1'), node('W-2')], edges: [DRAFT_EDGE] }, expansions: [], filters: { entityTypes: [], relTypes: [], time: null, properties: [] } },
 };
 
+const HIDDEN_FROM_THE_PERSON = { entityTypes: ['vault'], relationshipTypes: ['STORED_IN'] };
+
+/** A run keeps the names of the types its person cannot see, which are the policy's whatever the source holds. */
+function withoutPolicyNames(run: unknown): unknown {
+  if (typeof run !== 'object' || run === null || !('hiddenTypes' in run)) return run;
+  const { hiddenTypes, ...rest } = run;
+  return isDeepStrictEqual(hiddenTypes, HIDDEN_FROM_THE_PERSON) ? rest : run;
+}
+
 /** The person and an administrator who opens their work under oversight, both signed in, so their stored elements are read again wherever that work is answered or written, and both with the same types hidden. */
 function savedWorkPolicy(): PolicyProvider {
-  const own = restrictingPolicy({ [person]: { entityTypes: ['vault'], relationshipTypes: ['STORED_IN'] }, [OVERSEER]: { entityTypes: ['vault'], relationshipTypes: ['STORED_IN'] } });
+  const own = restrictingPolicy({ [person]: HIDDEN_FROM_THE_PERSON, [OVERSEER]: HIDDEN_FROM_THE_PERSON });
   return {
     ...own,
     // a signed-in person's decisions name the version of what they were granted
@@ -632,7 +642,7 @@ async function aiPath(record: HiddenRecord, path: AiPath, answering: Answering):
         'what was sent to the model': rig.stub.bodies,
         'what the threads hold': rig.threadsKept(),
         'what is kept of a question': rig.askRuns,
-        'what is kept of a run': [...rig.agentRuns.rows.values()],
+        'what is kept of a run': [...rig.agentRuns.rows.values()].map(withoutPolicyNames),
         'what else the features keep': rig.kept(),
       },
     };
