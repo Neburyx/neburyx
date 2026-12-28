@@ -160,6 +160,7 @@ describe('the part of a version that names a rule', () => {
 
   it('is the same from two processes that start on one database at once, and from one that starts after them', async () => {
     const database = await withPerson('viewer');
+    await rows(database.ownerUrl, "INSERT INTO deployment (edition, identity_mode) VALUES ('community', 'user_based')");
     await rows(database.ownerUrl, "INSERT INTO sources (id, alias, connector, uri, database, secret_ref, config_hash, identity_hash) VALUES ('demo', 'demo', 'neo4j', 'bolt://x', 'neo4j', 'a:b', 'h', 'i')");
     await rows(database.ownerUrl, 'INSERT INTO source_grants (user_id, source_id, granted_by) VALUES ($1, $2, $1)', [ALICE, 'demo']);
     const [first, second] = await Promise.all([versionFromProcess(database), versionFromProcess(database)]);

@@ -1,15 +1,17 @@
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { stringify } from 'yaml';
 import { createAppStore, type AppStore } from '../app-store.js';
 import type { SourceCheck } from '../db/source-checks-repository.js';
 import { UnrecordedRules } from '../errors.js';
+import { parseMapping } from '../mapping/load.js';
 import { effectiveRulesOf, type EffectiveRules } from '../mapping/type-rules.js';
 import { identityHashOf } from '../registry/identity-hash.js';
 import { checkSource } from '../source-test/check.js';
 import { migratePlain } from '../testing/audit-fixtures.js';
 import { removeFixtureFolders, rows } from '../testing/database.js';
-import { hiddenMapping } from '../testing/hidden-types-fixtures.js';
+import { hiddenSource } from '../testing/hidden-types-fixtures.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { serverExecutor } from '../testing/source-tester.js';
@@ -17,7 +19,8 @@ import { NotServedError, servedBesideRecord } from './against-record.js';
 import { guardedStoreOf } from './guarded-store.js';
 
 const SHIPPED = fileURLToPath(new URL('../../migrations', import.meta.url));
-const mapping = hiddenMapping({ hidden_types: { viewer: { entities: ['member'] } } });
+const ruled = { auth: { mode: 'user_based' }, sources: [hiddenSource({ hidden_types: { viewer: { entities: ['member'] } } })] };
+const mapping = parseMapping(stringify(ruled, { aliasDuplicateObjects: false }), 'neburyx.yaml');
 const [first] = mapping.sources;
 if (first === undefined) throw new Error('the fixture has no source');
 const source = first;
@@ -130,6 +133,7 @@ describe.each(WRITES)('the write of %s', (_what, write) => {
 describe('a record made while a write is under way', () => {
   it('waits until the write is over', async () => {
     const { database, store } = await prepared('a start');
+    await (await record(database, effectiveRulesOf(mapping)['demo'] ?? {})).commit();
     // the write is held at the row of its source, after it has asked the record
     const row = new pg.Client({ connectionString: database.appUrl });
     await row.connect();
