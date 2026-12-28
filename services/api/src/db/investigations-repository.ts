@@ -767,11 +767,10 @@ export async function renameInvestigation(pool: pg.Pool, change: TitleChange): P
     const readOnly = readOnlyStatusOf(held.status);
     if (readOnly !== undefined) return { outcome: 'read-only', status: readOnly };
     if (held.version !== change.expectedVersion) return { outcome: 'conflict' };
-    if (held.title === change.title) {
-      // the person's rename makes the title theirs, whatever it reads; nothing they see changes, so neither does the version
-      if (held.titleSource !== 'typed') await client.query(`UPDATE investigations SET title_source = 'typed' WHERE id = $1`, [change.investigationId]);
+    // only a typed title is compared: one made by the server may be withheld from them, and an unchanged version would confirm a guess of it
+    if (held.title === change.title && held.titleSource === 'typed') {
       await change.beforeWrite?.();
-      return { outcome: 'unchanged', row: { ...held, titleSource: 'typed' } };
+      return { outcome: 'unchanged', row: held };
     }
     const updated = await client.query<InvestigationRecord>(`UPDATE investigations SET title = $2, title_source = 'typed', version = version + 1 WHERE id = $1 RETURNING ${COLUMNS}`, [change.investigationId, change.title]);
     const [record] = updated.rows;

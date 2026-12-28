@@ -332,11 +332,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       if (readOnly !== undefined) return Promise.resolve({ outcome: 'read-only', status: readOnly });
       if (held.version !== change.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
       await change.beforeWrite?.();
-      if (held.title === change.title) {
-        const typed: InvestigationRow = { ...held, titleSource: 'typed' };
-        investigations[investigations.indexOf(held)] = typed;
-        return Promise.resolve({ outcome: 'unchanged', row: typed });
-      }
+      // only a typed title is compared: one made by the server may be withheld from them, and an unchanged version would confirm a guess of it
+      if (held.title === change.title && held.titleSource === 'typed') return Promise.resolve({ outcome: 'unchanged', row: held });
       const row: InvestigationRow = { ...held, title: change.title, titleSource: 'typed', version: held.version + 1 };
       investigations[investigations.indexOf(held)] = row;
       return Promise.resolve({ outcome: 'renamed', row });

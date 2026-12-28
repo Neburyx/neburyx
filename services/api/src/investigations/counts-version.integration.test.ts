@@ -88,9 +88,11 @@ describe('where the title of an investigation came from, against Postgres', () =
     const { store, ownerId, investigationId } = await started();
     const source = async () => (await store.readInvestigation(investigationId, ownerId))?.investigation.titleSource;
     expect(await source()).toBe('generated');
-    await expect(store.renameInvestigation({ investigationId, ownerId, expectedVersion: 1, title: 'Widget W-1' })).resolves.toMatchObject({ outcome: 'unchanged', row: { titleSource: 'typed', version: 1 } });
+    // the very text a generated title holds is a change like any other, so that the version says nothing of a guess
+    await expect(store.renameInvestigation({ investigationId, ownerId, expectedVersion: 1, title: 'Widget W-1' })).resolves.toMatchObject({ outcome: 'renamed', row: { titleSource: 'typed', version: 2 } });
     expect(await source()).toBe('typed');
-    await expect(store.renameInvestigation({ investigationId, ownerId, expectedVersion: 1, title: 'Ring of three' })).resolves.toMatchObject({ outcome: 'renamed', row: { titleSource: 'typed', version: 2 } });
+    await expect(store.renameInvestigation({ investigationId, ownerId, expectedVersion: 2, title: 'Widget W-1' })).resolves.toMatchObject({ outcome: 'unchanged', row: { version: 2 } });
+    await expect(store.renameInvestigation({ investigationId, ownerId, expectedVersion: 2, title: 'Ring of three' })).resolves.toMatchObject({ outcome: 'renamed', row: { titleSource: 'typed', version: 3 } });
   });
 
   it('is typed after a view save that sets the title, on the owner’s list of views too', async () => {

@@ -71,11 +71,13 @@ describe('where the title of an investigation came from', () => {
     }
   });
 
-  it('is recorded as typed by a rename to the very text the title already holds, which changes no version', async () => {
+  it('is recorded as typed by a rename to the very text the title already holds, which counts as a change until the title is typed', async () => {
     const { app, store, source, rename } = await started({ titleSource: 'generated' });
     expect((await rename(`Widget ${RAW}`)).statusCode).toBe(200);
     expect(source()).toBe('typed');
-    expect(store.investigations[0]?.version).toBe(1);
+    expect(store.investigations[0]?.version).toBe(2);
+    expect((await rename(`Widget ${RAW}`, 2)).statusCode).toBe(200);
+    expect(store.investigations[0]?.version).toBe(2);
     await app.close();
   });
 
@@ -93,6 +95,19 @@ describe('a title that holds a value which is now personal data', () => {
     expect(await read()).toBe('Widget');
     expect(await listed()).toBe('Widget');
     await app.close();
+  });
+
+  it('cannot be found by renaming: a right guess of it is answered as a wrong one is', async () => {
+    const answers = [];
+    for (const guess of [`Widget ${RAW}`, 'Widget W-2']) {
+      const { app, read, rename } = await started({ titleSource: 'generated' });
+      expect(await read()).toBe('Widget');
+      const answer = await rename(guess);
+      const { version, title } = answer.json<{ investigation: { version: number; title: string } }>().investigation;
+      answers.push({ status: answer.statusCode, version, echoed: title === guess });
+      await app.close();
+    }
+    expect(answers).toEqual([{ status: 200, version: 2, echoed: true }, { status: 200, version: 2, echoed: true }]);
   });
 
   it('is shown as typed when a person typed it, on every answer that names it', async () => {

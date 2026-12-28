@@ -275,9 +275,9 @@ describe('PUT /v1/investigations/{id}', () => {
     await rig.app.close();
   });
 
-  it('answers 200 with the same version for the title it already has, and records only that a person typed it', async () => {
-    const rig = await started(seeded());
-    const before = JSON.stringify(rig.store.investigations.map((held) => ({ ...held, titleSource: 'typed' })));
+  it('answers 200 with the same version for a typed title sent again, and changes nothing', async () => {
+    const rig = await started(seeded({ titleSource: 'typed' }));
+    const before = JSON.stringify(rig.store.investigations);
     const response = await rename(rig, { title: 'Widget W-1', expectedVersion: 3 });
     expect(response.statusCode).toBe(200);
     expect(response.headers['etag']).toBe('"3"');
