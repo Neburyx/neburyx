@@ -19,6 +19,7 @@ import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
+import type { AuditEvent } from '../seams/seams.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -203,6 +204,17 @@ describe('GET /v1/exports/{id}/download', () => {
       await rig.download(record.id);
       const downloads = rig.events.filter((event) => event.action === 'export.download');
       expect(downloads).toEqual([expect.objectContaining({ result: 'denied', sourceId: 'demo', detail: { export: { format: 'json', refusal: 'export-source-changed' } } })]);
+      await rig.stop();
+    });
+
+    it('tells the sink of each refusal record it could not write', async () => {
+      const lost: AuditEvent[] = [];
+      const rig = await startExportRig({ auditMember: { record: (event) => (event.action === 'export.download' ? Promise.reject(new Error('the sink is down')) : Promise.resolve()), failed: (event) => void lost.push(event) } });
+      const { record } = await ready(rig);
+      rig.store.exports.rows.splice(0, 1, { ...firstRow(rig), sourceIdentityHash: 'another-database' });
+      expect((await rig.get(record.id)).statusCode).toBe(403);
+      expect((await rig.download(record.id)).statusCode).toBe(403);
+      expect(lost).toEqual([expect.objectContaining({ action: 'export.download', result: 'denied' }), expect.objectContaining({ action: 'export.download', result: 'denied' })]);
       await rig.stop();
     });
 
