@@ -6627,7 +6627,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/lookup/send.test.ts',
       suite: 'an outside lookup and the Viewer role',
       title: 'sends nothing when the person becomes a Viewer while their send is under way',
-      failure: 'expected 200 to be 409',
+      failure: 'expected 403 to be 409',
     }],
   },
   {
@@ -6636,6 +6636,11 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/lookup/send.ts',
       find: 'await call.release?.confirmForRelease(withheld).catch(',
       replace: 'await Promise.resolve().catch(',
+    }, {
+      // the look as an answer leaves would still withhold it, without saying that the payload left
+      file: 'services/api/src/identity/release-check.ts',
+      find: 'if (reply.statusCode < 400 || repeatsWhatIsStored(reply, payload)) {',
+      replace: 'if (reply.statusCode < 0) {',
     }],
     cases: [{
       path: 'outside-lookups',
