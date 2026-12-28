@@ -56,6 +56,7 @@ async function rig(named: number, options: { readonly read?: (call: ReadRefsCall
   const reads: ReadRefsCall[] = [];
   const investigations = { stored: () => Promise.resolve({ investigation: { sourceId: 'demo', sourceState: 'available' } }) } as unknown as Pick<InvestigationService, 'stored'>;
   const access = {
+    sourceVersion: () => Promise.resolve(UNDER),
     requireView: (asked: { readonly rate?: string }) => {
       views.push(asked);
       return Promise.resolve({ policyVersion: UNDER, view: { restriction: { entityTypes: ['vault'], relationshipTypes: [] } }, masksValues: () => false });

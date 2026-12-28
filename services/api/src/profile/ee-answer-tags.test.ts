@@ -70,7 +70,7 @@ async function started(signedIn = true) {
     return { ...route, ...replayed, active: () => true, handler: () => Promise.resolve(row.answer) };
   });
   const mounted = new Proxy(extension, { get: (target, name) => (name === 'routeGroups' ? [{ routes }] : (Reflect.get(target, name, target) as unknown)) });
-  const rig = await startSearchApp({ rows: [widget(1)], held: ['widget/W-001'], policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>() }), appOptions: { extension: mounted, previewOn: true, seams: { ...communitySeams(), audit, readAudit: audit, policy } } });
+  const rig = await startSearchApp({ rows: [widget(1)], held: ['widget/W-001'], policy, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set<string>(), ruleDigestOf: () => '0123456789abcdef' }), appOptions: { extension: mounted, previewOn: true, seams: { ...communitySeams(), audit, readAudit: audit, policy } } });
   await rig.store.syncSources(rig.mapping.sources);
   const opened = await rig.app.inject({ method: 'POST', url: '/v1/investigations', payload: JSON.stringify({ sourceId: 'demo', entity: widgetRef('W-001') }), headers: { 'content-type': 'application/json' } });
   expect(opened.statusCode).toBeLessThan(300);

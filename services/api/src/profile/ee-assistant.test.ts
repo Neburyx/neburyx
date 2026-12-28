@@ -349,6 +349,9 @@ describe('an assistant turn whose access changes while it runs, in the running a
   });
 });
 
+/** An earlier turn as the router's request holds it. Its question is one the person is offered now: what any other asked is not named to a model. */
+const RAN_EARLIER = 'ask \\"widgetById\\"';
+
 describe('what the model is given of an earlier turn in the running application', () => {
   const ref = { sourceId: 'demo', entityType: 'widget', stableId: 'W-1' };
 
@@ -359,19 +362,21 @@ describe('what the model is given of an earlier turn in the running application'
   ])('gives the router what a turn %s ran only where a read of the thread would draw it', async (_, policyVersion, drawn) => {
     const threads = createMemoryAssistantThreadStore();
     const rig = await assistantRig({ threadStore: threads, grantsVersion: () => 1 });
-    const earlier = { id: randomUUID(), investigationId: rig.body.investigationId, userId: LOCAL_IDENTITY.principal.id, at: new Date(), route: 'ask' as const, outcome: 'answered' as const, intent: 'sentinelIntent', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'SENTINEL-QUESTION', maskOn: false, ...(policyVersion === undefined ? {} : { policyVersion }) };
+    const earlier = { id: randomUUID(), investigationId: rig.body.investigationId, userId: LOCAL_IDENTITY.principal.id, at: new Date(), route: 'ask' as const, outcome: 'answered' as const, intent: 'widgetById', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'SENTINEL-QUESTION', maskOn: false, ...(policyVersion === undefined ? {} : { policyVersion }) };
     expect(await threads.append(earlier, 0)).toBe('stored');
     const answer = await rig.post();
     expect(answer.statusCode).toBe(200);
     expect(rig.stub.bodies).toHaveLength(1);
-    expect(rig.stub.bodies[0]?.includes('sentinelIntent')).toBe(drawn);
+    expect(rig.stub.bodies[0]?.includes(RAN_EARLIER)).toBe(drawn);
     await rig.stop();
   });
 });
 
 describe('an earlier turn that cites a type now hidden from the person, in the running application', () => {
-  const VERSION = 'investigator.g1.s0.m0';
-  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) });
+  // the version of a decision that hides a type ends with the name of what it hides
+  const RULE = '0123456789abcdef';
+  const VERSION = `investigator.g1.s0.m0.r${RULE}`;
+  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: () => RULE });
   const versioned = versionedPolicy(() => 1, () => true);
   const hidingGadgets: Seams['policy'] = {
     ...versioned,
@@ -392,12 +397,12 @@ describe('an earlier turn that cites a type now hidden from the person, in the r
       declaredTypesOf,
       answer: (call) => (call.templateId === 'entity-load' ? { status: 'rows', rows: [{ n: widgetNode('W-1') }] } : undefined),
     });
-    const earlier = { id: randomUUID(), investigationId: rig.body.investigationId, userId: LOCAL_IDENTITY.principal.id, at: new Date(), route: 'ask' as const, outcome: 'answered' as const, intent: 'sentinelIntent', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'SENTINEL-QUESTION', maskOn: false, policyVersion: VERSION };
+    const earlier = { id: randomUUID(), investigationId: rig.body.investigationId, userId: LOCAL_IDENTITY.principal.id, at: new Date(), route: 'ask' as const, outcome: 'answered' as const, intent: 'widgetById', questionHash: 'a'.repeat(64), entities: [{ role: 'id', ref }], citationRefs: [ref], steps: 1, question: 'SENTINEL-QUESTION', maskOn: false, policyVersion: VERSION };
     expect(await threads.append(earlier, 0)).toBe('stored');
     const answer = await rig.post();
     expect(answer.statusCode).toBe(200);
     expect(rig.stub.bodies).toHaveLength(1);
-    expect(rig.stub.bodies[0]?.includes('sentinelIntent')).toBe(drawn);
+    expect(rig.stub.bodies[0]?.includes(RAN_EARLIER)).toBe(drawn);
     expect(rig.stub.bodies[0]).not.toContain('gadget-hidden');
     await rig.stop();
   });

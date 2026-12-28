@@ -1,5 +1,6 @@
 import { communityDecision, lookupDestinationsResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
+import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { parseMapping } from '../mapping/load.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { restrictingPolicy, hiddenSource, DECLARED, type Hidden } from '../testing/hidden-types-fixtures.js';
@@ -75,7 +76,9 @@ describe('GET /v1/lookup/destinations', () => {
   it('says not to keep a list something is hidden from', async () => {
     const signedIn = versionedPolicy(() => 1);
     const hiding = { ...signedIn, decideSource: () => Promise.resolve({ ...communityDecision(), sensitiveGrant: false, policyVersion: 'investigator.g1.s0.m0', restrictedEntityTypes: ['vault'] }) };
-    const response = await ask('/v1/lookup/destinations?sourceId=demo', { policy: hiding });
+    // a decision that restricts a type is honoured only where the restriction can be named in its version
+    const named: DeclaredTypesOf = (sourceId) => ({ ...DECLARED(sourceId), ruleDigestOf: () => '0123456789abcdef' });
+    const response = await ask('/v1/lookup/destinations?sourceId=demo', { policy: hiding, declaredTypesOf: named });
     expect(response.json()).toMatchObject({ reusable: false });
     expect(JSON.stringify(response.json())).not.toContain('vault');
   });
