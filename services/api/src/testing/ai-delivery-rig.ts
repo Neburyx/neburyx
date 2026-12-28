@@ -220,6 +220,8 @@ export interface DeliveryRigOptions {
   /** Receives every line the gate logs; without it they are dropped. */
   readonly gateLogLines?: string[];
   readonly store?: AppStore;
+  /** The queue of records writes nothing until this has settled, so that a test can act between an answer and the writes that follow it. */
+  readonly recordsAfter?: Promise<unknown>;
   /** What the operator wrote for the model about each source, in place of the line the rig's folder has. */
   readonly instructions?: string;
   /** Settings of the extension beside the rig's own, or in place of them. */
@@ -333,7 +335,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
   const real = options.databaseUrl !== undefined;
   const waitMs = real ? 5000 : 100;
   const opened = extension.openStores?.({ databaseUrl: options.databaseUrl ?? 'postgres://app@db.example.test:5432/neburyx', poolSize: real ? 4 : 1, connectionTimeoutMs: waitMs, statementTimeoutMs: waitMs, queryTimeoutMs: waitMs, newId: () => randomUUID(), onConnectionError: () => undefined });
-  const records = createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: (job) => job.write() } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: 1000 }, logger: { warn: () => undefined } });
+  const records = createEventQueue<RecordJob>({ sinks: [{ name: 'run-records', sink: { record: async (job) => void (await options.recordsAfter, await job.write()) } }], idFields: (job) => job.ids, settings: { queueSize: 100, retryLimit: 0, retryWaitMs: 10, writeTimeoutMs: options.recordsAfter === undefined ? 1000 : 30_000 }, logger: { warn: () => undefined } });
   extension.attachRecordQueue?.({ enqueue: (job) => void records.sink.record(job) });
   extension.attachAudit?.(checkedAuditSink(options.queued ?? { record: async () => undefined }));
   extension.attachDurableAudit?.(writer.sink);

@@ -19,6 +19,11 @@ type WithheldAs = Partial<Pick<AuditEvent, 'resourceType' | 'resourceRef' | 'sou
 export interface RequestRelease {
   /** Whether there is a person to read again for this request. */
   applies(): boolean;
+  /**
+   * The answer has left by a way the release check does not see, as a stream does. A later look of the request still refuses what it is asked for, and records nothing: the person was given their answer, so nothing
+   * they asked for was refused them.
+   */
+  answered(): void;
   /** Reads the person once more, refusing as a request of the person would be answered now, or as the route answers changed access, with its event. */
   confirm(withheld?: WithheldAs): Promise<void>;
   /** `confirm`, taken as the look before release: the answer of the request is not checked again. Only where nothing is read or built after it. */
@@ -125,15 +130,17 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
     return undefined;
   }
 
-  /** How the request answers its changed access, with the one event of that answer. */
-  async function refusalOf(request: FastifyRequest, state: State, withheld: WithheldAs | undefined): Promise<AppError> {
+  /** How the request answers its changed access, with the one event of that answer. With `record` false there is no answer left to give, and no event. */
+  async function refusalOf(request: FastifyRequest, state: State, withheld: WithheldAs | undefined, record: boolean): Promise<AppError> {
     const principal = resolvedPrincipalOf(request);
     if (principal === undefined) throw new Error('a refused request has no person');
     const who = { actorId: principal.id, actorRole: principal.role, traceId: request.id };
     const sources = sourcesOf(principal);
     const [only] = sources.size === 1 ? sources.keys() : [];
     const named = state.denied?.sourceId ?? only;
-    const withhold = (): Promise<void> => noteWithheld(deps.audit, { ...who, ...(named === undefined ? {} : { sourceId: named }), resourceType: request.routeOptions.url ?? '', ...withheld }, request.log);
+    const withhold = async (): Promise<void> => {
+      if (record) await noteWithheld(deps.audit, { ...who, ...(named === undefined ? {} : { sourceId: named }), resourceType: request.routeOptions.url ?? '', ...withheld }, request.log);
+    };
     if (state.gone) {
       await withhold();
       return new AppError('UNAUTHENTICATED');
@@ -148,6 +155,7 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
       return new AppError('CONFLICT', { reason: state.changedAs ?? 'read-access-changed' });
     }
     const [sourceId, action] = lost;
+    if (!record) return new AppError('NOT_FOUND');
     const event: AuditEvent = { ...who, action: state.action ?? action, result: 'denied', sourceId };
     // a refusal keeps its answer whatever becomes of its event: the queued writer takes what the store would not
     await deps.durableAudit
@@ -157,11 +165,12 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
     return new AppError('NOT_FOUND');
   }
 
-  async function confirm(request: FastifyRequest, withheld?: WithheldAs): Promise<void> {
+  /** `forRelease`: the look is the one that decides an answer which was looked at once already and has not left yet. */
+  async function confirm(request: FastifyRequest, withheld?: WithheldAs, forRelease = false): Promise<void> {
     if (await unchanged(request)) return;
     const state = stateOf(request);
     if (state === undefined) return;
-    state.refusal ??= refusalOf(request, state, withheld);
+    state.refusal ??= refusalOf(request, state, withheld, forRelease || !state.released);
     throw await state.refusal;
   }
 
@@ -172,14 +181,15 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
     };
     return {
       applies: () => stateOf(request) !== undefined,
+      answered: taken,
       confirm: (withheld) => confirm(request, withheld),
       async confirmForRelease(withheld) {
-        await confirm(request, withheld);
+        await confirm(request, withheld, true);
         taken();
       },
       async unchangedForRelease() {
         const same = await unchanged(request);
-        if (!same && states.get(request)?.gone === true) await confirm(request);
+        if (!same && states.get(request)?.gone === true) await confirm(request, undefined, true);
         taken();
         return same;
       },
@@ -209,13 +219,17 @@ export function createReleaseCheck(app: FastifyInstance, deps: Deps): ReleaseChe
   app.addHook('onSend', async (request, reply, payload) => {
     // no answer of a sign-in route releases anything that was read, and an error does only where it is a stored one that says something stored
     if (request.routeOptions.config.signIn === true || states.get(request)?.released === true) return payload;
-    if (reply.statusCode >= 400 && !repeatsWhatIsStored(reply, payload)) return payload;
-    try {
-      await confirm(request);
-    } catch (error) {
-      for (const name of HEADERS_OF_AN_ANSWER) reply.removeHeader(name);
-      throw error;
+    if (reply.statusCode < 400 || repeatsWhatIsStored(reply, payload)) {
+      try {
+        await confirm(request);
+      } catch (error) {
+        for (const name of HEADERS_OF_AN_ANSWER) reply.removeHeader(name);
+        throw error;
+      }
     }
+    // the payload leaves here: what still looks for this request only decides what is kept
+    const state = stateOf(request);
+    if (state !== undefined) state.released = true;
     return payload;
   });
 

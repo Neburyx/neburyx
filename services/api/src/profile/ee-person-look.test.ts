@@ -26,7 +26,7 @@ const ANSWER_TEXT = 'Widget W-1 is listed.';
 const ANSWER = JSON.stringify({ sentences: [{ text: ANSWER_TEXT, cites: ['r1'] }] });
 
 /** The application with the AI features, one investigation of `demo` in it, and one person the test can change while a request runs. */
-async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent' | 'policy' | 'store' | 'answer'> = {}) {
+async function started(options: Pick<DeliveryRigOptions, 'env' | 'agent' | 'policy' | 'store' | 'answer' | 'recordsAfter'> = {}) {
   const person: { now: Principal | undefined } = { now: STARTED };
   const events: AuditEvent[] = [];
   const hooks: { onStored: (event: AuditEvent) => void; whileHeld: () => void } = { onStored: () => undefined, whileHeld: () => undefined };
@@ -387,6 +387,41 @@ describe('what the AI features keep of an investigation, for a person whose acce
     expect((await clear()).statusCode).toBe(200);
     expect(held.rig.threadsKept()).not.toBe(kept);
     await held.rig.stop();
+  });
+});
+
+describe('what is written after an answer was given, for a person who changed since', () => {
+  const GIVEN = [
+    ['an assistant turn', (held: Held) => turn(held)],
+    ['a streamed assistant turn', (held: Held) => turn(held, true)],
+    ['a case summary', summary],
+  ] as const;
+
+  describe.each(GIVEN)('by %s', (_name, send) => {
+    it.each([...CHANGES.map(([change, now]) => [change, now] as const), ['the grant withdrawn', WITHDRAWN] as const])('is not kept, and no refusal is recorded, with %s', async (_change, now) => {
+      let write: () => void = () => undefined;
+      const held = await started({ recordsAfter: new Promise<void>((resolve) => (write = resolve)) });
+      const answer = await send(held);
+      expect(answer.statusCode, answer.body).toBe(200);
+      const given = held.events.length;
+      held.person.now = now;
+      write();
+      await held.rig.stop();
+      const replies = [...held.rig.turnRuns, ...held.rig.summaryRuns].flatMap((run) => run.callEnds).filter((end) => end.replyText !== undefined);
+      expect(replies).toEqual([]);
+      expect(held.rig.threadsKept()).not.toContain('Which accounts are shown?');
+      expect(held.events.slice(given)).toEqual([]);
+    });
+  });
+
+  it('is kept while nothing changed, so the cases above can fail', async () => {
+    let write: () => void = () => undefined;
+    const held = await started({ recordsAfter: new Promise<void>((resolve) => (write = resolve)) });
+    expect((await turn(held)).statusCode).toBe(200);
+    write();
+    await held.rig.stop();
+    expect(held.rig.turnRuns.flatMap((run) => run.callEnds).some((end) => end.replyText !== undefined)).toBe(true);
+    expect(held.rig.threadsKept()).toContain('Which accounts are shown?');
   });
 });
 

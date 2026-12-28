@@ -349,6 +349,7 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
             });
             const timer = setTimeout(() => {
               writer.fail('QUERY_TIMEOUT');
+              release?.answered();
               mount.abortOf?.(request);
             }, route.stream.maxMs);
             // a stream is past the check of an answer, so each of its parts is checked as it is delivered
@@ -357,12 +358,14 @@ export function mountExtensionRoutes(app: FastifyInstance, extension: ProfileExt
               const answer = await produce(confirmed?.emit ?? writer.emit, confirmed?.flushed);
               await confirmed?.settled();
               writer.finish(answer);
+              release?.answered();
             } catch (thrown) {
               // the parts already given go first; a refused delivery is the failure, whatever the stopped work then threw
               const error = (await confirmed?.flushed()) ?? thrown;
               // before the first line the failure is the HTTP response of any request; after it, the last line of the stream
               if (!writer.started()) throw error;
               writer.fail(error instanceof AppError ? error.code : 'INTERNAL_ERROR', error instanceof AppError ? error.details : undefined);
+              release?.answered();
             } finally {
               clearTimeout(timer);
             }

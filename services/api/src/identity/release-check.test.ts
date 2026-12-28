@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { AppError, errorStatus } from '../errors.js';
 import type { AuditEvent, AuditSink, PolicyProvider, Principal } from '../seams/seams.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
-import { createReleaseCheck, type ReleaseCheck } from './release-check.js';
+import { createReleaseCheck, type ReleaseCheck, type RequestRelease } from './release-check.js';
 import { principalOf, resolvePrincipals } from './request-principal.js';
 import { noteSourceOf } from './request-sources.js';
 
@@ -154,6 +154,34 @@ describe('the look at the person before an answer is released', () => {
     held.person.now = undefined;
     await held.get();
     expect(seen).toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+
+  it.each([
+    ['a role changed', ROLE_CHANGED, 'CONFLICT'],
+    ['the grant withdrawn', WITHDRAWN, 'NOT_FOUND'],
+    ['the person signed out', undefined, 'UNAUTHENTICATED'],
+  ])('refuses a look made after the answer left, with no event of a refusal, for %s', async (_name, now, code) => {
+    for (const url of ['/read', '/refused']) {
+      let release: RequestRelease | undefined;
+      const held = served({ handled: async (check, request) => void (release = check.of(request)) });
+      expect((await held.get(url)).statusCode).toBe(url === '/read' ? 200 : 400);
+      held.person.now = now;
+      await expect(release?.confirm()).rejects.toMatchObject({ code });
+      expect(held.events).toEqual([]);
+    }
+  });
+
+  it('records nothing for a later look of a request whose answer left by another way, and records the refusal of one whose answer has not', async () => {
+    for (const [left, expected] of [[true, []], [false, ['request.withheld:denied']]] as const) {
+      const held = served({ handled: async (check, request) => {
+        const release = check.of(request);
+        if (left) release.answered();
+        held.person.now = ROLE_CHANGED;
+        await release.confirm().catch(() => undefined);
+      } });
+      await held.get();
+      expect(held.actions()).toEqual(expected);
+    }
   });
 
   it('answers a source lost since as one that is not there, with one denied event under the action of the read', async () => {
