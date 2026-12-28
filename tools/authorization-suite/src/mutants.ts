@@ -4563,8 +4563,8 @@ export const mutants: readonly Mutant[] = [
     id: 'the-oversight-list-shows-a-withheld-row',
     edits: [{
       file: 'services/api/src/investigations/oversight-list.ts',
-      find: 'itemOf(row, principal, withheld.withholds(row))',
-      replace: 'itemOf(row, principal, false)',
+      find: 'itemOf(row, principal, withheld.withholds(row), ',
+      replace: 'itemOf(row, principal, false, ',
     }],
     cases: [{
       path: 'oversight',
