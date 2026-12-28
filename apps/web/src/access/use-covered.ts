@@ -48,7 +48,7 @@ export function accessMoved(state: ClientState): boolean {
 }
 
 /** Whether it is covered, asked once. */
-export function isCovered(state: ClientState): boolean {
+function isCovered(state: ClientState): boolean {
   const access = heldAccessOf(state);
   return coveredBy(access, access.record.getState(), state.investigation.getState().sourceId, accessMoved(state));
 }
