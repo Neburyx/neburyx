@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { errorCode } from '../database-errors.js';
 import { UnreadSourceRules } from '../errors.js';
 import { RULE_ROLES, type EffectiveRules } from '../mapping/type-rules.js';
-import { ruleChangesOf, type RuleChange } from '../type-rules/changes.js';
+import { replacementOfUnread, ruleChangesOf, type RuleChange } from '../type-rules/changes.js';
 
 const names = z.array(z.string());
 const sourceRules = z.partialRecord(z.enum(RULE_ROLES), z.strictObject({ entities: names, labels: names, relationships: names }));
@@ -92,7 +92,7 @@ export class RecordOutcomeUnknownError extends Error {}
 
 /**
  * Records the rules the file has for each of `sourceIds`, one row a source and none where it hides nothing, and leaves every other source's row. In one transaction, one run at a time, it compares with
- * what is recorded, writes the sources that differ and what `beforeCommit` writes, and answers with those changes; it writes nothing when none differs.
+ * what is recorded, writes the sources that differ and those whose row cannot be read, and what `beforeCommit` writes, and answers with those changes; it writes nothing when there is none.
  */
 export async function recordTypeRules(db: pg.Pool, file: EffectiveRules, sourceIds: readonly string[], beforeCommit: BeforeRecordCommit): Promise<readonly RuleChange[]> {
   const client = await db.connect();
@@ -100,7 +100,8 @@ export async function recordTypeRules(db: pg.Pool, file: EffectiveRules, sourceI
     await client.query('BEGIN');
     // the table and not its rows: a first run has no row to lock. Plain reads are not held up.
     await client.query('LOCK TABLE public.recorded_type_rules IN EXCLUSIVE MODE');
-    const changes = ruleChangesOf(await readRecordedTypeRules(client, sourceIds), file, sourceIds);
+    const { rules, unreadable } = await readRecordOfSources(client, sourceIds);
+    const changes = sourceIds.flatMap((sourceId) => (unreadable.has(sourceId) ? [replacementOfUnread(file, sourceId)] : ruleChangesOf(rules, file, [sourceId])));
     for (const { sourceId, after } of changes) {
       if (after === undefined) await client.query('DELETE FROM public.recorded_type_rules WHERE source_id = $1', [sourceId]);
       else await client.query('INSERT INTO public.recorded_type_rules (source_id, rules) VALUES ($1, $2::jsonb) ON CONFLICT (source_id) DO UPDATE SET rules = excluded.rules', [sourceId, JSON.stringify(after)]);

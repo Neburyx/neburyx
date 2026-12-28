@@ -15,6 +15,8 @@ export interface RuleChange {
   readonly sourceId: string;
   readonly after: SourceRules | undefined;
   readonly roles: readonly RoleChange[];
+  /** True where the recorded row could not be read and is replaced. */
+  readonly unread?: true;
 }
 
 export const rulesOfSource = (rules: EffectiveRules, sourceId: string): SourceRules | undefined => (Object.hasOwn(rules, sourceId) ? rules[sourceId] : undefined);
@@ -40,4 +42,11 @@ export function ruleChangesOf(recorded: EffectiveRules, file: EffectiveRules, so
     });
     return roles.length === 0 ? [] : [{ sourceId, after, roles }];
   });
+}
+
+/** The change that replaces a recorded row that cannot be read. What it held is unknown, so every role is named, with all the source hides now as newly hidden. */
+export function replacementOfUnread(file: EffectiveRules, sourceId: string): RuleChange {
+  const after = rulesOfSource(file, sourceId);
+  const roles = RULE_ROLES.map((role) => ({ role, hidden: after?.[role] ?? NOTHING, shown: NOTHING }));
+  return { sourceId, after, roles, unread: true };
 }

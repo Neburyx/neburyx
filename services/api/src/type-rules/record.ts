@@ -89,6 +89,7 @@ function report(sourceIds: readonly string[], changes: readonly RuleChange[]): s
     const change = changes.find((each) => each.sourceId === sourceId);
     return [
       `source ${sourceId}`,
+      ...(change?.unread === true ? ['  the recorded rules could not be read and are replaced'] : []),
       ...RULE_ROLES.flatMap((role) => {
         const found = change?.roles.find((each) => each.role === role);
         return found === undefined ? [`  ${role}: no change`] : [`  ${role}:`, `    newly hidden: ${listed(found.hidden)}`, `    newly shown: ${listed(found.shown)}`];

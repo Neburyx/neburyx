@@ -390,14 +390,6 @@ describe('record refuses or fails, and records nothing', () => {
     const result = await record(environment(fileText(RULE)), database);
     expect(result).toMatchObject({ code: 1, out: '', err: 'whether the rules were recorded is not known: run neburyx type-rules to compare\n' });
   });
-
-  it('fails on a recorded row it cannot read, and writes over nothing', async () => {
-    const unreadable = { demo: { viewer: { other: [] } } } as unknown as EffectiveRules;
-    const database = fakeDatabase(unreadable);
-    const result = await record(environment(fileText(RULE)), database);
-    expect(result).toMatchObject({ code: 1, out: '', events: [], err: 'nothing was recorded: the rules could not be recorded\n' });
-    expect(database.rows()).toEqual(unreadable);
-  });
 });
 
 describe('record', () => {
@@ -507,6 +499,48 @@ describe('record', () => {
     expect(both.events.map((event) => event.sourceId)).toEqual(['demo', 'second']);
     const one = await record(environment(twoRuledSources()), fakeDatabase(recordedOf(RULE)));
     expect(one.events.map((event) => event.sourceId)).toEqual(['second']);
+  });
+});
+
+describe('a recorded row that cannot be read', () => {
+  const unreadable = { demo: { viewer: { other: [] } } } as unknown as EffectiveRules;
+  const nothing = { entities: [], relationships: [] };
+
+  it('is replaced by the rules of the file, as a change that names every role, since what it held is unknown', async () => {
+    const database = fakeDatabase({ ...GONE, ...unreadable });
+    const result = await record(environment(fileText(RULE)), database);
+    expect(result).toMatchObject({ code: 0, err: '' });
+    expect(database.rows()).toEqual({ ...GONE, ...recordedOf(RULE) });
+    expect(result.events.map((event) => [event.sourceId, event.detail])).toEqual([
+      [
+        'demo',
+        {
+          typeRules: {
+            administrator: { hidden: nothing, shown: nothing },
+            investigator: { hidden: { entities: [], relationships: ['KNOWS'] }, shown: nothing },
+            viewer: { hidden: { entities: ['member', 'person'], relationships: ['OWNS'] }, shown: nothing },
+          },
+        },
+      ],
+    ]);
+    expect(isAuditDetailOf(result.events[0]?.action ?? '', result.events[0]?.detail)).toBe(true);
+    expect(result.out).toContain('source demo\n  the recorded rules could not be read and are replaced\n');
+  });
+
+  it('is removed, with the event of the change, where the file hides nothing on its source', async () => {
+    const database = fakeDatabase(unreadable);
+    const result = await record(environment(fileText(undefined)), database);
+    expect(result).toMatchObject({ code: 0, err: '' });
+    expect(database.rows()).toEqual({});
+    expect(result.events.map((event) => event.sourceId)).toEqual(['demo']);
+    expect(auditDetailSchema.parse(result.events[0]?.detail)).toEqual({ typeRules: { administrator: { hidden: nothing, shown: nothing }, investigator: { hidden: nothing, shown: nothing }, viewer: { hidden: nothing, shown: nothing } } });
+  });
+
+  it('stays as it is where the event of its replacement cannot be stored', async () => {
+    const database = fakeDatabase(unreadable);
+    const result = await record(environment(fileText(RULE)), database, 1);
+    expect(result).toMatchObject({ code: 1, out: '', err: 'nothing was recorded: the event of the change could not be stored\n' });
+    expect(database.rows()).toEqual(unreadable);
   });
 });
 
