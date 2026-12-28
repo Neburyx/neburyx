@@ -287,6 +287,15 @@ export interface FuzzRigOptions {
   /** The types a policy may name for the mapping. */
   readonly declaredTypesOf?: DeclaredTypesOf;
   readonly store?: AppStore;
+  readonly lookup?: Parameters<typeof buildApp>[0]['lookup'];
+  readonly sourceTester?: Parameters<typeof buildApp>[0]['sourceTester'];
+  readonly lookupTransport?: Parameters<typeof buildApp>[0]['lookupTransport'];
+  /** Where the export files go; without it the application makes none. */
+  readonly exportFiles?: Parameters<typeof buildApp>[0]['exportFiles'];
+  /** Route groups beside the summary's. */
+  readonly routeGroups?: ProfileExtension['routeGroups'];
+  /** The summarizer in place of the one that drafts a fixed sentence. */
+  readonly summarizer?: CaseSummarizer;
   readonly logLines?: string[];
   /** Receives every line the gate logs; without it they are dropped. */
   readonly gateLogLines?: string[];
@@ -308,8 +317,8 @@ export async function startFuzzRig(options: FuzzRigOptions = {}) {
   const cursors = createCursorCodec({ key: TEST_CURSOR_KEY, clock: clock.now });
   const parts = assembleGate({ mapping, seams, executor, logger: options.gateLogLines === undefined ? { warn: () => undefined } : gateLoggerInto(options.gateLogLines), clock: clock.now, cursors, referenceKeys: TEST_REFERENCE_KEYS, ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }) });
   const webRoot = makeWebRoot();
-  const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] })] };
-  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...defaults, policy: options.gatePolicy === undefined ? seams.policy : defaults.policy, caseSummarizer: FUZZ_SUMMARIZER }, gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });
+  const summaryExtension: ProfileExtension = { name: 'summary', routeGroups: [guardAiRouteGroup({ routes: [createSummaryRoute(), createCopyToNotesRoute({ tokenKeys: () => FUZZ_TOKEN_KEYS, durable: () => STORED_EVENTS }), createReadAiNotesRoute({ maxRefs: () => 300, durable: () => STORED_EVENTS })] }), ...(options.routeGroups ?? [])] };
+  const app = await buildApp({ webRoot, logger: createLogger({ write: (line) => void options.logLines?.push(line) }), ...(options.declaredTypesOf === undefined ? {} : { declaredTypesOf: options.declaredTypesOf }), store: options.store ?? memoryAppStore(), mapping, extension: summaryExtension, previewOn: true, seams: { ...defaults, policy: options.gatePolicy === undefined ? seams.policy : defaults.policy, caseSummarizer: options.summarizer ?? FUZZ_SUMMARIZER }, ...(options.exportFiles === undefined ? {} : { exportFiles: options.exportFiles }), ...(options.lookup === undefined ? {} : { lookup: options.lookup }), ...(options.lookupTransport === undefined ? {} : { lookupTransport: options.lookupTransport }), ...(options.sourceTester === undefined ? {} : { sourceTester: options.sourceTester }), gate: parts.gate, indexes: parts.indexes, referenceKeys: TEST_REFERENCE_KEYS, limiter: neverRefuses, templateRunClock: () => new Date(clock.now()), degreeVerdicts: options.degreeVerdicts });
   const tally = { answers: new Map<string, number>(), statements: 0, distinct: new Set<string>() };
   const fold = (): void => {
     for (const call of executor.calls) {

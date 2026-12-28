@@ -35,7 +35,7 @@ interface TurnModel {
 const NO_REPLY = '{"route":"refuse","cause":"unplaced"}';
 
 /** `reply` answers every request from its body instead of the queue: a load of many turns that make their calls in any order. */
-async function startTurnModel(reply?: (body: string) => string): Promise<TurnModel> {
+export async function startTurnModel(reply?: (body: string) => string): Promise<TurnModel> {
   const requests: string[] = [];
   const replies: Reply[] = [];
   const pending: Array<(reply: string) => void> = [];

@@ -81,6 +81,13 @@ export const mutants: readonly Mutant[] = [
       suite: 'opening a link to something hidden',
       title: 'answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one',
       failure: "expected [ 201, undefined, undefined ] to deeply equal [ 404, 'NOT_FOUND'",
+    }, {
+      path: 'saved-work',
+      file: 'services/api/src/registry/packs-sweep.test.ts',
+      suite: 'the reads of the banking-fraud pack > as investigator',
+      title: 'hold nothing of account in what work saved before it was hidden now answers',
+      declared: 'hold nothing of %s in what work saved before it was hidden now answers',
+      failure: 'what saved work answers of the hidden type',
     }],
   },
   {

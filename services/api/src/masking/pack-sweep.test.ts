@@ -9,7 +9,7 @@ import { SEARCH_FACETS_ID } from '../gate/templates/search-facets.js';
 import { SEARCH_PREFIX_ID } from '../gate/templates/search-prefix.js';
 import { SEARCH_RELATED_ID } from '../gate/templates/search-related.js';
 import { parseMapping } from '../mapping/load.js';
-import type { EntityModel, SourceModel } from '../mapping/model.js';
+import type { EntityModel, MappingModel, SourceModel } from '../mapping/model.js';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { plainNode } from '../testing/entity-fixtures.js';
 import { startFuzzRig } from '../testing/fuzz-rig.js';
@@ -18,19 +18,14 @@ import { maskingPolicy } from '../testing/masking-policy.js';
 import { sentinelOf, sentinelsIn } from '../testing/masking-sweep.js';
 import { plainRelationship } from '../testing/normalize-fixtures.js';
 import { searchModelOf, type StoredNode } from '../testing/search-fixtures.js';
+import { SECOND_MAPPING } from '../testing/second-mapping.js';
 
 /** The mappings the product ships, swept as they are: every name below comes from the file, so a new pack or a new marked field joins the sweep by itself. */
 const PACKS_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'domain-packs');
 const PACKS = readdirSync(PACKS_ROOT, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+const MAPPINGS = [...PACKS.map((pack) => ({ name: `the mapping of the ${pack} pack`, mapping: parseMapping(readFileSync(join(PACKS_ROOT, pack, 'neburyx.yaml'), 'utf8'), 'neburyx.yaml') })), { name: 'a mapping of no pack', mapping: SECOND_MAPPING }];
 
 const SEARCHES: ReadonlySet<string> = new Set([SEARCH_EXACT_ID, SEARCH_PREFIX_ID, SEARCH_FACETS_ID, SEARCH_RELATED_ID]);
-
-function mappingOf(pack: string) {
-  const mapping = parseMapping(readFileSync(join(PACKS_ROOT, pack, 'neburyx.yaml'), 'utf8'), 'neburyx.yaml');
-  const [source] = mapping.sources;
-  if (source === undefined) throw new Error('the pack maps no source');
-  return { mapping, source };
-}
 
 const idOf = (entity: EntityModel): string => `${entity.type}-1`;
 
@@ -113,8 +108,9 @@ function readsOf(source: SourceModel): readonly Read[] {
     });
 }
 
-async function sweep(pack: string, role: 'investigator' | 'viewer', policy: PolicyProvider) {
-  const { mapping, source } = mappingOf(pack);
+async function sweep(mapping: MappingModel, role: 'investigator' | 'viewer', policy: PolicyProvider) {
+  const [source] = mapping.sources;
+  if (source === undefined) throw new Error('the mapping has no source');
   const person: Principal = { ...LOCAL_PRINCIPAL, role, grantsVersion: 1, grants: [{ sourceId: source.id, viewSensitive: false }] };
   let anchor = '';
   const logs: string[] = [];
@@ -134,9 +130,9 @@ async function sweep(pack: string, role: 'investigator' | 'viewer', policy: Poli
   return { answers, logs, every: valuesOf(sentinels) };
 }
 
-describe.each(PACKS)('the mapping of the %s pack, for a person the policy masks', (pack) => {
+describe.each(MAPPINGS)('$name, for a person the policy masks', ({ mapping }) => {
   it.each(['investigator', 'viewer'] as const)('shows the %s every entity with a marked field, and no marked value', async (role) => {
-    const { answers, logs, every } = await sweep(pack, role, createRolePolicy());
+    const { answers, logs, every } = await sweep(mapping, role, createRolePolicy());
     expect(answers.length).toBeGreaterThan(0);
     expect(answers.filter((answer) => answer.status !== 200).map((answer) => `${answer.name}: ${answer.status}`)).toEqual([]);
     expect(answers.filter((answer) => !answer.body.includes('•')).map((answer) => answer.name)).toEqual([]);
@@ -145,7 +141,7 @@ describe.each(PACKS)('the mapping of the %s pack, for a person the policy masks'
   });
 
   it('would show the values with the floor off, so the sweep of this mapping can fail', async () => {
-    const { answers } = await sweep(pack, 'investigator', maskingPolicy(() => false));
+    const { answers } = await sweep(mapping, 'investigator', maskingPolicy(() => false));
     const unmasked = answers.filter((answer) => answer.name.endsWith('mask false'));
     expect(unmasked.flatMap((answer) => answer.shown.filter((value) => sentinelsIn(answer.name, answer.body, [value]).length === 0).map((value) => `${answer.name} lacks ${value}`))).toEqual([]);
   });

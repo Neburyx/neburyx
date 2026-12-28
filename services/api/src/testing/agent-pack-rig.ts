@@ -33,7 +33,7 @@ async function countingModel(): Promise<{ readonly server: Server; readonly url:
 }
 
 /** What the durable events of one run say, read as the product's audit reader reads its table: the start, the end and the distinct step IDs. */
-const memoryReader =
+export const memoryReader =
   (durable: readonly AuditEvent[]): RunAuditReader =>
   async (runId) => {
     let started: Awaited<ReturnType<RunAuditReader>>['started'];

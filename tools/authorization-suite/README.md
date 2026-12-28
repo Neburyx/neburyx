@@ -124,6 +124,7 @@ that skips itself as it runs is listed, and is found by the run.
 | search | hidden types | `services/api/src/search/search-policy.test.ts` | answers a filter on the other type as one on a type the source does not declare, and reads nothing |
 | search | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
 | search | hidden types | `services/api/src/gate/hidden-read-register.test.ts` | %s, %s: refuses the hidden label on every node before it is chosen, counted or returned |
+| search | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s on the later pages of a search where it is hidden |
 | search | derived links | `services/api/src/search/search-hidden-types.test.ts` | names with a hit that stays shown no derived rule that ends at a hidden type |
 | search | counts | `services/api/src/search/search-hidden-types.test.ts` | leaves a restricted relationship type out of the evidence search, its pages, the counts and the context |
 | search | masked values | `services/api/src/search/search-pii.test.ts` | finds an entity by a property that is not personal data while masked, with its personal-data properties masked |
@@ -259,6 +260,7 @@ that skips itself as it runs is listed, and is found by the run.
 | entity-and-edge-reads | hidden types | `services/api/src/gate/hidden-refusals.test.ts` | is answered %s as for a type the source does not declare |
 | entity-and-edge-reads | hidden types | `services/api/src/graph/read-refs.test.ts` | lists as missing an aggregate that the gate takes one end out of after the read |
 | entity-and-edge-reads | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers |
+| entity-and-edge-reads | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold no name, label, relationship type or value of %s where it is hidden |
 | entity-and-edge-reads | derived links | `services/api/src/graph/read-refs-hidden-types.test.ts` | asks nothing about a restricted reference and answers it as missing, in its place |
 | entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are read by the statement of anyone, with the hidden label refused on every node |
 | entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | answer past the cap as anyone is answered: the chains of the cap, a lower bound and a read logged as cut |
@@ -464,6 +466,7 @@ that skips itself as it runs is listed, and is found by the run.
 | oversight | hidden types | `services/api/src/investigations/oversight-open.test.ts` | holds nothing of a type restricted for the reader, and no sign that anything was left out |
 | oversight | hidden types | `services/api/src/investigations/oversight-list.test.ts` | withholds a row of a source on which a type is restricted for the reader |
 | oversight | hidden types | `services/api/src/investigations/oversight-list.test.ts` | matches a search of the oversight list against what each row shows, and counts the rows that match |
+| oversight | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what work saved before it was hidden now answers |
 | oversight | derived links | `services/api/src/investigations/oversight-hidden-types.test.ts` | leaves out a derived link that passes through something hidden, and keeps the one that does not, where $hidden is hidden |
 | oversight | derived links | `services/api/src/investigations/oversight-hidden-types.test.ts` | leaves out a derived link whose support has since become hidden, and keeps its ends, where $hidden is hidden |
 | oversight | counts | `services/api/src/investigations/oversight-list.test.ts` | lists everyone's on the granted sources with the owner and the access, and no count of what a row holds |
@@ -497,6 +500,7 @@ that skips itself as it runs is listed, and is found by the run.
 | ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | runs nothing and says which (%s) |
 | ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | does not reach the person from %s: not in the answer, an event or a row, and nothing runs |
 | ask | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in the AI answer of $name, or in what was sent to the model or kept |
+| ask | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what Ask answers where it is hidden |
 | ask | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | ask | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | ask | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
@@ -572,6 +576,7 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | keeps only what a read returns |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | holds, on a confirmation, %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person |
+| assistant-and-summary | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what the assistant answers, keeps and sends to its model where it is hidden |
 | assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
 | assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what a case summary reads, whatever preview is kept |
@@ -610,6 +615,7 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | is in no part of an agent run started from its reference, which reaches no model |
 | agent-runs-lists-and-notes | hidden types | `ee/ask/src/agent-run/hidden-patterns.test.ts` | lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists |
 | agent-runs-lists-and-notes | hidden types | `ee/ask/src/agent-run/hidden-patterns.test.ts` | lists no pattern where the source's mapping changed since, though the pack lists the same IDs |
+| agent-runs-lists-and-notes | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what an agent run answers where it is hidden |
 | agent-runs-lists-and-notes | derived links | `ee/ask/src/agent/plan.test.ts` | reads the keys of a view into the selection, and none of a derived relationship, another source or a repeat |
 | agent-runs-lists-and-notes | derived links | `services/api/src/profile/ee-notes.test.ts` | leaves out a sentence that cites a derived link through the type |
 | agent-runs-lists-and-notes | counts | `services/api/src/profile/ee-notes.test.ts` | are rebuilt through the mounted route with their sentences and no coverage line |
@@ -629,6 +635,7 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | masked values | `services/api/src/masking/stores.integration.test.ts` | after an agent run and its saved checked list |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
+| saved-work | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what work saved before it was hidden now answers |
 | signed-and-deep-links | source grant | `services/api/src/identity/signed-links.integration.test.ts` | gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does |
 | signed-and-deep-links | source grant | `services/api/src/investigations/source-access.test.ts` | answers an open as a source that is not configured and as an entity the source does not hold: one status, one body, no read, no row |
 | signed-and-deep-links | source grant | `services/api/src/investigations/source-isolation.test.ts` | refuses a request that names one source and %s, before any read or write |
@@ -654,7 +661,6 @@ that skips itself as it runs is listed, and is found by the run.
 |---|---|---|
 | saved-work | source grant | a named test for a source the person holds no grant on |
 | saved-work | role | a named test of what each role may do here |
-| saved-work | hidden types | a named test for a person a type is hidden from |
 | saved-work | derived links | a named test of a derived link that passes through something hidden |
 | saved-work | counts | a named test of a count that could tell what is hidden |
 | saved-work | masked values | a named test of a masked value in what is answered |
