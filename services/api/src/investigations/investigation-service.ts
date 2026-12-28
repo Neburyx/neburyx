@@ -716,7 +716,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
       return { ...(await readStored(id, principal, held.mark, restrictedBy(held, traceId), signal)), ...markFields(held.mark) };
     },
     async answerFor({ traceId, principal, stored, held, signal }) {
-      return (await prepared(stored, principal, held.mark, restrictedBy(held, traceId), signal))(stored.investigation);
+      return { ...(await prepared(stored, principal, held.mark, restrictedBy(held, traceId), signal))(stored.investigation), ...markFields(held.mark) };
     },
     async stored({ id, principal }) {
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');

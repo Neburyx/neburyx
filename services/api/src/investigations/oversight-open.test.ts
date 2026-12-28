@@ -207,6 +207,17 @@ describe('an open under oversight', () => {
     expect(answer.text).not.toContain('Held back');
   });
 
+  it('says the access it was made under, as the read of its elements says its own', async () => {
+    const { app, save, open } = await started();
+    await save();
+    const answer = await open();
+    const read = await app.inject({ method: 'POST', url: '/v1/graph/read-refs', payload: { sourceId: 'open', entities: [{ sourceId: 'open', entityType: 'widget', stableId: 'W-1' }] } });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(answer.access).toBeDefined();
+    expect(answer.access).toBe(read.json<{ access?: string }>().access);
+    expect(answer.reusable).toBe(true);
+  });
+
   it('shows the newest named view that is not deleted, and the draft where there is none', async () => {
     const { save, view, open } = await started();
     await save();
