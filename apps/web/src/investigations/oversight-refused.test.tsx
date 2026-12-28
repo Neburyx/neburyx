@@ -9,8 +9,8 @@ import { createClientState } from '../state/client-state.js';
 import { renderApp, stubFactory } from '../test-utils.js';
 import { createSlotRegistry } from '../workspace/slots.js';
 import { NOT_FOUND_TITLE, REFUSED_SOURCE_TITLE } from './messages.js';
-import { oversightOf, reviewer, tagsOfSource, THEIRS } from './oversight-test-data.js';
-import { INVESTIGATION_B } from './test-data.js';
+import { accessOfSource, oversightOf, reviewer, tagsOfSource, THEIRS } from './oversight-test-data.js';
+import { INVESTIGATION_B, nodeOf } from './test-data.js';
 
 beforeAll(() => configure({ reactStrictMode: true }));
 afterAll(() => configure({ reactStrictMode: false }));
@@ -49,6 +49,9 @@ function server(row: OversightListItem = theirRow()) {
     getSignInFacts: async () => ({ ok: true, value: { identityMode: 'user_based', organization: 'Example Bank (synthetic)', syntheticData: true } }),
     listOversightPage: async () => (asked.push('oversight list'), world.list ?? { ok: true, value: listOf(world.rows) }),
     readOversight: async (id) => (asked.push(`oversight ${id}`), world.open),
+    // a signed-in person's read names the access it was made under
+    getEntity: async (ref) => ({ ok: true, value: nodeOf(ref.sourceId, ref.entityType, ref.stableId), access: accessOfSource(ref.sourceId) }),
+    readRefs: async (request) => ({ ok: true, value: { nodes: request.entities.map((ref) => nodeOf(ref.sourceId, ref.entityType, ref.stableId)), edges: [], missing: { entities: [], edges: [] }, access: accessOfSource(request.sourceId) } }),
   };
   const { client, recorded } = pagedClient(rowsOf(2, (index) => tagsOfSource(index % 2 === 0 ? 'source-a' : 'source-b') as Partial<InvestigationListItem>), [], overrides);
   return {

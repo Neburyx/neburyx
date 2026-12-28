@@ -8,7 +8,7 @@ export const MINE = { investigation: investigationOf(INVESTIGATION_A, 'source-a'
 export const THEIRS = { investigation: investigationOf(INVESTIGATION_B, 'source-b', 'kind-a', 'C-1', { title: 'Their case', caseRef: 'CASE-9' }), node: nodeOf('source-b', 'kind-a', 'C-1') };
 
 /** The text the record and every read of a source carry for the access it is answered under. */
-const accessOfSource = (sourceId: string): string => `access-of-${sourceId}`;
+export const accessOfSource = (sourceId: string): string => `access-of-${sourceId}`;
 
 export function oversightOf(investigation: Investigation, overrides: Partial<OversightOpenResponse> = {}): OversightOpenResponse {
   const { version: _version, ...rest } = investigation;
