@@ -278,22 +278,6 @@ describe('GET /v1/exports/{id}/download', () => {
     await rig.stop();
   });
 
-  it('writes only the refusal, and no event that says the file was given, for a person who changed while the file was read', async () => {
-    const person: { now: Principal } = { now: { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] } };
-    const started = person.now;
-    const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(started), again: () => Promise.resolve(person.now) } });
-    const { record } = await ready(rig);
-    const read = rig.files.read.bind(rig.files);
-    rig.files.read = (key) => {
-      person.now = { ...started, grantsVersion: 2, grants: [...(started.grants ?? []), { sourceId: 'other', viewSensitive: false }] };
-      return read(key);
-    };
-    const refused = await rig.download(record.id);
-    expect([refused.statusCode, refused.json()]).toMatchObject([403, { error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } }]);
-    expect(rig.events.filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'denied' })]);
-    await rig.stop();
-  });
-
   it('refuses with ACCESS_DENIED when the policy version changed since the file was made', async () => {
     let version = 1;
     const rig = await startExportRig({ grantsVersion: () => version });
@@ -447,6 +431,80 @@ describe('GET /v1/exports/{id}/download', () => {
     await ready(rig);
     for (const id of ['..%2F..%2Fetc%2Fpasswd', '%2Fetc%2Fpasswd', 'a'.repeat(300)]) expect([404, 400]).toContain((await rig.download(id)).statusCode);
     await rig.stop();
+  });
+});
+
+describe.each([
+  ['a masked file', undefined],
+  ['a file made with values', false],
+] as const)('a download of %s by a person whose access changes while it is answered', (_name, mask) => {
+  const started: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] };
+  const elsewhere: Principal = { ...started, grantsVersion: 2, grants: [...(started.grants ?? []), { sourceId: 'other', viewSensitive: false }] };
+  const lost: Principal = { ...started, grantsVersion: 2, grants: [] };
+
+  /** A ready file, and a change of the person armed for one moment of its next download. */
+  async function changing(moment: 'read' | 'event', next: Principal) {
+    const person = { now: started, armed: false };
+    const change = (): void => {
+      if (!person.armed) return;
+      person.armed = false;
+      person.now = next;
+    };
+    const current = () => Promise.resolve(person.now);
+    const rig = await startExportRig({
+      policy: createRolePolicy({ reveal: true }),
+      principals: { resolve: current, current, again: current },
+      failAudit: (action) => {
+        if (moment === 'event' && action === 'export.download') change();
+        return false;
+      },
+    });
+    const investigation = await rig.open();
+    const made = await rig.create(investigation.id, { ...body('json'), ...(mask === undefined ? {} : { mask }) });
+    expect(made.statusCode, made.body).toBe(201);
+    const record = exportSchema.parse(made.json());
+    expect(firstRow(rig).masked).toBe(mask === undefined);
+    if (moment === 'read') {
+      const read = rig.files.read.bind(rig.files);
+      rig.files.read = (key) => {
+        change();
+        return read(key);
+      };
+    }
+    person.armed = true;
+    const download = () => rig.download(record.id, mask);
+    return { rig, person, download };
+  }
+  const downloads = (rig: ExportRig) => rig.events.filter((event) => event.action === 'export.download').map((event) => event.result);
+  const refusedAsChanged = [403, { error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } }];
+
+  describe.each([
+    ['the file is read', 'read', ['denied']],
+    ['its event is stored', 'event', ['success', 'denied']],
+  ] as const)('as %s', (_moment, moment, events) => {
+    it('refuses and keeps the file for a grant on another source', async () => {
+      const held = await changing(moment, elsewhere);
+      const refused = await held.download();
+      expect([refused.statusCode, refused.json()], refused.body).toMatchObject(refusedAsChanged);
+      expect(refused.headers['content-disposition']).toBeUndefined();
+      expect(downloads(held.rig)).toEqual(events);
+      expect(firstRow(held.rig)).toMatchObject({ status: 'ready' });
+      expect(await held.rig.files.list()).toHaveLength(1);
+      await held.rig.stop();
+    });
+
+    it('refuses and keeps the file for access to this source lost, and the next download deletes it', async () => {
+      const held = await changing(moment, lost);
+      const refused = await held.download();
+      expect([refused.statusCode, refused.json()], refused.body).toMatchObject(refusedAsChanged);
+      expect(downloads(held.rig)).toEqual(events);
+      expect(firstRow(held.rig)).toMatchObject({ status: 'ready' });
+      const next = await held.download();
+      expect([next.statusCode, next.json()], next.body).toMatchObject(refusedAsChanged);
+      expect(firstRow(held.rig)).toMatchObject({ status: 'expired' });
+      expect(await held.rig.files.list()).toEqual([]);
+      await held.rig.stop();
+    });
   });
 });
 

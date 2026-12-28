@@ -113,7 +113,7 @@ describe('a picture export with values of a person who may reveal', () => {
 });
 
 describe('a download of a file with values whose grant is withdrawn while its event is stored', () => {
-  it('hands nothing out and ends the export, as any lost access does', async () => {
+  it('hands nothing out and keeps the file, which the next download judges and ends', async () => {
     const person = { version: 1, viewSensitive: true, withdraw: false };
     const now = () => ({ ...LOCAL_PRINCIPAL, ...grantedOn(person.viewSensitive), grantsVersion: person.version });
     const { rig, id } = await started({
@@ -131,7 +131,11 @@ describe('a download of a file with values whose grant is withdrawn while its ev
     expect(answer.statusCode, answer.body).toBe(403);
     expect(answer.json()).toMatchObject({ error: { details: { reason: 'access-changed' } } });
     expect(answer.body).not.toContain(VALUE);
-    // refused as any download of a file made under another access: the file goes with it
+    expect(rig.store.exports.rows[0]).toMatchObject({ status: 'ready' });
+    person.withdraw = false;
+    const next = await rig.download(made.id, false);
+    expect(next.statusCode, next.body).toBe(403);
+    expect(next.body).not.toContain(VALUE);
     expect(rig.store.exports.rows[0]).toMatchObject({ status: 'expired' });
     await rig.stop();
   });

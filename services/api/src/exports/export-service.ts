@@ -514,11 +514,13 @@ export function createExportService(deps: Deps): ExportService {
         if (await deps.store.failExport(row.id, 'EXPORT_FAILED', 'ready')) await removeReleasedFile(deps.files, deps.store, row.storageKey).catch(() => undefined);
         throw new AppError('INTERNAL_ERROR');
       }
-      // looked at before the event that says the file is given, and again once that is stored, as its writer can take long
-      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation.sourceId, { reason: 'access-changed', keepsFile: false, result: 'denied' });
+      // looked at before the event that says the file is given, and again once that is stored, as its writer can take long.
+      // The file is kept: the change may be on another source, and the next download judges it under the access of then
+      const changedMidway: Refusal = { reason: 'access-changed', keepsFile: true, result: 'denied' };
+      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation.sourceId, changedMidway);
       await record({ traceId: call.traceId, principal: call.principal, sourceId: investigation.sourceId, action: EXPORT_DOWNLOAD_AUDIT_ACTION, detail: { format: row.format } });
       // the file leaves only while the person's access is still what it was
-      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation.sourceId, { reason: 'access-changed', keepsFile: false, result: 'denied' });
+      if ((await call.stillAllowed?.()) === false) return refuseDownload(call, refusable, investigation.sourceId, changedMidway);
       return { bytes, filename: row.filename, contentType: contentTypeOf(row.kind === 'table-csv' ? 'table-csv' : 'view', row.format) };
     },
   };

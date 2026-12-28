@@ -190,7 +190,7 @@ describe('a write that waited while the person’s access changed', () => {
 });
 
 describe('the download of an export by a person whose access changed while the request ran', () => {
-  it('is refused as changed access, a file with no values among them, and the file is not handed out later', async () => {
+  it('is refused as changed access, a file with no values among them, and the file is kept', async () => {
     const held = await started();
     const { id } = await held.rig.open();
     const made = await held.rig.create(id, { kind: 'view', format: 'json', entities: [el('widget', 'W-1')] });
@@ -203,7 +203,8 @@ describe('the download of an export by a person whose access changed while the r
     expect(refused.statusCode, refused.body).toBe(403);
     expect(refused.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } });
     expect(refused.headers['content-disposition']).toBeUndefined();
-    expect((await held.rig.download(file)).statusCode).toBeGreaterThanOrEqual(400);
+    expect(readdirSync(held.rig.directory)).toHaveLength(1);
+    expect((await held.rig.download(file)).statusCode).toBe(200);
     await held.rig.stop();
   });
 });
