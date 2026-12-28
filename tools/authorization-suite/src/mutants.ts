@@ -630,6 +630,7 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    // what a file or a pack names is read again before it is opened, which holds for an element labelled after it was made; a source that answers hidden rows all along can pass that read, so that this check answers there
     id: 'returned-rows-are-not-checked-for-hidden-types',
     backstop: true,
     edits: [{
@@ -666,7 +667,7 @@ export const mutants: readonly Mutant[] = [
       title: 'shows nothing of a hidden node in what an export answers or keeps',
       declared: 'shows nothing of $of in what $name answers or keeps',
       row: "'a hidden node'",
-      failure: "expected [ 'the answer of download the view as json',",
+      failure: "expected [ 'the answer of download the table',",
     }, {
       path: 'ask',
       file: 'services/api/src/gate/hostile-source.test.ts',
@@ -722,7 +723,7 @@ export const mutants: readonly Mutant[] = [
       title: 'shows nothing of a hidden node in what an evidence pack answers or keeps',
       declared: 'shows nothing of $of in what $name answers or keeps',
       row: "'a hidden node'",
-      failure: "expected [ 'the answer of download the evidence pack' ]",
+      failure: "expected [ 'a stored evidence pack' ]",
     }, {
       path: 'agent-runs-lists-and-notes',
       file: 'services/api/src/gate/hostile-source.test.ts',

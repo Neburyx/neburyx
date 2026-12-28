@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { AGENT_RUN_ENDED_STATES, ERROR_TABLE, agentRunStartResponseSchema, agentRunStatusResponseSchema, communityDecision, edgeRefSegmentOf, entityViewKey, type PolicyProvider } from '@neburyx/contracts';
-import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute } from '@neburyx/ee-evidence';
+import { AGENT_RUN_ENDED_STATES, ERROR_TABLE, agentRunStartResponseSchema, agentRunStatusResponseSchema, communityDecision, edgeRefSegmentOf, entityViewKey, type EvidencePackStore, type PolicyProvider } from '@neburyx/contracts';
+import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute, readPack } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { parseScreeningList } from '@neburyx-kit/screening';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -378,6 +378,17 @@ function savedWorkPolicy(): PolicyProvider {
 /** A stored draft or view without the record of the access it was saved under, which names the types hidden from the person and nothing of the source. */
 const withoutAccess = ({ access: _access, ...row }: { readonly access?: unknown }) => row;
 
+/** Every stored pack with what its files say, the signature apart, which is over the ids of one drive. */
+async function storedPacks(packs: EvidencePackStore): Promise<unknown[]> {
+  const listed = (await packs.list({ limit: 10 })).packs;
+  return Promise.all(listed.map(async (record) => {
+    const stored = await packs.read(record.packId);
+    if (stored === undefined) throw new Error('a listed pack has no file');
+    const files = readPack(stored.bytes).files.filter((file) => file.name !== 'SHA256SUMS.sig');
+    return { record, files: Object.fromEntries(files.map((file) => [file.name, Buffer.from(file.bytes).toString('utf8')])) };
+  }));
+}
+
 /** A saved investigation opened, changed and restored, and what is made from it: the export files and an evidence pack, each read back. */
 async function savedWork(record: HiddenRecord, answering: Answering): Promise<Drive> {
   const source = hostileSource(record, answering);
@@ -455,7 +466,7 @@ async function savedWork(record: HiddenRecord, answering: Answering): Promise<Dr
     'an audit event': [...audits, ...rig.events],
     'an export row': rig.store.exports.rows,
     'a file on disk': filesIn(rig.directory),
-    'a stored evidence pack': (await packs.list({ limit: 10 })).packs,
+    'a stored evidence pack': await storedPacks(packs),
     'a stored draft': rig.store.drafts.map(withoutAccess),
     'a named view': rig.store.namedViews.map(withoutAccess),
     'a stored investigation': rig.store.investigations,
