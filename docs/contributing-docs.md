@@ -1,6 +1,6 @@
 # Working on the documentation
 
-The pages in `docs/` are also published as a website at <https://neburyx.github.io/neburyx/docs/>. The pages are plain Markdown and read the same on GitHub and on the site. This page says how to preview the site and how it is deployed.
+The pages in `docs/` are also published as a website at <https://neburyx.com/neburyx/docs/>. The pages are plain Markdown and read the same on GitHub and on the site. This page says how to preview the site and how it is deployed.
 
 ## What is published
 

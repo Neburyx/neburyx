@@ -1,6 +1,6 @@
 name: Pages
 
-# Publishes the documentation website (docs/, built with MkDocs from docs-site/) at https://neburyx.github.io/neburyx/docs/.
+# Publishes the documentation website (docs/, built with MkDocs from docs-site/) at https://neburyx.com/neburyx/docs/.
 # It is copied into neburyx/docs/ of Neburyx/neburyx.github.io when the variable DOCS_PUBLISH is "on". See docs/contributing-docs.md.
 
 on:
