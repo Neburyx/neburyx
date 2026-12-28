@@ -81,9 +81,8 @@ export interface ViewInput {
   readonly context?: string;
   /** What the mapping says the types of the source mean; the ones that matter to this call reach it as `m` lines. Absent, the values are as they were. */
   readonly typeDescriptions?: TypeDescriptions;
-  /** The names of types that are hidden from the person, which the draft may not use unless the person wrote them or the data they see holds them. */
+  /** The names of types that are hidden from the person: no operator's text and no type description that holds one reaches the model. */
   readonly hiddenNames: readonly string[] | undefined;
-  /** The questions of the person's earlier turns, read when a type is hidden from them. */
   /** The names of types the router said the message also asks the meaning of. */
   readonly askedTypes?: readonly string[];
   /** The form of the answer the router chose: `table` only when its reply said so. */
