@@ -14,7 +14,7 @@ import { carriedOf, type CarriedContext, type KeptItems } from '../draft/draft-d
 import { isOpeningDraft, readDraftItems } from '../draft/restore.js';
 import { isUnmappedStart, notReadEdge, notReadNode } from '../draft/unmapped.js';
 import { accessNoticesOf } from '../draft/access-notice.js';
-import { listsNoAccess } from '../access/held-access.js';
+import { listsNoAccess } from '../access/held-record.js';
 import { mappingNoticesOf } from '../draft/mapping-notice.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
 import { dropOutsideReads } from './outside-reads.js';

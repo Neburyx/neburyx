@@ -7,7 +7,7 @@ import { useStoreSelector, type ReadableStore } from '../state/store.js';
 import { askedNow, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type Bound, type HeldRecord, type Standing } from './held-record.js';
 import type { HeldUnder, Made } from './held-made.js';
 
-export { askedOnce, heldAccessOf, heldUnderOf, isOutOfDate, listsNoAccess, tagsKeyOf, UNREAD, type HeldAccess, type Standing } from './held-record.js';
+export { askedOnce, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type HeldAccess, type Standing } from './held-record.js';
 
 /** Gives the holders of results each reading of the person's record. */
 export function bindHeldAccess(state: ClientState, shell: ReadableStore<ShellData>): void {

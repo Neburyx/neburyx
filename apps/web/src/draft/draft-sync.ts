@@ -1,5 +1,5 @@
 import { ERROR_TABLE, windowSchema, type DraftWriteRequest, type EdgeRef, type ElementRef, type ErrorCode, type QueryContextDocument } from '@neburyx/contracts';
-import { heldAccessOf, listsNoAccess } from '../access/held-access.js';
+import { heldAccessOf, listsNoAccess } from '../access/held-record.js';
 import { SOURCE_UNCHECKED, type ApiClient, type ApiFailure } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
