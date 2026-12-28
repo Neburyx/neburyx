@@ -191,7 +191,8 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     hasActiveSource: (sourceId) => Promise.resolve(!(options.inactiveSources ?? []).includes(sourceId)),
     recordSourceCheck: async (check, beforeWrite) => {
       if (options.failRecording === true) throw new Error('the check could not be written');
-      await beforeWrite?.();
+      // with no look the check is held at once, as for a caller that does not wait
+      if (beforeWrite !== undefined) await beforeWrite();
       checks.push({ ...check, report: sourceTestReportSchema.parse(check.report) });
       rows = rows.map((row) =>
         row.id === check.report.sourceId ? { ...row, state: check.report.state, stateReason: check.report.stateReason, lastTestAt: check.report.checkedAt, lastTestId: check.id } : row,
