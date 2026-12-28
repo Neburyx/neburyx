@@ -424,7 +424,8 @@ that are there.
 | evidence-packs | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |
 | evidence-packs | derived links | `services/api/src/exports/export-hidden-types.test.ts` | capture a derived link only from supports judged for what is hidden from the person |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
-| evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
+| evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence, whatever preview is kept |
+| evidence-packs | counts | `services/api/src/graph/capture-reader.test.ts` | states no number of what the pack does not list, a zero among them |
 | evidence-packs | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | evidence-packs | masked values | `services/api/src/evidence/capture-route.test.ts` | records a masked capture, and the pack holds no unmasked name |
 | evidence-packs | masked values | `services/api/src/evidence/pack-read-route.test.ts` | refuses the %s of a pack captured unmasked to a person the policy masks now |
@@ -553,7 +554,7 @@ that are there.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/agent-turn.test.ts` | offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person |
 | assistant-and-summary | derived links | `services/api/src/ask/ask-runner.hidden-types.test.ts` | answers a rule through a hidden type as one the mapping does not declare, and never with a zero under its name |
 | assistant-and-summary | derived links | `ee/ask/src/assistant/permitted-folder.test.ts` | leaves out an intent over a derived rule the view does not hold, and one that names what nothing declares, alike |
-| assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept |
+| assistant-and-summary | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what a case summary reads, whatever preview is kept |
 | assistant-and-summary | counts | `services/api/src/ask/ask-runner.hidden-types.test.ts` | gives the count of a rule as the route gave it, with no number when it has none |
 | assistant-and-summary | counts | `services/api/src/profile/ee-ai-withheld.test.ts` | leaves, for a person a type is hidden from, what the same request without them leaves: $name |
 | assistant-and-summary | counts | `ee/ask/src/agent/agent-widen.test.ts` | counts as selected, for a person a type is hidden from, the entities the read returned |

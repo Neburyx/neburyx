@@ -358,30 +358,39 @@ describe('what is not yet retrieved, for a person a type is hidden from', () => 
     expect(file).not.toMatch(/\d not yet retrieved/);
   });
 
-  it('is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept', async () => {
-    const read = async (hidden: Hidden) => {
-      const rig = await counted(hidden);
-      const policy = restrictingPolicy({ [principalFixture.id]: hidden });
-      const logger = { warn: () => undefined };
-      const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
-      const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
-      const shownReader = createShownReader({ access, readRefs, coverage: coverageWithKeptPreviews(access) });
-      const { id } = await rig.open();
-      const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
-      const investigations = { stored: () => Promise.resolve(stored) };
-      const call = { principal: principalFixture, traceId: 't', signal: new AbortController().signal };
-      const scope = { investigationId: id, sourceId: 'demo', mask: false };
-      const refs = { entities: [el('widget', 'W-1')], edges: [], aggregates: [], derived: [] };
-      const capture = createCaptureReader({ shownReader, investigations, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), ...call });
-      const captured = (await capture(scope, refs)).reading;
-      const summarized = await createElementsReader({ mapping: rig.mapping, shownReader, investigations, access, ...call })(scope, refs);
-      await rig.stop();
-      return [captured, summarized].map(({ notRetrieved, uncounted }) => ({ notRetrieved, uncounted }));
-    };
-    const unknown = { notRetrieved: { quality: 'unknown', scope: 'not yet retrieved' }, uncounted: 1 };
-    expect(await read(HIDDEN_LINKS)).toEqual([unknown, unknown]);
-    const kept = { notRetrieved: { value: 9, quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 };
-    expect(await read({})).toEqual([kept, kept]);
+  /** What a capture and a case summary each read of one widget, while a preview of it is kept. */
+  async function readWithKeptPreview(hidden: Hidden) {
+    const rig = await counted(hidden);
+    const policy = restrictingPolicy({ [principalFixture.id]: hidden });
+    const logger = { warn: () => undefined };
+    const access = createSourceAccess({ durableAudit: communitySeams().audit, mapping: rig.mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger });
+    const readRefs = createReadRefsService({ gate: rig.gate, access, audit: { record: () => Promise.resolve() }, logger });
+    const shownReader = createShownReader({ access, readRefs, coverage: coverageWithKeptPreviews(access) });
+    const { id } = await rig.open();
+    const stored = investigationResponseSchema.parse((await rig.app.inject({ method: 'GET', url: `/v1/investigations/${id}` })).json());
+    const investigations = { stored: () => Promise.resolve(stored) };
+    const call = { principal: principalFixture, traceId: 't', signal: new AbortController().signal };
+    const scope = { investigationId: id, sourceId: 'demo', mask: false };
+    const refs = { entities: [el('widget', 'W-1')], edges: [], aggregates: [], derived: [] };
+    const capture = createCaptureReader({ shownReader, investigations, access, databaseOf: sourceDatabaseOf(rig.mapping.sources), clock: Date.now, sourceIdentityHash: sourceIdentityOf(rig.mapping.sources), ...call });
+    const captured = (await capture(scope, refs)).reading;
+    const summarized = await createElementsReader({ mapping: rig.mapping, shownReader, investigations, access, ...call })(scope, refs);
+    await rig.stop();
+    const countsOf = ({ notRetrieved, uncounted }: Pick<typeof summarized, 'notRetrieved' | 'uncounted'>) => ({ notRetrieved, uncounted });
+    return { captured: countsOf(captured), summarized: countsOf(summarized) };
+  }
+
+  const unknown = { notRetrieved: { quality: 'unknown', scope: 'not yet retrieved' }, uncounted: 1 };
+  const kept = { notRetrieved: { value: 9, quality: 'exact', scope: 'not yet retrieved' }, uncounted: 0 };
+
+  it('is unknown in what is captured as evidence, whatever preview is kept', async () => {
+    expect((await readWithKeptPreview(HIDDEN_LINKS)).captured).toEqual(unknown);
+    expect((await readWithKeptPreview({})).captured).toEqual(kept);
+  });
+
+  it('is unknown in what a case summary reads, whatever preview is kept', async () => {
+    expect((await readWithKeptPreview(HIDDEN_LINKS)).summarized).toEqual(unknown);
+    expect((await readWithKeptPreview({})).summarized).toEqual(kept);
   });
 });
 

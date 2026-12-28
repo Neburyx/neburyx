@@ -2546,17 +2546,46 @@ export const mutants: readonly Mutant[] = [
       title: 'counts nothing from a preview kept before the restriction, and reads nothing, even when the next decision the request asks for is unrestricted',
       failure: "expected { notRetrieved: { value: 6, quality: 'exact', scope: 'not yet retrieved' }",
     }, {
-      path: 'evidence-packs',
-      file: 'services/api/src/exports/export-hidden-types.test.ts',
-      suite: 'what is not yet retrieved, for a person a type is hidden from',
-      title: 'is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept',
-      failure: "expected [ { notRetrieved: { value: 9, quality: 'exact', scope: 'not yet retrieved' }",
-    }, {
       path: 'assistant-and-summary',
       file: 'services/api/src/exports/export-hidden-types.test.ts',
       suite: 'what is not yet retrieved, for a person a type is hidden from',
-      title: 'is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept',
-      failure: "expected [ { notRetrieved: { value: 9, quality: 'exact', scope: 'not yet retrieved' }",
+      title: 'is unknown in what a case summary reads, whatever preview is kept',
+      failure: "expected { notRetrieved: { value: 9, quality: 'exact', scope: 'not yet retrieved' }",
+    }],
+  },
+  {
+    id: 'a-capture-states-the-count-its-read-answered',
+    edits: [{
+      file: 'services/api/src/graph/capture-reader.ts',
+      find: 'notRetrieved: restricted ? unknownCount(read.notRetrieved) : read.notRetrieved, ',
+      replace: 'notRetrieved: read.notRetrieved, ',
+    }],
+    cases: [{
+      path: 'evidence-packs',
+      file: 'services/api/src/graph/capture-reader.test.ts',
+      suite: 'a capture for a person a type is hidden from',
+      title: 'states no number of what the pack does not list, a zero among them',
+      failure: "expected { value: +0, quality: 'exact', scope: 'coverage' }",
+    }],
+  },
+  {
+    // the coverage answers no number and the capture states none of its own, so that a captured count is stated only with both gone
+    id: 'a-capture-states-what-a-narrowed-view-has-not-retrieved',
+    edits: [{
+      file: 'services/api/src/graph/coverage-service.ts',
+      find: 'if (view.allowlist.hidden !== undefined) {',
+      replace: 'if (false) {',
+    }, {
+      file: 'services/api/src/graph/capture-reader.ts',
+      find: 'notRetrieved: restricted ? unknownCount(read.notRetrieved) : read.notRetrieved, ',
+      replace: 'notRetrieved: read.notRetrieved, ',
+    }],
+    cases: [{
+      path: 'evidence-packs',
+      file: 'services/api/src/exports/export-hidden-types.test.ts',
+      suite: 'what is not yet retrieved, for a person a type is hidden from',
+      title: 'is unknown in what is captured as evidence, whatever preview is kept',
+      failure: "expected { notRetrieved: { value: 9, quality: 'exact', scope: 'not yet retrieved' }",
     }],
   },
   {
