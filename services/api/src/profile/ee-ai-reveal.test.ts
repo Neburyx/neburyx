@@ -203,7 +203,7 @@ describe('the checked list of a run, saved by a person with no grant on its sour
     // the same version of the person's grants, with the grant on the source left out
     held.person.now = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [] };
     const refused = await save();
-    expect([refused.statusCode, refused.json()]).toMatchObject([404, { error: { code: 'NOT_FOUND' } }]);
+    expect([refused.statusCode, refused.json()], 'the save once the grant is gone').toMatchObject([404, { error: { code: 'NOT_FOUND' } }]);
     expect(held.rig.savedListCalls).not.toContain('write');
     // with the grant back, the same run is saved: nothing but the grant refused it
     held.person.now = WITHOUT;
