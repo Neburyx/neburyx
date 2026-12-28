@@ -535,7 +535,7 @@ describe('the text a decision keeps in the thread', () => {
     }
   });
 
-  it('makes no further model call when the earlier questions of the thread are refused on the way to the resumed turn, and gives that refusal', async () => {
+  const waitingOverEarlierTurns = async () => {
     const threads = createMemoryAssistantThreadStore();
     await threads.append({ id: crypto.randomUUID(), investigationId: INVESTIGATION, userId: PERSON, at: new Date('2026-11-18T10:00:00Z'), route: 'view', outcome: 'answered', questionHash: 'a'.repeat(64), entities: [], citationRefs: [], steps: 0, question: 'What is listed?', maskOn: false, sensitivityVersion: 'sv1:a' }, 0);
     const template = { parameters: ['id'], template: 'shared-attribute', settings: { ref: { entityType: 'widget', stableId: '$id' }, attributeType: 'shape', via: 'USES_SHAPE' } };
@@ -546,10 +546,23 @@ describe('the text a decision keeps in the thread', () => {
     if (first.status !== 'confirmation') throw new Error(`not waiting: ${first.status}`);
     await drain();
     const [calls, reads] = [agentCalls(r), r.runs.length];
+    const confirm = { ...BASE, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } };
+    const checkStored = () => Promise.reject(new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' }));
+    return { r, signedIn, confirm, calls, reads, refused: { ...signedIn, checkStored } };
+  };
+
+  it('makes no further model call when the earlier questions of the thread are refused on the way to the resumed turn, and gives that refusal', async () => {
+    const { r, confirm, calls, reads, refused } = await waitingOverEarlierTurns();
     // the questions are read only for a person something is hidden from
     const hiddenTypes = () => hiddenBeside({ entityTypes: [], relationshipTypes: [], names: ['listed'] });
-    const checkStored = () => Promise.reject(new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' }));
-    await expect(r.route.handler(r.request({ ...BASE, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, { ...signedIn, hiddenTypes, checkStored }))).rejects.toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    await expect(r.route.handler(r.request(confirm, { ...refused, hiddenTypes }))).rejects.toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
+    expect(agentCalls(r)).toBe(calls);
+    expect(r.runs).toHaveLength(reads);
+  });
+
+  it('ends a confirmation as refused when the elements of the thread are refused, for a person nothing is hidden from', async () => {
+    const { r, confirm, calls, reads, refused } = await waitingOverEarlierTurns();
+    await expect(r.route.handler(r.request(confirm, refused))).rejects.toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
     expect(agentCalls(r)).toBe(calls);
     expect(r.runs).toHaveLength(reads);
   });

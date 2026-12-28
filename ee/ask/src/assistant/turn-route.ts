@@ -69,6 +69,7 @@ import type { AssistantPendingStore } from './pending-store.js';
 import { countWords } from './words.js';
 import type { ViewInput, ViewOutcome, ViewProgress } from './view-answer.js';
 import { toolRegistryOf, type LoopOutcome } from './turn-outcome.js';
+import { endsTheTurn } from './turn-thread.js';
 import type { StepScope } from './tool-step.js';
 import type { AgentTurnInput } from './agent-turn.js';
 
@@ -541,9 +542,9 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const deadline = remaining === undefined ? new AbortController().signal : remaining <= 0 ? AbortSignal.abort() : (options.turnDeadline ?? AbortSignal.timeout)(remaining);
     const startedAt = now() - plan.counters.elapsedMs;
     try {
-      // the thread and the view only say which elements a line may name, and the confirmation is spent: a read of them that fails leaves names out and ends nothing
+      // the thread and the view only say which elements a line may name, and the confirmation is spent: a read of them that fails leaves names out, and only a refusal that is the turn's own ends it
       const unread = (error: unknown): undefined => {
-        if (isAuditUnavailableError(error) || request.signal.aborted) throw error;
+        if (endsTheTurn(error) || request.signal.aborted) throw error;
         return undefined;
       };
       const signalOfReads = AbortSignal.any([request.signal, deadline]);
