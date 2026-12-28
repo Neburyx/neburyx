@@ -2,11 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { agentPlanResponseSchema, entityViewKey, investigationResponseSchema, openInvestigationResponseSchema, savedPatternSchema } from '@neburyx/contracts';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { CAPABILITIES_ID } from '../gate/templates/capabilities.js';
+import { PRIVILEGES_ID } from '../gate/templates/privileges.js';
+import { DEGREE_PROBE_ID } from '../gate/templates/degree-probe.js';
+import { SCHEMA_INDEXES_ID } from '../gate/templates/schema-indexes.js';
+import { SCHEMA_TOKENS_ID } from '../gate/templates/schema-tokens.js';
+import { STABLE_ID_DUPLICATES_ID } from '../gate/templates/stable-id-duplicates.js';
 import { createLookupTransport } from '../lookup/transport.js';
 import { rows, testPool } from '../testing/database.js';
 import { useInstallations, type Installation, type Sent } from '../testing/installation.js';
 import { LOOKUP_HOST, lookupFileText, makeLookupFile, removeLookupFolders } from '../testing/lookup.js';
 import { startStandin } from '../testing/lookup-standin.js';
+import { serverExecutor } from '../testing/source-tester.js';
 
 /**
  * A write that waits on a lock another connection holds, for a person whose role changes while it waits, over the product's own sign-in and role policy on Postgres. The person is read again with the write's own lock
@@ -166,6 +173,17 @@ describe('the other writes that wait for a row while the person changes', () => 
     expect(shapeOf(answer), answer.body).toEqual(CHANGED);
     expect(await threads()).toEqual(before);
     expect(await of.installation.sql("SELECT result FROM audit_events WHERE action = 'assistant.thread.cleared' AND result <> 'denied'")).toEqual([]);
+  });
+
+  it('stores no check of a source', async () => {
+    const server = serverExecutor();
+    const testReads = new Set([CAPABILITIES_ID, PRIVILEGES_ID, SCHEMA_TOKENS_ID, SCHEMA_INDEXES_ID, STABLE_ID_DUPLICATES_ID, DEGREE_PROBE_ID]);
+    const of = await signedIn({ respond: (call) => (testReads.has(call.templateId) ? server.execute(call) : undefined) });
+    const checks = () => of.installation.sql('SELECT id, checked_at FROM source_checks ORDER BY id');
+    const before = await checks();
+    const answer = await changedWhileWaiting(of, ['SELECT 1 FROM sources WHERE id = $1 FOR UPDATE', ['demo']], send('POST', '/v1/sources/demo/test'));
+    expect(shapeOf(answer), answer.body).toEqual(CHANGED);
+    expect(await checks()).toEqual(before);
   });
 
   it('keeps no preference', async () => {

@@ -5,8 +5,8 @@ import type { UsabilityRecord } from './usability.js';
 export function observingStoreOf(store: AppStore, record: UsabilityRecord): AppStore {
   return {
     ...store,
-    recordSourceCheck: async (check) => {
-      await store.recordSourceCheck(check);
+    recordSourceCheck: async (check, beforeWrite) => {
+      await store.recordSourceCheck(check, beforeWrite);
       record.observe(check.report);
     },
   };

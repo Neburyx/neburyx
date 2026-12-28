@@ -63,6 +63,25 @@ describe('POST /v1/sources/{id}/test', () => {
     await app.close();
   });
 
+  it('stores no report for a person who changed while the write waited for its lock', async () => {
+    const person: { now: Principal | undefined } = { now: STARTED };
+    const store = memoryAppStore();
+    const record = store.recordSourceCheck.bind(store);
+    store.recordSourceCheck = (check, beforeWrite) => {
+      // the store waits for a connection and the source's row before it writes
+      person.now = { ...STARTED, grantsVersion: 2, grants: [] };
+      return record(check, beforeWrite);
+    };
+    const audit = { record: () => Promise.resolve() };
+    const seams = { ...communitySeams(), audit, readAudit: audit, policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(STARTED), again: () => Promise.resolve(person.now) } };
+    const sourceTester = createSourceTester({ gate: testSourceGate(mapping, { executor: serverExecutor(), seams: { policy: seams.policy, coordinator: seams.coordinator, audit, readAudit: audit } }).gate, mapping, store });
+    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store, mapping, sourceTester, seams });
+    const response = await app.inject({ method: 'POST', url: '/v1/sources/alpha/test' });
+    expect(response.statusCode, response.body).toBe(404);
+    expect(store.checks).toEqual([]);
+    await app.close();
+  });
+
   it('answers 200 with a report that the schema accepts', async () => {
     const { app, executor } = await appWith();
     const response = await app.inject({ method: 'POST', url: '/v1/sources/alpha/test' });

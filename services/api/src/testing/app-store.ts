@@ -189,13 +189,13 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
     },
     listSources: (ids) => (options.failSources === true ? Promise.reject(new Error('the sources could not be read')) : Promise.resolve(ids === undefined ? rows : rows.filter((row) => ids.includes(row.id)))),
     hasActiveSource: (sourceId) => Promise.resolve(!(options.inactiveSources ?? []).includes(sourceId)),
-    recordSourceCheck: (check) => {
-      if (options.failRecording === true) return Promise.reject(new Error('the check could not be written'));
+    recordSourceCheck: async (check, beforeWrite) => {
+      if (options.failRecording === true) throw new Error('the check could not be written');
+      await beforeWrite?.();
       checks.push({ ...check, report: sourceTestReportSchema.parse(check.report) });
       rows = rows.map((row) =>
         row.id === check.report.sourceId ? { ...row, state: check.report.state, stateReason: check.report.stateReason, lastTestAt: check.report.checkedAt, lastTestId: check.id } : row,
       );
-      return Promise.resolve();
     },
     latestQualifyingChecks: (sources, since) =>
       Promise.resolve(

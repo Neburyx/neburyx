@@ -34,7 +34,7 @@ export interface AppStore extends InvestigationStore, ViewStore, OwnedViewStore,
   /** The sources in the mapping; `ids` reads those only, their stored checks included. */
   listSources(ids?: readonly string[]): Promise<readonly SourceRow[]>;
   hasActiveSource(sourceId: string): Promise<boolean>;
-  recordSourceCheck(check: SourceCheck): Promise<void>;
+  recordSourceCheck(check: SourceCheck, beforeWrite?: () => Promise<void>): Promise<void>;
   markSourceUnchecked(sourceId: string, reason: string, source: SourceHashes): Promise<void>;
   latestQualifyingChecks(sources: readonly CheckedSource[], since: string, onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<QualifyingCheck[]>;
   latestChecksFor(sources: readonly CheckedSource[], onUnreadable?: (sourceId: string, checkedAt: string) => void): Promise<LatestCheck[]>;
@@ -136,7 +136,7 @@ export function createAppStore(url: string, onConnectionError: () => void, optio
     syncSources: (sources) => syncSources(pool, sources),
     listSources: (ids) => listSourceRows(pool, ids),
     hasActiveSource: (sourceId) => hasActiveSource(pool, sourceId),
-    recordSourceCheck: (check) => recordSourceCheck(pool, check),
+    recordSourceCheck: (check, beforeWrite) => recordSourceCheck(pool, check, beforeWrite),
     markSourceUnchecked: (sourceId, reason, source) => markSourceUnchecked(pool, sourceId, reason, source),
     latestQualifyingChecks: (sources, since, onUnreadable) => latestQualifyingChecks(pool, sources, since, onUnreadable),
     latestChecksFor: (sources, onUnreadable) => latestChecksFor(pool, sources, onUnreadable),

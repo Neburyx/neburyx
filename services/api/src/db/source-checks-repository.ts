@@ -30,14 +30,16 @@ export async function hasActiveSource(db: pg.Pool, sourceId: string): Promise<bo
 /**
  * Stores one run, keeps the newest `KEPT_CHECKS` rows of that source and sets the source's state from its newest row,
  * in one transaction under a lock on the source row, so concurrent runs end with the state of the newest row.
+ * `beforeWrite` is asked once the connection and the lock are held, right before the writes; one that rejects keeps nothing.
  */
-export async function recordSourceCheck(db: pg.Pool, check: SourceCheck): Promise<void> {
+export async function recordSourceCheck(db: pg.Pool, check: SourceCheck, beforeWrite?: () => Promise<void>): Promise<void> {
   const report = sourceTestReportSchema.parse(check.report);
   const client = await db.connect();
   try {
     await client.query('BEGIN');
     const locked = await client.query('SELECT 1 FROM sources WHERE id = $1 AND removed_at IS NULL FOR UPDATE', [report.sourceId]);
     if ((locked.rowCount ?? 0) === 0) throw new AppError('NOT_FOUND');
+    await beforeWrite?.();
     await client.query(
       `INSERT INTO source_checks (id, source_id, checked_at, triggered_by, outcome, server_version, read_only_check, report, identity_hash, config_hash)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
