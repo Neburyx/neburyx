@@ -440,6 +440,8 @@ export function createExportService(deps: Deps): ExportService {
         // the browser draws from its own view, so a view in which the read left something out would show more than a file would
         if (read.omitted || read.unresolved) throw new AppError('INVALID_REQUEST', { reason: 'export-view-changed' });
         const header = exportHeaderOf({ source: sourceId, exportedAt, shown: read.nodes.length, notRetrieved: read.notRetrieved, uncounted: read.uncounted, maskedFields: read.maskedFields, requested: plannedFrom.mask, omitted: false });
+        // looked at before the event: the picture is drawn only if this answer leaves, so no event may say it was made for a person who changed
+        await call.beforeWrite?.();
         await record({ traceId: call.traceId, principal: call.principal, sourceId, action: EXPORT_CREATE_AUDIT_ACTION, detail: { format, entities: read.nodes.length, relationships: read.edges.length, maskedFields: read.maskedFields } });
         return { format, filename: exportFilename(format, exportedAt), header };
       }

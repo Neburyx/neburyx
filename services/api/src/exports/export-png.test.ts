@@ -1,6 +1,9 @@
 import { rmSync } from 'node:fs';
 import { exportFileSchema, pngExportSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it } from 'vitest';
+import { createRolePolicy } from '@neburyx/ee-policy';
+import type { Principal } from '../seams/seams.js';
+import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { el, exportWebRoot, startExportRig, type ExportRig } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -20,6 +23,28 @@ describe('POST /v1/investigations/{id}/exports with format png', () => {
     expect(Object.keys(response.json()).sort()).toEqual(['filename', 'format', 'header']);
     expect(rows(rig)).toHaveLength(0);
     expect(await rig.files.list()).toEqual([]);
+    await rig.stop();
+  });
+
+  it('writes only the refusal, and no event that says a picture was exported, for a person who changed while the view was read', async () => {
+    const started: Principal = { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+    const person = { now: started };
+    let change = false;
+    const rig = await startExportRig({
+      policy: createRolePolicy(),
+      principals: { resolve: () => Promise.resolve(started), again: () => Promise.resolve(person.now) },
+      answer: () => {
+        if (change) person.now = { ...started, grantsVersion: 2, grants: [...(started.grants ?? []), { sourceId: 'other', viewSensitive: false }] };
+        return undefined;
+      },
+    });
+    const investigation = await rig.open();
+    change = true;
+    const refused = await rig.create(investigation.id, view('png'));
+    expect([refused.statusCode, refused.json()]).toMatchObject([409, { error: { code: 'CONFLICT', details: { reason: 'read-access-changed' } } }]);
+    // no success beside the refusal, under this action or any other
+    expect(created(rig).filter((event) => event.result === 'success')).toEqual([]);
+    expect(rig.events.filter((event) => event.result === 'denied').map((event) => event.action)).toEqual(['request.withheld']);
     await rig.stop();
   });
 
