@@ -6,7 +6,7 @@ import { assertNoCodes, codesIn } from './patterns/no-codes.js';
 import { runFailureView } from './patterns/run/run-copy.js';
 import { FAILURE_CODES_WITH_WORDS, failureWords, rateLimitedSentence, tryAgainIn } from './failure-words.js';
 
-const CLIENT = ['NETWORK_UNAVAILABLE', 'UNREADABLE_RESPONSE', 'SCHEMA_MISMATCH', 'ABORTED', 'UNEXPECTED_FAILURE', 'ACCESS_CHANGED'] as const;
+const CLIENT = ['NETWORK_UNAVAILABLE', 'UNREADABLE_RESPONSE', 'SCHEMA_MISMATCH', 'ABORTED', 'UNEXPECTED_FAILURE', 'ACCESS_CHANGED', 'SOURCE_UNCHECKED'] as const;
 
 const server = (code: (typeof ERROR_CODES)[number], details?: object): ApiFailure => ({ code, message: 'm', traceId: 't-1', retryable: false, ...(details === undefined ? {} : { details }) }) as unknown as ApiFailure;
 const failureOf = (code: string): ApiFailure => ((CLIENT as readonly string[]).includes(code) ? ({ code } as ApiFailure) : server(code as (typeof ERROR_CODES)[number]));

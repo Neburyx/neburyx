@@ -1,5 +1,5 @@
 import type { GraphEdge, GraphNode, Investigation, InvestigationResponse, MeResponse, QueryContextDocument, ReferenceOpenRequest, ValueOpenRequest } from '@neburyx/contracts';
-import { ACCESS_CHANGED, type ApiClient, type ApiFailure, type ApiResult } from '../api/client.js';
+import { ACCESS_CHANGED, SOURCE_UNCHECKED, type ApiClient, type ApiFailure, type ApiResult } from '../api/client.js';
 import type { ClientState, Activation } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { readOnlyOf } from '../state/investigation-state.js';
@@ -128,8 +128,8 @@ function resumeHeld(state: ClientState, id: string, signal: AbortSignal | undefi
 }
 
 /**
- * Reads the person's record again before anything is drawn: a failure to read it, or a source it names under other access than the investigation was answered under, is the outcome. Nothing where
- * nobody signs in.
+ * Reads the person's record again before anything is drawn: a failure to read it, a source it lists with no access to compare, or one it names under other access than the investigation was answered
+ * under, is the outcome. Nothing where nobody signs in.
  */
 async function refusedByRecord(read: InvestigationResponse, context: OpenContext): Promise<OpenOutcome | undefined> {
   if (context.signedIn !== true || context.readMe === undefined) return undefined;
@@ -139,6 +139,7 @@ async function refusedByRecord(read: InvestigationResponse, context: OpenContext
   // a removed source is not listed, and nothing is read from it
   if (sourceState === 'removed') return undefined;
   const listed = me.value.sources.find((source) => source.sourceId === sourceId);
+  if (listed !== undefined && listed.access === undefined) return failedIn(sourceId, SOURCE_UNCHECKED);
   return listed?.access !== read.access ? failedIn(sourceId, ACCESS_CHANGED) : undefined;
 }
 

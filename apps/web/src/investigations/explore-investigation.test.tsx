@@ -12,6 +12,7 @@ import { elementKey } from '../state/keys.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { me, renderApp, stubFactory } from '../test-utils.js';
 import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, readOf } from './test-data.js';
+import type { ApiClient } from '../api/client.js';
 import { BACK_TO_HOME, NOT_FOUND_TITLE, OPENING, TRY_AGAIN } from './messages.js';
 import { tableCsvStore } from '../table/use-table-csv.js';
 
@@ -377,13 +378,26 @@ describe('/explore', () => {
 });
 
 describe('/explore/{id} of a source the person loses while the page is open', () => {
-  const listed = (...ids: readonly string[]) => me({ identityMode: 'user_based', edition: 'enterprise', sources: ids.map((sourceId) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true })) });
+  const ACCESS = 'access-a';
+  /** A client whose reads are answered under the access the record gives. */
+  const answering = (overrides: Partial<ApiClient>): ApiClient => {
+    const { client } = knowing([A], overrides);
+    return {
+      ...client,
+      getInvestigation: async (id, signal) => {
+        const read = await client.getInvestigation(id, signal);
+        return read.ok ? { ok: true, value: { ...read.value, access: ACCESS, reusable: true } } : read;
+      },
+      getEntity: async (ref, options, signal) => ({ ...(await client.getEntity(ref, options, signal)), access: ACCESS }),
+    };
+  };
+  const listed = (...ids: readonly string[]) => me({ identityMode: 'user_based', edition: 'enterprise', sources: ids.map((sourceId) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true, access: ACCESS })) });
 
   it('asks the server again, shows the not-found state and holds nothing of it', async () => {
     let sources = ['source-a'];
     let gone = false;
     const { client: base } = knowing([A]);
-    const { client } = knowing([A], {
+    const client = answering({
       getMe: async () => ({ ok: true, value: listed(...sources) }),
       getInvestigation: (id, signal) => (gone ? Promise.resolve({ ok: false as const, failure: failure('NOT_FOUND') }) : base.getInvestigation(id, signal)),
     });
@@ -405,7 +419,7 @@ describe('/explore/{id} of a source the person loses while the page is open', ()
     let sources = ['source-a'];
     let failing = false;
     const { client: base } = knowing([A]);
-    const { client } = knowing([A], {
+    const client = answering({
       getMe: async () => ({ ok: true, value: listed(...sources) }),
       getInvestigation: (id, signal) => (failing ? Promise.resolve({ ok: false as const, failure: failure('INTERNAL_ERROR') }) : base.getInvestigation(id, signal)),
     });
@@ -419,6 +433,7 @@ describe('/explore/{id} of a source the person loses while the page is open', ()
     expect(screen.queryByText('kind-a A-1')).toBeNull();
     expect(state.investigation.getState().id).toBeNull();
     failing = false;
+    sources = ['source-a'];
     await userEvent.click(again);
     expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
   });

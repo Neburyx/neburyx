@@ -7,10 +7,13 @@ import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf, rea
 export const MINE = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1', { title: 'My own case' }), node: nodeOf('source-a', 'kind-a', 'A-1') };
 export const THEIRS = { investigation: investigationOf(INVESTIGATION_B, 'source-b', 'kind-a', 'C-1', { title: 'Their case', caseRef: 'CASE-9' }), node: nodeOf('source-b', 'kind-a', 'C-1') };
 
+/** The text the record and every read of a source carry for the access it is answered under. */
+const accessOfSource = (sourceId: string): string => `access-of-${sourceId}`;
+
 export function oversightOf(investigation: Investigation, overrides: Partial<OversightOpenResponse> = {}): OversightOpenResponse {
   const { version: _version, ...rest } = investigation;
   const { draft } = readOf(investigation);
-  return { investigation: { ...rest, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout: draft.layout, queryContext: draft.queryContext, ...overrides };
+  return { investigation: { ...rest, owner: { name: 'Maya Chen' }, access: 'oversight' }, layout: draft.layout, queryContext: draft.queryContext, access: accessOfSource(investigation.sourceId), reusable: true, ...overrides };
 }
 
 /** The tags the record and every answer of a source carry for a signed-in person. */
@@ -18,7 +21,7 @@ export const tagsOfSource = (sourceId: string) => ({ allowanceTag: `allowance-of
 
 export const reviewer = (role: 'administrator' | 'investigator' | 'viewer' = 'administrator') => {
   const person = me({ identityMode: 'user_based', edition: 'enterprise' });
-  const sources = ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, ...tagsOfSource(sourceId) }));
+  const sources = ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, access: accessOfSource(sourceId), ...tagsOfSource(sourceId) }));
   return { ...person, principal: { ...person.principal, role }, sources, ...(role === 'viewer' ? { capabilities: ['explore' as const] } : {}) };
 };
 
@@ -31,12 +34,16 @@ export function oversightClient(overrides: Partial<ApiClient> = {}, answer: Over
   }).client;
   const client: ApiClient = {
     ...base,
-    getInvestigation: (id, signal) => (asked.push(`getInvestigation ${id}`), base.getInvestigation(id, signal)),
+    getInvestigation: async (id, signal) => {
+      asked.push(`getInvestigation ${id}`);
+      const read = await base.getInvestigation(id, signal);
+      return read.ok ? { ok: true, value: { ...read.value, access: accessOfSource(read.value.investigation.sourceId), reusable: true } } : read;
+    },
     readOversight: async (id) => (asked.push(`oversight ${id}`), { ok: true, value: answer }),
-    getEntity: async (ref) => (asked.push(`getEntity ${ref.stableId}`), { ok: true, value: nodeOf(ref.sourceId, ref.entityType, ref.stableId) }),
+    getEntity: async (ref) => (asked.push(`getEntity ${ref.stableId}`), { ok: true, value: nodeOf(ref.sourceId, ref.entityType, ref.stableId), access: accessOfSource(ref.sourceId) }),
     readRefs: async (request) => {
       asked.push(`readRefs ${request.entities.map((ref) => ref.stableId).join(',')}`);
-      return { ok: true, value: { nodes: request.entities.map((ref) => nodeOf(ref.sourceId, ref.entityType, ref.stableId)), edges: [], missing: { entities: [], edges: [] } } };
+      return { ok: true, value: { nodes: request.entities.map((ref) => nodeOf(ref.sourceId, ref.entityType, ref.stableId)), edges: [], missing: { entities: [], edges: [] }, access: accessOfSource(request.sourceId) } };
     },
     saveDraft: async (id, version, body) => (asked.push(`saveDraft ${id}`), base.saveDraft(id, version, body)),
     ...overrides,

@@ -1,4 +1,4 @@
-import { PATTERN_LIMITS, type ErrorCode } from '@neburyx/contracts';
+import { PATTERN_LIMITS, SOURCE_UNAVAILABLE_ENTRIES, type ErrorCode } from '@neburyx/contracts';
 import type { ApiFailure, ClientFailure } from './api/client.js';
 import { busyHeadline, timedOutHeadline, unavailableHeadline } from './banner/copy.js';
 
@@ -117,6 +117,7 @@ const TABLE: { readonly [C in FailureCode]: Entry } = {
   ABORTED: said('The request was cancelled.'),
   UNEXPECTED_FAILURE: said('Something went wrong.', 'try-again'),
   ACCESS_CHANGED: said('Your access changed while this was being read.', 'try-again'),
+  SOURCE_UNCHECKED: said(SOURCE_UNAVAILABLE_ENTRIES.unreachable.message, 'try-again'),
 };
 
 /** A failure in words. `source` is the name of the source the person works on, which the four sentences about a source state use. */

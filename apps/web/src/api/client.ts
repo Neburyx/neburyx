@@ -190,7 +190,7 @@ export type Fetcher = (input: string, init?: FetchInit) => Promise<Response>;
 type ServerFailure = ErrorResponse['error'];
 
 export interface ClientFailure {
-  readonly code: 'NETWORK_UNAVAILABLE' | 'UNREADABLE_RESPONSE' | 'SCHEMA_MISMATCH' | 'ABORTED' | 'UNEXPECTED_FAILURE' | 'ACCESS_CHANGED';
+  readonly code: 'NETWORK_UNAVAILABLE' | 'UNREADABLE_RESPONSE' | 'SCHEMA_MISMATCH' | 'ABORTED' | 'UNEXPECTED_FAILURE' | 'ACCESS_CHANGED' | 'SOURCE_UNCHECKED';
 }
 
 export type ApiFailure = ClientFailure | ServerFailure;
@@ -198,7 +198,10 @@ export type ApiFailure = ClientFailure | ServerFailure;
 /** The page's own finding that a read was made under other access than the answer it belongs to. */
 export const ACCESS_CHANGED: ApiFailure = { code: 'ACCESS_CHANGED' };
 
-const CLIENT_FAILURE_CODES: ReadonlySet<string> = new Set<ClientFailure['code']>(['NETWORK_UNAVAILABLE', 'UNREADABLE_RESPONSE', 'SCHEMA_MISMATCH', 'ABORTED', 'UNEXPECTED_FAILURE', 'ACCESS_CHANGED']);
+/** The page's own finding that the record lists the source with nothing to compare its access by. */
+export const SOURCE_UNCHECKED: ApiFailure = { code: 'SOURCE_UNCHECKED' };
+
+const CLIENT_FAILURE_CODES: ReadonlySet<string> = new Set<ClientFailure['code']>(['NETWORK_UNAVAILABLE', 'UNREADABLE_RESPONSE', 'SCHEMA_MISMATCH', 'ABORTED', 'UNEXPECTED_FAILURE', 'ACCESS_CHANGED', 'SOURCE_UNCHECKED']);
 
 /** Whether the failure is an answer of the server, which says what it did, and not a failure of the client or the network, after which what the server did is not known. */
 export const isServerFailure = (failure: ApiFailure): failure is ServerFailure => !CLIENT_FAILURE_CODES.has(failure.code);

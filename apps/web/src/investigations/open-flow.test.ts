@@ -465,6 +465,30 @@ describe('opening again an investigation the session holds, for a signed-in pers
     expect(unread.state.loadedGraph().nodes).toEqual([]);
   });
 
+  it('says the source did not answer, never that access changed, where the record lists it with no access, and keeps what is held for when it does', async () => {
+    const bare = recordOf('first') as Extract<ApiResult<MeResponse>, { ok: true }>;
+    const unmarked: ApiResult<MeResponse> = { ok: true, value: { ...bare.value, sources: bare.value.sources.map(({ access: _, ...source }) => source) } };
+    let record: ApiResult<MeResponse> = unmarked;
+    let asked = 0;
+    const { client: base } = knowing([A]);
+    const client = tagged(base, () => ({ access: 'first', reusable: true }));
+    const context = { ...SIGNED, readMe: async () => ((asked += 1), record) };
+    const state = createClientState();
+    expect(await openById(client, state, INVESTIGATION_A, context)).toMatchObject({ kind: 'failed', failure: { code: 'SOURCE_UNCHECKED' }, sourceId: 'source-a' });
+    expect(asked).toBe(1);
+    expect(state.loadedGraph().nodes).toEqual([]);
+
+    record = recordOf('first');
+    await openById(client, state, INVESTIGATION_A, context);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    record = unmarked;
+    expect(await openById(client, state, INVESTIGATION_A, context)).toMatchObject({ kind: 'failed', failure: { code: 'SOURCE_UNCHECKED' } });
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
+    record = recordOf('first');
+    expect(await openById(client, state, INVESTIGATION_A, context)).toMatchObject({ kind: 'shown' });
+    expect(state.presentation.view.getState().hidden.size).toBe(1);
+  });
+
   it('opens a removed source whose grant is held, though the record no longer names it', async () => {
     const removed = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1', { sourceState: 'removed' }), node: A.node };
     const { client, calls } = knowing([removed]);
