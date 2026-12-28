@@ -159,11 +159,18 @@ describe('an answer whose reader loses their access while it is made', () => {
   const reader: Principal = { id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person a1', role: 'investigator' };
   const route = { method: 'GET', url: URL_OF_ROUTE, permission: 'principal', responseSchema: z.unknown() } as const;
 
-  async function revealing({ auditFails = false, stream = false } = {}) {
+  async function revealing({ auditFails = false, stream = false, changesAfterALook = false } = {}) {
     let now: Principal = reader;
     const events: AuditEvent[] = [];
     const audit = { record: async (event: AuditEvent) => (auditFails ? Promise.reject(new Error('down')) : void events.push(event)) };
     const handler = async (request: ExtensionRequest): Promise<string> => {
+      if (changesAfterALook) {
+        request.emit?.('part', { text: 'sent while unchanged' });
+        // returns once that part is delivered and the person has been looked at; nothing the handler does after this looks again
+        await request.confirmBeforeKeeping?.();
+        now = { ...reader, role: 'viewer' };
+        return 'the whole of it';
+      }
       now = { ...reader, role: 'viewer' };
       if (stream) {
         request.emit?.('part', { text: 'a value' });
@@ -193,6 +200,16 @@ describe('an answer whose reader loses their access while it is made', () => {
     const { app, events } = await revealing({ stream: true });
     const response = await app.inject({ url: URL_OF_ROUTE, headers: { accept: EXTENSION_STREAM_MEDIA_TYPE } });
     expect(response.body).not.toContain('a value');
+    expect(events.filter((event) => event.action === 'request.withheld')).toHaveLength(1);
+    await app.close();
+  });
+
+  it('closes a stream with the refusal, and no answer, for a reader who changed after the last look the handler made', async () => {
+    const { app, events } = await revealing({ stream: true, changesAfterALook: true });
+    const response = await app.inject({ url: URL_OF_ROUTE, headers: { accept: EXTENSION_STREAM_MEDIA_TYPE } });
+    expect(response.body).toContain('sent while unchanged');
+    expect(response.body).not.toContain('the whole of it');
+    expect(response.body).toContain('ACCESS_DENIED');
     expect(events.filter((event) => event.action === 'request.withheld')).toHaveLength(1);
     await app.close();
   });
