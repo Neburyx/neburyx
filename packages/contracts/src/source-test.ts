@@ -163,7 +163,8 @@ export const sourceTestReportSchema = z
     operations: z.array(operationSchema),
     readOnlyCheck: readOnlyCheckSchema,
     loginCanWrite: z.boolean().nullable(),
-    privilegesUnreadable: z.boolean(),
+    // null: an earlier version stored the report and it cannot be told from it
+    privilegesUnreadable: z.boolean().nullable(),
     mappingChecks: mappingChecksSchema,
     degreeChecks: degreeChecksSchema,
     mappingSummary: mappingSummarySchema,

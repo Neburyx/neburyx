@@ -34,7 +34,7 @@ describe('reading a stored report', () => {
 
   it.each([
     ['its reason says so', { stateReason: UNREADABLE, outcome: 'warn', state: 'degraded' }, true],
-    ['the failure of its mapping took the place of the reason', { stateReason: 'x', outcome: 'fail', state: 'unavailable', mappingChecks: failed }, true],
+    ['the failure of its mapping took the place of the reason', { stateReason: 'x', outcome: 'fail', state: 'unavailable', mappingChecks: failed }, null],
     ['its reason says nothing of the kind', {}, false],
     ['the login was judged, whatever its mapping gave', { outcome: 'fail', state: 'unavailable', mappingChecks: failed, readOnlyCheck: 'privileges-inspected', loginCanWrite: false }, false],
     ['the source did not answer', { outcome: 'fail', state: 'unavailable', server: null, versionSupported: null }, false],

@@ -7,10 +7,12 @@ const NOT_RUN_DEGREES = { status: 'not-run', foundOn: null, types: [], warnings:
 
 const unjudgedSchema = z.looseObject({ server: z.looseObject({}), loginCanWrite: z.null(), stateReason: z.string().nullable(), mappingChecks: z.looseObject({ status: z.string() }) });
 
-/** An earlier version kept an unreadable privilege listing in the reason only, which a failed mapping replaces: such a report is taken as unreadable. */
-function unreadableBefore(report: unknown): boolean {
+/** An earlier version kept an unreadable privilege listing in the reason only, which a failed mapping replaces: of such a report it cannot be told (null). */
+function unreadableBefore(report: unknown): boolean | null {
   const unjudged = unjudgedSchema.safeParse(report);
-  return unjudged.success && (unjudged.data.stateReason === PRIVILEGES_UNREADABLE_REASON || unjudged.data.mappingChecks.status === 'fail');
+  if (!unjudged.success) return false;
+  if (unjudged.data.stateReason === PRIVILEGES_UNREADABLE_REASON) return true;
+  return unjudged.data.mappingChecks.status === 'fail' ? null : false;
 }
 
 /** A report stored by an earlier version lacks the fields added since: no mapping checks and no degree checks were made (`not-run`) and no verdict on the login was recorded (null). */

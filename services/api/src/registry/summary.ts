@@ -6,7 +6,7 @@ import { makeToken } from '../reference/token.js';
 import { isKeyed, type MappingModel, type SourceModel } from '../mapping/model.js';
 import { failureOfSentence, NOT_CHECKED_SINCE_START, RULES_DIFFER_REASON } from '../source-test/reasons.js';
 import { mappingSummaryOf } from './mapping-summary.js';
-import { reportInView } from './report-view.js';
+import { reportInView, settlesVerdictInView } from './report-view.js';
 
 /** A fixed list of fields of a report, so nothing else of it can reach the sources answer. */
 function lastTestOf(report: SourceTestReport): LastTest {
@@ -61,7 +61,8 @@ export function summariesOf(rows: readonly SourceRow[], mapping: MappingModel, l
     if (unserved?.sourceIds.has(row.id) === true) return [unservedSummaryOf(row, unserved.reason)];
     const view = views.get(row.id);
     const seen = view?.source ?? source;
-    const viewOf = (report: SourceTestReport | undefined): SourceTestReport | undefined => (report === undefined ? undefined : reportInView(report, source, view));
+    // a report that does not settle what they would be told is left out, so the source is listed as not checked
+    const viewOf = (report: SourceTestReport | undefined): SourceTestReport | undefined => (report === undefined || !settlesVerdictInView(report, view) ? undefined : reportInView(report, source, view));
     const viewed = viewOf(latest.get(row.id));
     return [
       {

@@ -53421,7 +53421,10 @@
             ]
           },
           "privilegesUnreadable": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "mappingChecks": {
             "type": "object",

@@ -27,7 +27,13 @@ export function mappingSeenIn(checks: MappingChecks, seen: SourceModel): Mapping
 /** The verdict worked out from the findings the person may see; a source that did not answer has nothing of a mapping in its own. */
 function verdictInView(report: SourceTestReport, mapping: MappingChecks): Partial<SourceTestReport> {
   if (report.server === null) return {};
-  return verdictOf({ supported: report.versionSupported === true, loginCanWrite: report.loginCanWrite, unreadable: report.privilegesUnreadable, mapping });
+  return verdictOf({ supported: report.versionSupported === true, loginCanWrite: report.loginCanWrite, unreadable: report.privilegesUnreadable === true, mapping });
+}
+
+/** Whether a report settles the verdict on a source as it is seen. Where it cannot tell whether the privileges could be read, only a failed mapping that is seen does. */
+export function settlesVerdictInView(report: SourceTestReport, view: SourceView | undefined): boolean {
+  if (view?.restriction === undefined || report.server === null || report.privilegesUnreadable !== null) return true;
+  return mappingSeenIn(report.mappingChecks, view.source).status === 'fail';
 }
 
 /** A report as a person may see it. The stored report is not changed: it is the operator's and keeps everything. */

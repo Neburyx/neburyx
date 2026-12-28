@@ -11,7 +11,8 @@ import { STABLE_ID_DUPLICATES_ID } from '../gate/templates/stable-id-duplicates.
 import { parseMapping } from '../mapping/load.js';
 import type { MappingModel } from '../mapping/model.js';
 import { communitySeams } from '../seams/community-seams.js';
-import { FAILURE_SENTENCES } from '../source-test/reasons.js';
+import { FAILURE_SENTENCES, NOT_CHECKED_SINCE_START } from '../source-test/reasons.js';
+import { readStoredReport } from '../source-test/stored-report.js';
 import { LOCAL_IDENTITY, memoryStoreWith } from '../testing/app-store.js';
 import { ruledFileOf } from '../testing/file-rules.js';
 import { fittingIndexes, fittingTokens, NO_DUPLICATES } from '../testing/fitting-schema.js';
@@ -168,5 +169,34 @@ describe('the listed state of a source for a person with a hidden type', () => {
   it('is that of the check that reached the source, worked out from what they see', async () => {
     const clean = await listedAfterRecovery(fitting);
     expect(await listedAfterRecovery(without('labels', 'Vault'))).toEqual(clean);
+  });
+});
+
+describe('a report an earlier version stored, as a person with a hidden type is told it', () => {
+  /** The server refuses the privilege listing, as a Community one does, and the earlier version kept no word on whether a listing could be read. */
+  async function listedFromEarlierReport(schema: Schema) {
+    const [source] = withVault.sources;
+    if (source === undefined) throw new Error('the mapping has no source');
+    const unchecked = () => memoryStoreWith({ sources: [{ id: 'demo', alias: 'demo', state: 'unknown', stateReason: null, synthetic: true, lastTestAt: null }] });
+    const now = unchecked();
+    await fakeSourceTester(withVault, serverExecutor(undefined, undefined, schema), now).tester.run({ traceId: 'trace', principal: LOCAL_IDENTITY.principal, sourceId: 'demo' });
+    const reached = now.checks[0]?.report;
+    if (reached === undefined) throw new Error('nothing was stored');
+    const { privilegesUnreadable: _added, ...earlier } = reached;
+    const store = unchecked();
+    await store.recordSourceCheck({ id: 'earlier', report: readStoredReport(earlier), identityHash: identityHashOf(source), configHash: source.configHash, triggeredBy: null });
+    const [row] = await store.listSources();
+    if (row !== undefined) Object.assign(row, { state: reached.state, stateReason: reached.stateReason });
+    const app = await buildApp({ webRoot, logger: pino({ level: 'silent' }), store, mapping: withVault, declaredTypesOf: DECLARED, seams: { ...communitySeams(), policy: restrictingPolicy({ [ME]: VAULT }) } });
+    return sourcesResponseSchema.parse((await app.inject({ url: '/v1/sources' })).json()).items[0];
+  }
+
+  it('lists the source as not checked where only a hidden failure leaves it untold whether the privileges could be read', async () => {
+    expect(await listedFromEarlierReport(fitting)).toMatchObject({ state: 'connected', stateReason: null, lastTest: { outcome: 'pass' } });
+    expect(await listedFromEarlierReport(without('labels', 'Vault'))).toMatchObject({ state: 'unknown', stateReason: NOT_CHECKED_SINCE_START, lastTest: null });
+  });
+
+  it('still tells a failure they see', async () => {
+    expect(await listedFromEarlierReport(without('labels', 'Person'))).toMatchObject({ state: 'unavailable', lastTest: { outcome: 'fail' } });
   });
 });
