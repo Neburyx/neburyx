@@ -325,7 +325,7 @@ export const mutants: readonly Mutant[] = [
       file: 'services/api/src/lookup/prepare.test.ts',
       suite: 'POST /v1/lookup/prepare',
       title: 'refuses in front of the gate a person who may not read the source, whatever the gate would allow',
-      failure: 'expected 200 to be 404',
+      failure: 'expected 409 to be 404',
     }, {
       path: 'exports',
       file: 'services/api/src/exports/export-png.test.ts',
