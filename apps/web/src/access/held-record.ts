@@ -17,6 +17,9 @@ export const tagsKeyOf = (under: HeldUnder | undefined): string | undefined => (
 export type Standing = 'current' | 'changed' | 'repointed' | 'unresolved' | 'unchecked';
 
 /** Whether a standing says that what was made may no longer be shown at all. */
+/** Whether a reading of the record lists the source with no access to compare, which is how it shows that the server could decide none. */
+export const listsNoAccess = (me: MeResponse, sourceId: string): boolean => me.sources.some((source) => source.sourceId === sourceId && source.access === undefined);
+
 export const isOutOfDate = (standing: Standing | 'checking'): standing is 'changed' | 'repointed' | 'unresolved' => standing === 'changed' || standing === 'repointed' || standing === 'unresolved';
 
 /** The person's record as read last: `me` is `undefined` before the first answer and where none is bound, `failed` says that the newest read of it did not answer. */

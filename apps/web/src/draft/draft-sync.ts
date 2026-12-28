@@ -1,5 +1,6 @@
 import { ERROR_TABLE, windowSchema, type DraftWriteRequest, type EdgeRef, type ElementRef, type ErrorCode, type QueryContextDocument } from '@neburyx/contracts';
-import type { ApiClient, ApiFailure } from '../api/client.js';
+import { heldAccessOf, listsNoAccess } from '../access/held-access.js';
+import { SOURCE_UNCHECKED, type ApiClient, type ApiFailure } from '../api/client.js';
 import type { ClientState } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
 import { createStore, readable, type ReadableStore } from '../state/store.js';
@@ -379,6 +380,20 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     return run;
   }
 
+  /**
+   * Sends one write. A signed-in person's write is answered as of no such investigation also where the server can decide no access: where the record, read again, then lists the source with none, the
+   * answer is a failure that keeps the write to be sent again, and nothing held is dropped.
+   */
+  async function send(id: string, session: Session, body: DraftWriteRequest, sending?: Parameters<ApiClient['saveDraft']>[3]): ReturnType<ApiClient['saveDraft']> {
+    const result = await (sending === undefined ? client.saveDraft(id, session.version, sentOf(session, body)) : client.saveDraft(id, session.version, sentOf(session, body), sending));
+    if (result.ok || result.failure.code !== 'NOT_FOUND' || session.basis === undefined) return result;
+    const access = heldAccessOf(state);
+    const sourceId = state.sourceOfInvestigation(id);
+    if (!access.watched() || sourceId === undefined) return result;
+    const me = await access.read();
+    return me.ok && listsNoAccess(me.value, sourceId) ? { ok: false, failure: SOURCE_UNCHECKED } : result;
+  }
+
   async function attempt(keepalive: boolean): Promise<WriteResult> {
     const shown = shownSession();
     if (shown === undefined || readOnlyNow()) return 'skipped';
@@ -389,7 +404,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     writing = true;
     const { id, session } = shown;
     const startedAt = timers.now();
-    const result = await client.saveDraft(id, session.version, sentOf(session, body), keepalive ? { keepalive: true } : undefined);
+    const result = await send(id, session, body, keepalive ? { keepalive: true } : undefined);
     writing = false;
     pace(session, startedAt);
     const stillShown = state.investigation.getState().id === id;
@@ -571,7 +586,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       return;
     }
     const startedAt = timers.now();
-    session.sending = client.saveDraft(id, session.version, sentOf(session, body)).then((result) => {
+    session.sending = send(id, session, body).then((result) => {
       session.sending = undefined;
       pace(session, startedAt);
       if (result.ok) {

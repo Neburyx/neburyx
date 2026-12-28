@@ -489,6 +489,32 @@ describe('opening again an investigation the session holds, for a signed-in pers
     expect(state.presentation.view.getState().hidden.size).toBe(1);
   });
 
+  it.each([
+    ['as a fault', { code: 'INTERNAL_ERROR' as const, message: 'x', retryable: true, traceId: 't' }],
+    ['as no such investigation', { code: 'NOT_FOUND' as const, message: 'x', retryable: false, traceId: 't' }],
+  ])('keeps a held investigation where the server, able to decide no access, answers its read %s', async (_answer, failure) => {
+    const bare = recordOf('first') as Extract<ApiResult<MeResponse>, { ok: true }>;
+    const unmarked: ApiResult<MeResponse> = { ok: true, value: { ...bare.value, sources: bare.value.sources.map(({ access: _, ...source }) => source) } };
+    let record: ApiResult<MeResponse> = recordOf('first');
+    let fails = false;
+    const { client: base } = knowing([A]);
+    const answering = tagged(base, () => ({ access: 'first', reusable: true }));
+    const client: ApiClient = { ...answering, getInvestigation: async (id, signal) => (fails ? { ok: false, failure } : answering.getInvestigation(id, signal)) };
+    const context = { ...SIGNED, readMe: async () => record };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, context);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+
+    record = unmarked;
+    fails = true;
+    expect(await openById(client, state, INVESTIGATION_A, context)).toMatchObject({ kind: 'failed', failure: { code: 'SOURCE_UNCHECKED' }, sourceId: 'source-a' });
+    expect(state.holds(INVESTIGATION_A)).toBe(true);
+    record = recordOf('first');
+    fails = false;
+    expect(await openById(client, state, INVESTIGATION_A, context)).toMatchObject({ kind: 'shown' });
+    expect(state.presentation.view.getState().hidden.size).toBe(1);
+  });
+
   it('opens a removed source whose grant is held, though the record no longer names it', async () => {
     const removed = { investigation: investigationOf(INVESTIGATION_A, 'source-a', 'kind-a', 'A-1', { sourceState: 'removed' }), node: A.node };
     const { client, calls } = knowing([removed]);

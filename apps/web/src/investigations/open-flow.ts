@@ -14,6 +14,7 @@ import { carriedOf, type CarriedContext, type KeptItems } from '../draft/draft-d
 import { isOpeningDraft, readDraftItems } from '../draft/restore.js';
 import { isUnmappedStart, notReadEdge, notReadNode } from '../draft/unmapped.js';
 import { accessNoticesOf } from '../draft/access-notice.js';
+import { listsNoAccess } from '../access/held-access.js';
 import { mappingNoticesOf } from '../draft/mapping-notice.js';
 import { savedListPresenceOf } from './saved-list-presence.js';
 import { dropOutsideReads } from './outside-reads.js';
@@ -120,6 +121,17 @@ function openSavedLayout(state: ClientState, read: InvestigationResponse, save: 
   return shown;
 }
 
+/**
+ * Where a request about a held investigation failed, its failure says nothing of the access where the server could decide none, which it answers as a fault or as no such investigation: then the record,
+ * read again, lists the source with no access, the outcome says the source did not answer and what is held stays. Nothing otherwise.
+ */
+async function uncheckedOutcome(state: ClientState, id: string, context: OpenContext, signal: AbortSignal | undefined): Promise<OpenOutcome | undefined> {
+  const sourceId = state.sourceOfInvestigation(id);
+  if (context.signedIn !== true || context.readMe === undefined || sourceId === undefined || signal?.aborted === true) return undefined;
+  const me = await context.readMe();
+  return me.ok && listsNoAccess(me.value, sourceId) ? failedIn(sourceId, SOURCE_UNCHECKED) : undefined;
+}
+
 /** What the session holds of the investigation, shown again, unless the page was left meanwhile; nothing when it holds none. */
 function resumeHeld(state: ClientState, id: string, signal: AbortSignal | undefined): OpenOutcome | undefined {
   if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
@@ -139,7 +151,7 @@ async function refusedByRecord(read: InvestigationResponse, context: OpenContext
   // a removed source is not listed, and nothing is read from it
   if (sourceState === 'removed') return undefined;
   const listed = me.value.sources.find((source) => source.sourceId === sourceId);
-  if (listed !== undefined && listed.access === undefined) return failedIn(sourceId, SOURCE_UNCHECKED);
+  if (listsNoAccess(me.value, sourceId)) return failedIn(sourceId, SOURCE_UNCHECKED);
   return listed?.access !== read.access ? failedIn(sourceId, ACCESS_CHANGED) : undefined;
 }
 
@@ -227,7 +239,7 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
     state.conceal(id);
     // what waited to be written is written before the server is asked, so that the answer holds it and nothing is dropped unwritten
     const unwritten = await draftSyncOf(state, client).written(id);
-    if (unwritten !== undefined) return { kind: 'failed', failure: unwritten };
+    if (unwritten !== undefined) return (await uncheckedOutcome(state, id, context, signal)) ?? { kind: 'failed', failure: unwritten };
   }
   if (state.investigation.getState().id !== id && !(await draftSyncOf(state, client).settle(signal))) return { kind: 'held' };
   if (signal?.aborted === true) return { kind: 'failed', failure: { code: 'ABORTED' } };
@@ -239,6 +251,8 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   const started = presence.readStarted();
   const read = await client.getInvestigation(id, signal);
   if (!read.ok) {
+    const unchecked = await uncheckedOutcome(state, id, context, signal);
+    if (unchecked !== undefined) return unchecked;
     if (read.failure.code === 'NOT_FOUND') {
       draftSyncOf(state, client).discard(id);
       state.forget(id);
