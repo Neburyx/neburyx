@@ -21,6 +21,8 @@ import { createSourceAccess } from './source-access.js';
 import { createStoredCheck } from './stored-check.js';
 
 const IMAGE = process.env['NBX_PLAN_IMAGE'];
+// Run by hand only: it needs a file named for its times as well as the image, so a run of the other container tests leaves it out.
+const RECORD = process.env['NBX_COST_RECORD'];
 const INVESTIGATION = '0192f000-0000-7000-8000-0000000000a1';
 const PRINCIPAL = LOCAL_IDENTITY.principal;
 const N = 2100;
@@ -41,7 +43,7 @@ const MIXES: readonly (readonly [string, readonly string[]])[] = [
   ['2000 derived', range(2000, derivedKey)],
 ];
 
-describe.skipIf(IMAGE === undefined)('the cost of reading a run result again', () => {
+describe.skipIf(IMAGE === undefined || RECORD === undefined)('the cost of reading a run result again', () => {
   let server: Neo4jContainer;
   let executor: ReturnType<typeof createNeo4jExecutor>;
   let mapping: ReturnType<typeof load>;
@@ -85,7 +87,7 @@ describe.skipIf(IMAGE === undefined)('the cost of reading a run result again', (
 
   afterAll(async () => {
     try {
-      writeFileSync(process.env['NBX_COST_RECORD'] ?? '/dev/null', `${lines.join('\n')}\n`);
+      writeFileSync(RECORD ?? '/dev/null', `${lines.join('\n')}\n`);
       await executor?.close();
     } finally {
       await server?.stop();
