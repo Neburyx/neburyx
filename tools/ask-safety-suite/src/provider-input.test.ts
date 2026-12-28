@@ -310,12 +310,12 @@ describe('what the model service receives from the assistant and the case summar
 
   it('tells neither the router nor a step the name of a question asked over a hidden type in an earlier turn, made before the rule held for the person', async () => {
     const kept = await nextTurn('administrator', 'administrator');
-    for (const sent of [kept.router, kept.steps]) expect(sent).toContain('ask \\"sprocketHolders\\"');
+    for (const sent of [kept.router, kept.steps]) expect(sent).toContain('1. ask \\"sprocketHolders\\"');
 
     // a turn made under other access is not drawn, so nothing of it is sent
     const restricted = await nextTurn('administrator', 'investigator');
     for (const sent of [restricted.router, restricted.steps]) {
-      expect(sent).not.toContain('ran for');
+      expect(sent).not.toContain('1. ask');
       expect(sent).not.toMatch(HIDDEN_WORDS);
     }
   });
