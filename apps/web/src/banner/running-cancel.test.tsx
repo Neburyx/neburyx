@@ -59,8 +59,9 @@ function rig(timeoutMs: number | null = 5000, delayMs?: number) {
     });
   const client = fakeClient({ expandNeighbors: asking(expansions), previewExpansion: asking(previews) });
   const report = bannerReporter(banner, () => 'Demo source');
+  let withheld = false;
   const tracker = createRequestTracker(banner, {
-    titleOf: (target) => state.loadedGraph().nodes.find((each) => each.ref.stableId === target.stableId)?.display.title,
+    titleOf: (target) => (withheld ? undefined : state.loadedGraph().nodes.find((each) => each.ref.stableId === target.stableId)?.display.title),
     timeoutOf: () => timeoutMs ?? undefined,
     workspace: () => String(workspaceOf(state.investigation.getState())),
     ...(delayMs === undefined ? {} : { delayMs }),
@@ -77,7 +78,7 @@ function rig(timeoutMs: number | null = 5000, delayMs?: number) {
       </BannerProvider>
     </ClientStateProvider>,
   );
-  return { state, banner, expand, preview, expansions, previews };
+  return { state, banner, expand, preview, expansions, previews, withhold: () => (withheld = true) };
 }
 
 const n1 = ref('a', 'type-a', 'n1');
@@ -104,6 +105,21 @@ describe('the Running state of an expansion', () => {
     expect(within(shown).queryByRole('button', { name: 'Dismiss' })).toBeNull();
     expect(shown.className).toContain('status-banner--neutral');
     expect(shown.className).not.toContain('status-banner--state');
+  });
+
+  it('takes a name that is withheld out of what it announced, too, also where a later request has taken its place', async () => {
+    const { expand, state, withhold } = rig();
+    const title = state.loadedGraph().nodes.find((each) => each.ref.stableId === 'n1')?.display.title ?? '';
+    act(() => void expand.expand(n1, ['type-a']));
+    await advance(RUNNING_DELAY_MS);
+    expect(polite()).toContain(title);
+    act(() => void expand.expand(n2, ['type-a']));
+    await advance(RUNNING_DELAY_MS);
+    withhold();
+    await advance(1000);
+    expect(title).not.toBe('');
+    expect(document.body.textContent).not.toContain(title);
+    expect(polite()).toContain('Expanding relationships');
   });
 
   it('shows and announces nothing for a request that answers before the delay', async () => {

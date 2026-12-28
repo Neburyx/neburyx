@@ -625,7 +625,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         session.basis = result.value.basis;
         session.lastJson = json;
         session.refusedBody = undefined;
-        waiting.delete(id);
+        if (session.heldApart === true) waiting.delete(id);
         session.readEmpty = false;
         noteCleared();
         return undefined;
@@ -914,7 +914,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined, refusedBody: undefined, heldConflict: false, paced: session.paced === true, readEmpty: session.readEmpty === true, notBefore: 0, abandoned: false, access: state.accessOf(investigationId), sourceId: (state.investigation.getState().id === investigationId ? state.investigation.getState().sourceId : null) ?? undefined, filtersUnstored: false, heldApart: sessions.get(investigationId)?.heldApart };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined, refusedBody: undefined, heldConflict: false, paced: session.paced === true, readEmpty: session.readEmpty === true, notBefore: 0, abandoned: false, access: state.accessOf(investigationId), sourceId: (state.investigation.getState().id === investigationId ? state.investigation.getState().sourceId : null) ?? undefined, filtersUnstored: false };
       sessions.set(investigationId, adopted);
       // a conflict told of the draft this one replaces is over
       if (state.investigation.getState().id === investigationId && status.getState().kind === 'conflict') setStatus(IDLE);

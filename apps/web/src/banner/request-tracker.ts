@@ -70,6 +70,8 @@ export function createRequestTracker(banner: BannerController, deps: RequestTrac
   /** The requests begun up to the person's last cancel; only a request begun after it may take the place of the Cancelled state. */
   let cancelledAfter = -1;
   let ticker: ReturnType<typeof setInterval> | undefined;
+  /** What a screen reader was last told of a request named something of it; that text stays in the page until it is told again. */
+  let spokenNamed = false;
 
   const showing = (): BannerState | undefined => banner.view.getState().banner;
   const replaceable = (newest: Entry): boolean => {
@@ -78,10 +80,9 @@ export function createRequestTracker(banner: BannerController, deps: RequestTrac
     return current.id === CANCELLED_BANNER_ID && newest.seq > cancelledAfter;
   };
 
-  const runningState = (entry: Entry): BannerState => {
+  const runningState = (entry: Entry, title: string | undefined): BannerState => {
     const elapsedMs = now() - entry.startedAt;
     const limitMs = deps.timeoutOf(entry.call.ref.sourceId);
-    const title = deps.titleOf(entry.call.ref);
     return {
       id: RUNNING_BANNER_ID,
       tone: 'neutral',
@@ -109,7 +110,12 @@ export function createRequestTracker(banner: BannerController, deps: RequestTrac
       return;
     }
     if (!replaceable(newest)) return;
-    banner.show(runningState(newest));
+    const title = deps.titleOf(newest.call.ref);
+    const fresh = showing()?.id !== RUNNING_BANNER_ID;
+    // a name that is withheld now is taken back from what was told, too
+    const withdraw = !fresh && spokenNamed && title === undefined;
+    if (fresh || withdraw) spokenNamed = title !== undefined && newest.call.kind !== 'paths';
+    banner.show({ ...runningState(newest, title), ...(withdraw ? { announce: true } : {}) });
     ticker ??= setInterval(render, TICK_MS);
   }
 

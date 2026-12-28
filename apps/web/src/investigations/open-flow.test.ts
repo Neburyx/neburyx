@@ -949,6 +949,35 @@ describe('work that is not saved when the access to its source changes', () => {
     expect([state.investigation.getState().id, state.presentation.view.getState().hidden.size]).toEqual([INVESTIGATION_A, 1]);
   });
 
+  it('keeps work held where the covered investigation comes back closed, through what is done on it there', async () => {
+    let status: 'open' | 'closed' = 'open';
+    const { state, sync, open } = await changed({ covering: true, status: () => status });
+    status = 'closed';
+    expect(await open()).toMatchObject({ kind: 'shown' });
+    expect(sync.waitingWork(INVESTIGATION_A)).toBeDefined();
+    state.presentation.select(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    expect([sync.waitingWork(INVESTIGATION_A) !== undefined, sync.holdsUnsaved()]).toEqual([true, true]);
+  });
+
+  it('keeps work held where a later change of the investigation is written as it is left', async () => {
+    let status: 'open' | 'closed' = 'open';
+    const { state, sync, sent, writes, open } = await changed({ status: () => status });
+    status = 'closed';
+    await open();
+    await sent();
+    const record = state.investigation.getState().record;
+    if (record === null) throw new Error('nothing shown');
+    // open again in place
+    state.describeInvestigation({ ...record, status: 'open', readOnly: false });
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    const before = writes.length;
+    // taken off the screen with no open that writes it first
+    state.conceal(INVESTIGATION_A);
+    await vi.waitFor(() => expect(writes.length).toBeGreaterThan(before));
+    await sync.written(INVESTIGATION_A);
+    expect(sync.waitingWork(INVESTIGATION_A)).toBeDefined();
+  });
+
   it('holds no change of a closed investigation as work to be written', async () => {
     const { sync, open } = await changed({ status: () => 'closed' });
     expect(await open()).toMatchObject({ kind: 'shown' });
