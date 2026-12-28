@@ -250,7 +250,7 @@ describe('the lists after an element of a pack stops being answered to a person 
     const after = await rows();
     expect(after).toEqual(before);
     for (const items of after) {
-      expect(items.map((item) => Object.keys(item).sort())).toEqual([['createdAtUtc', 'createdBy', 'investigationId', 'packId', 'ref', 'retentionUntilUtc', 'signature', 'sizeBytes', 'sourceId', 'title']]);
+      expect(items.map((item) => Object.keys(item).sort())).toEqual([['allowanceTag', 'createdAtUtc', 'createdBy', 'investigationId', 'packId', 'ref', 'retentionUntilUtc', 'reusable', 'signature', 'sizeBytes', 'sourceId', 'sourceTag', 'title']]);
       expect(JSON.stringify(items)).not.toContain('W-2');
     }
     expect(rig.executor.calls).toHaveLength(reads);
