@@ -20,9 +20,9 @@ const refusal = () => ({ status: 401, contentType: 'application/json', body: JSO
 /** Stands for a deployment where people sign in, whose server can revoke the session: from then on every route answers `401`. */
 async function deployment(context: BrowserContext): Promise<Server> {
   const server: Server = { signedIn: true, signOuts: 0 };
+  await readUnderAccess(context);
   // the routes registered later are asked first; whatever they leave is refused without a session
   await context.route((url) => url.pathname.startsWith('/v1/'), (route) => (server.signedIn ? route.fallback() : route.fulfill(refusal())));
-  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (!server.signedIn) return route.fulfill(refusal());
     const response = await route.fetch();

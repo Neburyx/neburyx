@@ -7,11 +7,19 @@ export const withAccess = <T>(sources: readonly T[]): (T & { access: string })[]
 
 const READS = /^\/v1\/(investigations\/[0-9a-f-]{36}|entities\/.+|graph\/read-refs)$/;
 
-/** Puts that access on the reads of a source a page makes. A spec's own route for one of them, registered later, answers instead and puts it on itself. */
+/** The open of an entity answers a `POST`; a `GET` of this path is the list, whose answer names no access of its own. */
+const OPEN = '/v1/investigations';
+
+/**
+ * Puts that access on the reads of a source a page makes. A spec's own route for one of them, registered later, answers instead and puts it on itself. Register this before a route that refuses,
+ * so that the refusal is asked first.
+ */
 export async function readUnderAccess(target: Page | BrowserContext): Promise<void> {
-  await target.route((url) => READS.test(url.pathname), async (route) => {
+  await target.route((url) => READS.test(url.pathname) || url.pathname === OPEN, async (route) => {
     const method = route.request().method();
-    if (method !== 'GET' && !route.request().url().includes('/v1/graph/read-refs')) return route.fallback();
+    const path = new URL(route.request().url()).pathname;
+    const reads = path === OPEN ? method === 'POST' : method === 'GET' || path === '/v1/graph/read-refs';
+    if (!reads) return route.fallback();
     const response = await route.fetch();
     if (!response.ok()) return route.fulfill({ response });
     return route.fulfill({ response, json: { ...((await response.json()) as object), access: ACCESS } });

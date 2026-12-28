@@ -36,6 +36,7 @@ async function deployment(context: BrowserContext, mode: 'sso' | 'user_based' = 
     const { pathname } = new URL(request.url());
     if (pathname.startsWith('/v1/')) state.asked.push(pathname);
   });
+  await readUnderAccess(context);
   // the routes registered later are asked first; whatever they leave is refused without a session
   await context.route((url) => url.pathname.startsWith('/v1/'), (route) => (state.signedIn ? route.fallback() : route.fulfill({ status: 401, contentType: 'application/json', body: refusal('UNAUTHENTICATED', 'Sign in to continue.') })));
   await context.route((url) => !url.pathname.startsWith('/v1/'), async (route) => {
@@ -43,7 +44,6 @@ async function deployment(context: BrowserContext, mode: 'sso' | 'user_based' = 
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replace('</head>', `<meta name="neburyx-identity" content="${mode}" /></head>`) });
   });
-  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (!state.signedIn) return route.fulfill({ status: 401, contentType: 'application/json', body: refusal('UNAUTHENTICATED', 'Sign in to continue.') });
     const response = await route.fetch();

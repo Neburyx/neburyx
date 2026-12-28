@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { linkCheckRequestSchema, meResponseSchema, ssoLoginRequestSchema, type LinkOutcome } from '@neburyx/contracts';
-import { withAccess } from './support/access.ts';
+import { readUnderAccess, withAccess } from './support/access.ts';
 import { expectFocusVisible } from './support/controls.ts';
 import { expectInsideViewport } from './support/regions.ts';
 
@@ -27,6 +27,7 @@ async function deployment(context: BrowserContext): Promise<Deployment> {
     const response = await route.fetch();
     return route.fulfill({ response, body: (await response.text()).replace('</head>', '<meta name="neburyx-identity" content="sso" /></head>') });
   });
+  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     const response = await route.fetch();
     const body = meResponseSchema.parse(await response.json());

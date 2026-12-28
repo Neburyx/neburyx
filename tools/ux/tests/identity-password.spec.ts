@@ -37,9 +37,9 @@ const server = (): Server => ({ proof: 'proof-1', signedIn: true, otherDevice: t
 /** Stands for a deployment where people sign in with a password, over the support server. */
 async function browser(context: BrowserContext, state: Server, device: 'this' | 'other' = 'this'): Promise<void> {
   const live = () => (device === 'this' ? state.signedIn : state.otherDevice);
+  await readUnderAccess(context);
   // the routes registered later are asked first; whatever they leave is refused without a session
   await context.route((url) => url.pathname.startsWith('/v1/'), (route) => (live() ? route.fallback() : refusal(route, 401, 'UNAUTHENTICATED')));
-  await readUnderAccess(context);
   await context.route((url) => url.pathname === '/v1/me', async (route) => {
     if (!live()) return refusal(route, 401, 'UNAUTHENTICATED');
     const response = await route.fetch();
