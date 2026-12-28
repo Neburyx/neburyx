@@ -180,6 +180,12 @@ async function sourceStates(stack: Stack): Promise<ReadonlyMap<string, string>> 
   return new Map(answer.items.map((item) => [item.id, item.state]));
 }
 
+async function extensionMigrations(stack: Stack): Promise<readonly string[]> {
+  const read = await stack.psql('SELECT name FROM kysely_migration_ee ORDER BY name', 'neburyx_migrate');
+  expect(read.code, read.stderr).toBe(0);
+  return read.stdout.split('\n').map((line) => line.trim()).filter((line) => line !== '');
+}
+
 const UNCHECKED_RUN = '0192f000-0000-7000-8000-00000000c0a1';
 
 /** A run of the AI extension ended with a cause the previous release does not know, written as this release stores it; the demo stack turns no AI on to make one. */
@@ -347,8 +353,7 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       expect((await stack.psql('SELECT count(*) FROM audit_events', 'neburyx_migrate')).stdout.trim(), 'the rollback keeps every audit event').toBe(eventsBefore);
       const appliedRolledBack = appliedAfter.filter((name) => !ROLLED_BACK_MIGRATIONS.includes(name));
       expect(await appliedMigrations(stack)).toEqual(appliedRolledBack);
-      const extensionApplied = (await stack.psql('SELECT name FROM kysely_migration_ee ORDER BY name', 'neburyx_migrate')).stdout.split('\n');
-      expect(extensionApplied.filter((name) => ROLLED_BACK_EE_MIGRATIONS.includes(name.trim()))).toEqual([]);
+      expect((await extensionMigrations(stack)).filter((name) => ROLLED_BACK_EE_MIGRATIONS.includes(name))).toEqual([]);
 
       stack.setTag(TAG_PREVIOUS);
       const returned = await stack.up();
@@ -359,6 +364,15 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       expect((await fetch(`${stack.url}/readyz`)).status).toBe(200);
       expect(compareSavedWork(restored, await readSavedWork(stack, id))).toEqual([]);
       expect(await readRunThere(stack, UNCHECKED_RUN)).toEqual({ state: 'failed', cause: 'store' });
+
+      stack.setTag(TAG);
+      const forward = await stack.up();
+      expect(forward.code, forward.stderr).toBe(0);
+      expect(await migrateExitCode(stack)).toBe('0');
+      expect(await appliedMigrations(stack), 'this release applies again what the rollback took out').toEqual(appliedAfter);
+      expect((await extensionMigrations(stack)).filter((name) => ROLLED_BACK_EE_MIGRATIONS.includes(name))).toEqual(ROLLED_BACK_EE_MIGRATIONS);
+      expect((await fetch(`${stack.url}/readyz`)).status).toBe(200);
+      expect(compareSavedWork(restored, await readSavedWork(stack, id))).toEqual([]);
     });
   });
 
