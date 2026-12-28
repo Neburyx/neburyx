@@ -236,7 +236,7 @@ describe('a mode in a build with sign-in code', () => {
     const file = join(folder, 'ruled.yaml');
     writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [baseSource({ hidden_types: { viewer: { entities: ['node_a'] } } })] }, { aliasDuplicateObjects: false }));
     const attempt = async (policy: PolicyProvider) => {
-      const started = run('user_based', identityWith({ configure: async () => ({ ok: true }), principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')) }), requestGuard: () => allowsAll, policyProvider: () => policy }), { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
+      const started = run('user_based', identityWith({ configure: async () => ({ ok: true }), principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')), current: () => Promise.resolve(undefined), again: () => Promise.resolve(undefined) }), requestGuard: () => allowsAll, policyProvider: () => policy }), { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
       const result = await start({ ...started.env, NEBURYX_CONFIG: file }, started.io);
       if ('app' in result) await result.app.close();
       return { ...started, result };

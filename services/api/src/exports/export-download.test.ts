@@ -271,7 +271,8 @@ describe('GET /v1/exports/{id}/download', () => {
     expect([faulted.statusCode, faulted.json()]).toMatchObject([500, { error: { code: 'INTERNAL_ERROR' } }]);
     expect(await rig.files.list()).toEqual([expect.any(String)]);
     expect(rig.store.exports.rows[0]).toMatchObject({ status: 'ready' });
-    expect(rig.events.filter((event) => event.action === 'export.download')).toEqual([]);
+    // the attempt is on record as one that could not be checked, never as a denial
+    expect(rig.events.filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'refused', detail: { export: { format: 'json' } } })]);
     down = false;
     expect((await rig.download(record.id)).statusCode).toBe(200);
     await rig.stop();
