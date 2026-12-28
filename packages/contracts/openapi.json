@@ -2762,7 +2762,17 @@
             }
           },
           "503": {
-            "description": "The source cannot be read now (SOURCE_UNAVAILABLE), or the audit record of the read cannot be written (AUDIT_UNAVAILABLE); nothing is returned",
+            "description": "The source cannot be read now or is busy (SOURCE_UNAVAILABLE or SOURCE_BUSY), or the audit record of the read cannot be written (AUDIT_UNAVAILABLE); nothing is returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The references could not all be read again in time: QUERY_TIMEOUT, retryable; nothing is returned",
             "content": {
               "application/json": {
                 "schema": {

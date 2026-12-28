@@ -28,6 +28,7 @@ const N = 2100;
 const entityKey = (at: number): string => entityViewKey({ sourceId: 'demo', entityType: 'maker', stableId: `m${at}` });
 const storedKey = (at: number): string => JSON.stringify(['edge', 'demo', 'stored', 'KNOWS', 'maker', 'maker', `k${at}`]);
 const aggregateKey = (at: number): string => JSON.stringify(['edge', 'demo', 'aggregate', 'PAID', entityKey(at), entityKey(at + 2)]);
+const derivedKey = (at: number): string => JSON.stringify(['edge', 'demo', 'derived', 'shared-desk', entityKey(at), entityKey(at + 2)]);
 const range = <T>(count: number, make: (at: number) => T): T[] => Array.from({ length: count }, (_, at) => make(at));
 
 const MIXES: readonly (readonly [string, readonly string[]])[] = [
@@ -36,6 +37,8 @@ const MIXES: readonly (readonly [string, readonly string[]])[] = [
   ['1000 entities + 700 stored + 300 aggregated', [...range(1000, entityKey), ...range(700, storedKey), ...range(300, aggregateKey)]],
   ['1000 entities + 1000 aggregated', [...range(1000, entityKey), ...range(1000, aggregateKey)]],
   ['2000 aggregated', range(2000, aggregateKey)],
+  ['1000 entities + 1000 derived', [...range(1000, entityKey), ...range(1000, derivedKey)]],
+  ['2000 derived', range(2000, derivedKey)],
 ];
 
 describe.skipIf(IMAGE === undefined)('the cost of reading a run result again', () => {
@@ -54,6 +57,8 @@ describe.skipIf(IMAGE === undefined)('the cost of reading a run result again', (
       await session.run('UNWIND range(0, $last) AS i CREATE (:XMaker {makerId: \'m\' + toString(i), makerName: \'Ana \' + toString(i)})', { last: N + 2 });
       await session.run('UNWIND range(0, $last) AS i MATCH (a:XMaker {makerId: \'m\' + toString(i)}), (b:XMaker {makerId: \'m\' + toString(i + 1)}) CREATE (a)-[:KNOWS {linkId: \'k\' + toString(i)}]->(b)', { last: N });
       await session.run('UNWIND range(0, $last) AS i MATCH (a:XMaker {makerId: \'m\' + toString(i)}), (b:XMaker {makerId: \'m\' + toString(i + 2)}) CREATE (a)-[:PAID {amount: 1}]->(b), (a)-[:PAID {amount: 2}]->(b)', { last: N });
+      await session.run('CREATE INDEX x_desk FOR (n:XDesk) ON (n.deskId)');
+      await session.run('UNWIND range(0, $last) AS i MATCH (a:XMaker {makerId: \'m\' + toString(i)}), (b:XMaker {makerId: \'m\' + toString(i + 2)}) CREATE (d:XDesk {deskId: \'d\' + toString(i)}), (a)-[:USES]->(d), (b)-[:USES]->(d)', { last: N });
       await session.run('CALL db.awaitIndexes(120)');
     } finally {
       await session.close();
@@ -65,11 +70,14 @@ describe.skipIf(IMAGE === undefined)('the cost of reading a run result again', (
         entities: [
           { type: 'maker', label: 'XMaker', stable_id: 'makerId', title: '{makerName}', pii: [{ property: 'makerName', class: 'name' }] },
           { type: 'vault', label: 'XVault', stable_id: 'vaultId' },
+          { type: 'desk', label: 'XDesk', stable_id: 'deskId' },
         ],
         relationships: [
           { type: 'KNOWS', from: 'maker', to: 'maker', stable_id: 'linkId' },
           { type: 'PAID', from: 'maker', to: 'maker' },
+          { type: 'USES', from: 'maker', to: 'desk' },
         ],
+        derived: [{ id: 'shared-desk', from: 'maker', to: 'maker', via: ['USES', 'desk', 'USES'], rule_version: 1 }],
       }),
     );
     executor = createNeo4jExecutor({ sources: mapping.sources, env: { DEMO_USER: 'neo4j', DEMO_PASSWORD: server.password }, logger });
@@ -86,18 +94,21 @@ describe.skipIf(IMAGE === undefined)('the cost of reading a run result again', (
 
   /** One person's read of one run through the result route, over the real gate, read service and check. */
   async function measure(keys: readonly string[], hidden: Hidden, timeoutMs: number | undefined) {
-    const declaredTypesOf = () => ({ entityTypes: new Set(['maker', 'vault']), relationshipTypes: new Set(['KNOWS', 'PAID']) });
+    const declaredTypesOf = () => ({ entityTypes: new Set(['maker', 'vault', 'desk']), relationshipTypes: new Set(['KNOWS', 'PAID', 'USES']) });
     const base = communitySeams();
     // a signed-in person's version: under the one of no sign-in the stored check asks nothing and reads nothing
     const restricting = restrictingPolicy({ [PRINCIPAL.id]: hidden });
+    const decidePerson = restricting.decidePerson?.bind(restricting);
+    const decideSource = restricting.decideSource?.bind(restricting);
+    if (decidePerson === undefined || decideSource === undefined) throw new Error('the restricting policy decides the person and the source');
     const policy: typeof restricting = {
       ...restricting,
       decidePerson: async (asked) => {
-        const decision = await restricting.decidePerson!(asked);
+        const decision = await decidePerson(asked);
         return decision.allowed ? { ...decision, policyVersion: 'investigator.g0' } : decision;
       },
       decideSource: async (asked) => {
-        const decision = await restricting.decideSource!(asked);
+        const decision = await decideSource(asked);
         return decision.allowed ? { ...decision, policyVersion: `investigator.g0.s${decision.sensitiveGrant ? 1 : 0}.m${decision.maskSensitive ? 1 : 0}` } : decision;
       },
     };
@@ -193,7 +204,7 @@ describe.skipIf(IMAGE === undefined)('the cost of reading a run result again', (
       // a figure for a path that read nothing measures nothing
       for (const run of runs) expect(run.reads).toBeGreaterThan(0);
       // the largest result a run can keep is delivered inside the deadline, on one admission
-      if (person === 'restricted') for (const run of runs) expect(run).toMatchObject({ outcome: 'delivered', admissions: 1 });
+      if (person === 'restricted') for (const run of runs) expect(run).toMatchObject({ outcome: 'delivered', admissions: 1, missing: 0 });
     }
   }, 900_000);
 });
