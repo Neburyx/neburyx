@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { HeldUnavailable } from './held-notice.js';
 
@@ -20,14 +20,23 @@ const boxed = (): HTMLDivElement => {
   return box;
 };
 
-/** Keeps its children mounted, with what was typed into them, and takes them out of the document while `out`. */
+/** Keeps its children mounted, with what was typed into them, and takes them out of the document while `out`. Focus that was on one of them returns with them, unless the person has put it elsewhere. */
 export function KeptOut({ out, children }: { readonly out: boolean; readonly children: ReactNode }) {
   const [box] = useState(boxed);
+  const focused = useRef<HTMLElement | undefined>(undefined);
   const place = useCallback(
     (host: HTMLDivElement | null) => {
       if (host === null) return;
-      if (out) box.remove();
-      else if (box.parentNode !== host) host.append(box);
+      if (out) {
+        const active = box.ownerDocument.activeElement;
+        if (active instanceof HTMLElement && box.contains(active)) focused.current = active;
+        box.remove();
+      } else if (box.parentNode !== host) {
+        host.append(box);
+        // nowhere, or on something around this place, such as the dialog the unavailable state stood in
+        if (box.ownerDocument.activeElement?.contains(host) !== false) focused.current?.focus();
+        focused.current = undefined;
+      }
     },
     [box, out],
   );

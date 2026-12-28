@@ -100,6 +100,22 @@ function sourceOf(told: Told, parts: readonly string[], body: Readonly<Record<st
   return told === 'body' ? { sourceId: named } : { investigationId: named };
 }
 
+const routeOf = (method: string, parts: readonly string[]): (typeof ROUTES)[number] | undefined => ROUTES.find((each) => each.method === method && each.segments.length === parts.length && each.segments.every((segment, index) => fits(segment, parts[index] ?? '')));
+
+/** What a request reads, where its path or what it carries says it. */
+export function sourceRead(input: string, init: FetchInit | undefined): RequestSource | undefined {
+  const [path = ''] = input.split('?');
+  const method = init?.method ?? 'GET';
+  const parts = path.split('/');
+  const route = routeOf(method, parts);
+  if (route !== undefined) return sourceOf(route.told, parts, method === 'GET' ? undefined : bodyOf(init?.body), init?.revealSource);
+  // every other path under an investigation or a source names it
+  const at = parts.findIndex((part) => part === 'investigations' || part === 'sources');
+  const named = at === -1 ? undefined : parts[at + 1];
+  if (named === undefined || named === '') return undefined;
+  return parts[at] === 'sources' ? { sourceId: decoded(named) } : { investigationId: decoded(named) };
+}
+
 /** A route that refuses a request without `mask`: there one that may not say `false` says `true`. */
 const NEEDS_MASK = new Set(['GET /v1/investigations/:id/draft/ai-notes']);
 
@@ -117,7 +133,7 @@ function rewritten(input: string, init: FetchInit, told: { readonly revealSource
   const method = init.method ?? 'GET';
   const parts = path.split('/');
   if (path === PACK_STATUS) return undefined;
-  const route = ROUTES.find((each) => each.method === method && each.segments.length === parts.length && each.segments.every((segment, index) => fits(segment, parts[index] ?? '')));
+  const route = routeOf(method, parts);
   if (route === undefined) return undefined;
   const params = new URLSearchParams(query);
   const asked = params.get('mask');

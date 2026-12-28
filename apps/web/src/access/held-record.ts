@@ -26,6 +26,8 @@ export const isOutOfDate = (standing: Standing | 'checking'): standing is 'chang
 export interface HeldRecord {
   readonly me: MeResponse | undefined;
   readonly failed: boolean;
+  /** Sources a request was just refused as unavailable for, while the record is read to say how they stand. */
+  readonly checking?: ReadonlySet<string>;
 }
 
 export interface HeldAccess {
@@ -41,6 +43,8 @@ export interface HeldAccess {
   accessOf(sourceId: string | null): string | undefined;
   /** Reads the record again, for an answer that shows it is behind. */
   reread(): void;
+  /** Reads the record at once for a source a request was refused as unavailable for: nothing of it is drawn until that read has answered. */
+  recheck(sourceId: string | null): void;
   /** Whether there is a record to judge by: not where nobody's is read, and not with no sign-in, where access never changes. */
   watched(): boolean;
   /** Reads the record now and answers once it is here. */
@@ -67,16 +71,24 @@ function create(): Bound {
   const tagsOf = (sourceId: string | null): HeldUnder | undefined => heldUnderOf(listed(sourceId));
   // nothing is bound where nobody's record is read, and with no sign-in access never changes
   const unwatched = (): boolean => (again === undefined && readNow === undefined) || record.getState().me?.identityMode === 'none';
+  const checking = (sourceId: string | null): boolean => sourceId !== null && record.getState().checking?.has(sourceId) === true;
+  const mark = (sourceId: string, on: boolean): void => {
+    const marked = new Set(record.getState().checking);
+    if (on) marked.add(sourceId);
+    else marked.delete(sourceId);
+    record.setState({ ...record.getState(), checking: marked });
+  };
   return {
     record: readable(record),
     tagsOf,
     accessOf: (sourceId) => listed(sourceId)?.access,
     untagged: (sourceId) => !unwatched() && !record.getState().failed && listed(sourceId) !== undefined && tagsOf(sourceId) === undefined,
     offerable(sourceId) {
-      return unwatched() || (!record.getState().failed && (listed(sourceId) === undefined || tagsOf(sourceId) !== undefined));
+      return unwatched() || (!record.getState().failed && !checking(sourceId) && (listed(sourceId) === undefined || tagsOf(sourceId) !== undefined));
     },
     standing(made) {
       if (unwatched()) return 'current';
+      if (checking(made?.sourceId ?? null)) return 'unchecked';
       const { me, failed } = record.getState();
       const under = made?.under;
       // before the first answer only what names an access is known to be of a signed-in person: where people sign in, the client sends no read until it has one
@@ -88,6 +100,12 @@ function create(): Bound {
       return under.allowance === now.allowance ? 'current' : 'changed';
     },
     reread: () => again?.(),
+    recheck(sourceId) {
+      // one read answers every refusal that arrives while it is out
+      if (sourceId === null || readNow === undefined || unwatched() || checking(sourceId)) return;
+      mark(sourceId, true);
+      void readNow().then(() => mark(sourceId, false));
+    },
     watched: () => readNow !== undefined && record.getState().me?.identityMode !== 'none',
     read: () => readNow?.() ?? Promise.resolve({ ok: false, failure: { code: 'UNEXPECTED_FAILURE' } }),
     restricted(sourceId) {
@@ -99,7 +117,7 @@ function create(): Bound {
     },
     follow(me, reread) {
       again = reread;
-      record.setState({ me, failed: false });
+      record.setState({ ...record.getState(), me, failed: false });
     },
     lose() {
       if (!record.getState().failed) record.setState({ ...record.getState(), failed: true });

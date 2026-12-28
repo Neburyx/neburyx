@@ -166,7 +166,8 @@ import { lookupDenyResponseSchema, lookupDestinationsResponseSchema, lookupPrepa
 import type { z } from 'zod';
 import { sourcesOfEdge } from '../state/keys.js';
 import { noticingMaskFloor } from './floor-notice.js';
-import { revealing, type RevealOf } from './reveal-requests.js';
+import { revealing, type RequestSource, type RevealOf } from './reveal-requests.js';
+import { noticingUnavailable } from './unavailable-notice.js';
 import { boundedRead } from './read-wait.js';
 import { PASSWORD_PATH, sessionGuard, type Holder, type SessionLoss } from './session-guard.js';
 import { peopleSignIn } from '../session/identity-mode.js';
@@ -750,6 +751,8 @@ export interface ApiClientOptions {
   readonly signInRequired?: boolean;
   /** Told the source when the server answers under the policy's masking floor for one. */
   readonly onMaskFloor?: (sourceId: string) => void;
+  /** Told what a request reads when it is answered that the source is unavailable. */
+  readonly onSourceUnavailable?: (source: RequestSource | undefined) => void;
   /** Says which sources the person turned masking off on. */
   readonly reveal?: RevealOf;
 }
@@ -761,8 +764,8 @@ function nodeOnly(result: ApiResult<EntityReadResponse>): ApiResult<GraphNode> &
   return { ...result, value: node, ...(access === undefined ? {} : { access }) };
 }
 
-export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false, onMaskFloor, reveal }: ApiClientOptions = {}): ApiClient {
-  const proof = proofKeeper(noticingMaskFloor(revealing(transport, reveal, signInRequired), onMaskFloor));
+export function createApiClient(transport: Fetcher = (input, init) => fetch(input, init), { signInRequired = false, onMaskFloor, onSourceUnavailable, reveal }: ApiClientOptions = {}): ApiClient {
+  const proof = proofKeeper(noticingUnavailable(noticingMaskFloor(revealing(transport, reveal, signInRequired), onMaskFloor), onSourceUnavailable));
   // the guard is inside the hold: who the person is, is read when a request is sent, not while it waits
   const readMe = async (): Promise<'ok' | 'none' | 'unknown'> => {
     const keep = proof.asking();

@@ -4,6 +4,7 @@ import { createBrowserRouter } from 'react-router';
 import { App } from './app.js';
 import { bindBannerToInvestigation } from './banner/bind-investigation.js';
 import { createBuiltInBannerController } from './banner/built-in-causes.js';
+import { recheckSource } from './access/held-access.js';
 import { createApiClient } from './api/client.js';
 import { revealsOf } from './api/reveal-requests.js';
 import { applyMaskFloor } from './mask/mask-floor.js';
@@ -142,7 +143,7 @@ registerBuiltInKeyBindings(keyBindings);
 bindPathsActions(state, menus, selectionActions, keyBindings);
 // the server writes the tag into the page of a deployment where people sign in
 // an answer made under the policy's masking floor puts the screens under it too, whatever /v1/me said before
-const client = createApiClient(undefined, { signInRequired: document.querySelector('meta[name="neburyx-identity"]') !== null, onMaskFloor: (sourceId) => applyMaskFloor(state, client, sourceId), reveal: revealsOf(state) });
+const client = createApiClient(undefined, { signInRequired: document.querySelector('meta[name="neburyx-identity"]') !== null, onMaskFloor: (sourceId) => applyMaskFloor(state, client, sourceId), onSourceUnavailable: (source) => recheckSource(state, source), reveal: revealsOf(state) });
 registerInvestigationMenu(slots, client);
 registerExport(slots, client);
 registerAiControls(slots);

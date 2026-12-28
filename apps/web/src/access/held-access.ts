@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { MeResponse } from '@neburyx/contracts';
+import type { RequestSource } from '../api/reveal-requests.js';
 import { answeredData, readMeNow, retainedFailure, useReadMeWhenProvided, type ShellData } from '../shell/shell-data.js';
 import type { ClientState } from '../state/client-state.js';
 import { useClientStateWhenProvided } from '../state/context.js';
@@ -8,6 +9,13 @@ import { askedNow, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, ty
 import type { HeldUnder, Made } from './held-made.js';
 
 export { askedOnce, heldAccessOf, heldUnderOf, isOutOfDate, tagsKeyOf, UNREAD, type HeldAccess, type Standing } from './held-record.js';
+
+/** A request was answered that its source is unavailable: the record is read before anything more of that source is drawn. A request that names none is about the source shown. */
+export function recheckSource(state: ClientState, source: RequestSource | undefined): void {
+  const shown = state.investigation.getState();
+  const named = source === undefined ? shown.sourceId : 'sourceId' in source ? source.sourceId : (state.sourceOfInvestigation(source.investigationId) ?? (shown.id === source.investigationId ? shown.sourceId : null));
+  heldAccessOf(state).recheck(named);
+}
 
 /** Gives the holders of results each reading of the person's record. */
 export function bindHeldAccess(state: ClientState, shell: ReadableStore<ShellData>): void {
