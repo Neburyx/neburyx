@@ -611,6 +611,17 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (writesInFlight.size > 0) storeFailed = true;
     };
 
+    /** The look made inside a write of the run, after the waits on the way to it: one that finds the run's person no longer as it was started for them keeps nothing of the write. */
+    const lookedInside = (): { readonly look: () => Promise<void>; readonly broken: () => CheckFailure | undefined } => {
+      let broken: CheckFailure | undefined;
+      return {
+        look: async () => {
+          broken = await bindingBroken();
+          if (broken !== undefined) throw new Error('the run is not as it was started');
+        },
+        broken: () => broken,
+      };
+    };
     /** The transition out of a wait that is in progress: a close waits for it, so it never finalizes from a summary older than the one the row already holds. */
     let leaving: Promise<unknown> = Promise.resolve();
     /** The end in progress, whichever path started it: `settled` waits for it, so a run ended by its heartbeat or Cancel while the plan returns is reported only once its row holds the final state. */
@@ -661,9 +672,16 @@ export function createAgentRuns(deps: AgentRunDeps) {
       // the closing event is written before the row is finalized: a person who changed while it was written is given no result
       const afterClosing = hasResultOf({ state: finalState, usage: finalUsage }) ? await bindingBroken() : undefined;
       if (afterClosing !== undefined) ({ state: finalState, cause: finalCause } = CHECK_ENDS[afterClosing]);
-      // the end as it now stands goes on the row before anything else, so that whoever takes the run over ends it the same way
-      if (unconfirmed) await store.amendEnd(id, ownerId, finalState, finalCause).catch(() => false);
-      const withResult = hasResultOf({ state: finalState, usage: finalUsage });
+      // the end as it now stands goes on the row before anything else, so that whoever takes the run over ends it the same way; one that claims a result is looked at again inside its write
+      const amend = async (): Promise<void> => {
+        const inside = lookedInside();
+        await store.amendEnd(id, ownerId, finalState, finalCause, hasResultOf({ state: finalState, usage: finalUsage }) ? inside.look : undefined).catch(() => false);
+        const changed = inside.broken();
+        if (changed === undefined) return;
+        ({ state: finalState, cause: finalCause } = CHECK_ENDS[changed]);
+        await store.amendEnd(id, ownerId, finalState, finalCause).catch(() => false);
+      };
+      if (unconfirmed) await amend();
       // a decline that won the wait before this end stands in the summary: the step is `not run` with its reason, not stopped
       if (waitingNow && (await store.get(id).then((row) => row?.waitDecision, () => undefined)) === 'decline') {
         const declined = afterWait('declined');
@@ -671,9 +689,21 @@ export function createAgentRuns(deps: AgentRunDeps) {
         for (const [key, list] of declined) calls.set(key, list);
       }
       const summaryFinal = summaryNow().map((entry) => (entry.state === 'running' || entry.state === 'waiting' ? { ...entry, state: 'stopped' as const } : entry));
-      const expiryStored = withResult ? false : await store.logExpiry(id, ownerId, (transaction) => record({ run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } }, RUN_EXPIRED_ACTION, 'success', transaction)).then((result) => result !== 'lost', () => false);
-      // the end is reported only once the row holds its final state; a finalize that failed leaves the claim for the reaper
-      const finalized = await store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && expiryStored, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage: finalUsage }).catch(() => false);
+      /** Stores the end. One that gives a result is looked at inside the write; one that gives none stores the expiry's event first and clears the record. */
+      const finalize = async (look?: () => Promise<void>): Promise<boolean> => {
+        const withResult = hasResultOf({ state: finalState, usage: finalUsage });
+        const expiryStored = withResult ? false : await store.logExpiry(id, ownerId, (transaction) => record({ run: { phase: 'expired', runId: id, reason: expiryReasonOf(finalState, finalCause) } }, RUN_EXPIRED_ACTION, 'success', transaction)).then((result) => result !== 'lost', () => false);
+        // the end is reported only once the row holds its final state; a finalize that failed leaves the claim for the reaper
+        return store.finalize(id, ownerId, { state: finalState, cause: finalCause, clearRecord: !withResult && expiryStored, expiresInMs: withResult ? RETENTION_MS : STATUS_WINDOW_MS, summary: summaryFinal, usage: finalUsage }, withResult ? look : undefined).catch(() => false);
+      };
+      const inside = lookedInside();
+      let finalized = await finalize(inside.look);
+      const changed = inside.broken();
+      if (changed !== undefined) {
+        ({ state: finalState, cause: finalCause } = CHECK_ENDS[changed]);
+        if (unconfirmed) await amend();
+        finalized = await finalize();
+      }
       void expire();
       return finalized ? finalState : undefined;
     };
@@ -884,12 +914,13 @@ export function createAgentRuns(deps: AgentRunDeps) {
         if (changed !== undefined) return changed;
         if (entry === undefined || entries.length >= deps.limits.steps || referenceCount + entry.references.length > deps.limits.references) return 'over';
         let appended = false;
+        const inside = lookedInside();
         try {
-          appended = await store.appendEntry(id, ownerId, entry);
+          appended = await store.appendEntry(id, ownerId, entry, inside.look);
         } catch {
           appended = false;
         }
-        if (!appended) return 'store';
+        if (!appended) return inside.broken() ?? 'store';
         entries.push(entry);
         keyOfStep.set(entry.stepId, key);
         linkCall(key, tag, entry.stepId);
@@ -1087,10 +1118,16 @@ export function createAgentRuns(deps: AgentRunDeps) {
           const parsedLeads = agentRunLeadsSchema.safeParse(leads);
           if (!parsedLeads.success || !descriptor.steps.some((step) => step.producesLeads && (calls.get(step.key) ?? []).some((each) => each.state === 'done' || each.state === 'partial')) || parsedLeads.data.some((lead) => lead.references.some((reference) => !recorded.has(reference)))) return { ok: false as const, code: 'invalid-leads' as const };
           let held = false;
+          const inside = lookedInside();
           try {
-            held = await store.setLeads(id, ownerId, parsedLeads.data);
+            held = await store.setLeads(id, ownerId, parsedLeads.data, inside.look);
           } catch {
             held = false;
+          }
+          const lost = inside.broken();
+          if (lost !== undefined) {
+            await endRun(CHECK_ENDS[lost].state, CHECK_ENDS[lost].cause);
+            return { ok: false as const, code: 'run-stopped' as const };
           }
           if (!held) {
             await endRun('failed', 'store');

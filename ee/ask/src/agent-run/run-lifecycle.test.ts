@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { agentRunStepSchema, ExtensionRefusal, type AuditEvent, type AuditSink } from '@neburyx/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgentRuns, type AgentRunDeps, type RunDispatchContext, type RunPlan, type StartInput, type StartRequest } from './lifecycle.js';
-import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor } from './model.js';
+import { DEFAULT_RUN_LIMITS, HEARTBEAT_MS, type PlanDescriptor, type RunRow } from './model.js';
 import { createMemoryAgentRunStore, type MemoryAgentRunStore } from './run-store.js';
 import { rowEvidence } from './run-test-support.js';
 
@@ -728,6 +728,65 @@ describe('a run whose person changes while it works', () => {
     expect(answers).toEqual([{ ok: false, code: 'run-stopped' }]);
     expect(row).toMatchObject(lost);
     expect(row?.leads ?? []).toEqual([]);
+  });
+
+  /** The person changes as the named write is called, after every look the run made before calling it, as while it waits for a connection. */
+  const changedAt = (r: ReturnType<typeof changing>, operation: 'appendEntry' | 'setLeads' | 'amendEnd' | 'finalize', also: () => void = () => undefined, after: (row: RunRow | undefined) => void = () => undefined): AgentRunDeps => {
+    const write = r.store[operation] as (...given: unknown[]) => Promise<boolean>;
+    return { ...r.deps, store: { ...r.store, [operation]: (...given: unknown[]) => {
+      r.held.version = 'p2';
+      also();
+      return write(...given).finally(() => after(r.store.rows.get(String(given[0]))));
+    } } };
+  };
+
+  it('keeps no step of a person who changed while its write waited, and ends for lost access', async () => {
+    const r = changing();
+    // what the row held as the write returned, before the end of the run clears a record
+    const held: unknown[] = [];
+    const row = await ran({ ...r, deps: changedAt(r, 'appendEntry', undefined, (now) => held.push(now?.entries)) }, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(held).toEqual([[]]);
+    expect(row).toMatchObject(lost);
+  });
+
+  it('keeps no leads of a person who changed while their write waited, and ends for lost access', async () => {
+    const r = changing();
+    const answers: unknown[] = [];
+    const held: unknown[] = [];
+    const row = await ran({ ...r, deps: changedAt(r, 'setLeads', undefined, (now) => held.push(now?.leads)) }, async (run) => {
+      await run.step('rank', call);
+      answers.push(await run.setLeads([{ reason: 'partly-read', references: ['ref-1'] }]));
+      return 'finished';
+    });
+    expect(held).toEqual([[]]);
+    expect(answers).toEqual([{ ok: false, code: 'run-stopped' }]);
+    expect(row).toMatchObject(lost);
+  });
+
+  it('releases no result when the person changes while the final state waits to be written', async () => {
+    const r = changing();
+    const row = await ran({ ...r, deps: changedAt(r, 'finalize') }, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(row).toMatchObject({ ...lost, recordCleared: true, entries: [] });
+  });
+
+  it('leaves no result to take over when the person changes while the end waits to be amended and the final state is not stored', async () => {
+    const r = changing();
+    const left = await ran({ ...r, deps: changedAt(r, 'amendEnd', () => r.store.failing.add('finalize')) }, async (run) => {
+      await run.step('look', call);
+      return 'finished';
+    });
+    expect(left?.closing).toEqual(lost);
+
+    r.store.failing.clear();
+    r.store.advance(10 * 60_000);
+    await createAgentRuns({ ...r.deps, ownerId: 'owner-2' }).reap();
+    expect(r.store.rows.get(left?.id ?? '')).toMatchObject({ ...lost, recordCleared: true, entries: [] });
   });
 
   it('asks its checks of the members built again for the run, not of those of the request that started it', async () => {

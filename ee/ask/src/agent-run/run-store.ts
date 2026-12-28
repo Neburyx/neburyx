@@ -84,10 +84,10 @@ export interface AgentRunStore {
   remove(id: string, ownerId: string): Promise<boolean>;
   /** Writes the usage and the step summary of a run the owner still holds. */
   progress(id: string, ownerId: string, usage: RunUsage, summary: readonly SummaryEntry[]): Promise<boolean>;
-  /** Adds one entry to the record of a run the owner still holds, in the step's order. */
-  appendEntry(id: string, ownerId: string, entry: AgentRunEntry): Promise<boolean>;
+  /** Adds one entry to the record of a run the owner still holds, in the step's order. `beforeWrite` is asked inside the write, after its waits, and one that rejects keeps nothing; so it is for `setLeads`, `amendEnd` and `finalize`. */
+  appendEntry(id: string, ownerId: string, entry: AgentRunEntry, beforeWrite?: () => Promise<void>): Promise<boolean>;
   /** Sets the leads of the record of a run the owner still holds. */
-  setLeads(id: string, ownerId: string, leads: readonly AgentRunLead[]): Promise<boolean>;
+  setLeads(id: string, ownerId: string, leads: readonly AgentRunLead[], beforeWrite?: () => Promise<void>): Promise<boolean>;
   /** Sets the cancel flag of a run in progress, on any copy; while the run waits and nothing is decided it also takes the wait's decision, so a decision and a Cancel are one race with one winner. False when the run is not in progress. */
   requestCancel(id: string, beforeWrite?: () => Promise<void>): Promise<boolean>;
   /**
@@ -101,9 +101,9 @@ export interface AgentRunStore {
   /** Claims the end: one compare-and-set moves the row to the closing marker holding the intended state and cause. */
   claimEnd(id: string, ownerId: string, state: EndedState, cause: RunCause | undefined): Promise<boolean>;
   /** Changes the end a claimed run holds, while the owner still holds it: a run taken over afterwards ends this way, not as first claimed. */
-  amendEnd(id: string, ownerId: string, state: EndedState, cause: RunCause | undefined): Promise<boolean>;
+  amendEnd(id: string, ownerId: string, state: EndedState, cause: RunCause | undefined, beforeWrite?: () => Promise<void>): Promise<boolean>;
   /** Sets the final state of a claimed run, clears the record when told to, and sets the expiry. */
-  finalize(id: string, ownerId: string, outcome: FinalOutcome): Promise<boolean>;
+  finalize(id: string, ownerId: string, outcome: FinalOutcome, beforeWrite?: () => Promise<void>): Promise<boolean>;
   /** Moves a running run to `waiting`, sets when the wait expires and keeps the wait's identity and its waiting step on the row, in one statement. */
   enterWait(id: string, ownerId: string, expiresInMs: number, wait: RunWait): Promise<boolean>;
   /** Moves a waiting run back to `running` by one compare-and-set on the wait's decision: `confirm` and `decline` only when that decision is the one written, `lapse` only once the wait's expiry has passed on the store's clock with nothing decided. The time waited is kept and the deadline moves forward by it. The summary the wait's end produces is written in the same statement, so a crash never leaves the decision gone and the summary unchanged. */
@@ -193,6 +193,19 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
   const afterWrites = <T>(id: string, work: () => Promise<T>): Promise<T> => {
     const pending = writing.get(id);
     return pending === undefined ? work() : pending.then(work);
+  };
+  /** A write of a held run that no end has claimed: looked at, then made of the row as it is after the look, as under the row's lock in the database. */
+  const writeOpen = async (id: string, ownerId: string, next: (row: RunRow) => RunRow, beforeWrite: (() => Promise<void>) | undefined): Promise<boolean> => {
+    const open = (): RunRow | undefined => {
+      const row = held(id, ownerId);
+      return row === undefined || row.closing !== undefined || !inProgress(row) ? undefined : row;
+    };
+    if (open() === undefined) return false;
+    if (beforeWrite !== undefined) await beforeWrite();
+    const row = open();
+    if (row === undefined) return false;
+    rows.set(id, next(row));
+    return true;
   };
   const store: MemoryAgentRunStore = {
     rows,
@@ -294,27 +307,13 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         if (after !== undefined) rows.set(id, { ...after, waitDecision: decision });
         return { won: true as const };
       }),
-    appendEntry: (id, ownerId, entry) => {
-      try {
-        check('appendEntry');
-      } catch (error) {
-        return Promise.reject(error);
-      }
-      const row = held(id, ownerId);
-      if (row === undefined || row.closing !== undefined || !inProgress(row)) return Promise.resolve(false);
-      rows.set(id, { ...row, entries: [...row.entries, entry] });
-      return Promise.resolve(true);
+    appendEntry: async (id, ownerId, entry, beforeWrite) => {
+      check('appendEntry');
+      return writeOpen(id, ownerId, (row) => ({ ...row, entries: [...row.entries, entry] }), beforeWrite);
     },
-    setLeads: (id, ownerId, leads) => {
-      try {
-        check('setLeads');
-      } catch (error) {
-        return Promise.reject(error);
-      }
-      const row = held(id, ownerId);
-      if (row === undefined || row.closing !== undefined || !inProgress(row)) return Promise.resolve(false);
-      rows.set(id, { ...row, leads });
-      return Promise.resolve(true);
+    setLeads: async (id, ownerId, leads, beforeWrite) => {
+      check('setLeads');
+      return writeOpen(id, ownerId, (row) => ({ ...row, leads }), beforeWrite);
     },
     renew: (id, ownerId) => {
       try {
@@ -339,8 +338,8 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         rows.set(id, { ...row, closing: { state, cause } });
         return Promise.resolve(true);
       }),
-    amendEnd: (id, ownerId, state, cause) =>
-      afterWrites(id, () => {
+    amendEnd: (id, ownerId, state, cause, beforeWrite) =>
+      afterWrites(id, async () => {
         try {
           check('amendEnd');
         } catch (error) {
@@ -348,11 +347,12 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         }
         const row = held(id, ownerId);
         if (row === undefined || row.closing === undefined || !inProgress(row)) return Promise.resolve(false);
+        if (beforeWrite !== undefined) await beforeWrite();
         rows.set(id, { ...row, closing: { state, cause } });
         return Promise.resolve(true);
       }),
-    finalize: (id, ownerId, outcome) =>
-      afterWrites(id, () => {
+    finalize: (id, ownerId, outcome, beforeWrite) =>
+      afterWrites(id, async () => {
         try {
           check('finalize');
         } catch (error) {
@@ -360,6 +360,7 @@ export function createMemoryAgentRunStore(startMs = 1_000_000): MemoryAgentRunSt
         }
         const row = rows.get(id);
         if (row === undefined || row.ownerId !== ownerId || row.closing === undefined) return Promise.resolve(false);
+        if (beforeWrite !== undefined) await beforeWrite();
         const openWait = row.waitStartedAtMs === undefined ? 0 : Math.max(0, clock - row.waitStartedAtMs);
         rows.set(id, { ...row, waitedMs: row.waitedMs + openWait, waitStartedAtMs: undefined, waitExpiresAtMs: undefined, wait: undefined, planVersion: outcome.clearRecord ? '' : row.planVersion, state: outcome.state, cause: outcome.cause, closing: undefined, usage: outcome.usage, summary: outcome.summary, endedAtMs: clock, expiresAtMs: clock + outcome.expiresInMs, recordCleared: outcome.clearRecord, entries: outcome.clearRecord ? [] : row.entries, leads: outcome.clearRecord ? [] : row.leads });
         return Promise.resolve(true);

@@ -186,6 +186,8 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     }
   }
 
+  const changedIf = (text: string, values: readonly unknown[], beforeWrite: (() => Promise<void>) | undefined): Promise<boolean> => withClient((client, discard) => looked(client, discard, text, values, beforeWrite));
+
   /** One transaction: the mark is set by a compare-and-set that locks the row, the event is written through the same transaction, and both commit or neither does. A caller that finds the mark already set stores nothing. */
   const marked = (id: string, sql: string, values: readonly unknown[], column: 'close_logged' | 'expiry_logged', write: LoggedWrite): Promise<LogResult> =>
     withClient(async (client, discard) => {
@@ -224,7 +226,7 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
     release: (id, ownerId) => changed(RELEASE, [id, ownerId]),
     remove: (id, ownerId) => changed(REMOVE, [id, ownerId]),
     progress: (id, ownerId, usage, summary) => changed(PROGRESS, [id, ownerId, usage.reads, usage.steps, usage.rows, usage.refusedSteps, usage.modelCalls, JSON.stringify(summary), usage.completedCalls]),
-    requestCancel: (id, beforeWrite) => withClient((client, discard) => looked(client, discard, REQUEST_CANCEL, [id], beforeWrite)),
+    requestCancel: (id, beforeWrite) => changedIf(REQUEST_CANCEL, [id], beforeWrite),
     requestDecision: (id, waitId, decision, write) =>
       withClient(async (client, discard) => {
         const lost = async () => {
@@ -252,12 +254,12 @@ export function createPgAgentRunStore(context: StoreContext, deps: Deps = defaul
           throw error;
         }
       }),
-    appendEntry: (id, ownerId, entry) => changed(APPEND, [id, ownerId, JSON.stringify([entry])]),
-    setLeads: (id, ownerId, leads) => changed(SET_LEADS, [id, ownerId, JSON.stringify(leads)]),
+    appendEntry: (id, ownerId, entry, beforeWrite) => changedIf(APPEND, [id, ownerId, JSON.stringify([entry])], beforeWrite),
+    setLeads: (id, ownerId, leads, beforeWrite) => changedIf(SET_LEADS, [id, ownerId, JSON.stringify(leads)], beforeWrite),
     renew: (id, ownerId) => changed(RENEW, [id, ownerId, LEASE_MS]),
     claimEnd: (id, ownerId, state, cause) => changed(CLAIM, [id, ownerId, state, cause ?? null]),
-    amendEnd: (id, ownerId, state, cause) => changed(AMEND, [id, ownerId, state, cause ?? null]),
-    finalize: (id, ownerId, outcome) => changed(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary), outcome.usage.completedCalls]),
+    amendEnd: (id, ownerId, state, cause, beforeWrite) => changedIf(AMEND, [id, ownerId, state, cause ?? null], beforeWrite),
+    finalize: (id, ownerId, outcome, beforeWrite) => changedIf(FINALIZE, [id, ownerId, outcome.state, outcome.cause ?? null, outcome.expiresInMs, outcome.clearRecord, outcome.usage.reads, outcome.usage.steps, outcome.usage.rows, outcome.usage.refusedSteps, outcome.usage.modelCalls, JSON.stringify(outcome.summary), outcome.usage.completedCalls], beforeWrite),
     enterWait: (id, ownerId, expiresInMs, wait) => changed(ENTER_WAIT, [id, ownerId, expiresInMs, wait.id, wait.stepKey, wait.tool ?? null, wait.position ?? null, wait.maxReads ?? null, wait.readsLeft]),
     leaveWait: (id, ownerId, mode, summary) => changed(LEAVE_WAIT, [id, ownerId, mode, summary === undefined ? null : JSON.stringify(summary)]),
     lapsed: (userId) => withClient(async (client) => (await client.query(LAPSED, [userId ?? null])).rows.map((found) => rowOf(found))),
