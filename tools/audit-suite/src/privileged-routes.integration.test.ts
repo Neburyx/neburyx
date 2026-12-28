@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { agentRunStartResponseSchema, agentRunStatusResponseSchema, deleteInvestigationResponseSchema, entityViewKey, errorResponseSchema, exportSchema, lookupPrepareResponseSchema, namedViewSchema, readyResponseSchema, savedPatternSchema, summaryResponseSchema } from '@neburyx/contracts';
+import { agentRunStartResponseSchema, agentRunStatusResponseSchema, deleteInvestigationResponseSchema, entityViewKey, errorResponseSchema, exportSchema, investigationResponseSchema, lookupPrepareResponseSchema, namedViewSchema, readyResponseSchema, savedPatternSchema, summaryResponseSchema } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../../../services/api/src/gate/executor.js';
 import { CLASSIFY_ONE, DONE, ROUTE_TO_W1 } from '../../../services/api/src/testing/ai-delivery-paths.js';
@@ -12,6 +12,7 @@ import { MARKER, marked } from '../../../services/api/src/testing/audit-markers.
 import { rows } from '../../../services/api/src/testing/database.js';
 import type { Installation, Mode, Sent, Session } from '../../../services/api/src/testing/installation.js';
 import { destinationOf, LOOKUP_HOST, lookupFileText, makeLookupFile, removeLookupFolders } from '../../../services/api/src/testing/lookup.js';
+import { WHERE_A_TYPE_IS_HIDDEN } from './hidden-types.js';
 import { expectNothingMarked } from './marked-events.js';
 import { MARKED_PROPERTY, useMarkedInstallations } from './marked-installations.js';
 import { MODEL_CALL_READS, ROUTE_CASES } from './privileged.js';
@@ -99,6 +100,8 @@ type Refusal = 'every append' | 'its own event';
 interface Case {
   readonly mode?: Mode;
   readonly answers?: (call: ExecuteCall) => ExecuteOutcome | undefined;
+  /** The route writes its event only for a person something is hidden from. */
+  readonly hidden?: boolean;
   readonly steps: (world: World) => Promise<readonly Step[]>;
 }
 
@@ -200,6 +203,25 @@ const CASES: Readonly<Record<keyof typeof ROUTE_CASES | (typeof MODEL_CALL_READS
       const id = await openInvestigation(world);
       let version = 0;
       return [{ events: ['investigation.delete'], arm: async () => void (version = (await versionsOf(world, id)).investigation), send: () => world.app.call(world.session, { method: 'DELETE', url: `/v1/investigations/${id}`, headers: ifMatch(version) }) }];
+    },
+  },
+
+  'PUT /v1/investigations/:id': {
+    hidden: true,
+    steps: async (world) => {
+      const id = await openInvestigation(world);
+      let version = 0;
+      return [{ events: ['graph.read_refs'], arm: async () => void (version = (await versionsOf(world, id)).investigation), send: () => world.app.call(world.session, { method: 'PUT', url: `/v1/investigations/${id}`, payload: { title: marked('a new title'), expectedVersion: version } }) }];
+    },
+  },
+
+  'PUT /v1/investigations/:id/draft': {
+    hidden: true,
+    steps: async (world) => {
+      const id = await openInvestigation(world);
+      const read = async () => investigationResponseSchema.parse((await ok(world, { method: 'GET', url: `/v1/investigations/${id}` })).json());
+      let found = await read();
+      return [{ events: ['graph.read_refs'], arm: async () => void (found = await read()), send: () => world.app.call(world.session, { method: 'PUT', url: `/v1/investigations/${id}/draft`, headers: ifMatch(found.draft.version), payload: { layout: found.draft.layout, queryContext: found.draft.queryContext, notes: marked('draft notes'), basis: found.basis } }) }];
     },
   },
 
@@ -469,8 +491,8 @@ async function prove(app: Installation, step: Step): Promise<void> {
 
 describe('a route whose event the database refuses', () => {
   const each = async (row: keyof typeof CASES): Promise<void> => {
-    const { mode = 'user_based', steps, answers } = CASES[row];
-    const app = await install(mode, { env, modelUrl: stub.url, ...(answers === undefined ? {} : { answers }) });
+    const { mode = 'user_based', steps, answers, hidden } = CASES[row];
+    const app = await install(mode, { env, modelUrl: stub.url, ...(answers === undefined ? {} : { answers }), ...(hidden === true ? { declares: WHERE_A_TYPE_IS_HIDDEN } : {}) });
     // under single sign-on the case signs in itself, so the person here is another
     const session = await app.signIn(app.people.first);
     const built = await steps({ app, session });

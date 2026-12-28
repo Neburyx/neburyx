@@ -14,11 +14,10 @@ the tests under `audit/`, the `migrate/audit-*`, `patterns/pattern-events*` and 
 
 An action must not take effect when its event cannot be stored. `src/privileged.ts` says which rows of the rule table
 and which scheduled jobs that holds for, and what proves each: a case here, in which the database refuses the event and
-the database and the files are compared before and after, or a test of its own that does the same. Two rows are an
-exception: the rename of an investigation and the save of its draft write an event only for a person something is hidden
-from, and the application as it starts hides no type from anyone, so each is named by a unit test in which the writer
-refuses and not the database. A test fails once the application can hide a type. A test also fails when a
-marked row or job has neither, when a row with an event of its own, a `GET` aside, is classed neither as a change nor as
+the database and the files are compared before and after, or a test of its own that does the same. Some events are
+written only for a person something is hidden from: the calls that expect them, and the cases of the rename of an
+investigation and of the save of its draft, run in an installation whose mapping file hides a type that no call reads.
+A test also fails when a marked row or job has neither, when a row with an event of its own, a `GET` aside, is classed neither as a change nor as
 a read, and when the application registers a job that is not listed.
 
 A call to the model service is not counted as a change. The event of a question or a summary says what came of the call,

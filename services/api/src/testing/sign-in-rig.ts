@@ -80,7 +80,7 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     return path;
   }
 
-  async function running(file: string, { hashing, load, env: more = {}, io = {}, identity = (built) => built }: { readonly identity?: (built: ProfileExtension) => ProfileExtension; readonly hashing?: HashingQueue; readonly load?: () => Promise<ProfileExtension>; readonly env?: Readonly<Record<string, string>>; readonly io?: Partial<StartIo> } = {}) {
+  async function running(file: string, { hashing, load, env: more = {}, io = {}, identity = (built) => built, beforeStart }: { readonly beforeStart?: (databaseUrl: string) => Promise<void>; readonly identity?: (built: ProfileExtension) => ProfileExtension; readonly hashing?: HashingQueue; readonly load?: () => Promise<ProfileExtension>; readonly env?: Readonly<Record<string, string>>; readonly io?: Partial<StartIo> } = {}) {
     // what the application counts attempts in, and how far the test has moved the clock of those counts
     let throttle: MemorySignInThrottle | undefined;
     let movedMs = 0;
@@ -90,6 +90,7 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     const database = await postgres.newDatabase();
     const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file, ...more }, SHIPPED, BUILD);
     expect([migrated.code, migrated.stderr]).toEqual([0, '']);
+    await beforeStart?.(database.appUrl);
     let logged = '';
     const logger = pino({ level: 'trace' }, { write: (line: string) => (logged += line) });
     const env = { DATABASE_URL: database.appUrl, NEBURYX_CONFIG: file, ...TOTP_ENVIRONMENT, ...SSO_SECRET_ENV, ...more };

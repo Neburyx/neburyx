@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { MAY_NOT_RUN } from '@neburyx/test-register';
 import { declaresNamed, HELD, jobProblems, markedProblems, markedRows, namedTests, type Held, MODEL_CALL_READS } from './privileged.js';
+import { ROUTE_GROUPS } from './route-groups.js';
+import { HIDDEN_ONLY } from './route-events.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const read = (file: string) => (existsSync(resolve(root, file)) ? readFileSync(resolve(root, file), 'utf8') : undefined);
@@ -16,8 +18,6 @@ const RUN_BY: readonly (readonly [RegExp, string])[] = [
   [/^services\/api\/src\/identity\/[^/]+\.integration\.test\.ts$/u, 'pnpm test:identity'],
   [/^services\/api\/src\/(audit\/[^/]+|patterns\/pattern-events[^/]*)\.integration\.test\.ts$/u, 'pnpm test:audit:postgres'],
   [/^services\/api\/src\/(migrate\/(?!audit-)|source-rebind\/)[^/]+\.integration\.test\.ts$/u, 'pnpm test:integration'],
-  // the two unit tests of the exception stated in privileged.ts, which one of the unit jobs of CI runs; no other unit test proves a row
-  [/^services\/api\/src\/investigations\/(hidden-types-reopen|restricted-save)\.test\.ts$/u, 'pnpm test:unit:${{ matrix.group }}'],
 ];
 
 describe('the reads that call the model service', () => {
@@ -32,8 +32,9 @@ describe('what a refused event must leave unchanged', () => {
     expect(markedRows(HELD.rows, HELD.changes).length).toBeGreaterThan(15);
   });
 
-  it('keeps the exception for reads of hidden types only while the application as it starts hides none', () => {
-    expect(read('services/api/src/start.ts'), 'a type can be hidden now: give the rename and the draft save their cases here, and the events of HIDDEN_ONLY their calls').not.toContain('declaredTypesOf');
+  it('makes the calls of each row that writes an event only where a type is hidden', () => {
+    const run: readonly string[] = [...ROUTE_GROUPS['saved work'].rows, ...ROUTE_GROUPS.evidence.rows, ...ROUTE_GROUPS.ai.rows];
+    expect(Object.keys(HIDDEN_ONLY).filter((row) => !run.includes(row))).toEqual([]);
   });
 
   it('names only tests that are declared, always run and run by CI', () => {

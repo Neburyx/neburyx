@@ -5,6 +5,7 @@ import { ROUTE_RULES } from '../../../services/api/src/audit/route-rules.js';
 import type { Sent } from '../../../services/api/src/testing/installation.js';
 import { useMarkedInstallations } from './marked-installations.js';
 import { callsOf, durable, privileged, proveCall, proveWaits, waitedOn, queued, unsigned, type Call, type Calls } from './route-calls.js';
+import { waitedOnWhereHidden, whereHidden, WHERE_A_TYPE_IS_HIDDEN } from './hidden-types.js';
 import { documentProblems, eventProblems, HIDDEN_ONLY, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
@@ -113,5 +114,17 @@ describe('the evidence pack routes', () => {
 
   it.each(waitedOn(ROUTE_GROUPS.evidence.rows, CALLS))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
     await proveWaits(await install('user_based', INSTALL), call, written);
+  });
+});
+
+const HIDDEN = whereHidden(ROUTE_GROUPS.evidence.rows, CALLS);
+
+describe('the evidence pack routes where a type is hidden', () => {
+  it.each(callsOf(ROUTE_GROUPS.evidence.rows, HIDDEN))('$row also writes what is read again for the person: $what', async ({ call }) => {
+    await proveCall(await install('user_based', { ...INSTALL, declares: WHERE_A_TYPE_IS_HIDDEN }), call);
+  });
+
+  it.each(waitedOnWhereHidden(ROUTE_GROUPS.evidence.rows, HIDDEN))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
+    await proveWaits(await install('user_based', { ...INSTALL, declares: WHERE_A_TYPE_IS_HIDDEN }), call, written);
   });
 });

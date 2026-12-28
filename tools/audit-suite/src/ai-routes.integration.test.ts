@@ -20,6 +20,7 @@ import { useMarkedInstallations } from './marked-installations.js';
 import { callsOf, DENIED, durable, privileged, proveCall, waitedOn, queued, settled, unsigned, type Call, type Calls, type Request, proveWaits, type Answer } from './route-calls.js';
 import { documentProblems, eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
+import { waitedOnWhereHidden, whereHidden, WHERE_A_TYPE_IS_HIDDEN } from './hidden-types.js';
 import { ANCHOR, newKey, ok, openInvestigation, post, type World } from './work.js';
 
 const GUIDE = readFileSync(new URL('../../../docs/audit-events.md', import.meta.url), 'utf8');
@@ -812,5 +813,23 @@ describe('the AI routes', () => {
 
   it.each(waitedOn(ROUTE_GROUPS.ai.rows, CALLS))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
     await proveWaits(await install('user_based', setupOf(NEEDS.get(call))), call, written);
+  });
+});
+
+const HIDDEN = whereHidden(ROUTE_GROUPS.ai.rows, CALLS);
+
+/** The installation of the rows that write more where a type is hidden: their successful calls need nothing of their own. */
+const hiddenInstall = () => {
+  const usual = setupOf(undefined);
+  return install('user_based', { ...usual, declares: { ...usual.declares, ...WHERE_A_TYPE_IS_HIDDEN } });
+};
+
+describe('the AI routes where a type is hidden', () => {
+  it.each(callsOf(ROUTE_GROUPS.ai.rows, HIDDEN))('$row also writes what is read again for the person: $what', async ({ call }) => {
+    await proveCall(await hiddenInstall(), call);
+  });
+
+  it.each(waitedOnWhereHidden(ROUTE_GROUPS.ai.rows, HIDDEN))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
+    await proveWaits(await hiddenInstall(), call, written);
   });
 });

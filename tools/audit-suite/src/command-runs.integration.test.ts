@@ -16,10 +16,12 @@ import type { Task } from '../../../services/api/src/jobs/tasks.js';
 import { composeProfileExtensions } from '../../../services/api/src/profile/compose.js';
 import type { ExtensionLoader } from '../../../services/api/src/profile/extension.js';
 import { runSourceRebindCommand } from '../../../services/api/src/source-rebind/command.js';
+import { runTypeRulesCommand } from '../../../services/api/src/type-rules/command.js';
 import { createNeo4jExecutor } from '../../../services/api/src/sources/executor.js';
 import { marked } from '../../../services/api/src/testing/audit-markers.js';
 import { rows, runInProcess, testPool } from '../../../services/api/src/testing/database.js';
 import { fakeDrivers } from '../../../services/api/src/testing/fake-source-driver.js';
+import { ruledFileOf } from '../../../services/api/src/testing/file-rules.js';
 import type { Installation, Sent, Session } from '../../../services/api/src/testing/installation.js';
 import { baseSource, fileOf } from '../../../services/api/src/testing/mapping.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../../../services/api/src/testing/postgres.js';
@@ -401,6 +403,17 @@ const breakGlass = (what: string, events: readonly Expected[], arrange: (app: In
 
 const LINK_SECRET_ENV = 'NEBURYX_LINK_SECRET';
 
+/** `type-rules` over a mapping file that hides a type of the installation's source from a role, as the operator runs it on the host. */
+const typeRules = (app: Installation) => {
+  const config = join(folder, 'type-rules.yaml');
+  writeFileSync(config, ruledFileOf(baseSource({ id: 'demo', ...MARKED_CONNECTION, hidden_types: { viewer: { entities: ['node_b'] } } })));
+  return async (...words: readonly string[]): Promise<void> => {
+    let stderr = '';
+    const code = await runTypeRulesCommand(words, { DATABASE_URL: app.database.appUrl, NEBURYX_CONFIG: config }, { stdout: { write: () => true }, stderr: { write: (text) => (stderr += text) } });
+    expect(code, stderr).toBe(0);
+  };
+};
+
 const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
   api: [
     {
@@ -429,6 +442,24 @@ const COMMAND_RUNS: Readonly<Record<string, readonly CommandRun[]>> = {
     },
   ],
   init: [onInstallation('the schema of a source', [], async (app) => () => init(app))],
+  'type-rules': [
+    onInstallation('a comparison with what is recorded', [], async (app) => {
+      const run = typeRules(app);
+      await run('record');
+      return () => run();
+    }),
+  ],
+  'type-rules record': [
+    onInstallation('a rule not yet recorded', [privileged('source.type_rules.record')], async (app) => {
+      const run = typeRules(app);
+      return () => run('record');
+    }),
+    onInstallation('with nothing to change', [], async (app) => {
+      const run = typeRules(app);
+      await run('record');
+      return () => run('record');
+    }),
+  ],
   'test-source': [testSource('constrained'), testSource('unconstrained')],
   'test-source --write-probe': [
     {

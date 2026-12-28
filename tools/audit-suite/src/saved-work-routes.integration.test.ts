@@ -6,6 +6,7 @@ import { marked } from '../../../services/api/src/testing/audit-markers.js';
 import type { Sent } from '../../../services/api/src/testing/installation.js';
 import { MARKED_PROPERTY, useMarkedInstallations } from './marked-installations.js';
 import { callsOf, durable, privileged, proveCall, proveWaits, waitedOn, queued, unsigned, type Call, type Calls } from './route-calls.js';
+import { waitedOnWhereHidden, whereHidden, WHERE_A_TYPE_IS_HIDDEN } from './hidden-types.js';
 import { documentProblems, eventProblems, HIDDEN_ONLY, PROVED_BY_A_UNIT_TEST, type Expected } from './route-events.js';
 import { ROUTE_GROUPS } from './route-groups.js';
 import { ANCHOR, ifMatch, newKey, ok, openInvestigation, post, saveView, versionsOf, type World } from './work.js';
@@ -320,5 +321,17 @@ describe('the saved work, pattern and export routes', () => {
 
   it.each(waitedOn(ROUTE_GROUPS['saved work'].rows, CALLS))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
     await proveWaits(await install('user_based', INSTALL), call, written);
+  });
+});
+
+const HIDDEN = whereHidden(ROUTE_GROUPS['saved work'].rows, CALLS);
+
+describe('the saved work and export routes where a type is hidden', () => {
+  it.each(callsOf(ROUTE_GROUPS['saved work'].rows, HIDDEN))('$row also writes what is read again for the person: $what', async ({ call }) => {
+    await proveCall(await install('user_based', { ...INSTALL, declares: WHERE_A_TYPE_IS_HIDDEN }), call);
+  });
+
+  it.each(waitedOnWhereHidden(ROUTE_GROUPS['saved work'].rows, HIDDEN))('$row ($what) does not answer before $written is stored', async ({ call, written }) => {
+    await proveWaits(await install('user_based', { ...INSTALL, declares: WHERE_A_TYPE_IS_HIDDEN }), call, written);
   });
 });

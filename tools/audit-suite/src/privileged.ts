@@ -4,8 +4,7 @@ import { declares } from '@neburyx/test-register';
 /**
  * A row of the rule table, a route or a host command, is marked when its action must not take effect unless its event is stored: every row with an
  * event written in the change's transaction, and every row listed in {@link DURABLE_CHANGES}. Each of those events of a marked row has a case in this
- * suite, in which the database refuses it, or a named test that does so; so has each scheduled job marked in {@link JOBS}. Two rows are an exception
- * to that, stated at their entry in {@link NAMED}.
+ * suite, in which the database refuses it, or a named test that does so; so has each scheduled job marked in {@link JOBS}.
  */
 const RULE_ROWS: Readonly<Record<string, AuditRule>> = { ...ROUTE_RULES, ...COMMAND_RULES };
 
@@ -55,6 +54,8 @@ const DURABLE_READS: readonly string[] = [
 export const ROUTE_CASES = {
   'GET /v1/auth/oidc/callback': ['auth.signin'],
   'DELETE /v1/investigations/:id': ['investigation.delete'],
+  'PUT /v1/investigations/:id': ['graph.read_refs'],
+  'PUT /v1/investigations/:id/draft': ['graph.read_refs'],
   'POST /v1/investigations/:id/status': ['investigation.close', 'investigation.archive', 'investigation.reopen'],
   'POST /v1/investigations/:id/restore': ['investigation.restore'],
   'POST /v1/investigations/:id/views/:viewId/restore': ['investigation.view.restore'],
@@ -106,6 +107,7 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
   },
   'POST /v1/me/password': { 'user.password.change': [identity('password-change', 'changes nothing, and uses no code, where the change %s')] },
   'admin invite': { 'user.invite': [identity('invite', 'leaves no invite and prints no link when the audit event cannot be written')] },
+  'type-rules record': { 'source.type_rules.record': [identity('type-rules', 'records nothing and exits 1 while the database refuses the event, and records once it takes it')] },
   'admin recovery-link': { 'user.password_reset': [recoveryLink], 'user.authenticator_reset': [recoveryLink] },
   'admin disable': {
     'user.disable': [identity('account-service', 'leaves the account active when its event cannot be written'), disabledNothing("refusing the event of the account', true, 'user.disable'")],
@@ -118,10 +120,6 @@ const NAMED: Readonly<Record<string, Readonly<Record<string, readonly NamedTest[
     'user.break_glass.unlock': [identity('break-glass', 'leaves the limit when its event cannot be stored')],
   },
   'source rebind': { 'source.rebind': [{ file: 'services/api/src/source-rebind/rebind.integration.test.ts', title: 'changes no investigation and exits 1 when the event cannot be written' }] },
-  // The two named tests in which the writer refuses and not the database. The reads of a rename and of a save have an event only for a person something is hidden from, and the application as it starts
-  // hides no type from anyone, so no case can reach them over the built application (nor the same read of a view restore). Once a type can be hidden, these routes get their cases here.
-  'PUT /v1/investigations/:id': { 'graph.read_refs': [{ file: 'services/api/src/investigations/hidden-types-reopen.test.ts', title: 'sends nothing and writes nothing when a read cannot be recorded' }] },
-  'PUT /v1/investigations/:id/draft': { 'graph.read_refs': [{ file: 'services/api/src/investigations/restricted-save.test.ts', title: 'is refused with AUDIT_UNAVAILABLE, and stores nothing, where the event of its read cannot be stored' }] },
 };
 
 export interface Job {

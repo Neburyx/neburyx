@@ -24,7 +24,7 @@ const MARKED_ENV = {
   NEBURYX_AUDIT_SINKS: 'postgres,stdout',
 };
 
-const DEFAULT_ENTITIES = [
+export const DEFAULT_ENTITIES = [
   { type: 'widget', label: 'Widget', stable_id: 'widgetId', link: `https://${RECORDS_HOST}/w/{widgetId}` },
   { type: 'gizmo', label: 'Gizmo', stable_id: 'gizmoId' },
 ];

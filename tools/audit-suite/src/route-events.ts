@@ -21,8 +21,8 @@ interface CallExpectations {
 const allOf = (call: CallExpectations): readonly Expected[] => [...call.events, ...(call.later ?? [])];
 
 /**
- * Events written only for a person something is hidden from, for whom stored elements are read again. No type can be hidden in the application as it starts, so no call reaches them; a test of the
- * suite fails once one can.
+ * Events written only for a person something is hidden from, for whom stored elements are read again. The calls of a route are made of a person from whom nothing is hidden; the successful ones of
+ * these rows are made again where a type is hidden, with these events added.
  */
 export const HIDDEN_ONLY: Readonly<Record<string, readonly string[]>> = {
   'GET /v1/investigations/:id': ['graph.read_refs durable'],

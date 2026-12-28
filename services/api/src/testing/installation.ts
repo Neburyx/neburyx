@@ -17,6 +17,7 @@ import type { SourceGate, SourceGateOptions } from '../gate/source-gate.js';
 import type { Task } from '../jobs/tasks.js';
 import type { StartIo } from '../start.js';
 import { composeProfileExtensions } from '../profile/compose.js';
+import { runTypeRulesCommand } from '../type-rules/command.js';
 import { loadMappingFile } from '../mapping/load.js';
 import { packPatternsOf } from '../mapping/pack-patterns.js';
 import { makeAskFolder, removeAskFolders } from './ask-folder.js';
@@ -146,7 +147,14 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
       return own === undefined ? data(call) : Promise.resolve(own);
     });
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
+    // a first start of a file with type rules is refused until they are recorded
+    const recordRules = async (databaseUrl: string): Promise<void> => {
+      let stderr = '';
+      const io = { stdout: { write: () => true }, stderr: { write: (text: string) => (stderr += text) } };
+      expect([await runTypeRulesCommand(['record'], { DATABASE_URL: databaseUrl, NEBURYX_CONFIG: file }, io), stderr]).toEqual([0, '']);
+    };
     const running = await rig.running(file, {
+      ...('hidden_types' in declares ? { beforeStart: recordRules } : {}),
       load: async () => composeProfileExtensions([createEnterpriseExtension({ ...(modelUrl === undefined ? {} : { modelBaseUrl: modelUrl }), ...enterprise }), createEvidenceExtension()]),
       ...(identity === undefined ? {} : { identity }),
       env: {
