@@ -491,6 +491,30 @@ describe('/explore/{id} of a source whose access changes while the page is open'
     expect(now.reads).toBe(3);
   });
 
+  it('names no covered investigation in the line that says another is opening', async () => {
+    let listed: { readonly access?: string } = { access: 'access-a' };
+    const { client } = knowing([A, B]);
+    const answering: ApiClient = {
+      ...client,
+      getMe: async () => ({ ok: true, value: me({ identityMode: 'user_based', edition: 'enterprise', sources: [{ sourceId: 'source-a', viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true, ...listed }] }) }),
+      getInvestigation: async (id, signal) => {
+        if (id === INVESTIGATION_B) return new Promise<never>(() => undefined);
+        const read = await client.getInvestigation(id, signal);
+        return read.ok ? { ok: true, value: { ...read.value, access: 'access-a', reusable: true } } : read;
+      },
+      getEntity: async (ref, options, signal) => ({ ...(await client.getEntity(ref, options, signal)), access: 'access-a' }),
+    };
+    const state = createClientState();
+    const { router } = renderApp(`/explore/${INVESTIGATION_A}`, answering, state);
+    expect(await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeTruthy();
+    listed = {};
+    act(() => state.lockMask('another-source'));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'kind-a A-1', level: 1 })).toBeNull());
+    await act(async () => router.navigate(`/explore/${INVESTIGATION_B}`));
+    expect(await screen.findByText(OPENING)).toBeTruthy();
+    expect(screen.queryByText('kind-a A-1', { exact: false })).toBeNull();
+  });
+
   it('keeps what is typed in the rename dialog through the new read', async () => {
     const { served: now, client } = served();
     const state = createClientState();

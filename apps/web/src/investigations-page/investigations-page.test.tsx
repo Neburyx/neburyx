@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InvestigationListItem } from '@neburyx/contracts';
 import type { ApiClient } from '../api/client.js';
+import { recheckSource } from '../access/held-access.js';
+import { createClientState } from '../state/client-state.js';
 import { me, renderApp, source } from '../test-utils.js';
 import { pagedClient, rowsOf, signedInClient, viewsOf } from './page-fixtures.js';
 
@@ -243,6 +245,31 @@ describe('the Investigations page: the starting-entity labels', () => {
     expect(within(bodyRows()[0] as HTMLElement).getByRole('link', { name: 'Case 1' })).toBeTruthy();
     expect(screen.getAllByText('Source removed')).toHaveLength(1);
     expect(screen.queryByText('Source no longer available as it was')).toBeNull();
+  });
+
+  it('asks a source that refuses the labels once for each list, though each refusal sets off a new read of the record', async () => {
+    const tags = { allowanceTag: 'a'.repeat(43), sourceTag: 's'.repeat(43) };
+    const person = me({ identityMode: 'user_based', edition: 'enterprise', sources: ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, ...tags })) });
+    const state = createClientState();
+    const asked: string[] = [];
+    const parts = pagedClient(rowsOf(2, () => tags as Partial<InvestigationListItem>), [], {
+      getMe: async () => ({ ok: true, value: person }),
+      readRefs: async ({ sourceId }) => {
+        asked.push(sourceId);
+        // answers after a few, so that a loop ends and is counted
+        if (asked.length > 6) return { ok: true, value: { nodes: [], edges: [], missing: { entities: [], edges: [] } } };
+        recheckSource(state, { sourceId });
+        return { ok: false, failure: { code: 'SOURCE_UNAVAILABLE' } } as never;
+      },
+    });
+    renderApp('/investigations', parts.client, state);
+    const user = userEvent.setup();
+    await screen.findByRole('link', { name: 'Case 1' });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    const first = asked.length;
+    expect(first).toBe(new Set(asked).size);
+    await user.type(screen.getByLabelText('Title or referral'), 'case{Enter}');
+    await waitFor(() => expect(asked.length).toBeGreaterThan(first));
   });
 
   it('drops a label answer that comes after the filters changed and asks again when the row is shown again', async () => {

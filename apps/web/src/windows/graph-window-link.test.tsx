@@ -5,7 +5,8 @@ import { INVESTIGATION_A, INVESTIGATION_B, investigationOf, knowing, nodeOf } fr
 import { ASSISTANT_COPY } from '../assistant/copy.js';
 import { createClientState } from '../state/client-state.js';
 import { elementKey } from '../state/keys.js';
-import { aiStatus, countingClient, renderApp, stubFactory } from '../test-utils.js';
+import { aiStatus, countingClient, me, renderApp, stubFactory } from '../test-utils.js';
+import type { ApiClient } from '../api/client.js';
 import { createPanelRegistryFor } from '../workspace/panel-registry.js';
 import { bindAssistantPanel } from '../assistant/assistant-binder.js';
 import { createAssistantSession } from '../assistant/assistant-session.js';
@@ -245,5 +246,33 @@ describe('the note under the element a chat selected', () => {
     await waitFor(() => expect(h.answers).toHaveLength(1));
     expect(chatSelectionOf(h.state).getState()).toBeUndefined();
     expect(h.noted()).toBeUndefined();
+  });
+});
+
+describe('the note of an element a chat window selected, while the workspace covers its source', () => {
+  it('names nothing the source gave', async () => {
+    let listed: { readonly access?: string } = { access: 'access-a' };
+    const { client } = knowing([A]);
+    const answering: ApiClient = {
+      ...client,
+      getMe: async () => ({ ok: true, value: me({ identityMode: 'user_based', edition: 'enterprise', sources: [{ sourceId: 'source-a', viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true, ...listed }] }) }),
+      getInvestigation: async (id, signal) => {
+        const read = await client.getInvestigation(id, signal);
+        return read.ok ? { ok: true, value: { ...read.value, access: 'access-a', reusable: true } } : read;
+      },
+      getEntity: async (ref, options, signal) => ({ ...(await client.getEntity(ref, options, signal)), access: 'access-a' }),
+      readRefs: async () => ({ ok: true, value: { nodes: [A.node], edges: [], missing: { entities: [], edges: [] }, access: 'access-a' } as never }),
+    };
+    const state = createClientState();
+    renderApp(`/explore/${INVESTIGATION_A}`, answering, state, undefined, stubFactory().create);
+    await screen.findByRole('heading', { name: 'kind-a A-1', level: 1 });
+    const sender = createWindowChannel(SCOPE);
+    opened.push(sender);
+    act(() => void sender.sendSelection([KEY]));
+    expect(await screen.findByText(`${CHAT_SELECTION_NOTE}: kind-a A-1`)).toBeTruthy();
+    listed = {};
+    act(() => state.lockMask('another-source'));
+    expect(await screen.findByText(CHAT_SELECTION_NOTE)).toBeTruthy();
+    expect(screen.queryByText(`${CHAT_SELECTION_NOTE}: kind-a A-1`)).toBeNull();
   });
 });

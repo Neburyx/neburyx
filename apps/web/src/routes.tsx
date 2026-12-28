@@ -1,5 +1,5 @@
 import { DEEP_LINK_ROUTE } from './investigations/deep-link.js';
-import { shownTitleOf } from './cut/cut-label.js';
+import { nodeTitleOf } from './access/use-covered.js';
 import { purgeOnMaskChange, purgeWhenUnsavedLeft } from './api/purge-on-mask-change.js';
 import { Link, Outlet, type RouteObject } from 'react-router';
 import type { ApiClient } from './api/client.js';
@@ -117,7 +117,7 @@ export function appRoutes(client: ApiClient, state: ClientState, banner?: Banner
     banner === undefined
       ? undefined
       : createRequestTracker(banner, {
-          titleOf: (ref) => shownTitleOf(state.loadedGraph().nodes.find((node) => node.ref.sourceId === ref.sourceId && node.ref.entityType === ref.entityType && node.ref.stableId === ref.stableId)),
+          titleOf: (ref) => nodeTitleOf(state, ref),
           timeoutOf: (sourceId) => sourceItems().find((source) => source.id === sourceId)?.timeoutMs,
           workspace,
         });

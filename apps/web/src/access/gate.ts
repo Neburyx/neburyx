@@ -75,8 +75,8 @@ export interface Judged {
 }
 
 /** As the record is now, without reading it: what a listener or a render uses. */
-export function standingOf(state: ClientState, made: Made): Exclude<Standing, 'current'> | undefined {
-  const standing = heldAccessOf(state).standing(made);
+export function standingOf(state: ClientState, made: Made, options?: { readonly settled?: boolean }): Exclude<Standing, 'current'> | undefined {
+  const standing = heldAccessOf(state).standing(made, options);
   return standing === 'current' ? undefined : standing;
 }
 

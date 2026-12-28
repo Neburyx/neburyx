@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MeResponse } from '@neburyx/contracts';
 import type { ApiClient, ApiResult } from '../api/client.js';
+import { bindHeldAccess } from '../access/held-access.js';
+import { heldAccessOf } from '../access/held-record.js';
+import { fakeClient } from '../api/fake-client.js';
+import { createShellData } from '../shell/shell-data.js';
 import { accessNoticesOf } from '../draft/access-notice.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { createClientState } from '../state/client-state.js';
@@ -888,10 +892,10 @@ describe('work that is not saved when the access to its source changes', () => {
   const SIGNED = { ...CONTEXT, signedIn: true };
 
   /** A signed-in person who hid an entity of A, the change still waiting to be written when the access becomes `second`; a write made under the first access is refused. */
-  async function changed(options: { readonly answers?: () => boolean; readonly status?: () => 'open' | 'closed'; readonly gone?: () => boolean; readonly moved?: number } = {}) {
+  async function changed(options: { readonly covering?: boolean; readonly answers?: () => boolean; readonly status?: () => 'open' | 'closed'; readonly gone?: () => boolean; readonly moved?: number } = {}) {
     let access = 'first';
     const writes: { readonly version: number; readonly hidden: readonly boolean[]; readonly nodes: readonly string[] }[] = [];
-    const { client: base } = knowing([A], {
+    const { client: base } = knowing([A, B], {
       saveDraft: async (_id, version, body) => {
         writes.push({ version, hidden: body.layout.nodes.map((node) => node.hidden), nodes: body.layout.nodes.map((node) => node.id) });
         return writes.length === 1 ? { ok: false, failure: { code: 'CONFLICT', message: 'x', retryable: false, traceId: 't', details: { reason: 'read-access-changed' } } } : { ok: true, value: { version: version + 1, save: { state: 'unsaved', savedAt: null }, notes: body.notes } };
@@ -914,14 +918,50 @@ describe('work that is not saved when the access to its source changes', () => {
       },
     };
     const state = createClientState();
+    // a record that names each source under the access given now, so that the workspace covers what was answered under another
+    const shell = createShellData(fakeClient({ getMe: async () => ({ ok: true, value: me({ identityMode: 'user_based', edition: 'enterprise', sources: ['source-a', 'source-b'].map((sourceId) => ({ sourceId, viewSensitive: false, maskedByPolicy: false, canReveal: false, synthetic: true, access })) }) }) }));
+    const readRecord = async (): Promise<void> => (shell.getState().reloadMe(), void (await vi.waitFor(() => expect(heldAccessOf(state).accessOf('source-a')).toBe(access))));
+    if (options.covering === true) {
+      bindHeldAccess(state, shell);
+      await readRecord();
+    }
     await openById(client, state, INVESTIGATION_A, SIGNED);
     state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
     access = 'second';
+    if (options.covering === true) await readRecord();
     const sync = draftSyncOf(state, client);
     // what waits its turn to be written goes now
     const sent = async (): Promise<void> => (sync.flush(), void (await sync.written(INVESTIGATION_A)));
-    return { state, sync, sent, writes, stored: () => stored, open: () => openById(client, state, INVESTIGATION_A, SIGNED) };
+    return { client, state, sync, sent, writes, stored: () => stored, open: () => openById(client, state, INVESTIGATION_A, SIGNED) };
   }
+
+  it('lets a person leave while the workspace covers it, keeping the work for what the new access shows', async () => {
+    const { client, state, sync, writes, open } = await changed({ covering: true });
+    expect(await openById(client, state, INVESTIGATION_B, SIGNED)).toMatchObject({ kind: 'shown' });
+    expect([writes.length, sync.leaving.getState(), sync.holdsUnsaved()]).toEqual([1, false, true]);
+    expect(await open()).toMatchObject({ kind: 'shown' });
+    expect(state.presentation.view.getState().hidden.size).toBe(1);
+  });
+
+  it('changes no status while the work cannot be written under the access it was made with', async () => {
+    const { state, sync } = await changed({ covering: true });
+    expect(await sync.settle(undefined, { stays: true })).toBe(false);
+    expect([state.investigation.getState().id, state.presentation.view.getState().hidden.size]).toEqual([INVESTIGATION_A, 1]);
+  });
+
+  it('holds no change of a closed investigation as work to be written', async () => {
+    const { sync, open } = await changed({ status: () => 'closed' });
+    expect(await open()).toMatchObject({ kind: 'shown' });
+    expect([sync.holdsUnsaved(), sync.waitingWork(INVESTIGATION_A)]).toEqual([false, undefined]);
+  });
+
+  it('lets go of work held for new access once it is undone', async () => {
+    const { state, sync } = await changed();
+    sync.keepForNewAccess(INVESTIGATION_A);
+    expect(sync.waitingWork(INVESTIGATION_A)).toBeDefined();
+    state.presentation.showAllHidden();
+    expect(sync.waitingWork(INVESTIGATION_A)).toBeUndefined();
+  });
 
   it('is put back on what the new access shows, and written on the version it was made on', async () => {
     const { state, sync, sent, writes, stored, open } = await changed();
@@ -961,7 +1001,9 @@ describe('work that is not saved when the access to its source changes', () => {
   });
 
   it('is not put on an investigation that takes no writes', async () => {
-    const { state, sync, sent, writes, open } = await changed({ status: () => 'closed' });
+    let status: 'open' | 'closed' = 'open';
+    const { state, sync, sent, writes, open } = await changed({ status: () => status });
+    status = 'closed';
     expect(await open()).toMatchObject({ kind: 'shown' });
     expect(state.presentation.view.getState().hidden.size).toBe(0);
     await sent();

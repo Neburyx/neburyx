@@ -1,10 +1,13 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createClientState, type ClientState } from '../state/client-state.js';
-import { recheckSource } from './held-access.js';
-import { ACCESS, heldRecord, TAGS } from './held-kit.js';
+import { fakeClient } from '../api/fake-client.js';
+import { hold, madeBy } from './gate.js';
+import { recheckSource, useStanding } from './held-access.js';
+import { ACCESS, heldRecord, TAGS, under } from './held-kit.js';
 import { heldAccessOf } from './held-record.js';
 import { useCovered } from './use-covered.js';
+import { useDisplay } from './use-display.js';
 
 const INVESTIGATION = '0198c0de-0000-7000-8000-000000000001';
 
@@ -76,5 +79,43 @@ describe('a request refused because its source is unavailable', () => {
     const before = h.record.reads();
     await h.refused({ sourceId: 'a' });
     expect([h.record.reads(), h.covered(), h.of('a')]).toEqual([before, false, 'current']);
+  });
+});
+
+describe('something held while its source is read again for a refusal', () => {
+  it('is being checked, not unchecked, so that nothing reads it again for having been refused', async () => {
+    const state = createClientState();
+    const record = heldRecord(state);
+    await record.readAgain();
+    const made = { sourceId: 'a', under: TAGS };
+    const hook = renderHook(() => useStanding(state, made, false));
+    const release = record.hold();
+    await act(async () => recheckSource(state, { sourceId: 'a' }));
+    expect(hook.result.current.standing).toBe('checking');
+    await act(async () => release());
+    expect(hook.result.current.standing).toBe('current');
+  });
+});
+
+describe('something held that names what its source refuses to read', () => {
+  it('is judged once, and does not ask the source again for the check that the refusal sets off', async () => {
+    const state = createClientState();
+    const record = heldRecord(state, { restricted: true });
+    await record.readAgain();
+    let reads = 0;
+    const client = fakeClient({
+      readRefs: async () => {
+        reads += 1;
+        // answers after a few, so that a loop ends and is counted
+        if (reads > 5) return { ok: true, value: { nodes: [], edges: [], missing: { entities: [], edges: [] }, access: ACCESS } } as never;
+        recheckSource(state, { sourceId: 'a' });
+        return { ok: false, failure: { code: 'SOURCE_UNAVAILABLE' } } as never;
+      },
+    });
+    const refs = { entities: [{ sourceId: 'a', entityType: 'kind-a', stableId: 'one' }], edges: [], aggregates: [], derived: [] };
+    const held = hold(madeBy('a', under({}, TAGS)), 'words', { named: { refs, mask: false } });
+    const hook = renderHook(() => useDisplay(state, held, { client }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect([reads, hook.result.current.why, hook.result.current.content]).toEqual([1, 'unchecked', undefined]);
   });
 });

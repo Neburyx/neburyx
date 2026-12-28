@@ -2,7 +2,9 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createClientState, type ClientState } from '../state/client-state.js';
 import { ACCESS, heldRecord, TAGS } from './held-kit.js';
-import { useCovered, useShownTitle } from './use-covered.js';
+import { openedKey } from '../investigations/open-flow.js';
+import { nodeOf } from '../investigations/test-data.js';
+import { nodeTitleOf, useCovered, useShownTitle } from './use-covered.js';
 
 const OTHER_ACCESS = 'y'.repeat(43);
 
@@ -62,6 +64,20 @@ describe('whether what the shown source drew is covered', () => {
     h.record.moveAccess(OTHER_ACCESS);
     await h.record.readAgain();
     expect(title.result.current).toBeUndefined();
+  });
+
+  it('calls a drawn element by no name while it is covered', async () => {
+    const state = createClientState();
+    const record = heldRecord(state, { accessed: true });
+    const node = nodeOf('a', 'kind-a', 'A-1');
+    const held = { title: 'Investigation', caseRef: null, status: 'open', readOnly: false, sourceState: 'available', version: 1, save: { kind: 'unsaved' } } as const;
+    const key = openedKey('a', 'principal-1', 'seed', state.maskFor('a'), ACCESS);
+    state.show({ access: ACCESS, id: '0198c0de-0000-7000-8000-000000000001', sourceId: 'a', record: held, resultKeys: [key], nodeRefs: [node.ref], edgeRefs: [] }, [{ key, result: { sourceId: 'a', nodes: [node], edges: [] } }]);
+    await record.readAgain();
+    expect(nodeTitleOf(state, node.ref)).toBe('kind-a A-1');
+    record.moveAccess(OTHER_ACCESS);
+    await record.readAgain();
+    expect(nodeTitleOf(state, node.ref)).toBeUndefined();
   });
 
   it('is not where nobody signs in, whatever the record lists', async () => {

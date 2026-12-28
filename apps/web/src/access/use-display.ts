@@ -32,12 +32,15 @@ export function useDisplay<C>(state: ClientState | undefined, held: Held<C> | un
   const access = state === undefined ? undefined : heldAccessOf(state);
   const onScreen = useOnScreen() && visible;
   const standing = useStoreSelector(access?.record ?? UNREAD, () => (state === undefined || held === undefined ? undefined : standingOf(state, madeOf(held))));
+  // the judgment of this place outlives a short check of its source, which would otherwise make it again, and again where the source refuses
+  const lasting = useStoreSelector(access?.record ?? UNREAD, () => (state === undefined || held === undefined ? undefined : standingOf(state, madeOf(held), { settled: true })));
+  const pausing = useStoreSelector(access?.record ?? UNREAD, () => held !== undefined && access?.pausing(madeOf(held).sourceId) === true);
   // before the record has answered at all, nothing is known to be wrong
   const unanswered = useStoreSelector(access?.record ?? UNREAD, ({ me, failed }) => me === undefined && !failed);
   const watched = useStoreSelector(access?.record ?? UNREAD, () => access?.watched() ?? false);
   const [pass, setPass] = useState<{ readonly held: object; readonly judged: Judged } | undefined>(undefined);
   const [, setDrops] = useState(0);
-  if (pass !== undefined && (pass.held !== held || !onScreen || standing !== undefined)) setPass(undefined);
+  if (pass !== undefined && (pass.held !== held || !onScreen || lasting !== undefined)) setPass(undefined);
 
   const dropped = held === undefined ? undefined : droppedOf(held);
   const arrived = held !== undefined && onScreen && standing === undefined && isFresh(held);
@@ -50,7 +53,7 @@ export function useDisplay<C>(state: ClientState | undefined, held: Held<C> | un
         : !watched
           ? undefined
           : standing !== undefined
-            ? standing === 'unchecked' && unanswered
+            ? pausing || (standing === 'unchecked' && unanswered)
               ? 'checking'
               : standing
             : !onScreen || judged === undefined
@@ -71,7 +74,7 @@ export function useDisplay<C>(state: ClientState | undefined, held: Held<C> | un
     // what arrives where nothing shows it is judged when it is shown
     const first = isFresh(held);
     if (first) drawn(held);
-    if (!onScreen || standing !== undefined) return undefined;
+    if (!onScreen || lasting !== undefined) return undefined;
     if (first) {
       setPass({ held, judged: ARRIVED });
       return undefined;
@@ -86,7 +89,7 @@ export function useDisplay<C>(state: ClientState | undefined, held: Held<C> | un
     return () => {
       live = false;
     };
-  }, [held, onScreen, standing, watched, pass === undefined]);
+  }, [held, onScreen, lasting, watched, pass === undefined]);
 
   return {
     content: held !== undefined && why === undefined ? contentOf(held) : undefined,

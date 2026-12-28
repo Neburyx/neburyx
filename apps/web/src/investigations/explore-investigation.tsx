@@ -1,4 +1,5 @@
 import { useLocation, useNavigate, useParams } from 'react-router';
+import { useShownTitle } from '../access/use-covered.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { offersRetry, FailureNotice } from '../failure-notice.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
@@ -65,7 +66,8 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
   const maskNotice = useMaskFailureNotice(client);
   const draftKind = useStoreSelector(sync.status, (current) => current.kind);
   const restoredMissing = useStoreSelector(restoreNoticeOf(state).missing, (missing) => missing);
-  const previousTitle = onScreen.id !== null && onScreen.id !== investigationId ? (onScreen.record?.title ?? null) : null;
+  const shownTitle = useShownTitle(state);
+  const previousTitle = onScreen.id !== null && onScreen.id !== investigationId ? (shownTitle ?? null) : null;
   const missingShown = arrivalMissing !== undefined && arrivalMissing.investigationId === investigationId && !drawnKeys(arrivalGraph).has(arrivalMissing.key);
   if (status.kind === 'not-found') return <InvestigationMessage title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT} source={null} attempted={status.sourceId} focused={status.takesFocus === true} />;
   const failure = status.kind === 'failed' ? status.failure : status.kind === 'loading' ? principalFailure : undefined;

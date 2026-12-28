@@ -32,7 +32,7 @@ export interface HeldRecord {
 
 export interface HeldAccess {
   readonly record: ReadableStore<HeldRecord>;
-  standing(made: Made | undefined): Standing;
+  standing(made: Made | undefined, options?: { readonly settled?: boolean }): Standing;
   /** Whether something listed from a source may be offered: not while the record cannot be read, nor while it lists the source with no tag. */
   offerable(sourceId: string): boolean;
   /** Whether the record, as read last, lists the source and gives it no tag for now. */
@@ -45,6 +45,8 @@ export interface HeldAccess {
   reread(): void;
   /** Reads the record at once for a source a request was refused as unavailable for: nothing of it is drawn until that read has answered. */
   recheck(sourceId: string | null): void;
+  /** Whether that read is out. What asks a source again on a change of its standing waits it out as a check, or it would ask a source that refuses without end. */
+  pausing(sourceId: string | null): boolean;
   /** Whether there is a record to judge by: not where nobody's is read, and not with no sign-in, where access never changes. */
   watched(): boolean;
   /** Reads the record now and answers once it is here. */
@@ -86,9 +88,9 @@ function create(): Bound {
     offerable(sourceId) {
       return unwatched() || (!record.getState().failed && !checking(sourceId) && (listed(sourceId) === undefined || tagsOf(sourceId) !== undefined));
     },
-    standing(made) {
+    standing(made, { settled = false } = {}) {
       if (unwatched()) return 'current';
-      if (checking(made?.sourceId ?? null)) return 'unchecked';
+      if (!settled && checking(made?.sourceId ?? null)) return 'unchecked';
       const { me, failed } = record.getState();
       const under = made?.under;
       // before the first answer only what names an access is known to be of a signed-in person: where people sign in, the client sends no read until it has one
@@ -100,6 +102,7 @@ function create(): Bound {
       return under.allowance === now.allowance ? 'current' : 'changed';
     },
     reread: () => again?.(),
+    pausing: checking,
     recheck(sourceId) {
       // one read answers every refusal that arrives while it is out
       if (sourceId === null || readNow === undefined || unwatched() || checking(sourceId)) return;

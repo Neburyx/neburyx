@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { useShownTitle } from '../access/use-covered.js';
 import { useParams } from 'react-router';
 import type { ApiClient } from '../api/client.js';
 import { MappingChangeBanner } from '../draft/mapping-banner.js';
@@ -65,7 +66,8 @@ export function OversightInvestigation({ client }: { readonly client: ApiClient 
   const sync = draftSyncOf(state, client);
   // until the answer arrives the graph on screen is the person's own: it is named, and what became of its saving is still said
   const onScreen = useStoreSelector(state.investigation, (held) => held);
-  const ownTitle = onScreen.id !== null && onScreen.id !== investigationId && onScreen.record?.oversight !== true ? (onScreen.record?.title ?? null) : null;
+  const shownTitle = useShownTitle(state);
+  const ownTitle = onScreen.id !== null && onScreen.id !== investigationId && onScreen.record?.oversight !== true ? (shownTitle ?? null) : null;
   const draftKind = useStoreSelector(sync.status, (current) => current.kind);
   const ownShown = onScreen.record?.oversight !== true;
   const ownUnsaved = ownShown && draftKind !== 'idle' && draftKind !== 'conflict';

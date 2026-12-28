@@ -1,4 +1,5 @@
 import { shownTitleOf } from '../cut/cut-label.js';
+import { useCovered } from '../access/use-covered.js';
 import { useEffect, useRef } from 'react';
 import { useClientState, useVisibleGraph } from '../state/context.js';
 import { drawnKeys } from '../state/loaded-graph.js';
@@ -15,6 +16,7 @@ import { useAnnounceWindow, useWindowChannel, useWindowScope } from './use-windo
 export function GraphWindowLink() {
   useAnnounceWindow('graph');
   const state = useClientState();
+  const covered = useCovered(state);
   const channel = useWindowChannel(useWindowScope());
   const graph = useVisibleGraph();
   const latest = useRef(graph);
@@ -49,7 +51,7 @@ export function GraphWindowLink() {
     if (chatWindows.size === 0 && chat.getState() !== undefined) chat.setState(undefined);
   }, [chatWindows, chat]);
   if (chatKey === undefined) return null;
-  const title = shownTitleOf(latest.current.nodes.find((node) => elementKey(node.ref) === chatKey));
+  const title = covered ? undefined : shownTitleOf(latest.current.nodes.find((node) => elementKey(node.ref) === chatKey));
   return (
     <p className="visually-hidden" role="status">
       {title === undefined || title === '' ? CHAT_SELECTION_NOTE : `${CHAT_SELECTION_NOTE}: ${title}`}

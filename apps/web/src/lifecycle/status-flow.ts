@@ -80,7 +80,7 @@ export async function changeStatus(deps: LifecycleDeps, status: InvestigationSta
   deps.banner.dismiss(FAILURE_BANNER_ID);
   try {
     // closing must not strand the edits still waiting for their write: they are saved first, or the person chooses to leave them
-    if (isReadOnlyStatus(status) && !(await draftSyncOf(deps.state, deps.client).settle())) return 'skipped';
+    if (isReadOnlyStatus(status) && !(await draftSyncOf(deps.state, deps.client).settle(undefined, { stays: true }))) return 'skipped';
     const version = deps.state.investigation.getState().record?.version ?? record.version;
     const ticket = begin(deps.state);
     const result = await deps.client.changeInvestigationStatus(id, status, version);

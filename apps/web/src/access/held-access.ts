@@ -58,7 +58,8 @@ export function useStanding(state: ClientState, made: Made | undefined, holds: b
   }, [read, readMe]);
   // before the first answer nothing is known either way
   const unanswered = useStoreSelector(access.record, (record) => holds && made?.under !== undefined && access.watched() && record.me === undefined && !record.failed);
-  const standing = read === 'checking' || unanswered ? 'checking' : read === 'failed' ? 'unchecked' : access.standing(made);
+  const pausing = made !== undefined && access.pausing(made.sourceId);
+  const standing = read === 'checking' || unanswered || pausing ? 'checking' : read === 'failed' ? 'unchecked' : access.standing(made);
   // where nobody signs in there is nothing to compare with, so nothing is read again
   return { standing, again: () => setRead(readMe === undefined || me?.identityMode === 'none' ? 'read' : 'checking') };
 }

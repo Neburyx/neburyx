@@ -100,6 +100,10 @@ interface Session {
   readonly sourceId: string | undefined;
   /** The filters that wait are of work shown again, not of the stored draft: applying them leaves them to be written. */
   filtersUnstored: boolean;
+  /** Work of this draft is held apart for other access: a write of it, or undoing it, ends that. */
+  heldApart?: boolean | undefined;
+  /** As it was last shown: what is changed on a closed or archived one is nothing to hold. */
+  shownReadOnly?: boolean;
 }
 
 /** The draft of the investigation shown, as it would be written now. */
@@ -201,8 +205,8 @@ export interface DraftSync {
   snapshot(): Pick<DraftWriteRequest, 'layout' | 'queryContext'> | undefined;
   /** Keeps in the draft the items of `before` that a read did not give back, as a restore does, so that the next write does not drop them. */
   keepMissing(before: Pick<DraftWriteRequest, 'layout' | 'queryContext'>, missing: { readonly entities: readonly ElementRef[]; readonly edges: readonly EdgeRef[] }): void;
-  /** Writes what is waiting before another investigation takes the place of the one shown: true when the person may go on, false when the open was cancelled. When the write fails for a reason other than a conflict it waits, with `leaving` set, until the changes are saved or `leaveAnyway` is called. */
-  settle(signal?: AbortSignal): Promise<boolean>;
+  /** Writes what is waiting before another investigation takes the place of the one shown: true when the person may go on, false when the open was cancelled. When the write fails for a reason other than a conflict it waits, with `leaving` set, until the changes are saved or `leaveAnyway` is called. A write refused as made under other access holds nobody back: the work waits for what the new access shows, unless the investigation `stays`, where the answer is false. */
+  settle(signal?: AbortSignal, options?: { readonly stays?: boolean }): Promise<boolean>;
   /** The person chose to go on without saving: the `settle` that waits answers true. */
   leaveAnyway(): void;
   dispose(): void;
@@ -423,7 +427,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       session.lastJson = json;
       session.unsent = undefined;
       session.refusedBody = undefined;
-      waiting.delete(id);
+      if (session.heldApart === true) waiting.delete(id);
       session.heldConflict = false;
       session.readEmpty = false;
       noteCleared();
@@ -538,21 +542,26 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
 
   /** Work of the person's own investigation made under another access than they have now waits here until what the new one shows has been read; the newest of it, as the canvas has it where it is on screen. */
   const keepWaiting = (id: string, session: Session, sent?: DraftWriteRequest): void => {
-    if (!session.writable || session.abandoned) return;
-    const live = state.investigation.getState().id === id ? liveDocumentOf(id, session) : undefined;
+    const shown = state.investigation.getState().id === id;
+    // what could not be saved is not held as unsaved work, to be written once it can be
+    if (!session.writable || session.abandoned || (shown ? readOnlyNow() : session.shownReadOnly)) return;
+    const live = shown ? liveDocumentOf(id, session) : undefined;
     const unsaved = live !== undefined && JSON.stringify(live) !== session.lastJson ? live : ((deferred?.session === session ? deferred.body : undefined) ?? session.unsent?.body ?? sent ?? session.refusedBody);
-    if (unsaved !== undefined) waiting.set(id, { version: session.version, body: unsaved, sourceId: session.sourceId });
+    if (unsaved !== undefined) {
+      waiting.set(id, { version: session.version, body: unsaved, sourceId: session.sourceId });
+      session.heldApart = true;
+    }
   };
 
   /**
    * A write was refused because what the person may see is no longer what the draft was read under. Nothing was stored; what the session holds of the investigation is dropped and its page asks
    * for it again, as when an open finds other access.
    */
-  function dropForAccessChange(id: string, session: Session, sent: DraftWriteRequest): void {
+  function dropForAccessChange(id: string, session: Session, sent: DraftWriteRequest | undefined, leaving = false): void {
     // a refusal that answers a draft session an adoption has replaced says nothing of the one that is held now
     if (sessions.get(id) !== session) return;
     // where the workspace already covers it for other access, the open that reads it again replaces it: nothing is taken off, so that what is typed over it stays
-    if (state.investigation.getState().id === id && accessMoved(state)) return;
+    if (!leaving && state.investigation.getState().id === id && accessMoved(state)) return;
     keepWaiting(id, session, sent);
     sessions.delete(id);
     noteCleared();
@@ -571,7 +580,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     state.forget(id, { keepConcealed: true });
     dropOutsideReads(state);
     releaseGate(true);
-    noteDropped(state, id);
+    // one the person is leaving is not asked for again
+    if (!leaving) noteDropped(state, id);
   }
 
   /** A write was refused because the source changed. The investigation is still shown: writes stop, the header and banner say so at once from the refusal, the leave guard lets go and the record is read again. It is not shown (another took its place, or the write was sent as it was left): what the session holds of it is dropped, so that opening it again reads the record and shows the changed source. */
@@ -707,6 +717,12 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     }
     const shown = shownSession();
     if (shown === undefined) return;
+    shown.session.shownReadOnly = readOnlyNow();
+    // undone, what was held apart of it is nothing to write
+    if (shown.session.heldApart === true) {
+      const live = liveDocumentOf(shown.id, shown.session);
+      if (live !== undefined && JSON.stringify(live) === shown.session.lastJson) waiting.delete(shown.id);
+    }
     applyFilters(shown.session);
     const body = documentOf(shown.session);
     const next = JSON.stringify(body);
@@ -898,7 +914,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     adoptionsOf: (investigationId) => adoptions.get(investigationId) ?? 0,
     adopt(investigationId, session) {
       adoptions.set(investigationId, (adoptions.get(investigationId) ?? 0) + 1);
-      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined, refusedBody: undefined, heldConflict: false, paced: session.paced === true, readEmpty: session.readEmpty === true, notBefore: 0, abandoned: false, access: state.accessOf(investigationId), sourceId: (state.investigation.getState().id === investigationId ? state.investigation.getState().sourceId : null) ?? undefined, filtersUnstored: false };
+      const adopted: Session = { version: session.version, notes: session.notes, basedOnViewId: session.basedOnViewId, basis: session.basis, kept: session.kept ?? NOTHING_KEPT, writable: session.writable, conflicted: false, refused: false, pendingFilters: session.filters, carried: session.carried, rehashHeld: session.rehash === true, carriedTypes: undefined, applied: undefined, awaitingFit: false, awaitingPlaces: false, lastJson: undefined, sending: undefined, unsent: undefined, refusedBody: undefined, heldConflict: false, paced: session.paced === true, readEmpty: session.readEmpty === true, notBefore: 0, abandoned: false, access: state.accessOf(investigationId), sourceId: (state.investigation.getState().id === investigationId ? state.investigation.getState().sourceId : null) ?? undefined, filtersUnstored: false, heldApart: sessions.get(investigationId)?.heldApart };
       sessions.set(investigationId, adopted);
       // a conflict told of the draft this one replaces is over
       if (state.investigation.getState().id === investigationId && status.getState().kind === 'conflict') setStatus(IDLE);
@@ -999,7 +1015,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         edges: latest([...kept.edges, ...more.edges], (entry) => JSON.stringify([entry.t, entry.from.t, entry.from.id, entry.to.t, entry.to.id, entry.id ?? null, entry.ruleId ?? null])),
       };
     },
-    async settle(signal) {
+    async settle(signal, { stays = false } = {}) {
       let last: WriteResult = 'saved';
       for (let round = 0; round < 3; round += 1) {
         if (writing && inFlight !== undefined) await inFlight;
@@ -1007,6 +1023,12 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         if (!isDirty()) return true;
         cancel();
         last = await write();
+        // refused as made under other access, and left so for the open that would read it again: no write of it can be taken now
+        if (last === 'reopened' && isDirty()) {
+          const left = shownSession();
+          if (!stays && left !== undefined) dropForAccessChange(left.id, left.session, undefined, true);
+          return !stays;
+        }
         // a conflict is already the state of that investigation, the banner says so and it is remembered; the changes cannot be saved, so they do not hold the person back
         if (last === 'conflict' && heldShown() === undefined) return true;
         if (last !== 'saved') break;

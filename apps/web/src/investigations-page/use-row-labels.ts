@@ -29,7 +29,8 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
   const [labels, setLabels] = useState<ReadonlyMap<string, ReadLabel & { readonly sourceId: string }>>(new Map());
   const [dropped, setDropped] = useState(0);
   /** What was asked for, and under which access. */
-  const asked = useRef(new Map<string, { under: string | undefined }>());
+  const asked = useRef(new Map<string, { under: string | undefined; failed?: true }>());
+  const readItems = useRef(items);
   const abort = useRef(new AbortController());
   const current = useRef(listKey);
   current.current = listKey;
@@ -51,6 +52,11 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
 
   useEffect(() => {
     if (items === undefined) return;
+    // what failed is asked again when the list is read again, not for a change of the record alone, which a refusing source sets off itself
+    if (readItems.current !== items) {
+      readItems.current = items;
+      for (const [key, entry] of asked.current) if (entry.failed === true) asked.current.delete(key);
+    }
     const bySource = new Map<string, Labelled[]>();
     for (const item of items) {
       const start = item.startingEntity;
@@ -65,7 +71,7 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
     for (const [sourceId, rows] of bySource) {
       const entities = rows.flatMap((item) => (item.startingEntity === null || item.startingEntity.stableId === undefined ? [] : [{ sourceId, entityType: item.startingEntity.entityType, stableId: item.startingEntity.stableId }]));
       // only the latest asking about a row says anything about it
-      const asking = { under: under.current.now(sourceId) };
+      const asking: { under: string | undefined; failed?: true } = { under: under.current.now(sourceId) };
       for (const item of rows) asked.current.set(keyOf(item), asking);
       // one read of the source: 10 s at most
       const { signal: held } = abort.current;
@@ -79,8 +85,7 @@ export function useRowLabels<Row extends Labelled>(client: ApiClient, items: rea
           return;
         }
         if (!result.ok) {
-          // asked again at the next read of the list
-          for (const item of mine) asked.current.delete(keyOf(item));
+          asking.failed = true;
           return;
         }
         asking.under = result.value.access;
