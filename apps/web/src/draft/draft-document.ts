@@ -20,7 +20,7 @@ const SCHEMA_VERSION = 1;
 const NODE_SEPARATOR = '\u0000';
 
 const nodeIdentity = (type: string, id: string): string => `${type}${NODE_SEPARATOR}${id}`;
-const edgeIdentity = (edge: StoredEdge): string => JSON.stringify([edge.t, edge.from.t, edge.from.id, edge.to.t, edge.to.id, edge.id ?? null, edge.ruleId ?? null]);
+export const edgeIdentity = (edge: StoredEdge): string => JSON.stringify([edge.t, edge.from.t, edge.from.id, edge.to.t, edge.to.id, edge.id ?? null, edge.ruleId ?? null]);
 
 function storedEdgeOf(edge: GraphEdge): StoredEdge {
   const ends = { from: { t: edge.from.entityType, id: edge.from.stableId }, to: { t: edge.to.entityType, id: edge.to.stableId } };

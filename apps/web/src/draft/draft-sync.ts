@@ -166,7 +166,13 @@ export interface DraftSync {
   /** Starts writing the draft of an investigation that is shown: from now on its changes are saved. */
   adopt(investigationId: string, session: DraftSession): void;
   /** Stops writing the draft of an investigation that no longer exists (it was deleted): what waits, and what would be sent as the page is left, is dropped. */
-  discard(investigationId: string): void;
+  discard(investigationId: string, options?: { readonly keepWaiting?: boolean }): void;
+  /** Holds apart what of the investigation is not saved, before what it was made under is dropped. */
+  keepForNewAccess(investigationId: string): void;
+  /** The work that waits for a read under the access the person has now; none when nothing does. */
+  waitingWork(investigationId: string): DraftWriteRequest | undefined;
+  /** Writes what is shown of the waiting work, on the version it was made on, so that a draft saved elsewhere since is told as a conflict. */
+  writeWaiting(investigationId: string): void;
   /** Writes at once what is waiting. */
   flush(): void;
   /** Sends the write that stores the draft of this investigation under the current mapping, which `adopt` held back with `rehash`. */
@@ -258,6 +264,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
   const adoptions = new Map<string, number>();
   let timer: unknown;
   let deferred: Watched | undefined;
+  const waiting = new Map<string, { readonly version: number; readonly body: DraftWriteRequest; readonly sourceId: string | undefined }>();
   let watched: Watched | undefined;
   let writing = false;
   let again = false;
@@ -416,6 +423,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       session.lastJson = json;
       session.unsent = undefined;
       session.refusedBody = undefined;
+      waiting.delete(id);
       session.heldConflict = false;
       session.readEmpty = false;
       noteCleared();
@@ -473,7 +481,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       return 'conflict';
     }
     if (verdict === 'access-changed') {
-      dropForAccessChange(id, session);
+      dropForAccessChange(id, session, body);
       sendDeferred();
       return 'reopened';
     }
@@ -485,7 +493,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     }
     // for a signed-in person it may be the grant that is gone: what is drawn goes, and the page asks the server again and shows what it says
     if (verdict === 'deleted' && session.basis !== undefined) {
-      dropForAccessChange(id, session);
+      dropForAccessChange(id, session, body);
       sendDeferred();
       return 'reopened';
     }
@@ -528,15 +536,24 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     return session?.heldConflict === true && !session.abandoned && session.refusedBody !== undefined ? session : undefined;
   };
 
+  /** Work of the person's own investigation made under another access than they have now waits here until what the new one shows has been read; the newest of it, as the canvas has it where it is on screen. */
+  const keepWaiting = (id: string, session: Session, sent?: DraftWriteRequest): void => {
+    if (!session.writable || session.abandoned) return;
+    const live = state.investigation.getState().id === id ? liveDocumentOf(id, session) : undefined;
+    const unsaved = live !== undefined && JSON.stringify(live) !== session.lastJson ? live : ((deferred?.session === session ? deferred.body : undefined) ?? session.unsent?.body ?? sent ?? session.refusedBody);
+    if (unsaved !== undefined) waiting.set(id, { version: session.version, body: unsaved, sourceId: session.sourceId });
+  };
+
   /**
    * A write was refused because what the person may see is no longer what the draft was read under. Nothing was stored; what the session holds of the investigation is dropped and its page asks
    * for it again, as when an open finds other access.
    */
-  function dropForAccessChange(id: string, session: Session): void {
+  function dropForAccessChange(id: string, session: Session, sent: DraftWriteRequest): void {
     // a refusal that answers a draft session an adoption has replaced says nothing of the one that is held now
     if (sessions.get(id) !== session) return;
     // where the workspace already covers it for other access, the open that reads it again replaces it: nothing is taken off, so that what is typed over it stays
     if (state.investigation.getState().id === id && accessMoved(state)) return;
+    keepWaiting(id, session, sent);
     sessions.delete(id);
     noteCleared();
     // taking it off the screen must not send the draft once more
@@ -598,6 +615,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
         session.basis = result.value.basis;
         session.lastJson = json;
         session.refusedBody = undefined;
+        waiting.delete(id);
         session.readEmpty = false;
         noteCleared();
         return undefined;
@@ -611,8 +629,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       if (verdict === 'conflict') session.conflicted = true;
       // without sign-in the investigation is resumed without asking the server, and its next write is what says it is gone
       // for a signed-in person it may be the grant that is gone: what is held of it goes, so that opening it again asks the server and adopts anew
-      else if (verdict === 'deleted' && session.basis !== undefined) dropForAccessChange(id, session);
-      else if (verdict === 'access-changed') dropForAccessChange(id, session);
+      else if (verdict === 'deleted' && session.basis !== undefined) dropForAccessChange(id, session, body);
+      else if (verdict === 'access-changed') dropForAccessChange(id, session, body);
       else if (verdict === 'source-changed') refusedForSourceChange(id, session, result.failure);
       return undefined;
     });
@@ -761,6 +779,7 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
 
   /** Whether a signed-in person's work is held only here for some investigation, shown or not: being written, not yet written, or more than the server keeps. */
   const holdsUnsaved = (): boolean =>
+    waiting.size > 0 ||
     [...sessions.values()].some((session) => session.basis !== undefined && session.writable && !session.abandoned && (!session.conflicted || session.heldConflict) && !session.refused && (session.sending !== undefined || session.unsent !== undefined || session.refusedBody !== undefined));
 
   const drop = (session: Session): void => {
@@ -900,7 +919,8 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
       held.lastJson = undefined;
       schedule(0, true);
     },
-    discard(investigationId) {
+    discard(investigationId, options) {
+      if (options?.keepWaiting !== true) waiting.delete(investigationId);
       const held = sessions.get(investigationId);
       if (held !== undefined) drop(held);
       if (state.investigation.getState().id === investigationId) cancel();
@@ -940,8 +960,24 @@ export function createDraftSync(options: DraftSyncOptions): DraftSync {
     cleared: readable(cleared),
     discardSources(gone) {
       for (const [id, session] of sessions) if (id !== state.investigation.getState().id && session.sourceId !== undefined && gone.has(session.sourceId)) drop(session);
+      for (const [id, work] of waiting) if (work.sourceId !== undefined && gone.has(work.sourceId)) waiting.delete(id);
+    },
+    keepForNewAccess(investigationId) {
+      const session = sessions.get(investigationId);
+      if (session !== undefined) keepWaiting(investigationId, session);
+    },
+    waitingWork: (investigationId) => waiting.get(investigationId)?.body,
+    writeWaiting(investigationId) {
+      const work = waiting.get(investigationId);
+      const session = sessions.get(investigationId);
+      if (work === undefined || session === undefined) return;
+      waiting.delete(investigationId);
+      session.version = work.version;
+      session.lastJson = undefined;
+      handleChange();
     },
     dropUnsaved() {
+      waiting.clear();
       for (const session of sessions.values()) session.abandoned = true;
     },
     snapshot() {

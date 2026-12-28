@@ -457,6 +457,7 @@ describe('/explore/{id} of a source whose access changes while the page is open'
         return read.ok ? { ok: true, value: { ...read.value, access: served.read, reusable: true } } : read;
       },
       getEntity: async (ref, options, signal) => ({ ...(await client.getEntity(ref, options, signal)), access: served.read }),
+      readRefs: async () => ({ ok: true, value: { nodes: [A.node], edges: [], missing: { entities: [], edges: [] }, access: served.read } as never }),
       saveDraft: async (id, version, body, sending) => {
         served.log.push('write');
         return served.refuses ? { ok: false, failure: { code: 'CONFLICT', details: { reason: 'read-access-changed' } } as never } : client.saveDraft(id, version, body, sending);
@@ -547,5 +548,7 @@ describe('/explore/{id} of a source whose access changes while the page is open'
     await waitFor(() => expect(state.investigation.getState().access).toBe('access-b'));
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('typed words');
     expect(now.log).toEqual(['read', 'write', 'read']);
+    // the change the server would not take under the old access is on what the new one shows
+    expect(state.presentation.view.getState().pins.has(elementKey(A.node.ref))).toBe(true);
   });
 });

@@ -883,3 +883,113 @@ describe('opening an investigation for a mask', () => {
     expect(state.investigation.getState().id).toBeNull();
   });
 });
+
+describe('work that is not saved when the access to its source changes', () => {
+  const SIGNED = { ...CONTEXT, signedIn: true };
+
+  /** A signed-in person who hid an entity of A, the change still waiting to be written when the access becomes `second`; a write made under the first access is refused. */
+  async function changed(options: { readonly answers?: () => boolean; readonly status?: () => 'open' | 'closed'; readonly gone?: () => boolean; readonly moved?: number } = {}) {
+    let access = 'first';
+    const writes: { readonly version: number; readonly hidden: readonly boolean[]; readonly nodes: readonly string[] }[] = [];
+    const { client: base } = knowing([A], {
+      saveDraft: async (_id, version, body) => {
+        writes.push({ version, hidden: body.layout.nodes.map((node) => node.hidden), nodes: body.layout.nodes.map((node) => node.id) });
+        return writes.length === 1 ? { ok: false, failure: { code: 'CONFLICT', message: 'x', retryable: false, traceId: 't', details: { reason: 'read-access-changed' } } } : { ok: true, value: { version: version + 1, save: { state: 'unsaved', savedAt: null }, notes: body.notes } };
+      },
+      readRefs: async (request, signal) => {
+        if (options.answers?.() === false) return { ok: false, failure: { code: 'SOURCE_BUSY', message: 'Busy.', retryable: true, traceId: 'tr-9' } };
+        return access === 'first' || options.moved === undefined ? readingBack(request, signal) : { ok: true, value: { nodes: [], edges: [], missing: { entities: request.entities, edges: [] } } as never };
+      },
+    });
+    const answering = tagged(base, () => ({ access, reusable: true }));
+    let stored = 0;
+    const client: ApiClient = {
+      ...answering,
+      getInvestigation: async (id, signal) => {
+        if (options.gone?.() === true) return { ok: false, failure: { code: 'NOT_FOUND', message: 'Not found.', retryable: false, traceId: 'tr-1' } };
+        const read = await answering.getInvestigation(id, signal);
+        if (!read.ok) return read;
+        stored = read.value.draft.version;
+        return { ok: true, value: { ...read.value, investigation: { ...read.value.investigation, status: options.status?.() ?? 'open' }, draft: { ...read.value.draft, version: read.value.draft.version + (access === 'first' ? 0 : (options.moved ?? 0)) } } };
+      },
+    };
+    const state = createClientState();
+    await openById(client, state, INVESTIGATION_A, SIGNED);
+    state.hide(state.loadedGraph().nodes.map((node) => elementKey(node.ref)));
+    access = 'second';
+    const sync = draftSyncOf(state, client);
+    // what waits its turn to be written goes now
+    const sent = async (): Promise<void> => (sync.flush(), void (await sync.written(INVESTIGATION_A)));
+    return { state, sync, sent, writes, stored: () => stored, open: () => openById(client, state, INVESTIGATION_A, SIGNED) };
+  }
+
+  it('is put back on what the new access shows, and written on the version it was made on', async () => {
+    const { state, sync, sent, writes, stored, open } = await changed();
+    expect(await open()).toMatchObject({ kind: 'shown', activation: 'fresh' });
+    expect(state.presentation.view.getState().hidden.size).toBe(1);
+    expect(sync.holdsUnsaved()).toBe(false);
+    await sent();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual({ version: stored(), hidden: [true], nodes: ['A-1'] });
+  });
+
+  it('draws nothing the new access does not answer, and leaves what the stored draft holds in it', async () => {
+    const { state, sent, writes, open } = await changed({ moved: 0 });
+    expect(await open()).toMatchObject({ kind: 'shown', someMissing: true });
+    expect(state.loadedGraph().nodes).toEqual([]);
+    await sent();
+    expect(writes[1]?.nodes).toEqual(['A-1']);
+  });
+
+  it('is written on the version it was made on where the draft was saved elsewhere since, so that the server can tell the conflict', async () => {
+    const { sent, writes, stored, open } = await changed({ moved: 3 });
+    await open();
+    await sent();
+    expect(writes[1]?.version).toBe(stored());
+  });
+
+  it('waits through a read under the new access that fails, and comes back with the one that succeeds', async () => {
+    let answers = true;
+    const { state, sync, open } = await changed({ answers: () => answers });
+    answers = false;
+    expect(await open()).toMatchObject({ kind: 'failed', failure: { code: 'SOURCE_BUSY' } });
+    expect(state.loadedGraph().nodes).toEqual([]);
+    expect(sync.holdsUnsaved()).toBe(true);
+    answers = true;
+    expect(await open()).toMatchObject({ kind: 'shown' });
+    expect(state.presentation.view.getState().hidden.size).toBe(1);
+  });
+
+  it('is not put on an investigation that takes no writes', async () => {
+    const { state, sync, sent, writes, open } = await changed({ status: () => 'closed' });
+    expect(await open()).toMatchObject({ kind: 'shown' });
+    expect(state.presentation.view.getState().hidden.size).toBe(0);
+    await sent();
+    expect(writes).toHaveLength(1);
+    expect(sync.holdsUnsaved()).toBe(true);
+  });
+
+  it('is let go where the investigation is gone, and where the person leaves it behind on signing out', async () => {
+    let gone = false;
+    const first = await changed({ gone: () => gone, answers: () => !gone });
+    gone = true;
+    expect(await first.open()).toMatchObject({ kind: 'failed', failure: { code: 'NOT_FOUND' } });
+    expect(first.sync.holdsUnsaved()).toBe(false);
+
+    let answers = true;
+    const second = await changed({ answers: () => answers });
+    answers = false;
+    await second.open();
+    second.sync.discardSources(new Set(['source-b']));
+    expect(second.sync.holdsUnsaved()).toBe(true);
+    second.sync.discardSources(new Set(['source-a']));
+    expect(second.sync.holdsUnsaved()).toBe(false);
+
+    answers = true;
+    const third = await changed({ answers: () => answers });
+    answers = false;
+    await third.open();
+    third.sync.dropUnsaved();
+    expect(third.sync.holdsUnsaved()).toBe(false);
+  });
+});

@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, Investigation, InvestigationResponse, MeResponse, QueryContextDocument, ReferenceOpenRequest, ValueOpenRequest } from '@neburyx/contracts';
+import type { DraftWriteRequest, GraphEdge, GraphNode, Investigation, InvestigationResponse, MeResponse, QueryContextDocument, ReferenceOpenRequest, ValueOpenRequest } from '@neburyx/contracts';
 import { ACCESS_CHANGED, SOURCE_UNCHECKED, type ApiClient, type ApiFailure, type ApiResult } from '../api/client.js';
 import type { ClientState, Activation } from '../state/client-state.js';
 import { StateError } from '../state/errors.js';
@@ -10,7 +10,7 @@ import { elementKey } from '../state/keys.js';
 import type { Group } from '../groups/group-model.js';
 import { restoredGroups } from '../groups/group-restore.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
-import { carriedOf, type CarriedContext, type KeptItems } from '../draft/draft-document.js';
+import { carriedOf, edgeIdentity, type CarriedContext, type KeptItems } from '../draft/draft-document.js';
 import { isOpeningDraft, readDraftItems } from '../draft/restore.js';
 import { isUnmappedStart, notReadEdge, notReadNode } from '../draft/unmapped.js';
 import { accessNoticesOf } from '../draft/access-notice.js';
@@ -193,6 +193,34 @@ async function showRefusedWork(client: ApiClient, state: ClientState, read: Inve
 }
 
 /**
+ * Shows the work that waited for another access on what was just read under it: the items this access answers, where and as the person left them, and then writes it. What it does not answer is left
+ * out; what the stored draft holds and the read did not give back stays in the draft, as after any open.
+ */
+async function showWaitingWork(client: ApiClient, state: ClientState, read: InvestigationResponse, work: DraftWriteRequest, context: OpenContext, signal: AbortSignal | undefined): Promise<OpenOutcome> {
+  const { investigation, unmapped, access } = read;
+  const draft = { ...read.draft, layout: work.layout, queryContext: work.queryContext, notes: work.notes };
+  const mask = state.maskFor(investigation.sourceId);
+  const restore = await readDraftItems(client, investigation.sourceId, mask, draft, unmapped, signal, { access });
+  if (!restore.ok) return failedIn(investigation.sourceId, restore.failure);
+  const { nodes, edges } = restore.restored;
+  const storedNodes = new Set(read.draft.layout.nodes.map(nodeEntryIdentity));
+  const storedEdges = new Set(read.draft.queryContext.loaded.edges.map(edgeIdentity));
+  const kept: KeptItems = { nodes: restore.restored.kept.nodes.filter((node) => storedNodes.has(nodeEntryIdentity(node))), edges: restore.restored.kept.edges.filter((edge) => storedEdges.has(edgeIdentity(edge))) };
+  const short = shortOf(read, kept.nodes.length + kept.edges.length > 0);
+  if (short !== undefined) return failedIn(investigation.sourceId, short);
+  const refused = await refusedByRecord(read, context);
+  if (refused !== undefined) return refused;
+  const save: SaveState = read.save.state === 'saved' ? { kind: 'saved', at: read.save.savedAt } : { kind: 'unsaved' };
+  const shown = show(state, investigation, access, { nodes, edges }, context, mask, signal, save);
+  if (shown.kind !== 'shown') return shown;
+  applyPresentation(state, draft, nodes);
+  const sync = draftSyncOf(state, client);
+  adoptDraft(state, sync, read, { notes: draft.notes, kept, filters: draft.queryContext.filters, carried: carriedOf(draft, state.presentation.view.getState().layout, LAYOUTS.some((candidate) => candidate.id === draft.layout.layout)) }, context.viewOnly === true);
+  sync.writeWaiting(investigation.id);
+  return kept.nodes.length + kept.edges.length > 0 ? { ...shown, someMissing: true } : shown;
+}
+
+/**
  * Opens an investigation by its ID. Where the access changed while it was read, everything read is discarded and it is opened once more; a second change is the failure.
  */
 export async function openById(client: ApiClient, state: ClientState, id: string, context: OpenContext, signal?: AbortSignal): Promise<OpenOutcome> {
@@ -275,17 +303,24 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
   // work the server would not keep is nowhere else: where the server answers the same access and the same read it was drawn from, it is shown again, read anew
   const work = context.signedIn !== true || access === undefined || investigation.sourceState !== 'available' ? undefined : draftSyncOf(state, client).refusedWork(id, access, read.value.basis, showsNothing(draft));
   if (work !== undefined) return showRefusedWork(client, state, read.value, work, context, signal);
+  const showAnswer = (answering: OpenContext): Promise<OpenOutcome> => {
+    // work made under another access goes with the answer only where it can still be written
+    const waited = context.signedIn === true && investigation.sourceState === 'available' && investigation.status === 'open' && context.viewOnly !== true ? draftSyncOf(state, client).waitingWork(id) : undefined;
+    return waited === undefined ? showRead(client, state, read.value, answering, signal) : showWaitingWork(client, state, read.value, waited, answering, signal);
+  };
   if (context.signedIn === true && state.holds(id)) {
     // what is held was read under the access it was opened with: under another, or where a type is hidden, it is dropped and the investigation opens as new
     if (reusable !== true || access === undefined || state.accessOf(id) !== access) {
+      // under other access what is not saved of it is held apart, and put back on what that access shows
+      if (covered || state.accessOf(id) !== access) draftSyncOf(state, client).keepForNewAccess(id);
       const drop = (): void => {
         // the draft goes first, so that taking the investigation off sends nothing of it
-        draftSyncOf(state, client).discard(id);
+        draftSyncOf(state, client).discard(id, { keepWaiting: true });
         state.conceal(id);
         state.forget(id, { keepConcealed: true });
         dropOutsideReads(state);
       };
-      if (covered) return showRead(client, state, read.value, { ...context, replacing: drop }, signal);
+      if (covered) return showAnswer({ ...context, replacing: drop });
       drop();
     } else {
       const refused = await refusedByRecord(read.value, context);
@@ -296,7 +331,7 @@ async function openOnce(client: ApiClient, state: ClientState, id: string, conte
       if (held !== undefined) return held;
     }
   }
-  return showRead(client, state, read.value, context, signal);
+  return showAnswer(context);
 }
 
 /** No AI panel left open over one's own work stays open over another person's. */
