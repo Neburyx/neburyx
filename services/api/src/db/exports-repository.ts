@@ -104,8 +104,10 @@ export interface ExportStore {
   /** Forgets a key whose file is gone. */
   forgetFileCleanup(storageKey: string): Promise<void>;
   startIdempotent(call: IdempotencyKeyCall): Promise<IdempotencyStart>;
-  /** `denied` is the `denied` event the answer was made with; absent when it had none. */
-  finishIdempotent(userId: string, key: string, claim: string, statusCode: number, response: unknown, denied?: DeniedEvent): Promise<void>;
+  /**
+   * `denied` is the `denied` event the answer was made with; absent when it had none. `beforeWrite` is asked once the write has its connection and its row, before it is committed; one that rejects keeps nothing.
+   */
+  finishIdempotent(userId: string, key: string, claim: string, statusCode: number, response: unknown, denied?: DeniedEvent, beforeWrite?: () => Promise<void>): Promise<void>;
   /** Forgets a key whose first call ended in a server error, so a retry runs again. */
   forgetIdempotent(userId: string, key: string, claim: string): Promise<void>;
   /** Removes the keys older than 24 hours; answers how many. */
@@ -286,10 +288,16 @@ export function createExportStore(pool: pg.Pool): ExportStore {
       });
     },
 
-    async finishIdempotent(userId, key, claim, statusCode, response, denied) {
+    async finishIdempotent(userId, key, claim, statusCode, response, denied, beforeWrite) {
       // both columns are written with every answer, so a row never keeps what described another answer; an answer that is no refusal has neither
       const access = denied !== undefined ? true : statusCode >= 400 ? false : null;
-      await pool.query(`UPDATE export_idempotency SET state = 'done', status_code = $3, response = $4::jsonb, refusal_access = $5, refusal_event = $6::jsonb WHERE user_id = $1 AND key = $2 AND created_at = $7::timestamptz`, [userId, key, statusCode, JSON.stringify(response), access, denied === undefined ? null : JSON.stringify(denied), claim]);
+      const write = (on: Pick<pg.PoolClient, 'query'>) =>
+        on.query(`UPDATE export_idempotency SET state = 'done', status_code = $3, response = $4::jsonb, refusal_access = $5, refusal_event = $6::jsonb WHERE user_id = $1 AND key = $2 AND created_at = $7::timestamptz`, [userId, key, statusCode, JSON.stringify(response), access, denied === undefined ? null : JSON.stringify(denied), claim]);
+      if (beforeWrite === undefined) return void (await write(pool));
+      await inTransaction(pool, async (client) => {
+        await write(client);
+        await beforeWrite();
+      });
     },
 
     async forgetIdempotent(userId, key, claim) {

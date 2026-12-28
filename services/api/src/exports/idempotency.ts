@@ -184,8 +184,8 @@ export async function runOnce(
     if (answer.forget === true) await deps.store.forgetIdempotent(call.principal.id, call.key, started.claim).catch(() => undefined);
     else {
       made = answer;
-      await call.beforeKeeping?.();
-      await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, answer.statusCode, answer.body, note.denied);
+      // looked at inside the write that keeps the answer, so a change while that write waits keeps nothing
+      await deps.store.finishIdempotent(call.principal.id, call.key, started.claim, answer.statusCode, answer.body, note.denied, call.beforeKeeping);
       await call.beforeRelease?.();
     }
     return answer;

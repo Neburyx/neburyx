@@ -143,7 +143,8 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
       if (current.fingerprint !== call.fingerprint || current.state === 'running' || current.statusCode === undefined) return Promise.resolve<IdempotencyStart>({ outcome: 'conflict' });
       return Promise.resolve<IdempotencyStart>({ outcome: 'replay', statusCode: current.statusCode, response: current.response, policyVersion: current.policyVersion, ...(current.denied === undefined ? {} : { denied: current.denied }) });
     },
-    finishIdempotent: (userId, key, claim, statusCode, response, denied) => {
+    finishIdempotent: async (userId, key, claim, statusCode, response, denied, beforeWrite) => {
+      await beforeWrite?.();
       const held = keys.find((entry) => entry.userId === userId && entry.key === key && entry.claim === claim);
       if (held !== undefined) {
         held.state = 'done';
@@ -152,7 +153,6 @@ export function memoryExports(deps: { readonly investigations: readonly Investig
         if (denied === undefined) delete held.denied;
         else held.denied = denied;
       }
-      return Promise.resolve();
     },
     forgetIdempotent: (userId, key, claim) => {
       const index = keys.findIndex((entry) => entry.userId === userId && entry.key === key && entry.claim === claim);

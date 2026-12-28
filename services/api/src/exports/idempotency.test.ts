@@ -161,7 +161,7 @@ describe('a repeated request that is refused', () => {
         return { statusCode: 200, body: {}, replayed: false };
       };
       await runOnce({ ...deps(kept(200)), store }, call(), work, () => ({ statusCode: 404, body: {} })).catch(() => undefined);
-      return store.finishIdempotent.mock.calls[0]?.slice(3);
+      return store.finishIdempotent.mock.calls[0]?.slice(3, 6);
     };
     const named = { action: 'entity.load', resourceType: 'investigation', resourceRef: 'i-1' };
     expect(await finished('denied', true)).toEqual([404, {}, named]);
@@ -179,10 +179,32 @@ describe('a repeated request that is refused', () => {
         return { statusCode: 200, body: {}, replayed: false };
       };
       await runOnce({ ...deps(kept(200)), store }, call(), work, () => undefined);
-      return store.finishIdempotent.mock.calls[0]?.slice(3);
+      return store.finishIdempotent.mock.calls[0]?.slice(3, 6);
     };
     expect(await storedUnder('run-7')).toEqual([200, {}, undefined]);
     expect(await storedUnder('t')).toEqual([200, {}, { action: 'entity.load' }]);
+  });
+});
+
+describe('the answer kept under a key', () => {
+  it('is not kept for a person who changed while its write waited, and the key is forgotten', async () => {
+    let changed = false;
+    const kept: unknown[] = [];
+    const store = {
+      startIdempotent: vi.fn(async () => ({ outcome: 'new' as const, claim: 'c1' })),
+      // the write waits for its connection and its row, and asks its look once it has them
+      finishIdempotent: async (_user: string, _key: string, _claim: string, statusCode: number, _response: unknown, _denied?: unknown, beforeWrite?: () => Promise<void>) => {
+        changed = true;
+        await beforeWrite?.();
+        kept.push(statusCode);
+      },
+      forgetIdempotent: vi.fn(async () => undefined),
+    };
+    const refusal = new AppError('CONFLICT', { reason: 'read-access-changed' });
+    const looked = { ...call(), beforeKeeping: () => (changed ? Promise.reject(refusal) : Promise.resolve()), lookRefused: () => changed };
+    await expect(runOnce({ ...deps({ outcome: 'replay', statusCode: 200, response: {}, policyVersion: 'none' }), store }, looked, async () => ({ statusCode: 200, body: {}, replayed: false }), () => ({ statusCode: 409, body: {} }))).rejects.toBe(refusal);
+    expect(kept).toEqual([]);
+    expect(store.forgetIdempotent).toHaveBeenCalledWith('u-1', 'k'.repeat(16), 'c1');
   });
 });
 
