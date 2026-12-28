@@ -11,7 +11,6 @@ import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssista
 import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { createEventQueue } from '../audit/queue.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
-import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { fileQueryDepsOf } from '../gate/file-query.js';
 import { createAgentScript } from './agent-script.js';
 import { makeAskFolder } from './ask-folder.js';
@@ -183,7 +182,6 @@ export interface DeliveryRigOptions {
   readonly policy?: PolicyProvider;
   /** Keeps what the features keep in this migrated Postgres database, in place of the memory stores. */
   readonly databaseUrl?: string;
-  readonly declaredTypesOf?: DeclaredTypesOf;
   /** Composes the agent beside the other features, over runs kept in memory. */
   readonly agent?: boolean;
   /** Which features are switched on, in place of all three. */
