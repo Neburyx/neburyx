@@ -166,11 +166,11 @@ describe.each([
   };
   const refused = { error: { code: 'CONFLICT', details: { reason: 'read-access-changed' } } };
 
-  it('is closed once, as failed, and keeps nothing in the thread', async () => {
+  it('is closed once, as refused, and keeps nothing in the thread', async () => {
     const { held, answer } = await turn(true);
     if (stream) expect(JSON.parse(answer.body.trim().split('\n').at(-1) ?? '')).toMatchObject({ event: 'error', ...refused.error });
     else expect([answer.statusCode, answer.json()]).toMatchObject([409, refused]);
-    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict', modelCalls: 4 }) }) })]);
+    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'refused', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'refused', cause: 'read-access-changed' }) }) })]);
     await held.rig.stop();
     expect(held.rig.threadsKept()).not.toContain('questionHash');
   });
@@ -359,13 +359,13 @@ describe('a streamed assistant turn whose look before a line is still being made
     await held.rig.stop();
   });
 
-  it('is closed once, as failed, keeps nothing and sends no further part when that look refuses', async () => {
+  it('is closed once, as refused, keeps nothing and sends no further part when that look refuses', async () => {
     const { held, line, request } = await turn();
     line.find(CHANGED);
     const answer = await request;
     expect(linesOf(answer.body).map((each) => each.event)).toEqual(['step', 'step', 'error']);
     expect(linesOf(answer.body).at(-1)).toMatchObject({ code: 'CONFLICT' });
-    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'failed', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'failed', failureKind: 'conflict' }) }) })]);
+    expect(held.of('assistant.turn.closed')).toEqual([expect.objectContaining({ result: 'refused', detail: expect.objectContaining({ turn: expect.objectContaining({ outcome: 'refused', cause: 'read-access-changed' }) }) })]);
     await held.rig.stop();
     expect(held.rig.threadsKept()).not.toContain('questionHash');
   });
