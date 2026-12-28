@@ -11,6 +11,7 @@ import { createScreeningStore } from './screening-store.js';
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
 const PERSON = '0192f000-0000-7000-8000-000000000009';
+const RULE = '0123456789abcdef';
 const W1 = entityViewKey({ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' });
 const count = (value: number) => ({ quality: 'exact' as const, value, scope: 'elements' });
 
@@ -25,10 +26,12 @@ const RUN: ScreeningRun = {
 async function readScreening(policy: PolicyProvider, query: string, held: Readonly<Record<string, unknown>> = {}, madeMasked = false, types?: readonly string[]) {
   const store = createScreeningStore();
   const extension: ProfileExtension = { name: 'screening', routeGroups: [{ routes: [createScreeningRoute({ store: () => store, durable: () => ({ record: () => Promise.resolve() }) })] }] };
-  const rig = await startExportRig({ extension, policy, principal: () => ({ id: PERSON, ...held }), widgetMapping: { screening: { names: ['ownerName'] } }, ...(types === undefined ? {} : { declaredTypesOf: () => ({ entityTypes: new Set(types), relationshipTypes: new Set<string>() }) }) });
+  const rig = await startExportRig({ extension, policy, principal: () => ({ id: PERSON, ...held }), widgetMapping: { screening: { names: ['ownerName'] } }, ...(types === undefined ? {} : { declaredTypesOf: () => ({ entityTypes: new Set(types), relationshipTypes: new Set<string>(), ruleDigestOf: () => RULE }) }) });
   const investigation = await rig.open();
   const decision = await policy.decideSource?.({ principal: { id: PERSON, role: 'investigator', displayName: 'A person', ...held }, sourceId: 'demo' });
-  const policyVersion = decision?.allowed === true ? decision.policyVersion : undefined;
+  // as the application writes it for a signed-in person something is hidden from
+  const ruled = held['grantsVersion'] !== undefined && types !== undefined ? `.r${RULE}` : '';
+  const policyVersion = decision?.allowed === true ? `${decision.policyVersion}${ruled}` : undefined;
   const id = store.put({ userId: PERSON, investigationId: investigation.id, sourceId: 'demo', mask: madeMasked, ...(policyVersion === undefined ? {} : { policyVersion }) }, RUN);
   const response = await rig.app.inject({ url: `/v1/investigations/${investigation.id}/screenings/${id}${query}` });
   await rig.stop();
