@@ -21,6 +21,8 @@ export interface BannerState {
   readonly accentChip?: boolean;
   readonly headline: string;
   readonly text: string;
+  /** Says that the loaded graph is still there, so it is neither drawn nor announced while the graph is covered; it stays the banner. */
+  readonly saysGraphShown?: boolean;
   readonly sideLabel?: string;
   readonly actions: readonly BannerAction[];
   /** Draws the banner in the layout the frames give a state of the investigation or of its export; a banner of a request keeps the request layout. */

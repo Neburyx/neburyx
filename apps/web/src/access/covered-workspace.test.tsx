@@ -88,6 +88,23 @@ describe('the workspace while its source has no tag', () => {
     expect(present([TITLE])).toEqual([TITLE]);
   });
 
+  it.each(['unreachable', 'repeated-timeouts'] as const)('draws and announces no banner that says the graph is still there, and draws it again with the tag (%s)', async (reason) => {
+    const kit = await searching();
+    act(() => void kit.banner.showFailure({ code: 'SOURCE_UNAVAILABLE', message: UNAVAILABLE, retryable: true, traceId: 'tr-1', details: { reason } }, { source: 'Demo source', resend: () => undefined }));
+    const claim = 'The loaded graph remains available';
+    const shown = () => screen.queryByRole('region', { name: 'Request status' })?.textContent ?? '';
+    expect(shown()).toContain(claim);
+
+    await kit.record.change(undefined);
+    await settle();
+    expect(screen.queryByRole('region', { name: 'Request status' })).toBeNull();
+    expect(present([claim])).toEqual([]);
+
+    await kit.record.change(TAGS);
+    await settle();
+    expect(shown()).toContain(claim);
+  });
+
   it('runs no key that acts on what is covered', async () => {
     const kit = await searching();
     act(() => kit.state.presentation.select([elementKey(typedNode('acc-1', 'kind-a').ref)]));

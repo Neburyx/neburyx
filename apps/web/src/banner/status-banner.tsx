@@ -1,12 +1,18 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useCover } from '../access/cover.js';
 import { useBanner, useBannerView, useClearBannerOnLeave } from './banner-context.js';
+import type { BannerState } from './banner-state.js';
 import { BANNER_LABEL, DISMISS } from './copy.js';
 
 /** The class of the element that holds the banner; the panels that open under the header measure it to start below it. */
 export const BANNER_REGION_CLASS = 'banner-region';
 
 export function StatusBanner() {
-  const { banner, announcement } = useBannerView();
+  const view = useBannerView();
+  const cover = useCover();
+  const withheld = cover !== undefined && view.banner?.saysGraphShown === true;
+  const banner = withheld ? undefined : view.banner;
+  const announcement = withheld ? undefined : view.announcement;
   useClearBannerOnLeave();
   const region = useRef<HTMLDivElement>(null);
   const activatedInside = useRef(false);
@@ -33,15 +39,13 @@ export function StatusBanner() {
       <div aria-live="assertive" aria-atomic="true" className="visually-hidden">
         {announcement?.tone === 'danger' ? announcement.text : null}
       </div>
-      {banner === undefined ? null : <BannerBody />}
+      {banner === undefined ? null : <BannerBody banner={banner} />}
     </div>
   );
 }
 
-function BannerBody() {
+function BannerBody({ banner }: { readonly banner: BannerState }) {
   const controller = useBanner();
-  const { banner } = useBannerView();
-  if (banner === undefined) return null;
   return (
     <section className={`status-banner status-banner--${banner.tone}${banner.state === true ? ' status-banner--state' : ''}`} aria-label={BANNER_LABEL}>
       <span className={`status-banner-chip${banner.accentChip === true ? ' status-banner-chip--accent' : ''}`}>{banner.chip}</span>

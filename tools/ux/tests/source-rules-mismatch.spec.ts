@@ -69,6 +69,8 @@ async function typing(page: Page): Promise<Server> {
 }
 
 const header = (page: Page) => page.getByRole('banner', { name: 'Investigation' });
+/** The banner above the canvas about a request, such as the one that says the loaded graph is still there. */
+const status = (page: Page) => page.getByRole('region', { name: 'Request status' });
 
 /** Expands the one entity, which the source does not answer. */
 async function expand(page: Page): Promise<void> {
@@ -105,11 +107,14 @@ test('an expansion the source does not answer draws nothing of the source until 
   await expect(page.locator('body')).not.toContainText('AC-1');
   await expect(page).not.toHaveTitle(/AC-1/);
   await expect(page.locator('body')).not.toContainText('this Account');
+  await expect(status(page)).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('loaded graph remains');
   await capture(page, 'covered');
 
   server.tags = TAGS;
   await cover.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
+  await expect(status(page)).toContainText('The loaded graph remains available.');
   await expect(page.getByLabel('Your message')).toHaveValue(TYPED);
 });
 
@@ -118,7 +123,7 @@ test('where the record still gives the source its tag, the graph is back with th
   const reads = server.reads;
   await expand(page);
   await expect.poll(() => server.reads).toBeGreaterThan(reads);
-  await expect(page.getByRole('region', { name: 'Request status' })).toBeVisible();
+  await expect(status(page)).toBeVisible();
   await expect(canvasOf(page)).toHaveAttribute('data-drawn-entities', '1');
   await expect(page.getByLabel('Your message')).toHaveValue(TYPED);
   await expect(page.getByRole('complementary', { name: 'Inspector' })).not.toContainText(/Something went wrong|not in the form expected/);
