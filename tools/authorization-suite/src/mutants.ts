@@ -2644,7 +2644,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'the pack of a person a type is hidden from, through the application',
       title: 'refuses the download of a pack that names an element the source no longer answers, and serves it once it does again',
       declared: 'refuses the %s of a pack that names an element the source no longer answers, and serves it once it does again',
-      row: "'download'",
       failure: 'expected 200 to be 403',
     }],
   },
@@ -2852,7 +2851,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'exports of a derived reference that its read leaves out',
       title: 'leave it out of a json export of a view and keep the other',
       declared: 'leave it out of a %s export of a view and keep the other',
-      row: "'json'",
       failure: "expected 'MATCH (a:`Widget`) USING INDEX SEEK a:`Widget`(`widgetId`) WHERE a.`widgetId`",
     }, {
       path: 'evidence-packs',
@@ -2926,6 +2924,7 @@ export const mutants: readonly Mutant[] = [
     }],
     cases: [{
       path: 'derived-links',
+      concerns: ['hidden types', 'derived links'],
       file: 'services/api/src/graph/derived-hidden-types.test.ts',
       suite: 'the ends of a derived rule for a person something is hidden from',
       title: 'are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see',
