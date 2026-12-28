@@ -35,7 +35,8 @@ async function rigWith(script: Script = {}) {
   /** The host's order: the body is parsed by the route's strict schema before the handler runs. */
   const post = (body: unknown) => route.handler(routeRequest(r.runId, route.requestSchema?.parse(body)));
   const decline = (waitId: string | undefined = r.row().wait?.id) => post({ waitId, decision: 'decline' });
-  const statusOf = async () => agentRunStatusResponseSchema.parse(await status.handler(routeRequest(r.runId, undefined)));
+  const unchanged = async () => ({ restricted: false, sourceChanged: false, copies: [] });
+  const statusOf = async () => agentRunStatusResponseSchema.parse(await status.handler({ ...routeRequest(r.runId, undefined), checkStored: unchanged }));
   const other = createAgentRuns({ ...r.deps, ownerId: 'owner-2' });
   return { ...r, now, events, failing, slow, decide, route, post, decline, statusOf, other };
 }
