@@ -1,5 +1,8 @@
 {
   "ee/ask/src/agent-run/agent-result-route.test.ts": {
+    "answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them": [
+      "the result route (failure cases first) > answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them"
+    ],
     "drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld": [
       "the result route (failure cases first) > drops a lead whose every reference is withheld and ranks the rest again; a new subject when the first is withheld"
     ],
@@ -1192,9 +1195,34 @@
       "the check of a signed link, user_based > judges nothing for a request with no session, no proof or no role, or one outside its bounds"
     ]
   },
+  "services/api/src/investigations/access-narrowed.test.ts": {
+    "says so when %s, until the next accepted save, changed content or not": [
+      "what a reopened view says of access that narrowed since it was saved, with hangar > says so when a type is restricted now, until the next accepted save, changed content or not",
+      "what a reopened view says of access that narrowed since it was saved, with hangar > says so when the right to unmask is taken, until the next accepted save, changed content or not",
+      "what a reopened view says of access that narrowed since it was saved, with hangar > says so when the sensitive-properties grant is removed, until the next accepted save, changed content or not",
+      "what a reopened view says of access that narrowed since it was saved, with hangar > says so when the source is masked now, until the next accepted save, changed content or not",
+      "what a reopened view says of access that narrowed since it was saved, with vault > says so when a type is restricted now, until the next accepted save, changed content or not",
+      "what a reopened view says of access that narrowed since it was saved, with vault > says so when the right to unmask is taken, until the next accepted save, changed content or not",
+      "what a reopened view says of access that narrowed since it was saved, with vault > says so when the sensitive-properties grant is removed, until the next accepted save, changed content or not",
+      "what a reopened view says of access that narrowed since it was saved, with vault > says so when the source is masked now, until the next accepted save, changed content or not"
+    ]
+  },
+  "services/api/src/investigations/changed-source.test.ts": {
+    "answers GET of the investigation (%s) with its state and case reference and nothing stored of the source": [
+      "a re-pointed or removed source, to a signed-in person > answers GET of the investigation (0192f000-0000-7000-8000-0000000000c1) with its state and case reference and nothing stored of the source",
+      "a re-pointed or removed source, to a signed-in person > answers GET of the investigation (0192f000-0000-7000-8000-0000000000c2) with its state and case reference and nothing stored of the source"
+    ]
+  },
   "services/api/src/investigations/chat-investigations.test.ts": {
     "names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was": [
       "the investigations a list of chats may name > names none of an investigation that is closed, archived or deleted, that another person owns, on a source the caller may not read, or that does not exist, and says nothing of which it was"
+    ]
+  },
+  "services/api/src/investigations/counts-version.test.ts": {
+    "shows no count once %s": [
+      "the counts a list shows for a saved investigation > shows no count once a grant changed",
+      "the counts a list shows for a saved investigation > shows no count once the role changed",
+      "the counts a list shows for a saved investigation > shows no count once the sensitive-properties grant was given"
     ]
   },
   "services/api/src/investigations/hidden-types-open.test.ts": {
@@ -1207,6 +1235,59 @@
     ],
     "answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one": [
       "opening a link to something hidden > answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one"
+    ]
+  },
+  "services/api/src/investigations/hidden-types-reopen.test.ts": {
+    "holds nothing of it after a view is restored, saved or deleted, or the status changes": [
+      "a reopened investigation of a person who may not see hangar > holds nothing of it after a view is restored, saved or deleted, or the status changes",
+      "a reopened investigation of a person who may not see vault > holds nothing of it after a view is restored, saved or deleted, or the status changes"
+    ],
+    "holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out": [
+      "a reopened investigation of a person who may not see hangar > holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out",
+      "a reopened investigation of a person who may not see vault > holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out"
+    ],
+    "leaves out a derived edge whose support the person no longer sees, and keeps its ends": [
+      "what is stored is read again for a person who may not see hangar > leaves out a derived edge whose support the person no longer sees, and keeps its ends",
+      "what is stored is read again for a person who may not see vault > leaves out a derived edge whose support the person no longer sees, and keeps its ends"
+    ]
+  },
+  "services/api/src/investigations/investigation-list.test.ts": {
+    "leaves out the rows of a source the policy refuses, writes no audit event and reads no source": [
+      "the sources a person may read in the list > leaves out the rows of a source the policy refuses, writes no audit event and reads no source"
+    ]
+  },
+  "services/api/src/investigations/list-cursor-version.test.ts": {
+    "ends the pages of %s once %s": [
+      "a page of a list of the person's saved work and their access > ends the pages of deleted once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of deleted once a source was gained",
+      "a page of a list of the person's saved work and their access > ends the pages of deleted once a source was lost",
+      "a page of a list of the person's saved work and their access > ends the pages of deleted once the role changed",
+      "a page of a list of the person's saved work and their access > ends the pages of deleted once the sensitive-properties grant of one source changed",
+      "a page of a list of the person's saved work and their access > ends the pages of investigations once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of investigations once a source was gained",
+      "a page of a list of the person's saved work and their access > ends the pages of investigations once a source was lost",
+      "a page of a list of the person's saved work and their access > ends the pages of investigations once the role changed",
+      "a page of a list of the person's saved work and their access > ends the pages of investigations once the sensitive-properties grant of one source changed",
+      "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once a source was gained",
+      "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once a source was lost",
+      "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once the role changed",
+      "a page of a list of the person's saved work and their access > ends the pages of ofOneSource once the sensitive-properties grant of one source changed",
+      "a page of a list of the person's saved work and their access > ends the pages of one investigation's views once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of one investigation's views once the role changed",
+      "a page of a list of the person's saved work and their access > ends the pages of one investigation's views once the sensitive-properties grant of one source changed",
+      "a page of a list of the person's saved work and their access > ends the pages of views once a grant changed",
+      "a page of a list of the person's saved work and their access > ends the pages of views once a source was gained",
+      "a page of a list of the person's saved work and their access > ends the pages of views once a source was lost",
+      "a page of a list of the person's saved work and their access > ends the pages of views once the role changed",
+      "a page of a list of the person's saved work and their access > ends the pages of views once the sensitive-properties grant of one source changed"
+    ]
+  },
+  "services/api/src/investigations/list-withheld.test.ts": {
+    "shows no generated title, starting entity or count of an %s investigation on that source, and all of the others": [
+      "the list where something of a source is hidden > shows no generated title, starting entity or count of an archived investigation on that source, and all of the others",
+      "the list where something of a source is hidden > shows no generated title, starting entity or count of an closed investigation on that source, and all of the others",
+      "the list where something of a source is hidden > shows no generated title, starting entity or count of an open investigation on that source, and all of the others"
     ]
   },
   "services/api/src/investigations/oversight-hidden-types.test.ts": {
@@ -1278,6 +1359,33 @@
       "who may open another person's investigation > refuses a person of the role viewer, with a denied event and nothing of it"
     ]
   },
+  "services/api/src/investigations/owned-views.test.ts": {
+    "never lists another person’s views, or those of a source the caller may not read": [
+      "the named views across the caller's investigations > never lists another person’s views, or those of a source the caller may not read"
+    ]
+  },
+  "services/api/src/investigations/saved-work-grant.test.ts": {
+    "answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal": [
+      "DELETE /v1/investigations/:id and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "GET /v1/investigations/:id and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "GET /v1/investigations/:id/views and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "POST /v1/investigations/:id/restore and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "POST /v1/investigations/:id/status and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "POST /v1/investigations/:id/views and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "POST /v1/investigations/:id/views/:viewId/delete and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "POST /v1/investigations/:id/views/:viewId/restore and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "PUT /v1/investigations/:id and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "PUT /v1/investigations/:id/draft and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal",
+      "PUT /v1/investigations/:id/views/:viewId and the grant on the source > answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal"
+    ]
+  },
+  "services/api/src/investigations/search-shown.test.ts": {
+    "finds no row by a value its title does not show, in the rows, the total or a page": [
+      "a search of the oversight list > finds no row by a value its title does not show, in the rows, the total or a page",
+      "a search of the own list > finds no row by a value its title does not show, in the rows, the total or a page",
+      "a search of the own list of deleted investigations > finds no row by a value its title does not show, in the rows, the total or a page"
+    ]
+  },
   "services/api/src/investigations/source-access.test.ts": {
     "answers an entity read as an unconfigured source and as a missing entity, whatever the type and ID": [
       "a source the person may not read > answers an entity read as an unconfigured source and as a missing entity, whatever the type and ID"
@@ -1300,6 +1408,32 @@
       "opening an entity of one source with another source configured > refuses a request that names one source and a reference that names the other, before any read or write",
       "opening an entity of one source with another source configured > refuses a request that names one source and a value of one that is not configured, before any read or write",
       "opening an entity of one source with another source configured > refuses a request that names one source and a value of the other, before any read or write"
+    ]
+  },
+  "services/api/src/investigations/title-source.test.ts": {
+    "is shown as the type’s name when it was recorded as %s": [
+      "a title that holds a value which is now personal data > is shown as the type’s name when it was recorded as generated",
+      "a title that holds a value which is now personal data > is shown as the type’s name when it was recorded as null",
+      "a title that holds a value which is now personal data > is shown as the type’s name when it was recorded as undefined"
+    ]
+  },
+  "services/api/src/investigations/view-only-changes.test.ts": {
+    "answers %s": [
+      "what a Viewer may still read > answers /v1/investigations",
+      "what a Viewer may still read > answers /v1/investigations/0192f000-0000-7000-8000-0000000000c1",
+      "what a Viewer may still read > answers /v1/investigations/0192f000-0000-7000-8000-0000000000c1/views",
+      "what a Viewer may still read > answers /v1/views"
+    ],
+    "is refused for a Viewer, changes nothing and records it": [
+      "a request that closes an investigation > is refused for a Viewer, changes nothing and records it",
+      "a request that deletes a view of an investigation > is refused for a Viewer, changes nothing and records it",
+      "a request that deletes an investigation > is refused for a Viewer, changes nothing and records it",
+      "a request that renames a view of an investigation > is refused for a Viewer, changes nothing and records it",
+      "a request that renames an investigation > is refused for a Viewer, changes nothing and records it",
+      "a request that restores a deleted an investigation > is refused for a Viewer, changes nothing and records it",
+      "a request that restores a view of an investigation > is refused for a Viewer, changes nothing and records it",
+      "a request that saves a view of an investigation > is refused for a Viewer, changes nothing and records it",
+      "a request that writes the draft of an investigation > is refused for a Viewer, changes nothing and records it"
     ]
   },
   "services/api/src/lookup/destinations-route.test.ts": {

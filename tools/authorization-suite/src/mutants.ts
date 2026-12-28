@@ -98,6 +98,12 @@ export const mutants: readonly Mutant[] = [
       replace: 'principal.grants?.find((each) => each.sourceId === sourceId) ?? { sourceId, viewSensitive: false };',
     }],
     cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/saved-work-grant.test.ts',
+      suite: 'GET /v1/investigations/:id and the grant on the source',
+      title: 'answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal',
+      failure: 'expected 200 to be 404',
+    }, {
       path: 'search',
       file: 'services/api/src/identity/grant-parity.integration.test.ts',
       suite: 'a source with no grant',
@@ -2194,6 +2200,12 @@ export const mutants: readonly Mutant[] = [
       replace: "viewer: ['explore', 'save', 'export'],",
     }],
     cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/view-only-changes.test.ts',
+      suite: 'a request that renames an investigation',
+      title: 'is refused for a Viewer, changes nothing and records it',
+      failure: 'expected 200 to be 403',
+    }, {
       path: 'patterns-and-templates',
       file: 'services/api/src/patterns/saved-pattern-viewer.test.ts',
       suite: 'a Viewer saving a pattern',
@@ -6617,6 +6629,105 @@ export const mutants: readonly Mutant[] = [
       title: 'refuses a request that names one source and a reference that names the other, before any read or write',
       declared: 'refuses a request that names one source and %s, before any read or write',
       failure: 'expected 201 to be 400',
+    }],
+  },
+  {
+    // a list would say how many elements a draft held when more could be seen
+    id: 'a-list-shows-counts-kept-under-other-access',
+    edits: [{
+      file: 'services/api/src/investigations/investigation-service.ts',
+      find: ' && row.countsPolicyVersion === access.versionOf(row.sourceId);',
+      replace: ';',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/counts-version.test.ts',
+      suite: 'the counts a list shows for a saved investigation',
+      title: 'shows no count once a grant changed',
+      declared: 'shows no count once %s',
+      failure: 'expected [ 1, +0 ] to deeply equal [ null, null ]',
+    }],
+  },
+  {
+    // a title made from a value that is personal data now would be shown as it was stored
+    id: 'a-kept-title-shows-a-value-that-is-now-personal',
+    edits: [{
+      file: 'services/api/src/investigations/stored-references.ts',
+      find: 'return generatedFrom(row.title, storableOf(raw)) ? name : row.title;',
+      replace: 'return row.title;',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/title-source.test.ts',
+      suite: 'a title that holds a value which is now personal data',
+      title: 'is shown as the type’s name when it was recorded as generated',
+      declared: 'is shown as the type’s name when it was recorded as %s',
+      failure: "expected 'Widget W-1' to be 'Widget'",
+    }],
+  },
+  {
+    // a search would tell, by what it finds, a value that no row shows
+    id: 'a-list-search-matches-a-value-its-title-does-not-show',
+    edits: [{
+      file: 'services/api/src/investigations/withheld-rows.ts',
+      find: 'const keyed = mapping.sources.flatMap((source) => source.entities.filter(isKeyed).map((type) => ({ sourceId: source.id, entityType: type.type, name: type.display.name ?? type.label })));',
+      replace: 'const keyed: WithheldRows[\'keyed\'] = [];',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/search-shown.test.ts',
+      suite: 'a search of the own list',
+      title: 'finds no row by a value its title does not show, in the rows, the total or a page',
+      failure: 'expected [ [ { id:',
+    }],
+  },
+  {
+    // a next page would be given after the access that made the first one changed
+    id: 'a-saved-work-page-outlives-the-access-it-was-made-under',
+    edits: [{
+      file: 'services/api/src/investigations/investigation-service.ts',
+      find: 'const binding: CursorBinding = { source: null, principal: principal.id, policyVersion: access.version,',
+      replace: 'const binding: CursorBinding = { source: null, principal: principal.id, policyVersion: \'\',',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/list-cursor-version.test.ts',
+      suite: 'a page of a list of the person\'s saved work and their access',
+      title: 'ends the pages of investigations once a grant changed',
+      declared: 'ends the pages of %s once %s',
+      failure: "expected 'next page' to be 'CURSOR_INVALIDATED'",
+    }],
+  },
+  {
+    // a result made under wider access would be answered to a person who sees less now
+    id: 'a-stored-run-result-outlives-the-access-it-was-made-under',
+    edits: [{
+      file: 'ee/ask/src/agent-run/record.ts',
+      find: 'current.scope.policyVersion !== row.policyVersion || current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion',
+      replace: 'current.scope.mappingVersion !== row.mappingVersion || (current.scope.patternListVersion',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/agent-result-route.test.ts',
+      suite: 'the result route (failure cases first)',
+      title: 'answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them',
+      failure: 'expected undefined to be an instance of ExtensionRefusal',
+    }],
+  },
+  {
+    // a stored link whose support is hidden now would be answered as if it could still be seen
+    id: 'a-stored-link-the-read-does-not-give-back-is-answered',
+    edits: [{
+      file: 'services/api/src/investigations/visible-items.ts',
+      find: ' && !read.goneEdges.has(storedEdgeKey(edge)),',
+      replace: ',',
+    }],
+    cases: [{
+      path: 'saved-work',
+      file: 'services/api/src/investigations/hidden-types-reopen.test.ts',
+      suite: 'what is stored is read again for a person who may not see vault',
+      title: 'leaves out a derived edge whose support the person no longer sees, and keeps its ends',
+      failure: "edges: [ 'k1', 'through-item' ]",
     }],
   },
 ];

@@ -634,7 +634,23 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | masked values | `services/api/src/masking/stores.integration.test.ts` | after an agent run and its saved checked list |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | agent-runs-lists-and-notes | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/agent-result-route.test.ts` | answers CONFLICT with the reason record-no-longer-valid, and reads nothing, for each binding that changed, the resolved mask among them |
 | saved-work | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what work saved before it was hidden now answers |
+| saved-work | source grant | `services/api/src/investigations/saved-work-grant.test.ts` | answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal |
+| saved-work | source grant | `services/api/src/investigations/investigation-list.test.ts` | leaves out the rows of a source the policy refuses, writes no audit event and reads no source |
+| saved-work | source grant | `services/api/src/investigations/owned-views.test.ts` | never lists another person’s views, or those of a source the caller may not read |
+| saved-work | role | `services/api/src/investigations/view-only-changes.test.ts` | is refused for a Viewer, changes nothing and records it |
+| saved-work | role | `services/api/src/investigations/view-only-changes.test.ts` | answers %s |
+| saved-work | hidden types | `services/api/src/investigations/hidden-types-reopen.test.ts` | holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out |
+| saved-work | hidden types | `services/api/src/investigations/hidden-types-reopen.test.ts` | holds nothing of it after a view is restored, saved or deleted, or the status changes |
+| saved-work | hidden types | `services/api/src/investigations/list-withheld.test.ts` | shows no generated title, starting entity or count of an %s investigation on that source, and all of the others |
+| saved-work | derived links | `services/api/src/investigations/hidden-types-reopen.test.ts` | leaves out a derived edge whose support the person no longer sees, and keeps its ends |
+| saved-work | counts | `services/api/src/investigations/counts-version.test.ts` | shows no count once %s |
+| saved-work | masked values | `services/api/src/investigations/title-source.test.ts` | is shown as the type’s name when it was recorded as %s |
+| saved-work | conditions on a masked property | `services/api/src/investigations/search-shown.test.ts` | finds no row by a value its title does not show, in the rows, the total or a page |
+| saved-work | access changed since | `services/api/src/investigations/list-cursor-version.test.ts` | ends the pages of %s once %s |
+| saved-work | access changed since | `services/api/src/investigations/access-narrowed.test.ts` | says so when %s, until the next accepted save, changed content or not |
+| saved-work | access changed since | `services/api/src/investigations/changed-source.test.ts` | answers GET of the investigation (%s) with its state and case reference and nothing stored of the source |
 | signed-and-deep-links | source grant | `services/api/src/identity/signed-links.integration.test.ts` | gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does |
 | signed-and-deep-links | source grant | `services/api/src/investigations/source-access.test.ts` | answers an open as a source that is not configured and as an entity the source does not hold: one status, one body, no read, no row |
 | signed-and-deep-links | source grant | `services/api/src/investigations/source-isolation.test.ts` | refuses a request that names one source and %s, before any read or write |
@@ -658,17 +674,9 @@ that skips itself as it runs is listed, and is found by the run.
 
 | Path | Concern | Missing |
 |---|---|---|
-| saved-work | source grant | a named test for a source the person holds no grant on |
-| saved-work | role | a named test of what each role may do here |
-| saved-work | derived links | a named test of a derived link that passes through something hidden |
-| saved-work | counts | a named test of a count that could tell what is hidden |
-| saved-work | masked values | a named test of a masked value in what is answered |
-| saved-work | conditions on a masked property | a named test of a filter, a rank or a condition on a masked property |
-| saved-work | access changed since | a named test of access that changes after something was made |
 | outside-lookups | access changed since | a named test of what is kept of a lookup once the access has changed; it comes later |
 | ask | access changed since | a named test of a stored answer or a continued one after access changes |
 | assistant-and-summary | access changed since | a named test of a stored turn, a choice or a replay after access changes |
-| agent-runs-lists-and-notes | access changed since | a named test of a stored run, list or note after access changes |
 
 ## Not applicable
 

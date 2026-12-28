@@ -125,7 +125,7 @@ describe('the named views across the caller\'s investigations', () => {
     expect((await list(`?limit=1&cursor=${encodeURIComponent(real)}`)).body.error.code).toBe('CURSOR_INVALIDATED');
   });
 
-  it('never lists another person\'s views, or those of a source the caller may not read', async () => {
+  it('never lists another person’s views, or those of a source the caller may not read', async () => {
     const { store, list } = await started();
     const mine = investigation('north');
     const theirs = investigation('north', { ownerId: OTHER_USER });
