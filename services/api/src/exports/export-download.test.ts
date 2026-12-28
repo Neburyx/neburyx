@@ -277,6 +277,22 @@ describe('GET /v1/exports/{id}/download', () => {
     await rig.stop();
   });
 
+  it('writes only the refusal, and no event that says the file was given, for a person who changed while the file was read', async () => {
+    const person: { now: Principal } = { now: { ...LOCAL_PRINCIPAL, role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] } };
+    const started = person.now;
+    const rig = await startExportRig({ policy: createRolePolicy(), principals: { resolve: () => Promise.resolve(started), again: () => Promise.resolve(person.now) } });
+    const { record } = await ready(rig);
+    const read = rig.files.read.bind(rig.files);
+    rig.files.read = (key) => {
+      person.now = { ...started, grantsVersion: 2, grants: [...(started.grants ?? []), { sourceId: 'other', viewSensitive: false }] };
+      return read(key);
+    };
+    const refused = await rig.download(record.id);
+    expect([refused.statusCode, refused.json()]).toMatchObject([403, { error: { code: 'ACCESS_DENIED', details: { reason: 'access-changed' } } }]);
+    expect(rig.events.filter((event) => event.action === 'export.download')).toEqual([expect.objectContaining({ result: 'denied' })]);
+    await rig.stop();
+  });
+
   it('refuses with ACCESS_DENIED when the policy version changed since the file was made', async () => {
     let version = 1;
     const rig = await startExportRig({ grantsVersion: () => version });
