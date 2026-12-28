@@ -91,9 +91,8 @@ function recordable(answer: ModelAnswer): ModelAnswer {
 
 /** One call of the router: a route, a failure, or `not-a-route` for a reply that is not one. */
 async function routeOnce(options: RouterOptions, instructions: AssistantInstructions, input: RouterInput, values: string, signal: AbortSignal, call: number): Promise<RouterOutcome | 'not-a-route'> {
-  await input.confirmPerson?.();
   let answer;
-  await checkTurnAccess();
+  await checkTurnAccess(input);
   const record = startModelCall({ modelRef: options.model.modelRef, promptId: ROUTER_PROMPT_ID, promptVersion: ROUTER_PROMPT_VERSION, instructionsSha256: instructions.sha256, instructions: instructions.text, values });
   try {
     answer = await options.model.call(

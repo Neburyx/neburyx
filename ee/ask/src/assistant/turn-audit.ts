@@ -178,14 +178,17 @@ export const noteTurnDecision = async (sourceId: string): Promise<void> => {
 };
 
 /**
- * Reads the decision on the turn's source again: before a model call, before a streamed part that names a read, and before the answer is released or stored. A lost grant is refused as an unreadable source is, with its `denied` event,
- * and any other difference is `CONFLICT`, `read-access-changed`. A refusal is kept: every later check gives it again without asking, so it is recorded once. Outside a turn it does nothing.
+ * Looks at the person and reads the decision on the turn's source again: before a model call, before a streamed part that names a read, and before the answer is released or stored. A lost grant is refused as an unreadable source is, with its `denied` event,
+ * and any other difference is `CONFLICT`, `read-access-changed`. A refusal is kept: every later check gives it again without asking, so it is recorded once. A caller that is not certain to be in a turn
+ * names its request, and the person of it alone is looked at where there is no decision to read again; without one, outside a turn it does nothing.
  */
-export function checkTurnAccess(): Promise<void> {
+export function checkTurnAccess(request?: Pick<ExtensionRequest, 'confirmPerson'>): Promise<void> {
   const notes = scope.getStore();
   const access = notes?.access;
-  if (notes === undefined || access === undefined) return Promise.resolve();
+  if (notes === undefined || access === undefined) return request?.confirmPerson?.() ?? Promise.resolve();
   access.checked = access.checked.then(async () => {
+    // the person first: one who can no longer act, or has lost the source, is answered as that before the versions are compared
+    await notes.request.confirmPerson?.();
     const version = await sourceVersionNow(notes.request, access.sourceId);
     if (version === access.version) {
       // with no version then or now there is nothing to compare, so the source itself is asked for again

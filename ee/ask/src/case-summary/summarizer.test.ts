@@ -783,6 +783,22 @@ describe('a summary drafted in an assistant turn', () => {
     expect((error as SummaryHandled).handled).toMatchObject({ code: 'CONFLICT', reason: 'read-access-changed' });
     expect(requests).toEqual([]);
   });
+
+  it('begins no model call for a person who changed with the decision on the source as it was', async () => {
+    const { summarizer, requests, store } = summarizerWith([GOOD]);
+    const confirmPerson = () => Promise.reject(new ExtensionRefusal({ code: 'ACCESS_DENIED' }));
+    const request = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0'), askSourceReadable: async () => undefined, confirmPerson } as unknown as ExtensionRequest;
+    const turn = withTurnAudit({ durable: () => undefined, logger: () => undefined }, async () => {
+      await noteTurnDecision('demo');
+      await summarizer.summarize(input(), new AbortController().signal);
+      return { status: 'cancelled' };
+    });
+    const error: unknown = await turn(request).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(SummaryHandled);
+    expect((error as SummaryHandled).handled).toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(requests).toEqual([]);
+    expect(store.runs[0]?.callStarts).toEqual([]);
+  });
 });
 
 describe('a change of access during a click', () => {

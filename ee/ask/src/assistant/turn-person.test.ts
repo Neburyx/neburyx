@@ -2,11 +2,12 @@ import { ExtensionRefusal, SUMMARY_DEFAULTS, type AiNotesCapability, type CaseSu
 import { AIMessage, fakeModel } from '@neburyx-kit/agent-kit/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { removeAskFolders } from '../testing/ask-folder.js';
-import { BODY, V, VIEW_BODY, answerOf, ok, rig, type Rig, type RigOptions } from '../testing/assistant-rig.js';
+import { BODY, V, VIEW_BODY, answerOf, ok, rig, routeAsk, type Rig, type RigOptions } from '../testing/assistant-rig.js';
 import { ceilingsOf } from './host-ceilings.js';
 import { SCREEN_LIST_TOOL } from './screen-list.js';
 import { createMemoryAssistantRunStore } from './run-store.js';
 import { createScreeningStore } from './screening-store.js';
+import { STEP_PART_ACTION } from './steps.js';
 import { TURN_CLOSED_ACTION } from './turn-audit.js';
 import { readAssistantSettings } from './settings.js';
 import { productStarterOffer } from './starter-production.js';
@@ -179,5 +180,24 @@ describe('the turn whose time runs out while a person whose access is lost is be
     expect(inTime.code).toBe('ACCESS_DENIED');
     expect(late).toEqual(inTime);
     expect(late.closed).toEqual([{ result: 'failed', outcome: 'failed' }]);
+  });
+});
+
+// the decision on the source reads the same throughout, so only the look at the person can tell
+describe('the check of a turn, for a person who changed with the decision on the source as it was', () => {
+  it('sends no streamed part for a person who changed while its event was stored', async () => {
+    const who = person();
+    const phases: string[] = [];
+    const emit = (_name: string, part: unknown): void => void phases.push((part as { phase: string }).phase);
+    const { code } = await turn(who, { reply: routeAsk('shared', { id: 'A-1' }), sinkHolds: (event) => (event.action === STEP_PART_ACTION ? Promise.resolve().then(who.lose) : undefined) }, BODY, { emit });
+    expect(code).toBe('ACCESS_DENIED');
+    expect(phases).toEqual(['routing']);
+  });
+
+  it('releases no answer for a person who changed during the last model call', async () => {
+    const who = person();
+    const { code, r } = await turn(who, { reply: viewRoute, view: () => (who.lose(), sentences) }, VIEW_BODY);
+    expect(code).toBe('ACCESS_DENIED');
+    expect(r.fixture.calls).toHaveLength(2);
   });
 });

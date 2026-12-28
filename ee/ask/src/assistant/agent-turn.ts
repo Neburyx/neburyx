@@ -626,10 +626,7 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       return true;
     };
     try {
-      const beforeModelCall = async (): Promise<void> => {
-        await scope.request.confirmPerson?.();
-        await checkTurnAccess();
-      };
+      const beforeModelCall = (): Promise<void> => checkTurnAccess(scope.request);
       const ran = await runAgent({ model, system, user, tools, control, maxCalls: allowedCalls, finalTool: ANSWER_TOOL, signal, beforeCall, beforeModelCall, onTrim: (kept) => takeBack(kept, true), ...(ledger === undefined ? {} : { onRefused: (refusal) => ledger.recordRefusal(refusal, { finalTool: ANSWER_TOOL, kindOf: (name) => registry.find(name)?.kind ?? starterKinds.get(name) ?? (offered !== undefined && name === offered.tool.name ? 'screening' : undefined), keptBy: () => limited }) }) });
       options.onRun?.(ran);
       if (ran.stubbed > 0) noteTurn({ resultsStubbed: ran.stubbed });
