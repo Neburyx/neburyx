@@ -79,7 +79,7 @@ export interface SummaryRunStore {
 }
 
 /** One connection of the pool, held for a write that asks something once it has it. */
-export interface SummaryClient {
+interface SummaryClient {
   query(text: string, values: readonly unknown[]): Promise<{ readonly rowCount?: number | null }>;
   /** `destroy` closes the connection instead of giving it back to the pool. */
   release(destroy?: boolean): void;
