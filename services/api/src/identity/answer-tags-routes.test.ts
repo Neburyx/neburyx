@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { communityDecision, createExportResponseSchema, evidencePackCreatedSchema, evidencePackListSchema, evidencePackSummarySchema, investigationListResponseSchema, meResponseSchema, type AnswerTags, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
+import { communityDecision, createExportResponseSchema, evidencePackCreatedSchema, evidencePackListSchema, evidencePackSummarySchema, investigationListResponseSchema, meResponseSchema, ownedViewListResponseSchema, type AnswerTags, type PolicyProvider, type ProfileExtension } from '@neburyx/contracts';
 import { createCaptureRoute, createListRoutes, createPackReadRoute } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -44,10 +44,13 @@ async function started(options: ExportRigOptions) {
     const { body, replayed } = await answered(rig.create(investigation.id, { kind: 'view', format: 'json', ...view }, 'tags-export-key-000001'));
     return { made: createExportResponseSchema.parse(body), replayed };
   };
+  const saved = async () => answered(rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/views`, headers: { ...json, 'if-match': '"1"' }, payload: JSON.stringify({ name: 'Saved', notes: '' }) }));
   const answers = async (): Promise<Record<string, AnswerTags>> => {
     const { made } = await capture();
+    await saved();
     return {
       'the list of recent investigations': firstOf(investigationListResponseSchema.parse(await get('/v1/investigations')).items),
+      'the list of saved views': firstOf(ownedViewListResponseSchema.parse(await get('/v1/views')).items.map((item) => item.investigation)),
       'a prepared export': tagsIn((await exported()).made),
       'a captured evidence pack': tagsIn(made),
       'the list of evidence packs': await packs('/v1/evidence-packs'),

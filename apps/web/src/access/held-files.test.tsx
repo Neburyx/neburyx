@@ -10,7 +10,7 @@ import { BannerProvider } from '../banner/banner-context.js';
 import { createBannerController } from '../banner/banner-controller.js';
 import { clearedFileLine, PACK_DOWNLOAD_BUSY } from '../exports/copy.js';
 import { renderExport, shownState } from '../exports/harness.js';
-import { showing } from '../investigations-page/copy.js';
+import { NO_VIEWS, showing } from '../investigations-page/copy.js';
 import { InvestigationsPage } from '../investigations-page/investigations-page.js';
 import { pagedClient, rowsOf, viewsOf } from '../investigations-page/page-fixtures.js';
 import { createClientState } from '../state/client-state.js';
@@ -996,3 +996,85 @@ describe('the list of investigations, when access changes', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
+
+describe('the Saved views tab, when access changes', () => {
+  /** Two views of source `a`, each answered under the tags the server has now; a source it no longer lists for the person has none. */
+  const views = (answer: () => { tags: typeof TAGS | undefined; titles?: (title: string) => string; lost?: boolean }) => {
+    const parts = pagedClient(rowsOf(1), viewsOf(2).map((view) => ({ ...view, investigation: { ...view.investigation, sourceId: 'a' } })));
+    const read = parts.client.listOwnedViews;
+    const listOwnedViews = vi.fn(async (page: Parameters<ApiClient['listOwnedViews']>[0], signal?: AbortSignal) => {
+      const answered = await read(page, signal);
+      if (!answered.ok) return answered;
+      const { tags, titles = (title: string) => title, lost = false } = answer();
+      const items = lost ? [] : answered.value.items.map((item) => ({ ...item, investigation: under({ ...item.investigation, title: titles(item.investigation.title) }, tags) }));
+      return { ok: true as const, value: { ...answered.value, items, count: { ...answered.value.count, value: items.length } } };
+    });
+    return { client: { ...parts.client, listOwnedViews }, listOwnedViews };
+  };
+
+  const shown = async (client: ApiClient) => {
+    const state = createClientState();
+    renderApp('/investigations?tab=views', client, state);
+    const record = heldRecord(state);
+    await screen.findByText('Case 1');
+    return record;
+  };
+
+  it('covers its rows while their source has no tag, names none of them and says no total', async () => {
+    const { client } = views(() => ({ tags: TAGS }));
+    const record = await shown(client);
+    expect(screen.getByText(showing(2, 2))).toBeTruthy();
+    await record.change(undefined);
+    expect(document.body.textContent).not.toMatch(/Case [12]|View [12]/);
+    expect(screen.getByText(`Source source-a · ${UNREACHABLE}`)).toBeTruthy();
+    expect(screen.queryByText(showing(2, 2))).toBeNull();
+    await record.change(TAGS);
+    expect(screen.getByText('Case 1')).toBeTruthy();
+  });
+
+  it('keeps no title it was given before the access narrowed', async () => {
+    let now = TAGS;
+    let titles = (title: string) => title;
+    const { client } = views(() => ({ tags: now, titles }));
+    const record = await shown(client);
+    now = OTHER_ALLOWANCE;
+    titles = () => 'Hidden title';
+    await record.change(OTHER_ALLOWANCE);
+    expect(await screen.findAllByText('Hidden title')).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/Case [12]/);
+  });
+
+  it('keeps nothing of a source the person lost, also while it is asked for again', async () => {
+    let lost = false;
+    const { client, listOwnedViews } = views(() => ({ tags: TAGS, lost }));
+    const record = await shown(client);
+    await userEvent.click(screen.getAllByRole('button', { name: /^Delete / })[0] as HTMLElement);
+    expect(screen.getByRole('dialog', { name: 'Delete “View 1” from “Case 1”?' })).toBeTruthy();
+    let release = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    const answer = listOwnedViews.getMockImplementation();
+    listOwnedViews.mockImplementationOnce(async (page, signal) => {
+      await waiting;
+      return answer!(page, signal);
+    });
+    lost = true;
+    await record.drop();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Case [12]|View [12]/);
+    await act(async () => release());
+    expect(await screen.findByText(NO_VIEWS)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps a note typed for a delete while its row is covered', async () => {
+    const { client } = views(() => ({ tags: TAGS }));
+    const record = await shown(client);
+    await userEvent.click(screen.getAllByRole('button', { name: /^Delete / })[0] as HTMLElement);
+    await userEvent.type(within(screen.getByRole('dialog')).getByRole('textbox'), 'Saved twice');
+    await record.change(undefined);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await record.change(TAGS);
+    expect((within(screen.getByRole('dialog')).getByRole('textbox') as HTMLTextAreaElement).value).toBe('Saved twice');
+  });
+});
+

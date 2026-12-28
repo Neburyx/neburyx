@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ApiClientProvider } from '../api/client-context.js';
 import { ClientStateProvider } from '../state/context.js';
 import { RestoreConfirm } from './restore-confirm.js';
+import { heldRecord, TAGS } from '../access/held-kit.js';
+import { intentOf } from '../investigations-page/restore-intent.js';
 import type { ApiClient } from '../api/client.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
 import { result } from '../state/test-data.js';
@@ -35,7 +37,7 @@ function restoredRead(version: number): ReturnType<NonNullable<ApiClient['getInv
   return Promise.resolve({ ok: true as const, value: { investigation: SERVED_INVESTIGATION, draft: drafted(version), save: { state: 'saved' as const, savedAt: SAVED_AT } } });
 }
 
-function shown(overrides: Partial<ApiClient> = {}) {
+function shown(overrides: Partial<ApiClient> = {}, at: unknown = undefined) {
   const server = viewsServer([namedView(3, { name: 'Shared device ring' }), namedView(2), namedView(1)]);
   const restored: number[] = [];
   const base = clientWith({ me: me(), sources: [source('demo', { alias: 'fincrime' })] });
@@ -53,7 +55,7 @@ function shown(overrides: Partial<ApiClient> = {}) {
   });
   const slots = createSlotRegistry();
   registerBuiltInSlots(slots);
-  renderApp(`/explore/${INVESTIGATION_ID}`, parts.client, parts.state, slots);
+  renderApp({ pathname: `/explore/${INVESTIGATION_ID}`, state: at }, parts.client, parts.state, slots);
   return { ...parts, restored };
 }
 
@@ -231,6 +233,22 @@ describe('the confirm of a restore', () => {
     await waitFor(() => expect(parts.state.loadedGraph().nodes.map((node) => node.ref.stableId)).toEqual(['A', 'B']));
     expect(restored).toHaveLength(1);
     expect(parts.state.investigation.getState().id).toBe(INVESTIGATION_ID);
+  });
+});
+
+describe('the confirm of a restore opened from the Saved views tab, when the source is covered', () => {
+  it.each([
+    ['has no tag', async (record: ReturnType<typeof heldRecord>) => record.change(undefined)],
+    ['cannot be asked about', async (record: ReturnType<typeof heldRecord>) => (record.fail(), record.readAgain())],
+  ])('does not name the view while the source %s', async (_name, lose) => {
+    const parts = shown({}, intentOf({ id: namedView(3).id, name: 'Shared device ring' }));
+    const record = heldRecord(parts.state, { sourceId: 'demo' });
+    await screen.findByRole('dialog', { name: 'Replace your draft?' });
+    await lose(record);
+    expect(document.body.textContent).not.toContain('Shared device ring');
+    record.restore();
+    await record.change(TAGS);
+    expect(document.body.textContent).toContain('Shared device ring');
   });
 });
 

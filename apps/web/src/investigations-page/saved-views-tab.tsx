@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { OwnedView } from '@neburyx/contracts';
 import { DeleteViewDialog } from '../views/delete-view-dialog.js';
 import type { RemoveOutcome } from '../views/view-list.js';
@@ -12,6 +12,8 @@ import { VIEW_DELETE_ACTION, deleteViewLabel, viewsReadOnlyReason, COLUMN_SOURCE
 import { intentOf } from './restore-intent.js';
 import { NO_VIEW_LEFT, useOwnedViews } from './use-owned-views.js';
 import { VIEWS_LOADING } from '../views/copy.js';
+import { bySource, useSavedRows } from '../access/list-held.js';
+import { CoveredRow } from './investigations-table.js';
 import { READING_AGAIN } from '../waiting-copy.js';
 import { TableShape, WaitingLine } from '../waiting.js';
 import { useViewOnlyWhenProvided } from '../shell/shell-data.js';
@@ -34,6 +36,17 @@ export function SavedViewsTab({ onCount, onInvalidated }: {
   const [deleting, setDeleting] = useState<OwnedView | undefined>(undefined);
   const reasonId = useId();
   const deleteButton = useRef<HTMLButtonElement | null>(null);
+  /** What was typed in the delete dialog, kept while its row is covered. */
+  const typed = useRef('');
+  const sources = useMemo(() => state.items?.map((view) => view.investigation), [state.items]);
+  const { mayDraw, reread } = useSavedRows(sources, retry);
+  // the dialog names the view and its investigation, so it says what the row says now and stands only while the row may be drawn
+  const asked = deleting === undefined ? undefined : state.items?.find((view) => view.id === deleting.id);
+  const gone = deleting !== undefined && !state.loading && asked === undefined;
+
+  useEffect(() => {
+    if (gone) setDeleting(undefined);
+  }, [gone]);
 
   useEffect(() => {
     if (state.focusId === undefined) return;
@@ -57,10 +70,12 @@ export function SavedViewsTab({ onCount, onInvalidated }: {
   };
 
   const items = state.items;
+  // a total counts rows that may not be shown, so none is said while any is covered
+  const covered = items?.some((view) => !mayDraw(view.investigation)) === true;
   return (
     <div className="investigations-views">
       <p role="status" className="investigations-status">
-        {state.note ?? (items === undefined ? (state.failure === undefined ? VIEWS_LOADING : '') : items.length === 0 ? '' : state.count === undefined ? '' : showing(items.length, state.count))}
+        {state.note ?? (items === undefined ? (state.failure === undefined ? VIEWS_LOADING : '') : items.length === 0 || state.count === undefined || covered ? '' : showing(items.length, state.count))}
       </p>
       {state.failure === undefined ? null : (
         <div className="investigations-failure">
@@ -111,7 +126,7 @@ export function SavedViewsTab({ onCount, onInvalidated }: {
                 </tr>
               </thead>
               <tbody>
-                {items.map((view) => (
+                {bySource(items, (view) => view.investigation.sourceId, (view) => mayDraw(view.investigation)).map(({ row: view, covered }) => covered !== undefined ? <CoveredRow key={`covered:${covered.sourceId}`} columns={6} name={covered.rows[0]?.investigation.sourceAlias} onRetry={reread} /> : (
                   <tr key={view.id}>
                     <td>
                       {view.name}
@@ -140,6 +155,7 @@ export function SavedViewsTab({ onCount, onInvalidated }: {
                           disabled={viewOnly || view.investigation.status !== 'open'}
                           onClick={(event) => {
                             deleteButton.current = event.currentTarget;
+                            typed.current = '';
                             setDeleting(view);
                           }}
                         >
@@ -160,12 +176,13 @@ export function SavedViewsTab({ onCount, onInvalidated }: {
         </>
       )}
       <p className="investigations-footnote">{VIEWS_FOOTNOTE}</p>
-      {deleting === undefined || viewOnly ? null : (
+      {asked === undefined || !mayDraw(asked.investigation) || viewOnly ? null : (
         <DeleteViewDialog
-          title={deleteViewFromTitle(deleting.name, deleting.investigation.title)}
-          send={(note) => remove(deleting, note)}
+          title={deleteViewFromTitle(asked.name, asked.investigation.title)}
+          typed={typed}
+          send={(note) => remove(asked, note)}
           onDeleted={() => {
-            removeRow(deleting.id, VIEW_DELETED);
+            removeRow(asked.id, VIEW_DELETED);
           }}
           onChangedElsewhere={() => setNote(RENAME_CONFLICT)}
           onGone={() => setNote(VIEW_ALREADY_DELETED)}

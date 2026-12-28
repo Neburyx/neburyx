@@ -1354,8 +1354,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       const query = viewListQuerySchema.safeParse(request.query);
       if (!query.success) throw new AppError('INVALID_REQUEST');
       const principal = principalOf(request);
-      const answer = await ownedViews.list({ principal: principal, limit: query.data.limit, cursor: query.data.cursor });
-      return ownedViewListResponseSchema.parse(answer);
+      const listed = await keepingDecisions(async () => {
+        const found = await ownedViews.list({ principal: principal, limit: query.data.limit, cursor: query.data.cursor });
+        return { ...found, items: found.items.map((view) => ({ ...view, investigation: { ...view.investigation, ...answerTagsFor(principal, view.investigation.sourceId) } })) };
+      });
+      return ownedViewListResponseSchema.parse(listed);
     });
 
     app.get('/v1/investigations/:id/views', { exposeHeadRoute: false, config: { permission: 'principal' } }, async (request) => {

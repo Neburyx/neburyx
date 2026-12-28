@@ -1,5 +1,5 @@
 import { notesSchema, MAX_NOTES_LENGTH } from '@neburyx/contracts';
-import { useId, useState } from 'react';
+import { useId, useState, type RefObject } from 'react';
 import type { ApiFailure } from '../api/client.js';
 import { ConfirmDialog } from '../lifecycle/confirm-dialog.js';
 import { messageOf } from '../lifecycle/status-flow.js';
@@ -9,6 +9,8 @@ import { DELETE_VIEW, DELETE_VIEW_TEXT, DELETING_VIEW, FREE_TEXT_HINT, NOTE_LABE
 
 export interface DeleteViewDialogProps {
   readonly title: string;
+  /** Holds what was typed, for a dialog that is taken away and drawn again. */
+  readonly typed?: RefObject<string> | undefined;
   /** Sends the delete with the note, or `null` when none was typed. */
   readonly send: (note: string | null) => Promise<RemoveOutcome>;
   readonly onDeleted: () => void;
@@ -22,8 +24,8 @@ export interface DeleteViewDialogProps {
 const charactersIn = (text: string): number => Array.from(text).length;
 
 /** The confirm that asks before a named view is deleted, with a note, kept with the view, that says why. A failure that can be tried again keeps the dialog and the typed note. */
-export function DeleteViewDialog({ title, send, onDeleted, onChangedElsewhere, onGone, onClose }: DeleteViewDialogProps) {
-  const [note, setNote] = useState('');
+export function DeleteViewDialog({ title, typed, send, onDeleted, onChangedElsewhere, onGone, onClose }: DeleteViewDialogProps) {
+  const [note, setNote] = useState(typed?.current ?? '');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | undefined>(undefined);
   const hintId = useId();
@@ -71,7 +73,10 @@ export function DeleteViewDialog({ title, send, onDeleted, onChangedElsewhere, o
     >
       <p>{DELETE_VIEW_TEXT}</p>
       <label htmlFor={fieldId}>{NOTE_LABEL}</label>
-      <textarea id={fieldId} rows={3} value={note} aria-invalid={problem === undefined ? undefined : true} aria-describedby={`${hintId}${problem === undefined ? '' : ` ${problemId}`}`} onChange={(event) => setNote(event.target.value)} />
+      <textarea id={fieldId} rows={3} value={note} aria-invalid={problem === undefined ? undefined : true} aria-describedby={`${hintId}${problem === undefined ? '' : ` ${problemId}`}`} onChange={(event) => {
+        setNote(event.target.value);
+        if (typed !== undefined) typed.current = event.target.value;
+      }} />
       <p id={hintId} className="rename-hint">
         {FREE_TEXT_HINT}
       </p>

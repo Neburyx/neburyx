@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { INVESTIGATION_STATUSES, codePoints, draftSchema, holdsNoNulOrLoneSurrogate, investigationSaveSchema, investigationTitleSchema, mappingChangeSchema, notesSchema } from './investigations.js';
 import { accessTagSchema, draftBasisSchema } from './graph.js';
+import { answerTagFields } from './answer-tags.js';
 
 /** The longest name of a named view, in characters (the database checks the same limit). */
 export const MAX_VIEW_NAME_LENGTH = 120;
@@ -69,7 +70,7 @@ export type ViewListResponse = z.infer<typeof viewListResponseSchema>;
 export const ownedViewSchema = z.strictObject({
   id: z.uuid(),
   name: viewNameSchema,
-  investigation: z.strictObject({ id: z.uuid(), title: investigationTitleSchema, sourceId: z.string().min(1), sourceAlias: z.string().min(1), status: z.enum(INVESTIGATION_STATUSES) }),
+  investigation: z.strictObject({ id: z.uuid(), title: investigationTitleSchema, sourceId: z.string().min(1), sourceAlias: z.string().min(1), status: z.enum(INVESTIGATION_STATUSES), ...answerTagFields }),
   savedBy: viewAuthorSchema,
   createdAt: z.iso.datetime(),
   version: versionSchema,

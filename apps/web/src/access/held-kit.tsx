@@ -24,12 +24,13 @@ export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 
   let tags: HeldUnder | undefined = TAGS;
   let secondTags: HeldUnder | undefined = TAGS;
   let readable = true;
+  let listed = true;
   let access = ACCESS;
   let reads = 0;
   let waiting: Promise<void> | undefined;
   const record = (): MeResponse => ({
     ...me({ identityMode }),
-    sources: [
+    sources: !listed ? [] : [
       under({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true, ...(restricted ? { reusable: false, access } : accessed ? { access } : {}) }, tags),
       ...(second === undefined ? [] : [under({ sourceId: second, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true }, secondTags)]),
     ],
@@ -81,6 +82,11 @@ export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 
     /** The access tag the record gives from the next reading. */
     moveAccess(next: string): void {
       access = next;
+    },
+    /** Takes every source from the record, as a lost grant does. */
+    async drop(): Promise<void> {
+      listed = false;
+      await readAgain();
     },
     fail(): void {
       readable = false;

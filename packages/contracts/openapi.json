@@ -54131,6 +54131,17 @@
                         "closed",
                         "archived"
                       ]
+                    },
+                    "allowanceTag": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "sourceTag": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$"
+                    },
+                    "reusable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
