@@ -81,7 +81,7 @@ describe('what the application’s own answers say of their source to a signed-i
 });
 
 describe('a replay after something of the source was hidden', () => {
-  it('says what its first answer was made under, which /v1/me no longer says', async () => {
+  it('says what its first answer was made under, which /v1/me no longer says, and that it cannot be kept now', async () => {
     let hidden: readonly string[] = [];
     const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) });
     const person = await started({ policy: hidingPolicy(() => hidden), declaredTypesOf });
@@ -92,8 +92,8 @@ describe('a replay after something of the source was hidden', () => {
     const after = await person.me();
 
     expect([again.pack.replayed, again.file.replayed]).toEqual([true, true]);
-    expect(tagsIn(again.pack.made)).toEqual(before);
-    expect(tagsIn(again.file.made)).toEqual(before);
+    expect(tagsIn(again.pack.made)).toEqual({ ...before, reusable: false });
+    expect(tagsIn(again.file.made)).toEqual({ ...before, reusable: false });
     expect(tagsIn(first.pack.made)).toEqual(before);
     expect(after.allowanceTag).not.toBe(before.allowanceTag);
     expect(after.reusable).toBe(false);
