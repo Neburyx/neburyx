@@ -284,15 +284,28 @@ describe('an idempotent pattern run', () => {
 });
 
 describe('what a run says of its source to a signed-in person', () => {
-  it('is what the first answer said on a replay made after the source was pointed elsewhere', async () => {
-    const mapping = patternMappingOf();
-    const before = await started({ mapping, rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => 1 });
+  it('is what the first answer said on a replay, not what the application that sends it would say', async () => {
+    // each start of the test application makes its texts with a key of its own, so a text made again would differ
+    const before = await started({ rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => 1 });
     const first = patternRunResponseSchema.parse((await post(before.app, request())).json());
-    const repointed = { ...mapping, sources: mapping.sources.map((source) => ({ ...source, database: 'elsewhere' })) };
-    const after = await started({ mapping: repointed, grantsVersion: () => 1, store: before.store });
+    const after = await started({ grantsVersion: () => 1, store: before.store });
     const replay = await post(after.app, request());
     expect(replay.headers['idempotent-replay']).toBe('true');
     expect(replay.json()).toEqual(first);
+    await before.app.close();
+    await after.app.close();
+  });
+
+  it('is nothing for a key repeated after the source was pointed elsewhere: CONFLICT, and no source is read', async () => {
+    const mapping = patternMappingOf();
+    const before = await started({ mapping, rows: [oneStepRow('W-1', 'W-2')], grantsVersion: () => 1 });
+    expect((await post(before.app, request())).statusCode).toBe(200);
+    const repointed = { ...mapping, sources: mapping.sources.map((source) => ({ ...source, database: 'elsewhere' })) };
+    const after = await started({ mapping: repointed, grantsVersion: () => 1, store: before.store });
+    const repeat = await post(after.app, request());
+    expect({ status: repeat.statusCode, code: codeOf(repeat) }).toEqual({ status: 409, code: 'CONFLICT' });
+    expect(repeat.body).not.toMatch(/W-1|W-2/);
+    expect(after.executor.calls).toEqual([]);
     await before.app.close();
     await after.app.close();
   });
@@ -398,9 +411,9 @@ describe('an idempotent pattern run of a person a type is hidden from', () => {
     const mapping = patternMappingOf();
     const store = memoryAppStore();
     const finish = store.finishIdempotent.bind(store);
-    store.finishIdempotent = (userId, key, statusCode, response, denied) => {
+    store.finishIdempotent = (userId, key, claim, statusCode, response, denied) => {
       const run = response as { readonly count?: { readonly scope: string } };
-      return finish(userId, key, statusCode, options.countUnknown === true && run.count !== undefined ? { ...run, count: { quality: 'unknown', scope: run.count.scope } } : response, denied);
+      return finish(userId, key, claim, statusCode, options.countUnknown === true && run.count !== undefined ? { ...run, count: { quality: 'unknown', scope: run.count.scope } } : response, denied);
     };
     const answer = (call: ExecuteCall): Promise<ExecuteOutcome> => {
       if (call.templateId === 'pattern') return Promise.resolve({ status: 'rows', rows: [oneStepRow('W-1', 'W-2')] });
