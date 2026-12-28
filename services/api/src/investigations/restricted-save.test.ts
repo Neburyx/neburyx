@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { AGGREGATE_PRESENCE_ID, AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import type { Seams } from '../seams/seams.js';
+import { AdapterError } from '../sources/errors.js';
 import type { Hidden } from '../testing/hidden-types-fixtures.js';
-import { documentsOf, graphOf, mappingFor, saved, signedIn, started, VOCABULARIES, type Options } from '../testing/reopen-rig.js';
+import { documentsOf, graphOf, HIDDEN_ID, mappingFor, saved, signedIn, started, VOCABULARIES, type Options } from '../testing/reopen-rig.js';
 
 type Words = (typeof VOCABULARIES)[number];
 type Draft = InvestigationResponse['draft'];
@@ -54,6 +55,34 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     const work = await saved(words);
     return { work, ...(await on(work, words, restriction, options)) };
   }
+
+  /** The source cannot run a read that asks for the record of this ID. */
+  const unreadable = (id: string): Options => ({
+    readBy: (call) => ((call.parameters['refs'] as readonly { readonly stableId: string }[]).some((ref) => ref.stableId === id) ? Promise.reject(new AdapterError('READ_FAILED')) : undefined),
+  });
+
+  it('opens and saves their work where one record of it cannot be read, shows them none of it and keeps it', async () => {
+    const { work, app, read, save } = await restricted(unreadable('P-2'));
+    const from = await read();
+    expect(from.draft.layout.nodes.map((node) => node.id).sort()).toEqual(['I-1', 'P-1']);
+    expect(from.draft.queryContext.loaded.edges.filter((edge) => edge.to.id === 'P-2')).toEqual([]);
+    expect((await save(from)).statusCode).toBe(200);
+    expect(await whole(work, words).then(holds)).toEqual(holds(work.before.draft));
+    await app.close();
+  });
+
+  it('answers where a record of the hidden type cannot be read as it answers over a source without it', async () => {
+    const work = await saved(words);
+    const failing = await on(work, words, restriction, unreadable(HIDDEN_ID));
+    const without = await on(work, words, restriction, { graph: new Map([...graphOf(words)].filter(([id]) => id !== HIDDEN_ID)) });
+    const [from, other] = [await failing.read(), await without.read()];
+    expect(from).toEqual(other);
+    const [answer, expected] = [await failing.save(from), await without.save(other)];
+    expect([answer.statusCode, expected.statusCode]).toEqual([200, 200]);
+    expect(answer.json()).toEqual(expected.json());
+    await failing.app.close();
+    await without.app.close();
+  });
 
   it('keeps everything they were not shown, as it was, and lets two saves in a row through', async () => {
     const { work, app, read, save } = await restricted();

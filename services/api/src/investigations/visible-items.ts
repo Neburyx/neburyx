@@ -61,6 +61,8 @@ const UNREADABLE_RECORD: ReadonlySet<string> = new Set(['unreadable-node', 'unre
 interface ReferenceReads {
   readonly judgedUnder?: string;
   readonly unreadableIsNoAnswer?: boolean;
+  /** That a record that cannot be read counts as one that did not come back, and the others are read all the same. */
+  readonly unreadableIsNotBack?: boolean;
   /** The action a refusal of the source is recorded under, where the route that asks has one of its own. */
   readonly auditAction?: string;
   /** The mask the entities that come back are wanted under; absent, the person's own reads'. */
@@ -213,9 +215,10 @@ async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | '
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = call.signal === undefined ? deadline : AbortSignal.any([deadline, call.signal]);
   let busy: AppError | undefined;
+  let unreadable: AppError | undefined;
   for (let chunk = queue[0]; chunk !== undefined; chunk = queue[0]) {
     if (call.signal?.aborted === true) throw new RequestCancelled();
-    if (deadline.aborted) return { failure: busy ?? new CheckOutOfTime('QUERY_TIMEOUT', { timeoutMs }) };
+    if (deadline.aborted) return { failure: busy ?? unreadable ?? new CheckOutOfTime('QUERY_TIMEOUT', { timeoutMs }) };
     try {
       const request = { sourceId, ...(call.mask === undefined ? {} : { mask: call.mask }), entities: chunk.entities, edges: chunk.stored, aggregates: chunk.aggregates, derived: chunk.derived };
       const { nodes: found, missing } = await deps.readRefs.read({ traceId, principal, request, signal, countRate: false, plannedFrom, presenceOnly: true });
@@ -229,6 +232,18 @@ async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | '
     } catch (error) {
       // the deadline or the client cut the read: the top of the loop tells which
       if (error instanceof RequestCancelled && signal.aborted) continue;
+      if (call.unreadableIsNotBack === true && error instanceof AppError && UNREADABLE_RECORD.has(error.reason ?? '')) {
+        unreadable = error;
+        busy = undefined;
+        // one record refuses every read that asks for it: the chunk is halved until it is asked alone
+        if (sizeOf(chunk) > 1) queue.splice(0, 1, ...halvesOf(chunk));
+        else {
+          for (const ref of chunk.entities) gone.add(entityKey(ref.entityType, ref.stableId));
+          for (const ref of [...chunk.stored, ...chunk.aggregates, ...chunk.derived]) goneEdges.add(refKey(ref));
+          queue.shift();
+        }
+        continue;
+      }
       if (!(error instanceof AppError) || !(UNCHECKABLE.has(error.code) || (call.unreadableIsNoAnswer === true && UNREADABLE_RECORD.has(error.reason ?? '')))) throw error;
       if (error.code === 'SOURCE_BUSY') {
         busy = error;
@@ -247,7 +262,8 @@ async function readAgain(deps: VisibleItemsDeps, call: Omit<SeenCall, 'sets' | '
 export function createVisibleItems(deps: VisibleItemsDeps): (call: SeenCall) => Promise<readonly StillSeen[]> {
   return async (call) => {
     const sets = call.sets.map((items) => referencesOf(call.sourceId, items));
-    const read = await readAgain(deps, call, together(sets));
+    // a person's own work opens and saves although one record of it cannot be read
+    const read = await readAgain(deps, { ...call, unreadableIsNotBack: true }, together(sets));
     if ('failure' in read) {
       call.onUnchecked?.(read.failure);
       return sets.map(() => 'withheld');
@@ -328,7 +344,7 @@ const UNREACHABLE = new Set(['SOURCE_UNAVAILABLE', 'SOURCE_BUSY']);
  * As `createVisibleItems`, for copies that hold references and no documents: for each, whether everything it holds still comes back. A copy that holds something of another source, or more than the limits, is `unchecked` and is not read; one that
  * holds no reference is `unchecked` too, since nothing was read for it. The limits are those of one copy; with `oneRecord`, more copies than the record may hold reject the call with nothing read.
  */
-export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & Omit<ReferenceReads, 'unreadableIsNoAnswer'> & { readonly copies: readonly StoredElements[]; readonly oneRecord?: { readonly mostCopies: number }; readonly onRead?: (nodes: readonly GraphNode[]) => void }) => Promise<readonly StoredCheckResult[]> {
+export function createReferenceCheck(deps: VisibleItemsDeps): (call: Omit<SeenCall, 'sets'> & Omit<ReferenceReads, 'unreadableIsNoAnswer' | 'unreadableIsNotBack'> & { readonly copies: readonly StoredElements[]; readonly oneRecord?: { readonly mostCopies: number }; readonly onRead?: (nodes: readonly GraphNode[]) => void }) => Promise<readonly StoredCheckResult[]> {
   return async (call) => {
     // before the references are made distinct: the same element of another source would be lost in one of this source
     const held = call.copies.map((copy) => ([...copy.entities, ...copy.relationships, ...copy.relationships.flatMap(endsOf)].some((ref) => ref.sourceId !== call.sourceId) ? undefined : referencesIn(copy)));

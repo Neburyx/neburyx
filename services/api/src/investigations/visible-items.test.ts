@@ -177,6 +177,22 @@ describe('the stored items read again for a person something is hidden from', ()
     await expect(asked(items(2))).rejects.toMatchObject({ code });
   });
 
+  it.each(['unreadable-node', 'unreadable-edge', 'read-failed', 'read-cut'] as const)('count a record whose read is refused as %s as one that did not come back, and no other', async (reason) => {
+    const asks = (call: ReadRefsCall) => call.request.entities.some((ref) => ref.stableId === 'P-3') || call.request.edges.some((ref) => 'stableId' in ref && ref.stableId === 'k2');
+    const { asked, failures } = reader((call) => (asks(call) ? Promise.reject(new AppError('INTERNAL_ERROR', undefined, reason)) : Promise.resolve(NOTHING_MISSING)));
+    const seen = await asked(items(8, storedEdges(4)));
+    if (seen === undefined || seen === 'withheld') throw new Error('the source answered');
+    expect(nodesOf(8).filter(({ id }) => !seen.entity('person', id))).toEqual([node('P-3')]);
+    expect(storedEdges(4).filter(({ id }) => !seen.edge({ t: 'KNOWS', id, from: node('P-0'), to: node('P-1') })).map(({ id }) => id)).toEqual(['k2']);
+    expect(failures).toEqual([]);
+  });
+
+  it('are withheld as the source’s failure where the deadline passes while no record can be read', async () => {
+    const { asked, failures } = reader(() => new Promise((_resolve, reject) => setTimeout(() => reject(new AppError('INTERNAL_ERROR', undefined, 'read-failed')), 4)), { timeoutMs: 10 });
+    expect(await asked(items(MAX_READ_REFS))).toBe('withheld');
+    expect(failures.map((failure) => [failure.reason, ranOutOfTime(failure)])).toEqual([['read-failed', false]]);
+  });
+
   it('are withheld when the deadline passes during a read', async () => {
     const { asked, failures } = reader((call) => new Promise((_resolve, reject) => call.signal?.addEventListener('abort', () => reject(new RequestCancelled()))), { timeoutMs: 5 });
     expect(await asked(items(2))).toBe('withheld');
