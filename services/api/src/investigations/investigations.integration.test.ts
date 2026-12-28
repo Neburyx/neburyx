@@ -20,6 +20,7 @@ import type { ExecuteOutcome } from '../gate/executor.js';
 import { TestExecutor } from '../testing/gate.js';
 import { withOnlineIndexes } from '../testing/search-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
+import { lookupAnswer } from '../testing/held-elements.js';
 import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -58,8 +59,11 @@ function openStore(database: TestDatabase): AppStore {
 async function appOn(database: TestDatabase, appMapping = mapping, answer: ExecuteOutcome | (() => Promise<ExecuteOutcome>) = entityRows(WIDGET), wrap: (store: AppStore) => AppStore = (store) => store, seams?: Seams, declaredTypesOf?: DeclaredTypesOf) {
   const store = wrap(openStore(database));
   const data = typeof answer === 'function' ? answer : () => Promise.resolve(answer);
-  const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), data));
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate: testSourceGate(appMapping, { executor }).gate, ...(seams === undefined ? {} : { seams }), ...(declaredTypesOf === undefined ? {} : { declaredTypesOf }) });
+  // the check of stored elements asks for several in one read, which answers a row for each with the position of its reference
+  const executor = new TestExecutor(withOnlineIndexes(mapping.sources[0] ?? (() => { throw new Error('the mapping has no source'); })(), async (call) => (await lookupAnswer(call, appMapping, data)) ?? data()));
+  // the gate decides under the policy the routes decide under, as in the running server: a read planned under another view is refused
+  const gate = testSourceGate(appMapping, { executor, ...(seams === undefined ? {} : { seams }), ...(declaredTypesOf === undefined ? {} : { declaredTypesOf }) }).gate;
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping: appMapping, gate, ...(seams === undefined ? {} : { seams }), ...(declaredTypesOf === undefined ? {} : { declaredTypesOf }) });
   return { app, store, executor };
 }
 
