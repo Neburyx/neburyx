@@ -85,6 +85,9 @@ interface Call {
   readonly onRefused: (refused: RefusedReplay) => void;
 }
 
+/** A stored answer says whether it could be kept when it was made; where a type is hidden from the person now, it cannot. */
+const keptByNone = (body: unknown): unknown => (typeof body === 'object' && body !== null && 'reusable' in body ? { ...body, reusable: false } : body);
+
 type Replay = Extract<IdempotencyStart, { outcome: 'replay' }>;
 
 async function replayed(call: Call, started: Replay, decision: Decision, policyVersion: string): Promise<Answer> {
@@ -132,7 +135,7 @@ async function replayed(call: Call, started: Replay, decision: Decision, policyV
   await call.onReplay?.();
   // an answer that held a refusal beside its data records it again
   if (started.denied !== undefined) record(started.denied);
-  return answer;
+  return restriction === undefined || refusal ? answer : { ...answer, body: keptByNone(answer.body) };
 }
 
 /**

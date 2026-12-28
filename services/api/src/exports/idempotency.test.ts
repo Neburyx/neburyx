@@ -289,6 +289,13 @@ describe('a repeated request of a person the source’s decision hides a type fr
     expect(shown).not.toHaveBeenCalled();
   });
 
+  it('says of a stored success that could be kept when it was made that it cannot be kept now', async () => {
+    const kept = { outcome: 'replay' as const, statusCode: 200, response: { reusable: true, kept: 200 }, policyVersion: 'none' };
+    const held = { ...deps(kept), policy: hiding, declaredTypesOf };
+    await expect(runOnce(held, { ...call(), shownUnderRestriction: async () => true }, never, () => undefined)).resolves.toMatchObject({ body: { reusable: false, kept: 200 } });
+    await expect(runOnce(deps(kept), call(), never, () => undefined)).resolves.toMatchObject({ body: { reusable: true } });
+  });
+
   it('asks nothing of a person nothing is hidden from', async () => {
     const shown = vi.fn(async () => false);
     await expect(runOnce(deps(stored(200)), { ...call(), shownUnderRestriction: shown }, never, () => undefined)).resolves.toMatchObject({ replayed: true });
