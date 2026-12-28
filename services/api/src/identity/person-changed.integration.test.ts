@@ -321,6 +321,9 @@ describe('the AI answers of a person who changes while one is made', () => {
   it('send the model nothing more of an assistant turn, keep nothing of it and close it as refused', async () => {
     const of = await withModel();
     const threads = async () => (await of.installation.sql('SELECT id FROM assistant_turns')).length;
+    // the turn rows of one request, found through the run of its own trace
+    const rowsOf = async (answer: LightMyRequestResponse) =>
+      (await of.installation.sql('SELECT t.id FROM assistant_turns t JOIN assistant_runs r ON r.id = t.run_id WHERE r.trace_id = $1', [String(answer.headers['x-trace-id'])])).length;
     const turn = async () => {
       of.stub.script(ROUTE_TO_W1, DONE, ANSWER);
       return of.call(turnOf(of));
@@ -338,16 +341,21 @@ describe('the AI answers of a person who changes while one is made', () => {
       expect(of.stub.bodies.length, change).toBe(sent + 1);
       expect(await closingOf(of, answer), change).toEqual([CLOSED[change]]);
       await of.restore();
-      // records are written in the order they were queued, so once the row of a later turn is there nothing of the refused one is still to come
-      expect((await turn()).statusCode).toBe(200);
+      // records are written in the order they were queued, so once the later turn's own row is there nothing of the refused one is still to come
+      const later = await turn();
+      expect(later.statusCode).toBe(200);
+      await vi.waitFor(async () => expect(await rowsOf(later), change).toBe(1));
       kept += 1;
-      await vi.waitFor(async () => expect(await threads(), change).toBe(kept));
+      expect([await rowsOf(answer), await threads()], change).toEqual([0, kept]);
     }
   });
 
   it('keep no reply text and no answered turn of an assistant turn whose access changed as it was being closed', async () => {
     const of = await withModel();
     const threads = async () => (await of.installation.sql('SELECT id FROM assistant_turns')).length;
+    // the turn rows of one request, found through the run of its own trace
+    const rowsOf = async (answer: LightMyRequestResponse) =>
+      (await of.installation.sql('SELECT t.id FROM assistant_turns t JOIN assistant_runs r ON r.id = t.run_id WHERE r.trace_id = $1', [String(answer.headers['x-trace-id'])])).length;
     const replies = async (answer: LightMyRequestResponse) =>
       (await of.installation.sql('SELECT c.reply_text FROM assistant_run_calls c JOIN assistant_runs r ON r.id = c.run_id WHERE r.trace_id = $1 AND c.reply_text IS NOT NULL', [String(answer.headers['x-trace-id'])])).length;
     const turn = async () => {
@@ -360,7 +368,7 @@ describe('the AI answers of a person who changes while one is made', () => {
       const answer = await turn();
       expect(answer.statusCode, answer.body).toBe(200);
       kept += 1;
-      await vi.waitFor(async () => expect(await threads()).toBe(kept));
+      await vi.waitFor(async () => expect(await rowsOf(answer)).toBe(1));
       return answer;
     };
     const given = await later();
@@ -372,7 +380,7 @@ describe('the AI answers of a person who changes while one is made', () => {
       expect(shapeOf(answer), `${change}: ${answer.body}`).toEqual(USUAL[change]);
       await of.restore();
       await later();
-      expect(await replies(answer), change).toBe(0);
+      expect([await replies(answer), await rowsOf(answer), await threads()], change).toEqual([0, 0, kept]);
     }
   });
 
