@@ -78,8 +78,16 @@ export interface SummaryRunStore {
   close(): Promise<void>;
 }
 
+/** One connection of the pool, held for a write that asks something once it has it. */
+export interface SummaryClient {
+  query(text: string, values: readonly unknown[]): Promise<{ readonly rowCount?: number | null }>;
+  /** `destroy` closes the connection instead of giving it back to the pool. */
+  release(destroy?: boolean): void;
+}
+
 export interface SummaryPool {
   query(text: string, values: readonly unknown[]): Promise<{ readonly rowCount?: number | null }>;
+  connect(): Promise<SummaryClient>;
   end(): Promise<void>;
   on(event: 'error', listener: () => void): unknown;
 }
@@ -114,10 +122,10 @@ export function createPgSummaryRunStore(context: StoreContext, deps: Deps = defa
   pool.on('error', context.onConnectionError);
   let closing: Promise<void> | undefined;
 
-  async function write(text: string, values: readonly unknown[], rows?: number): Promise<number> {
+  async function write(text: string, values: readonly unknown[], rows?: number, on: Pick<SummaryPool, 'query'> = pool): Promise<number> {
     let count: number;
     try {
-      const result = await pool.query(text, values);
+      const result = await on.query(text, values);
       count = result.rowCount ?? 0;
     } catch {
       // the driver's error can hold the failing row, so only a fixed error leaves the store
@@ -128,6 +136,25 @@ export function createPgSummaryRunStore(context: StoreContext, deps: Deps = defa
     return count;
   }
 
+  /** A write of a text takes its connection first and asks on it, so that nothing is waited for between the look and the statement. */
+  async function holding<T>(work: (client: SummaryClient) => Promise<T>): Promise<T> {
+    let client: SummaryClient;
+    try {
+      client = await pool.connect();
+    } catch {
+      throw new SummaryRunStoreError();
+    }
+    let failed = true;
+    try {
+      const made = await work(client);
+      failed = false;
+      return made;
+    } finally {
+      // a connection whose statement failed is not used again, as the pool treats one of its own statements
+      client.release(failed);
+    }
+  }
+
   return {
     async begin(run) {
       await write(INSERT_RUN, [run.id, run.actorId, run.investigationId ?? null, run.sourceId, run.traceId, run.startedAt, JSON.stringify(run.settings)]);
@@ -136,15 +163,20 @@ export function createPgSummaryRunStore(context: StoreContext, deps: Deps = defa
       await write(INSERT_CALL, [call.runId, call.number, call.startedAt, call.instructionsSha256, call.instructionsText, call.valuesText]);
     },
     async endCall(call) {
-      const replyText = call.mayKeepText === undefined || (await call.mayKeepText()) ? (call.replyText ?? null) : null;
-      await write(UPDATE_CALL, [call.runId, call.number, call.status, call.failureKind ?? null, replyText, call.tokensIn ?? null, call.tokensOut ?? null, call.durationMs, call.unsent === true], 1);
+      const end = (replyText: string | null, on?: SummaryClient) =>
+        write(UPDATE_CALL, [call.runId, call.number, call.status, call.failureKind ?? null, replyText, call.tokensIn ?? null, call.tokensOut ?? null, call.durationMs, call.unsent === true], 1, on);
+      const { mayKeepText, replyText } = call;
+      if (mayKeepText === undefined || replyText === undefined) await end(replyText ?? null);
+      else await holding(async (client) => end((await mayKeepText()) ? replyText : null, client));
     },
     async recordRemovals(removals) {
       if (removals.rejected.length === 0) return;
-      if (removals.mayKeepText !== undefined && !(await removals.mayKeepText())) return;
       const rows = removals.rejected.map((each, position) => [removals.runId, removals.number, position, each.text, each.reason]);
       const places = rows.map((_, row) => '(' + [1, 2, 3, 4, 5].map((column) => '$' + String(row * 5 + column)).join(', ') + ')').join(', ');
-      await write(INSERT_REMOVALS + places + ON_REMOVAL_CONFLICT, rows.flat());
+      const keep = (on?: SummaryClient) => write(INSERT_REMOVALS + places + ON_REMOVAL_CONFLICT, rows.flat(), undefined, on);
+      const { mayKeepText } = removals;
+      if (mayKeepText === undefined) await keep();
+      else await holding(async (client) => void ((await mayKeepText()) && (await keep(client))));
     },
     async finish(runId, outcome, calls, finishedAt) {
       await write(UPDATE_RUN, [runId, outcome, calls, finishedAt], 1);

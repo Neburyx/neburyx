@@ -18,18 +18,22 @@ const CONTEXT: StoreContext = {
   onConnectionError: () => undefined,
 };
 
-function rig(failure?: Error, rowCount = 1) {
+/** `waits` stands for the wait for a connection, which a statement sent to the pool makes too. */
+function rig(failure?: Error, rowCount = 1, waits: () => void = () => undefined) {
+  let held = 0;
   const calls: { text: string; values: readonly unknown[] }[] = [];
   const configs: Record<string, unknown>[] = [];
   const errors: (() => void)[] = [];
   let ended = 0;
+  const send = (text: string, values: readonly unknown[]) => (failure === undefined ? (calls.push({ text, values }), Promise.resolve({ rowCount })) : Promise.reject(failure));
   const pool: SummaryPool = {
-    query: (text, values) => (failure === undefined ? (calls.push({ text, values }), Promise.resolve({ rowCount })) : Promise.reject(failure)),
+    query: (text, values) => (waits(), send(text, values)),
+    connect: () => (waits(), (held += 1), Promise.resolve({ query: send, release: () => void (held -= 1) })),
     end: () => (ended += 1, Promise.resolve()),
     on: (_event, listener) => void errors.push(listener),
   };
   const store = createPgSummaryRunStore(CONTEXT, { createPool: (config) => (configs.push({ ...config }), pool) });
-  return { store, calls, configs, errors, ended: () => ended };
+  return { store, calls, configs, errors, ended: () => ended, held: () => held };
 }
 
 describe('the pg summary run store', () => {
@@ -79,6 +83,17 @@ describe('the pg summary run store', () => {
       [NEW_ID, 1, 'answered', null, null, null, null, 1, false],
       [NEW_ID, 2, 'cancelled', null, null, null, null, 1, true],
     ]);
+  });
+
+  it('asks whether a text may be kept once it holds its connection, so a change while it waited for one keeps none', async () => {
+    let changed = false;
+    const { store, calls, held } = rig(undefined, 1, () => void (changed = true));
+    const mayKeepText = () => Promise.resolve(!changed);
+    await store.endCall({ runId: NEW_ID, number: 1, status: 'answered', replyText: 'REPLY', durationMs: 1, mayKeepText });
+    changed = false;
+    await store.recordRemovals({ runId: NEW_ID, number: 1, rejected: [{ text: 'Removed.', reason: 'name' }], mayKeepText });
+    expect(calls.map((call) => call.values)).toEqual([[NEW_ID, 1, 'answered', null, null, null, null, 1, false]]);
+    expect(held()).toBe(0);
   });
 
   it('writes the sentences a reply lost, each with its reason, in one statement, and nothing for a reply that lost none', async () => {
