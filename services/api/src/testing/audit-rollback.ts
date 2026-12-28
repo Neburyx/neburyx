@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url';
 /** The migrations the rollback script of `docs/audit-storage.md` takes out of the history. */
 export const ROLLED_BACK_MIGRATIONS: readonly string[] = ['0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention', '0042-title-source-and-saved-access', '0043-replayed-refusals'];
 
+/** The migrations of the AI extension the script takes out of its history, so that the next migrate applies them again. */
+export const ROLLED_BACK_EE_MIGRATIONS: readonly string[] = ['0046-agent-run-check-cause'];
+
 /** The one SQL block of `docs/audit-storage.md`: the script an operator runs to go back to the release before. */
 export function auditRollbackScript(): string {
   const document = readFileSync(fileURLToPath(new URL('../../../../docs/audit-storage.md', import.meta.url)), 'utf8');

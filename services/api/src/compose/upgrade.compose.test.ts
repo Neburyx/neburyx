@@ -21,7 +21,7 @@ import { docker, dockerOk, dockerStream } from '../image/docker.js';
 import { planImages } from './image-plan.js';
 import { buildDerivedImage, DEMO_WAIT_SECONDS, demoComposeFile, destroyAll, repository, Stack } from './stack.js';
 import { dirtyTreeRefusal, recordFolder, renderRecord, withExpected, writeRecord, type UpgradeCheck } from './upgrade-record.js';
-import { auditRollbackScript, ROLLED_BACK_MIGRATIONS } from '../testing/audit-rollback.js';
+import { auditRollbackScript, ROLLED_BACK_EE_MIGRATIONS, ROLLED_BACK_MIGRATIONS } from '../testing/audit-rollback.js';
 import { compareRestoredView, compareSavedWork, digestOf, splitReference, type Read, type SavedWork } from './upgrade-saved-work.js';
 
 const FROM = process.env['NEBURYX_UPGRADE_FROM'];
@@ -180,6 +180,33 @@ async function sourceStates(stack: Stack): Promise<ReadonlyMap<string, string>> 
   return new Map(answer.items.map((item) => [item.id, item.state]));
 }
 
+const UNCHECKED_RUN = '0192f000-0000-7000-8000-00000000c0a1';
+
+/** A run of the AI extension ended with a cause the previous release does not know, written as this release stores it; the demo stack turns no AI on to make one. */
+async function storeUncheckedRun(stack: Stack, investigationId: string): Promise<void> {
+  const inserted = await stack.psql(
+    `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, cause, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, step_summary, started_at, deadline_at, ended_at, expires_at, lease_until)
+     SELECT '${UNCHECKED_RUN}', owner_id, id, source_id, false, 'policy', 'mapping', '', 'failed', 'access-unchecked', 1, 1, 1, 1, 1, '[]'::jsonb, now(), now(), now(), now() + interval '1 day', now() FROM investigations WHERE id = '${investigationId}'`,
+    'neburyx_migrate',
+  );
+  expect(inserted.code, inserted.stderr).toBe(0);
+  expect(inserted.stdout).toContain('INSERT 0 1');
+}
+
+/** The run as the previous image's own store reads it, inside its API container, which holds the database URL: that reader refuses a value its release does not know. */
+async function readRunThere(stack: Stack, runId: string): Promise<unknown> {
+  const script = [
+    "import { createPgAgentRunStore } from '/app/ee/ask/dist/agent-run/pg-run-store.js';",
+    "const store = createPgAgentRunStore({ databaseUrl: process.env.DATABASE_URL, poolSize: 1, connectionTimeoutMs: 5000, statementTimeoutMs: 5000, queryTimeoutMs: 5000, newId: () => '', onConnectionError: () => undefined });",
+    'const run = await store.get(process.argv[1]);',
+    'console.log(JSON.stringify({ state: run.state, cause: run.cause }));',
+    'await store.close();',
+  ].join('\n');
+  const read = await stack.compose(['exec', '-T', 'api', 'node', '--input-type=module', '-e', script, runId]);
+  expect(read.code, read.stderr).toBe(0);
+  return JSON.parse(read.stdout.trim()) as unknown;
+}
+
 /** A stack on the previous image with work saved in it. */
 async function previousWithWork(): Promise<{ readonly stack: Stack; readonly id: string; readonly before: SavedWork }> {
   const stack = await demoStack(TAG_PREVIOUS);
@@ -311,6 +338,7 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       expect((await stack.compose(['logs', '--no-log-prefix', 'migrate'])).stdout).toContain('nothing to apply');
       expect(await appliedMigrations(stack)).toEqual(appliedAfter);
 
+      await storeUncheckedRun(stack, id);
       const eventsBefore = (await stack.psql('SELECT count(*) FROM audit_events', 'neburyx_migrate')).stdout.trim();
       expect(Number(eventsBefore), 'the audit table holds events').toBeGreaterThan(0);
       expect((await stack.compose(['stop', 'api'])).code).toBe(0);
@@ -319,6 +347,8 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       expect((await stack.psql('SELECT count(*) FROM audit_events', 'neburyx_migrate')).stdout.trim(), 'the rollback keeps every audit event').toBe(eventsBefore);
       const appliedRolledBack = appliedAfter.filter((name) => !ROLLED_BACK_MIGRATIONS.includes(name));
       expect(await appliedMigrations(stack)).toEqual(appliedRolledBack);
+      const extensionApplied = (await stack.psql('SELECT name FROM kysely_migration_ee ORDER BY name', 'neburyx_migrate')).stdout.split('\n');
+      expect(extensionApplied.filter((name) => ROLLED_BACK_EE_MIGRATIONS.includes(name.trim()))).toEqual([]);
 
       stack.setTag(TAG_PREVIOUS);
       const returned = await stack.up();
@@ -328,6 +358,7 @@ describe.skipIf(FROM === undefined)('an upgrade from the previous published imag
       expect(await appliedMigrations(stack), 'the previous image removed, reordered and rewrote no applied migration').toEqual(appliedRolledBack);
       expect((await fetch(`${stack.url}/readyz`)).status).toBe(200);
       expect(compareSavedWork(restored, await readSavedWork(stack, id))).toEqual([]);
+      expect(await readRunThere(stack, UNCHECKED_RUN)).toEqual({ state: 'failed', cause: 'store' });
     });
   });
 

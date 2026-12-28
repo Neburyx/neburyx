@@ -1,7 +1,8 @@
 import pg from 'pg';
+import { AGENT_RUN_CAUSES } from '@neburyx/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { attempt, removeFixtureFolders, rows } from '../testing/database.js';
-import { auditRollbackScript } from '../testing/audit-rollback.js';
+import { auditRollbackScript, ROLLED_BACK_EE_MIGRATIONS } from '../testing/audit-rollback.js';
 import { eventDigest, foldersUpTo, LATEST_BEFORE_PARTITIONS, migratePlain, migrateWithEe, seedEvents } from '../testing/audit-fixtures.js';
 import { startPostgres, type TestDatabase, type TestPostgres } from '../testing/postgres.js';
 
@@ -41,6 +42,35 @@ async function upgraded(over: { ee?: boolean } = {}): Promise<TestDatabase> {
   expect((await migrate(database)).code).toBe(0);
   return database;
 }
+
+const eeNames = async (database: TestDatabase) => (await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name')).map((row) => String(row['name']));
+
+type RunCauses = readonly [state: string, cause: string | null, closingState: string | null, closingCause: string | null];
+
+/** A run with these causes and no person or investigation behind it: the script reads neither, so the foreign keys are left unchecked for the insert. */
+async function seedRun(database: TestDatabase, [state, cause, closingState, closingCause]: RunCauses): Promise<string> {
+  const client = new pg.Client({ connectionString: database.adminUrl });
+  await client.connect();
+  try {
+    await client.query('SET session_replication_role = replica');
+    const inserted = await client.query(
+      `INSERT INTO agent_runs (id, user_id, investigation_id, source_id, mask, policy_version, mapping_version, plan_version, state, cause, closing_state, closing_cause, limit_reads, limit_time_ms, limit_steps, limit_rows, limit_references, step_summary, started_at, deadline_at)
+       VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'bank', false, 'policy', 'mapping', '', $1, $2, $3, $4, 1, 1, 1, 1, 1, '[]'::jsonb, now(), now()) RETURNING id`,
+      [state, cause, closingState, closingCause],
+    );
+    return String(inserted.rows[0]?.['id']);
+  } finally {
+    await client.end();
+  }
+}
+
+/** The causes each of the two constraints of `agent_runs` accepts, by the constraint's name. */
+async function acceptedCauses(database: TestDatabase): Promise<Readonly<Record<string, readonly string[]>>> {
+  const found = await rows(database.ownerUrl, `SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid = 'agent_runs'::regclass AND conname IN ('agent_runs_cause_known', 'agent_runs_closing_cause_known')`);
+  return Object.fromEntries(found.map((row) => [String(row['conname']), [...String(row['definition']).matchAll(/'([^']+)'::text/gu)].map((match) => match[1] ?? '')]));
+}
+
+const bothAccept = (causes: readonly string[]) => ({ agent_runs_cause_known: causes, agent_runs_closing_cause_known: causes });
 
 const relkind = async (database: TestDatabase) => String((await rows(database.ownerUrl, `SELECT relkind FROM pg_class WHERE relname = 'audit_events'`))[0]?.['relkind']);
 const indexNames = async (database: TestDatabase) => (await rows(database.ownerUrl, `SELECT indexname FROM pg_indexes WHERE tablename = 'audit_events' ORDER BY 1`)).map((row) => String(row['indexname']));
@@ -122,14 +152,28 @@ describe('the rollback script of docs/audit-storage.md', () => {
 
   it('keeps the indexes and the history of the AI extension and the rest of a database that has it', async () => {
     const database = await upgraded({ ee: true });
-    const eeBefore = await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name');
+    const eeBefore = await eeNames(database);
     const indexesBefore = (await indexNames(database)).filter((name) => name !== 'audit_events_pkey');
     expect(indexesBefore).toContain('audit_events_trace');
     expect(await rollback(database)).toBe('rolled back');
-    expect(await rows(database.ownerUrl, 'SELECT name FROM kysely_migration_ee ORDER BY name')).toEqual(eeBefore);
+    expect(await eeNames(database)).toEqual(eeBefore.filter((name) => !ROLLED_BACK_EE_MIGRATIONS.includes(name)));
     expect(await indexNames(database)).toEqual(['audit_events_pkey', ...indexesBefore].sort());
     expect((await migrateWithEe(database)).code).toBe(0);
     expect(await relkind(database)).toBe('p');
+    expect(await eeNames(database)).toEqual(eeBefore);
+  });
+
+  it('gives a run that ended as access unchecked a cause the release before reads, puts both constraints back, and the next migrate widens them again', async () => {
+    const database = await upgraded({ ee: true });
+    const ended = await seedRun(database, ['failed', 'access-unchecked', null, null]);
+    const closing = await seedRun(database, ['running', null, 'failed', 'access-unchecked']);
+    const lost = await seedRun(database, ['failed', 'access-lost', null, null]);
+    expect(await rollback(database)).toBe('rolled back');
+    const found = await rows(database.ownerUrl, 'SELECT id, cause, closing_cause FROM agent_runs');
+    expect(Object.fromEntries(found.map((row) => [String(row['id']), [row['cause'], row['closing_cause']]]))).toEqual({ [ended]: ['store', null], [closing]: [null, 'store'], [lost]: ['access-lost', null] });
+    expect(await acceptedCauses(database)).toEqual(bothAccept(AGENT_RUN_CAUSES.filter((cause) => cause !== 'access-unchecked')));
+    expect((await migrateWithEe(database)).code).toBe(0);
+    expect(await acceptedCauses(database)).toEqual(bothAccept(AGENT_RUN_CAUSES));
   });
 
   it('removes the jobs of the partitions, the seals, the retention and the pattern history from the queue', async () => {

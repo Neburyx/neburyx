@@ -170,7 +170,7 @@ One limit remains. For its last step, one audit insert and the removal of the mo
 
 A build that already writes into the partitioned table through `audit_append` runs on a newer schema as it is: going back to one is the image tag alone, and nothing below is run.
 
-Version 0.2.2 and earlier cannot write events once the application role has lost its right to insert, and do not know the partitioned table. The migration is forward-only, so going back to one of them is done with the script below, run with the migration role on the stopped API, before the previous image starts. It is the one exception to the rule that a migration is only added to ([migrations README](../services/api/migrations/README.md)).
+Version 0.2.2 and earlier cannot write events once the application role has lost its right to insert, and do not know the partitioned table. They also fail on a run of the AI extension that ended because the access check could not be made. The migration is forward-only, so going back to one of them is done with the script below, run with the migration role on the stopped API, before the previous image starts. It is the one exception to the rule that a migration is only added to ([migrations README](../services/api/migrations/README.md)).
 
 The script, in one transaction:
 
@@ -178,6 +178,7 @@ The script, in one transaction:
 - copies every event into a plain table, checks that the counts are equal, drops the partitioned table, and gives the plain table the name, the primary key, the indexes and the rights of the old layout (read for the roles that could read, and insert for the application role recorded at the first migration);
 - drops `audit_append`, `audit_create_partition`, `audit_partition_ensure`, `audit_drop_partition`, `audit_purge_pattern_events`, `audit_lock_key`, `audit_seals`, `audit_retention_state` and `pattern_history_purges`, and puts back the trigger function that refuses every removal of pattern history;
 - removes from the history the five migrations of the audit trail and the two added after them, so that running `neburyx migrate` again applies them again and keeps the events (the columns those later two added stay, with what they hold, and each adds only a missing one);
+- gives each run of the AI extension whose cause or closing cause is `access-unchecked` the cause `store`, which the earlier release reads, puts both cause checks of `agent_runs` back as they were, and takes their migration out of the history of the extension, so the next `migrate` applies it again;
 - removes the jobs of the partitions, of the seals, of the retention and of the pattern history from the queue. It drops `audit_seals`, so the seals written so far are lost with it.
 
 ```sql
@@ -258,6 +259,16 @@ BEGIN
   DROP FUNCTION public.audit_lock_key();
   DROP TABLE public.audit_seals;
   DROP TABLE public.audit_retention_state;
+  IF to_regclass('public.agent_runs') IS NOT NULL THEN
+    UPDATE public.agent_runs SET cause = 'store' WHERE cause = 'access-unchecked';
+    UPDATE public.agent_runs SET closing_cause = 'store' WHERE closing_cause = 'access-unchecked';
+    ALTER TABLE public.agent_runs
+      DROP CONSTRAINT IF EXISTS agent_runs_cause_known,
+      DROP CONSTRAINT IF EXISTS agent_runs_closing_cause_known,
+      ADD CONSTRAINT agent_runs_cause_known CHECK (cause IS NULL OR cause IN ('cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size')),
+      ADD CONSTRAINT agent_runs_closing_cause_known CHECK (closing_cause IS NULL OR closing_cause IN ('cancelled-by-user', 'access-lost', 'plan-error', 'dispatch-error', 'audit', 'store', 'restart', 'reads', 'time', 'steps', 'rows', 'record-size'));
+    DELETE FROM public.kysely_migration_ee WHERE name = '0046-agent-run-check-cause';
+  END IF;
   DELETE FROM public.kysely_migration WHERE name IN ('0035-audit-partitions', '0036-audit-append', '0037-audit-direct-insert-closed', '0038-audit-create-partition', '0040-audit-retention', '0042-title-source-and-saved-access', '0043-replayed-refusals');
   IF to_regclass('graphile_worker._private_jobs') IS NOT NULL THEN
     DELETE FROM graphile_worker._private_jobs WHERE task_id IN (SELECT id FROM graphile_worker._private_tasks WHERE identifier IN ('audit-partitions', 'audit-seals', 'audit-retention', 'purge-pattern-history'));
@@ -267,4 +278,13 @@ $rollback$;
 COMMIT;
 ```
 
-Run it with the migration role, from a file: `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f audit-rollback.sql` (the `BEGIN` and `COMMIT` are in the script). A month the retention removed stays removed. A second run stops at the first check and changes nothing. After it the previous image starts, and a later `neburyx migrate` of this release converts the table again and keeps every event written in between. The time is that of the upgrade. The script leaves the tables and the migration history of the AI extension as they are.
+Run it with the migration role, from a file: `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f audit-rollback.sql` (the `BEGIN` and `COMMIT` are in the script). A month the retention removed stays removed. A second run stops at the first check and changes nothing. After it the previous image starts, and a later `neburyx migrate` of this release converts the table again and keeps every event written in between. The time is that of the upgrade. Apart from those runs, the script leaves the tables and the migration history of the AI extension as they are.
+
+Version 0.2.2 does not read all of what was written after it. None of this is removed, and this release reads it again once it runs:
+
+- an AI note that a signed-in person added to a draft is listed as one that cannot be read;
+- the stored text of an assistant answer that holds a sentence written by the server is not shown, while its turn stays in the thread;
+- an evidence pack that a signed-in person made is reported as damaged;
+- the checked list of a run that ended because the access check could not be made can fail to load, since its closing event keeps that cause. Audit events are never rewritten.
+
+It also knows no source grants: a person with a role reads every configured source there, whatever was granted in this release. Decide who may sign in before you go back.
