@@ -264,7 +264,7 @@ describe('the status of a run when the access it was made under no longer holds'
     }
   });
 
-  it('answers no figure for a person a type is hidden from, under the same version of the access, and no pattern step where their patterns cannot be matched to the run\'s', async () => {
+  it('answers no figure for a person a type is hidden from, under the same version of the access', async () => {
     const run = await endedRun();
     const states = statesOnly(run.runId, run.limits);
     expect(states.partial).toBe(true);

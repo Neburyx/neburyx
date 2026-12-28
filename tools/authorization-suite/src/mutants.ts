@@ -4733,8 +4733,8 @@ export const mutants: readonly Mutant[] = [
     id: 'an-ai-note-is-appended-with-no-grant',
     edits: [{
       file: 'services/api/src/investigations/investigation-service.ts',
-      find: 'await requireOwnGrant(id, principal, traceId);\n      if (entry.sentences.length',
-      replace: 'if (entry.sentences.length',
+      find: 'const held = await requireOwnGrant(id, principal, traceId);\n      if (entry.sentences.length',
+      replace: 'const held = { restriction: { entityTypes: [], relationshipTypes: [] } };\n      if (entry.sentences.length',
     }],
     cases: [{
       path: 'agent-runs-lists-and-notes',
