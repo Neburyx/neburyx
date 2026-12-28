@@ -222,6 +222,21 @@ describe('a saved run by a person a type is hidden from, with a condition on a p
     await after.app.close();
   });
 
+  it('replays to that person that the pattern is unavailable, which names nothing to read again', async () => {
+    const before = await started({ mapping });
+    const id = await saved(before, { kind: 'definition', definition });
+    const owner = (await before.store.localPrincipal()).id;
+    const after = await started({ sharing: before.store, mapping, declaredTypesOf, policy: restrictingPolicy({ [owner]: { entityTypes: ['handle'] } }) });
+    const first = await post(after, id, { anchor: ANCHOR });
+    const repeat = await post(after, id, { anchor: ANCHOR });
+    expect(repeat.statusCode, repeat.body).toBe(200);
+    expect(repeat.headers['idempotent-replay']).toBe('true');
+    expect(repeat.json()).toEqual(first.json());
+    expect(after.executor.calls).toEqual([]);
+    await before.app.close();
+    await after.app.close();
+  });
+
   it('keeps the pattern’s property and value from that person: their own is listed withheld, and another’s shared one is not listed, renamed or copied', async () => {
     const whole = await started({ mapping });
     const own = await saved(whole, { kind: 'definition', name: 'Their own', definition });

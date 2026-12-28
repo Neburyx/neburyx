@@ -179,7 +179,9 @@ async function openFor(request: ExtensionRequest, deps: PackRoutesDeps, action: 
     if (named === undefined || named.statesUnlistedCount) return refuse('held-elements', record);
     const answer = await checkStored(scope, [named.elements]);
     if (answer.sourceChanged) return refuse('source-changed', record);
-    if (answer.restricted && answer.copies[0] !== 'checked') return refuse('held-elements', record);
+    // a pack that names no element has nothing the check could read
+    const { entities, relationships } = named.elements;
+    if (answer.restricted && answer.copies[0] !== 'checked' && entities.length + relationships.length > 0) return refuse('held-elements', record);
   }
   if (action !== READ_AUDIT_ACTION) return opened;
   // a file that passed its hashes but holds a line this reader does not know is refused the same way, and is not recorded as a changed copy

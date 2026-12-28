@@ -273,6 +273,13 @@ describe.each(['read', 'download'] as const)('the %s route for a person a type i
     expect(r.written).toHaveLength(1);
   });
 
+  it('serves a pack that names no element, which the check could read nothing of', async () => {
+    const r = await rig({ built: { elements: [], evidence: [] }, hooks: answering('unchecked') });
+    await served(r);
+    expect(r.written).toHaveLength(1);
+    expect(r.queued).toEqual([]);
+  });
+
   it('refuses a pack that names something no longer seen, sends nothing, records the cause and keeps the pack', async () => {
     const r = await rig({ hooks: answering('unchecked') });
     expect(await refusalOf(served(r))).toEqual({ code: 'ACCESS_DENIED', reason: 'pack-access-changed' });

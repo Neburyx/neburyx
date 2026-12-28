@@ -315,6 +315,9 @@ function referencesIn({ entities, relationships }: StoredElements): References {
   return together([{ entities: [...entities, ...ends], stored: [], aggregates: [], derived: [] }, ...relationships.map(listed)]);
 }
 
+/** A set that names no element: there is nothing to read for it, so a caller that asks whether all of it is still seen answers that itself. */
+export const namesNothing = ({ entities, relationships }: StoredElements): boolean => entities.length === 0 && relationships.length === 0;
+
 /** The limit of a check that a copy passes, so that it could never be found `checked`; `undefined` for one within them. */
 export const checkLimitPassed = (copy: StoredElements): 'entities' | 'relationships' | 'aggregates' | undefined => limitPassedBy(referencesIn(copy));
 

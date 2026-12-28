@@ -74,7 +74,7 @@ import { createCursorCodec, type CursorCodec } from './gate/cursor/codec.js';
 import { createViewService } from './investigations/view-service.js';
 import { createDraftBasis } from './investigations/draft-basis.js';
 import { createStoredCheck } from './investigations/stored-check.js';
-import { createReferenceCheck, createVisibleItems } from './investigations/visible-items.js';
+import { createReferenceCheck, createVisibleItems, namesNothing } from './investigations/visible-items.js';
 import { createOwnedViewService } from './investigations/owned-view-service.js';
 import { createStoredReferences } from './investigations/stored-references.js';
 import { personAnswerOf, type DeclaredTypesOf } from './identity/source-decision.js';
@@ -911,6 +911,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     const checkStoredRefs = createReferenceCheck({ access, readRefs });
     /** Whether everything the references name still comes back to a person a type is hidden from: what a stored answer is replayed to them by. */
     const storedElementsShown = async (call: { readonly traceId: string; readonly principal: Principal; readonly sourceId: string; readonly signal: AbortSignal }, under: ReplayedUnder, elements: StoredElements): Promise<boolean> => {
+      if (namesNothing(elements)) return true;
       let failure: AppError | undefined;
       const [result] = await checkStoredRefs({ ...call, restriction: under.restriction, judgedUnder: under.policyVersion, copies: [elements], onUnchecked: (error) => void (failure = error) });
       // the source gave no answer: the read's own error, and the key is kept

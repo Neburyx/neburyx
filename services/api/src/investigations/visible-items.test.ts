@@ -290,7 +290,7 @@ describe('copies that hold references, read again for a person something is hidd
     ['says everything comes back', NOTHING_MISSING],
   ])('have no answer when the last read answers after the deadline and %s', async (_name, missing) => {
     const { of, reads, failures } = checker(() => later(missing, 30), 5);
-    expect(await of([copy([entity('P-1')]), copy([])])).toEqual(['unchecked', 'checked']);
+    expect(await of([copy([entity('P-1')]), copy([])])).toEqual(['unchecked', 'unchecked']);
     expect(failures.map((failure) => failure.code)).toEqual(['QUERY_TIMEOUT']);
     expect(reads).toHaveLength(1);
   });

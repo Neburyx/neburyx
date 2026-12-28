@@ -8,7 +8,7 @@ import { sourceStateOf } from '../investigations/investigation-service.js';
 import type { StoredReferences } from '../investigations/stored-references.js';
 import type { ReadRefsService } from '../graph/read-refs-service.js';
 import { restrictionOf, type Restriction } from '../mapping/narrow.js';
-import { checkLimitPassed, createReferenceCheck } from '../investigations/visible-items.js';
+import { checkLimitPassed, createReferenceCheck, namesNothing } from '../investigations/visible-items.js';
 import { sourceChangedRefusal } from '../investigations/read-only.js';
 import type { SourceAccess } from '../investigations/source-access.js';
 import type { MappingModel } from '../mapping/model.js';
@@ -280,6 +280,7 @@ export function createExportService(deps: Deps): ExportService {
     const unchecked: Refusal = { reason: 'access-changed', keepsFile: true, result: 'refused' };
     const held = checkableReferencesOf(deps.references, stored, sourceId);
     if (held === undefined) return unchecked;
+    if (namesNothing(held)) return undefined;
     let failure: AppError | undefined;
     const [result] = await checkReferences({
       traceId: call.traceId,
