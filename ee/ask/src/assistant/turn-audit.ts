@@ -202,6 +202,20 @@ export function checkTurnAccess(request?: Pick<ExtensionRequest, 'confirmPerson'
   return access.checked;
 }
 
+/** Looks made once the answer exists and before it is returned: a person who cannot be read there is given no answer, and the turn still keeps its question. */
+export async function lookAtMade(made: AssistantTurnAnswer, look: () => Promise<void>): Promise<void> {
+  try {
+    await look();
+  } catch (error) {
+    const notes = scope.getStore();
+    if (notes !== undefined && unconfirmedBy(error) === 'unread') {
+      notes.unconfirmed = 'unread';
+      notes.unshown = made;
+    }
+    throw error;
+  }
+}
+
 /** The turn passed the checks that come before it: from here on it ends in a closing event, and the investigation's epoch is read before the turn does any other work. `questionHash` is the keyed hash of the message, for the thread. */
 export const noteTurnStarted = async (started: { readonly sourceId: string; readonly investigationId: string; readonly turnId?: string; readonly questionHash?: string; readonly question?: string; readonly maskOn?: boolean }): Promise<void> => {
   const notes = scope.getStore();

@@ -63,7 +63,7 @@ import type { TokenKeys } from '../case-summary/token-keys.js';
 import type { AssistantThreadStore } from './thread-store.js';
 import type { AssistantSettings } from './settings.js';
 import { verdictRefusal } from './verdict-overview.js';
-import { TURN_CLOSED_ACTION, checkTurnAccess, isAccessRefusal, noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnDecision, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
+import { TURN_CLOSED_ACTION, checkTurnAccess, isAccessRefusal, lookAtMade, noteResumes, noteStep, refuseUnrecorded, noteTurn, noteTurnDecision, noteTurnStarted, notePropertyValuesSent, carryProvenance, readTurnContext, readTurnText, stampProvenance, withTurnAudit } from './turn-audit.js';
 import { auditConfirmation, noteChanged, openDecision, waitingAnswer, type WaitContext } from './confirmation.js';
 import { AssistantPendingStoreError, type AssistantPendingStore } from './pending-store.js';
 import { countWords } from './words.js';
@@ -596,10 +596,12 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     stream: { events: { step: assistantStepMembersSchema }, maxMs: ASSISTANT_STREAM_MAX_MS },
     handler: withTurnAudit({ logger: options.logger, durable: options.durable, ...(options.refusals === undefined ? {} : { refusals: options.refusals }), ...(options.runs === undefined ? {} : { runs: options.runs }), ...(options.runSettings === undefined ? {} : { settings: options.runSettings }), ...(options.threads === undefined ? {} : { threads: options.threads }), ...(options.records === undefined ? {} : { records: options.records }), ...(options.now === undefined ? {} : { now: options.now }) }, async (request: ExtensionRequest): Promise<AssistantTurnAnswer> => {
       const answer = await turnAnswer(request);
-      // a part withheld because its event could not be stored ends the turn, whatever answer it reached
-      await stepsOf(request).settled();
-      // asked after the last read and model call, before the answer is released or stored: nothing made under another access leaves
-      await checkTurnAccess();
+      await lookAtMade(answer, async () => {
+        // a part withheld because its event could not be stored ends the turn, whatever answer it reached
+        await stepsOf(request).settled();
+        // asked after the last read and model call, before the answer is released or stored: nothing made under another access leaves
+        await checkTurnAccess();
+      });
       return answer;
     }),
   };
