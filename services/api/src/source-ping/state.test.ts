@@ -1,4 +1,7 @@
+import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
+import { holdRecord } from '../db/type-rules-repository.js';
+import { heldAsRecorded } from '../type-rules/against-record.js';
 import { memoryStoreWith } from '../testing/app-store.js';
 import type { PingResult } from './ping.js';
 import { startPingSchedule } from './schedule.js';
@@ -29,6 +32,17 @@ describe('writing the state of the results', () => {
     await applyPingResults(store, { warn: (fields, message) => void lines.push({ fields, message }) }, [result('a'), result('b')], context);
     expect(lines).toEqual([{ fields: { event: 'source.ping_state_failed', sourceId: 'a' }, message: 'source ping state write failed' }]);
     expect(written).toEqual(['b']);
+  });
+
+  it('counts no failed write where the recorded row of the source cannot be read', async () => {
+    const answers = (text: string) => (text.startsWith('SELECT source_id') ? [{ source_id: 'a', rules: { nobody: [] } }] : [{}]);
+    const client = { query: (text: string) => Promise.resolve({ rows: answers(text) }) } as unknown as pg.PoolClient;
+    const lines: object[] = [];
+    let refused: unknown;
+    const store = { applyPingState: () => holdRecord(client, heldAsRecorded(mapping, 'a')).then(() => true, (error: unknown) => Promise.reject((refused = error))) };
+    await applyPingResults(store, { warn: (fields) => void lines.push(fields) }, [result('a')], context);
+    expect(refused).toHaveProperty('rulesFailure', 'unread');
+    expect(lines).toEqual([]);
   });
 
   it('tries again on the next run after a failed write', async () => {

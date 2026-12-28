@@ -2,6 +2,7 @@ import { commitTransaction, TransactionNotCommittedError, type AuditTransaction 
 import type pg from 'pg';
 import { z } from 'zod';
 import { errorCode } from '../database-errors.js';
+import { UnreadSourceRules } from '../errors.js';
 import { RULE_ROLES, type EffectiveRules } from '../mapping/type-rules.js';
 import { ruleChangesOf, type RuleChange } from '../type-rules/changes.js';
 
@@ -77,7 +78,10 @@ export async function holdRecord(client: pg.PoolClient, condition: RecordConditi
   }
   // the weakest lock that the one of a record conflicts with: writes of this kind do not hold each other up
   await client.query('LOCK TABLE public.recorded_type_rules IN ROW SHARE MODE');
-  condition(await readRecordedTypeRules(client, condition.sourceIds));
+  const { rules, unreadable } = await readRecordOfSources(client, condition.sourceIds);
+  // a write under rules nothing is known of is refused as the rules refuse, never counted as a write that failed
+  if (unreadable.size > 0) throw new UnreadSourceRules();
+  condition(rules);
 }
 
 /** Called inside the transaction of a record that changes something; when it rejects, nothing is recorded. */
