@@ -1,7 +1,7 @@
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { useCovered, useShownTitle } from '../access/use-covered.js';
 import { CoverProvider } from '../access/cover.js';
-import { heldAccessOf } from '../access/held-record.js';
+import { heldAccessOf, tagsKeyOf } from '../access/held-record.js';
 import type { ApiClient, ApiFailure } from '../api/client.js';
 import { offersRetry, FailureNotice } from '../failure-notice.js';
 import { answeredData, retainedFailure, useShellData } from '../shell/shell-data.js';
@@ -70,6 +70,7 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
   const restoredMissing = useStoreSelector(restoreNoticeOf(state).missing, (missing) => missing);
   const shownTitle = useShownTitle(state);
   const covered = useCovered(state);
+  const accessNow = useStoreSelector(heldAccessOf(state).record, () => tagsKeyOf(heldAccessOf(state).tagsOf(onScreen.sourceId)));
   const previousTitle = onScreen.id !== null && onScreen.id !== investigationId ? (shownTitle ?? null) : null;
   const missingShown = arrivalMissing !== undefined && arrivalMissing.investigationId === investigationId && !drawnKeys(arrivalGraph).has(arrivalMissing.key);
   if (status.kind === 'not-found') return <InvestigationMessage title={NOT_FOUND_TITLE} text={NOT_FOUND_TEXT} source={null} attempted={status.sourceId} focused={status.takesFocus === true} />;
@@ -83,6 +84,7 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
   const restoreReady = status.kind === 'ready' && restoreAsked !== undefined && record !== null;
   const notLoaded = restoreReady && record.readOnly && record.status !== 'open' ? viewNotLoaded(record.status) : undefined;
   const asking = restoreReady && !record.readOnly ? restoreAsked : undefined;
+  const namedUnderOther = asking?.under !== undefined && accessNow !== undefined && accessNow !== asking.under;
   const visible = draftKind === 'idle' || draftKind === 'conflict' ? statusLine : <>{statusLine}<DraftStatusLine sync={sync} /></>;
   return (
     <>
@@ -106,7 +108,7 @@ export function ExploreInvestigation({ client }: { readonly client: ApiClient })
     {asking === undefined ? null : (
       // outside the shell, so it is covered here as the same confirm is when the Views panel opens it
       <CoverProvider value={covered ? { retry: heldAccessOf(state).reread } : undefined}>
-        <RestoreConfirm view={asking} onClose={() => void navigate(location.pathname, { replace: true, state: undefined })} />
+        <RestoreConfirm view={asking} outOfDate={namedUnderOther} onClose={() => void navigate(location.pathname, { replace: true, state: undefined })} />
       </CoverProvider>
     )}
     <GraphWindowLink />

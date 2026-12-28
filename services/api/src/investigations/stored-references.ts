@@ -1,6 +1,7 @@
 import { MAX_TITLE_LENGTH, type LayoutDocument, type QueryContextDocument } from '@neburyx/contracts';
 import type { TitleSource } from '../db/investigations-repository.js';
 import { isKeyed, type EntityModel, type MappingModel, type SourceModel } from '../mapping/model.js';
+import { defaultTitle } from './draft.js';
 import type { ReferenceKeys } from '../reference/keys.js';
 import { looksLikeToken, makeToken, readToken } from '../reference/token.js';
 import { decodeStored, encodeStored } from '../reference/stored-text.js';
@@ -8,6 +9,15 @@ import { isStorableText, storableOf } from '../reference/well-formed.js';
 
 type Ref = { readonly t: string; readonly id: string };
 type EdgeEnds = { readonly t: string; readonly from: Ref; readonly to: Ref; readonly id?: string | undefined };
+
+/** What of a stored investigation says how its title was made. */
+export interface TitledRow {
+  readonly sourceId: string;
+  readonly title: string;
+  readonly titleSource?: TitleSource | null;
+  readonly startingEntityType: string | null;
+  readonly startingStableId: string | null;
+}
 
 export interface StoredReferences {
   /** The reference a stored entity ID is shown as: the ID as it was sent, decoded from its stored form; a token when the type is keyed now; and the value of a token that a type no longer keyed was stored under. */
@@ -32,7 +42,11 @@ export interface StoredReferences {
   /** The filters without one on a personal-data property, as every document that is stored or answered has them. */
   keptFilters(sourceId: string, filters: QueryContextDocument['filters']): QueryContextDocument['filters'];
   /** The title of a stored investigation as it may be shown: a generated title that holds a keyed value becomes the entity type's display name; a title the person wrote is theirs and stays. */
-  title(row: { readonly sourceId: string; readonly title: string; readonly titleSource?: TitleSource | null; readonly startingEntityType: string | null; readonly startingStableId: string | null }): string;
+  title(row: TitledRow): string;
+  /** The title the application would make from the row's starting entity and the ID it holds, as `defaultTitle` does; `undefined` where the mapping no longer names the type. */
+  madeTitle(row: TitledRow): string | undefined;
+  /** The display name of the starting entity's type where that type is keyed now, so that what follows it in a made title is a display title and not the ID. */
+  keyedTypeName(row: TitledRow): string | undefined;
 }
 
 /**
@@ -165,6 +179,17 @@ export function createStoredReferences(mapping: MappingModel, keys: ReferenceKey
         expansions: document.expansions.map((expansion) => ({ ...expansion, from: { ...expansion.from, id: entityId(sourceId, expansion.from.t, expansion.from.id) } })),
         filters: withoutPersonalFilters(sourceId, document.filters),
       };
+    },
+    madeTitle(row) {
+      if (row.startingEntityType === null || row.startingStableId === null) return undefined;
+      const type = typeOf(row.sourceId, row.startingEntityType);
+      if (type === undefined) return undefined;
+      const id = rawValue(row.sourceId, row.startingEntityType, row.startingStableId) ?? entityId(row.sourceId, row.startingEntityType, row.startingStableId);
+      return defaultTitle(storableOf(type.display.name ?? type.label), storableOf(id), MAX_TITLE_LENGTH);
+    },
+    keyedTypeName(row) {
+      const type = row.startingEntityType === null ? undefined : keyedType(row.sourceId, row.startingEntityType);
+      return type === undefined ? undefined : storableOf(type.display.name ?? type.label);
     },
     title(row) {
       if (row.titleSource === 'typed' || row.startingEntityType === null || row.startingStableId === null) return row.title;

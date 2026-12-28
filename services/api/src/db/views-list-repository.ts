@@ -13,6 +13,7 @@ export interface OwnedViewListQuery {
 interface OwnedViewRow {
   readonly id: string;
   readonly name: string;
+  readonly nameGenerated: boolean;
   readonly createdAt: string;
   readonly createdKey: string;
   readonly version: number;
@@ -45,6 +46,7 @@ export interface OwnedViewStore {
 interface OwnedViewRecord {
   readonly id: string;
   readonly name: string;
+  readonly name_generated: boolean | null;
   readonly created_at: Date;
   readonly created_key: string;
   readonly version: number;
@@ -68,7 +70,7 @@ export async function listOwnedViews(pool: pg.Pool, query: OwnedViewListQuery): 
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const after = query.after;
     const page = await client.query<OwnedViewRecord>(
-      `SELECT v.id, v.name, v.created_at, ${CREATED_KEY} AS created_key, v.version, u.display_name,
+      `SELECT v.id, v.name, v.name_generated, v.created_at, ${CREATED_KEY} AS created_key, v.version, u.display_name,
               i.id AS investigation_id, i.title, i.title_source, i.source_id, i.source_identity_hash, s.alias AS source_alias, i.status, i.starting_entity_type, i.starting_stable_id
        FROM saved_views v
        JOIN investigations i ON i.id = v.investigation_id
@@ -92,6 +94,7 @@ export async function listOwnedViews(pool: pg.Pool, query: OwnedViewListQuery): 
       items: shown.map((record) => ({
         id: record.id,
         name: record.name,
+        nameGenerated: record.name_generated === true,
         createdAt: record.created_at.toISOString(),
         createdKey: record.created_key,
         version: record.version,

@@ -48,6 +48,7 @@ export function createViewList(client: ApiClient, shown: ClientState): ViewList 
   const store = createStore<ViewListState>(IDLE);
   let read = 0;
   let readOf: string | null = null;
+  let readUnder: string | undefined;
 
   const investigationId = (): string | null => shown.investigation.getState().id;
 
@@ -59,11 +60,13 @@ export function createViewList(client: ApiClient, shown: ClientState): ViewList 
       store.setState(IDLE);
       return;
     }
-    const sameInvestigation = readOf === id;
+    const under = shown.investigation.getState().access;
+    const sameList = readOf === id && readUnder === under;
     readOf = id;
-    // what is shown stays while it is read again, but never the list of another investigation
+    readUnder = under;
+    // what is shown stays while it is read again, but never the list of another investigation, nor names answered under other access
     const shownNow = store.getState();
-    if (shownNow.kind !== 'ready' || !sameInvestigation) store.setState({ kind: 'loading' });
+    if (shownNow.kind !== 'ready' || !sameList) store.setState({ kind: 'loading' });
     else store.setState({ ...shownNow, rereading: true });
     const result = await boundedRead((signal) => client.listViews(id, {}, signal));
     if (mine !== read) return;

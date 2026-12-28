@@ -12,6 +12,8 @@ export interface ViewSave {
   readonly viewId: string;
   readonly expectedDraftVersion: number;
   readonly name: string;
+  /** Whether the name is the title the application made for the investigation. */
+  readonly nameGenerated: boolean;
   readonly notes: string | null;
   readonly title: { readonly value: string; readonly expectedInvestigationVersion: number } | undefined;
   readonly contentHashOf: (held: { readonly layout: LayoutDocument; readonly queryContext: QueryContextDocument; readonly aiNotes: unknown }) => string;
@@ -74,11 +76,14 @@ export interface ViewListQuery {
   readonly after: ViewPosition | undefined;
 }
 
+/** A named view as it is stored: with whether its name is the made title, which no answer carries. */
+export type StoredView = NamedView & { readonly nameGenerated: boolean };
+
 export type ViewListResult =
   | {
       readonly outcome: 'listed';
       /** At most `limit` views, newest first. */
-      readonly items: readonly NamedView[];
+      readonly items: readonly StoredView[];
       /** Where the next page starts, when there is one. */
       readonly next: ViewPosition | undefined;
       readonly count: number;
@@ -96,7 +101,7 @@ export interface ViewRename {
   readonly beforeWrite?: (() => Promise<void>) | undefined;
 }
 
-export type ViewRenameResult = { readonly outcome: 'renamed'; readonly view: NamedView } | { readonly outcome: 'conflict' } | { readonly outcome: 'read-only'; readonly status: ReadOnlyStatus } | { readonly outcome: 'not-found' };
+export type ViewRenameResult = { readonly outcome: 'renamed'; readonly view: StoredView } | { readonly outcome: 'conflict' } | { readonly outcome: 'read-only'; readonly status: ReadOnlyStatus } | { readonly outcome: 'not-found' };
 
 export interface ViewRestore {
   readonly investigationId: string;
@@ -192,11 +197,11 @@ export async function saveNamedView(pool: pg.Pool, save: ViewSave): Promise<View
     const contentHash = save.contentHashOf({ layout: layoutDocumentSchema.parse(held.layout), queryContext: queryContextDocumentSchema.parse(held.query_context), aiNotes: held.ai_notes });
     const inserted = await client.query<InsertedView>(
       `WITH inserted AS (
-         INSERT INTO saved_views (id, investigation_id, kind, name, notes, ai_notes, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, saved_access)
-         VALUES ($1, $2, 'named', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         INSERT INTO saved_views (id, investigation_id, kind, name, notes, ai_notes, layout, query_context, mapping_hash, content_hash, node_count, edge_count, counts_policy_version, created_by, saved_access, name_generated)
+         VALUES ($1, $2, 'named', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          RETURNING id, name, notes, created_at, version, created_by)
        SELECT inserted.id, inserted.name, inserted.notes, inserted.created_at, inserted.version, u.display_name FROM inserted JOIN users u ON u.id = inserted.created_by`,
-      [save.viewId, save.investigationId, save.name, save.notes, held.ai_notes === null ? null : JSON.stringify(held.ai_notes), JSON.stringify(held.layout), JSON.stringify(held.query_context), held.mapping_hash, contentHash, held.node_count, held.edge_count, held.counts_policy_version, save.ownerId, held.saved_access === null ? null : JSON.stringify(held.saved_access)],
+      [save.viewId, save.investigationId, save.name, save.notes, held.ai_notes === null ? null : JSON.stringify(held.ai_notes), JSON.stringify(held.layout), JSON.stringify(held.query_context), held.mapping_hash, contentHash, held.node_count, held.edge_count, held.counts_policy_version, save.ownerId, held.saved_access === null ? null : JSON.stringify(held.saved_access), save.nameGenerated],
     );
     const [view] = inserted.rows;
     if (view === undefined) throw new Error('the view was not returned after it was written');
@@ -242,11 +247,12 @@ interface ListedView {
   readonly created_key: string;
   readonly version: number;
   readonly display_name: string;
+  readonly name_generated: boolean | null;
 }
 
 const CREATED_KEY = `to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-const viewOf = (row: ListedView): NamedView => ({ id: row.id, name: row.name, notes: row.notes, savedBy: { name: row.display_name }, createdAt: row.created_at.toISOString(), version: row.version });
+const viewOf = (row: ListedView): StoredView => ({ nameGenerated: row.name_generated === true, id: row.id, name: row.name, notes: row.notes, savedBy: { name: row.display_name }, createdAt: row.created_at.toISOString(), version: row.version });
 
 export async function listNamedViews(pool: pg.Pool, query: ViewListQuery): Promise<ViewListResult> {
   const client = await pool.connect();
@@ -267,7 +273,7 @@ export async function listNamedViews(pool: pg.Pool, query: ViewListQuery): Promi
     }
     const after = query.after;
     const page = await client.query<ListedView>(
-      `SELECT v.id, v.name, v.notes, v.created_at, ${CREATED_KEY} AS created_key, v.version, u.display_name
+      `SELECT v.id, v.name, v.name_generated, v.notes, v.created_at, ${CREATED_KEY} AS created_key, v.version, u.display_name
        FROM saved_views v JOIN users u ON u.id = v.created_by
        WHERE v.investigation_id = $1 AND v.kind = 'named' AND v.deleted_at IS NULL AND ($2::text IS NULL OR (v.created_at, v.id) < ($2::timestamptz, $3::uuid))
        ORDER BY v.created_at DESC, v.id DESC
@@ -319,8 +325,8 @@ export async function renameNamedView(pool: pg.Pool, rename: ViewRename): Promis
       return { outcome: 'conflict' };
     }
     const updated = await client.query<ListedView>(
-      `WITH changed AS (UPDATE saved_views v SET name = $2, version = version + 1, updated_at = now() WHERE v.id = $1 RETURNING v.id, v.name, v.notes, v.created_at, v.version, v.created_by)
-       SELECT v.id, v.name, v.notes, v.created_at, '' AS created_key, v.version, u.display_name FROM changed v JOIN users u ON u.id = v.created_by`,
+      `WITH changed AS (UPDATE saved_views v SET name_generated = (v.name_generated IS TRUE AND v.name = $2), name = $2, version = version + 1, updated_at = now() WHERE v.id = $1 RETURNING v.id, v.name, v.name_generated, v.notes, v.created_at, v.version, v.created_by)
+       SELECT v.id, v.name, v.name_generated, v.notes, v.created_at, '' AS created_key, v.version, u.display_name FROM changed v JOIN users u ON u.id = v.created_by`,
       [rename.viewId, rename.name],
     );
     await rename.beforeWrite?.();

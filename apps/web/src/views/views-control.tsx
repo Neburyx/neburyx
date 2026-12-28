@@ -1,10 +1,11 @@
 import type { NamedView } from '@neburyx/contracts';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { Coverable, useCover } from '../access/cover.js';
 import { useApiClient } from '../api/client-context.js';
 import { BANNER_REGION_CLASS } from '../banner/status-banner.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
-import { VIEWS_CONTROL, VIEW_ALREADY_DELETED, VIEW_DELETED, RENAME_CONFLICT, deleteViewTitle } from './copy.js';
+import { DELETE_VIEW, VIEWS_CONTROL, VIEWS_TITLE, VIEW_ALREADY_DELETED, VIEW_DELETED, RENAME_CONFLICT, deleteViewTitle } from './copy.js';
 import { DeleteViewDialog } from './delete-view-dialog.js';
 import { RestoreConfirm } from './restore-confirm.js';
 import { viewListOf } from './view-list.js';
@@ -46,6 +47,22 @@ export function ViewsControl() {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const list = viewListOf(state, client);
+  const cover = useCover();
+  const readUnder = useStoreSelector(state.investigation, (current) => current.access);
+  const listed = useStoreSelector(list.state, (current) => current);
+  const openNow = useRef(open);
+  openNow.current = open;
+  const asked = listed.kind === 'ready' ? listed.items.find((item) => item.id === deleting?.id) : undefined;
+
+  // names answered under other access are asked for anew, before any is drawn again
+  useLayoutEffect(() => {
+    if (openNow.current) void list.load();
+  }, [readUnder, list]);
+
+  // a view the list no longer holds cannot be asked about
+  useEffect(() => {
+    if (listed.kind === 'ready' && asked === undefined) setDeleting(undefined);
+  }, [listed, asked]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -128,17 +145,25 @@ export function ViewsControl() {
       </button>
       {open && !viewOnly ? (
         <div className="views-panel" role="dialog" aria-labelledby={titleId} tabIndex={-1} ref={panel} style={panelStyle} onKeyDown={onKeyDown}>
-          <ViewsPanel list={list} titleId={titleId} onRestore={setRestoring} onDelete={(view, from) => {
-            trigger.current = from;
-            setMessage(undefined);
-            setDeleting(view);
-          }} message={message} focusAfter={focusAfter} onFocused={() => setFocusAfter(undefined)} readOnly={readOnly} />
+          {cover === undefined ? null : (
+            <h2 id={titleId} className="views-title">
+              {VIEWS_TITLE}
+            </h2>
+          )}
+          {/* a view's name may be the title made for the investigation, so the panel is covered with it */}
+          <Coverable>
+            <ViewsPanel list={list} titleId={titleId} onRestore={setRestoring} onDelete={(view, from) => {
+              trigger.current = from;
+              setMessage(undefined);
+              setDeleting(view);
+            }} message={message} focusAfter={focusAfter} onFocused={() => setFocusAfter(undefined)} readOnly={readOnly} />
+          </Coverable>
         </div>
       ) : null}
       {restoring === undefined ? null : <RestoreConfirm view={restoring} onClose={close} />}
       {deleting === undefined ? null : (
         <DeleteViewDialog
-          title={deleteViewTitle(deleting.name)}
+          title={cover !== undefined || asked === undefined ? DELETE_VIEW : deleteViewTitle(asked.name)}
           send={async (note) => {
             const target = neighbourOf(deleting);
             const outcome = await list.remove(deleting.id, note);

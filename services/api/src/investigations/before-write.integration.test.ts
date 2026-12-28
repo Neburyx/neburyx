@@ -119,7 +119,7 @@ describe('a write of the application store whose last look refuses', () => {
     await refusesAndKeepsNothing(() => held(DRAFT_ROW, [id]), true, (beforeWrite) => store.saveDraft({ ...owned, expectedVersion: 1, ...DOCUMENTS, notes: 'a note', mappingHash: 'a', nodeCount: 1, edgeCount: 0, countsPolicyVersion: 'none', contentHashOf: () => contentHashOf(DOCUMENTS, 'a note', null), beforeWrite }));
     await refusesAndKeepsNothing(() => held(DRAFT_ROW, [id]), true, (beforeWrite) => store.appendAiNotes({ ...owned, expectedVersion: 1, entry: { tokenId: 't-1', sentences: [{ text: 'a sentence' }], inputRefs: [{ key: 'n1' }] }, maxEntries: AI_NOTES_MAX_ENTRIES, contentHashOf: ({ layout, queryContext, notes, aiNotes }) => contentHashOf({ layout, queryContext }, notes, aiNotes), beforeWrite }));
     const viewId = uuidv7();
-    const save = { ...owned, viewId, expectedDraftVersion: 1, name: 'first', notes: null, title: undefined, contentHashOf: () => contentHashOf(DOCUMENTS, null, null) };
+    const save = { ...owned, viewId, expectedDraftVersion: 1, name: 'first', nameGenerated: false, notes: null, title: undefined, contentHashOf: () => contentHashOf(DOCUMENTS, null, null) };
     await refusesAndKeepsNothing(() => held(DRAFT_ROW, [id]), true, (beforeWrite) => store.saveNamedView({ ...save, beforeWrite }));
     expect((await store.saveNamedView(save)).outcome).toBe('saved');
     const named = 'SELECT 1 FROM saved_views WHERE id = $1';

@@ -47,6 +47,7 @@ export interface MemoryNamedView {
   readonly id: string;
   readonly investigationId: string;
   readonly name: string;
+  readonly nameGenerated?: boolean;
   readonly notes: string | null;
   readonly layout: LayoutDocument;
   readonly queryContext: QueryContextDocument;
@@ -368,7 +369,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const contentHash = save.contentHashOf({ layout, queryContext, aiNotes: draft.aiNotes ?? null });
       await save.beforeWrite?.();
       const createdAt = new Date(Date.UTC(2026, 10, 5, 13, 0, namedViews.length)).toISOString();
-      namedViews.push({ id: save.viewId, investigationId: save.investigationId, name: save.name, notes: save.notes, layout, queryContext, aiNotes: draft.aiNotes ?? null, contentHash, mappingHash: draft.mappingHash, createdAt, version: 1, access: draft.access });
+      namedViews.push({ id: save.viewId, investigationId: save.investigationId, name: save.name, notes: save.notes, layout, queryContext, aiNotes: draft.aiNotes ?? null, contentHash, mappingHash: draft.mappingHash, createdAt, version: 1, access: draft.access, nameGenerated: save.nameGenerated });
       drafts[drafts.indexOf(draft)] = { ...draft, version: draft.version + 1, notes: save.notes, basedOnViewId: save.viewId, contentHash };
       const changed = { ...investigation, lastEditedAt: new Date(Date.parse(investigation.lastEditedAt) + 1000).toISOString(), ...(save.title === undefined ? {} : { title: save.title.value, titleSource: 'typed' as const, version: investigation.version + 1 }) };
       investigations[investigations.indexOf(investigation)] = changed;
@@ -392,7 +393,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       const last = page.at(-1);
       return Promise.resolve({
         outcome: 'listed',
-        items: page.map((view) => ({ id: view.id, name: view.name, notes: view.notes, savedBy: { name: LOCAL_IDENTITY.principal.displayName }, createdAt: view.createdAt, version: view.version })),
+        items: page.map((view) => ({ nameGenerated: view.nameGenerated === true, id: view.id, name: view.name, notes: view.notes, savedBy: { name: LOCAL_IDENTITY.principal.displayName }, createdAt: view.createdAt, version: view.version })),
         next: rest.length > query.limit && last !== undefined ? { createdKey: keyOf(last), id: last.id } : undefined,
         count: all.length,
         draft: { basedOnViewId: all.some((view) => view.id === draft.basedOnViewId) ? draft.basedOnViewId : null, updatedAt: investigation.lastEditedAt },
@@ -415,6 +416,7 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
         items: page.map(({ view, investigation }) => ({
           id: view.id,
           name: view.name,
+          nameGenerated: view.nameGenerated === true,
           createdAt: view.createdAt,
           createdKey: keyOf(view),
           version: view.version,
@@ -433,9 +435,9 @@ export function memoryStoreWith(options: MemoryAppStoreOptions): MemoryAppStore 
       if (frozen !== undefined) return Promise.resolve({ outcome: 'read-only', status: frozen });
       if (view.version !== rename.expectedVersion) return Promise.resolve({ outcome: 'conflict' });
       await rename.beforeWrite?.();
-      const renamed = { ...view, name: rename.name, version: view.version + 1 };
+            const renamed = { ...view, name: rename.name, nameGenerated: view.nameGenerated === true && view.name === rename.name, version: view.version + 1 };
       namedViews[namedViews.indexOf(view)] = renamed;
-      return Promise.resolve({ outcome: 'renamed', view: { id: renamed.id, name: renamed.name, notes: renamed.notes, savedBy: { name: LOCAL_IDENTITY.principal.displayName }, createdAt: renamed.createdAt, version: renamed.version } });
+      return Promise.resolve({ outcome: 'renamed', view: { nameGenerated: renamed.nameGenerated, id: renamed.id, name: renamed.name, notes: renamed.notes, savedBy: { name: LOCAL_IDENTITY.principal.displayName }, createdAt: renamed.createdAt, version: renamed.version } });
     },
     readSaveBasis: readSaveBasisOf,
     readNamedViewDocuments: (investigationId, viewId, ownerId) => {

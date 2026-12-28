@@ -14,11 +14,15 @@ type RenameProblem = 'failed' | 'conflict';
 interface Editing {
   readonly viewId: string;
   readonly name: string;
+  /** The name the rename started from: until the person changes it, the field holds the name the row has now. */
+  readonly from: string;
   readonly saving: boolean;
   readonly problem: RenameProblem | undefined;
 }
 
 const charactersIn = (text: string): number => Array.from(text).length;
+
+const typed = (editing: Editing, view: NamedView): Editing => (editing.name === editing.from ? { ...editing, name: view.name, from: view.name } : editing);
 
 function RenameRow({ view, editing, readOnly, onChange, onSave, onCancel }: { readonly view: NamedView; readonly editing: Editing; readonly readOnly: boolean; readonly onChange: (name: string) => void; readonly onSave: () => void; readonly onCancel: () => void }) {
   const ids = { input: useId(), hint: useId(), error: useId() };
@@ -85,7 +89,12 @@ export function ViewsPanel({ list, titleId, onRestore, onDelete, message, focusA
   const root = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState<'conflict' | undefined>(undefined);
 
-  const rename = (current: Editing): void => {
+  const rename = (current: Editing, held: string): void => {
+    // nothing was changed, so nothing is written: the name answered may not be the name kept
+    if (current.name === held) {
+      setEditing(undefined);
+      return;
+    }
     setEditing({ ...current, saving: true, problem: undefined });
     void list.rename(current.viewId, current.name).then((outcome) => {
       if (outcome === 'renamed') {
@@ -162,7 +171,7 @@ export function ViewsPanel({ list, titleId, onRestore, onDelete, message, focusA
           {state.items.map((view) => (
             <li key={view.id} className="views-row">
               {editing?.viewId === view.id ? (
-                <RenameRow view={view} editing={editing} readOnly={readOnly} onChange={(name) => setEditing({ ...editing, name, problem: undefined })} onSave={() => rename(editing)} onCancel={() => setEditing(undefined)} />
+                <RenameRow view={view} editing={typed(editing, view)} readOnly={readOnly} onChange={(name) => setEditing({ ...editing, name, problem: undefined })} onSave={() => rename(typed(editing, view), view.name)} onCancel={() => setEditing(undefined)} />
               ) : (
                 <>
                   <p className="views-name">{view.name}</p>
@@ -179,7 +188,7 @@ export function ViewsPanel({ list, titleId, onRestore, onDelete, message, focusA
                       disabled={readOnly}
                       onClick={() => {
                         setNotice(undefined);
-                        setEditing({ viewId: view.id, name: view.name, saving: false, problem: undefined });
+                        setEditing({ viewId: view.id, name: view.name, from: view.name, saving: false, problem: undefined });
                       }}
                     >
                       {RENAME}

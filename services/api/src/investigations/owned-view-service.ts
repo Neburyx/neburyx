@@ -6,6 +6,7 @@ import { AppError } from '../errors.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
 import type { MappingModel } from '../mapping/model.js';
 import { WITHHELD_TITLE } from './restricted-view.js';
+import { viewNameFor } from './view-name.js';
 import { withheldOf } from './withheld-rows.js';
 import type { Principal } from '../seams/seams.js';
 import type { SourceAccess } from './source-access.js';
@@ -44,7 +45,7 @@ export function createOwnedViewService(deps: OwnedViewServiceDeps): OwnedViewSer
       return {
         items: result.items.map((view) => ({
           id: view.id,
-          name: view.name,
+          name: viewNameFor(deps.references, view.investigation, view, withheld.withholds(view.investigation)),
           investigation: { id: view.investigation.id, title: withheld.withholds(view.investigation) && view.investigation.titleSource !== 'typed' ? WITHHELD_TITLE : deps.references.title(view.investigation), sourceId: view.investigation.sourceId, sourceAlias: view.investigation.sourceAlias, status: view.investigation.status },
           savedBy: { name: view.savedByName },
           createdAt: view.createdAt,

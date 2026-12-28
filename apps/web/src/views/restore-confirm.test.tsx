@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ApiClientProvider } from '../api/client-context.js';
 import { ClientStateProvider } from '../state/context.js';
 import { RestoreConfirm } from './restore-confirm.js';
-import { heldRecord, TAGS } from '../access/held-kit.js';
+import { heldRecord, OTHER_ALLOWANCE, TAGS, under } from '../access/held-kit.js';
 import { intentOf } from '../investigations-page/restore-intent.js';
 import type { ApiClient } from '../api/client.js';
 import { draftSyncOf } from '../draft/draft-sync.js';
@@ -236,12 +236,15 @@ describe('the confirm of a restore', () => {
   });
 });
 
+/** The address state the Saved views tab leaves for a view it read under `tags`. */
+const askedUnder = (tags: typeof TAGS) => intentOf({ id: namedView(3).id, name: 'Shared device ring', investigation: under({ id: INVESTIGATION_ID, title: 'Ring of three', sourceId: 'demo', sourceAlias: 'fincrime', status: 'open' as const }, tags) });
+
 describe('the confirm of a restore opened from the Saved views tab, when the source is covered', () => {
   it.each([
     ['has no tag', async (record: ReturnType<typeof heldRecord>) => record.change(undefined)],
     ['cannot be asked about', async (record: ReturnType<typeof heldRecord>) => (record.fail(), record.readAgain())],
   ])('does not name the view while the source %s', async (_name, lose) => {
-    const parts = shown({}, intentOf({ id: namedView(3).id, name: 'Shared device ring' }));
+    const parts = shown({}, askedUnder(TAGS));
     const record = heldRecord(parts.state, { sourceId: 'demo' });
     await screen.findByRole('dialog', { name: 'Replace your draft?' });
     await lose(record);
@@ -250,5 +253,12 @@ describe('the confirm of a restore opened from the Saved views tab, when the sou
     await record.change(TAGS);
     expect(document.body.textContent).toContain('Shared device ring');
   });
-});
 
+  it('does not open for a view that was named under other access than the source has now', async () => {
+    const parts = shown({}, askedUnder(OTHER_ALLOWANCE));
+    const record = heldRecord(parts.state, { sourceId: 'demo' });
+    await record.readAgain();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.body.textContent).not.toContain('Shared device ring');
+  });
+});

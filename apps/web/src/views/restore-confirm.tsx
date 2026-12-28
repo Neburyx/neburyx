@@ -4,6 +4,7 @@ import type { ApiFailure } from '../api/client.js';
 import { useApiClient } from '../api/client-context.js';
 import { failureWords } from '../failure-words.js';
 import { useClientState } from '../state/context.js';
+import { useStoreSelector } from '../state/store.js';
 import { CANCEL, RELOAD, RESTORE_FAILED, RESTORE_INTO_DRAFT, RESTORE_READ_FAILED, RESTORE_REASSURANCE, RESTORE_TITLE, RESTORING, TRY_AGAIN, restoreWarning } from './copy.js';
 import { Dialog } from './dialog.js';
 import { restoreNamedView, type RestoreOutcome } from './restore-view.js';
@@ -16,11 +17,13 @@ export interface RestoreConfirmProps {
   readonly view: Pick<NamedView, 'id' | 'name'>;
   /** Called when the dialog is done: cancelled, restored, or the draft was found changed elsewhere. */
   readonly onClose: () => void;
+  /** The name was answered under access the person no longer has. */
+  readonly outOfDate?: boolean;
   readonly reload?: () => void;
 }
 
 /** The confirm of a restore (frame 64): the draft is replaced by the view, which stays as it is. */
-export function RestoreConfirm({ view, onClose, reload = reloadPage }: RestoreConfirmProps) {
+export function RestoreConfirm({ view, onClose, outOfDate = false, reload = reloadPage }: RestoreConfirmProps) {
   const client = useApiClient();
   const state = useClientState();
   const [phase, setPhase] = useState<Phase>({ kind: 'asking' });
@@ -33,6 +36,8 @@ export function RestoreConfirm({ view, onClose, reload = reloadPage }: RestoreCo
     return () => controller.abort();
   }, []);
   const busy = phase.kind === 'busy';
+  const readUnder = useStoreSelector(state.investigation, (current) => current.access);
+  const [askedUnder] = useState(readUnder);
 
   const settle = (outcome: RestoreOutcome): void => {
     if (outcome.kind === 'restored' || outcome.kind === 'changed-elsewhere' || outcome.kind === 'left') {
@@ -54,6 +59,12 @@ export function RestoreConfirm({ view, onClose, reload = reloadPage }: RestoreCo
   const message = phase.kind === 'failed' ? failed : phase.kind === 'read-failed' ? RESTORE_READ_FAILED : phase.kind === 'busy' ? RESTORING : '';
   // a restore that reached the server must be seen through: the person chooses to read again or to reload
   const closable = phase.kind === 'asking' || phase.kind === 'failed';
+  // the confirm goes rather than name the view as it was answered before
+  const stale = closable && (outOfDate || readUnder !== askedUnder);
+  useEffect(() => {
+    if (stale) onClose();
+  }, [stale, onClose]);
+  if (stale) return null;
   return (
     <Dialog title={RESTORE_TITLE} onClose={closable ? onClose : undefined} initialFocus="button.secondary">
       {() => (

@@ -75,7 +75,7 @@ describe('the version stored with the counts of a saved investigation, against P
   it('is kept by a named view and comes back with it on a restore', async () => {
     const { store, ownerId, investigationId, held, save } = await started();
     const viewId = uuidv7();
-    await store.saveNamedView({ investigationId, ownerId, viewId, expectedDraftVersion: 1, name: 'As found', notes: null, title: undefined, contentHashOf: ({ layout, queryContext, aiNotes }) => contentHashOf({ layout, queryContext }, null, aiNotes) });
+    await store.saveNamedView({ investigationId, ownerId, viewId, expectedDraftVersion: 1, name: 'As found', nameGenerated: false, notes: null, title: undefined, contentHashOf: ({ layout, queryContext, aiNotes }) => contentHashOf({ layout, queryContext }, null, aiNotes) });
     await expect(save(2, 'changed', 'm1', SECOND)).resolves.toMatchObject({ outcome: 'saved' });
     expect((await held())?.['counts_policy_version']).toBe(SECOND);
     await expect(store.restoreNamedView({ investigationId, viewId, ownerId, expectedDraftVersion: 3, beforeCommit: () => Promise.resolve() })).resolves.toMatchObject({ outcome: 'restored' });
@@ -96,7 +96,7 @@ describe('where the title of an investigation came from, against Postgres', () =
   it('is typed after a view save that sets the title, on the owner’s list of views too', async () => {
     const { store, ownerId, investigationId } = await started();
     await expect(
-      store.saveNamedView({ investigationId, ownerId, viewId: uuidv7(), expectedDraftVersion: 1, name: 'As found', notes: null, title: { value: 'Ring of three', expectedInvestigationVersion: 1 }, contentHashOf: ({ layout, queryContext, aiNotes }) => contentHashOf({ layout, queryContext }, null, aiNotes) }),
+      store.saveNamedView({ investigationId, ownerId, viewId: uuidv7(), expectedDraftVersion: 1, name: 'As found', nameGenerated: false, notes: null, title: { value: 'Ring of three', expectedInvestigationVersion: 1 }, contentHashOf: ({ layout, queryContext, aiNotes }) => contentHashOf({ layout, queryContext }, null, aiNotes) }),
     ).resolves.toMatchObject({ outcome: 'saved' });
     expect((await store.readInvestigation(investigationId, ownerId))?.investigation.titleSource).toBe('typed');
     const listed = await store.listOwnedViews({ ownerId, sourceIds: ['demo'], limit: 10, after: undefined });

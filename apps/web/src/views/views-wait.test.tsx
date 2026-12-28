@@ -94,6 +94,7 @@ describe('the Views panel: a read that gets no answer', () => {
   it('ends a rename that waits for the list to be read again, and Retry reads it', async () => {
     const view = await workspace((read) => read === 2, { overrides: { renameView: async () => failure('CONFLICTED_VIEW_VERSION') } });
     await press(panel().getByRole('button', { name: 'Rename First' }));
+    await act(async () => void fireEvent.change(panel().getByRole('textbox', { name: 'Name of First' }), { target: { value: 'First again' } }));
     await act(async () => void fireEvent.submit(panel().getByRole('textbox', { name: 'Name of First' }).closest('form') as HTMLFormElement));
     await wait(READ_WAIT_MS - 1);
     expect(panel().getByRole('textbox', { name: 'Name of First' }).closest('form')?.querySelector('[aria-busy="true"]')).toBeTruthy();

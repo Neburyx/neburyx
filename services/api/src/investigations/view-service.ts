@@ -1,8 +1,8 @@
 import { DEFAULT_VIEW_PAGE, MAX_VIEW_PAGE, layoutDocumentSchema, queryContextDocumentSchema, type AuditSink, type RestoreViewResponse, type NamedView, type SaveViewRequest, type SaveViewResponse, type ViewListResponse, type DeleteViewResponse } from '@neburyx/contracts';
 import { z } from 'zod';
-import type { InvestigationStore } from '../db/investigations-repository.js';
+import type { InvestigationStore, StoredInvestigation } from '../db/investigations-repository.js';
 import type { CursorBinding, CursorCodec } from '../gate/cursor/codec.js';
-import type { ViewDocuments, ViewStore } from '../db/views-repository.js';
+import type { StoredView, ViewDocuments, ViewStore } from '../db/views-repository.js';
 import { AppError } from '../errors.js';
 import { markFields } from '../identity/access-tag.js';
 import { narrowedSince } from '../identity/saved-access.js';
@@ -18,8 +18,10 @@ import { recordViewRestore, viewEvent, type ViewCall } from './view-audit.js';
 import { restrictedViewFor } from './restricted-view.js';
 import { onlySeen, startOf, type SeenCall, type StillSeen } from './visible-items.js';
 import { asKept, type DraftBasis } from './draft-basis.js';
+import { savedAsGenerated, viewNameFor } from './view-name.js';
+import { withheldOf } from './withheld-rows.js';
 import type { StoredReferences } from './stored-references.js';
-import type { SourceAccess } from './source-access.js';
+import type { GrantHeld, SourceAccess } from './source-access.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -62,6 +64,9 @@ export interface ViewServiceDeps {
   readonly restoreAudit: AuditSink;
 }
 
+/** The caller's investigation and what their grant on its source says. */
+type Own = StoredInvestigation & GrantHeld;
+
 export function createViewService(deps: ViewServiceDeps): ViewService {
   /** The caller's investigation, once the grant on its source is asked for. */
   async function requireOwn(id: string, principal: Principal, traceId: string) {
@@ -71,21 +76,27 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
     return { ...stored, ...held };
   }
 
-  const bindingOf = async (investigationId: string, principal: Principal, traceId: string): Promise<CursorBinding> => {
-    const stored = await requireOwn(investigationId, principal, traceId);
+  const bindingOf = async (stored: Own, principal: Principal): Promise<CursorBinding> => {
+    const { id: investigationId } = stored.investigation;
     // a source that is no longer configured has no version for a signed-in person, so no version is a value of its own here rather than a refusal
     const policyVersion = (await deps.access.sourceVersion({ principal, sourceId: stored.investigation.sourceId })) ?? 'refused';
     return { source: null, principal: principal.id, policyVersion, filterHash: investigationId, sort: LIST_SORT, target: LIST_TARGET, targetVersion: '1' };
   };
 
   /** The owner's investigation, or the refusal a write gets: not found, then the grant, then closed or archived, then a changed source, all before a version guard. */
-  async function requireWritable(id: string, principal: Principal, traceId: string) {
+  async function requireWritable(id: string, principal: Principal, traceId: string): Promise<Own> {
     const stored = await requireOwn(id, principal, traceId);
     const readOnly = readOnlyStatusOf(stored.investigation.status);
     if (readOnly !== undefined) throw readOnlyRefusal(readOnly);
     const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
     if (changed !== undefined) throw changed;
-    return { sourceId: stored.investigation.sourceId, restriction: stored.restriction };
+    return stored;
+  }
+
+  /** A view as it is answered: its name is withheld where a list withholds the made title of its investigation. */
+  function answeredView(principal: Principal, { investigation, restriction }: Own, { nameGenerated, ...view }: StoredView): NamedView {
+    const { withholds } = withheldOf(deps.mapping, principal, { sourceIds: [investigation.sourceId], restrictedOn: () => restriction !== undefined });
+    return { ...view, name: viewNameFor(deps.references, investigation, { name: view.name, nameGenerated }, withholds(investigation)) };
   }
 
   /** Queued: what was done is done, so a record that is lost is counted by the queue and fails nothing. */
@@ -99,12 +110,14 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       if (readOnly !== undefined) throw readOnlyRefusal(readOnly);
       const changed = sourceChangedRefusal(sourceStateOf(deps.mapping, stored.investigation));
       if (changed !== undefined) throw changed;
+      const nameGenerated = savedAsGenerated(deps.references, stored.investigation, request.name, request.title !== undefined);
       const result = await deps.store.saveNamedView({
         investigationId: id,
         ownerId: principal.id,
         viewId: uuidv7(),
         expectedDraftVersion,
         name: request.name,
+        nameGenerated,
         notes: request.notes,
         beforeWrite,
         title: request.title === undefined || request.expectedInvestigationVersion === undefined ? undefined : { value: request.title, expectedInvestigationVersion: request.expectedInvestigationVersion },
@@ -117,7 +130,7 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       await recordChange(SAVE_AUDIT_ACTION, { traceId, principal, sourceId: stored.investigation.sourceId, investigationId: id, viewId: result.view.id });
       const { investigation } = result;
       return {
-        view: result.view,
+        view: answeredView(principal, stored, { ...result.view, nameGenerated }),
         draft: result.draft,
         save: result.save,
         ...(investigation === undefined ? {} : { investigation: { title: deps.references.title({ ...stored.investigation, title: investigation.title, titleSource: 'typed' }), version: investigation.version } }),
@@ -127,13 +140,14 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       if (limit !== undefined && limit < 1) throw new AppError('INVALID_REQUEST');
       if (limit !== undefined && limit > MAX_VIEW_PAGE) throw new AppError('QUERY_BUDGET_EXCEEDED', { maxPage: MAX_VIEW_PAGE });
       if (!UUID.test(id)) throw new AppError('NOT_FOUND');
-      const binding = await bindingOf(id, principal, traceId);
+      const stored = await requireOwn(id, principal, traceId);
+      const binding = await bindingOf(stored, principal);
       const position = cursor === undefined ? undefined : positionSchema.safeParse(deps.cursors.verify(cursor, binding));
       if (position !== undefined && !position.success) throw new AppError('CURSOR_INVALIDATED');
       const result = await deps.store.listNamedViews({ investigationId: id, ownerId: principal.id, limit: limit ?? DEFAULT_VIEW_PAGE, after: position?.data });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       return {
-        items: [...result.items],
+        items: result.items.map((view) => answeredView(principal, stored, view)),
         nextCursor: result.next === undefined ? null : deps.cursors.mint(binding, { createdKey: result.next.createdKey, id: result.next.id }),
         count: { value: result.count, quality: 'exact', scope: 'named-views' },
         draft: result.draft,
@@ -141,17 +155,19 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
     },
     async rename({ traceId, id, viewId, principal, expectedVersion, name, beforeWrite }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
-      const { sourceId } = await requireWritable(id, principal, traceId);
+      const stored = await requireWritable(id, principal, traceId);
+      const { sourceId } = stored.investigation;
       const result = await deps.store.renameNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, name, beforeWrite });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
       if (result.outcome === 'conflict') throw new AppError('CONFLICTED_VIEW_VERSION');
       await recordChange(RENAME_AUDIT_ACTION, { traceId, principal, sourceId, investigationId: id, viewId });
-      return result.view;
+      return answeredView(principal, stored, result.view);
     },
     async delete({ traceId, id, viewId, principal, expectedVersion, note, beforeWrite }) {
       if (!UUID.test(id) || !UUID.test(viewId)) throw new AppError('NOT_FOUND');
-      const { sourceId, restriction } = await requireWritable(id, principal, traceId);
+      const { investigation, restriction } = await requireWritable(id, principal, traceId);
+      const { sourceId } = investigation;
       const result = await deps.store.deleteNamedView({ investigationId: id, viewId, ownerId: principal.id, expectedVersion, note: note === null || note === '' ? null : note, shownAlike: alikeFor(restrictedViewFor(deps.mapping, sourceId, restriction)), beforeWrite });
       if (result.outcome === 'not-found') throw new AppError('NOT_FOUND');
       if (result.outcome === 'read-only') throw readOnlyRefusal(result.status);
