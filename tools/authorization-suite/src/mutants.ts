@@ -6619,7 +6619,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-lookup-payload-leaves-for-a-person-no-longer-allowed',
     edits: [{
       file: 'services/api/src/lookup/send.ts',
-      find: 'await deps.stillAllowed?.(principal);\n        } catch (error) {',
+      find: 'await call.release?.confirm(withheld);\n          } catch (error) {',
       replace: '} catch (error) {',
     }],
     cases: [{
@@ -6634,7 +6634,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-lookup-answer-is-shown-to-a-person-no-longer-allowed',
     edits: [{
       file: 'services/api/src/lookup/send.ts',
-      find: 'await deps.stillAllowed?.(principal).catch(',
+      find: 'await call.release?.confirmForRelease(withheld).catch(',
       replace: 'await Promise.resolve().catch(',
     }],
     cases: [{
@@ -6666,7 +6666,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-waiting-run-is-decided-with-no-grant-for-its-source',
     edits: [{
       file: 'ee/ask/src/agent-run/continuation.ts',
-      find: "if (!(await request.sourceGranted(row.sourceId))) return refuse('access', new ExtensionRefusal({ code: 'NOT_FOUND' }));",
+      find: "if (!(await request.sourceGranted(row.sourceId, RUN_DECISION_REFUSED_ACTION))) return refuse('access', new ExtensionRefusal({ code: 'NOT_FOUND' }));",
       replace: '',
     }],
     cases: [{
