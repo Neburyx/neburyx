@@ -1053,9 +1053,10 @@ describe('the Saved views tab, when access changes', () => {
     let release = (): void => undefined;
     const waiting = new Promise<void>((resolve) => (release = resolve));
     const answer = listOwnedViews.getMockImplementation();
+    if (answer === undefined) throw new Error('the list of views has no answer to give');
     listOwnedViews.mockImplementationOnce(async (page, signal) => {
       await waiting;
-      return answer!(page, signal);
+      return answer(page, signal);
     });
     lost = true;
     await record.drop();
