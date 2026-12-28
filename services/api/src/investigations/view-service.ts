@@ -17,7 +17,7 @@ import { readOnlyRefusal, readOnlyStatusOf, sourceChangedRefusal } from './read-
 import { recordViewRestore, viewEvent, type ViewCall } from './view-audit.js';
 import { restrictedViewFor } from './restricted-view.js';
 import { onlySeen, startOf, type SeenCall, type StillSeen } from './visible-items.js';
-import type { DraftBasis } from './draft-basis.js';
+import { asKept, type DraftBasis } from './draft-basis.js';
 import type { StoredReferences } from './stored-references.js';
 import type { SourceAccess } from './source-access.js';
 
@@ -203,7 +203,12 @@ export function createViewService(deps: ViewServiceDeps): ViewService {
       const basis =
         stored.mark === undefined
           ? undefined
-          : deps.basis({ mark: stored.mark, investigationId: id, stored: { layout: layoutDocumentSchema.parse(result.draft.layout), queryContext: queryContextDocumentSchema.parse(result.draft.queryContext) }, answered: { layout, queryContext: answeredContext } });
+          : deps.basis({
+              mark: stored.mark,
+              investigationId: id,
+              stored: asKept({ layout: layoutDocumentSchema.parse(result.draft.layout), queryContext: queryContextDocumentSchema.parse(result.draft.queryContext) }, (filters) => deps.references.keptFilters(sourceId, filters)),
+              answered: { layout, queryContext: answeredContext },
+            });
       const accessChanged = narrowedSince(result.draft.access, stored.mark?.record);
       return { ...markFields(stored.mark), ...(basis === undefined ? {} : { basis }), ...(accessChanged ? { accessChanged } : {}), draft: { version: result.draft.version, layout, queryContext: answeredContext, notes: result.draft.notes, basedOnViewId: result.draft.basedOnViewId }, save: { state: 'saved', savedAt: result.savedAt }, ...(mappingChange === undefined ? {} : { mappingChange }) };
     },

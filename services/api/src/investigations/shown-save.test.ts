@@ -13,7 +13,7 @@ import {
   type QueryContextDocument,
 } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { PolicyProvider, Principal } from '../seams/seams.js';
 import { LOCAL_IDENTITY, type MemoryAppStore } from '../testing/app-store.js';
@@ -390,6 +390,7 @@ describe.each(VOCABULARIES)('the last edit, where a person who may not see $hidd
     put(work.store, view, draft);
     const before = found(work.store.investigations[0]).lastEditedAt;
     const { draft: shown, basis } = investigationResponseSchema.parse((await read(work.id)).json());
+    const stores = vi.spyOn(work.store, 'saveDraft');
     const opening = events.length;
     const answer = await app.inject({
       method: 'PUT',
@@ -402,14 +403,16 @@ describe.each(VOCABULARIES)('the last edit, where a person who may not see $hidd
     const body = draftWriteResponseSchema.parse(answer.json());
     const next = investigationResponseSchema.parse((await read(work.id)).json());
     await app.close();
+    // the keys for the basis are not the property `comparable` blanks
     return comparable({
+      outcomes: await Promise.all(stores.mock.results.map(async (result) => (await (result.value as ReturnType<typeof work.store.saveDraft>)).outcome)),
       moved: found(work.store.investigations[0]).lastEditedAt !== before,
       version: body.version - shown.version,
       tag: answer.headers['etag'] === `"${String(body.version)}"`,
       save: body.save,
-      basis: body.basis === undefined ? 'none' : body.basis === basis ? 'kept' : 'new',
+      basisAnswered: body.basis === undefined ? 'none' : body.basis === basis ? 'kept' : 'new',
       recorded,
-      next: { version: next.draft.version - shown.version, save: next.save, basis: next.basis === basis ? 'kept' : 'new' },
+      next: { version: next.draft.version - shown.version, save: next.save, basisRead: next.basis === basis ? 'kept' : 'new' },
     }) as Record<string, unknown>;
   }
 
@@ -429,7 +432,7 @@ describe.each(VOCABULARIES)('the last edit, where a person who may not see $hidd
   it.each(ways)('moves the last edit where they changed what they are shown, under %s, %s', async (_name, _how, under, policy) => {
     const work = workOf(words);
     const answer = await written(under, policy, work, work, (layout) => ({ ...layout, layout: 'tree' }));
-    expect(answer).toMatchObject({ moved: true, version: 1 });
+    expect(answer).toMatchObject({ outcomes: ['saved'], moved: true, version: 1, tag: true, basisAnswered: policy === undefined ? 'none' : 'new' });
     // so that what is compared above holds the events of a save that records them
     expect((answer['recorded'] as object[]).length > 0).toBe(policy !== undefined);
   });

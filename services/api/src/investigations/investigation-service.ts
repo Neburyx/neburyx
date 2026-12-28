@@ -23,7 +23,7 @@ import { reviewedFilters, unmappedItemsOf } from './mapping-change.js';
 import { restrictedViewFor, WITHHELD_TITLE, type RestrictedView } from './restricted-view.js';
 import { alikeFor, answeredSave } from './shown-save.js';
 import { checkCostOf, onlySeen, ranOutOfTime, startOf, type Documents, type SeenCall, type StillSeen } from './visible-items.js';
-import type { DraftBasis } from './draft-basis.js';
+import { asKept, type DraftBasis } from './draft-basis.js';
 import { keepLeftOut } from './left-out.js';
 import type { StoredReferences } from './stored-references.js';
 import { withheldOf } from './withheld-rows.js';
@@ -341,7 +341,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     }
     const unmapped = source === undefined ? undefined : unmappedItemsOf(source, answered.layout, answered.queryContext);
     const change = seen === 'withheld' ? undefined : mappingChange;
-    const basis = mark === undefined ? undefined : deps.basis({ mark, investigationId: id, stored: whole, answered });
+    const basis = mark === undefined ? undefined : deps.basis({ mark, investigationId: id, stored: kept(sourceId, whole), answered });
     const accessChanged = available && narrowedSince(stored.draft.access, mark?.record);
     const save: InvestigationSave = stored.savedAt === null ? { state: 'unsaved', savedAt: null } : { state: 'saved', savedAt: stored.savedAt };
     return (row) =>
@@ -363,6 +363,8 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     if (stored === undefined) throw new AppError('NOT_FOUND');
     return (await prepared(stored, principal, mark, asked, signal))(stored.investigation);
   }
+
+  const kept = (sourceId: string, documents: Documents): Documents => asKept(documents, (filters) => deps.references.keptFilters(sourceId, filters));
 
   /** `seen`, which judges references as the API returns them, asked with references as they are stored. */
   function storedSeen(sourceId: string, seen: Exclude<StillSeen, 'withheld'>): StillSeen {
@@ -403,7 +405,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     const whole = documentsOf(stored.draft);
     const before = projected(row, whole, stored.draft.mappingHash, restricted);
     const seen = asked === undefined ? undefined : await checkedForSave(asked, principal, row, restricted, [before.documents, projected(row, sent, mappingHash, restricted).documents]);
-    const basisOf = (stored: Documents, answered: Documents): string => deps.basis({ mark, investigationId: row.id, stored, answered });
+    const basisOf = (stored: Documents, answered: Documents): string => deps.basis({ mark, investigationId: row.id, stored: kept(row.sourceId, stored), answered });
     if (basisOf(whole, seen === undefined ? before.documents : onlySeen(before.documents, seen)) !== save.basis) {
       // made from a read that showed nothing, of a draft that now shows something: the page holds its edits, where the access conflict would have it read again without a word
       if (seen !== undefined && basisOf(whole, onlySeen(before.documents, 'withheld')) === save.basis) throw new AppError('CONFLICTED_VIEW_VERSION', { reason: 'read-showed-nothing' });
@@ -418,13 +420,12 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
     // only what they would be shown of what they send is stored, so nothing they send adds to what is kept beside their work
     const given = onlySeen(sent, found);
     // a save of what they were shown stores what is stored, so it answers as it would with nothing kept beside their work
-    const asShown = canonicalText(given) === canonicalText(shownBefore);
-    const unchanged = asShown && mappingHash === stored.draft.mappingHash;
+    const asShown = canonicalText(given) === canonicalText(kept(row.sourceId, shownBefore));
     const { basedOnViewId } = stored.draft;
     const view = asShown || basedOnViewId === null ? undefined : await deps.store.readNamedViewDocuments(row.id, basedOnViewId, principal.id);
     const based = view === undefined ? undefined : documentsOf(view);
-    const documents = unchanged
-      ? whole
+    const documents = asShown
+      ? kept(row.sourceId, whole)
       : keepLeftOut(whole, shownBefore, given, (filters) => deps.references.keptFilters(row.sourceId, filters), based && { stored: based, shown: restricted?.layout(based.layout) ?? based.layout });
     return { documents, basis: basisOf(documents, onlySeen(projected(row, documents, mappingHash, restricted).documents, seen)) };
   }
@@ -577,7 +578,7 @@ export function createInvestigationService(deps: InvestigationServiceDeps): Inve
         ({ documents, basis } = await heldSave({ stored, sent: documents, mappingHash: source.configHash, principal, mark, asked: restrictedBy(held, traceId), basis: draft.basis }));
       } else if (restricted !== undefined) {
         // a save of what they are shown stores what is stored, so it answers as it would with nothing hidden
-        const whole = documentsOf(stored.draft);
+        const whole = kept(sourceId, documentsOf(stored.draft));
         if (canonicalText(documents) === canonicalText({ layout: restricted.layout(whole.layout), queryContext: restricted.queryContext(whole.queryContext) })) documents = whole;
       }
       const result = await deps.store.saveDraft({
