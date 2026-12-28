@@ -205,7 +205,8 @@ describe('a waiting run whose source the policy cannot decide on', () => {
         answered = answer.statusCode < 300;
         if (answered) continue;
         faults += 1;
-        expect([left, answer.statusCode, answer.json()]).toMatchObject([left, 500, { error: { code: 'INTERNAL_ERROR' } }]);
+        // the request's own look fails as the request does; the check of the run's source says the source cannot be read for the run
+        expect([[500, 'INTERNAL_ERROR'], [503, 'SOURCE_UNAVAILABLE']], `after ${String(left)} decisions`).toContainEqual([answer.statusCode, (answer.json() as { error: { code: string } }).error.code]);
         expect(rig.runs().waiting(runId), `after ${String(left)} decisions`).toBeDefined();
         expect(rig.durable.filter((event) => event.result === 'denied')).toEqual([]);
       }
@@ -247,11 +248,11 @@ describe('a run the policy stops answering for while its steps run', () => {
       const denied = [...rig.durable, ...rig.app.events].filter((event) => event.result === 'denied').map((event) => event.action);
       const lost = JSON.stringify(rig.durable).includes('access-lost');
       if (runId === undefined) {
-        if (started.statusCode !== 500 || denied.length > 0) wrong.push({ allowed, start: started.statusCode, denied });
+        if (![500, 503].includes(started.statusCode) || denied.length > 0) wrong.push({ allowed, start: started.statusCode, denied });
       } else if (made.failed) {
         during += 1;
         const more = rig.gateCalls.length - made.reads;
-        if (denied.length > 0 || lost || more > 0 || row?.state !== 'failed' || row.cause !== 'dispatch-error') wrong.push({ allowed, state: row?.state, cause: row?.cause, denied, lost, more });
+        if (denied.length > 0 || lost || more > 0 || row?.state !== 'failed' || row.cause !== 'access-unchecked') wrong.push({ allowed, state: row?.state, cause: row?.cause, denied, lost, more });
       }
       await rig.stop();
     }
