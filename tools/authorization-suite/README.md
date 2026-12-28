@@ -372,7 +372,7 @@ that skips itself as it runs is listed, and is found by the run.
 | listings | derived links | `services/api/src/registry/hidden-profile.test.ts` | leaves out a hidden relationship type and keeps the entity types it joins |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | counts what they may see and names no demo case of a hidden type |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | leaves out every finding, verdict and count of what they may not see, and stores all of it |
-| listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass |
+| listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | makes each degree verdict of the relationships they may see, and never calls nothing a pass |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | writes the state reason again from the findings they may see, counting no other |
 | listings | masked values | `services/api/src/registry/summary-demo-case.test.ts` | carries the token, never the value, for a keyed type, readable for that source and type only |
 | listings | access changed since | `services/api/src/registry/sources.test.ts` | follows the policy from one request to the next |

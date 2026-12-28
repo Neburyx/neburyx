@@ -4003,8 +4003,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-refused-source-is-listed-to-its-reader',
     edits: [{
       file: 'services/api/src/registry/readable-sources.ts',
-      find: ': undecided(decision) ? [[source.id, undefined]] : [])));',
-      replace: ': [[source.id, undefined]])));',
+      find: 'return undecided(decision) ? [{ id: source.id, decision: undefined }] : [];',
+      replace: 'return [{ id: source.id, decision: undefined }];',
     }],
     cases: [{
       path: 'listings',
@@ -4071,7 +4071,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-source-test-report-is-not-narrowed',
     edits: [{
       file: 'services/api/src/registry/report-view.ts',
-      find: 'if (view.restriction === undefined) return report;',
+      find: 'if (!narrowed) return { ...report, degreeChecks };',
       replace: 'return report;',
     }],
     cases: [{
@@ -4103,7 +4103,7 @@ export const mutants: readonly Mutant[] = [
     id: 'a-report-counts-the-whole-mapping',
     edits: [{
       file: 'services/api/src/registry/report-view.ts',
-      find: 'mappingSummary: mappingSummaryOf(view.source),',
+      find: ', mappingSummary: mappingSummaryOf(seen)',
       replace: '',
     }],
     cases: [{
@@ -4119,15 +4119,15 @@ export const mutants: readonly Mutant[] = [
     id: 'a-degree-verdict-covers-hidden-relationships',
     edits: [{
       file: 'services/api/src/registry/report-view.ts',
-      find: 'rows.every((row) => view.relationships.includes(row)) && ',
-      replace: '',
+      find: 'degreesSeenIn(report.degreeChecks, seen)',
+      replace: 'degreesSeenIn(report.degreeChecks, whole)',
     }],
     cases: [{
       path: 'listings',
       file: 'services/api/src/registry/hidden-source-list.test.ts',
       suite: 'the source list of a person with a hidden type',
-      title: 'serves a degree verdict only when every relationship it covers is visible, and never calls nothing a pass',
-      failure: 'the degree verdict with a covered relationship hidden: expected',
+      title: 'makes each degree verdict of the relationships they may see, and never calls nothing a pass',
+      failure: 'expected { checkedAt',
     }],
   },
   {
@@ -4166,8 +4166,8 @@ export const mutants: readonly Mutant[] = [
     id: 'a-state-reason-counts-hidden-findings',
     edits: [{
       file: 'services/api/src/registry/summary.ts',
-      find: 'stateReason: view?.restriction === undefined ? row.stateReason : stateReasonInView(row, checkIds.get(row.id), report, viewed),',
-      replace: 'stateReason: row.stateReason,',
+      find: 'stateInView(row, viewOf(reached.get(row.id)))),',
+      replace: '{ state: row.state, stateReason: row.stateReason }),',
     }],
     cases: [{
       path: 'listings',
