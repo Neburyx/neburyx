@@ -6566,7 +6566,7 @@ export const mutants: readonly Mutant[] = [
       path: 'agent-runs-lists-and-notes',
       file: 'ee/ask/src/agent-run/save-stale.test.ts',
       suite: 'a saved list read by a person from whom a type is hidden',
-      title: 'shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures',
+      title: 'shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures, and no limit as the cause of a stop',
       failure: "to deeply equal [ [ { kind: 'read'",
     }],
   },
