@@ -47,6 +47,16 @@ describe('binding to the turn', () => {
   });
 
   it.each([
+    ['when the source is asked about', { sourceReadable: () => Promise.reject(Object.assign(new Error('x'), { rulesFailure: 'unread' })) }],
+    ['when the investigation is asked about', { investigationReadable: () => Promise.reject(Object.assign(new Error('x'), { rulesFailure: 'unrecorded' })) }],
+  ])('throws a failure of the type rules %s, so it is never a read that failed', async (_name, script) => {
+    const { gate, calls } = recordingGate(script);
+    const reader = createGateReader(optionsOf(gate, { binding: { sourceId: SOURCE, investigationId: 'inv-1', mask: false } }));
+    await expect(reader.read(asked, never)).rejects.toHaveProperty('rulesFailure');
+    expect(calls.runs).toEqual([]);
+  });
+
+  it.each([
     ['mask', { mask: false }],
     ['investigationId', { investigationId: 'inv-2' }],
   ])('refuses a parameter %s: the binding is the host', async (_name, extra) => {

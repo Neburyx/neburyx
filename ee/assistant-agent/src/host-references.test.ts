@@ -56,6 +56,11 @@ describe('canvas references resolved through the gate', () => {
     expect(down).toMatchObject({ status: 'failed', resolved: [], notes: [{ code: 'not-resolved', count: 1 }, { code: 'gate', gate: 'SOURCE_UNAVAILABLE' }] });
   });
 
+  it('throws a failure of the type rules from the element read, so it is never a note about a reference', async () => {
+    const { request } = hostRig({ reading: () => Promise.reject(Object.assign(new Error('x'), { rulesFailure: 'unread' })) });
+    await expect(resolveReferences({ request, scope, keys: [key('a-1')] })).rejects.toHaveProperty('rulesFailure', 'unread');
+  });
+
   it('stops with no further call when the turn can no longer pay for one', async () => {
     const { request, calls } = hostRig();
     const out = await resolveReferences({ request, scope, keys: [key('a-1'), key('a-2')], chunk: 1, charge: () => calls.readElements.length < 1 });

@@ -1,5 +1,5 @@
 import { createOperationRegistry, parseCountLabel, parseReadResult, type OperationDescriptor, type OperationRegistry, type Reader, type ReadRequest, type ReadResult } from '@neburyx-kit/contracts';
-import { MAX_READ_REFS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, type AskNarrowedSearchInput, type AskNarrowedSearchResult, type AskNarrowedSearchRun, type AskResumeInput, type AskResumeResult, type AskResumeRun, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
+import { MAX_READ_REFS, PACK_PATTERN_TEMPLATE_ID, SAVED_PATTERN_TEMPLATE_ID, SEARCH_GROUP_CAP, isHeavyResult, rethrowRulesFailure, type AskNarrowedSearchInput, type AskNarrowedSearchResult, type AskNarrowedSearchRun, type AskResumeInput, type AskResumeResult, type AskResumeRun, type AskRun, type AskRunInput, type AskRunResult, type ElementRefs, type SummaryReading } from '@neburyx/contracts';
 import type { GateClient } from './gate-client.js';
 import { outcomeOfGateCode, thrownGateCodeOf, thrownIndexReasonOf } from './gate-reader-codes.js';
 
@@ -415,6 +415,7 @@ export function createGateReader(options: GateReaderOptions): Reader {
         if (signal.aborted) throw signal.reason;
         return await attempt();
       } catch (error) {
+        rethrowRulesFailure(error);
         return outcomeOfThrown(error, signal);
       }
     },

@@ -1,4 +1,4 @@
-import { MAX_READ_REFS, readViewKeys, type ElementRefs, type ExtensionRequest, type GraphNode, type SummaryReading } from '@neburyx/contracts';
+import { MAX_READ_REFS, readViewKeys, rethrowRulesFailure, type ElementRefs, type ExtensionRequest, type GraphNode, type SummaryReading } from '@neburyx/contracts';
 import { gateClientOf } from '@neburyx/ee-ai-runtime';
 
 const GATE_CODE = /^[A-Z][A-Z_]{2,40}$/;
@@ -109,6 +109,7 @@ export async function resolveReferences(options: ReferenceOptions): Promise<Reso
       notRetrieved = reading.notRetrieved;
     } catch (error) {
       if (signal.aborted) throw error;
+      rethrowRulesFailure(error);
       const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' && GATE_CODE.test(error.code) ? error.code : 'unavailable';
       status = resolved.length === 0 ? 'failed' : 'partial';
       notResolved += entries.length - start;
