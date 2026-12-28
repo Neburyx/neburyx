@@ -394,6 +394,7 @@ that are there.
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers %s as it answers one the source never declared, and asks nothing about it |
 | exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | refuses a column of a property only a hidden type has as one no type has |
 | exports | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |
+| exports | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | is refused and deleted: the read asked for the download leaves that element out |
 | exports | derived links | `services/api/src/exports/export-hidden-types.test.ts` | leave it out of a %s export of a view and keep the other |
 | exports | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into a %s export of a view |
 | exports | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
@@ -422,6 +423,7 @@ that are there.
 | evidence-packs | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
 | evidence-packs | hidden types | `services/api/src/exports/export-hidden-types.test.ts` | answers an evidence capture of a hidden type as one of a type the source never declared |
 | evidence-packs | hidden types | `services/api/src/gate/hostile-source.test.ts` | shows nothing of $of in what $name answers or keeps |
+| evidence-packs | hidden types | `services/api/src/evidence/pack-read-route.test.ts` | refuses the %s of a pack that names an element the source no longer answers, and serves it once it does again |
 | evidence-packs | derived links | `services/api/src/exports/export-hidden-types.test.ts` | capture a derived link only from supports judged for what is hidden from the person |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | writes nothing of it into the files of an evidence pack, and states no number for what is not retrieved |
 | evidence-packs | counts | `services/api/src/exports/export-hidden-types.test.ts` | is unknown in what is captured as evidence, whatever preview is kept |

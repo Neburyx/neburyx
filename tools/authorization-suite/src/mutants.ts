@@ -2589,6 +2589,38 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-file-is-handed-out-without-reading-again-what-it-names',
+    edits: [{
+      file: 'services/api/src/exports/export-service.ts',
+      find: 'return heldRefusal(call, row.heldReferences, investigation.sourceId, judged.restriction, judged.policyVersion);',
+      replace: 'return undefined;',
+    }],
+    cases: [{
+      path: 'exports',
+      file: 'services/api/src/exports/export-hidden-types.test.ts',
+      suite: 'a file made before an element it names was labelled as a hidden type',
+      title: 'is refused and deleted: the read asked for the download leaves that element out',
+      failure: 'expected 200 to be 403',
+    }],
+  },
+  {
+    id: 'a-pack-is-opened-without-reading-again-what-it-names',
+    edits: [{
+      file: 'ee/evidence/src/pack-routes.ts',
+      find: "if (answer.restricted && answer.copies[0] !== 'checked' && entities.length + relationships.length > 0) return refuse('held-elements', record);",
+      replace: '',
+    }],
+    cases: [{
+      path: 'evidence-packs',
+      file: 'services/api/src/evidence/pack-read-route.test.ts',
+      suite: 'the pack of a person a type is hidden from, through the application',
+      title: 'refuses the download of a pack that names an element the source no longer answers, and serves it once it does again',
+      declared: 'refuses the %s of a pack that names an element the source no longer answers, and serves it once it does again',
+      row: "'download'",
+      failure: 'expected 200 to be 403',
+    }],
+  },
+  {
     id: 'a-preview-is-kept-for-a-narrowed-view',
     edits: [{
       file: 'services/api/src/graph/degree-preview-service.ts',
