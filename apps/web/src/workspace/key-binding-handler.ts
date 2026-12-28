@@ -52,8 +52,8 @@ export function createKeyListener(registry: KeyBindingRegistry, context: () => K
   };
 }
 
-/** Listens for the keys while the workspace is shown. */
-export function useKeyHandler(): void {
+/** Listens for the keys while the workspace is shown; while it is covered only the keys that act on nothing of the source run. */
+export function useKeyHandler(covered = false): void {
   const registry = useKeyBindingRegistry();
   const state = useClientState();
   const canvas = useCanvasCommands();
@@ -64,10 +64,10 @@ export function useKeyHandler(): void {
   const profile = useRef(read);
   profile.current = read;
   useEffect(() => {
-    const listener = createKeyListener(registry, () => ({ state, canvas, expansion: expansion.current, profile: profile.current }));
+    const listener = createKeyListener(registry, () => ({ state, canvas, expansion: expansion.current, profile: profile.current }), covered ? 'app' : undefined);
     document.addEventListener('keydown', listener);
     return () => document.removeEventListener('keydown', listener);
-  }, [registry, state, canvas]);
+  }, [registry, state, canvas, covered]);
 }
 
 /** Listens for the keys of the `app` scope on a page of the shell, where no workspace or canvas is; the rules of typing and of a menu or dialog are the workspace's. */

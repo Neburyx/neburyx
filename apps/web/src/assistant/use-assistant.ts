@@ -21,6 +21,7 @@ import { isAskAnswer, useAssistantSession, type AssistantSessionState, type Fail
 import { followUpLabel } from './follow-up-label.js';
 import { countWords } from './words.js';
 import { isAssistantOff } from './failure-kinds.js';
+import { useShownTitle } from '../access/use-covered.js';
 
 const MILLISECONDS_A_SECOND = 1000;
 
@@ -134,7 +135,7 @@ export function useAssistant(): AssistantModel {
   const investigationId = useStoreSelector(state.investigation, (investigation) => investigation.id);
   const principalId = usePrincipalIdWhenProvided();
   const profile = useProfileWhenProvided();
-  const title = useStoreSelector(state.investigation, (investigation) => investigation.record?.title ?? '');
+  const title = useShownTitle(state) ?? '';
   const sourceChanged = useStoreSelector(state.investigation, (investigation) => isSourceChanged(investigation.record?.sourceState));
   const expansions = useExpandStoreWhenProvided();
   const [focus, setFocusState] = useState<AssistantModel['focus']>({ target: 'input', tick: 0 });

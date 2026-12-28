@@ -19,6 +19,8 @@ export interface PanelEntry {
   /** The widest a floating panel may be drawn, as a share of the window's width (0 to 1) in place of the usual maximum; it is still held to the space the canvas has left. */
   readonly widestShareOfWindow?: number;
   readonly content: ComponentType;
+  /** True for a panel that itself covers what came from the source; any other panel is taken out of the document while the source is covered. */
+  readonly coversOwnContent?: boolean;
 }
 
 /** A panel as listed: the registration number is new each time a panel is registered, also for an ID registered before. */

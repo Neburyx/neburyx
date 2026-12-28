@@ -374,14 +374,16 @@ describe('a save refused because the person’s role changed', () => {
     await press('Save…');
     await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
     await settle();
-    expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
-    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    // a read still out leaves the dialog with its changes off; one that failed covers what came from the source
+    const failed = _name === 'cannot be read';
+    if (failed) expect(dialog().queryByRole('button', { name: 'Save' })).toBeNull();
+    else expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    await userEvent.click(dialog().getByRole('button', { name: failed ? 'Close' : 'Cancel' }));
     await settle();
     expect(reads).toBe(2);
     expect(screen.queryByRole('button', { name: 'Save…' })).toBeNull();
-    // a read still out leaves the result with its changes off; one that failed leaves it kept and not offered
     const edit = screen.queryByRole<HTMLButtonElement>('button', { name: 'Edit pattern' });
-    if (_name === 'is still being read') expect(edit?.disabled).toBe(true);
+    if (!failed) expect(edit?.disabled).toBe(true);
     else {
       expect(edit).toBeNull();
       expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
@@ -396,10 +398,19 @@ describe('a save refused because the person’s role changed', () => {
     const investigator = me({ capabilities: ['explore', 'save', 'export', 'ai'], identityMode: 'user_based', sources: GRANTED });
     return async () => (++reads === 1 ? { ok: true, value: investigator } : again());
   };
-  const UNREAD = [
-    ['is still being read', () => new Promise<never>(() => undefined)],
-    ['cannot be read', async () => ({ ok: false as const, failure: failure('NETWORK_UNAVAILABLE') })],
-  ] as const;
+  /** A read still out leaves the panel on screen; one that failed covers it, which has its own case. */
+  const UNREAD = [['is still being read', () => new Promise<never>(() => undefined)]] as const;
+
+  it('covers the panel and its menus when who the person is, read again after a refused copy, cannot be read', async () => {
+    const { copy, refuseCopy } = await copying(unreread(async () => ({ ok: false as const, failure: failure('NETWORK_UNAVAILABLE') })));
+    await copy();
+    await press('More: Alpha');
+    await refuseCopy();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Run Alpha' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /New pattern/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
 
   it.each(UNREAD)('keeps the builder shut for a copy that succeeds late while who the person is, read again, %s', async (_name, again) => {
     const { stale, copy, answer, refuseCopy } = await copying(unreread(again));

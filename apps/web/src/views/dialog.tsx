@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { CLOSE } from './copy.js';
 import { UiIcon } from '../shell/ui-icon.js';
+import { Coverable } from '../access/cover.js';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -77,7 +78,7 @@ export function Dialog({ title, onClose, initialFocus, className, children }: Di
             <UiIcon name="close" />
           </button>
         </div>
-        {children(titleId)}
+        <Coverable>{children(titleId)}</Coverable>
       </div>
     </div>,
     document.body,

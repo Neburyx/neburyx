@@ -57,7 +57,7 @@ export function bindAssistantPanel(state: ClientState, panels: PanelRegistry, se
   let remove: (() => void) | undefined;
   const syncPanel = (): void => {
     const open = state.presentation.view.getState().assistantOpen;
-    if (open && remove === undefined) remove = panels.register({ id: ASSISTANT_PANEL_ID, title: ASSISTANT_COPY.title, placement: { kind: 'floating', side: 'right', top: INSPECTOR_PANEL_TOP }, initialWidth: ASSISTANT_PANEL_WIDTH, widestShareOfWindow: ASSISTANT_PANEL_WIDEST_SHARE, content });
+    if (open && remove === undefined) remove = panels.register({ id: ASSISTANT_PANEL_ID, coversOwnContent: true, title: ASSISTANT_COPY.title, placement: { kind: 'floating', side: 'right', top: INSPECTOR_PANEL_TOP }, initialWidth: ASSISTANT_PANEL_WIDTH, widestShareOfWindow: ASSISTANT_PANEL_WIDEST_SHARE, content });
     else if (!open && remove !== undefined) {
       remove();
       remove = undefined;

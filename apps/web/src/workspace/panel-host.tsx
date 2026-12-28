@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { KeptOut, useCover } from '../access/cover.js';
 import { useClientState } from '../state/context.js';
 import { useStoreSelector } from '../state/store.js';
 import { PanelBoundary } from './panel-boundary.js';
@@ -53,7 +54,13 @@ interface PanelBoxProps {
   readonly onToggle: () => void;
 }
 
+/** Whether the panel is out of the document: the source is covered and the panel does not cover itself. */
+function useKeptOut(panel: RegisteredPanel): boolean {
+  return useCover() !== undefined && panel.coversOwnContent !== true;
+}
+
 function PanelBox({ panel, anchor, width, limits, collapsed, form, onToggle }: PanelBoxProps) {
+  const keptOut = useKeptOut(panel);
   const panelDomId = useId();
   const frame = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
@@ -77,13 +84,15 @@ function PanelBox({ panel, anchor, width, limits, collapsed, form, onToggle }: P
             <span className={`panel-${form}-title`}>{panel.title}</span>
           </div>
         ) : null}
-        <div className="panel-content" hidden={collapsed}>
-          <PanelSizeContext.Provider value={{ width, limits }}>
-            <PanelBoundary title={panel.title}>
-              <Content />
-            </PanelBoundary>
-          </PanelSizeContext.Provider>
-        </div>
+        <KeptOut out={keptOut}>
+          <div className="panel-content" hidden={collapsed}>
+            <PanelSizeContext.Provider value={{ width, limits }}>
+              <PanelBoundary title={panel.title}>
+                <Content />
+              </PanelBoundary>
+            </PanelSizeContext.Provider>
+          </div>
+        </KeptOut>
       </div>
       {collapsed ? null : <PanelHandle panel={panel} panelDomId={panelDomId} anchor={anchor} width={width} limits={limits} />}
       {collapsed ? null : <PanelToggle panel={panel} collapsed={false} onToggle={toggle} />}
@@ -98,8 +107,9 @@ function DockPanel({ panel }: { readonly panel: RegisteredPanel }) {
   const { width: workspaceWidth } = useElementSize(column?.parentElement ?? null);
   const limits = dockLimits(workspaceWidth, panel.maxWidth);
   const width = collapsed ? PANEL_RAIL_WIDTH : drawnWidth(sizes.get(panel.id), panel.initialWidth, limits);
+  const keptOut = useKeptOut(panel);
   return (
-    <aside ref={setColumn} className="panel-dock" aria-label={panel.title} style={{ width: width + 2 * PANEL_GAP }}>
+    <aside ref={setColumn} className="panel-dock" aria-label={panel.title} style={{ width: width + 2 * PANEL_GAP, ...(keptOut ? { display: 'none' } : {}) }}>
       <PanelBox panel={panel} anchor="right" width={width} limits={limits} collapsed={collapsed} form="rail" onToggle={toggle} />
     </aside>
   );
@@ -135,8 +145,9 @@ function FloatingPanel({ panel, side, top, inset, canvas, windowWidth, obstacles
   const span = canvas.width === undefined ? undefined : side === 'right' ? { left: canvas.width - inset - width, right: canvas.width - inset } : { left: inset, right: inset + width };
   const placement = floatingPlacement(span === undefined ? top : topBelowObstacles(top, span, obstacles), canvas.height);
   const limit = placement.maxHeight === undefined ? {} : ({ maxHeight: placement.maxHeight, '--floating-panel-height-limit': `${placement.maxHeight}px` } as CSSProperties);
+  const keptOut = useKeptOut(panel);
   return (
-    <aside className="floating-panel" aria-label={panel.title} style={{ top: placement.top, [side]: inset, width, ...limit }}>
+    <aside className="floating-panel" aria-label={panel.title} style={{ top: placement.top, [side]: inset, width, ...limit, ...(keptOut ? { display: 'none' } : {}) }}>
       <PanelBox panel={panel} anchor={side} width={width} limits={limits} collapsed={collapsed} form="bar" onToggle={toggle} />
     </aside>
   );
@@ -246,11 +257,14 @@ function useReservedReach(layer: HTMLElement | null, { right, left, canvasWidth 
 export function FloatingPanels() {
   const sizes = useStoreSelector(useClientState().presentation.view, (current) => current.panelSizes);
   const floating = usePanels().filter((panel) => panel.placement.kind === 'floating');
+  const covered = useCover() !== undefined;
+  // a panel that is out of the document takes no room
+  const drawn = floating.filter((panel) => !covered || panel.coversOwnContent === true);
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   const { canvas, obstacles } = useCanvasLayout(layer);
   const windowWidth = useWindowWidth();
   // how far the left panels reach, and for a right-hand panel the room the left panels and a panel hanging beside it need: a panel is never made wider over them (it opens at its own width wherever there is no room)
-  const leftReach = floating.reduce((reach, panel) => {
+  const leftReach = drawn.reduce((reach, panel) => {
     if (panel.placement.kind !== 'floating' || panel.placement.side !== 'left') return reach;
     const own = panel.placement.inset ?? PANEL_GAP;
     return Math.max(reach, own + drawnWidth(sizes.get(panel.id), panel.initialWidth, limitsOfFloating(panel, own, canvas.width, windowWidth)));
@@ -269,7 +283,7 @@ export function FloatingPanels() {
     return PANEL_GAP + drawnWidth(sizes.get(next.id), next.initialWidth, limitsOfFloating(next, own, canvas.width, windowWidth, reserveOf(next))) + PANEL_GAP;
   };
   const reachOf = (side: PanelAnchor): number =>
-    floating.reduce((reach, panel) => {
+    drawn.reduce((reach, panel) => {
       if (panel.placement.kind !== 'floating' || panel.placement.side !== side) return reach;
       const inset = insetOf(panel.placement);
       return Math.max(reach, inset + drawnWidth(sizes.get(panel.id), panel.initialWidth, limitsOfFloating(panel, inset, canvas.width, windowWidth, reserveOf(panel))));

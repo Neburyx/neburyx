@@ -19,7 +19,7 @@ export function bindAskPanel(state: ClientState, panels: PanelRegistry): () => v
   let remove: (() => void) | undefined;
   const sync = (): void => {
     const open = state.presentation.view.getState().askOpen;
-    if (open && remove === undefined) remove = panels.register({ id: ASK_PANEL_ID, title: ASK_COPY.title, placement: { kind: 'floating', side: 'right', top: INSPECTOR_PANEL_TOP }, initialWidth: ASK_PANEL_WIDTH, content });
+    if (open && remove === undefined) remove = panels.register({ id: ASK_PANEL_ID, coversOwnContent: true, title: ASK_COPY.title, placement: { kind: 'floating', side: 'right', top: INSPECTOR_PANEL_TOP }, initialWidth: ASK_PANEL_WIDTH, content });
     else if (!open && remove !== undefined) {
       remove();
       remove = undefined;

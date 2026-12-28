@@ -9,6 +9,7 @@ import { useClientState } from '../../state/context.js';
 import { useStoreSelector } from '../../state/store.js';
 import { cuts } from '../../cut/cut-text.js';
 import { HeldSource } from '../../access/held-notice.js';
+import { useShownTitle } from '../../access/use-covered.js';
 import { ListFailure } from '../list-failure.js';
 import { useAssistantSession } from '../assistant-session.js';
 import { groupChats } from './chat-groups.js';
@@ -218,9 +219,10 @@ export function ChatListColumn({ onNewChat, newChatRef, now = () => new Date() }
   }, [shownId, noChatYet]);
   const showCurrent = shownId !== null && record !== null && record.status === 'open' && !isSourceChanged(record.sourceState) && chats.first === 'ready' && (noChatYet || (asking && startedEmpty.current === shownId)) && !listed(shownId) && confirmed && (needle === undefined || record.title.toLowerCase().includes(needle));
   const grouped = groupChats(chats.rows, now());
+  const shownTitle = useShownTitle(state);
   const current: ChatRow | undefined =
-    showCurrent && shownId !== null && record !== null
-      ? { investigationId: shownId, title: record.title, caseRef: record.caseRef, sourceId: '', sourceAlias: '', sourceState: 'available', lastQuestionAt: now().toISOString(), turns: 0, lastQuestion: null, lastQuestionCut: false }
+    showCurrent && shownId !== null && record !== null && shownTitle !== undefined
+      ? { investigationId: shownId, title: shownTitle, caseRef: record.caseRef, sourceId: '', sourceAlias: '', sourceState: 'available', lastQuestionAt: now().toISOString(), turns: 0, lastQuestion: null, lastQuestionCut: false }
       : undefined;
   const groups =
     current === undefined

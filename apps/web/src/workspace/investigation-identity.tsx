@@ -10,6 +10,7 @@ import { ARCHIVED_PILL, CHANGES_NOT_SAVED_SUFFIX, CLOSED_PILL, OVERSIGHT_PILL, S
 import { isSourceChanged } from '../state/investigation-state.js';
 import { unsavedChangesOf } from '../draft/draft-sync.js';
 import { Slot } from './slots.js';
+import { useCover } from '../access/cover.js';
 
 /** A case reference of up to this many characters is shown whole wherever the header has any room for it. */
 const ORDINARY_REFERENCE_LENGTH = 16;
@@ -42,6 +43,7 @@ export function InvestigationIdentity() {
   const sourceBound = useStoreSelector(state.investigation, (held) => held.sourceId !== null);
   const unsaved = useStoreSelector(state.investigation, (held) => held.id === null);
   const viewOnly = useViewOnlyWhenProvided();
+  const covered = useCover() !== undefined;
   const unsavedChanges = useStoreSelector(unsavedChangesOf(state), (value) => value);
   const pill = record === null ? { state: '', note: '' } : pillTextOf(record, unsavedChanges);
   return (
@@ -65,9 +67,11 @@ export function InvestigationIdentity() {
         ) : null
       ) : (
         <>
-          <h1 className="header-title">
-            <span className="header-title-text">{unsaved && record.startingEntity != null ? <EntityTitle entity={record.startingEntity} /> : record.title}</span>
-          </h1>
+          {covered ? null : (
+            <h1 className="header-title">
+              <span className="header-title-text">{unsaved && record.startingEntity != null ? <EntityTitle entity={record.startingEntity} /> : record.title}</span>
+            </h1>
+          )}
           {record.caseRef === null ? null : (
             <span className="header-reference" title={record.caseRef} data-ordinary={record.caseRef.length <= ORDINARY_REFERENCE_LENGTH ? '' : undefined}>
               <span className="header-reference-text">{record.caseRef}</span>

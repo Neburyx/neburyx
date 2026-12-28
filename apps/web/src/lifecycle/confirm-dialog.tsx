@@ -4,6 +4,7 @@ import { KEY_SCOPE_ATTRIBUTE } from '../workspace/key-binding-handler.js';
 import { CANCEL } from './copy.js';
 import { DIALOG_BEHIND_ATTRIBUTE } from './dialog-behind.js';
 import { UiIcon } from '../shell/ui-icon.js';
+import { Coverable } from '../access/cover.js';
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -86,22 +87,24 @@ export function ConfirmDialog({ title, confirmLabel, busyLabel, busy, canConfirm
             </button>
           )}
         </div>
-        <div className="rename-form">
-          {children}
-          {message === undefined ? null : (
-            <p role="alert" className="rename-problem">
-              {message}
-            </p>
-          )}
-          <div className="rename-actions">
-            <button ref={cancel} type="button" className="secondary" disabled={locked} onClick={onClose}>
-              {CANCEL}
-            </button>
-            <button type="button" className="primary confirm-danger" disabled={!canConfirm || busy} aria-busy={busy ? true : undefined} onClick={onConfirm}>
-              {busy ? busyLabel : confirmLabel}
-            </button>
+        <Coverable>
+          <div className="rename-form">
+            {children}
+            {message === undefined ? null : (
+              <p role="alert" className="rename-problem">
+                {message}
+              </p>
+            )}
+            <div className="rename-actions">
+              <button ref={cancel} type="button" className="secondary" disabled={locked} onClick={onClose}>
+                {CANCEL}
+              </button>
+              <button type="button" className="primary confirm-danger" disabled={!canConfirm || busy} aria-busy={busy ? true : undefined} onClick={onConfirm}>
+                {busy ? busyLabel : confirmLabel}
+              </button>
+            </div>
           </div>
-        </div>
+        </Coverable>
       </div>
     </div>,
     document.body,

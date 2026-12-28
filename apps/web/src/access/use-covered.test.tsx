@@ -1,8 +1,8 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createClientState, type ClientState } from '../state/client-state.js';
-import { ACCESS, heldRecord } from './held-kit.js';
-import { useCovered } from './use-covered.js';
+import { ACCESS, heldRecord, TAGS } from './held-kit.js';
+import { useCovered, useShownTitle } from './use-covered.js';
 
 const OTHER_ACCESS = 'y'.repeat(43);
 
@@ -11,10 +11,10 @@ function shown(state: ClientState, access: string | undefined): void {
   state.show({ ...(access === undefined ? {} : { access }), id: '0198c0de-0000-7000-8000-000000000001', sourceId: 'a', record, resultKeys: [], nodeRefs: [], edgeRefs: [] }, []);
 }
 
-async function covered({ identityMode = 'user_based' as 'none' | 'user_based', accessed = true, readUnder = ACCESS as string | undefined, sourceId = 'a' } = {}) {
+async function covered({ identityMode = 'user_based' as 'none' | 'user_based', accessed = true, readUnder = ACCESS as string | null, sourceId = 'a' } = {}) {
   const state = createClientState();
   const record = heldRecord(state, { identityMode, accessed, sourceId });
-  shown(state, readUnder);
+  shown(state, readUnder ?? undefined);
   await record.readAgain();
   const hook = renderHook(() => useCovered(state));
   return { state, record, hook, now: () => hook.result.current };
@@ -25,9 +25,16 @@ describe('whether what the shown source drew is covered', () => {
     expect((await covered()).now()).toBe(false);
   });
 
-  it('is where the record lists the source with no access, and no longer once it names that access again', async () => {
-    const h = await covered({ accessed: false });
+  it('is where the record lists the source with no tag, and no longer once it gives one again', async () => {
+    const h = await covered({ accessed: false, readUnder: null });
+    expect(h.now()).toBe(false);
+    await h.record.change(undefined);
     expect(h.now()).toBe(true);
+    await h.record.change(TAGS);
+    expect(h.now()).toBe(false);
+  });
+
+  it('is where the record names another access than the investigation was answered under, and no longer once it names that one again', async () => {
     const named = await covered();
     named.record.moveAccess(OTHER_ACCESS);
     await named.record.readAgain();
@@ -45,6 +52,16 @@ describe('whether what the shown source drew is covered', () => {
     h.record.restore();
     await h.record.readAgain();
     expect(h.now()).toBe(false);
+  });
+
+  it('gives the title of the investigation only while it is not covered', async () => {
+    const h = await covered();
+    const title = renderHook(() => useShownTitle(h.state));
+    expect(title.result.current).toBe('Investigation');
+    await h.record.change(undefined);
+    h.record.moveAccess(OTHER_ACCESS);
+    await h.record.readAgain();
+    expect(title.result.current).toBeUndefined();
   });
 
   it('is not where nobody signs in, whatever the record lists', async () => {
@@ -67,6 +84,6 @@ describe('whether what the shown source drew is covered', () => {
   });
 
   it('is not judged against another access where the answer named none', async () => {
-    expect((await covered({ readUnder: undefined })).now()).toBe(false);
+    expect((await covered({ readUnder: null })).now()).toBe(false);
   });
 });

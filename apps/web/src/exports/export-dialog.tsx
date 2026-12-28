@@ -34,6 +34,7 @@ import type { Made, OutOfDate } from '../access/held-made.js';
 import { ClearedLine, HeldUnavailable } from '../access/held-notice.js';
 import { pictureForPack } from './pack-picture.js';
 import { UiIcon } from '../shell/ui-icon.js';
+import { Coverable } from '../access/cover.js';
 
 function base64Of(bytes: Uint8Array): string {
   let text = '';
@@ -564,110 +565,112 @@ export function ExportDialog({ client, onClose, onAccessChanged, onSourceChanged
             <UiIcon name="close-large" />
           </button>
         </div>
-        <fieldset className={isPack && sending ? 'export-formats export-formats-busy' : 'export-formats'} disabled={sending}>
-          <legend>{FORMAT_LABEL}</legend>
-          {FORMATS.map((option) => {
-            const off = option === 'pack' && availability.kind !== 'available';
-            return (
-              <label key={option} className={option === 'pack' ? `export-format export-format-pack${off ? ' export-format-locked' : ''}` : 'export-format'}>
-                <input type="radio" name={`${headingId}-format`} value={option} checked={choice === option} disabled={off} aria-describedby={off && availability.kind === 'locked' ? lockedId : undefined} onChange={() => pickChoice(option)} />
-                {off && availability.kind === 'locked' ? <span className="icon icon-lock" aria-hidden="true" /> : null}
-                {CHOICE_NAMES[option]}
-              </label>
-            );
-          })}
-        </fieldset>
-        {availability.kind === 'locked' ? (
-          <p id={lockedId} className="export-pack-unavailable">
-            <span className="icon icon-lock" aria-hidden="true" />
-            {lockSentence(availability.reason)}
-          </p>
-        ) : null}
-        {notice === undefined && !covered ? (
-          <>
-          <div id={previewId} className="export-preview">
-            <p className="export-preview-heading">{isPack ? PACK_PREVIEW_HEADING : PREVIEW_HEADING}</p>
-            <ul className="export-preview-lines">
-              {lines.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </div>
-          {isPack ? null : (
-            <div className="export-summary">
-              <label className="export-summary-option">
-                <input type="checkbox" className={option.kind === 'offered' ? undefined : 'export-summary-locked'} checked={option.kind === 'offered' && include} disabled={option.kind !== 'offered' || sending} aria-describedby={option.kind === 'disabled' ? summaryId : undefined} onChange={(event) => setInclude(event.target.checked)} />
-                {option.kind === 'offered' ? null : <span className="icon icon-lock" aria-hidden="true" />}
-                {INCLUDE_SUMMARY}
-              </label>
-              {option.kind === 'disabled' ? (
-                <p id={summaryId} className="export-summary-reason">
-                  {option.reason}
-                </p>
-              ) : null}
-            </div>
-          )}
-          <MaskButton on={maskOn} lock={lock} fields={masked ?? sensitiveFieldCount(profile, view)} names={sensitiveFieldNames(profile, view)} disabled={sending} forPack={isPack} revealed={state.revealOf(sourceId) !== undefined} onToggle={toggleMask} />
-          <p className={isPack ? 'export-footnote export-footnote-pack' : 'export-footnote'}>{isPack ? PACK_FOOTNOTE : FOOTNOTE}</p>
-          <p role="status" className="export-problem">
-            {problem}
-          </p>
-          {outcome.kind === 'cleared' ? <ClearedLine text={clearedFileLine(outcome.why, outcome.unsaved)} /> : null}
-          {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
-          {outcome.kind === 'unsent' ? <HeldUnavailable onRetry={() => void send()} /> : null}
-          {outcome.kind === 'withheld' && held === 'current' && outcome.settings === settings ? (
-            <button type="button" className="secondary" disabled={saving} onClick={() => void saveAgain(outcome.file)}>
-              {downloadLabel(format, maskOn)}
-            </button>
+        <Coverable>
+          <fieldset className={isPack && sending ? 'export-formats export-formats-busy' : 'export-formats'} disabled={sending}>
+            <legend>{FORMAT_LABEL}</legend>
+            {FORMATS.map((option) => {
+              const off = option === 'pack' && availability.kind !== 'available';
+              return (
+                <label key={option} className={option === 'pack' ? `export-format export-format-pack${off ? ' export-format-locked' : ''}` : 'export-format'}>
+                  <input type="radio" name={`${headingId}-format`} value={option} checked={choice === option} disabled={off} aria-describedby={off && availability.kind === 'locked' ? lockedId : undefined} onChange={() => pickChoice(option)} />
+                  {off && availability.kind === 'locked' ? <span className="icon icon-lock" aria-hidden="true" /> : null}
+                  {CHOICE_NAMES[option]}
+                </label>
+              );
+            })}
+          </fieldset>
+          {availability.kind === 'locked' ? (
+            <p id={lockedId} className="export-pack-unavailable">
+              <span className="icon icon-lock" aria-hidden="true" />
+              {lockSentence(availability.reason)}
+            </p>
           ) : null}
-          </>
-        ) : (
-          <>
-            {notice === undefined ? null : <PackNotice notice={notice} />}
-            {created && !covered && stored !== undefined ? (
-              <>
-                {download.kind === 'refused' ? <ClearedLine text={download.line} /> : null}
-                {download.kind === 'failed' ? <PackNotice notice={{ tone: 'error', title: download.title, ...(download.body === undefined ? {} : { body: download.body }) }} /> : null}
-                <div className="export-pack-links">
-                  <Link to={`${INVESTIGATIONS_PATH}?tab=evidence`} onClick={onClose}>
-                    {PACK_OPEN}
-                  </Link>
-                  {download.kind === 'busy' ? null : (
-                    <button type="button" disabled={download.kind === 'failed' && !download.retry} onClick={() => void downloadPack()}>
-                      {PACK_DOWNLOAD}
-                    </button>
-                  )}
-                </div>
-              </>
-            ) : null}
-            {created && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
-          </>
-        )}
-        <div className="export-actions">
-          {created && download.kind === 'busy' ? (
+          {notice === undefined && !covered ? (
             <>
-              <button type="button" className="secondary" onClick={cancelDownload}>
-                {CANCEL}
+            <div id={previewId} className="export-preview">
+              <p className="export-preview-heading">{isPack ? PACK_PREVIEW_HEADING : PREVIEW_HEADING}</p>
+              <ul className="export-preview-lines">
+                {lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+            {isPack ? null : (
+              <div className="export-summary">
+                <label className="export-summary-option">
+                  <input type="checkbox" className={option.kind === 'offered' ? undefined : 'export-summary-locked'} checked={option.kind === 'offered' && include} disabled={option.kind !== 'offered' || sending} aria-describedby={option.kind === 'disabled' ? summaryId : undefined} onChange={(event) => setInclude(event.target.checked)} />
+                  {option.kind === 'offered' ? null : <span className="icon icon-lock" aria-hidden="true" />}
+                  {INCLUDE_SUMMARY}
+                </label>
+                {option.kind === 'disabled' ? (
+                  <p id={summaryId} className="export-summary-reason">
+                    {option.reason}
+                  </p>
+                ) : null}
+              </div>
+            )}
+            <MaskButton on={maskOn} lock={lock} fields={masked ?? sensitiveFieldCount(profile, view)} names={sensitiveFieldNames(profile, view)} disabled={sending} forPack={isPack} revealed={state.revealOf(sourceId) !== undefined} onToggle={toggleMask} />
+            <p className={isPack ? 'export-footnote export-footnote-pack' : 'export-footnote'}>{isPack ? PACK_FOOTNOTE : FOOTNOTE}</p>
+            <p role="status" className="export-problem">
+              {problem}
+            </p>
+            {outcome.kind === 'cleared' ? <ClearedLine text={clearedFileLine(outcome.why, outcome.unsaved)} /> : null}
+            {outcome.kind === 'withheld' && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
+            {outcome.kind === 'unsent' ? <HeldUnavailable onRetry={() => void send()} /> : null}
+            {outcome.kind === 'withheld' && held === 'current' && outcome.settings === settings ? (
+              <button type="button" className="secondary" disabled={saving} onClick={() => void saveAgain(outcome.file)}>
+                {downloadLabel(format, maskOn)}
               </button>
-              <button type="button" className="primary" aria-disabled="true" aria-busy="true">
-                {PACK_DOWNLOAD_BUSY}
-              </button>
+            ) : null}
             </>
-          ) : created ? (
-            <button type="button" className="secondary" onClick={onClose}>
-              {CLOSE}
-            </button>
           ) : (
             <>
-              <button type="button" className="secondary" onClick={onClose} disabled={sending}>
-                {CANCEL}
-              </button>
-              <button type="button" className="primary" disabled={sending || saving || investigationId === null} aria-busy={sending} onClick={() => void send()}>
-                {sending ? (isPack ? CREATING : PREPARING) : (isPack ? notice?.retry === true : failed) ? TRY_AGAIN : isPack ? CREATE_PACK : downloadLabel(format, maskOn)}
-              </button>
+              {notice === undefined ? null : <PackNotice notice={notice} />}
+              {created && !covered && stored !== undefined ? (
+                <>
+                  {download.kind === 'refused' ? <ClearedLine text={download.line} /> : null}
+                  {download.kind === 'failed' ? <PackNotice notice={{ tone: 'error', title: download.title, ...(download.body === undefined ? {} : { body: download.body }) }} /> : null}
+                  <div className="export-pack-links">
+                    <Link to={`${INVESTIGATIONS_PATH}?tab=evidence`} onClick={onClose}>
+                      {PACK_OPEN}
+                    </Link>
+                    {download.kind === 'busy' ? null : (
+                      <button type="button" disabled={download.kind === 'failed' && !download.retry} onClick={() => void downloadPack()}>
+                        {PACK_DOWNLOAD}
+                      </button>
+                    )}
+                  </div>
+                </>
+              ) : null}
+              {created && held === 'unchecked' ? <HeldUnavailable onRetry={access.reread} /> : null}
             </>
           )}
-        </div>
+          <div className="export-actions">
+            {created && download.kind === 'busy' ? (
+              <>
+                <button type="button" className="secondary" onClick={cancelDownload}>
+                  {CANCEL}
+                </button>
+                <button type="button" className="primary" aria-disabled="true" aria-busy="true">
+                  {PACK_DOWNLOAD_BUSY}
+                </button>
+              </>
+            ) : created ? (
+              <button type="button" className="secondary" onClick={onClose}>
+                {CLOSE}
+              </button>
+            ) : (
+              <>
+                <button type="button" className="secondary" onClick={onClose} disabled={sending}>
+                  {CANCEL}
+                </button>
+                <button type="button" className="primary" disabled={sending || saving || investigationId === null} aria-busy={sending} onClick={() => void send()}>
+                  {sending ? (isPack ? CREATING : PREPARING) : (isPack ? notice?.retry === true : failed) ? TRY_AGAIN : isPack ? CREATE_PACK : downloadLabel(format, maskOn)}
+                </button>
+              </>
+            )}
+          </div>
+        </Coverable>
       </div>
     </div>,
     document.body,

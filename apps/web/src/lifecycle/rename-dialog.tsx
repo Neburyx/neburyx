@@ -10,6 +10,7 @@ import { CANCEL, NAME_HINT, NAME_LABEL, RELOAD, RENAME, RENAME_DISABLED, RENAME_
 import { begin, observe, refreshRecord, type Observed, type Ticket } from './refresh-record.js';
 import { isReadOnlyRefusal, messageOf } from './status-flow.js';
 import { UiIcon } from '../shell/ui-icon.js';
+import { Coverable } from '../access/cover.js';
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -156,60 +157,62 @@ export function RenameDialogView({ client, target, onRenamed, begin: beginReques
             <UiIcon name="close" />
           </button>
         </div>
-        <form className="rename-form" onSubmit={onSubmit}>
-          <label htmlFor={`${headingId}-name`}>{NAME_LABEL}</label>
-          <input
-            ref={input}
-            id={`${headingId}-name`}
-            type="text"
-            value={title}
-            readOnly={sending}
-            aria-describedby={`${hintId}${shownProblem === undefined ? '' : ` ${problemId}`}`}
-            aria-invalid={shownProblem === undefined ? undefined : true}
-            onChange={(event) => {
-              setTitle(event.target.value);
-              draft?.keep(event.target.value === record.title ? undefined : event.target.value);
-              setOutcome({ kind: 'none' });
-            }}
-          />
-          <p id={hintId} className="rename-hint">
-            {NAME_HINT}
-          </p>
-          {shownProblem === undefined ? null : (
-            <p id={problemId} className="rename-problem">
-              {shownProblem}
+        <Coverable>
+          <form className="rename-form" onSubmit={onSubmit}>
+            <label htmlFor={`${headingId}-name`}>{NAME_LABEL}</label>
+            <input
+              ref={input}
+              id={`${headingId}-name`}
+              type="text"
+              value={title}
+              readOnly={sending}
+              aria-describedby={`${hintId}${shownProblem === undefined ? '' : ` ${problemId}`}`}
+              aria-invalid={shownProblem === undefined ? undefined : true}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                draft?.keep(event.target.value === record.title ? undefined : event.target.value);
+                setOutcome({ kind: 'none' });
+              }}
+            />
+            <p id={hintId} className="rename-hint">
+              {NAME_HINT}
             </p>
-          )}
-          {failureText === undefined ? null : (
-            <p role="alert" className="rename-problem">
-              {failureText}
-              {reload ? (
-                <>
-                  {' '}
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      void refresh().then((observed) => {
-                        if (observed !== 'superseded') setOutcome(observed === 'failed' ? { kind: 'failed', failure: { code: 'NETWORK_UNAVAILABLE' } } : { kind: 'none' });
-                      });
-                    }}
-                  >
-                    {RELOAD}
-                  </button>
-                </>
-              ) : null}
-            </p>
-          )}
-          <div className="rename-actions">
-            <button type="button" className="secondary" onClick={close}>
-              {CANCEL}
-            </button>
-            <button type="submit" className="primary" disabled={!canSend}>
-              {sending ? RENAMING : RENAME}
-            </button>
-          </div>
-        </form>
+            {shownProblem === undefined ? null : (
+              <p id={problemId} className="rename-problem">
+                {shownProblem}
+              </p>
+            )}
+            {failureText === undefined ? null : (
+              <p role="alert" className="rename-problem">
+                {failureText}
+                {reload ? (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        void refresh().then((observed) => {
+                          if (observed !== 'superseded') setOutcome(observed === 'failed' ? { kind: 'failed', failure: { code: 'NETWORK_UNAVAILABLE' } } : { kind: 'none' });
+                        });
+                      }}
+                    >
+                      {RELOAD}
+                    </button>
+                  </>
+                ) : null}
+              </p>
+            )}
+            <div className="rename-actions">
+              <button type="button" className="secondary" onClick={close}>
+                {CANCEL}
+              </button>
+              <button type="submit" className="primary" disabled={!canSend}>
+                {sending ? RENAMING : RENAME}
+              </button>
+            </div>
+          </form>
+        </Coverable>
       </div>
     </div>,
     document.body,

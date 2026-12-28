@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { GraphCanvas } from '../canvas/graph-canvas.js';
 import { useProfile } from '../canvas/profile-context.js';
 import { CanvasRegions } from './canvas-regions.js';
@@ -23,45 +23,61 @@ import { NoticeStrip } from './notice-strip.js';
 import { useWorkspaceMark } from './workspace-presence.js';
 import { SelectionBar } from './selection-bar.js';
 import { Slot } from './slots.js';
+import { CoverProvider } from '../access/cover.js';
+import { heldAccessOf } from '../access/held-record.js';
+import { HeldUnavailable } from '../access/held-notice.js';
+import { useCovered } from '../access/use-covered.js';
+import { useClientState } from '../state/context.js';
 
 export function WorkspaceShell({ canvasView, notice, status, busy = false }: { readonly canvasView?: 'fit' | 'as-drawn'; readonly notice?: ReactNode; readonly status?: ReactNode; readonly busy?: boolean }) {
   const profile = useProfile();
-  useKeyHandler();
+  const state = useClientState();
+  const covered = useCovered(state);
+  const cover = useMemo(() => (covered ? { retry: heldAccessOf(state).reread } : undefined), [covered, state]);
+  useKeyHandler(covered);
   useWorkspaceMark();
   return (
-    <div className="workspace" {...{ [KEY_SCOPE_ATTRIBUTE]: 'workspace' }}>
-      <NavigationRail />
-      <div className="workspace-body">
-        <HeaderBar />
-        <NoticeStrip extra={notice} />
-        <OversightBanner />
-        <StatusBanner />
-        <OversightAnnouncer />
-        {status === undefined ? null : <div className="status-strip">{status}</div>}
-        <div className="workspace-stage">
-          <div className="canvas-column">
-            <main className="canvas-region" aria-busy={busy ? true : undefined}>
-              <GraphCanvas profile={profile} view={canvasView} />
-              <MappedTypesSync />
-              <GraphScope />
-              <ExpandSelectionAction />
-              <PinSelectionAction />
-              <HideSelectionAction />
-              <ShowOnlySelectionAction />
-              <GroupSelectionAction />
-              <GroupGuard />
-              <SelectionBar />
-              <StartingEntityHint />
-              <ExpansionStatus />
-              <ContextMenu />
-              <CanvasRegions />
-              <FloatingPanels />
-            </main>
-            <Slot name="table-drawer" />
+    <CoverProvider value={cover}>
+      <div className="workspace" {...{ [KEY_SCOPE_ATTRIBUTE]: 'workspace' }}>
+        <NavigationRail />
+        <div className="workspace-body">
+          <HeaderBar />
+          <NoticeStrip extra={notice} />
+          <OversightBanner />
+          <StatusBanner />
+          <OversightAnnouncer />
+          {status === undefined ? null : <div className="status-strip">{status}</div>}
+          <div className="workspace-stage">
+            <div className="canvas-column">
+              <main className="canvas-region" aria-busy={busy ? true : undefined}>
+                {cover === undefined ? (
+                  <>
+                    <GraphCanvas profile={profile} view={canvasView} />
+                    <MappedTypesSync />
+                    <GraphScope />
+                    <ExpandSelectionAction />
+                    <PinSelectionAction />
+                    <HideSelectionAction />
+                    <ShowOnlySelectionAction />
+                    <GroupSelectionAction />
+                    <GroupGuard />
+                    <SelectionBar />
+                    <StartingEntityHint />
+                    <ExpansionStatus />
+                    <ContextMenu />
+                    <CanvasRegions />
+                  </>
+                ) : (
+                  <HeldUnavailable onRetry={cover.retry} />
+                )}
+                <FloatingPanels />
+              </main>
+              {cover === undefined ? <Slot name="table-drawer" /> : null}
+            </div>
+            <DockColumn />
           </div>
-          <DockColumn />
         </div>
       </div>
-    </div>
+    </CoverProvider>
   );
 }

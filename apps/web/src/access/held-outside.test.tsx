@@ -323,14 +323,13 @@ describe('a preset run held on the list, when the list is left or the source has
     vi.useRealTimers();
   });
 
-  async function preset({ restricted = true, heavy = false, untagged = false } = {}) {
+  async function preset({ restricted = true, heavy = false } = {}) {
     const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true, ...(restricted ? { reusable: false, access: ACCESS } : {}) };
     const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
     const reads = refReads();
-    const kit = await patternsWorkspace({ me: signedIn, run: async () => ({ ok: true, value: under(heavy ? heavyRun() : okRun(['acc-2']), untagged ? undefined : TAGS) }), readRefs: reads.readRefs });
+    const kit = await patternsWorkspace({ me: signedIn, run: async () => ({ ok: true, value: under(heavy ? heavyRun() : okRun(['acc-2']), TAGS) }), readRefs: reads.readRefs });
     const record = heldRecord(kit.state, { restricted });
     await settle();
-    if (untagged) await record.change(undefined);
     await openBuiltIn();
     selectAccount(kit.state, 'acc-1');
     setNumber('Max matching accounts', '100');
@@ -415,10 +414,23 @@ describe('a preset run held on the list, when the list is left or the source has
     expect(screen.getByRole('button', { name: /^Continue with/ })).toBeTruthy();
   });
 
-  it('is never drawn once a tag is given where it was run while the source had none', async () => {
-    const h = await preset({ restricted: false, untagged: true });
+  it('is never drawn once a tag is given where it answered while the source had none', async () => {
+    const source = { sourceId: 'a', viewSensitive: true, maskedByPolicy: false, canReveal: false, synthetic: true };
+    const signedIn = me({ identityMode: 'user_based', sources: [under(source, TAGS)] });
+    let answer: (value: { ok: true; value: ReturnType<typeof okRun> }) => void = () => undefined;
+    const kit = await patternsWorkspace({ me: signedIn, run: () => new Promise((resolve) => (answer = resolve)), readRefs: refReads().readRefs });
+    const record = heldRecord(kit.state, { restricted: false });
+    await settle();
+    await openBuiltIn();
+    selectAccount(kit.state, 'acc-1');
+    setNumber('Max matching accounts', '100');
+    await userEvent.click(screen.getByRole('button', { name: 'Run pattern' }));
+    await settle();
+    await record.change(undefined);
+    await act(async () => answer({ ok: true, value: under(okRun(['acc-2']), undefined) }));
+    await settle();
     expect(screen.queryByRole('table')).toBeNull();
-    await h.record.change(TAGS);
+    await record.change(TAGS);
     await settle();
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getByText(UNCHECKED_LINE)).toBeTruthy();
