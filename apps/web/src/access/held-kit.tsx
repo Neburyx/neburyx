@@ -20,7 +20,7 @@ export const under = <T extends object>(answer: T, tags: HeldUnder | undefined):
 export const ACCESS = 'x'.repeat(43);
 
 /** A signed-in person's record that a test changes: the tags of one source, whether it can be read, and how often it was. */
-export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 'user_based' as MeResponse['identityMode'], client = {} as Partial<ApiClient>, restricted = false, second = undefined as string | undefined } = {}) {
+export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 'user_based' as MeResponse['identityMode'], client = {} as Partial<ApiClient>, restricted = false, accessed = false, second = undefined as string | undefined } = {}) {
   let tags: HeldUnder | undefined = TAGS;
   let secondTags: HeldUnder | undefined = TAGS;
   let readable = true;
@@ -30,7 +30,7 @@ export function heldRecord(state: ClientState, { sourceId = 'a', identityMode = 
   const record = (): MeResponse => ({
     ...me({ identityMode }),
     sources: [
-      under({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true, ...(restricted ? { reusable: false, access } : {}) }, tags),
+      under({ sourceId, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true, ...(restricted ? { reusable: false, access } : accessed ? { access } : {}) }, tags),
       ...(second === undefined ? [] : [under({ sourceId: second, viewSensitive: true, maskedByPolicy: false, canReveal: true, synthetic: true }, secondTags)]),
     ],
   });
