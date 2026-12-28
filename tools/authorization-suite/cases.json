@@ -26,14 +26,22 @@
       "a decision on a waiting step refused (failure cases first) > answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost"
     ]
   },
+  "ee/ask/src/agent-run/hidden-patterns.test.ts": {
+    "lists no pattern where the source's mapping changed since, though the pack lists the same IDs": [
+      "a saved checked list and a type hidden since > lists no pattern where the source's mapping changed since, though the pack lists the same IDs"
+    ],
+    "lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists": [
+      "a saved checked list and a type hidden since > lists only the patterns offered to the reader where they are not those of the run, with no label, position or number past the limit of the run, and counts what it lists"
+    ]
+  },
   "ee/ask/src/agent-run/run-status.test.ts": {
     "answers no figure for a person a type is hidden from, under the same version of the access": [
       "the status of a run when the access it was made under no longer holds > answers no figure for a person a type is hidden from, under the same version of the access"
     ]
   },
   "ee/ask/src/agent-run/save-stale.test.ts": {
-    "shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures": [
-      "a saved list read by a person from whom a type is hidden > shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures"
+    "shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures, and no limit as the cause of a stop": [
+      "a saved list read by a person from whom a type is hidden > shows no source, finding or work figure where every reference is read, and keeps its states, read and fixed figures, and no limit as the cause of a stop"
     ]
   },
   "ee/ask/src/agent-run/saved-list-audience.test.ts": {
@@ -436,6 +444,10 @@
     "refuses the %s of a pack captured unmasked to a person the policy masks now": [
       "a read of a pack that is served > refuses the download of a pack captured unmasked to a person the policy masks now",
       "a read of a pack that is served > refuses the summary of a pack captured unmasked to a person the policy masks now"
+    ],
+    "refuses the %s of a pack that names an element the source no longer answers, and serves it once it does again": [
+      "the pack of a person a type is hidden from, through the application > refuses the download of a pack that names an element the source no longer answers, and serves it once it does again",
+      "the pack of a person a type is hidden from, through the application > refuses the summary of a pack that names an element the source no longer answers, and serves it once it does again"
     ]
   },
   "services/api/src/exports/changing-view-reading.test.ts": {
@@ -469,11 +481,11 @@
     "refuses at the gate an export for a person it will not read for, whatever the check in front allows": [
       "GET /v1/exports/{id}/download > refuses at the gate an export for a person it will not read for, whatever the check in front allows"
     ],
-    "refuses with ACCESS_DENIED when the policy version changed since the file was made": [
-      "GET /v1/exports/{id}/download > refuses with ACCESS_DENIED when the policy version changed since the file was made"
-    ],
     "refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND": [
       "GET /v1/exports/{id}/download > refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND"
+    ],
+    "refuses with ACCESS_DENIED when what the source allows changed since the file was made": [
+      "GET /v1/exports/{id}/download > refuses with ACCESS_DENIED when what the source allows changed since the file was made"
     ]
   },
   "services/api/src/exports/export-hidden-types.test.ts": {
@@ -485,11 +497,17 @@
     "answers an evidence capture of a hidden type as one of a type the source never declared": [
       "exports of a person a type is hidden from > answers an evidence capture of a hidden type as one of a type the source never declared"
     ],
-    "capture a derived link only from supports judged for what is hidden from the person": [
-      "exports of a derived reference that its read leaves out > capture a derived link only from supports judged for what is hidden from the person"
+    "capture a derived link past the cap as anyone’s capture does, for a person something is hidden from": [
+      "exports of a derived reference that its read leaves out > capture a derived link past the cap as anyone’s capture does, for a person something is hidden from"
     ],
-    "is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept": [
-      "what is not yet retrieved, for a person a type is hidden from > is unknown in what is captured as evidence and in what a case summary reads, whatever preview is kept"
+    "is refused and deleted: the read asked for the download leaves that element out": [
+      "a file made before an element it names was labelled as a hidden type > is refused and deleted: the read asked for the download leaves that element out"
+    ],
+    "is unknown in what a case summary reads, whatever preview is kept": [
+      "what is not yet retrieved, for a person a type is hidden from > is unknown in what a case summary reads, whatever preview is kept"
+    ],
+    "is unknown in what is captured as evidence, whatever preview is kept": [
+      "what is not yet retrieved, for a person a type is hidden from > is unknown in what is captured as evidence, whatever preview is kept"
     ],
     "leave it out of a %s export of a view and keep the other": [
       "exports of a derived reference that its read leaves out > leave it out of a csv export of a view and keep the other",
@@ -522,7 +540,8 @@
   "services/api/src/exports/export-routes.test.ts": {
     "answers %s, and sends no stored answer": [
       "a replay of an export after the person's access changed > answers CONFLICT once the version changed, and sends no stored answer",
-      "a replay of an export after the person's access changed > answers NOT_FOUND once the access to the source was removed, and sends no stored answer"
+      "a replay of an export after the person's access changed > answers NOT_FOUND once the access to the source was removed, and sends no stored answer",
+      "a replay of an export after the person's access changed > answers NOT_FOUND once the source was removed from the configuration, and sends no stored answer"
     ],
     "refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route": [
       "a replay of an export after the person's access changed > refuses the replay of a table file to a person who is a Viewer now, with the refusal of the route"
@@ -535,8 +554,8 @@
     "is refused at create before anything is read, and the refusal is recorded": [
       "a Viewer and a table export > is refused at create before anything is read, and the refusal is recorded"
     ],
-    "may still read the state of an export made before the requester became a Viewer": [
-      "a Viewer and a table export > may still read the state of an export made before the requester became a Viewer"
+    "is told neither the name nor the size of an export made before the requester became a Viewer": [
+      "a Viewer and a table export > is told neither the name nor the size of an export made before the requester became a Viewer"
     ]
   },
   "services/api/src/gate/cursor.gate.test.ts": {
@@ -781,6 +800,11 @@
       "a prefix search that asks for masking > refuses a target that names a personal-data property, reads nothing and records it as refused"
     ]
   },
+  "services/api/src/graph/capture-reader.test.ts": {
+    "states no number of what the pack does not list, a zero among them": [
+      "a capture for a person a type is hidden from > states no number of what the pack does not list, a zero among them"
+    ]
+  },
   "services/api/src/graph/changing-mask-reads.test.ts": {
     "is counted under the version that authorized the count and no other": [
       "a degree preview and the coverage counted from it, kept under one version and one masking > is counted under the version that authorized the count and no other"
@@ -947,29 +971,29 @@
     "answer no rules and no error, and run nothing, when every rule goes through a restricted type": [
       "derived rules for a person a type is hidden from > answer no rules and no error, and run nothing, when every rule goes through a restricted type"
     ],
-    "are listed from the supports judged, each once those can all be seen, with no limit before that": [
-      "the ends of a derived rule for a person something is hidden from > are listed from the supports judged, each once those can all be seen, with no limit before that"
+    "answer past the cap as anyone is answered: the chains of the cap, a lower bound and a read logged as cut": [
+      "the supports of a derived relationship for a person something is hidden from > answer past the cap as anyone is answered: the chains of the cap, a lower bound and a read logged as cut"
     ],
-    "are read without the hidden labels, at most one over the cap, and answer only when all can be seen": [
-      "the supports of a derived relationship for a person something is hidden from > are read without the hidden labels, at most one over the cap, and answer only when all can be seen"
+    "are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see": [
+      "the ends of a derived rule for a person something is hidden from > are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see"
     ],
-    "has no number when no end is listed": [
-      "the count of a derived rule for a person something is hidden from > has no number when no end is listed"
+    "are read by the statement of anyone, with the hidden label refused on every node": [
+      "the supports of a derived relationship for a person something is hidden from > are read by the statement of anyone, with the hidden label refused on every node"
     ],
-    "is a lower bound of the ends listed, and never exact": [
-      "the count of a derived rule for a person something is hidden from > is a lower bound of the ends listed, and never exact"
+    "is an exact 0 when no end is listed, as for anyone": [
+      "the count of a derived rule for a person something is hidden from > is an exact 0 when no end is listed, as for anyone"
     ],
-    "keep the derived edge of an end the statement established": [
-      "the ends of a derived rule for a person something is hidden from > keep the derived edge of an end the statement established"
+    "is labelled as anyone’s: exact when the read was not cut, a lower bound of the cap when it was": [
+      "the count of a derived rule for a person something is hidden from > is labelled as anyone’s: exact when the read was not cut, a lower bound of the cap when it was"
     ],
-    "refuse a decision that changed after the request was planned, so a narrowed list is never called exact": [
-      "the ends of a derived rule for a person something is hidden from > refuse a decision that changed after the request was planned, so a narrowed list is never called exact"
+    "keep the derived edge of an end the statement lists": [
+      "the ends of a derived rule for a person something is hidden from > keep the derived edge of an end the statement lists"
+    ],
+    "refuse a decision that changed after the request was planned, so no answer is of a view it was not planned for": [
+      "the ends of a derived rule for a person something is hidden from > refuse a decision that changed after the request was planned, so no answer is of a view it was not planned for"
     ],
     "refuse a hidden label on every node of the chain, in the run and in the support read": [
       "derived rules for a person a type is hidden from > refuse a hidden label on every node of the chain, in the run and in the support read"
-    ],
-    "refuse a read that gives more rows than the cap, before a row is used or the read is logged": [
-      "the supports of a derived relationship for a person something is hidden from > refuse a read that gives more rows than the cap, before a row is used or the read is logged"
     ]
   },
   "services/api/src/graph/derived-neighbors-route.test.ts": {
