@@ -204,8 +204,9 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
   it('is refused with the basis of an earlier draft, of a read with other access, or of another investigation', async () => {
     const { work, app, read, save, put, stored, open } = await restricted();
     const from = await read();
-    expect((await save(from, () => ({ notes: 'typed' }))).statusCode).toBe(200);
+    expect((await save(from, ({ layout }) => ({ notes: 'typed', layout: { ...layout, nodes: layout.nodes.map((node) => ({ ...node, pinned: true })) } }))).statusCode).toBe(200);
     const now = await read();
+    expect(now.basis).not.toBe(from.basis);
     const unrestricted = await on(work, words, {});
     const whole = await unrestricted.read();
     await unrestricted.app.close();
@@ -213,8 +214,6 @@ describe.each(VOCABULARIES)('a save by a person who may not see $hidden', (words
     const before = stored();
     const { layout, queryContext, notes } = now.draft;
     for (const basis of [from.basis, whole.basis, other.json<{ basis: string }>().basis]) {
-      // the first draft's basis is the draft it was made from, which the save without a change to the documents keeps valid
-      if (basis === now.basis) continue;
       expect(errorOf(await put({ layout, queryContext, notes, basis }, now.draft.version))).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
     }
     expect(stored().find((draft) => draft.investigationId === work.id)).toEqual(before.find((draft) => draft.investigationId === work.id));

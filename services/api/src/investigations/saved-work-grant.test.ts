@@ -1,7 +1,8 @@
 import { rmSync } from 'node:fs';
-import type { AuditEvent, ResolvedPrincipal } from '@neburyx/contracts';
+import type { AuditEvent, ExtensionRequest, ProfileExtension, ResolvedPrincipal } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { buildApp } from '../app.js';
 import type { InvestigationRow } from '../db/investigations-repository.js';
 import { createLogger } from '../logger.js';
@@ -77,6 +78,7 @@ interface Options {
   readonly policy?: PolicyProvider;
   readonly auditFails?: boolean;
   readonly stored?: Partial<InvestigationRow>;
+  readonly extension?: ProfileExtension;
 }
 
 async function started(options: Options = {}) {
@@ -87,7 +89,7 @@ async function started(options: Options = {}) {
     events.push(event);
   };
   const seams = { ...communitySeams(), policy: options.policy ?? createRolePolicy(), principals: { resolve: async () => person(options.role === undefined ? 'investigator' : options.role, options.granted ?? false) }, audit: { record } };
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping).gate, seams });
+  const app = await buildApp({ ...(options.extension === undefined ? {} : { extension: options.extension }), webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping).gate, seams });
   const held = () => JSON.stringify([store.investigations, store.drafts, store.namedViews]);
   return { app, events, held };
 }
@@ -154,6 +156,58 @@ describe.each(Object.entries(CASES))('%s and the grant on the source', (_route, 
     const { app, events } = await started({ granted: true, stored: { ownerId: OTHER } });
     expect((await app.inject(request(ID))).statusCode).toBe(404);
     expect(events.map((event) => event.action)).not.toContain('investigation.open');
+    await app.close();
+  });
+});
+
+describe.each(Object.entries(CASES))('%s on another person’s investigation, asked by a person without the grant', (_route, request) => {
+  it('answers as for an identifier that does not exist, and records no refusal on the source', async () => {
+    const { app, events, held } = await started({ granted: false, stored: { ownerId: OTHER } });
+    const before = held();
+    const theirs = await app.inject(request(ID));
+    const unknown = await app.inject(request(UNKNOWN));
+    expect([theirs.statusCode, bodyOf(theirs)]).toEqual([404, bodyOf(unknown)]);
+    expect(events).toEqual([]);
+    expect(held()).toBe(before);
+    await app.close();
+  });
+});
+
+type NotesCall = (notes: NonNullable<ExtensionRequest['aiNotes']>, investigationId: string) => Promise<unknown>;
+
+/** The AI notes are reached by an extension only; each call of them is a route of this one. */
+const NOTES_CALLS: Readonly<Record<string, NotesCall>> = {
+  append: (notes, investigationId) => notes.append({ investigationId, expectedVersion: 1, entry: { tokenId: 'note-1', sentences: [], inputRefs: [] }, maxRefs: 10 }),
+  check: (notes, investigationId) => notes.canWrite(investigationId),
+  read: (notes, investigationId) => notes.read(investigationId),
+};
+
+const notesRoutes: ProfileExtension = {
+  name: 'probe',
+  routeGroups: [{
+    routes: Object.entries(NOTES_CALLS).map(([name, call]) => ({
+      url: `/v1/probe/${name}` as const,
+      method: 'POST' as const,
+      permission: 'principal' as const,
+      responseSchema: z.unknown(),
+      handler: async (request: ExtensionRequest) => call(request.aiNotes ?? (() => { throw new Error('the request has no notes'); })(), ID),
+    })),
+  }],
+};
+
+const EVERY_CALL: Readonly<Record<string, (id: string) => Request>> = {
+  ...CASES,
+  ...Object.fromEntries(Object.keys(NOTES_CALLS).map((name) => [`AI notes ${name}`, (): Request => ({ method: 'POST', url: `/v1/probe/${name}`, payload: {} })])),
+};
+
+describe.each(Object.entries(EVERY_CALL))('%s of a source that is no longer configured, asked without a grant on it', (_route, request) => {
+  it('is answered as unknown, changes nothing and records one refusal on that source', async () => {
+    const { app, events, held } = await started({ granted: true, stored: { sourceId: 'removed' }, extension: notesRoutes });
+    const before = held();
+    const refused = await app.inject(request(ID));
+    expect(refused.statusCode, refused.body).toBe(404);
+    expect(events).toEqual([{ actorId: ME, actorRole: 'investigator', action: 'investigation.open', result: 'denied', sourceId: 'removed', traceId: refused.headers['x-trace-id'] }]);
+    expect(held()).toBe(before);
     await app.close();
   });
 });

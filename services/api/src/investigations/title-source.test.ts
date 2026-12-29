@@ -128,13 +128,16 @@ describe('a title that holds a value which is now personal data', () => {
   });
 
   it.each([['typed', 'Widget'], ['generated', /^Widget .+/]] as const)('rewrites on a later open only a title that was not typed (%s)', async (titleSource, expected) => {
-    const { app } = await started({ titleSource, title: titleSource === 'typed' ? 'Widget' : `Widget ${RAW}` });
+    const stored = titleSource === 'typed' ? 'Widget' : `Widget ${RAW}`;
+    const { app, store, source } = await started({ titleSource, title: stored });
     const answer = await app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'demo', caseRef: 'CASE-1', entity: { sourceId: 'demo', entityType: 'widget', value: RAW } } });
     expect(answer.statusCode, answer.body).toBe(200);
     const { title } = openInvestigationResponseSchema.parse(answer.json()).investigation;
     if (typeof expected === 'string') expect(title).toBe(expected);
     else expect(title).toMatch(expected);
     expect(title).not.toContain(RAW);
+    // the rewrite is of the answer: the record still says where the stored title came from, so it goes on being withheld
+    expect([source(), store.investigations.map((row) => row.title)]).toEqual([titleSource, [stored]]);
     await app.close();
   });
 });

@@ -25,15 +25,15 @@ type Grants = NonNullable<Principal['grants']>;
 const grants = (viewSensitive: boolean): Grants => [{ sourceId: 'north', viewSensitive }];
 const person = (over: Partial<Principal> = {}): Principal => ({ ...LOCAL_PRINCIPAL, id: LOCAL_IDENTITY.principal.id, role: 'investigator', grantsVersion: 1, grants: grants(false), ...over });
 
-async function started(policy: Seams['policy'] = createRolePolicy()) {
+async function started(policy: Seams['policy'] = createRolePolicy(), asked: { readonly person?: Principal; readonly mask?: boolean } = {}) {
   const [configured] = mapping.sources;
   if (configured === undefined) throw new Error('the mapping has no source');
-  const who = { person: person() };
+  const who = { person: asked.person ?? person() };
   const seams: Seams = { ...communitySeams(), policy, principals: { resolve: () => Promise.resolve(who.person) } };
   const store = memoryAppStore();
   const executor = new TestExecutor(withOnlineIndexes(configured, () => Promise.resolve(entityRows(plainNode(['Widget'], { widgetId: 'W-1' })))));
   const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { executor, seams }).gate });
-  const open = () => app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'north', caseRef: 'CASE-1', entity: { sourceId: 'north', entityType: 'widget', stableId: 'W-1' } } });
+  const open = (mask = asked.mask) => app.inject({ method: 'POST', url: '/v1/investigations', payload: { sourceId: 'north', caseRef: 'CASE-1', entity: { sourceId: 'north', entityType: 'widget', stableId: 'W-1' }, ...(mask === undefined ? {} : { mask }) } });
   const created = await open();
   expect(created.statusCode).toBe(201);
   const id = created.json<{ investigation: { id: string } }>().investigation.id;
@@ -159,5 +159,21 @@ describe('the counts a list shows for a saved investigation', () => {
     store.investigations[0] = { ...row, ...changed };
     expect(await counts()).toEqual([null, null]);
     await app.close();
+  });
+});
+
+describe('the counts of an investigation where only the mask a person asks for differs', () => {
+  it('are stored the same, under the same version, whichever mask is asked when it is made and when it is opened again', async () => {
+    // with the reveal on, a holder of the grant is shown the values when they ask for no mask, and not when they ask for one
+    const holder = person({ grants: grants(true) });
+    const masked = await started(createRolePolicy({ reveal: true }), { person: holder, mask: true });
+    const plain = await started(createRolePolicy({ reveal: true }), { person: holder, mask: false });
+    expect((await masked.open(false)).statusCode).toBe(200);
+    expect((await plain.open(true)).statusCode).toBe(200);
+    for (const each of [masked, plain]) {
+      expect(each.store.drafts.map((draft) => draft.counts)).toEqual([{ nodeCount: 1, edgeCount: 0, countsPolicyVersion: 'investigator.g1.s1.m1' }]);
+      expect(await each.shownCounts()).toEqual([1, 0]);
+      await each.app.close();
+    }
   });
 });

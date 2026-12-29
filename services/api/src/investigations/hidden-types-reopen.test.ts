@@ -1,7 +1,9 @@
 import { investigationResponseSchema } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import { memoryAppStore } from '../testing/app-store.js';
-import { documentsOf, expectNoSecret, HIDDEN_ID, mappingFor, relabelled, saved, started, VOCABULARIES, type Options } from '../testing/reopen-rig.js';
+import { mappingOf } from '../testing/gate-fixtures.js';
+import { baseSource } from '../testing/mapping.js';
+import { documentsOf, expectNoSecret, HIDDEN_ID, mappingFor, relabelled, saved, started, VOCABULARIES, type Options, type Words } from '../testing/reopen-rig.js';
 
 describe.each(VOCABULARIES)('a reopened investigation of a person who may not see $hidden', (words) => {
   it('holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out', async () => {
@@ -190,5 +192,60 @@ describe.each(VOCABULARIES)('what is stored is read again for a person who may n
     expect([view.statusCode, deleted.statusCode]).toEqual([201, 200]);
     expect(executor.calls).toEqual([]);
     await app.close();
+  });
+});
+
+/** The rig's mapping after its operator has taken the item type, and everything that named it, out of the file. */
+const withoutItems = (words: Words) =>
+  mappingOf(
+    baseSource({
+      id: 'demo',
+      synthetic: true,
+      entities: [
+        { type: words.plain, label: words.Plain, stable_id: 'id', search: ['id'], filterable: ['tier'] },
+        { type: words.hidden, label: words.Hidden, stable_id: 'id', search: ['id'], filterable: [words.hiddenKey] },
+      ],
+      relationships: [
+        { type: words.knows, from: words.plain, to: words.plain, stable_id: 'linkId' },
+        { type: words.opens, from: words.plain, to: words.hidden, filterable: [words.linkKey] },
+      ],
+    }),
+  );
+
+describe.each(VOCABULARIES)('what a restricted person is shown of $plain work beside a hidden type', (words) => {
+  it('holds no node, edge or filter of a type the mapping no longer names, which cannot be told from a hidden one', async () => {
+    const work = await saved(words);
+    const [draft] = work.store.drafts;
+    if (draft === undefined) throw new Error('a draft was saved');
+    const context = draft.queryContext as typeof work.before.draft.queryContext;
+    const typed = { on: 'entity' as const, type: words.item, key: 'id', kind: 'text' as const, op: 'in' as const, values: ['a'] };
+    Object.assign(draft, { queryContext: { ...context, filters: { ...context.filters, properties: [...context.filters.properties, typed] } } });
+
+    const restricted = await started(words, { entityTypes: [words.hidden] }, work.store, { mapping: withoutItems(words) });
+    const answer = await restricted.read(work.id);
+    expect(answer.statusCode, answer.body).toBe(200);
+    const shown = investigationResponseSchema.parse(answer.json());
+    expect(shown.draft.layout.nodes.map((node) => node.id)).toEqual(['P-1', 'P-2']);
+    expect(shown.draft.layout.edges.map((edge) => edge.id ?? edge.ruleId)).toEqual(['k1']);
+    expect(shown.draft.queryContext.loaded.nodes.map((node) => node.id)).toEqual(['P-1', 'P-2']);
+    expect(shown.draft.queryContext.loaded.edges.map((edge) => edge.id ?? edge.ruleId)).toEqual(['k1']);
+    expect(shown.draft.queryContext.filters).toMatchObject({ entityTypes: [words.plain], relTypes: [words.knows] });
+    expect(shown.draft.queryContext.filters.properties.map((filter) => filter.type)).toEqual([words.plain]);
+    expect(shown.unmapped).toEqual({ nodes: [], edges: [] });
+    for (const gone of ['I-1', `"${words.item}"`, words.Item]) expect(answer.body).not.toContain(gone);
+    await restricted.app.close();
+  });
+
+  it('holds nothing of the hidden type when the investigation is reused by opening the entity', async () => {
+    const work = await saved(words);
+    const restricted = await started(words, { entityTypes: [words.hidden] }, work.store);
+    const reused = await restricted.open(words.plain, 'P-1', 'CASE-1');
+    expect(reused.statusCode, reused.body).toBe(200);
+    expect(reused.json()).toMatchObject({ created: false, investigation: { id: work.id } });
+    expectNoSecret(words, reused.body);
+    // of the stored draft a reuse answers its revision, its note and the view it came from, and nothing of its documents
+    expect(reused.json<{ draft: unknown }>().draft).toEqual({ version: work.store.drafts[0]?.version, notes: null, basedOnViewId: work.viewId });
+    expect(work.store.investigations).toHaveLength(1);
+    await restricted.app.close();
   });
 });

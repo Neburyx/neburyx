@@ -1,4 +1,4 @@
-import { PACK_PATTERN_TEMPLATE_ID, type AskRun, type PatternDefinition } from '@neburyx/contracts';
+import { PACK_PATTERN_TEMPLATE_ID, type AskRun, type AuditEvent, type PatternDefinition } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../errors.js';
 import { parseMapping } from '../mapping/load.js';
@@ -53,13 +53,15 @@ describe('the run of a pack pattern whose access changes between the checks made
   const changed = (after: Parameters<typeof changingPolicy>[0], patternId: string) => {
     const { policy, arm } = changingPolicy(after);
     const declaredTypesOf = () => ({ entityTypes: new Set(source.entities.map((entity) => entity.type)), relationshipTypes: new Set(source.relationships.map((relationship) => relationship.type)) });
-    const views = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf, logger: { warn: () => undefined } });
+    const events: AuditEvent[] = [];
+    const audit = { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) };
+    const views = createSourceAccess({ durableAudit: audit, mapping, seams: { policy, audit }, declaredTypesOf, logger: { warn: () => undefined } });
     const run = vi.fn(() => Promise.reject(new Error('the source was read')));
     const gate = { run } as never;
     const services = { patternRuns: createPatternRunService({ gate, access: views }), templateRuns: createTemplateRunService({ gate, mapping, access: views }), mapping, views } as unknown as AskRunnerServices;
     const runner = createAskRunnerFactory(services)({ principal: principalFixture, traceId: 'tr-1' })({ sourceId: SOURCE, mask: true });
     arm();
-    return { run, asked: () => runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion: VERSION, ref: REF } }) };
+    return { events, run, asked: () => runner.run({ templateId: PACK_PATTERN_TEMPLATE_ID, params: { patternId, listVersion: VERSION, ref: REF } }) };
   };
 
   it.each(['reach-one', 'shared-one'])('answers that the access changed, and reads nothing (%s)', async (patternId) => {
@@ -68,9 +70,10 @@ describe('the run of a pack pattern whose access changes between the checks made
     expect(run).not.toHaveBeenCalled();
   });
 
-  it.each(['reach-one', 'shared-one'])('answers not found when access to the source ends between them (%s)', async (patternId) => {
-    const { asked, run } = changed('ended', patternId);
+  it.each(['reach-one', 'shared-one'])('answers not found when access to the source ends between them, and records one refusal (%s)', async (patternId) => {
+    const { asked, events, run } = changed('ended', patternId);
     expect(await refusalOf(asked())).toMatchObject({ code: 'NOT_FOUND' });
+    expect(events).toEqual([expect.objectContaining({ actorId: principalFixture.id, result: 'denied', sourceId: SOURCE, traceId: 'tr-1' })]);
     expect(run).not.toHaveBeenCalled();
   });
 });

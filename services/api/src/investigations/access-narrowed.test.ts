@@ -1,6 +1,7 @@
 import { investigationResponseSchema, restoreViewResponseSchema, type PolicyDecision } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
 import type { Seams } from '../seams/seams.js';
+import { memoryAppStore } from '../testing/app-store.js';
 import { saved, started, VOCABULARIES, type Words } from '../testing/reopen-rig.js';
 
 /** What the signed-in person's decision on the source says at the time of a request. */
@@ -108,6 +109,21 @@ describe.each(VOCABULARIES)('what a reopened view says of access that narrowed s
     expect(work.store.drafts.map((draft) => draft.access)).toEqual([undefined]);
     expect(work.store.namedViews.map((view) => view.access)).toEqual([undefined]);
     expect(investigationResponseSchema.parse((await app.read(work.id)).json()).accessChanged).toBeUndefined();
+    await app.app.close();
+  });
+});
+
+describe.each(VOCABULARIES)('an investigation whose access narrows before anything is saved, with $hidden', (words) => {
+  it.each(NARROWINGS)('says so on the next open when %s', async (_name, narrower) => {
+    let access = WIDE;
+    const app = await started(words, {}, memoryAppStore(), { policy: signedIn(words, () => access) });
+    const created = await app.open(words.plain, 'P-1', 'CASE-1');
+    expect(created.statusCode, created.body).toBe(201);
+    const { id } = created.json<{ investigation: { id: string } }>().investigation;
+    const says = async () => investigationResponseSchema.parse((await app.read(id)).json()).accessChanged ?? false;
+    expect(await says()).toBe(false);
+    access = { ...WIDE, ...narrower, grants: 2 };
+    expect(await says()).toBe(true);
     await app.app.close();
   });
 });

@@ -1,4 +1,4 @@
-import { PACK_PATTERN_TEMPLATE_ID } from '@neburyx/contracts';
+import { PACK_PATTERN_TEMPLATE_ID, type AuditEvent } from '@neburyx/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../errors.js';
 import { createSourceAccess } from '../investigations/source-access.js';
@@ -39,12 +39,14 @@ function rig(hidden: Hidden) {
 describe('an Ask run of a derived rule whose access changes between the checks made before it reads', () => {
   const changed = (after: Parameters<typeof changingPolicy>[0]) => {
     const { policy, arm } = changingPolicy(after);
-    const views = createSourceAccess({ durableAudit: communitySeams().audit, mapping, seams: { policy, audit: communitySeams().audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
+    const events: AuditEvent[] = [];
+    const audit = { record: (event: AuditEvent) => Promise.resolve(void events.push(event)) };
+    const views = createSourceAccess({ durableAudit: audit, mapping, seams: { policy, audit }, declaredTypesOf: DECLARED, logger: { warn: () => undefined } });
     const runMany = vi.fn(() => Promise.reject(new Error('the source was read')));
     const derivedNeighbors = createDerivedNeighborsService({ gate: { runMany } as never, access: views, entities: { read: runMany } as never });
     const runner = createAskRunnerFactory({ derivedNeighbors, mapping, views } as unknown as AskRunnerServices)({ principal: principalFixture, traceId: 't' })({ sourceId: 'demo', mask: false });
     arm();
-    return { runMany, asked: () => runner.run({ templateId: 'derived-rule-run', params: { ref: REF, ruleId: 'through-item' } }) };
+    return { events, runMany, asked: () => runner.run({ templateId: 'derived-rule-run', params: { ref: REF, ruleId: 'through-item' } }) };
   };
 
   it('answers that the access changed when the rule leaves the view between them, never an exact zero, and reads nothing', async () => {
@@ -53,9 +55,10 @@ describe('an Ask run of a derived rule whose access changes between the checks m
     expect(runMany).not.toHaveBeenCalled();
   });
 
-  it('answers not found when access to the source ends between them', async () => {
-    const { asked, runMany } = changed('ended');
+  it('answers not found when access to the source ends between them, and records one refusal', async () => {
+    const { asked, events, runMany } = changed('ended');
     expect(await asked()).toMatchObject({ status: 'refused', refusal: { code: 'NOT_FOUND' } });
+    expect(events).toEqual([expect.objectContaining({ actorId: principalFixture.id, result: 'denied', sourceId: 'demo', traceId: 't' })]);
     expect(runMany).not.toHaveBeenCalled();
   });
 });
