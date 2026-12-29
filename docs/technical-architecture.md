@@ -63,7 +63,7 @@ Neburyx ships as one container image, built from `deploy/docker/Dockerfile` (Nod
 
 The image holds no credentials, no mapping file and no `neburyx.yaml`: settings arrive as environment variables and the mapping file is mounted. It runs as the unprivileged `node` user, sets `NEBURYX_HOST=0.0.0.0`, `NEBURYX_CONTAINER=true` and `NEBURYX_WEB_ROOT=/app/web`, exposes port 8080 and stops cleanly on `SIGTERM` and `SIGINT` (in-flight requests get 2 seconds, the process exits by 4 seconds). It declares no `HEALTHCHECK`; the compose file runs one against `/readyz`.
 
-`entrypoint.mjs` registers two loaders with the API (`registerProfileExtension` in `services/api/src/profile/extension.ts`) and then runs `dist/cli.js` in the same process: one loader for the AI and evidence code (`ee/ask` and `ee/evidence`, composed into one extension), one for the sign-in code (`ee/auth`), kept apart so that sign-in switches nothing else on. Nothing in `ee/` is imported until a loader decides to load it ([The seams, and how `ee/` plugs in](#the-seams-and-how-ee-plugs-in)).
+`entrypoint.mjs` registers two loaders with the API (`registerProfileExtension` in `services/api/src/profile/extension.ts`) and then runs `dist/cli.js` in the same process: one loader for the AI and evidence code (`ee/ask` and `ee/evidence`, composed into one extension), one for sign-in (`ee/auth`, the role policy of `ee/policy` and the audit sealing of `ee/audit`), kept apart so that sign-in switches on no AI or evidence feature. Nothing in `ee/` is imported until a loader decides to load it ([The seams, and how `ee/` plugs in](#the-seams-and-how-ee-plugs-in)).
 
 ### Commands
 
@@ -98,6 +98,8 @@ There is one server role. The `api` process also runs the job queue (graphile-wo
 | `expire-exports` | daily 03:41 | same |
 | `remove-purged-files` | every 10 minutes | same |
 | `delete-dead-sessions` | daily 03:23 | `ee/auth`, where sign-in is on |
+| `audit-partitions` | daily 02:23, and at start | `services/api/src/jobs/audit-partitions.ts` |
+| `audit-seals` | every minute, and at start | `ee/audit`, where sign-in is on |
 | evidence pack purge | daily 03:53 | `ee/evidence`; acts only with `retention.evidence_packs_days` set and the evidence settings good |
 | `purge-pattern-history` | daily 03:53 | `services/api/src/jobs/pattern-history.ts` |
 | `audit-retention` | daily 02:47 | `ee/audit`, where sign-in is on |
@@ -156,7 +158,7 @@ The repository is a pnpm workspace (`pnpm-workspace.yaml`: `apps/*`, `ee/*`, `se
 |---|---|
 | `apps/web` | The web client: React 19, React Router, Vite, Cytoscape.js for the graph canvas |
 | `services/api` | The API server (Fastify), the gate, the mapping loader, the commands and the SQL migrations |
-| `ee/*` | The sign-in, AI, audit adapter and evidence code, loaded through an interface the API defines (below) |
+| `ee/*` | The sign-in, role policy, audit sealing, AI and evidence code, loaded through an interface the API defines (below) |
 | `packages/contracts` | Zod schemas shared by the API, the web app and `ee/`, the error table, the `ProfileExtension` contract and the generated `openapi.json` |
 | `packages/test-containers`, `test-neo4j`, `test-idp` | Test support: container start with retry, access to a Neo4j server of your own, an OpenID Connect provider with synthetic people. None ships in the image |
 | `domain-packs` | Ready-made mapping files and Ask folders (`banking-fraud`, `insurance-claims`), plain YAML and Markdown, synthetic only |
@@ -175,6 +177,7 @@ The repository is a pnpm workspace (`pnpm-workspace.yaml`: `apps/*`, `ee/*`, `se
 | `ee/audit` | `@neburyx/ee-audit` | The sealing of the audit trail, its retention and the `verify-audit` command, loaded with sign-in; also an audit sink that only tests use. The application's own audit writer is in `services/api` |
 | `ee/auth` | `@neburyx/ee-auth` | Sign-in: server-side sessions, local accounts with password and authenticator code, invites and recovery links, OpenID Connect, the break-glass account and the `admin` command |
 | `ee/evidence` | `@neburyx/ee-evidence` | The evidence pack builder, reader, local store, signer and verifier, the capture and read routes and the `verify-pack` command |
+| `ee/policy` | `@neburyx/ee-policy` | The role policy (grants per source, masking, hidden types) and the `grant`, `revoke` and `grants` commands, loaded with sign-in |
 | `ee/migrations` | none | SQL for the tables of the `ee/` packages (Ask, summary, assistant and agent run and thread tables, checked lists, `evidence_packs`, `sessions`, local credentials, invites, teams, source grants) |
 
 ### The vendored libraries
@@ -221,7 +224,7 @@ Main top-level files: `main.ts` (starts the server), `cli.ts` and `commands.ts` 
 
 | Seam | Default (no `ee/` code) | Supplied by |
 |---|---|---|
-| `policy` (`authorizeSource`) | Allows every source | not replaced |
+| `policy` (`authorizeSource`, `decidePerson`, `decideSource`) | Allows the one local person every source | `ee/policy`, where `auth.mode` is set: a source only with a grant, `pii` values masked, `hidden_types` applied. A start with a mode and no policy is refused |
 | `audit`, `privilegedAudit`, `readAudit` | a writer that keeps nothing (`communityAudit`) | the API's own wiring (`audit/wiring.ts`): `readAudit` is the durable writer to `audit_events`; the others queue or write in the caller's transaction |
 | `coordinator` (read slots with the circuit breaker) | In-process slots and breaker | not replaced |
 | `principals` | The one local identity | `ee/auth`, where `auth.mode` is set |
@@ -236,7 +239,7 @@ An extension is an object of the `ProfileExtension` contract in `packages/contra
 | `NEBURYX_AGENT_ENABLED` is unset, empty or `on` (the image default) | The same extension, with the agent alone: it plans from the pack's patterns and calls no model, so it needs no key |
 | `NEBURYX_EVIDENCE_SIGNING_KEY_FILE` or `NEBURYX_EVIDENCE_STORE_DIR` is set | The same extension; evidence packs are on only when both settings are good ([evidence-packs.md](evidence-packs.md)) |
 | `NEBURYX_PROFILE=enterprise` together with `ai.preview: true` in the mapping (one without the other is refused) | The same extension, and `edition` in `GET /v1/me` is `enterprise` |
-| `auth.mode` is set in the mapping | The sign-in extension (`ee/auth`), loaded alone and switching on nothing else |
+| `auth.mode` is set in the mapping | The sign-in code (`ee/auth`), the role policy with the grant commands (`ee/policy`), and the sealing, retention and checking of the audit trail (`ee/audit`). It switches on no AI or evidence feature |
 
 Setting `NEBURYX_AGENT_ENABLED=off` and giving no key, evidence setting, older switch or `auth.mode` loads no `ee/` code and applies no `ee/` migration. `migrate` makes the same decision from the same environment, which is why it needs the same settings. In a build with no entry script that registers loaders, a setting that asks for `ee/` code stops the start with a message that names it.
 
@@ -299,7 +302,7 @@ What `neburyx migrate` does, in order (`services/api/src/migrate/run.ts`, `grant
 4. On the first run only, creates `neburyx_setup` and grants the app role `USAGE` on schema `public` and default privileges: `SELECT, INSERT, UPDATE, DELETE` on tables, `USAGE, SELECT` on sequences.
 5. Refuses a shipped file that sorts before an applied name and is not applied (`out-of-order`). A name applied but not shipped (a rollback to an older image) gets a stand-in no-op.
 6. Applies every pending core file in one transaction.
-7. Grants `EXECUTE` on `public.applied_migrations()` and `public.applied_preview_migrations()` to the app role.
+7. Grants `EXECUTE` on `public.applied_migrations()` and `public.applied_preview_migrations()` to the app role, and on `audit_append`, `audit_create_partition`, `audit_drop_partition` and `audit_purge_pattern_events` to the app role only, in every install. Through these four the app role adds an audit event, makes a month's partition, removes a month of the trail and removes expired pattern history.
 8. Runs the `graphile-worker` migrations, then grants the app role `SELECT, INSERT, UPDATE, DELETE` on the queue tables (`SELECT` only on `graphile_worker.migrations`), a row-level policy `neburyx_app_access`, and `EXECUTE` on the queue functions.
 9. If the extension is loaded: creates its history tables, runs the same out-of-order check, applies its pending files in one transaction, and grants `EXECUTE` on `evidence_packs_claim` and `evidence_packs_purge` to the app role only.
 
@@ -330,6 +333,7 @@ The app pool holds at most 5 connections (`POOL_SIZE` in `services/api/src/db/po
 | Table | Mechanism |
 |---|---|
 | `audit_events` | `UPDATE`, `DELETE` and `TRUNCATE` revoked from every holder but the owner, so the app role reads it and adds an event only through `audit_append`. No trigger. A month past the retention goes only through `audit_drop_partition`. |
+| `audit_seals` | `UPDATE`, `DELETE` and `TRUNCATE` revoked from every holder but the owner, so the app role reads and adds seals. No trigger. |
 | `pattern_events` | the same revoke, plus triggers refusing `UPDATE`, `DELETE` and `TRUNCATE`. A row past the retention goes only through `audit_purge_pattern_events`, which writes its event in the same transaction. |
 | `file_cleanup` | `UPDATE` and `TRUNCATE` revoked; `DELETE` allowed |
 | `evidence_packs` | revoke, plus a trigger. `DELETE` goes only through `evidence_packs_purge` (`SECURITY DEFINER`): the session login must not be the owner or a member of the owner role, and an `evidence.pack.purge` success event for that pack must have been written in the same transaction. A `TRUNCATE` trigger exists. |
@@ -358,7 +362,7 @@ The first start inserts a `local` administrator (issuer `local`, subject `local`
 | Table | Purpose | Notable columns and constraints |
 |---|---|---|
 | `sources` | the mapping's sources, copied at each start | `id` text primary key; `alias`; `connector` = `neo4j`; `uri`; `database`; `secret_ref` (the two environment variable names, never the secret); `synthetic`; `config_hash`; `identity_hash`; `state` in `connected`, `degraded`, `unavailable`, `unknown`; `state_reason`; `removed_at` |
-| `recorded_type_rules` | the `hidden_types` rules last recorded by `neburyx type-rules record`, which `neburyx type-rules` compares a file with | `source_id` text primary key, with no reference to `sources`; `rules jsonb`: for each role the hidden entity types, labels and relationship types. A source with no row has none. |
+| `recorded_type_rules` | the `hidden_types` rules last recorded by `neburyx type-rules record`. `neburyx type-rules` compares a file with them, and so do the start and every running process: the start is refused, and a running process serves nothing of a source, where the file's rules differ | `source_id` text primary key, with no reference to `sources`; `rules jsonb`: for each role the hidden entity types, labels and relationship types. A source with no row has none. |
 | `source_checks` | results of start-up and manual checks | `source_id` foreign key; `checked_at`; `outcome` in `pass`, `warn`, `fail`; `server_version`; `read_only_check` in `privileges-inspected`, `write-probe`, `not-verified`; `schema_hash`; `report jsonb`; `identity_hash`; `config_hash`. The newest 50 per source are kept (`KEPT_CHECKS`). |
 
 **Investigations and work product**
@@ -384,7 +388,10 @@ The first start inserts a `local` administrator (issuer `local`, subject `local`
 
 | Table | Purpose | Notable columns and constraints |
 |---|---|---|
-| `audit_events` | the audit log | primary key (`at`, `id`); `actor_id`; `actor_role` (nullable); `action`; `result` in `success`, `denied`, `partial`, `refused`, `failed`; `source_id`; `investigation_id`; `resource_type`; `resource_ref`; `trace_id`; `detail jsonb`. Indexes on actor, action, investigation, source and trace. |
+| `audit_events` | the audit log | partitioned by month (UTC) on `at`; primary key (`at`, `id`); `actor_id`; `actor_role` (nullable); `action`; `result` in `success`, `denied`, `partial`, `refused`, `failed`; `source_id`; `investigation_id`; `resource_type`; `resource_ref`; `trace_id`; `detail jsonb`. Indexes on actor, action, investigation, source and trace. |
+| `audit_seals` | the chain of seals over five-minute windows of the audit log, written where sign-in is on | `seq` primary key; `window_start`, `window_end`; `event_count`; `events_hash`, `prev_seal_hash`, `seal_hash`; `signature` (null with no signing key); `sealed_at` |
+| `audit_retention_state` | the last run of the removal of old audit months | one row: `run_id`, `started_at`, `completed_at`, `blocked_months` |
+| `pattern_history_purges` | marks the transaction in which `audit_purge_pattern_events` is removing rows | `transaction_id`; the app role has no right on it |
 | `ask_runs` (ext) | one row per Ask question | `actor_id`; `intent`; `outcome` in `complete`, `partial`, `failed`; `row_count`; `elapsed_ms`. No question text, no value. |
 
 **AI runs, threads and agent runs (ext)**
@@ -418,6 +425,7 @@ A trigger on `investigations` (`assistant_clear_on_close`) clears threads and pe
 | `user_invites` | invite, password reset and authenticator reset links | `purpose` in `invite`, `password_reset`, `mfa_reset`; `token_hash bytea` unique (32 bytes); `role`; `created_by`; `expires_at`, `used_at`, `revoked_at`; one open invite per login name and one open recovery link per user |
 | `sign_in_commits` | a counter | one row, `written bigint` |
 | `teams`, `team_members` | groups copied from the identity provider or made locally | `origin` in `sso`, `local`; `external_group_id` unique; `team_members` primary key (`team_id`, `user_id`). A team grants no access. |
+| `source_grants` | the sources a person may read | primary key (`user_id`, `source_id`); `user_id` cascades; `view_sensitive`; `granted_by`; `granted_at`. Any insert, change or delete raises the person's `users.grants_version`. A trigger refuses moving a grant to another person or source. A source that leaves the mapping keeps its grants. |
 
 **Created by tools, not by SQL files:** `kysely_migration`, `kysely_migration_lock`, `kysely_migration_ee`, `kysely_migration_lock_ee` (Kysely), `neburyx_setup` (`grants.ts`: one row per app role that received the first-run grants), and the `graphile_worker` schema.
 
@@ -438,7 +446,7 @@ Tables that do hold values, titles or text:
 | `audit_events` | references, trace IDs and a `detail` object. The one raw personal datum is the client address in a break-glass sign-in. |
 | `users` | display names and email addresses |
 
-Outside Postgres: export files under `NEBURYX_EXPORT_DIR` hold what was exported (masked if the person asked for masking). Evidence packs under `NEBURYX_EVIDENCE_STORE_DIR` hold the evidence and its elements.
+Outside Postgres: export files under `NEBURYX_EXPORT_DIR` hold what was exported (masked for every signed-in person, and otherwise when the person asked for it). Evidence packs under `NEBURYX_EVIDENCE_STORE_DIR` hold the evidence and its elements.
 
 Where an identity mode is configured, a person reads a source only with a grant for it ([grants](grants.md)); inside a source a role hides what [masking](#masking) covers and the types a `hidden_types` rule names for it ([restricted types](#restricted-types)). With no mode there is one local person, who reads every source.
 
@@ -475,7 +483,7 @@ An account lock is stored (in `local_credentials`) and survives a restart.
 
 The mapping file is the file `NEBURYX_CONFIG` names (the shipped packs call it `neburyx.yaml`). Unset, the server starts with no sources. The file is validated when the server starts and by `neburyx test-source --name <source>`. A file larger than 1 MiB is refused. The format is strict: every object is a closed set of keys, and an unknown key refuses the load. The schema is `services/api/src/mapping/schema.ts`; [mapping-guide.md](mapping-guide.md) is the administrator's reference for every key.
 
-Top level keys: `sources` (required), and `retention`, `ai`, `auth`, `server`. The example below shows `sources` only; this page covers the source model.
+Top level keys: `sources` (required), and `retention`, `ai`, `auth`, `server`, `links`. The example below shows `sources` only; this page covers the source model.
 
 ```yaml
 sources:
@@ -561,6 +569,7 @@ sources:
 | `synthetic` | shows the "Synthetic data" badge |
 | `demo_case` | only with `synthetic: true` |
 | `vocabulary` | one key, `case_ref` |
+| `hidden_types` | optional; for each role, the entity types and relationship types hidden from it ([restricted types](#restricted-types)). It needs a sign-in mode, and a change is recorded with `neburyx type-rules record` before the API starts with it |
 | `budgets` | see the table below |
 | `entities` | at least one |
 | `relationships`, `derived`, `patterns`, `style_rules` | optional |
@@ -602,7 +611,7 @@ Every key is optional; a value above its ceiling refuses the load. All values ar
 | `requests_per_minute` | 1 | none | 120 | requests per person on the source per 60 seconds |
 | `max_value_bytes` | 18 | 16384 | 1024 | most UTF-8 bytes of one property value or title in a result (18 is the byte length of the full mask) |
 
-Fixed, not configurable: the request deadline of 10 seconds for all the reads of one request (`SOURCE_REQUEST_DEADLINE_MS`, `packages/contracts/src/read-limits.ts`), the identifier cap of 400 bytes (`MAX_STABLE_ID_BYTES`), and at most 50 facet probes for one search. See [query-timeout](query-timeout.md), [concurrency](concurrency.md) and [circuit-breaker](circuit-breaker.md).
+Fixed, not configurable: the request deadline of 10 seconds for all the reads of one request (`SOURCE_REQUEST_DEADLINE_MS`, `packages/contracts/src/read-limits.ts`), the identifier cap of 400 bytes (`MAX_STABLE_ID_BYTES`), and at most 50 facet probes for one search. The one exception to the single deadline is the check of stored items made for a person from whom a type is hidden: it reads in several calls and has 30 seconds in all (`investigations/visible-items.ts`). See [query-timeout](query-timeout.md), [concurrency](concurrency.md) and [circuit-breaker](circuit-breaker.md).
 
 ### Accepted YAML
 
@@ -642,7 +651,7 @@ The command prints these as lines (`Source:`, `Outcome:`, `State:`, `Reason:`, `
 
 ### Domain packs and the no-domain-words rule
 
-- **No domain words in code.** A check (`tools/workspace-checks/src/domain-words/`) fails the build when a string literal in `services/api`, `apps/web`, `packages/contracts`, `ee/ask`, `ee/audit`, `ee/auth` or `ee/evidence` (tests included) has a whole value equal to an identifier named in a shipped pack's mapping: an entity type, label, relationship type, a property key from the mapping's property lists, or a title placeholder. A second scan covers the instruction text sent to a model (`ee/ask`, `ee/assistant-agent`, `ee/ai-runtime`, and the prompt files in `ee/ask/prompts`). Only whole-value literals match, so plain English such as "account settings" in UI copy is not flagged. JSX text and comments are not seen by the check; review covers them. Domain-specific copy belongs in a pack's vocabulary. See [architecture-checks](architecture-checks.md#no-domain-words-in-code).
+- **No domain words in code.** A check (`tools/workspace-checks/src/domain-words/`) fails the build when a string literal in `services/api`, `apps/web`, `packages/contracts`, `ee/ask`, `ee/audit`, `ee/auth`, `ee/evidence` or `ee/policy` (tests included) has a whole value equal to an identifier named in a shipped pack's mapping: an entity type, label, relationship type, a property key from the mapping's property lists, or a title placeholder. A second scan covers the instruction text sent to a model (`ee/ask`, `ee/assistant-agent`, `ee/ai-runtime`, and the prompt files in `ee/ask/prompts`). Only whole-value literals match, so plain English such as "account settings" in UI copy is not flagged. JSX text and comments are not seen by the check; review covers them. Domain-specific copy belongs in a pack's vocabulary. See [architecture-checks](architecture-checks.md#no-domain-words-in-code).
 - **A domain pack** is a directory of YAML and Markdown under `domain-packs/`, with no code: `neburyx.yaml` (the mapping, including display settings, pattern presets and built-in definitions, style rules and vocabulary), `README.md`, `demo.yaml` (the demo data definition that `tools/demo-graph` builds), `cases.yaml`, `questions.yaml`, `assistant-questions.yaml`, and an `ask/` folder (`classification.md`, `intents.json`, optionally `typologies.md`). See `domain-packs/README.md`.
 - **Two packs ship.** `banking-fraud` (accounts, customers, devices, IP addresses, transactions, merchants) and a deliberately small `insurance-claims` (claims, policies, claimants, vehicles, repairers, addresses, phones). The demo environment (`deploy/demo`) loads one synthetic source for each.
 - **Same image for every pack.** `pnpm check:release` (`tools/release-checks`) runs the fuzz suite, domain neutrality on every pack, the supernode suite, the fuzz suite against a real Neo4j test database, and the demo install timing. It is not part of CI.
@@ -811,7 +820,7 @@ Every read, from a route, the assistant or a command, runs the same seven stages
 **4. Execute.** Before the read:
 - The gate checks that the indexes the template needs are online, by reading the schema as the system principal (`index-guard.ts`; shared within a trace); if not, `SOURCE_UNAVAILABLE` names the gap.
 - A read slot is taken (`acquireLease`): 2 per person and 32 per source by default, waiting up to `queue_wait_ms`, else `SOURCE_BUSY`. A circuit breaker per source and a limit of `requests_per_minute` per person also apply ([concurrency](concurrency.md), [circuit-breaker](circuit-breaker.md)).
-- The request deadline is fixed at 10 seconds for all the reads of one request.
+- The request deadline is fixed at 10 seconds for all the reads of one request. The one exception is the check of stored items for a person from whom a type is hidden, which has 30 seconds in all.
 
 The read runs on a session opened with `defaultAccessMode: 'READ'` and `fetchSize` equal to the row limit, in an explicit transaction, `session.beginTransaction({ timeout, metadata: { traceId, templateId, templateVersion } })`. It is not a managed `executeRead` function, which retries on transient errors and can double the cost of a timed-out budgeted query. Any other access mode throws `NOT_READ_ONLY`. The timeout is the lower of the source's `timeout_ms` and the time left to the request deadline. Paged templates carry `LIMIT $limit + 1` so overflow is detected; count probes use `LIMIT $countCap + 1`, where the count cap is `heavy_op_threshold`. The transaction is rolled back after a read (committed only when a template asks for the read context). The server-side transaction timeout is the guaranteed cancellation; a client abort closes the session at once.
 
@@ -1456,7 +1465,7 @@ Retention: the record of a run with a result is kept 24 hours (`RETENTION_MS`); 
 
 A checked list records what a run covered: per pattern and tool a state (`completed`, `partial`, `failed`, `not-run`), the limit that stopped it (`reads`, `time`, `steps`, `rows`, `record-size`) and, for `not-run`, one of 12 reasons (`not-mapped`, `not-offered`, `no-anchor-parameter`, `invalid-definition`, `not-recorded`, `no-anchor-found`, `refused`, `over-limit`, `stopped`, `declined`, `confirmation-expired`, `not-reached`). It holds the run id and element keys, no values. Up to 100 items; up to 20,000 references.
 
-Saving needs a run that ended with a result (`finished`, `found-nothing` or `limit-reached`) with valid bindings, an open investigation, and every reference still readable by the saver. A second save of the same run is `CONFLICT` `already-saved`; a save of another run replaces the first. Anyone who can open the investigation can read it, as `audience: other`: they see plan facts and the limits, not the not-run reasons; references are re-read through the gate for that reader; a list is `stale` when the policy, mapping or source changed.
+Saving needs a run that ended with a result (`finished`, `found-nothing` or `limit-reached`) with valid bindings, an open investigation, and every reference still readable by the saver. A second save of the same run is `CONFLICT` `already-saved`; a save of another run replaces the first. Only the owner of the investigation can read it; the Administrator's view does not include it. A reader who did not save the list is answered as `audience: other`: they see plan facts and the limits, not the not-run reasons; references are re-read through the gate for that reader; a list is `stale` when the policy, mapping or source changed.
 
 Reading a run's list or a saved one, and saving one, need the grant of the source, one since removed included. Where a type of the source is hidden from the reader, the references are checked as one request and no `source`, `finding` or `work` figure is shown; and unless their pattern list holds a pattern, is the very one the run had and the source's mapping is unchanged since, no check of a pattern and no number of patterns is listed, and the run's status lists no pattern step, since a label, a position, a state or a total could tell of a hidden one. A saved list whose reader has patterns of their own that differ from the run's, under an unchanged mapping, lists the checks of their own patterns instead, matched to the saved ones by name, so that a missing check of theirs does not tell of a hidden one either. Each of the three requests reads under one access: a change between two of its reads is `CONFLICT` `read-access-changed`, and nothing is sent or saved. A list of a removed or re-pointed source shows the plan's fixed figures, and nothing is read from a replacement; with no sign-in a run's list of such a source is `NOT_FOUND`.
 
@@ -1475,6 +1484,8 @@ Every event of a run carries the trace `run-<runId>`.
 | `agent.run.decision-refused` | durable; causes `access`, `binding`, `unavailable` |
 | `checked-list.save` | durable (the built-in store), in the save transaction |
 | `checked-list.save.refused` | queued |
+| `agent.run.result.read` | durable, before a stored result is released; a refusal or a fault is queued |
+| `checked-list.read` | durable, before a list is released; a refusal or a fault is queued |
 
 A run with no closing event reads as unconfirmed. See [audit-events.md](audit-events.md).
 
@@ -2008,10 +2019,13 @@ The person of a request comes from one seam. `resolvePrincipals` (`services/api/
 interface PrincipalResolver {
   resolve(request: { method; cookie; origin; clientAddress? }): Promise<Principal | undefined>;
   current?(principalId: string): Promise<Principal | undefined>;
+  again?(request: { method; cookie; origin; clientAddress? }): Promise<Principal | undefined>;
 }
 ```
 
-`current` reads a person again by ID, with their role and grants as stored then; it answers nothing for one who is disabled or gone, and rejects when the store cannot be read. Work that outlives its request, such as an agent run, asks it before each thing it does through the application; the local resolver has none, because that person cannot change.
+`current` reads a person again by ID, with their role and grants as stored then; it answers nothing for one who is disabled or gone, and rejects when the store cannot be read. Work that outlives its request, such as an agent run, asks it before each thing it does through the application; the local resolver has neither it nor `again`, because that person cannot change.
+
+`again` reads the person of a request already let in, from what the request arrived with. Where people sign in, it is asked before anything is released, before each call to a model, before an outside lookup is sent and before each part of a streamed answer (`identity/release-check.ts`). Where the person changed in the meantime, what had not yet been released is withheld: a person signed out or disabled is answered `UNAUTHENTICATED`; a source the person lost is `NOT_FOUND` (`ACCESS_DENIED` on a route that answers lost access that way); any other change of role or grants is `CONFLICT`, reason `read-access-changed`, unless the route has an answer of its own for it (a capture, an outside lookup, an export download). [Audit events](audit-events.md#a-person-read-again-while-a-request-runs) says what each records.
 
 It returns `{ id, displayName, role, localAccount? }` or nothing. Nothing answers `401 UNAUTHENTICATED` with an `access.denied` event under the anonymous actor; a person with no role answers `403 ACCESS_DENIED` on every route that does not set `withoutRole`. The resolver writes nothing: a session is renewed only after the request has passed every check. The resolved person is held for the request (`principalOf(request)`), and the gate, the export service, the investigation service and the audit all take the person from it.
 
@@ -2021,7 +2035,7 @@ Every read of a source (except the reachability ping), every privileged action a
 
 ### Event model
 
-Table `audit_events` (`services/api/migrations/0023-audit-events.sql`, with `0029-audit-role-optional.sql`):
+Table `audit_events` (`services/api/migrations/0023-audit-events.sql`, with `0029-audit-role-optional.sql`; partitioned by month, `0035-audit-partitions.sql`):
 
 | Column | Type | Holds |
 |---|---|---|
@@ -2051,9 +2065,9 @@ Each event takes one of three paths (`services/api/src/audit/wiring.ts`).
 
 | Path | Written | Where it is used | If it cannot be stored |
 |---|---|---|---|
-| **Durable** | Awaited, on the built-in store, with `synchronous_commit = on` | Every read of a source through the gate (`gate.read` and the template events), `request.replay`, `source.list`, every model call, every delivery of stored or source-derived AI content, the closing events of AI turns and agent runs, `investigation.open`, `checked-list.save`, the first and second record of an outside lookup, the write probe of `test-source` before it writes | The read or delivery is refused with `AUDIT_UNAVAILABLE` (`503`, retryable), and nothing of it is returned. A read that fails keeps its own error, `NOT_FOUND` excepted |
+| **Durable** | Awaited, on the built-in store, with `synchronous_commit = on` | Every read of a source through the gate (`gate.read` and the template events), `request.replay`, every model call, every delivery of stored or source-derived AI content, the closing events of AI turns and agent runs, `investigation.open` and the reads of the Administrator's view, `checked-list.save`, the first and second record of an outside lookup, the write probe of `test-source` before it writes | The read or delivery is refused with `AUDIT_UNAVAILABLE` (`503`, retryable), and nothing of it is returned. A read that fails keeps its own error, `NOT_FOUND` excepted |
 | **Privileged** | Awaited; for an action that changes stored data, inserted through the transaction of the change | Sign-in, role change, invites, recovery links, disable and enable, password change, break-glass events, investigation status, delete, restore and purge, the restore of a named view, a source rebind, exports and their downloads, evidence pack capture and purge | The action does not happen. There is no session without its `auth.signin`, no invite without its `user.invite` |
-| **Queued** | Handed to a bounded in-process queue and written after the request has gone on, with retries | Refusals, outcomes that carry no data and changes that read nothing of a source: `access.denied`, refused sign-ins, `auth.lockout`, `auth.signout`, saved-pattern changes, saving, renaming and deleting a named view, closing records of AI clicks, `lookup.approval` for an approval never used | The request is not delayed or failed. The loss is counted in `GET /readyz` and logged by its ID fields |
+| **Queued** | Handed to a bounded in-process queue and written after the request has gone on, with retries | Refusals, outcomes that carry no data and changes that read nothing of a source: `access.denied`, refused sign-ins, `auth.lockout`, `auth.signout`, saved-pattern changes, saving, renaming and deleting a named view, closing records of AI clicks, `lookup.approval` for an approval never used, `link.verify` | The request is not delayed or failed. The loss is counted in `GET /readyz` and logged by its ID fields |
 
 A durable event for a data read is stored while the read runs, and the answer is released only when the commit that holds its row has been acknowledged. Events of concurrent reads arriving within `NEBURYX_AUDIT_BATCH_WAIT_MS` share one statement and one commit. A read first reads the source's indexes as the system principal; that read is audited under `source.schema_indexes`, and the data read's answer waits for both events. A stored answer handed out again to a repeated request (an idempotency replay) records `request.replay` first, on the same terms.
 
@@ -2065,10 +2079,15 @@ The mapping of every event to its path is held by `docs/audit-events.md` and enf
 
 | Group | Events |
 |---|---|
-| Source reads (durable) | `gate.read`, `entity.*` (load, search and its facets, context, evidence, related, degree preview, linked and shared-attribute runs and counts, derived rule run), `edge.*`, `graph.*` (expand, read refs, shortest paths run and count), `pattern.run`, `pattern.count`, `pattern.preview`, `pattern.list`, `source.*` (list, capabilities, connectivity, privileges, schema reads, degree probe, stable-id duplicates, link, test), `request.replay` |
+| Source reads (durable) | `gate.read`, `entity.*` (load, search and its facets, context, evidence, related, degree preview, linked and shared-attribute runs and counts, derived rule run), `edge.*`, `graph.*` (expand, read refs, shortest paths run and count), `pattern.run`, `pattern.count`, `pattern.list`, `source.*` (capabilities, connectivity, privileges, schema reads, degree probe, stable-id duplicates, link, test), `request.replay` |
 | Sign-in and accounts | `auth.signin`, `auth.signout`, `auth.lockout`, `auth.break_glass.signin`, `auth.break_glass.alert`, `user.invite`, `user.invite.redeem`, `user.invite.revoke`, `user.password_reset` and `.redeem`, `user.authenticator_reset` and `.redeem`, `user.password.change`, `user.disable`, `user.enable`, `user.role.changed`, `user.break_glass.create`, `.replace`, `.unlock`, `team.membership.changed`, `access.denied` |
-| Investigations and exports | `investigation.open`, `investigation.archive`, `.close`, `.reopen`, `.delete`, `.restore`, `.purge`, `export.create`, `export.download`, `evidence.pack.create`, `.read`, `.download`, `.purge`, `pattern.save`, `.change`, `.copy`, `.delete`, `.share`, `.unshare`, `.validate`, `.purge`, `lookup.send`, `.outcome`, `.unconfirmed`, `.approval` |
+| Investigations and exports | `investigation.open`, `investigation.archive`, `.close`, `.reopen`, `.delete`, `.restore`, `.purge`, `export.create`, `export.download`, `evidence.pack.create`, `.read`, `.download`, `.purge`, `pattern.save`, `.change`, `.copy`, `.delete`, `.share`, `.unshare`, `.validate`, `.purge`, `lookup.send`, `.outcome`, `.unconfirmed`, `.approval`, `investigation.list.oversight`, `investigation.open.oversight`, `investigation.view.*` |
 | AI | `ask.*` (classify, question, continue, file query), `assistant.*` (route, view, overview, agent, ask, continue, turn steps, parts and closing, thread, confirmation), `ai.*` (case summary, notes, route refused), `agent.run.*`, `checked-list.save` |
+| Stored results | `checked-list.read`, `screening.read`, `agent.run.result.read` |
+| Access and administration | `admin.grants.update`, `source.type_rules.record`, `source.rebind`, `source.write_probe`, `sensitive.access`, `request.withheld`, `link.verify` |
+| Audit retention | `audit.partition.drop`, `audit.pattern_events.purge` |
+
+`GET /v1/sources`, and a pattern preview or validation that is answered, write no event of their own (a preview or validation that asks for unmasked values still records `sensitive.access`).
 
 ### Settings
 
@@ -2117,7 +2136,7 @@ An investigation belongs to one source and one owner. Only its owner can change,
 
 | Field | Value |
 |---|---|
-| Source | One source, bound at creation together with the source's identity hash (`investigations.source_identity_hash`). A source that was removed from the mapping, or re-pointed at another database, makes the investigation read-only: `CONFLICT`, reason `source-changed`, `details.sourceState` `removed` or `repointed`. Opening, a status change and a delete still work, and nothing is read from the source. See [source-rebind.md](source-rebind.md). |
+| Source | One source, bound at creation together with the source's identity hash (`investigations.source_identity_hash`). A source that was removed from the mapping, or re-pointed at another database, makes the investigation read-only: `CONFLICT`, reason `source-changed`, `details.sourceState` `removed` or `repointed`. Opening, a status change and a delete still work, and nothing is read from the source; a signed-in person who opens it is answered none of its stored items. See [source-rebind.md](source-rebind.md). |
 | Title, case reference | Title 1 to 200 characters (not only whitespace); case reference 1 to 100 characters, optional. Counted as code points; no NUL, no unpaired surrogate. |
 | Status | `open`, `closed` or `archived`. |
 | Version | An integer `version` from 1. Every response for it carries `ETag: "<version>"`. |
@@ -2151,11 +2170,11 @@ A draft is the working state of an investigation for one person. A named view is
 
 A draft holds references and layout, never property values. An entity of a keyed type is stored by the token the API returned, never by its raw value; a stored property filter is refused when it names a personal-data property (`services/api/src/investigations/stored-references.ts`). What the person sees on reopening is read again through the gate.
 
-**Writing.** `PUT /v1/investigations/{id}/draft`, body `{ layout, queryContext, notes }` (all three required; `notes` may be `null`), `If-Match` carrying `draft.version` (the draft's version from `POST` or `GET` of the investigation, not the investigation's `ETag`). A write whose content equals the stored draft, made under the same mapping, answers 200 with the same version and changes nothing. A different write raises the version by one and answers `{ version, save, notes }` with the new `ETag`. A write under another mapping stores the draft under the current one.
+**Writing.** `PUT /v1/investigations/{id}/draft`, body `{ layout, queryContext, notes }` (these three required; `notes` may be `null`), `If-Match` carrying `draft.version` (the draft's version from `POST` or `GET` of the investigation, not the investigation's `ETag`). A write whose content equals the stored draft, made under the same mapping, answers 200 with the same version and changes nothing. A signed-in person also sends `basis`, from the answer the draft was made from: without it the request is `INVALID_REQUEST`, and where the draft would now be read as something else it is `CONFLICT`, reason `read-access-changed`, or `CONFLICTED_VIEW_VERSION`, reason `read-showed-nothing`, where the draft was made from a read that showed nothing of the source and something shows now. A different write raises the version by one and answers `{ version, save, notes }`, with the next `basis` for a signed-in person, and the new `ETag`. A write under another mapping stores the draft under the current one.
 
 **Size limit.** Each of the two documents is at most 1 MiB (1,048,576 bytes of its JSON text after the references are normalized); a larger one is `INVALID_REQUEST`. For a person something is hidden from, the limit is on what they send, as sent and after normalization; only what a read would show them of it is stored, and a save of exactly what they were shown, under the same mapping, stores nothing new and keeps the version. What they were not shown goes back where it was stored, by the order of the named view the draft is based on for what the view holds. Every save state answered to them (on opening, in the lists, after a save, with AI notes and after a view is deleted) compares the draft and its named view with what is withheld by type taken out of both, and a save or a restore moves the investigation's last edit only where that comparison finds a change, so neither `saved` nor the last edit turns on anything hidden by its type. A source removed from the configuration leaves nothing to take out by, and the stored state is answered. A node they take out and put back, or move into a group of their own and out again, returns to the group they are not shown that the view has it in. What is kept of the stored draft beside what they send has room of its own, 1 MiB of its items for each document: past that, what does not fit is dropped, and their answer is the same either way. This is a known limit: kept items are lost only where more than 1 MiB of one document is hidden from its owner, which takes their access narrowing more than once. A record the source cannot read counts, on opening an investigation or a named view and on saving, as one that did not come back: the read that holds it is halved until the record is asked alone, so the rest of the work is shown, and what is stored of it is kept. A person nothing is hidden from, whose stored document is already past 1 MiB (kept items beside what was sent), may send up to 2 MiB of that document, so that they can save back all they are shown. This is the one route whose body limit is above the default: 4 MiB and 4 KiB, so that two such documents and their envelope fit. A body whose declared length is over the limit is refused before it is read.
 
-**Opening.** `GET /v1/investigations/{id}` answers the investigation, the caller's draft and `save` (`saved` with the time of the named view the draft equals, or `unsaved`). It also answers `unmapped` (saved nodes and relationships the current mapping no longer covers; they stay in the draft) and, when the mapping changed since the draft was written, `mappingChange.droppedFilters` (each filter the mapping no longer supports, with a reason: `property-removed`, `now-personal`, `not-filterable` or `kind-changed`). It reads nothing from the source. The client then reads the referenced items again with `POST /v1/graph/read-refs` (at most 100 of each kind per call); `missing` lists what no longer resolves, once and without a reason.
+**Opening.** `GET /v1/investigations/{id}` answers the investigation, the caller's draft and `save` (`saved` with the time of the named view the draft equals, or `unsaved`). It also answers `unmapped` (saved nodes and relationships the current mapping no longer covers; they stay in the draft) and, when the mapping changed since the draft was written, `mappingChange.droppedFilters` (each filter the mapping no longer supports, with a reason: `property-removed`, `now-personal`, `not-filterable` or `kind-changed`). For a person nothing is hidden from, it reads nothing from the source. Where a type is hidden from the person, the stored items are first read again through the gate (`graph.read_refs`), and only what they may see is answered. Where the source was removed or re-pointed, a signed-in person is answered none of the stored items. The client then reads the referenced items again with `POST /v1/graph/read-refs` (at most 100 of each kind per call); `missing` lists what no longer resolves, once and without a reason.
 
 **Named views.**
 
@@ -2220,7 +2239,7 @@ Anyone else who asks for either is answered `ACCESS_DENIED`. The second route an
 | Where kept | `saved_views` (Postgres) | A file in `NEBURYX_EXPORT_DIR`, a row in `exports` (none for a picture) | A file in `NEBURYX_EVIDENCE_STORE_DIR`, a row in `evidence_packs` |
 | Kept for | While its investigation exists; a deleted investigation is purged after `retention.deleted_investigations_days` | `retention.exports_days` | Always, unless `retention.evidence_packs_days` is set |
 | Needs | Nothing beyond sign-in | Nothing beyond sign-in | The two evidence settings ([Evidence packs](#evidence-packs)) |
-| Audit | None for draft and view calls | `export.create`, `export.download` | `evidence.pack.create`, `.read`, `.download`, `.purge` |
+| Audit | `investigation.open` on opening; `investigation.view.save`, `.rename`, `.delete` (queued) and `.restore` (in the restore's transaction). None for an autosave of the draft | `export.create`, `export.download` | `evidence.pack.create`, `.read`, `.download`, `.purge` |
 
 ## Evidence packs
 
@@ -2251,6 +2270,8 @@ openssl pkey -in evidence-key.pem -pubout -out evidence-key.pub.pem
 
 The application never serves the public key. Give a reviewer the public file; `signingKeyId` in a manifest (and `keyId` in the status answer) says which key a pack was signed with. After a key change, new packs are signed with the new key; an older pack is still served when it is otherwise whole, and `verify-pack` with the old public key proves its signature.
 
+Where a sign-in mode is set, the same key also signs the [audit seals](audit-storage.md#checking-the-trail), whether or not packs are on. With no key the seals are written unsigned. After a key change, list the old public key in `NEBURYX_AUDIT_EARLIER_PUBLIC_KEY_FILES`.
+
 ### Routes
 
 | Route | Purpose | Who |
@@ -2258,10 +2279,10 @@ The application never serves the public key. Give a reviewer the public file; `s
 | `GET /v1/evidence-packs/status` | Whether packs are available and why not. | Any signed-in person. |
 | `POST /v1/investigations/{id}/evidence-packs` | Capture a pack of the view. `Idempotency-Key` required. `201 { packId, sha256, sizeBytes, createdAtUtc }`. | Administrator or Investigator who owns the investigation. A Viewer is `ACCESS_DENIED`. |
 | `GET /v1/evidence-packs`, `GET /v1/investigations/{id}/evidence-packs` | The caller's own packs, newest first. `limit` default 25 and at most 100 (more is `QUERY_BUDGET_EXCEEDED`), a signed cursor, a `count` on the first page (`exact`, or `lowerBound` when a page filled before the end). Each item: pack id, investigation id and title, case reference, source id, creation time, creator's name, size, `retentionUntilUtc` when a period is set, and `signature` (`signed`, or `stored-copy-changed` when a read or download found the stored file changed). A person who is no longer an Administrator or Investigator gets an empty list. | The person who made the packs. |
-| `GET /v1/evidence-packs/{id}` | What the pack is: status `stored`, ids, time, size, pack hash, a `detail` of what it captured and lacks, and part of its verified manifest. | Administrator or Investigator. |
-| `GET /v1/evidence-packs/{id}/download` | The stored zip as an attachment `evidence-pack-{id}.zip`, `application/zip`. | Administrator or Investigator. |
+| `GET /v1/evidence-packs/{id}` | What the pack is: status `stored`, ids, time, size, pack hash, a `detail` of what it captured and lacks, and part of its verified manifest. | The Administrator or Investigator who owns the investigation, with a grant for its source. |
+| `GET /v1/evidence-packs/{id}/download` | The stored zip as an attachment `evidence-pack-{id}.zip`, `application/zip`. | The Administrator or Investigator who owns the investigation, with a grant for its source. |
 
-Neither read route takes a query, and neither reads a source. Both answers carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. `status` is not a pack id. A pack id is 1 to 100 letters, digits, dots, hyphens and underscores, starting with a letter or digit. The application's pack ids are UUIDs.
+The two routes that read a pack take only the optional query `mask`. They read no source, except for a person from whom a type is hidden: what the pack names is then read again through the gate. Both answers carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. `status` is not a pack id. A pack id is 1 to 100 letters, digits, dots, hyphens and underscores, starting with a letter or digit. The application's pack ids are UUIDs.
 
 ### The capture flow
 
@@ -2370,13 +2391,13 @@ With `retention.evidence_packs_days` unset, nothing is ever removed. Set, the da
 
 ### Reading and downloading a stored pack
 
-Each call is checked again, whatever happened before. A saved link grants nothing. In order, before any byte of the file is read: packs are on; the application can check access at all; the pack record exists; the investigation is the caller's and belongs to the pack's source; the caller still has access to the source and is an Administrator or Investigator; the source still has the identity it had at capture and the policy version is still the one stored (a pack made before these were kept is not served); the record has its whole-file hash. Then the file is read once: its size must be the recorded size (a file of another size is never read, and the read stops one byte past it), its whole-file hash, checksum list, files, manifest and signature (judged against the key the application holds now, when the manifest names that key) must all hold, and the manifest must name the same pack, investigation and source as the record. Only then is the event `evidence.pack.read` or `evidence.pack.download` stored (durable: when it cannot be stored, nothing is returned, `AUDIT_UNAVAILABLE`) and the answer sent. A refusal is recorded with its cause only, queued, and never in the answer.
+Each call is checked again, whatever happened before. A saved link grants nothing. In order, before any byte of the file is read: packs are on; the application can check access at all; the pack record exists; the investigation is the caller's and belongs to the pack's source; the caller still has access to the source and is an Administrator or Investigator; the source still has the identity it had at capture and the policy version is still the one stored (a pack made before these were kept is not served); the record has its whole-file hash. Then the file is read once: its size must be the recorded size (a file of another size is never read, and the read stops one byte past it), its whole-file hash, checksum list, files, manifest and signature (judged against the key the application holds now, when the manifest names that key) must all hold, and the manifest must name the same pack, investigation and source as the record. Two checks then follow on the proved file: a pack captured without the mask is refused to a person the policy masks; and for a person from whom a type is hidden, so is a pack that names something they no longer see, or that states a count of what it does not list or holds a picture of the view. Only then is the event `evidence.pack.read` or `evidence.pack.download` stored (durable: when it cannot be stored, nothing is returned, `AUDIT_UNAVAILABLE`) and the answer sent. A refusal is recorded with its cause only, queued, and never in the answer.
 
 | Answer | When |
 |---|---|
 | `200` | The pack is whole and the access holds. |
-| `400 INVALID_REQUEST` | Not a pack id, or a query was sent. |
-| `403 ACCESS_DENIED`, reason `pack-access-changed` | The source access check, the role, the policy version or the ability to check changed, or the record predates the policy version or the whole-file hash; the answer never says which. |
+| `400 INVALID_REQUEST` | Not a pack id, or a query other than `mask=true` or `mask=false` was sent. |
+| `403 ACCESS_DENIED`, reason `pack-access-changed` | The source access check, the role, the policy version or the ability to check changed, or the record predates the policy version or the whole-file hash, or one of the two checks on the proved file refused it; the answer never says which. |
 | `403 ACCESS_DENIED`, reason `pack-source-changed` | The source is not the one the pack was captured from, was removed, or the pack predates its identity record. |
 | `404 NOT_FOUND` | Unknown id, another person's investigation, a deleted investigation: one answer. |
 | `500 EVIDENCE_PACK_DAMAGED` | The stored file no longer matches what was stored. No details, not retryable, nothing of the file is sent, the file is left as it is, and a row in `evidence_pack_findings` marks the pack as changed (not when the file is whole but holds a line this version cannot describe). |
@@ -2444,13 +2465,13 @@ How the routes are put together:
 | Stubs | `services/api/src/app.ts` | Where an extension is not loaded or not configured, the application registers the same path itself and answers one fixed refusal: evidence routes answer `503 EVIDENCE_UNAVAILABLE` with a reason; `POST /v1/assistant/turns`, `GET /v1/assistant/investigations/:id/thread` and `POST .../thread/clear` answer `403 ACCESS_DENIED` with reason `ai-off` (`role-not-allowed` for a person whose role may not use AI features). |
 | Web files and fallback | `services/api/src/app.ts` | `@fastify/static` always serves the build (the root is `NEBURYX_WEB_ROOT`; the start refuses a root with no readable `index.html`); any other GET or HEAD outside `/v1` answers `index.html` (or the sign-in entry page of the sign-in mode) with 200. An unknown path under `/v1` answers `404 NOT_FOUND` as JSON. |
 
-There are 90 operations. `GET /healthz`, `GET /readyz`, `GET /v1/auth/sign-in`, the three `/v1/auth/oidc/*` routes and the three `/v1/auth/local/*` sign-in routes are `public`; every other route is `principal`.
+There are 92 operations. `GET /healthz`, `GET /readyz`, `GET /v1/auth/sign-in`, the three `/v1/auth/oidc/*` routes and the three `/v1/auth/local/*` sign-in routes are `public`; every other route is `principal`.
 
 ### Route table
 
-The tables match `packages/contracts/openapi.json` and the route registrations in `services/api/src/app.ts` and `ee/*/src`: 90 operations, none registered and missing from `openapi.json`, none in `openapi.json` and not registered. The purpose phrases are written from the route code.
+The tables match `packages/contracts/openapi.json` and the route registrations in `services/api/src/app.ts` and `ee/*/src`: 92 operations, none registered and missing from `openapi.json`, none in `openapi.json` and not registered. The purpose phrases are written from the route code.
 
-Columns. **Caller**: the `config: { permission }` the route declares in code. `public` means no signed-in person is needed; `principal` means the request resolves to a person first (see Permissions below). **Guards and notes**: what the code enforces beyond that. `If-Match` and `Idempotency-Key` are required where stated (missing or malformed: `INVALID_REQUEST`). `expectedVersion` is a body field. "Mounted when" says what turns a route on. Roles do not limit which data a person can read: the role limits listed here are the only ones in code.
+Columns. **Caller**: the `config: { permission }` the route declares in code. `public` means no signed-in person is needed; `principal` means the request resolves to a person first (see Permissions below). **Guards and notes**: what the code enforces beyond that. `If-Match` and `Idempotency-Key` are required where stated (missing or malformed: `INVALID_REQUEST`). `expectedVersion` is a body field. "Mounted when" says what turns a route on. Where people sign in, a source is read only with a grant for it ([grants](grants.md)), its `pii` values are masked, and a role hides the types a `hidden_types` rule names for it ([restricted types](#restricted-types)). What each role may do is the table under [Roles](#roles-1).
 
 #### Health and session
 
@@ -2475,13 +2496,14 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 | POST | `/v1/auth/oidc/login` | Start single sign-on: returns the identity provider address to go to | `public` | answer never stored (`Cache-Control: no-store`); Mounted when: `auth.mode: sso` only |
 | GET | `/v1/auth/oidc/logout` | Second step of sign-out at the identity provider (redirect) | `public` | answer never stored (`Cache-Control: no-store`); Mounted when: `auth.mode: sso` only |
 | GET | `/v1/auth/sign-in` | Sign-in facts for a browser with no session (mode, sign-in options); sets the pre-session cookie and proof header | `public` | answer never stored (`Cache-Control: no-store`) |
+| POST | `/v1/auth/links/verify` | Whether a deep link may be opened: its signature and expiry | `principal` | body limit 8 KiB; answer never stored (`Cache-Control: no-store`); records `link.verify`; Mounted when: a sign-in mode is set |
 | POST | `/v1/me/password` | A person with a local account changes their own password | `principal` | body limit 8 KiB; answer never stored (`Cache-Control: no-store`); Mounted when: a sign-in mode is set |
 
 #### Sources
 
 | Method | Path | Purpose | Caller | Guards and notes |
 |---|---|---|---|---|
-| GET | `/v1/sources` | Every configured source with its state and a mapping summary (not paged) | `principal` |  |
+| GET | `/v1/sources` | The configured sources the caller may read, with state and a mapping summary of the types they see (not paged) | `principal` | a source whose recorded type rules differ is listed as unavailable, with no summary |
 | GET | `/v1/sources/:id/profile` | The display model of one source, built from its mapping | `principal` | `If-None-Match` honoured (304); answers `ETag` |
 | POST | `/v1/sources/:id/test` | Test one source through the gate and return the report | `principal` |  |
 
@@ -2532,20 +2554,20 @@ Columns. **Caller**: the `config: { permission }` the route declares in code. `p
 
 | Method | Path | Purpose | Caller | Guards and notes |
 |---|---|---|---|---|
-| GET | `/v1/investigations` | The caller's investigations (paged), or the deleted ones with `deleted=true`; with `oversight=true`, everyone's, for an Administrator | `principal` |  |
-| POST | `/v1/investigations` | Open an entity as an investigation | `principal` | answers `ETag` |
-| DELETE | `/v1/investigations/:id` | Delete an investigation (restorable until its purge date) | `principal` | `If-Match` required; answers `ETag`; stale version: `CONFLICT`; no body allowed |
+| GET | `/v1/investigations` | The caller's investigations (paged), or the deleted ones with `deleted=true`; with `oversight=true`, everyone's, for an Administrator | `principal` | `oversight=true`: anyone but an Administrator is refused (`ACCESS_DENIED`); only sources the Administrator holds a grant for; with no sign-in mode, or with `deleted=true`, `INVALID_REQUEST` |
+| POST | `/v1/investigations` | Open an entity as an investigation | `principal` | answers `ETag`; Viewer refused (`ACCESS_DENIED`) |
+| DELETE | `/v1/investigations/:id` | Delete an investigation (restorable until its purge date) | `principal` | `If-Match` required; answers `ETag`; stale version: `CONFLICT`; no body allowed; Viewer refused (`ACCESS_DENIED`) |
 | GET | `/v1/investigations/:id` | One investigation with the caller's draft | `principal` | answers `ETag` |
-| GET | `/v1/investigations/:id/oversight` | Another person's investigation, read-only, for [the Administrator's view](#the-administrators-view) | `principal` | the request takes no query; recorded before it is answered |
-| PUT | `/v1/investigations/:id` | Rename an investigation | `principal` | `expectedVersion` in the body; answers `ETag`; stale version: `CONFLICT` |
-| PUT | `/v1/investigations/:id/draft` | Replace the caller's draft (layout, query context, notes) | `principal` | `If-Match` required; answers `ETag`; body limit 2 MiB + 4 KiB; stale version: `CONFLICTED_VIEW_VERSION`; `If-Match` is the draft's version (`draft.version`), not the investigation's `ETag` |
-| POST | `/v1/investigations/:id/restore` | Restore a deleted investigation | `principal` | `expectedVersion` in the body; answers `ETag`; stale version: `CONFLICT` |
-| POST | `/v1/investigations/:id/status` | Close, archive or reopen | `principal` | `expectedVersion` in the body; answers `ETag`; stale version: `CONFLICT`; the status the investigation already has answers 200 with no write |
+| GET | `/v1/investigations/:id/oversight` | Another person's investigation, read-only, for [the Administrator's view](#the-administrators-view) | `principal` | the request takes no query; recorded before it is answered; anyone but an Administrator is refused (`ACCESS_DENIED`); only sources the Administrator holds a grant for |
+| PUT | `/v1/investigations/:id` | Rename an investigation | `principal` | `expectedVersion` in the body; answers `ETag`; stale version: `CONFLICT`; Viewer refused (`ACCESS_DENIED`) |
+| PUT | `/v1/investigations/:id/draft` | Replace the caller's draft (layout, query context, notes) | `principal` | `If-Match` required; answers `ETag`; body limit 4 MiB + 4 KiB; stale version: `CONFLICTED_VIEW_VERSION`; `If-Match` is the draft's version (`draft.version`), not the investigation's `ETag`; Viewer refused (`ACCESS_DENIED`) |
+| POST | `/v1/investigations/:id/restore` | Restore a deleted investigation | `principal` | `expectedVersion` in the body; answers `ETag`; stale version: `CONFLICT`; Viewer refused (`ACCESS_DENIED`) |
+| POST | `/v1/investigations/:id/status` | Close, archive or reopen | `principal` | `expectedVersion` in the body; answers `ETag`; stale version: `CONFLICT`; the status the investigation already has answers 200 with no write; Viewer refused (`ACCESS_DENIED`) |
 | GET | `/v1/investigations/:id/views` | Named views of one investigation (paged) | `principal` |  |
-| POST | `/v1/investigations/:id/views` | Save the draft as a named view | `principal` | `If-Match` required; `expectedInvestigationVersion` in the body; answers `ETag`; `If-Match` is the draft's version; stale: `CONFLICTED_VIEW_VERSION` |
-| PUT | `/v1/investigations/:id/views/:viewId` | Rename a view | `principal` | `If-Match` required; answers `ETag`; `If-Match` is the view's version; stale: `CONFLICTED_VIEW_VERSION` |
-| POST | `/v1/investigations/:id/views/:viewId/delete` | Delete a view, with an optional note (a POST because it carries a body) | `principal` | `If-Match` required; answers `ETag`; `If-Match` is the view's version; stale: `CONFLICTED_VIEW_VERSION` |
-| POST | `/v1/investigations/:id/views/:viewId/restore` | Copy a view over the draft | `principal` | `If-Match` required; answers `ETag`; `If-Match` is the draft's version; stale: `CONFLICTED_VIEW_VERSION`; no body |
+| POST | `/v1/investigations/:id/views` | Save the draft as a named view | `principal` | `If-Match` required; `expectedInvestigationVersion` in the body; answers `ETag`; `If-Match` is the draft's version; stale: `CONFLICTED_VIEW_VERSION`; Viewer refused (`ACCESS_DENIED`) |
+| PUT | `/v1/investigations/:id/views/:viewId` | Rename a view | `principal` | `If-Match` required; answers `ETag`; `If-Match` is the view's version; stale: `CONFLICTED_VIEW_VERSION`; Viewer refused (`ACCESS_DENIED`) |
+| POST | `/v1/investigations/:id/views/:viewId/delete` | Delete a view, with an optional note (a POST because it carries a body) | `principal` | `If-Match` required; answers `ETag`; `If-Match` is the view's version; stale: `CONFLICTED_VIEW_VERSION`; Viewer refused (`ACCESS_DENIED`) |
+| POST | `/v1/investigations/:id/views/:viewId/restore` | Copy a view over the draft | `principal` | `If-Match` required; answers `ETag`; `If-Match` is the draft's version; stale: `CONFLICTED_VIEW_VERSION`; no body; Viewer refused (`ACCESS_DENIED`) |
 | GET | `/v1/views` | Named views of all the caller's investigations (paged) | `principal` |  |
 
 #### Exports
@@ -2709,11 +2731,12 @@ All are 503 with `details.reason`, and `details.retryAfterMs` when the wait is k
 |---|---|
 | `CONFLICT` (17) | `status-change-not-allowed`, `investigation-read-only` (adds `details.status`), `source-changed` (adds `details.sourceState`: `repointed` or `removed`), `pattern-name-taken`, `pattern-changed`, `pattern-unavailable`, `lookup-running` (retryable), `lookup-approval-expired` (adds `approvalMinutes`), `lookup-approval-used`, `lookup-changed`, `run-in-progress` (adds `runId`), `record-no-longer-valid`, `run-not-ended` (retryable), `already-saved` (adds `savedListId`, `savedAt`), `pack-id-taken` (retryable), `pack-binding-changed`, `read-access-changed` (retryable) |
 | `ACCESS_DENIED` (11) | `access-changed`, `export-source-changed`, `ai-off`, `role-not-allowed`, `summary-refused`, `export-not-allowed`, `lookup-not-allowed`, `pack-access-changed`, `pack-source-changed`, `lookup-result-withheld`, `pattern-not-allowed` |
+| `CONFLICTED_VIEW_VERSION` (1) | `read-showed-nothing`: the draft being saved was made from a read that showed nothing of the source, which shows something now |
 | `QUERY_BUDGET_EXCEEDED` (1) | `ranked-read-too-costly`, with `details.offer`: `narrow-relationship-types` or `unranked-expand`. A page size above a maximum answers this code with `details.maxPage` and no reason. Path reads add `maxHops` and `pathResultsCap`. |
 | `ASK_UNSUPPORTED` (1) | `not-in-this-edition` (the name is historical: it means the extension code is not loaded in this process) |
 | `EVIDENCE_UNAVAILABLE` (4) | `not-in-this-edition`, `not-configured`, `key-not-configured`, `store-not-configured` |
 | `RATE_LIMITED` (3) | `busy`, `locked`, `throttled` (the sign-in routes); the per-source request limit answers with `details.retryAfterMs` and no reason |
-| `INVALID_REQUEST` (27) | `export-too-large`, `export-view-changed`, `pack-too-large`, `pattern-limit`, `pattern-personal-condition` and `pattern-masked-condition` (both add `details.property`), `file-query-text`, `file-query-intent`, `file-query-values`, `file-query-result`, `file-query-masked`, `file-query-restricted`, `continue-invalid`, `ai-notes-full`, `ai-notes-entry-too-large`, `lookup-entity-not-taken`, `lookup-nothing-to-send`, `lookup-approval-invalid`, `agent-source-mismatch`, `view-image-refused`, `password-too-short`, `password-too-long`, `password-too-common`, `code-not-correct`, `password-not-correct`, `enrolment-expired`, `sign-in-failed`. A plain validation failure carries no reason. |
+| `INVALID_REQUEST` (28) | `export-too-large`, `export-view-changed`, `pack-too-large`, `pattern-limit`, `pattern-personal-condition` and `pattern-masked-condition` (both add `details.property`), `file-query-text`, `file-query-intent`, `file-query-values`, `file-query-result`, `file-query-masked`, `file-query-restricted`, `continue-invalid`, `ai-notes-full`, `ai-notes-entry-too-large`, `draft-over-read-limit`, `lookup-entity-not-taken`, `lookup-nothing-to-send`, `lookup-approval-invalid`, `agent-source-mismatch`, `view-image-refused`, `password-too-short`, `password-too-long`, `password-too-common`, `code-not-correct`, `password-not-correct`, `enrolment-expired`, `sign-in-failed`. A plain validation failure carries no reason. |
 
 #### `details` fields
 
@@ -2727,7 +2750,8 @@ Allowed keys per code (`ERROR_DETAIL_KEYS`):
 | `PARTIAL_RESULT` | `retained`, `requested` |
 | `CONFLICT` | `reason`, `status` (`closed` or `archived`), `sourceState`, `approvalMinutes`, `runId`, `savedListId`, `savedAt`; each extra key is kept only for its own reason |
 | `INVALID_REQUEST` | `reason`; `maxEntities`, `maxRelationships`, `maxAggregates`, `exceeded` (`entities`, `relationships` or `aggregates`) only for `export-too-large` and `pack-too-large`; `property` only for `pattern-masked-condition`, which always names it, and `pattern-personal-condition`, which has none when the stored definition no longer reads |
-| `ACCESS_DENIED`, `ASK_UNSUPPORTED`, `EVIDENCE_UNAVAILABLE` | `reason` |
+| `ACCESS_DENIED` | `reason`; `dispatched` for `lookup-result-withheld` only |
+| `CONFLICTED_VIEW_VERSION`, `ASK_UNSUPPORTED`, `EVIDENCE_UNAVAILABLE` | `reason` |
 | `AUDIT_UNAVAILABLE` | `sent`, and `dispatched` (`no`, `unknown` or `yes`) only when `sent` is true |
 | every other code | none |
 
@@ -2749,7 +2773,7 @@ Each refusal queues an `access.denied` audit event. With no `auth.mode` in the s
 
 #### Permission declarations
 
-Every route declares `config: { permission: 'public' | 'principal' }`, with optional flags `withoutRole`, `changesOnRead`, `refuseFirst`, `navigation` and `signIn` (`services/api/src/permissions.ts`). `services/api/src/permissions.test.ts` reads the registered routes of a built application and fails on a route with no declaration or an unknown value. It also asserts that `/healthz`, `/readyz` and `/v1/auth/sign-in` are public, that `/v1/me`, `/v1/watchlists`, `/v1/lookup/destinations` and `POST /v1/sources/:id/test` are principal, and that no route url contains `*`.
+Every route declares `config: { permission: 'public' | 'principal' }`, with optional flags `withoutRole`, `changesOnRead`, `refuseFirst`, `navigation` and `signIn`, and an optional `capability`, what the person's role must hold (`save`, `export` or `ai`): a person without it is refused before the handler runs (`services/api/src/permissions.ts`, `identity/route-capabilities.ts`). `services/api/src/permissions.test.ts` reads the registered routes of a built application and fails on a route with no declaration or an unknown value. It also asserts that `/healthz`, `/readyz` and `/v1/auth/sign-in` are public, that `/v1/me`, `/v1/watchlists`, `/v1/lookup/destinations` and `POST /v1/sources/:id/test` are principal, and that no route url contains `*`.
 
 #### Request checks (sign-in modes only)
 
@@ -2821,7 +2845,7 @@ Lengths count Unicode code points.
 | `PUT /v1/investigations/:id/draft` | 4,198,400 bytes (`4 x MAX_DRAFT_DOCUMENT_BYTES + 4096`) |
 | `POST /v1/investigations/:id/exports` | 1,048,576 bytes |
 | `POST /v1/investigations/:id/evidence-packs` | 12,582,912 bytes (12 MiB), for the view picture |
-| `POST /v1/auth/local/login`, `/v1/auth/local/mfa`, `/v1/auth/local/links/redeem`, `POST /v1/me/password` | 8,192 bytes each |
+| `POST /v1/auth/local/login`, `/v1/auth/local/mfa`, `/v1/auth/local/links/redeem`, `/v1/auth/links/verify`, `POST /v1/me/password` | 8,192 bytes each |
 
 #### Idempotency
 
@@ -2858,7 +2882,7 @@ Read limits (two reads per person, 32 per source, the wait for a slot) and the r
 
 #### Role limits in code
 
-The role checks are the table under [Roles](#roles). Nothing else in a route depends on the role; beyond the mask of `pii` values ([masking](#masking)) and the types a `hidden_types` rule hides ([restricted types](#restricted-types)), roles do not limit which data a person reads.
+The role checks are the table under [Roles](#roles-1). Nothing else in a route depends on the role; beyond the mask of `pii` values ([masking](#masking)) and the types a `hidden_types` rule hides ([restricted types](#restricted-types)), roles do not limit which data a person reads.
 
 #### Streaming
 
@@ -2878,7 +2902,7 @@ The value of `edition` in `GET /v1/me` gates no route ([The seams](#the-seams-an
 
 ## Cancellation and long-running work
 
-Every call that reads a source runs inside its request: there is no job table of the application and no server-sent progress stream; the assistant's turn streams its steps as NDJSON over the one request. A read is bounded by the source's transaction timeout (5 seconds by default, 10 at most; [query timeout](query-timeout.md)), by one request deadline of 10 seconds shared by all the reads of a request, and by the read slots described under [Configuration and operations](#configuration-and-operations).
+Every call that reads a source runs inside its request: there is no job table of the application and no server-sent progress stream; the assistant's turn streams its steps as NDJSON over the one request. A read is bounded by the source's transaction timeout (5 seconds by default, 10 at most; [query timeout](query-timeout.md)), by one request deadline of 10 seconds shared by all the reads of a request (the check of stored items for a person from whom a type is hidden has 30 seconds in all), and by the read slots described under [Configuration and operations](#configuration-and-operations).
 
 - **Cancel.** The browser aborts the request; the API sees the connection close before an answer was written. A read waiting for a slot leaves the queue; a running read has its session closed at once, with no rollback first, and ends as cancelled; the pages of a multi-type expansion not yet read are not read. The audit records the read as failed with the reason `cancelled`. The server-side transaction timeout is the guaranteed stop; no time is promised for the source to stop sooner ([Cancelling a request](cancellation.md), which lists what was tested and what was not).
 - **The driver does not retry.** A read runs in an explicit read transaction (`session.beginTransaction({ timeout })` on a session opened with `defaultAccessMode: READ`), not a managed `executeRead` function, because managed functions retry on transient errors and could double the cost of a timed-out query.
@@ -2952,7 +2976,7 @@ Ask, the summary and the assistant start where a provider key is set; the agent 
 | `NEBURYX_SUMMARY_*`, `NEBURYX_ASSISTANT_*`, `NEBURYX_AGENT_*` | model, timeouts, call and step limits, token limits, retention days | see [ai-preview](ai-preview.md) |
 | `NEBURYX_SUMMARY_TOKEN_KEY_FILE`, `NEBURYX_SUMMARY_TOKEN_KEY_PREVIOUS_FILE` | 64 hex characters, mode 0600; the summary is unavailable without the first | unset |
 | `NEBURYX_ASSISTANT_TRACING` | `on` or `off`; see "Logging, tracing and metrics" | `off` |
-| `NEBURYX_EVIDENCE_SIGNING_KEY_FILE` | Ed25519 PKCS#8 PEM, readable by the owner only | unset |
+| `NEBURYX_EVIDENCE_SIGNING_KEY_FILE` | Ed25519 PKCS#8 PEM, readable by the owner only; signs evidence packs and, where sign-in is on, audit seals (unsigned without it) | unset |
 | `NEBURYX_EVIDENCE_STORE_DIR` | existing writable folder for packs; both evidence settings are required together | unset |
 
 Verified defaults in code: summary model and assistant model `claude-sonnet-5-5`; summary total timeout 180,000 ms, 5 calls, 300 elements, 4,000 output tokens, 25,000 input tokens, 30 days of run retention; assistant timeout 60,000 ms, 7 calls, 4 steps, 5 pages, 1,000,000 screening comparisons, 3 context turns, 30 days of run retention; agent run limits 40 reads, 60,000 ms, 20 steps, 2,000 rows, 2,000 references, wait expiry 600,000 ms, heavy step percent 25. Ceilings and the full list are in [ai-preview](ai-preview.md).
@@ -3040,6 +3064,8 @@ Tasks run in the API process through `graphile-worker` (concurrency 1, a pool of
 | `purge-expired-evidence-packs` | `53 3 * * *` | removes packs past `retention.evidence_packs_days` | `ee/evidence/src/extension.ts` |
 | `purge-pattern-history` | `53 3 * * *` | removes pattern history past the audit retention | `jobs/pattern-history.ts` |
 | `audit-retention` | `47 2 * * *` | where sign-in is on, removes verified audit months past the retention | `ee/audit/src/retention-task.ts` |
+| `audit-partitions` | `23 2 * * *`, and at start | makes the audit partitions of the current month and the next two (UTC); an event of a month with no partition cannot be stored | `jobs/audit-partitions.ts` |
+| `audit-seals` | `* * * * *`, and at start | where sign-in is on, seals the finished five-minute windows of the audit trail | `ee/audit/src/seal-extension.ts` |
 
 Times are the server's cron time. Other cleanup runs outside the queue:
 
@@ -3108,7 +3134,7 @@ Not measured: Neo4j 2026.x, other editions, concurrent readers beyond these runs
 | Writing to the customer graph | Sessions open with access mode `READ`; the only write is the opt-in write probe, which always rolls back and has no route | `services/api/src/sources/` is the only code that imports the driver; the architecture check on the write probe |
 | A read around the gate | One adapter seam, called only by the gate | Architecture check "No way around the gate" |
 | Prompt injection through a question or graph data | Ask reads the model's reply as one JSON object with an intent of the operator's folder and text entities, refuses anything else with a fixed sentence, and passes the entities to the source only as parameters; the answer is built by the server from the result; no tool executes code | `ee/ask`; `tools/ask-safety-suite` (an instruction typed into a question runs nothing; a reply that does not fit is refused) |
-| Restricted data sent to a model | What each AI feature sends is fixed by its code and listed under [AI features](#ai-features-ask-case-summary-and-the-assistant); property values reach the provider only for the summary and the assistant, masked as the person asked, and no setting withholds them; every call is audited before its answer is released, and an answer whose record cannot be stored is discarded | `ee/ai-runtime`; the safety and summary suites pin the exact input the provider receives |
+| Restricted data sent to a model | What each AI feature sends is fixed by its code and listed under [AI features](#ai-features-ask-case-summary-and-the-assistant); property values reach the provider only for the summary and the assistant, masked for every signed-in person, and otherwise when the person asked for it, and no setting withholds them; every call is audited before its answer is released, and an answer whose record cannot be stored is discarded | `ee/ai-runtime`; the safety and summary suites pin the exact input the provider receives |
 | Cursor tampering or replay | Cursors are HMAC-SHA256 signed, expire after 30 minutes and bind source, person, sort, filters and template version; any mismatch is `CURSOR_INVALIDATED` | `services/api/src/gate/` (cursor codec) |
 | Source overload by supernodes | Degree probes before any expansion, page and hop ceilings, transaction timeouts, per-person and per-source read slots, a request rate limit and a circuit breaker; all per process | `services/api/src/seams/`, `services/api/src/rate/`; `tools/concurrency-suite`, the supernode suite |
 | Personal data in a view or export | `mask: true` masks the mapping's `pii` fields in the gate's redact stage, in properties and titles; a keyed reference never carries its value | `services/api/src/gate/redact/`; masking on request is the person's choice, and a signed-in person is masked whatever is asked ([Masking](#masking)) |

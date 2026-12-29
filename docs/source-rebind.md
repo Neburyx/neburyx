@@ -7,7 +7,7 @@ A source is a name in the mapping file. If someone points that name at another U
 - **The source now points at another database.** Its investigations open read-only on their saved layout. Each saved item is drawn where it was, as a placeholder that says "Saved layout · not read"; nothing is read from the source for them, and no search, expansion or evidence read runs while one is open. The banner says an operator must confirm the change.
 - **The source is no longer in the mapping.** Its investigations open the same way, with a banner that says so, and the owner can delete the investigation.
 - Both states are listed with a "Source re-pointed" or "Source removed" pill on the Investigations page and on Home. Opening a referral again finds the same read-only investigation of a re-pointed source until the operator confirms the change; a removed source answers not found, as any source that is not configured does.
-- Draft writes, renames, saving a view, restoring one, renaming one and deleting one are refused with `CONFLICT` and the reason `source-changed` (`details.sourceState` is `repointed` or `removed`). Opening, closing, archiving, reopening and deleting still work, since none of them reads the source or writes the draft.
+- Draft writes, renames, saving a view, restoring one, renaming one, deleting one, making an export and capturing an evidence pack are refused with `CONFLICT` and the reason `source-changed` (`details.sourceState` is `repointed` or `removed`). Opening, closing, archiving, reopening and deleting still work, since none of them reads the source or writes the draft.
 
 ## Confirming the change
 

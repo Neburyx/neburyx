@@ -298,7 +298,7 @@ $rollback$;
 COMMIT;
 ```
 
-Run it with the migration role, from a file: `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f audit-rollback.sql` (the `BEGIN` and `COMMIT` are in the script). A month the retention removed stays removed. A second run stops at the first check and changes nothing. After it the previous image starts, and a later `neburyx migrate` of this release converts the table again and keeps every event written in between. The time is that of the upgrade. Apart from those runs, the script leaves the tables and the migration history of the AI extension as they are.
+Run it with the migration role, from a file: `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f audit-rollback.sql` (the `BEGIN` and `COMMIT` are in the script). In the Compose install, where the database publishes no port, [Roll back by one tag](install.md#roll-back-by-one-tag) gives the command. A month the retention removed stays removed. A second run stops at the first check and changes nothing. After it the previous image starts, and a later `neburyx migrate` of this release converts the table again and keeps every event written in between. The time is that of the upgrade. Apart from those runs, the script leaves the tables and the migration history of the AI extension as they are.
 
 Version 0.2.2 does not read all of what was written after it. Except for an export downloaded there, none of this is removed, and this release reads it again once it runs:
 

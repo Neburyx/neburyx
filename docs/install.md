@@ -118,7 +118,7 @@ The first start downloads two images, `ghcr.io/neburyx/neburyx:0.2.2` and `postg
 curl http://127.0.0.1:8080/readyz
 ```
 
-**You should see** `{"status":"ready","checks":{"database":"ok","migrations":"ok"},"sources":{"reachable":0,…` and so on. (Without `curl`, open `http://127.0.0.1:8080/readyz` in a browser.) Then open `http://127.0.0.1:8080` in a browser. With the `sources: []` mapping you downloaded, the page is titled "Investigations", carries the tag "No sign-in", says "No source connected" and "No investigations yet". Nothing is wrong: the next sections add your source. If you have no Neo4j of your own yet, go on with [Try Neburyx on demo data](try-with-demo-data.md) instead. If you set `NEBURYX_PORT`, use that port in both places.
+**You should see** `{"status":"ready","checks":{"database":"ok","migrations":"ok"},"sources":{"reachable":0,…` and so on. An image newer than 0.2.2, such as one you build from the source, also lists `"auditAppend":"ok"` among the checks. (Without `curl`, open `http://127.0.0.1:8080/readyz` in a browser.) Then open `http://127.0.0.1:8080` in a browser. With the `sources: []` mapping you downloaded, the page is titled "Investigations", carries the tag "No sign-in", says "No source connected" and "No investigations yet". Nothing is wrong: the next sections add your source. If you have no Neo4j of your own yet, go on with [Try Neburyx on demo data](try-with-demo-data.md) instead. If you set `NEBURYX_PORT`, use that port in both places.
 
 ## Loopback only
 
@@ -252,7 +252,7 @@ The cursor key is kept, so a page that a person has open still loads its next pa
 
 ## If a source is pointed at another database
 
-If you change a source's `uri` or `database` in the mapping, its investigations open read-only until you confirm the change, so that none quietly shows another graph. After you test the new connection with `test-source`, confirm it:
+If you change a source's `uri` or `database` in the mapping, its investigations open read-only until you confirm the change, so that none quietly shows another graph. Recreate the API with the changed file (`docker compose up --wait --force-recreate api`), test the new connection with `test-source`, then confirm it. The command refuses until the API has started with the new mapping and a test has reached the new connection:
 
 ```bash
 docker compose run --rm --no-deps api source rebind my-graph --confirm my-graph
@@ -270,9 +270,9 @@ retention:
   exports_days: 7
 ```
 
-The defaults are 30 and 7 days, and each takes 1 to 365. A value that is out of range or of the wrong type stops the API at start and names the key. A change applies to what is deleted after the API restarts. See [configuration.md](configuration.md).
+The defaults are 30 and 7 days, and each takes 1 to 365. A value that is out of range or of the wrong type stops the API at start and names the key. A change applies to what is deleted after the API restarts. Evidence packs are kept for ever unless you set `evidence_packs_days` (1 to 36500) in the same block. See [configuration.md](configuration.md#retention).
 
-The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are also removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default ([retention](audit-storage.md#retention)).
+The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are also removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default ([retention](audit-storage.md#retention)). In this install, set it in `.env`, not in `source.env`.
 
 ## Try it on demo data (path B)
 
@@ -346,28 +346,47 @@ Then set `NEBURYX_TAG` in `.env` to that tag and run the same command as above.
 The database migrations run before the API starts. If you start the containers yourself, run `neburyx migrate` with the new image before you start the new API:
 
 - On the database of release 0.2.2 or earlier, the API does not start until `migrate` has run. It exits and tells you to run `neburyx migrate`; where the mapping file has no type rule, the reason it gives is that the audit store cannot take a write.
-- Where the database lacks only the table of recorded type rules and the mapping file has no type rule, the API starts, reports not ready and is ready once `migrate` has run, without a restart. With a type rule in the file it does not start, and says to run `neburyx migrate` first.
+- Where the database lacks only the table of recorded type rules and the mapping file has no type rule, the API starts, reports not ready and is ready once `migrate` has run, without a restart. With a type rule in the file it does not start, and says to run `neburyx migrate` first. After `migrate` it still does not start until the rules are recorded, with `docker compose run --rm --no-deps api type-rules record`.
 
-Where the AI code is loaded (a provider key is set and Ask or the summary is on, or the older preview switch is on), they include the enterprise migrations, which are applied last and recorded in their own history; the `migrate` service reads the same provider key, on/off settings, mapping and `NEBURYX_PROFILE` as the `api` service, so with only one of the two older switch settings `migrate` stops first and says which is missing (see [the compose README](../deploy/compose/README.md)). If an enterprise migration fails, the others of that run stay applied. [Switch the AI features on](ai-preview.md) says how to set them up.
+Where the AI code is loaded (by default it is, for the agent; see [the compose README](../deploy/compose/README.md#the-ai-settings)) or people sign in, they include the enterprise migrations, which are applied last and recorded in their own history; the `migrate` service reads the same `source.env`, on/off settings, mapping and `NEBURYX_PROFILE` as the `api` service, so with only one of the two older switch settings `migrate` stops first and says which is missing (see [the compose README](../deploy/compose/README.md)). If an enterprise migration fails, the others of that run stay applied. [Switch the AI features on](ai-preview.md) says how to set them up.
 
-Upgrading from 0.2.2 or earlier, check two things before you start the new release:
+Upgrading from 0.2.2 or earlier, check these before you start the new release:
 
-- **Old records are removed.** The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default. To keep them longer, set it first ([retention](audit-storage.md#retention)).
+- **Where people sign in, nobody reads a source until you grant it.** This release needs a grant for each person and source, Administrators included, and 0.2.2 has none. Once the new release runs, give each one with `docker compose run --rm --no-deps api grant <person> <source>` ([grants](grants.md)). Properties marked `pii` are masked for everyone who signs in, and a Viewer can no longer save, export or use the AI features.
+- **Where people sign in, earlier files are refused.** Export files and evidence packs made before the upgrade are refused afterwards, and trying to download such an export deletes its file. Download what you need before you upgrade.
+- **Old records are removed.** The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default ([retention](audit-storage.md#retention)). To keep them longer, set it in `.env` before you start the new release, and start it with that release's `compose.yaml`: the one of 0.2.2 does not pass the setting on. A value in `source.env` does not work: the compose file sets the variable itself, so the API gets an empty value, which means 365 days.
+- **The upgrade copies the audit table.** Allow about twice its current size on disk, and a short stop, as reads wait for their audit record while it is copied ([cost](audit-storage.md#what-the-upgrade-costs)).
 - **A `degree` entry may now be refused.** One whose `property` or `observed_at` is the `stable_id` of another entity type stops the start, and the message names the entry ([degree counts](../domain-packs/README.md#degree-counts-you-maintain-yourself)).
+- **So may the `pii` marks of a source.** A source may mark at most 2,000 properties `pii`, and the name of each, written `Type.property`, may be at most 512 characters. A mapping over either limit stops the start, and the message says which.
 
 ### Rules that hide types from a role
 
 A [`hidden_types` rule](grants.md#hide-types-from-a-role) hides types of a source from a role.
 
 - **Before you add a rule, upgrade every process and stop any older one:** an older process cannot check it.
+- **Record a rule before you restart with it:** write it in the mapping file, run `docker compose run --rm --no-deps api type-rules record`, then `docker compose up --wait --force-recreate api`. The API does not start with rules that are not recorded ([the steps](grants.md#add-or-change-a-rule)).
 - **While a rule is in use, do not go back to a release from before `hidden_types`:** such a release refuses a mapping file that holds the key, and checks nothing without it. See [Going back](audit-storage.md#going-back).
 - **A change to which properties a source marks `pii`** makes that source's earlier export files, evidence packs and chat answers unavailable to signed-in people. **Restart every process after one:** a process with the old file still serves the value unmarked.
 
 ## Roll back by one tag
 
-**Run in:** the Compose folder. Set `NEBURYX_TAG` back to the previous tag (on path A, put the `compose.yaml` of that release back too) and run `docker compose up --wait` again. The older image's migrate step accepts a database that has migrations it does not ship: it applies only what is pending, prints `nothing to apply` when nothing is, and never undoes a migration.
+**Run in:** the Compose folder.
 
-- **Going back to 0.2.2 or earlier from a later release is more than the tag, and the earlier release enforces less:** it ignores grants and hidden types, shows `pii` values to signed-in people unless they turn masking on, and lets a Viewer save and export. Read [Going back](audit-storage.md#going-back) before you change the tag: it says what to do first and gives the script the database needs.
+**Going back to 0.2.2 or earlier from a later release is more than the tag, and the earlier release enforces less:** it ignores grants and hidden types, shows `pii` values to signed-in people unless they turn masking on, and lets a Viewer save and export. Read [Going back](audit-storage.md#going-back) before you change anything: it says what you lose, what to do first and gives the script the database needs. Do what it says to do first, while the later release still runs. Then, with the later release's tag and `compose.yaml` still in place:
+
+1. Save the script of that page, from `BEGIN;` to `COMMIT;`, as `audit-rollback.sql` in the Compose folder.
+2. Stop the API: `docker compose stop api`. Leave the database running.
+3. Run the script:
+
+   ```bash
+   docker compose exec -T db sh -c 'PGPASSWORD="$NEBURYX_DB_MIGRATION_PASSWORD" psql -h 127.0.0.1 -U neburyx_migrate -d neburyx -v ON_ERROR_STOP=1' < audit-rollback.sql
+   ```
+
+   It worked when the output ends with `COMMIT`. The script is one transaction, so a run that stops with an `ERROR` has changed nothing. Do not start the earlier release until the script has worked. Running it again is safe: on a database already rolled back it stops and says `there is nothing to roll back`.
+4. Change the tag as below. Between the script and the change, do not run `docker compose up`: with the later release's tag it runs `migrate`, which converts the audit table again.
+
+To go back, set `NEBURYX_TAG` to the previous tag (on path A, put the `compose.yaml` of that release back too) and run `docker compose up --wait` again. The older image's migrate step accepts a database that has migrations it does not ship: it applies only what is pending, prints `nothing to apply` when nothing is, and never undoes a migration.
+
 - Going back one tag is supported. Going back further is not: the command cannot tell how far back an image is, so it accepts any, but compatibility is promised for the previous tag only.
 - A migration file of the older image that is not applied yet but sorts before one that is applied is refused: the run stops, names the file and applies nothing, because it would run after migrations that on every other database run after it.
 - From 0.2.2 the previous tag is 0.2.1. 0.2.2 changes no migration (it changes the web app, two log levels, the role script of a new install and the documentation), so its database is the one 0.2.1 makes; going back to 0.2.1 was not run by hand for this release.

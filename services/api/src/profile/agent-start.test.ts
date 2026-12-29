@@ -1240,7 +1240,7 @@ describe('the agent\'s routes in the API conventions', () => {
     expect(docs).toContain('If the stored answer could not be saved, a retry after the first run has ended may start a new run.');
     expect(docs).toContain('`agent.run.answer-not-kept`');
     expect(docs).toContain('a `run-in-progress` refusal is kept like any other answer, so a later start needs a fresh key');
-    expect(docs).toContain('alert creation, the start of an agent run |');
+    expect(docs).toContain('summary runs, the start of an agent run |');
     expect(docs).toContain('None of these takes an `Idempotency-Key`');
     expect(docs).not.toMatch(/EP-\d+/);
   });

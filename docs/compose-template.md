@@ -210,9 +210,10 @@ Save as `neburyx.yaml` in a sub-folder called `config` of the Compose folder. Th
 # With no sources the API starts and lists none. See docs/install.md.
 sources: []
 
-# The AI preview is off. To switch it on, set NEBURYX_PROFILE=enterprise on the api and migrate services as well as
-# ai.preview: true below. Everything else about Ask (the key, the model, the limits and the folder of intents) is set in
-# the environment, not in this file. See docs/ai-preview.md, "Switch the AI preview on".
+# The AI features need no switch in this file. They start with a provider key in source.env; see docs/ai-preview.md,
+# "Switch the AI features on", for what else each one needs. Everything about Ask (the key, the model, the limits and the
+# folder of intents) is set in the environment, not here. The block below is the older switch, which works only together
+# with NEBURYX_PROFILE=enterprise on the api and migrate services.
 # >>> ai preview example
 # ai:
 #   preview: true
@@ -274,7 +275,7 @@ NEBURYX_CURSOR_KEY=
 # NEBURYX_SUMMARY_ENABLED=
 # Optional. Turns the investigation assistant off (off) or leaves it on (on, the default); read like NEBURYX_ASK_ENABLED.
 # NEBURYX_ASSISTANT_ENABLED=
-# Optional. Turns the agent off (off), requires it (on: the api stops when it cannot run), or leaves it on where it can run (empty, the default). The agent calls no model and needs no provider key. Read by the api and migrate services with or without a key; with it off and no key, the AI extension is not loaded and its migrations are not applied. See docs/ai-preview.md.
+# Optional. Turns the agent off (off), requires it (on: the api stops when it cannot run), or leaves it on where it can run (empty, the default). The agent calls no model and needs no provider key. Read by the api and migrate services with or without a key; with it off, no key, no evidence setting and the older switch off, the AI extension is not loaded, and its migrations are applied only where people sign in. See docs/ai-preview.md.
 # NEBURYX_AGENT_ENABLED=
 # Optional. The share of a run's reads, in percent, above which one step of the agent waits for the investigator (1 to 100, default 25); read by the api service.
 # NEBURYX_AGENT_HEAVY_STEP_PERCENT=

@@ -45,7 +45,7 @@ The web build also writes the version into the entry page as `<meta name="nebury
 
 ## The upgrade test
 
-Before a tag is pushed, run the upgrade test once on the commit to tag. It starts the previous published image on the demo stack, saves work (an investigation, its draft and a named view), changes the image to the build under test, and checks that the saved work is kept, that every migration the previous image did not have is applied once, and that the previous image starts again on the upgraded database. A migration that drops or rewrites saved work makes it fail. It is not part of the push checks: it does nothing unless the previous image is named, because it pulls that image.
+Before a tag is pushed, run the upgrade test once on the commit to tag. It starts the previous published image on the demo stack, saves work (an investigation, its draft and a named view), changes the image to the build under test, and checks that the saved work is kept, that every migration the previous image did not have is applied once, and that the previous image starts again after the rollback script of [`docs/audit-storage.md`](../../docs/audit-storage.md#going-back) has been run on the upgraded database. A migration that drops or rewrites saved work makes it fail. It is not part of the push checks: it does nothing unless the previous image is named, because it pulls that image.
 
 ```bash
 NEBURYX_UPGRADE_FROM=<the previous release image, with its tag> \

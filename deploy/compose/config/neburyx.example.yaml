@@ -2,9 +2,10 @@
 # With no sources the API starts and lists none. See docs/install.md.
 sources: []
 
-# The AI preview is off. To switch it on, set NEBURYX_PROFILE=enterprise on the api and migrate services as well as
-# ai.preview: true below. Everything else about Ask (the key, the model, the limits and the folder of intents) is set in
-# the environment, not in this file. See docs/ai-preview.md, "Switch the AI preview on".
+# The AI features need no switch in this file. They start with a provider key in source.env; see docs/ai-preview.md,
+# "Switch the AI features on", for what else each one needs. Everything about Ask (the key, the model, the limits and the
+# folder of intents) is set in the environment, not here. The block below is the older switch, which works only together
+# with NEBURYX_PROFILE=enterprise on the api and migrate services.
 # >>> ai preview example
 # ai:
 #   preview: true

@@ -111,7 +111,7 @@ The `retention` block is optional, and so is each key in it. Each of the first t
 
 ### The ai section
 
-The `ai` block is optional and holds one key. It belongs to the deployment, not to a source. The AI features (Ask, the AI case summary, the assistant) start wherever an AI provider key is set and do not need this block; `preview: true` together with the environment variable `NEBURYX_PROFILE=enterprise` is the older switch, which still decides the edition and the enterprise audit; the server refuses to start when only one of the two is set.
+The `ai` block is optional and holds one key. It belongs to the deployment, not to a source. The AI features (Ask, the AI case summary, the assistant) start wherever an AI provider key is set and do not need this block; `preview: true` together with the environment variable `NEBURYX_PROFILE=enterprise` is the older switch, which still decides the edition `GET /v1/me` reports and loads the AI code, and changes nothing in the audit; the server refuses to start when only one of the two is set.
 
 <!-- keys: ai -->
 | Key | Required | What it does |
@@ -327,7 +327,7 @@ The first nine are faults of the file: each names the file, the key, the source 
 | `title` | no | A title built from properties, such as `"Account {accountId}"`. Without one, the title is the stable ID. A title built from a `pii` field is masked with it |
 | `search` | no | Properties that search reads. Each needs an index |
 | `reference` | no | Indexed values that appear on other records; used only to list related records |
-| `pii` | no | Critical fields: maskable on demand. A bare name, or `{ property, class }`; see [keyed identifiers](../domain-packs/README.md#an-entity-type-whose-identifier-is-personal-data) |
+| `pii` | no | Critical fields, shown masked. With no sign-in mode each person chooses; where a sign-in mode is set they are masked for everyone, an Administrator and a holder of the sensitive-properties grant included, and no request turns that off. A bare name, or `{ property, class }`; see [keyed identifiers](../domain-packs/README.md#an-entity-type-whose-identifier-is-personal-data) |
 | `filterable` | no | Properties the client may filter loaded items by, and that a filtered expansion may name in a condition (see [filtered expansion](filtered-expansion.md)) |
 | `kinds` | no | The kind of a filterable property, by name: one of `text`, `number`, `boolean`, `date`, `dateTime`, `localDateTime`, `time`, `localTime`. Screens show it beside the property; a property without one is shown as `unknown`. A kind decides how the Filters panel offers the property (a choice of values for `text` and `boolean`, a range for `number` and the date and time kinds) and what a saved property filter means: a saved filter keeps the kind it was made with, and when the mapping later declares another kind the filter is dropped (listed as "the kind of value changed"). A kind never changes what a pattern does. Declaring `kinds` changes the source's configuration hash, so the source is checked again and open investigations on it show that the mapping changed; an older image refuses the key, so remove `kinds` before rolling back |
 | `property_display` | no | How screens name a property and the unit it is measured in, by property name: `{ amount: { label: amount, unit: USD } }`. `label` (at most 80 characters, plain text) replaces the property name in the Filters panel; `unit` (at most 20) is written after the label of a range ("Transaction amount · USD"), while a choice of values keeps "property filter" ("Account status · property filter"); each is optional, one at least is given, and a name must be a property the type names. Values are never relabelled: they show as the source holds them. Declaring it changes the source's configuration hash; an older image refuses the key, so remove it before rolling back |
@@ -355,7 +355,9 @@ The first nine are faults of the file: each names the file, the key, the source 
 | `property` | yes | The property that holds personal data |
 | `class` | no | Picks the shape of the mask: `name`, `email`, `phone`, `date` or `text`. A field with no class, or a class that does not fit, gets the full mask |
 
-While masking is on, a query of the [Ask folder](ai-preview.md#the-ask-folder) that touches a `pii` property is refused, so that nobody can search, filter or sort by a value they are not shown. A property of the same name counts on any entity type, and so does a use the query text does not name; [the rules](ai-preview.md#file-queries-while-masking-is-on) say which. The shipped by-name queries of the two domain packs filter by a `pii` name, so they are refused while masking is on.
+A source may mark at most 2,000 properties `pii`, counted over all its entity types, and a `Type.property` name among them is at most 512 characters. A mapping over either limit stops the start.
+
+While masking is on, a query of the [Ask folder](ai-preview.md#the-ask-folder) that touches a `pii` property is refused, so that nobody can search, filter or sort by a value they are not shown. A property of the same name counts on any entity type, and so does a use the query text does not name; [the rules](ai-preview.md#file-queries-while-masking-is-on) say which. The shipped by-name queries of the two domain packs filter by a `pii` name, so they are refused while masking is on. Where a sign-in mode is set masking is always on, so such a query is always refused.
 
 <!-- keys: degree -->
 | Key | Required | What it does |
