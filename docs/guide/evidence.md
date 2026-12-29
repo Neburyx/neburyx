@@ -56,7 +56,7 @@ If you start from a record identifier, such as `SRC-UD-0000060`, search finds it
 
 Neburyx only ever reads your graph. That is a rule of the product, and it holds whatever you see on screen. The **header of an investigation says read-only** all the time.
 
-A second question is different: *can the login Neburyx uses to read your Neo4j also write?* If the operator gave it a login with write rights, the product still would not write, but you may want to know that the login could. Neburyx checks it and tells you. The result appears in the evidence panel, with the wording in the table, and on the **Sources** page, which shows the same result under **Read-only verified** in shorter words:
+A second question is different: *can the login Neburyx uses to read your graph database also write?* If the operator gave it a login with write rights, the product still would not write, but you may want to know that the login could. Neburyx checks it and tells you. The result appears in the evidence panel, with the wording in the table, and on the **Sources** page, which shows the same result under **Read-only verified** in shorter words:
 
 | Label | What happened |
 |---|---|

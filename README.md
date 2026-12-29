@@ -1,7 +1,8 @@
 # Neburyx
 
-Neburyx is a graph investigation workbench that runs on top of an existing Neo4j database. It is for
-analysts who investigate fraud, claims and similar networks.
+Neburyx is a graph investigation workbench that runs on top of the graph database you already have. It is for
+analysts who investigate fraud, claims and similar networks. It supports graph databases that
+speak Bolt and Cypher, such as Neo4j ([supported graph databases](docs/install.md#supported-graph-databases)).
 
 **Status:** under active development.
 
@@ -15,17 +16,17 @@ Pick one. You do not need to clone the repository for the first two.
 
 | Path | Who it is for | What it needs | How long |
 |---|---|---|---|
-| **A. Install on my own Neo4j** (the default), no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | A few minutes, most of it the download of the two images, which depends on your connection |
+| **A. Install on my own graph database** (the default), no clone | An analyst or an administrator who has a graph database that speaks Bolt and Cypher, such as Neo4j, and a read-only login for it | Docker, `curl` and `openssl`; the graph database; **no clone** | A few minutes, most of it the download of the two images, which depends on your connection |
 | **B. I have no data yet: try Neburyx on demo data**, no clone | Anyone who wants to see Neburyx on data before pointing it at a graph of their own | The install of path A, and a throwaway Neo4j that the page starts for you with one command; **no clone** | A few minutes on top of path A, most of it the download of the Neo4j image (about 1 GB) |
 | **C. Build from source** | A developer, or a team that builds its own image | Docker, `git` and `openssl`; **a clone of the repository** | The image build took about 40 seconds in one measured run, then the same start as path A |
 
-- **Path A:** go to [Install Neburyx on your own Neo4j](docs/install.md). Path B starts with steps 1 to 4 of the same guide, which need no Neo4j.
+- **Path A:** go to [Install Neburyx on your own graph database](docs/install.md). Path B starts with steps 1 to 4 of the same guide, which need no graph database.
 - **Path B:** go to [Try Neburyx on demo data](docs/try-with-demo-data.md). It loads a few hundred synthetic nodes into a throwaway Neo4j with one script, then walks you through them. A bigger demo that starts its own graphs needs a clone: [the demo stack](docs/demo-stack.md).
 - **Path C:** go to [Build from source](docs/install.md#build-from-source). The one command to get the files is `git clone https://github.com/Neburyx/neburyx neburyx`.
 
-**What you need.** Docker with Compose, `curl` and `openssl`, and port 8080 free on your machine. Path A also needs the address and a read-only login of a Neo4j 5 server. Path C also needs `git`.
+**What you need.** Docker with Compose, `curl` and `openssl`, and port 8080 free on your machine. Path A also needs the address and a read-only login of your graph database. Path C also needs `git`.
 
-**Words used here.** A *source* is one Neo4j database that Neburyx reads. The *mapping* is the file that says where your Neo4j is and what the labels and properties of your graph mean; it holds no password. The *gate* is the one checkpoint that every read of your Neo4j goes through: it checks, limits and records the read. A *domain pack* is a ready-made mapping for one kind of graph, such as banking fraud. An *investigation* is one saved piece of work on one source. [The install guide](docs/install.md#words-used-in-this-guide) says more.
+**Words used here.** A *source* is one graph database that Neburyx reads. The *mapping* is the file that says where your graph database is and what the labels and properties of your graph mean; it holds no password. The *gate* is the one checkpoint that every read of your graph database goes through: it checks, limits and records the read. A *domain pack* is a ready-made mapping for one kind of graph, such as banking fraud. An *investigation* is one saved piece of work on one source. [The install guide](docs/install.md#words-used-in-this-guide) says more.
 
 ## What it does
 
@@ -47,7 +48,7 @@ Pick one. You do not need to clone the repository for the first two.
 
 ## What it does not do
 
-- **It does not write to your Neo4j.** It only reads, and you should give it a read-only login. The one
+- **It does not write to your graph database.** It only reads, and you should give it a read-only login. The one
   exception is opt-in: `neburyx test-source --write-probe` tries a single write in a transaction that is
   always rolled back, to confirm that a login cannot write. Use it only in a test environment, never
   against a source you cannot afford to touch.
@@ -74,14 +75,14 @@ person reads in a source they may read.
 
 ## Quickstart
 
-Path A in short; [the install guide](docs/install.md#install-without-cloning-the-repository) gives each step with the folder to run it in and what you should see. You need Docker, `curl` and `openssl`, a Neo4j 5 server and a read-only login for it. **You do not clone the repository.** The guide has you:
+Path A in short; [the install guide](docs/install.md#install-without-cloning-the-repository) gives each step with the folder to run it in and what you should see. You need Docker, `curl` and `openssl`, a supported graph database and a read-only login for it. **You do not clone the repository.** The guide has you:
 
 1. download three small files of the release (`compose.yaml`, `initdb/10-roles.sql` and `config/neburyx.yaml`, each from an address pinned to a release tag) into a new folder, with one block of `curl` lines;
 2. write a `.env` file with random passwords and the published image `ghcr.io/neburyx/neburyx`, with one command;
 3. start it with `docker compose up --wait` and check `http://127.0.0.1:8080/readyz`;
-4. add your Neo4j to the mapping and check it with `test-source`.
+4. add your graph database to the mapping and check it with `test-source`.
 
-Without `curl`, [the page of copies](docs/compose-template.md) holds every file in full, to copy and paste. With no Neo4j of your own yet, do steps 1 to 3 of this list and go on with [Try Neburyx on demo data](docs/try-with-demo-data.md) instead of step 4. The app has no sign-in as shipped: see the warning above.
+Without `curl`, [the page of copies](docs/compose-template.md) holds every file in full, to copy and paste. With no graph database of your own yet, do steps 1 to 3 of this list and go on with [Try Neburyx on demo data](docs/try-with-demo-data.md) instead of step 4. The app has no sign-in as shipped: see the warning above.
 
 ## Build from source
 
@@ -91,10 +92,10 @@ Path C. You clone the repository, build the image with `docker build -f deploy/d
 
 - [The user guide](docs/guide/index.md): a task-by-task walk through the app for an analyst, with pictures from the synthetic demo data.
 - [Using Neburyx](docs/using-neburyx.md): what you see and can do in the app.
-- [Install Neburyx Community](docs/install.md) on your own Neo4j, with or without a clone ([the files to copy](docs/compose-template.md)), and [switch the AI features on](docs/ai-preview.md) with one Anthropic key.
+- [Install Neburyx Community](docs/install.md) on your own graph database, with or without a clone ([the files to copy](docs/compose-template.md)), and [switch the AI features on](docs/ai-preview.md) with one Anthropic key.
 - [Try Neburyx on demo data](docs/try-with-demo-data.md): a few hundred synthetic nodes in a throwaway Neo4j, and a walk through them. [The demo stack](docs/demo-stack.md) is the bigger demo that needs a clone.
-- [Run the app locally](docs/run-locally.md) against your own Neo4j and Postgres, without Docker.
-- [Write a mapping](docs/mapping-guide.md) for your own Neo4j, and check it with `test-source`.
+- [Run the app locally](docs/run-locally.md) against your own graph database and Postgres, without Docker.
+- [Write a mapping](docs/mapping-guide.md) for your own graph database, and check it with `test-source`.
 - [Domain packs](domain-packs/README.md): ready-made mappings, one directory per domain.
 - [The Community install](deploy/compose/README.md): the image and a Postgres container, reachable only
   from this machine.

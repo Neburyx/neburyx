@@ -4,7 +4,7 @@
 # To preview it on your machine, see docs/contributing-docs.md.
 
 site_name: Neburyx documentation
-site_description: Documentation of Neburyx, a graph investigation workbench that runs on top of an existing Neo4j database.
+site_description: Documentation of Neburyx, a graph investigation workbench that runs on top of the graph database you already have.
 site_url: https://neburyx.com/neburyx/docs/
 repo_url: https://github.com/Neburyx/neburyx
 repo_name: Neburyx/neburyx

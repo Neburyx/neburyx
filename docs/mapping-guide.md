@@ -1,12 +1,12 @@
 # Mapping guide
 
-A **mapping** tells Neburyx what your Neo4j graph means: which labels are entity types, which relationship types connect them, which property identifies each record, and which properties may be searched, filtered, shown or masked. This guide takes you from an empty file to a mapping that passes `test-source`.
+A **mapping** tells Neburyx what your graph means: which labels are entity types, which relationship types connect them, which property identifies each record, and which properties may be searched, filtered, shown or masked. This guide takes you from an empty file to a mapping that passes `test-source`.
 
 Every YAML example in this guide is a complete mapping file, and a test loads each one with the product's own loader, so the examples stay true.
 
 ## What a mapping is
 
-- A mapping is one YAML file. It holds a list of **sources**. A source is one Neo4j database. A [domain pack](../domain-packs/README.md) holds one source per file; investigations never combine sources.
+- A mapping is one YAML file. It holds a list of **sources**. A source is one graph database. A [domain pack](../domain-packs/README.md) holds one source per file; investigations never combine sources.
 - Neburyx reads **only the properties the mapping names**. The mapping is also the projection list: a property that is not mapped is never read and never shown.
 - The file holds names, not queries. Neburyx reads the database through its built-in templates and through the read-only, parameterized queries the operator writes in the `intents.json` of the [Ask folder](ai-preview.md#the-ask-folder); both run through the gate, with values only as parameters. No query typed in the app and no query written by a model reaches the database.
 - The path of the file is given by the environment variable `NEBURYX_CONFIG`. The credentials are named by environment variable (`auth`), never written in the file.
@@ -122,7 +122,7 @@ Everything else about Ask (the provider, the model, the key, the limits, prompt 
 
 ### The auth section
 
-The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that Neo4j database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. With `user_based`, people sign in with accounts Neburyx keeps ([Set up sign-in](identity.md)). With `sso` people sign in at an OpenID Connect provider and get a role from its groups ([Single sign-on](identity.md#single-sign-on)). With a mode set `server.public_url` is required.
+The top-level `auth` block says how a person is identified. It is not the `auth` of a source (`sources[].auth`), which names the login Neburyx uses to read that graph database. Without the block, or without its `mode`, there is no sign-in: everyone who reaches the application acts as one local user. With `user_based`, people sign in with accounts Neburyx keeps ([Set up sign-in](identity.md)). With `sso` people sign in at an OpenID Connect provider and get a role from its groups ([Single sign-on](identity.md#single-sign-on)). With a mode set `server.public_url` is required.
 
 <!-- keys: sign-in -->
 | Key | Required | What it does |
@@ -644,7 +644,7 @@ Only `type`, `label` and `stable_id` are required for an entity type, so a minim
 
 ## Drafting a mapping with neburyx init
 
-`neburyx init` reads the schema of a Neo4j database and writes a draft mapping, so that you fill in a few choices instead of writing the file. It reads names only: the labels, relationship types and property keys the database holds, and its indexes and constraints. It never reads a property value, so none is in the draft. It needs no application database and no mapping file; it needs the address of the source and the names of the two environment variables that hold the login.
+`neburyx init` reads the schema of a graph database and writes a draft mapping, so that you fill in a few choices instead of writing the file. It reads names only: the labels, relationship types and property keys the database holds, and its indexes and constraints. It never reads a property value, so none is in the draft. It needs no application database and no mapping file; it needs the address of the source and the names of the two environment variables that hold the login.
 
 ```bash
 GRAPH_USER=… GRAPH_PASSWORD=… neburyx init --source my-graph --uri bolt://graph.example:7687 --username-env GRAPH_USER --password-env GRAPH_PASSWORD --out neburyx.yaml
@@ -779,7 +779,7 @@ When `Reason` is printed, it is one of these. Each says what to do.
 | The database named in the mapping does not exist on the server. | Check `database` |
 | The source refused the read. | Give the login the right to read |
 | The source did not answer in time. | Try again; if it repeats, check the load on the server |
-| The server version is not on the support matrix. | Use a supported Neo4j version (Neo4j 5.26 LTS or a 2026 release) |
+| The server version is not on the support matrix. | On Neo4j, use 5.26 LTS or a 2026 release |
 | The server listed privileges that could not be read, so read-only is not verified. | Read-only stays unverified; check the login by hand |
 | The login can write to the source; give Neburyx a login that can only read. | Give Neburyx a read-only login |
 
@@ -969,4 +969,4 @@ The next autosave records the current mapping. A source ID that is pointed at a 
 ## Where to go next
 
 - [Domain packs](../domain-packs/README.md): two working mappings, and the depth on keyed identifiers, links, paging and degree counts.
-- [Run it locally](run-locally.md): run the app against your own Neo4j.
+- [Run it locally](run-locally.md): run the app against your own graph database.

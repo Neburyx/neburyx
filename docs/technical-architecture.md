@@ -28,14 +28,14 @@ This page is the engineer's reference to how Neburyx 0.2.2 is built. It describe
 
 ## Scope and invariants
 
-Neburyx is a graph investigation workbench that runs on top of an organization's existing Neo4j database. It turns a starting entity into a bounded, readable network, explains each link with its source evidence, and keeps what an analyst finds in saved investigations, exports and evidence packs. Everything in the repository, `ee/` included, is Apache-2.0 and ships in one image.
+Neburyx is a graph investigation workbench that runs on top of an organization's existing graph database, over Bolt and Cypher; Neo4j is one of the databases it supports. It turns a starting entity into a bounded, readable network, explains each link with its source evidence, and keeps what an analyst finds in saved investigations, exports and evidence packs. Everything in the repository, `ee/` included, is Apache-2.0 and ships in one image.
 
 Six invariants hold in every part of the code; the sections below say where each is enforced.
 
 1. **Neburyx never owns or mutates the customer graph.** All source access is read-only. The one statement that writes is the opt-in write probe of `neburyx test-source --write-probe`, which creates one empty node in a transaction it always rolls back; no route, setting or screen reaches it.
 2. **One investigation, one source.** There is no implicit federation: a reference that names another source is refused, and a saved investigation is bound to the source it was opened on.
 3. **Every source read goes through one gate**: resolve context, validate, authorize, execute, normalize, redact, audit. Search, expansion, paths, patterns, Ask, the assistant, agent runs, exports and evidence packs all use it. An architecture check fails the build on a call to the driver from anywhere else ([architecture checks](architecture-checks.md)).
-4. **No arbitrary query text reaches Neo4j.** Statements come from built-in templates, or from parameterised, read-only queries in the operator's own mapping folder, which the gate runs bounded. Values travel only as parameters. A model maps a question to an intent and its inputs and never writes Cypher.
+4. **No arbitrary query text reaches the graph database.** Statements come from built-in templates, or from parameterised, read-only queries in the operator's own mapping folder, which the gate runs bounded. Values travel only as parameters. A model maps a question to an intent and its inputs and never writes Cypher.
 5. **Never fetch a full neighborhood.** Expansion and search are paged and bounded, supernodes are summarised by counts and facets first, and every count is labelled `exact`, `estimated`, `lowerBound` or `unknown`. A number is never invented.
 6. **Boring to operate.** One image, config-driven, no customer-specific code. Domain words live in `domain-packs/`, never in code; a check fails the build if a pack's entity type, label, relationship type or property key appears as a string literal in `services/api`, `apps/web`, `packages/contracts`, `ee/ask`, `ee/audit`, `ee/auth` or `ee/evidence`.
 
@@ -3181,7 +3181,7 @@ The choices below explain the shipped design.
 | **A modular monolith**: one server process in one image; modules split only for different scaling, isolation or release cadence | Minimal operational surface: one artifact, one process role, one CI |
 | **TypeScript on Node 24 everywhere**: Fastify, Zod schemas (which generate the OpenAPI document), Kysely with plain SQL migrations, the official `neo4j-driver`, graphile-worker for maintenance tasks | One language across the web app, the API, the contracts and the tools. The framework stays thin because the gate is the architecture |
 | **React, TypeScript and Vite for the client; Cytoscape.js for the canvas**, behind the `GraphCanvas` component | Compound nodes, grouping and edge styling are built in, and the renderer stays replaceable |
-| **Neo4j only**, behind one narrow read seam (`ReadExecutor`), with the product's operations as templates rather than a query language | No premature multi-engine work; unsupported operations are refused, not faked |
+| **Graph databases that speak Bolt and Cypher**, Neo4j among them, behind one narrow read seam (`ReadExecutor`), with the product's operations as templates rather than a query language | No premature multi-engine work; unsupported operations are refused, not faked |
 | **PostgreSQL for the application database**, plain SQL migrations, one migration login and one application login | One dialect to build and support; the application never holds the right to change its schema |
 | **Read-only, allowlisted, parameterised templates** | Protects the source's availability, permissions and correctness |
 | **Synchronous REST with a server timeout and client abort** | Simple and auditable; agent runs are the one server-side run with a record |
@@ -3190,7 +3190,7 @@ The choices below explain the shipped design.
 | **Everything is open source in one image**; AI features start where a provider key is set; evidence packs start with their own settings | One repository and one CI; the switches are safety rails against reaching a source by accident, not a lock |
 | **Schema mapping is declarative YAML**, a strict YAML 1.2 subset, validated at start and by `test-source` | Onboarding without code; security-relevant configuration (`pii`, `search`, derived edges) stays under the operator's change control |
 | **A domain-neutral engine in three layers**: product (code), source (YAML, per source) and user (display preferences). Domain content ships as domain packs | No customer-specific code; a minimal mapping works with defaults and `neburyx init` drafts one |
-| **Single tenant** | The product runs next to the customer's Neo4j; no tenancy isolation to build or test |
+| **Single tenant** | The product runs next to the customer's graph database; no tenancy isolation to build or test |
 | **Two identity modes, one per deployment**: single sign-on (OpenID Connect) or user-based local accounts with a mandatory authenticator code | Avoids reconciling two sources of roles; a single sign-on deployment keeps one audited break-glass account |
 | **The audit fails closed**: a read is answered only after its event is stored | An answer with no record is worse than no answer |
 

@@ -1,6 +1,6 @@
 # Install Neburyx Community
 
-This guide puts Neburyx Community on your own machine with Docker Compose and connects it to your own Neo4j with a read-only login. It also covers what comes after: rotating a login, retention, upgrading and rolling back.
+This guide puts Neburyx Community on your own machine with Docker Compose and connects it to your own graph database with a read-only login. It also covers what comes after: rotating a login, retention, upgrading and rolling back.
 
 ## Which path do I take?
 
@@ -8,29 +8,35 @@ Pick one. You do not need to clone the repository for the first two.
 
 | Path | Who it is for | What it needs | How long |
 |---|---|---|---|
-| **A. Install on my own Neo4j** (the default), no clone | An analyst or an administrator who has a Neo4j 5 server and a read-only login for it | Docker, `curl` and `openssl`; a Neo4j 5 server; **no clone** | A few minutes, most of it the download of the two images, which depends on your connection |
+| **A. Install on my own graph database** (the default), no clone | An analyst or an administrator who has a graph database that speaks Bolt and Cypher, such as Neo4j, and a read-only login for it | Docker, `curl` and `openssl`; the graph database; **no clone** | A few minutes, most of it the download of the two images, which depends on your connection |
 | **B. I have no data yet: try Neburyx on demo data**, no clone | Anyone who wants to see Neburyx on data before pointing it at a graph of their own | The install of path A, and a throwaway Neo4j that the page starts for you with one command; **no clone** | A few minutes on top of path A, most of it the download of the Neo4j image (about 1 GB) |
 | **C. Build from source** | A developer, or a team that builds its own image | Docker, `git` and `openssl`; **a clone of the repository** | The image build took about 40 seconds in one measured run, then the same start as path A |
 
 - **Path A:** go on to [Install without cloning the repository](#install-without-cloning-the-repository). It is also the way to start path B.
-- **Path B:** do steps 1 to 4 of path A (they need no Neo4j), then follow [Try Neburyx on demo data](try-with-demo-data.md). A bigger demo that starts its own graphs needs a clone: [the demo stack](demo-stack.md).
+- **Path B:** do steps 1 to 4 of path A (they need no graph database), then follow [Try Neburyx on demo data](try-with-demo-data.md). A bigger demo that starts its own graphs needs a clone: [the demo stack](demo-stack.md).
 - **Path C:** go on to [Build from source](#build-from-source). The one command to get the files is `git clone https://github.com/Neburyx/neburyx neburyx`.
 
 ## Words used in this guide
 
-- **Source:** one Neo4j database that Neburyx reads. It is named in the mapping.
-- **Mapping:** the file `neburyx.yaml` that says where your Neo4j is and what the labels and properties of your graph mean. It holds no password.
-- **Gate:** the one checkpoint that every read of your Neo4j goes through. It checks, limits and records the read, and it runs only built-in templates and the read-only queries you write in your own mapping folder.
+- **Source:** one graph database that Neburyx reads. It is named in the mapping.
+- **Mapping:** the file `neburyx.yaml` that says where your graph database is and what the labels and properties of your graph mean. It holds no password.
+- **Gate:** the one checkpoint that every read of your graph database goes through. It checks, limits and records the read, and it runs only built-in templates and the read-only queries you write in your own mapping folder.
 - **Domain pack:** a ready-made mapping for one kind of graph (for example banking fraud), kept in [`domain-packs`](../domain-packs/README.md). You can copy one and change it.
 - **Investigation:** one saved piece of work on one source: the entity you started from, what you loaded, your filters and your notes.
 - **Compose folder:** the folder that holds `compose.yaml`. It is `neburyx-install` on path A and `deploy/compose` of the clone on path C. **Every command in this guide runs in the Compose folder** unless its step names another folder.
+
+## Supported graph databases
+
+Neburyx supports graph databases that speak Bolt and Cypher. It connects over Bolt and reads with Cypher.
+
+Neo4j is one of them: use 5.26 LTS or a 2026 release. The examples in this guide, such as the statements that create a read-only login, are written for Neo4j. On another database, create the login the way that database's own documentation says.
 
 ## What you need
 
 - Docker Engine 28 or later with Docker Compose 2.24 or later. Check with `docker version` and `docker compose version`. With an older Engine, other machines on the same network segment can reach a port published on `127.0.0.1`. The settings files in this guide are optional files, which older Compose versions refuse.
 - `openssl`, to make random passwords. macOS and most Linux systems have it. On Windows, use WSL, or make the values by hand as [the copy-and-paste page](compose-template.md) says.
 - Path A: `curl` (the same systems have it). Without it, use [the copy-and-paste page](compose-template.md). Path C: `git`.
-- A Neo4j 5 server and a login for it, for the step [Connect your Neo4j](#connect-your-neo4j). You can install and start Neburyx first with no source and add the source afterwards.
+- A graph database that speaks Bolt and Cypher ([supported graph databases](#supported-graph-databases)) and a login for it, for the step [Connect your Neo4j](#connect-your-neo4j). You can install and start Neburyx first with no source and add the source afterwards.
 - Port 8080 free on this machine, or another port that you set as `NEBURYX_PORT`.
 - A mapping file that describes your graph. [The domain packs](../domain-packs/README.md) explain how to write one.
 
@@ -134,7 +140,7 @@ docker compose port api 8080
 
 ## Connect your Neo4j
 
-A source is one Neo4j database, named in the mapping file. Neburyx reads it and never writes to it. Everything in this section runs in the Compose folder. You can do it after the install above has started with no source, and the install stays up while you do it.
+A source is one graph database, named in the mapping file. Neburyx reads it and never writes to it. Everything in this section runs in the Compose folder. You can do it after the install above has started with no source, and the install stays up while you do it.
 
 ### The mapping file
 
@@ -242,11 +248,11 @@ Nothing here is needed to run Neburyx. Ask, the assistant and the AI case summar
 
 Rotating the login of a source needs a restart of the `api` container, because it reads the login when it starts.
 
-1. On your Neo4j, create the new login with the same role as the old one (see [A login that can only read](#a-login-that-can-only-read)).
+1. On your graph database, create the new login with the same role as the old one (see [A login that can only read](#a-login-that-can-only-read)).
 2. Put the new values in `source.env`.
 3. Recreate the container: `docker compose up --wait --force-recreate api`.
 4. Check it: `docker compose run --rm --no-deps api test-source --name my-graph`. A wrong value shows as `Outcome: fail` with `Reason: The source refused the sign-in.`
-5. Only then revoke the old login on your Neo4j.
+5. Only then revoke the old login on your graph database.
 
 The cursor key is kept, so a page that a person has open still loads its next page after the recreate.
 
@@ -276,7 +282,7 @@ The history of saved patterns in every install and, where sign-in is on, whole m
 
 ## Try it on demo data (path B)
 
-You have installed Neburyx and have no Neo4j of your own to connect yet. [Try Neburyx on demo data](try-with-demo-data.md) starts a throwaway Neo4j with one command, loads a few hundred synthetic nodes into it with one script, points the install you just made at it and walks you through an investigation. It needs no clone. It changes nothing in your own Neo4j, because it does not touch it.
+You have installed Neburyx and have no graph database of your own to connect yet. [Try Neburyx on demo data](try-with-demo-data.md) starts a throwaway Neo4j with one command, loads a few hundred synthetic nodes into it with one script, points the install you just made at it and walks you through an investigation. It needs no clone. It changes nothing in your own graph database, because it does not touch it.
 
 Once an investigation opens, [the user guide](guide/index.md) shows how to read it, task by task.
 

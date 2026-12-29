@@ -13,7 +13,7 @@ Both ways use the same three files of this folder: `compose.yaml`, `initdb/10-ro
 
 If `up` stops with an error that names a service after a setting, for example `service "NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes" didn't complete successfully`, run `docker compose logs NEBURYX_CURSOR_KEY-base64-of-at-least-32-bytes` with that service's name: it says what is wrong with the setting and how to make a valid one. Those services run once and show as `Exited (0)` afterwards; that is normal. For every other symptom, see the table "If something goes wrong" in [the install guide](../../docs/install.md#if-something-goes-wrong).
 
-**Words.** The *mapping* is `config/neburyx.yaml`: where your Neo4j is and what its labels mean. A *source* is one Neo4j database in it. See [the install guide](../../docs/install.md#words-used-in-this-guide).
+**Words.** The *mapping* is `config/neburyx.yaml`: where your graph database is and what its labels mean. A *source* is one graph database in it. See [the install guide](../../docs/install.md#words-used-in-this-guide).
 
 ## What the stack holds
 - `db` is the official Postgres image. Its first start creates the database `neburyx`, a migration role

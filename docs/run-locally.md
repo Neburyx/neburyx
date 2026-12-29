@@ -1,13 +1,13 @@
 # Run it locally
 
-One command runs the app on your machine in watch mode, against a Neo4j and a Postgres that you run yourself. It starts no container and never calls Docker.
+One command runs the app on your machine in watch mode, against a graph database and a Postgres that you run yourself. It starts no container and never calls Docker.
 
 For a trial that needs no setup of your own, use the demo environment instead: [`deploy/demo`](../deploy/demo/README.md) brings up the product and two synthetic demo graphs.
 
 ## What you need
 
 - Node 24 (`.nvmrc`; with nvm, `nvm use`) and pnpm through Corepack (`corepack enable`).
-- A Neo4j you can reach, a mapping file for it, and a login for it. Use a read-only login.
+- A [supported graph database](install.md#supported-graph-databases) you can reach, a mapping file for it, and a login for it. Use a read-only login.
 - A Postgres 16 with the `pg_trgm` extension available, with the database and two logins set up as described below.
 - Nothing listening on fixed ports: the tool chooses free ports for the API and the web app, unless `NEBURYX_DEV_WEB_PORT` [fixes the web app's](#single-sign-on-against-the-test-provider). Both listen on `127.0.0.1` only.
 

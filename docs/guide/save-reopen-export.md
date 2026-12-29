@@ -20,7 +20,7 @@ Choose **Save** at the top right. The **Save investigation** dialog opens.
 - **Note (optional)**: context for your next review.
 - Both fields warn you: **Don't type customer names; others may see this text.** Use an identifier or a referral reference instead.
 
-The dialog lists **What is saved**: the **Source**, the **visible and hidden items**, your **Filters**, the **Positions** of the items, and **Notes**. And it says the most important thing: **a saved view stores the view, not the data. Reopening reads the graph again.** So if your Neo4j changed, the reopened picture can differ from the one you saved.
+The dialog lists **What is saved**: the **Source**, the **visible and hidden items**, your **Filters**, the **Positions** of the items, and **Notes**. And it says the most important thing: **a saved view stores the view, not the data. Reopening reads the graph again.** So if your graph database changed, the reopened picture can differ from the one you saved.
 
 Choose **Save investigation**. The label near the title changes from **Unsaved** to **Saved**, with the time in UTC:
 

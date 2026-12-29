@@ -2,7 +2,7 @@
 
 This page walks you through the first minute: what the app shows when you open it, how to check that your source is healthy, and how to take the built-in tour.
 
-The examples use the demo data. If you have not loaded it yet, see [Try Neburyx on demo data](../try-with-demo-data.md). To install Neburyx and connect your own Neo4j, see [Install](../install.md).
+The examples use the demo data. If you have not loaded it yet, see [Try Neburyx on demo data](../try-with-demo-data.md). To install Neburyx and connect your own graph database, see [Install](../install.md).
 
 ## Open the app
 
@@ -18,7 +18,7 @@ Three things are worth knowing about this page:
 - **The search box** is where you start. [The next page](find-a-starting-point.md) covers it.
 - **The words "No source of your own connected"** appear because the demo source is marked as synthetic, and Neburyx does not count a synthetic source as your own. They go away once you connect a source of your own. Nothing is wrong.
 
-If the page instead says **No source connected**, Neburyx has no Neo4j to read yet. That is the operator's step: see [Connect your Neo4j](../install.md#connect-your-neo4j).
+If the page instead says **No source connected**, Neburyx has no graph database to read yet. That is the operator's step: see [Connect your Neo4j](../install.md#connect-your-neo4j).
 
 ## Check that the source is healthy
 
@@ -29,7 +29,7 @@ Choose **Sources** in the sidebar.
 The page lists each source Neburyx can read, with:
 
 - **Connected** or not, and **Read-only**. The second tag means Neburyx only reads. It is always shown.
-- **Last test**, the Neo4j version, and **Test source**, which checks the connection again.
+- **Last test**, the database version, and **Test source**, which checks the connection again.
 - **Read-only verified**. This one needs a closer look, and [Evidence](evidence.md#what-read-only-verified-and-not-verified-mean) explains it. On the demo data it says **Not verified**, which is expected.
 - **Mapping valid**: how many kinds of entity and relationship Neburyx reads from this source, and how many rules derive extra links.
 - A **mapping example**: the mapping is the file that tells Neburyx how to read your graph, and the page shows it for reference. It is not editable here and it is not a query. Your operator edits it as a file.

@@ -4,7 +4,7 @@ What a person sees and can do in the app, and what each part needs from whoever 
 
 This page is background. You do not need it to install or start the app. Read it when you want to know what a screen does.
 
-**Words used here.** A **source** is one Neo4j database the operator named. The **mapping** is the file that tells Neburyx which labels, relationship types and properties of that database to show. The **gate** is the one checked path every read takes (it validates, authorizes, bounds, redacts and records the read). A **domain pack** is a ready-made mapping for one kind of data. An **investigation** is a saved view of one network around one entity, and it belongs to one source. The **operator** is whoever runs the install.
+**Words used here.** A **source** is one graph database the operator named. The **mapping** is the file that tells Neburyx which labels, relationship types and properties of that database to show. The **gate** is the one checked path every read takes (it validates, authorizes, bounds, redacts and records the read). A **domain pack** is a ready-made mapping for one kind of data. An **investigation** is a saved view of one network around one entity, and it belongs to one source. The **operator** is whoever runs the install.
 
 The app reads one source at a time. Neburyx never writes to the source.
 
@@ -90,7 +90,7 @@ Ask, Summarize and the Assistant are off until the operator gives the API an AI 
 
 ## What Neburyx does not do
 
-- It does not write to your Neo4j. It reads with the login the operator gave it, and `test-source` reports whether that login could be shown to be read-only.
+- It does not write to your graph database. It reads with the login the operator gave it, and `test-source` reports whether that login could be shown to be read-only.
 - It does not run a query you type, and no model writes a query. Reads come from built-in templates and from read-only, parameterised queries in the `intents.json` of the operator's Ask folder; they run through one gate and values reach the database only as parameters.
 - It does not combine sources: an investigation reads one source.
 - It does not guess a number. Every count says whether it is exact, estimated, a lower bound or unknown.

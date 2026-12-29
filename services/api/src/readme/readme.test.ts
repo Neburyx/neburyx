@@ -16,7 +16,8 @@ describe('the README opens as a first-time evaluator needs', () => {
     expect(lower).not.toContain('no product features');
     const opening = readme.lines.slice(0, readme.lines.findIndex((line) => line.startsWith('## ')) + 1).join('\n').toLowerCase();
     expect(opening).toContain('graph investigation workbench');
-    expect(opening).toContain('existing neo4j');
+    expect(opening).toContain('the graph database you already have');
+    expect(opening).toContain('bolt and cypher, such as neo4j');
     expect(opening).toContain('analysts');
     const does = readme.text.slice(readme.text.indexOf('## What it does\n'), readme.text.indexOf('## What it does not do')).toLowerCase();
     for (const phrase of ['bounded', 'readable network', 'source evidence', 'very many links', 'exact, estimated, a lower bound or unknown']) expect(does).toContain(phrase);

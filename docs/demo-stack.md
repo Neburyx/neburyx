@@ -6,7 +6,7 @@ The demo stack is a Compose file that starts Neburyx **and** two synthetic demo 
 
 **Warning.** The demo has no sign-in. It publishes the app on `127.0.0.1` only, so only this machine reaches it: do not change the published address. All the data is synthetic.
 
-**Words used here.** A *source* is one Neo4j database that Neburyx reads. The *mapping* is the file that says where it is and what its labels and properties mean. The *gate* is the one checkpoint every read goes through. A *domain pack* is a ready-made mapping for one kind of graph. An *investigation* is one saved piece of work on one source.
+**Words used here.** A *source* is one graph database that Neburyx reads. The *mapping* is the file that says where it is and what its labels and properties mean. The *gate* is the one checkpoint every read goes through. A *domain pack* is a ready-made mapping for one kind of graph. An *investigation* is one saved piece of work on one source.
 
 ## Quickstart
 

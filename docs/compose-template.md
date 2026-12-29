@@ -1,14 +1,14 @@
 # Install without cloning: the files to copy
 
-This page holds every file the Community install needs, in full, for a reader who prefers to copy and paste instead of downloading. It is the same install as [Install on your own Neo4j](install.md#install-without-cloning-the-repository); read that page first for what you need and what to expect. Use this page when `curl` is not available (for example on Windows without WSL) or when you want to read each file before you save it.
+This page holds every file the Community install needs, in full, for a reader who prefers to copy and paste instead of downloading. It is the same install as [Install on your own graph database](install.md#install-without-cloning-the-repository); read that page first for what you need and what to expect. Use this page when `curl` is not available (for example on Windows without WSL) or when you want to read each file before you save it.
 
-**Words used here.** A *mapping* is the file that tells Neburyx how your graph is laid out and where your Neo4j is. A *source* is one Neo4j database named in the mapping.
+**Words used here.** A *mapping* is the file that tells Neburyx how your graph is laid out and where your graph database is. A *source* is one graph database named in the mapping.
 
 **What to do.**
 
 1. Make a folder anywhere, for example `neburyx-install` in your home folder. This page calls it the Compose folder.
 2. Save each of the first three blocks below in it, under the name in its heading, in the sub-folder the heading names. Use a plain-text editor, not a word processor.
-3. Write the settings file by **one** of two routes. Either follow [Install on your own Neo4j](install.md#step-2-write-the-settings-file) from step 2 on, which writes `.env` with random passwords for you (this needs `openssl`); or, without `openssl`'s help, save the fourth block as `.env` and replace each value that says `REPLACE` as that block says, then start with `docker compose up --wait` and check as [step 4](install.md#step-4-check-that-it-is-ready) says. Do not do both: the command of step 2 leaves an existing `.env` alone.
+3. Write the settings file by **one** of two routes. Either follow [Install on your own graph database](install.md#step-2-write-the-settings-file) from step 2 on, which writes `.env` with random passwords for you (this needs `openssl`); or, without `openssl`'s help, save the fourth block as `.env` and replace each value that says `REPLACE` as that block says, then start with `docker compose up --wait` and check as [step 4](install.md#step-4-check-that-it-is-ready) says. Do not do both: the command of step 2 leaves an existing `.env` alone.
 
 The blocks are checked against the files of the repository by a test, so they are the files of the release that [Install](install.md#install-without-cloning-the-repository) names.
 
@@ -203,7 +203,7 @@ CREATE DATABASE neburyx OWNER neburyx_migrate;
 
 ## 3. `config/neburyx.yaml`
 
-Save as `neburyx.yaml` in a sub-folder called `config` of the Compose folder. The block is the sample file `neburyx.example.yaml`. **Change nothing to start**: with no source the app starts and lists none. To connect your own Neo4j, replace `sources: []` as [Install](install.md#the-mapping-file) says.
+Save as `neburyx.yaml` in a sub-folder called `config` of the Compose folder. The block is the sample file `neburyx.example.yaml`. **Change nothing to start**: with no source the app starts and lists none. To connect your own graph database, replace `sources: []` as [Install](install.md#the-mapping-file) says.
 
 ```yaml
 # The mapping file of the Community install. Copy this file to neburyx.yaml in this folder and add your sources.

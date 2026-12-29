@@ -28,7 +28,7 @@ Right-click an item to see everything you can do with it:
 | **Pin position** (`P`) | Keeps the item where it is when the layout moves. |
 | **Hide from view** (`⌫`) | Takes the item out of view. Nothing is deleted from your graph. |
 
-Nothing in this menu changes your Neo4j. Every item loads or arranges what you see.
+Nothing in this menu changes your graph database. Every item loads or arranges what you see.
 
 ## The 7-day window
 

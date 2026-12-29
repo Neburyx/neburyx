@@ -1,6 +1,6 @@
 # Neburyx user guide
 
-This guide is for the person who investigates: a fraud, special investigations unit (SIU) or risk analyst who has Neburyx running and a Neo4j to look at. It tells you what you can do and how, one task at a time, with pictures.
+This guide is for the person who investigates: a fraud, special investigations unit (SIU) or risk analyst who has Neburyx running and a graph database to look at. It tells you what you can do and how, one task at a time, with pictures.
 
 Every picture is taken from the real app on the made-up demo data that Neburyx ships. **The data is synthetic.** Every name, account, device and record in this guide is invented, so you can follow along without touching anything real. The counts, labels and limits you see are the app's real behaviour on that data.
 
@@ -8,14 +8,14 @@ Every picture is taken from the real app on the made-up demo data that Neburyx s
 
 Neburyx is a workbench for looking at a graph. You start from one thing you already know, such as an account number, a device or a referral. Neburyx draws the small network around it, tells you how each link is known, and helps you decide where to look next. When you are done, you save what you found or export it.
 
-It runs on top of the Neo4j your organisation already has. It does not copy your graph and it does not replace it.
+It runs on top of the graph database your organisation already has. It does not copy your graph and it does not replace it.
 
 ## What Neburyx is not, and what it promises
 
 A few promises hold on every screen. They are why you can trust what you see, and why some things work differently from other tools.
 
-- **It only reads.** Neburyx never writes to your Neo4j. The header of every investigation says **read-only**.
-- **One investigation, one source.** An investigation reads one Neo4j source. Neburyx never silently mixes two.
+- **It only reads.** Neburyx never writes to your graph database. The header of every investigation says **read-only**.
+- **One investigation, one source.** An investigation reads one source. Neburyx never silently mixes two.
 - **Nothing is drawn until you choose it.** A new investigation draws one item. You decide what to open next. Neburyx may read counts and previews so it can tell you what is left, but it never fetches a whole neighborhood: a busy item is loaded one page at a time.
 - **Every number says how sure it is.** A count is labelled **exact**, **estimated**, **lower bound** (at least this many) or **unknown**. Neburyx does not guess and show the guess as a fact.
 - **Every link can be explained.** You can ask why a relationship is there and see the source records behind it, or the rule that derived it, where the source holds them. When it holds none, the app says so.
@@ -24,12 +24,12 @@ A few promises hold on every screen. They are why you can trust what you see, an
 
 ## The words used here
 
-- A **source** is one Neo4j database that your operator connected to Neburyx.
+- A **source** is one graph database that your operator connected to Neburyx.
 - An **entity** is one thing on the canvas: an account, a device, a payment. A **relationship** is a line between two entities.
 - The **canvas** is the picture of the network. The **inspector** is the panel on the right that explains what you select.
 - An **investigation** is your work on one source: what is on the canvas, your filters and your notes.
 - A **property** is a field on an entity or a relationship, such as an account's status.
-- The **mapping** is the file that tells Neburyx which kinds of entity, relationship and property of your Neo4j to show. The **gate** is the one checked path that every read of your Neo4j takes.
+- The **mapping** is the file that tells Neburyx which kinds of entity, relationship and property of your graph database to show. The **gate** is the one checked path that every read of your graph database takes.
 - The **operator** is the person who installed Neburyx and connected the source. Some things in this guide are settings only the operator can change, and the guide says so.
 
 ## Map of the guide

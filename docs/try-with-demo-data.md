@@ -12,7 +12,7 @@ You need no clone of the repository. You do four things: start a throwaway Neo4j
 - Room for one more image: the Neo4j image is about 1 GB.
 - **A fresh install with the standard settings.** Use this page only on the install you made in steps 1 to 4 of path A and have not changed: no source of your own yet, no sign-in, no AI settings and no custom mapping folder. Step 4 replaces the mapping file `config/neburyx.yaml` (it keeps the sample as `neburyx.yaml.before`, and the clean-up puts it back). If your install holds anything of yours, do not use it for this page.
 
-**Words used here.** A **throwaway Neo4j** is a database for trying only: it keeps nothing when you remove it. The **script** is a file of statements that `cypher-shell`, the Neo4j command line, runs to create the data. A **pack** is a ready-made mapping for one kind of graph; this page uses one of two, banking fraud or insurance claims. The **mapping** is the file that tells Neburyx what the labels and properties of the graph mean. A **source** is one Neo4j database that Neburyx reads. An **investigation** is one saved piece of work on one source. [The install guide](install.md#words-used-in-this-guide) says more.
+**Words used here.** A **throwaway Neo4j** is a database for trying only: it keeps nothing when you remove it. The **script** is a file of statements that `cypher-shell`, the Neo4j command line, runs to create the data. A **pack** is a ready-made mapping for one kind of graph; this page uses one of two, banking fraud or insurance claims. The **mapping** is the file that tells Neburyx what the labels and properties of the graph mean. A **source** is one graph database that Neburyx reads. An **investigation** is one saved piece of work on one source. [The install guide](install.md#words-used-in-this-guide) says more.
 
 ## Step 1. Choose a pack
 
@@ -148,7 +148,7 @@ Each example starts a new investigation: open `http://127.0.0.1:8080/search` aga
 
 | What you see | What it means and what to do |
 |---|---|
-| `docker run` fails with `Conflict. The container name ... is already in use` | The names are `demo-banking-graph` and `demo-insurance-graph`. If an earlier try of this page left the container, remove it with `docker rm -fv "$GRAPH"` and run step 2 again. If you did not start it from this page, do not remove it: it is someone else's. Stop here and use path A with your own Neo4j, or ask whoever owns it. |
+| `docker run` fails with `Conflict. The container name ... is already in use` | The names are `demo-banking-graph` and `demo-insurance-graph`. If an earlier try of this page left the container, remove it with `docker rm -fv "$GRAPH"` and run step 2 again. If you did not start it from this page, do not remove it: it is someone else's. Stop here and use path A with your own graph database, or ask whoever owns it. |
 | `curl` fails with `404` or `The requested URL returned error: 404` | The tag in the address (`v0.2.2`) names a release that does not hold the file. Use [the page of copies](demo-seed.md): save its blocks as `demo-data.cypher` and `config/neburyx.yaml`. |
 | `docker: Error response ... network neburyx_default not found` | The install is not running, or its project has another name. Start it (`docker compose up --wait`), or list the networks with `docker network ls` and use the one that ends `_default` and belongs to your install. |
 | Step 2 waits for more than two minutes | Look at `docker logs "$GRAPH"`. Docker may be out of memory: give it more. |

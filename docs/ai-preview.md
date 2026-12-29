@@ -18,7 +18,7 @@ Ask needs its folder of intents (`NEBURYX_ASK_MAPPING_FOLDER`, see [The Ask fold
 
 ## First run with one Anthropic key
 
-**Words used here.** A **source** is one Neo4j database you connect. The **mapping** is the file that tells Neburyx which parts of that database to show. The **gate** is the one checked path every read takes. A **domain pack** is a ready-made mapping, with Ask files, for one kind of data. An **investigation** is a saved view of one network. **Ask** answers a question by choosing one of the question types you listed for the source; it never writes a query.
+**Words used here.** A **source** is one graph database you connect. The **mapping** is the file that tells Neburyx which parts of that database to show. The **gate** is the one checked path every read takes. A **domain pack** is a ready-made mapping, with Ask files, for one kind of data. An **investigation** is a saved view of one network. **Ask** answers a question by choosing one of the question types you listed for the source; it never writes a query.
 
 **Before you start.** You need a running install with at least one source connected ([Install](install.md)) and an Anthropic API key. The steps below take about ten minutes. Each one says which folder to run it in and what you should see. If a step fails, the table at the end of this section lists the usual causes.
 

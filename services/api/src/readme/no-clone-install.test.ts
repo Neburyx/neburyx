@@ -205,9 +205,9 @@ describe('the three paths', () => {
     expect(rows('docs/install.md')).toEqual(readme);
   });
 
-  it('put the install on your own Neo4j first as the default, then demo data for a reader with none, then the build, and say which need a clone', () => {
+  it('put the install on your own graph database first as the default, then demo data for a reader with none, then the build, and say which need a clone', () => {
     const [installation, demo, source] = rows('README.md');
-    expect(installation).toContain('A. Install on my own Neo4j');
+    expect(installation).toContain('A. Install on my own graph database');
     expect(installation).toContain('(the default)');
     expect(installation).toContain('**no clone**');
     expect(demo).toContain('I have no data yet');
