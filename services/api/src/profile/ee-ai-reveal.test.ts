@@ -330,6 +330,9 @@ describe('a query of the Ask folder that uses a masked property', () => {
     expect(reads()).toBe(1);
     expect(held.rig.stub.bodies.join() + answer.body).toContain(ROW_VALUE);
     expect(held.reveals()).toEqual(['success']);
+    // only a run of a template or of a pattern stops and asks, so a query of the folder has no token that would continue it
+    expect(answer.json()).toMatchObject({ answered: { intent: 'byName' } });
+    expect(answer.json()).not.toHaveProperty('answered.continueToken');
     await held.rig.stop();
   });
 
@@ -351,36 +354,82 @@ describe('a continued answer of Ask under a reveal', () => {
   /** The name the rows of the continued template hold. */
   const ROW_VALUE = 'Ana Silva';
   const HEAVY = '{"intent":"sharedGadget","entities":{"id":"W-1"}}';
+  const NAMED = { byName: { parameters: ['id'], query: 'MATCH (w:Widget) WHERE w.widgetId = $id AND w.ownerName IS NOT NULL RETURN w LIMIT 5' } };
 
-  async function stopped() {
-    const held = await started();
+  /** A question of a holder of the grant that stopped as heavy, asked as `asking` says; `reads` is what the source was asked since. */
+  async function stopped(asking: Record<string, unknown> = { mask: false }) {
+    const reads: string[] = [];
+    const held = await started(HOLDER, false, false, { moreIntents: NAMED, answer: (call) => { reads.push(call.templateId); return undefined; } });
     held.rig.stub.script(HEAVY);
-    const answer = askAnswerSchema.parse((await held.rig.post('/v1/ask', { sourceId: 'demo', question: 'Which widgets share a gadget with W-1?', mask: false })).json());
+    const answer = askAnswerSchema.parse((await held.rig.post('/v1/ask', { sourceId: 'demo', question: 'Which widgets share a gadget with W-1?', ...asking })).json());
     const continueToken = 'answered' in answer ? answer.answered.continueToken : undefined;
     if (continueToken === undefined) throw new Error('the question was not stopped');
+    reads.length = 0;
     held.events.length = 0;
     held.rig.stub.bodies.length = 0;
     held.rig.stub.script('{"sentences":[{"text":"Widgets are listed.","cites":["r1"]}]}');
     const proceed = (over: Record<string, unknown>) => held.rig.post('/v1/ask/continue', { sourceId: 'demo', intent: 'sharedGadget', entities: { id: 'W-1' }, continueToken, ...over });
-    return { held, proceed };
+    /** The continue is turned away, and nothing was read, sent to the model or answered of a value. */
+    const refused = async (over: Record<string, unknown>) => {
+      const response = await proceed(over);
+      expect(response.statusCode, response.body).toBe(400);
+      expect(response.json()).toMatchObject({ error: { code: 'INVALID_REQUEST', details: { reason: 'continue-invalid' } } });
+      expect(response.body).not.toContain(ROW_VALUE);
+      expect(reads).toEqual([]);
+      expect(held.rig.stub.bodies).toEqual([]);
+    };
+    return { held, proceed, refused, reads };
   }
 
   it('reads with values for a request that asks for them, after its own event', async () => {
-    const { held, proceed } = await stopped();
+    const { held, proceed, reads } = await stopped();
     const answer = await proceed({ mask: false });
     expect(answer.statusCode, answer.body).toBe(200);
+    expect(reads).toContain('shared-attribute');
     expect(held.rig.stub.bodies.join() + answer.body).toContain(ROW_VALUE);
     expect(held.reveals()).toEqual(['success']);
     await held.rig.stop();
   });
 
-  it('gives no value to a request that does not ask, or once the grant is gone', async () => {
-    const { held, proceed } = await stopped();
-    expect((await proceed({})).body).not.toContain(ROW_VALUE);
-    held.person.now = WITHOUT;
-    expect((await proceed({ mask: false })).body).not.toContain(ROW_VALUE);
-    expect(held.rig.stub.bodies.join()).not.toContain(ROW_VALUE);
+  it('reads nothing when the event of the reveal cannot be stored', async () => {
+    const { held, proceed, reads } = await stopped();
+    held.hooks.fails = SENSITIVE_ACCESS_ACTION;
+    const answer = await proceed({ mask: false });
+    expect(answer.statusCode, answer.body).toBe(503);
+    expect(answer.body).not.toContain(ROW_VALUE);
+    expect(reads).toEqual([]);
+    expect(held.rig.stub.bodies).toEqual([]);
+    await held.rig.stop();
+  });
+
+  it.each([
+    ['one that does not ask', {}],
+    ['one that asks for masking', { mask: true }],
+  ])('refuses the token of a question asked with masking off to %s', async (_, over) => {
+    const { held, refused } = await stopped({ mask: false });
+    await refused(over);
+    expect(held.reveals()).toEqual([]);
+    await held.rig.stop();
+  });
+
+  it('refuses the token of a masked question to a request that turns masking off', async () => {
+    const { held, refused } = await stopped({});
+    await refused({ mask: false });
+    await held.rig.stop();
+  });
+
+  it('refuses the token once the grant was taken in between', async () => {
+    const { held, refused } = await stopped({ mask: false });
+    held.person.now = { ...WITHOUT, grantsVersion: 2 };
+    await refused({ mask: false });
     expect(held.reveals()).not.toContain('success');
+    await held.rig.stop();
+  });
+
+  it('does not continue into a query of the folder', async () => {
+    const { held, refused } = await stopped({ mask: false });
+    await refused({ intent: 'byName', mask: false });
+    await refused({ intent: 'byName' });
     await held.rig.stop();
   });
 });
