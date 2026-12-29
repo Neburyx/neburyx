@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
+import type { AskClassifier, AuditEvent, AuditSink, PolicyProvider, PrincipalResolver, RecordJob } from '@neburyx/contracts';
 import type { AppStore } from '../app-store.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { createEnterpriseExtension, createInlineCheckRunner, createMemoryAssistantPendingStore, createMemoryAssistantRunStore, createMemoryAssistantThreadStore, createMemorySummaryRunStore, createMemoryAgentRunStore, type AgentRunStore, type RunEventsReader, type SavedListStore } from '@neburyx/ee-ask';
@@ -209,6 +209,8 @@ export interface DeliveryRigOptions {
   readonly vault?: boolean;
   /** Answers a read of the source in place of the scripted answer, once the investigation is open. */
   readonly answer?: (call: ExecuteCall) => Promise<ExecuteOutcome> | undefined;
+  /** In place of the classifier the extension brings, which asks the model. */
+  readonly askClassifier?: AskClassifier;
   /** The application's audit member, in place of the list the rig keeps the events in. */
   readonly auditMember?: AuditSink;
   /** The name each widget holds. */
@@ -355,6 +357,7 @@ export async function startDeliveryRig(writer: { readonly sink: AuditSink }, opt
     ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }),
     ...(options.watchlists === undefined ? {} : { watchlists: options.watchlists }),
     ...(options.auditMember === undefined ? {} : { auditMember: options.auditMember }),
+    ...(options.askClassifier === undefined ? {} : { askClassifier: options.askClassifier }),
     links: ['L-1'],
     widgets: ['W-1', 'W-2'],
     fileQueries: fileQueryDepsOf(() => extension.askFolder()),

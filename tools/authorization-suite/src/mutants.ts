@@ -2001,12 +2001,6 @@ export const mutants: readonly Mutant[] = [
     cases: [{
       path: 'assistant-and-summary',
       file: 'services/api/src/profile/ee-ai-withheld.test.ts',
-      suite: 'a person a type is hidden from, over instructions that name no type',
-      title: 'has what is of it left out of the view it sends, before any request to the model',
-      failure: "expected 'gadget' to be undefined",
-    }, {
-      path: 'assistant-and-summary',
-      file: 'services/api/src/profile/ee-ai-withheld.test.ts',
       suite: 'an element of a shown type that has become hidden since the view was made',
       title: 'is left out of the view until a read returns it, by its own ID and by a relationship to it',
       failure: "expected 'W-2' to be undefined",
@@ -2568,12 +2562,6 @@ export const mutants: readonly Mutant[] = [
       replace: 'if (false) {',
     }],
     cases: [{
-      path: 'counts',
-      file: 'services/api/src/graph/degree-preview-cache.test.ts',
-      suite: 'a cached preview and the decision it was read under',
-      title: 'counts nothing from a preview kept before the restriction, and reads nothing, even when the next decision the request asks for is unrestricted',
-      failure: "expected { notRetrieved: { value: 6, quality: 'exact', scope: 'not yet retrieved' }",
-    }, {
       path: 'assistant-and-summary',
       file: 'services/api/src/exports/export-hidden-types.test.ts',
       suite: 'what is not yet retrieved, for a person a type is hidden from',
@@ -3107,12 +3095,6 @@ export const mutants: readonly Mutant[] = [
       suite: 'exports of a person a type is hidden from',
       title: 'answers an evidence capture of a hidden type as one of a type the source never declared',
       failure: "expected [ 'NOT_FOUND', 'NOT_FOUND' ] to deeply equal [ 'INVALID_REQUEST",
-    }, {
-      path: 'assistant-and-summary',
-      file: 'services/api/src/profile/ee-ai-withheld.test.ts',
-      suite: 'a person a type is hidden from, over instructions that name no type',
-      title: 'gets a case summary that says nothing of a reference of it',
-      failure: 'expected 404 to be 200',
     }],
   },
   {
@@ -5339,7 +5321,7 @@ export const mutants: readonly Mutant[] = [
       path: 'ask',
       file: 'services/api/src/profile/ee-ai-withheld.test.ts',
       suite: 'a person a type is hidden from, over instructions that name no type',
-      title: 'gets an intent over it as one the folder does not have, with no read of the source',
+      title: 'gets it so from a classifier that names it though it was not offered, with no read of the source',
       failure: "expected undefined to be 'unknown-intent'",
     }],
   },

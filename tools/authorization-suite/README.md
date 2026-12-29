@@ -488,6 +488,7 @@ that skips itself as it runs is listed, and is found by the run.
 | ask | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer at %s before the body is judged |
 | ask | role | `services/api/src/profile/ee-ai-role-lock.test.ts` | refuses a Viewer a continued answer the same way, one whose token was made before the role changed included |
 | ask | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets an intent over it as one the folder does not have, with no read of the source |
+| ask | hidden types | `services/api/src/profile/ee-ai-withheld.test.ts` | gets it so from a classifier that names it though it was not offered, with no read of the source |
 | ask | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | is refused, with no read, where it counts what a type hidden from the person adds to |
 | ask | hidden types | `services/api/src/ask/ask-runner.searchable.test.ts` | are those of the types they may see, and no hidden type is named |
 | ask | hidden types | `ee/ask/src/questions/question-routes.test.ts` | gets no intent that names one and no query of the folder, each as an intent the folder does not have |

@@ -2,7 +2,7 @@ import type { DegreeVerdicts } from '../source-test/usability.js';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openInvestigationResponseSchema, type AuditCounts, type CaseSummarizer, type PolicyProvider, type ProfileExtension, type PrincipalResolver, communityDecision, type ResolvedPrincipal } from '@neburyx/contracts';
+import { openInvestigationResponseSchema, type AskClassifier, type AuditCounts, type CaseSummarizer, type PolicyProvider, type ProfileExtension, type PrincipalResolver, communityDecision, type ResolvedPrincipal } from '@neburyx/contracts';
 import { checkedAuditSink } from '@neburyx/contracts/testing';
 import { stringify } from 'yaml';
 import { buildApp } from '../app.js';
@@ -175,6 +175,8 @@ export interface ExportRigOptions {
   readonly signIn?: { readonly identity: ProfileExtension; readonly server: ServerSettings };
   readonly previewOn?: boolean;
   readonly caseSummarizer?: CaseSummarizer;
+  /** In place of the classifier the extension brings. */
+  readonly askClassifier?: AskClassifier;
   /** Who each request is made by, in place of the one local person. */
   readonly principals?: PrincipalResolver;
   /** The person the application answers for; a role or an id other than the local one. */
@@ -277,7 +279,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     store,
     mapping,
     gate: parts.gate,
-    seams: { ...defaults, ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }), ...(options.principals === undefined ? {} : { principals: options.principals }) },
+    seams: { ...defaults, ...seams, ...(options.caseSummarizer === undefined ? {} : { caseSummarizer: options.caseSummarizer }), ...(options.askClassifier === undefined ? {} : { askClassifier: options.askClassifier }), ...(options.principals === undefined ? {} : { principals: options.principals }) },
     referenceKeys: TEST_REFERENCE_KEYS,
     exportFiles: files,
     declaredTypesOf,

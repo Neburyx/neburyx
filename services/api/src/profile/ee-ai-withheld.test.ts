@@ -92,6 +92,16 @@ describe('a person a type is hidden from, over instructions that name no type', 
     expect(foundIn(rig.stub.bodies.join(''))).toBeUndefined();
   });
 
+  it('gets it so from a classifier that names it though it was not offered, with no read of the source', async () => {
+    const named = await startHiding({ askClassifier: { availability: () => ({ available: true }), classify: () => Promise.resolve({ ok: true, intent: 'sharedGadget', entities: { id: 'W-1' } }) } });
+    const reads = named.executor.calls.length;
+    const response = await named.ask('Which widgets are like W-1?');
+    expect(response.json<{ refused?: { cause: string } }>().refused?.cause).toBe('unknown-intent');
+    expect(named.executor.calls.length).toBe(reads);
+    expect(foundIn(response.body)).toBeUndefined();
+    await named.stop();
+  });
+
   it('is answered by the assistant with no name of it in the answer, the stored turn or any request to the model', async () => {
     const before = rig.turnsKept();
     const response = await turnOnTheView(rig, [sentences(SEEN)]);
