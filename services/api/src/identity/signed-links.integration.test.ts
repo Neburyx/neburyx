@@ -176,6 +176,20 @@ describe.each(MODES)('the check of a signed link, %s', (mode) => {
     expect(installation.executor.calls).toHaveLength(readBefore);
   });
 
+  it('gives nothing of a type the mapping file hides: after an accepted link the open answers as for a type the mapping does not declare, with no read and a denied event', async () => {
+    const installation = await install(mode, { links: { secret_env: VARIABLE }, env: { [VARIABLE]: SECRET.toString('base64') }, declares: { hidden_types: { investigator: { entities: [PARTS.entityType] } } } });
+    const person = await installation.signIn(installation.people.first);
+    const link = signed();
+    expect(await outcomeOf(installation, person, link)).toBe('accepted');
+    const readBefore = installation.executor.calls.length;
+    const unknown = await openOf(installation, person, link.sourceId, 'unheard', link.stableId);
+    const opened = await openOf(installation, person, link.sourceId, link.entityType, link.stableId);
+    expect(unknown.answered[0]).toBeGreaterThanOrEqual(400);
+    expect(opened.answered).toEqual(unknown.answered);
+    expect(installation.executor.calls).toHaveLength(readBefore);
+    await vi.waitFor(async () => expect((await loadsRecorded(installation, opened.traceId)).map((event) => event['result'])).toEqual(['denied']));
+  });
+
   it('does not start with links and no usable secret, and says which key without its value', async () => {
     const installation = await install(mode);
     const short = randomBytes(31).toString('base64');

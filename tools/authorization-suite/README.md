@@ -166,6 +166,7 @@ that skips itself as it runs is listed, and is found by the run.
 | expand | counts | `services/api/src/graph/expand-hidden-types.test.ts` | refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit |
 | expand | counts | `services/api/src/masking/counts.test.ts` | refuses an expansion %s by a masked property before any read, a count and a degree read included |
 | expand | counts | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
+| expand | counts | `services/api/src/identity/type-rules-reads.test.ts` | holds nothing hidden in $name |
 | expand | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | expand | masked values | `services/api/src/graph/changing-view-reads.test.ts` | is answered an expansion and a degree preview, both masked |
 | expand | masked values | `services/api/src/gate/expand-keyed.test.ts` | does not refuse a masked request that pages keyed neighbors, and shows no raw value |
@@ -207,6 +208,8 @@ that skips itself as it runs is listed, and is found by the run.
 | counts | counts | `services/api/src/count-register.test.ts` | has one row for every numeric field of the contract and every field that says more exists, and no row for a field that is gone |
 | counts | counts | `services/api/src/count-register.test.ts` | names for every count code and a test that are there |
 | counts | counts | `services/api/src/count-register.test.ts` | has a row for every number of a produced evidence capture and export file, and no row for one that is gone |
+| counts | counts | `services/api/src/identity/type-rules-reads.test.ts` | leave the hidden relationships out of the degree preview of an entity |
+| counts | counts | `services/api/src/identity/type-rules-reads.test.ts` | give no number for what is left of an entity on the canvas, which a person with no rule is given |
 | counts | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | counts | masked values | `services/api/src/graph/coverage-route.test.ts` | never serves a preview made under the other mask setting |
 | counts | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
@@ -234,6 +237,8 @@ that skips itself as it runs is listed, and is found by the run.
 | derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see |
 | derived-links | derived links | `services/api/src/graph/derived-neighbors-route.test.ts` | neither counts nor returns a derived edge whose end the person cannot see, nor its other end, middle entity or supporting edges, and says nothing of it: no warning, no count of what was left out |
 | derived-links | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | keep the derived edge of an end the statement lists |
+| derived-links | derived links | `services/api/src/identity/type-rules-reads.test.ts` | holds nothing hidden in $name |
+| derived-links | derived links | `services/api/src/identity/type-rules-reads.test.ts` | answers $name as one that does not exist |
 | derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | are listed by the statement of anyone, with the hidden label refused on every node, so the cap counts only what they can see |
 | derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | is an exact 0 when no end is listed, as for anyone |
 | derived-links | counts | `services/api/src/graph/derived-hidden-types.test.ts` | is labelled as anyone’s: exact when the read was not cut, a lower bound of the cap when it was |
@@ -265,6 +270,8 @@ that skips itself as it runs is listed, and is found by the run.
 | entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | are read by the statement of anyone, with the hidden label refused on every node |
 | entity-and-edge-reads | derived links | `services/api/src/graph/derived-hidden-types.test.ts` | answer past the cap as anyone is answered: the chains of the cap, a lower bound and a read logged as cut |
 | entity-and-edge-reads | derived links | `services/api/src/gate/derived-edge-support.test.ts` | drops the derived edge when an end is hidden |
+| entity-and-edge-reads | derived links | `services/api/src/identity/type-rules-reads.test.ts` | holds nothing hidden in $name |
+| entity-and-edge-reads | derived links | `services/api/src/identity/type-rules-reads.test.ts` | answers $name as one that does not exist |
 | entity-and-edge-reads | counts | `services/api/src/graph/entity-degree-hidden-types.test.ts` | holds no precomputed degree or its date when the record is read as %s |
 | entity-and-edge-reads | counts | `services/api/src/edges/edge-hidden-types.test.ts` | refuses a hidden label on both ends of an aggregate before its sample and its count |
 | entity-and-edge-reads | counts | `services/api/src/graph/changing-mask-reads.test.ts` | refuses %s as changed |
@@ -370,10 +377,12 @@ that skips itself as it runs is listed, and is found by the run.
 | listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | leaves out every finding, verdict and count of what they may not see, and stores all of it |
 | listings | hidden types | `services/api/src/registry/hidden-source-list.test.ts` | writes the state reason again from the findings they may see, counting no other |
 | listings | derived links | `services/api/src/registry/hidden-profile.test.ts` | leaves out a hidden relationship type and keeps the entity types it joins |
+| listings | derived links | `services/api/src/identity/type-rules-reads.test.ts` | holds nothing hidden in $name |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | counts what they may see and names no demo case of a hidden type |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | leaves out every finding, verdict and count of what they may not see, and stores all of it |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | makes each degree verdict of the relationships they may see, and never calls nothing a pass |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | writes the state reason again from the findings they may see, counting no other |
+| listings | counts | `services/api/src/identity/type-rules-reads.test.ts` | holds nothing hidden in $name |
 | listings | masked values | `services/api/src/registry/summary-demo-case.test.ts` | carries the token, never the value, for a keyed type, readable for that source and type only |
 | listings | access changed since | `services/api/src/registry/sources.test.ts` | follows the policy from one request to the next |
 | listings | access changed since | `services/api/src/registry/readable-descriptions.test.ts` | is answered 304 to a person who may read the source and sends it back, and not once they may not |
@@ -672,6 +681,7 @@ that skips itself as it runs is listed, and is found by the run.
 | signed-and-deep-links | hidden types | `services/api/src/investigations/hidden-types-open.test.ts` | answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one |
 | signed-and-deep-links | hidden types | `services/api/src/investigations/hidden-types-open.test.ts` | answers NOT_FOUND for the hidden type %s, reads nothing and makes no investigation |
 | signed-and-deep-links | hidden types | `services/api/src/investigations/hidden-types-open.test.ts` | answers NOT_FOUND for a hidden type whose investigation is of a source that now points elsewhere, where no read could refuse it |
+| signed-and-deep-links | hidden types | `services/api/src/identity/signed-links.integration.test.ts` | gives nothing of a type the mapping file hides: after an accepted link the open answers as for a type the mapping does not declare, with no read and a denied event |
 | signed-and-deep-links | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | signed-and-deep-links | masked values | `services/api/src/masking/sweep.test.ts` | every read an investigator can make with every choice the mapping allows |
 | signed-and-deep-links | access changed since | `services/api/src/identity/signed-links.integration.test.ts` | gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does |

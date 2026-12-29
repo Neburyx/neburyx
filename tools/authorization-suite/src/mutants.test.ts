@@ -93,7 +93,7 @@ describe('a cell the register fills', () => {
   });
 
   it('is named when its mutant is taken away', () => {
-    expect(cellsWithoutMutant(mutants.filter((mutant) => mutant.id !== 'derived-rules-may-end-at-a-hidden-type'))).toEqual(['search · derived links', 'listings · derived links']);
+    expect(cellsWithoutMutant(mutants.filter((mutant) => mutant.id !== 'derived-rules-may-end-at-a-hidden-type'))).toEqual(['search · derived links']);
   });
 });
 

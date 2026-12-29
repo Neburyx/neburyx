@@ -95,6 +95,13 @@
     "asks for its instructions and the typology without what is hidden from the person": [
       "what the agent drafts for a person a type is hidden from > asks for its instructions and the typology without what is hidden from the person"
     ],
+    "gives the answer, and tells the model, exactly as for a name nothing declares, for %s": [
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a sentence",
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a list item and its label",
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a sentence the checks reject",
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a cell of a table",
+      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a column label of a table"
+    ],
     "holds, on a confirmation, %s": [
       "a heavy read of the agent waits for the analyst > holds, on a confirmation, every element in view as the client holds it, where nothing is hidden",
       "a heavy read of the agent waits for the analyst > holds, on a confirmation, only the elements in view that a read still gives back, where something of the source is hidden from the person"
@@ -107,13 +114,6 @@
     ],
     "offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person": [
       "a heavy read of the agent waits for the analyst > offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person"
-    ],
-    "gives the answer, and tells the model, exactly as for a name nothing declares, for %s": [
-      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a sentence",
-      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a list item and its label",
-      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a sentence the checks reject",
-      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a cell of a table",
-      "what the agent drafts for a person a type is hidden from > gives the answer, and tells the model, exactly as for a name nothing declares, for a column label of a table"
     ]
   },
   "ee/ask/src/assistant/follow-up.test.ts": {
@@ -252,11 +252,11 @@
     ]
   },
   "ee/ask/src/assistant/verdict-overview.test.ts": {
-    "is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED": [
-      "a verdict refusal with no overview to show > is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED"
-    ],
     "hands the view path the names hidden from the person on the source of the turn": [
       "the overview step when the view path stops it > hands the view path the names hidden from the person on the source of the turn"
+    ],
+    "is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED": [
+      "a verdict refusal with no overview to show > is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED"
     ]
   },
   "ee/ask/src/assistant/view-answer.test.ts": {
@@ -1211,9 +1211,83 @@
       "the check of a signed link, sso > gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does",
       "the check of a signed link, user_based > gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does"
     ],
+    "gives nothing of a type the mapping file hides: after an accepted link the open answers as for a type the mapping does not declare, with no read and a denied event": [
+      "the check of a signed link, sso > gives nothing of a type the mapping file hides: after an accepted link the open answers as for a type the mapping does not declare, with no read and a denied event",
+      "the check of a signed link, user_based > gives nothing of a type the mapping file hides: after an accepted link the open answers as for a type the mapping does not declare, with no read and a denied event"
+    ],
     "judges nothing for a request with no session, no proof or no role, or one outside its bounds": [
       "the check of a signed link, sso > judges nothing for a request with no session, no proof or no role, or one outside its bounds",
       "the check of a signed link, user_based > judges nothing for a request with no session, no proof or no role, or one outside its bounds"
+    ]
+  },
+  "services/api/src/identity/type-rules-reads.test.ts": {
+    "answers $name as one that does not exist": [
+      "a request of a restricted person that names a hidden type or element > answers a change of a pattern to arrive at a hi… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a degree preview of a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a degree preview of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a derived rule that passes through a hi… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a hidden entity of a visible type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a lookup of a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a lookup of a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a lookup of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a lookup of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a pattern along a hidden relationship t… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a pattern from a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a pattern that arrives at a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a read by reference of a hidden relatio… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a read by reference of a relationship t… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a read by the reference of a hidden ent… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a read by the reference of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a relationship of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a relationship to a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a template along a hidden relationship … as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers a template that reaches a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an aggregate that ends at a hidden enti… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an aggregate that ends at a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an entity of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an expansion along a hidden relationshi… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an expansion of a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an expansion to a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an export that holds a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an investigation that starts at a hidde… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers an investigation that starts at a hidde… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers derived neighbors of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers paths along a hidden relationship type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers paths to a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers paths to a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers the check of a pattern that arrives at … as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers the coverage of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers the preview of a pattern that arrives a… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers the record link of a hidden entity as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers the record link of a hidden relationshi… as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers the record link of a hidden type as one that does not exist",
+      "a request of a restricted person that names a hidden type or element > answers the save of a pattern that arrives at a… as one that does not exist"
+    ],
+    "give no number for what is left of an entity on the canvas, which a person with no rule is given": [
+      "the counts of a restricted person > give no number for what is left of an entity on the canvas, which a person with no rule is given"
+    ],
+    "holds nothing hidden in $name": [
+      "a read or a listing of a restricted person > holds nothing hidden in a degree preview",
+      "a read or a listing of a restricted person > holds nothing hidden in a derived relationship with a support t…",
+      "a read or a listing of a restricted person > holds nothing hidden in a filtered expansion and its count",
+      "a read or a listing of a restricted person > holds nothing hidden in a pattern run",
+      "a read or a listing of a restricted person > holds nothing hidden in a run of a saved pattern",
+      "a read or a listing of a restricted person > holds nothing hidden in a run of linked entities",
+      "a read or a listing of a restricted person > holds nothing hidden in a search",
+      "a read or a listing of a restricted person > holds nothing hidden in a search as the person types",
+      "a read or a listing of a restricted person > holds nothing hidden in a template run",
+      "a read or a listing of a restricted person > holds nothing hidden in an expansion",
+      "a read or a listing of a restricted person > holds nothing hidden in derived neighbors",
+      "a read or a listing of a restricted person > holds nothing hidden in shortest paths",
+      "a read or a listing of a restricted person > holds nothing hidden in the lookup destinations",
+      "a read or a listing of a restricted person > holds nothing hidden in the next page of a search",
+      "a read or a listing of a restricted person > holds nothing hidden in the source list",
+      "a read or a listing of a restricted person > holds nothing hidden in the source profile",
+      "a read or a listing of a restricted person > holds nothing hidden in the source test",
+      "a read or a listing of a restricted person > holds nothing hidden in the template catalog"
+    ],
+    "leave the hidden relationships out of the degree preview of an entity": [
+      "the counts of a restricted person > leave the hidden relationships out of the degree preview of an entity"
     ]
   },
   "services/api/src/investigations/access-narrowed.test.ts": {
@@ -2048,16 +2122,6 @@
     "is left out of the view until a read returns it, by its own ID and by a relationship to it": [
       "an element of a shown type that has become hidden since the view was made > is left out of the view until a read returns it, by its own ID and by a relationship to it"
     ],
-    "send no part of the instructions, and give for %s the answer and the stored turn of a name nothing declares": [
-      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a sentence the answer and the stored turn of a name nothing declares",
-      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a list label the answer and the stored turn of a name nothing declares",
-      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a list item the answer and the stored turn of a name nothing declares",
-      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a table cell the answer and the stored turn of a name nothing declares",
-      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a table column the answer and the stored turn of a name nothing declares"
-    ],
-    "send no part of the instructions for a case summary, and draft it as for a name nothing declares": [
-      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions for a case summary, and draft it as for a name nothing declares"
-    ],
     "leaves, for a person a type is hidden from, what the same request without them leaves: $name": [
       "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: AI notes copied from a summary and read…",
       "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: a case summary and the answer beside it",
@@ -2071,6 +2135,16 @@
       "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: an agent run",
       "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: an agent run whose record was not kept",
       "a request with references no read gives back > leaves, for a person a type is hidden from, what the same request without them leaves: an export with a summary and its file"
+    ],
+    "send no part of the instructions for a case summary, and draft it as for a name nothing declares": [
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions for a case summary, and draft it as for a name nothing declares"
+    ],
+    "send no part of the instructions, and give for %s the answer and the stored turn of a name nothing declares": [
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a sentence the answer and the stored turn of a name nothing declares",
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a list label the answer and the stored turn of a name nothing declares",
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a list item the answer and the stored turn of a name nothing declares",
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a table cell the answer and the stored turn of a name nothing declares",
+      "instructions of the operator that name a type hidden from the person, and a draft that uses its name > send no part of the instructions, and give for a table column the answer and the stored turn of a name nothing declares"
     ]
   },
   "services/api/src/profile/ee-ask-questions.test.ts": {
