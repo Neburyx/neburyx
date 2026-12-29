@@ -427,10 +427,14 @@ function endingOf(notes: TurnNotes, answer: AssistantTurnAnswer): Ending {
   }
 }
 
-/** The code of what ended a turn: of a refusal of the extension, or of the application's own where it says the source cannot be served. */
+/** The application's own codes a turn's event names. Whatever else an error holds as its code is not passed on. */
+const APPLICATION_CODES = ['SOURCE_UNAVAILABLE', 'NOT_FOUND'];
+
+/** The code of what ended a turn: of a refusal of the extension, or one of the application's own codes above. */
 const failureCodeOf = (error: unknown): string | undefined => {
   if (error instanceof ExtensionRefusal) return error.code;
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'SOURCE_UNAVAILABLE' ? error.code : undefined;
+  const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+  return APPLICATION_CODES.find((known) => known === code);
 };
 
 const endingOfError = (error: unknown): Ending =>

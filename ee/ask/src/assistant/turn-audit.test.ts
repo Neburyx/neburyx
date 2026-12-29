@@ -232,6 +232,15 @@ describe('the closing event of the other outcomes', () => {
     expect(turn.paramsHash).toMatch(SHA);
   });
 
+  it.each([
+    ['NOT_FOUND', 'not-found'],
+    ['ECONNRESET', 'internal'],
+  ])('names the application\'s own code %s of a plain error as %s, and passes on no other code', async (code, failureKind) => {
+    const r = await rig({ reply: SHARED, runThrows: Object.assign(new Error(code), { code }) });
+    expect(await run(r)).toMatchObject({ error: { code } });
+    expect(turnOf(r.events).turn).toMatchObject({ route: 'ask', outcome: 'failed', failureKind });
+  });
+
   it('closes an error that is not a refusal as failed (internal), with the route, and rethrows it as it was', async () => {
     const r = await rig({ reply: SHARED, runThrows: new Error('boom') });
     expect(await run(r)).toMatchObject({ error: { message: 'boom' } });
