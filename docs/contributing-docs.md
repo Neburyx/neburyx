@@ -1,6 +1,6 @@
 # Working on the documentation
 
-The pages in `docs/` are also published as a website at <https://neburyx.github.io/neburyx/>. The pages are plain Markdown and read the same on GitHub and on the site. This page says how to preview the site and how it is deployed.
+The pages in `docs/` are also published as a website at <https://neburyx.com/neburyx/docs/>. The pages are plain Markdown and read the same on GitHub and on the site. This page says how to preview the site and how it is deployed.
 
 ## What is published
 
@@ -18,7 +18,7 @@ python3 -m venv /tmp/neburyx-docs-venv
 /tmp/neburyx-docs-venv/bin/mkdocs serve -f docs-site/mkdocs.yml
 ```
 
-Open <http://127.0.0.1:8000/neburyx/>. The page reloads when you save a file. To run what the deployment runs, the tests of the build hook and then the strict build, which fails on a broken link, a broken anchor or a page missing from the navigation:
+Open <http://127.0.0.1:8000/neburyx/docs/>. The page reloads when you save a file. To run what the deployment runs, the tests of the build hook and then the strict build, which fails on a broken link, a broken anchor or a page missing from the navigation:
 
 ```bash
 /tmp/neburyx-docs-venv/bin/python -m unittest discover -s docs-site/tests
@@ -31,6 +31,6 @@ The theme, Material for MkDocs, is in maintenance: its maintainers announce crit
 
 ## Deployment
 
-The deployment is automatic. A push to `main` that changes `docs/`, `README.md`, `docs-site/` or `.github/workflows/pages.yml` runs the workflow `Pages` (`.github/workflows/pages.yml`): it builds the site with the strict build and publishes it with GitHub Pages. The workflow can also be started by hand from the Actions tab. Nothing is published from any other branch. A build that fails publishes nothing and leaves the previous site in place.
+The deployment is automatic. A push to `main` that changes `docs/`, `README.md`, `docs-site/` or `.github/workflows/pages.yml` runs the workflow `Pages` (`.github/workflows/pages.yml`): it builds the site with the strict build and copies it into the folder `neburyx/docs/` of the repository `Neburyx/neburyx.github.io`, which GitHub Pages serves. The rest of that repository is the product website, which this workflow does not touch. The workflow can also be started by hand from the Actions tab. Nothing is published from any other branch. A build that fails publishes nothing and leaves the previous site in place.
 
-For the first deployment, the person who owns the repository sets Settings, Pages, Source to "GitHub Actions" once; no workflow can do that for them. The first run after that publishes the site.
+The workflow publishes only when the repository variable `DOCS_PUBLISH` is `on`. It needs the private half of a deploy key of `Neburyx/neburyx.github.io` with write access, saved as the Actions secret `DOCS_KEY`. The person who owns the repositories creates that key once. Keep Pages turned off in this repository: while it is on, it answers for every address under `/neburyx/` and hides the website.
