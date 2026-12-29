@@ -1264,3 +1264,58 @@ describe('an outside lookup of a source for which the record comes to hold other
     expect((await sendOf(rig, prepared.approvalToken)).statusCode).toBe(200);
   });
 });
+
+describe('an outside lookup decided after the grant on the source was lost', () => {
+  const granted: Principal = { ...LOCAL_IDENTITY.principal, ...grantedOn(true) };
+  const lost: Principal = { ...granted, grantsVersion: 2, grants: [] };
+  const RECORDS = [
+    ['are recorded as they were', (record: ReturnType<typeof changingRecord>) => record.restore()],
+    ['cannot be read', (record: ReturnType<typeof changingRecord>) => record.fail()],
+    ['are recorded as other rules', (record: ReturnType<typeof changingRecord>) => record.differ()],
+  ] as const;
+
+  /** An approval prepared while the grant was held, and the application as it is once the grant is gone and the record of the rules is changed. */
+  async function losing(change: (record: ReturnType<typeof changingRecord>) => void) {
+    reset();
+    let person = granted;
+    const record = changingRecord();
+    const rig = await started({ policy: revealingPolicy(), person: () => person, declaredTypesOf: declaredTypesIn(mapping, TEST_REFERENCE_KEYS.ruleVersion, record.read) });
+    const prepared = await prepare(rig);
+    person = lost;
+    change(record);
+    const [queued, reads] = [rig.queued.length, rig.executor.calls.length];
+    const done = () => {
+      expect(standin.requests).toEqual([]);
+      expect(rig.executor.calls).toHaveLength(reads);
+      expect(rig.durable.filter((event) => event.action === 'lookup.send')).toEqual([]);
+      return rig.queued.slice(queued).map((event) => [event.action, event.result]);
+    };
+    return { rig, prepared, done };
+  }
+
+  it.each(RECORDS)('is answered as approved for what has changed, and records the refused read, where the rules %s', async (_case, change) => {
+    const { rig, prepared, done } = await losing(change);
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-changed' }]);
+    expect(done()).toEqual([['entity.load', 'denied']]);
+    await rig.app.close();
+  });
+
+  it.each(RECORDS)('is expired where its time has passed, and records the approval as expired, where the rules %s', async (_case, change) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { rig, prepared, done } = await losing(change);
+    vi.setSystemTime(Date.now() + (LOOKUP_APPROVAL_MINUTES + 1) * 60_000);
+    const response = await sendOf(rig, prepared.approvalToken, { mask: false });
+    expect([response.statusCode, errorOf(response).details]).toEqual([409, { reason: 'lookup-approval-expired', approvalMinutes: LOOKUP_APPROVAL_MINUTES }]);
+    expect(done()).toEqual([['lookup.approval', 'refused']]);
+    await rig.app.close();
+  });
+
+  it.each(RECORDS)('is denied by the person as before, where the rules %s', async (_case, change) => {
+    const { rig, prepared, done } = await losing(change);
+    const response = await rig.app.inject({ method: 'POST', url: '/v1/lookup/deny', payload: { approvalToken: prepared.approvalToken } });
+    expect(response.statusCode).toBeLessThan(300);
+    expect(done()).toEqual([['lookup.approval', 'refused']]);
+    await rig.app.close();
+  });
+});
