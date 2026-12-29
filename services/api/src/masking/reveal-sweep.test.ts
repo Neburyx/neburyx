@@ -1,11 +1,16 @@
+import { rmSync } from 'node:fs';
+import { REVEAL_MARKER_HEADER } from '@neburyx/contracts';
 import { createRolePolicy } from '@neburyx/ee-policy';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { communitySeams } from '../seams/community-seams.js';
 import type { AuditEvent, AuditSink, PolicyProvider, Principal, Seams } from '../seams/seams.js';
 import { NO_DEGREE_VERDICTS } from '../source-test/usability.js';
+import { DONE, ROUTE_TO_W1 } from '../testing/ai-delivery-paths.js';
+import { startDeliveryRig } from '../testing/ai-delivery-rig.js';
+import { exportWebRoot } from '../testing/export-rig.js';
 import { FUZZ_ENTITIES, FUZZ_SOURCE, FUZZ_TEXT, FUZZ_TIGHT_SOURCE, FUZZ_TWIN_SOURCE, fuzzMappingOf, respond, startFuzzRig } from '../testing/fuzz-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
-import { maskingPolicy } from '../testing/masking-policy.js';
+import { grantedOn, maskingPolicy, revealingPolicy } from '../testing/masking-policy.js';
 import { READ_CASES, SENTINEL_PII, sentinelsIn, withSentinels } from '../testing/masking-sweep.js';
 import { MASKED_ROUTES, SOURCE_FROM } from './floor.js';
 import { SENSITIVE_ACCESS_ACTION } from './reveal.js';
@@ -56,6 +61,8 @@ async function appFor(person: Principal | (() => Principal), policy: PolicyProvi
 }
 
 const outcome = ({ code, marked, body }: { readonly code: string; readonly marked: number; readonly body: string }) => ({ code, marked, bullets: body.includes('•') });
+
+afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
 describe('every read of a source, by a person who may reveal on it', () => {
   it('answers an explicit reveal request as it answers a person no policy masks, after one event, and nothing else unmasked', async () => {
@@ -218,4 +225,63 @@ describe('the routes that take mask', () => {
     expect(Object.keys(SOURCE_FROM).sort()).toEqual(Object.keys(MASKED_ROUTES).sort());
     for (const [route, from] of Object.entries(SOURCE_FROM)) expect(from === 'body', route).toBe(MASKED_ROUTES[route] === 'body' && !['approval', 'pattern', 'investigation', 'body-investigation'].includes(from));
   });
+});
+
+describe('the copies made under a reveal, once the grant that permitted it is gone', () => {
+  const VALUE = 'Zed Marker';
+  const sentence = (cite: string) => `{"sentences":[{"text":"Widget ${VALUE} W-1 is listed.","cites":["${cite}"]}]}`;
+
+  it('each held a value while the grant stood, none gives one afterwards, and no log line or event ever held one', async () => {
+    let person: Principal = { ...LOCAL_PRINCIPAL, ...grantedOn(true) };
+    const events: AuditEvent[] = [];
+    const lines: string[] = [];
+    const sink: AuditSink = { record: (event) => Promise.resolve(void events.push(event)) };
+    const principals = { resolve: () => Promise.resolve(person), current: () => Promise.resolve(person), again: () => Promise.resolve(person) };
+    const rig = await startDeliveryRig({ sink }, { policy: revealingPolicy(), principals, auditMember: sink, name: (id) => `${VALUE} ${id}`, logLines: lines, gateLogLines: lines });
+    const marker = { [REVEAL_MARKER_HEADER]: '6f1c3a52-9d2e-4a58-9a57-0f4a1c2b3d4e' };
+    const ask = (url: string) => rig.app.inject({ method: 'GET', url, headers: marker });
+
+    // each copy is made with the values: a turn of the assistant, an export file and its stored reply, a drafted summary, its stored reply and the notes it is saved to
+    rig.stub.script(ROUTE_TO_W1, DONE, sentence('r1'));
+    const turn = await rig.turn('Which of these is listed?', { mask: false });
+    expect(turn.statusCode, turn.body).toBe(200);
+    await rig.threadWritten(1);
+    const exportAgain = () => rig.post(`/v1/investigations/${rig.investigationId}/exports`, { kind: 'view', format: 'json', entities: [{ sourceId: 'demo', entityType: 'widget', stableId: 'W-1' }], mask: false }, { 'idempotency-key': 'reveal-copies-export' });
+    const made = await exportAgain();
+    expect(made.statusCode, made.body).toBe(201);
+    rig.stub.script(sentence('n1'));
+    const draftAgain = () => rig.summary('reveal-copies-summary');
+    const { summaryToken } = (await draftAgain()).json<{ readonly summaryToken: string }>();
+    const download = `/v1/exports/${made.json<{ readonly id: string }>().id}/download`;
+    expect((await rig.copy(summaryToken, 1, { mask: false })).statusCode).toBe(200);
+
+    const copies = {
+      thread: () => ask(`${rig.threadUrl}?mask=false`),
+      exportFile: () => ask(`${download}?mask=false`),
+      exportReply: exportAgain,
+      summaryReply: draftAgain,
+      copyToNotes: () => rig.copy(summaryToken, 2, { mask: false }),
+      notes: () => ask(rig.notesUrl),
+    };
+    const answers = async () => {
+      const found: Record<string, readonly [number, 'with a value' | 'without']> = {};
+      for (const [name, read] of Object.entries(copies)) {
+        const answer = await read();
+        found[name] = [answer.statusCode, answer.body.includes(VALUE) ? 'with a value' : 'without'];
+      }
+      return found;
+    };
+
+    // the reply to an export names the file and holds nothing of it
+    expect(await answers()).toEqual({ thread: [200, 'with a value'], exportFile: [200, 'with a value'], exportReply: [201, 'without'], summaryReply: [200, 'with a value'], copyToNotes: [200, 'without'], notes: [200, 'with a value'] });
+    person = { ...LOCAL_PRINCIPAL, ...grantedOn(false), grantsVersion: 2 };
+    expect(await answers()).toEqual({ thread: [200, 'without'], exportFile: [403, 'without'], exportReply: [409, 'without'], summaryReply: [409, 'without'], copyToNotes: [403, 'without'], notes: [200, 'without'] });
+
+    await rig.stop();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(events.map((event) => event.action)).toContain('sensitive.access');
+    expect(JSON.stringify([lines, events, rig.events])).not.toContain(VALUE);
+    // the record of a model call keeps what was sent, values included: no route reads it, and it leaves with the retention period
+    expect(JSON.stringify([rig.turnRuns, rig.summaryRuns])).toContain(VALUE);
+  }, 60_000);
 });

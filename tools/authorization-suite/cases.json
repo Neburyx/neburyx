@@ -1815,6 +1815,11 @@
       "the mapping of the insurance-claims pack, for a person the policy masks > shows the viewer every entity with a marked field, and no marked value"
     ]
   },
+  "services/api/src/masking/reveal-sweep.test.ts": {
+    "each held a value while the grant stood, none gives one afterwards, and no log line or event ever held one": [
+      "the copies made under a reveal, once the grant that permitted it is gone > each held a value while the grant stood, none gives one afterwards, and no log line or event ever held one"
+    ]
+  },
   "services/api/src/masking/reveal.test.ts": {
     "is masked with %s": [
       "a gate read that says mask: false > is masked with a copy of the person who was permitted",

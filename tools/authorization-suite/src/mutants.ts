@@ -3970,6 +3970,26 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-reply-made-with-values-is-sent-again',
+    // the two things that hold a stored reply back from a person who no longer may reveal: the request's fingerprint, which counts that the policy masks them now, and the version of their access
+    edits: [{
+      file: 'services/api/src/masking/floor.ts',
+      find: 'return raised === undefined ? request.body : { underMaskingPolicy: raised.body ?? null };',
+      replace: 'return raised === undefined ? request.body : raised.body;',
+    }, {
+      file: 'services/api/src/exports/idempotency.ts',
+      find: "if (started.policyVersion !== policyVersion) throw new AppError('CONFLICT');",
+      replace: '',
+    }],
+    cases: [{
+      path: 'exports',
+      file: 'services/api/src/masking/reveal-sweep.test.ts',
+      suite: 'the copies made under a reveal, once the grant that permitted it is gone',
+      title: 'each held a value while the grant stood, none gives one afterwards, and no log line or event ever held one',
+      failure: 'expected { thread: [ 200,',
+    }],
+  },
+  {
     id: 'a-replay-outlives-the-pattern',
     edits: [{
       file: 'services/api/src/patterns/saved-run-service.ts',

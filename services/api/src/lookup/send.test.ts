@@ -189,6 +189,8 @@ describe('an outside lookup of a person who may reveal on the source', () => {
     expect((await sendOf(rig, prepared.approvalToken, { mask: false })).statusCode).toBe(200);
     expect(standin.requests.map((request) => request.body)).toEqual([BODY]);
     expect(revealsIn(rig.durable)).toEqual(['success', 'success']);
+    expect(rig.lines.length).toBeGreaterThan(0);
+    expect(JSON.stringify([rig.lines, rig.durable, rig.queued])).not.toContain(NAME);
   });
 
   it.each([

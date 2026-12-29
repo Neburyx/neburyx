@@ -450,6 +450,7 @@ that skips itself as it runs is listed, and is found by the run.
 | exports | masked values | `services/api/src/exports/export-masking.test.ts` | is the masked file whatever was asked |
 | exports | masked values | `services/api/src/exports/export-masking.test.ts` | is not handed to a person the policy now masks |
 | exports | masked values | `services/api/src/masking/sweep.test.ts` | every file an export writes, and every answer about it |
+| exports | masked values | `services/api/src/masking/reveal-sweep.test.ts` | each held a value while the grant stood, none gives one afterwards, and no log line or event ever held one |
 | exports | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once masking begins: $name |
 | exports | access changed since | `services/api/src/exports/changing-view-reading.test.ts` | is refused once a type becomes hidden: $name |
 | exports | access changed since | `services/api/src/exports/export-routes.test.ts` | answers %s, and sends no stored answer |
