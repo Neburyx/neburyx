@@ -15,6 +15,7 @@ import { runCli } from '../testing/cli.js';
 import { plainNode } from '../testing/entity-fixtures.js';
 import { rows } from '../testing/database.js';
 import { TestExecutor, rowsOf } from '../testing/gate.js';
+import { ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { startPostgres, type TestPostgres } from '../testing/postgres.js';
 import { testSourceGate } from '../testing/source-gate.js';
@@ -32,7 +33,7 @@ const sourceOf = (id: string) => baseSource({ id, uri: `neo4j+s://${id}.example.
 const sources = ['demo', 'secret'].map(sourceOf);
 const mapping = parseMapping(fileOf(...sources), 'neburyx.yaml');
 const withRetired = parseMapping(fileOf(...sources, sourceOf('retired')), 'neburyx.yaml');
-const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKS']) });
+const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['LINKS']), ruleDigestOf: ruleDigestForTest });
 
 let postgres: TestPostgres;
 const stores: AppStore[] = [];
