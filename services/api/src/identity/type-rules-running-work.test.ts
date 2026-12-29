@@ -1,7 +1,9 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { entityViewKey, EXTENSION_STREAM_MEDIA_TYPE, type AuditEvent, type EvidencePackStore } from '@neburyx/contracts';
 import { createCaptureRoute, createPackDownloadRoute, createPackReadRoute } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
@@ -20,7 +22,7 @@ import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 import { makeAskFolder, removeAskFolders } from '../testing/ask-folder.js';
 import { typologyFile } from '../testing/assistant-turns.js';
 import { changingRecord, DISTURBED, disturbingEachRead } from '../testing/changing-record.js';
-import { el, exportMapping, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { el, exportMapping, exportWebRoot, startExportRig, type ExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL, TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { parseMapping } from '../mapping/load.js';
 import type { ReadRecordedRules } from '../type-rules/against-record.js';
@@ -383,6 +385,82 @@ describe('a file handed over before a rule was added', () => {
       expect(pack.json()).toMatchObject({ error: { code: 'ACCESS_DENIED', details: { reason: 'pack-access-changed' } } });
     }
     await after.stop();
+  });
+});
+
+/** A count kept on the node of what it was made from, which the mapping declares as its degree over that relationship type. */
+const KEPT_DEGREE = { degree: [{ type: 'MADE_FROM', direction: 'out', property: 'madeCount' }], filterable: ['madeCount'] };
+const COUNT = '4182';
+
+describe('a file holding a degree figure, made before a rule hid what the figure counts', () => {
+  /** Makes a JSON view export and an evidence pack with no rule, then gives every way of asking the next start for them again. */
+  async function handedOver(second: ExportRigOptions, next: ExportRigOptions) {
+    const appStore = memoryAppStore();
+    const packs = createStubEvidencePackStore();
+    const sink = { record: async () => undefined };
+    const current = () => ({ ready: true as const, store: packs, signer: testSigner });
+    const deps = { current, durable: () => sink, logger: () => undefined };
+    const exportDirectory = mkdtempSync(join(tmpdir(), 'nbx-kept-figure-'));
+    const startedWith = (rules: ExportRigOptions) =>
+      startExportRig({
+        store: appStore,
+        exportDirectory,
+        widgetMapping: KEPT_DEGREE,
+        widgetProps: () => ({ madeCount: Number(COUNT) }),
+        previewOn: true,
+        principal: () => ({ role: 'investigator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }),
+        extension: { name: 'evidence', routeGroups: [{ routes: [createCaptureRoute({ current, audit: () => sink }), createPackReadRoute(deps), createPackDownloadRoute(deps)] }] },
+        ...second,
+        ...rules,
+      });
+    const before = await startedWith({ shippedPolicy: true });
+    const investigation = await before.open();
+    const keys = { export: before.newKey(), pack: before.newKey() };
+    const captureOn = (rig: ExportRig) => rig.app.inject({ method: 'POST', url: `/v1/investigations/${investigation.id}/evidence-packs`, headers: { 'content-type': 'application/json', 'idempotency-key': keys.pack }, payload: { entities: [entity], edges: [] } });
+    const made = await before.create(investigation.id, VIEW_EXPORT, keys.export);
+    const captured = await captureOn(before);
+    const exportId = made.json<{ id: string }>().id;
+    const packUrl = `/v1/evidence-packs/${captured.json<{ packId: string }>().packId}`;
+    expect((await before.download(exportId)).body).toContain(COUNT);
+    expect((await before.app.inject({ url: `${packUrl}/download` })).body).toContain(COUNT);
+    await before.stop();
+
+    const after = await startedWith(next);
+    const answers = {
+      exportState: await after.get(exportId),
+      exportReplay: await after.create(investigation.id, VIEW_EXPORT, keys.export),
+      packDetails: await after.app.inject({ url: packUrl }),
+      packReplay: await captureOn(after),
+      packDownload: await after.app.inject({ url: `${packUrl}/download` }),
+      exportDownload: await after.download(exportId),
+      exportReplayAfterDownload: await after.create(investigation.id, VIEW_EXPORT, keys.export),
+    };
+    await after.stop();
+    rmSync(exportDirectory, { recursive: true, force: true });
+    return answers;
+  }
+
+  it('gives neither the file nor the figure on any way back to them, under the rule recorded for the source', async () => {
+    const answers = await handedOver({}, { hiddenTypes: { investigator: { relationships: ['MADE_FROM'] } }, recordedRules: true });
+    for (const [name, answer] of Object.entries(answers)) expect(answer.body, name).not.toContain(COUNT);
+    expect(Object.fromEntries(Object.entries(answers).map(([name, answer]) => [name, [answer.statusCode, answer.json<{ error?: { code: string; details?: { reason?: string } } }>().error?.details?.reason ?? answer.json<{ error?: { code: string } }>().error?.code]]))).toEqual({
+      exportState: [403, 'access-changed'],
+      exportReplay: [409, 'CONFLICT'],
+      packDetails: [403, 'pack-access-changed'],
+      packReplay: [409, 'CONFLICT'],
+      packDownload: [403, 'pack-access-changed'],
+      exportDownload: [403, 'access-changed'],
+      exportReplayAfterDownload: [409, 'CONFLICT'],
+    });
+  });
+
+  it('refuses nothing when the rule added is on another source', async () => {
+    const onSecond = createRolePolicy({ typeRestrictionsOf: (sourceId) => (sourceId === 'second' ? { entityTypes: [], relationshipTypes: ['MADE_FROM'] } : undefined) });
+    const declaredTypesOf = declaredTypesIn(exportMapping({ widgetMapping: KEPT_DEGREE, secondSource: true }), TEST_REFERENCE_KEYS.ruleVersion);
+    const answers = await handedOver({ secondSource: true }, { policy: onSecond, declaredTypesOf });
+    expect(answers.exportDownload.body).toContain(COUNT);
+    expect(answers.packDownload.body).toContain(COUNT);
+    expect(Object.fromEntries(Object.entries(answers).map(([name, answer]) => [name, answer.statusCode]))).toEqual({ exportState: 200, exportReplay: 201, packDetails: 200, packReplay: 201, packDownload: 200, exportDownload: 200, exportReplayAfterDownload: 201 });
   });
 });
 

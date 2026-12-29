@@ -11,6 +11,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { redactItems } from '../gate/redact/index.js';
 import { createLogger } from '../logger.js';
 import { parseMapping } from '../mapping/load.js';
+import { effectiveRulesOf } from '../mapping/type-rules.js';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import { queuedAudit } from './queued-audit.js';
 import { communitySeams } from '../seams/community-seams.js';
@@ -126,6 +127,8 @@ export interface ExportRigOptions {
   readonly hiddenTypes?: Json;
   /** The same policy over a file with no rule. */
   readonly shippedPolicy?: boolean;
+  /** With `hiddenTypes`: the record of the rules holds those of the file, and each decision asks it. */
+  readonly recordedRules?: boolean;
   readonly deny?: () => boolean;
   /** The policy of the application and its gate, in place of the one that only allows or denies. */
   readonly policy?: PolicyProvider;
@@ -143,6 +146,8 @@ export interface ExportRigOptions {
   readonly grantsVersion?: () => number;
   /** The database the source of the mapping names, which is part of its identity: two rigs of different databases are one source that was re-pointed. */
   readonly database?: string;
+  /** Where the export files are kept, in place of a directory of the rig's own: with `store`, a second start finds the files of the first. The test removes it. */
+  readonly exportDirectory?: string;
   /** The store of the application, in place of the one in memory: two rigs over one store are two starts of the application over one database. */
   readonly store?: AppStore;
   readonly hideNode?: string;
@@ -189,7 +194,8 @@ let sequence = 0;
 
 export async function startExportRig(options: ExportRigOptions = {}) {
   const mapping = exportMapping({ ...(options.database === undefined ? {} : { database: options.database }), ...(options.widgetMapping === undefined ? {} : { widgetMapping: options.widgetMapping }), ...(options.gadgetMapping === undefined ? {} : { gadgetMapping: options.gadgetMapping }), ...(options.linkMapping === undefined ? {} : { linkMapping: options.linkMapping }), ...(options.synthetic === undefined ? {} : { synthetic: options.synthetic }), ...(options.descriptions === undefined ? {} : { descriptions: options.descriptions }), ...(options.userConcurrency === undefined ? {} : { userConcurrency: options.userConcurrency }), ...(options.requestsPerMinute === undefined ? {} : { requestsPerMinute: options.requestsPerMinute }), ...(options.retention === undefined ? {} : { retention: options.retention }), ...(options.derived === undefined ? {} : { derived: options.derived }), ...(options.entities === undefined ? {} : { entities: options.entities }), ...(options.patterns === undefined ? {} : { patterns: options.patterns }), ...(options.secondSource === true ? { secondSource: true } : {}), ...(options.vault === true ? { vault: true } : {}), ...(options.moreEntities === undefined ? {} : { moreEntities: options.moreEntities }), ...(options.moreRelationships === undefined ? {} : { moreRelationships: options.moreRelationships }), ...(options.hiddenTypes === undefined ? {} : { hiddenTypes: options.hiddenTypes }) });
-  const ruled = options.hiddenTypes === undefined && options.shippedPolicy !== true ? undefined : fileRules(mapping);
+  const record = options.recordedRules === true ? () => Promise.resolve({ rules: effectiveRulesOf(mapping), unreadable: new Set<string>() }) : undefined;
+  const ruled = options.hiddenTypes === undefined && options.shippedPolicy !== true ? undefined : fileRules(mapping, record);
   const declaredTypesOf = ruled?.declaredTypesOf ?? options.declaredTypesOf;
   const [source] = mapping.sources;
   if (source === undefined) throw new Error('the mapping has a source');
@@ -252,7 +258,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
     );
   const redact = options.hideNode !== undefined ? hidingRedact(options.hideNode, redactItems) : options.unexportableNode !== undefined ? forbidExport : undefined;
   const parts = testSourceGate(mapping, { executor, seams: { ...seams, policy: options.gatePolicy ?? seams.policy }, referenceKeys: TEST_REFERENCE_KEYS, ...(redact === undefined ? {} : { redact }), ...(options.fileQueries === undefined ? {} : { fileQueries: options.fileQueries }), ...(declaredTypesOf === undefined ? {} : { declaredTypesOf }), ...(options.gateLogLines === undefined ? {} : { logger: gateLoggerInto(options.gateLogLines) }) });
-  const directory = join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
+  const directory = options.exportDirectory ?? join(mkdtempSync(join(tmpdir(), 'nbx-export-rig-')), 'exports');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const files = createExportFileStore(directory);
   const memory = memoryAppStore();
@@ -294,7 +300,7 @@ export async function startExportRig(options: ExportRigOptions = {}) {
   const download = (id: string, mask?: boolean) => app.inject({ method: 'GET', url: `/v1/exports/${id}/download${mask === undefined ? '' : `?mask=${String(mask)}`}` });
   const stop = async () => {
     await app.close();
-    rmSync(directory, { recursive: true, force: true });
+    if (options.exportDirectory === undefined) rmSync(directory, { recursive: true, force: true });
   };
   // `store` stays the one in memory, whose extra members the tests of exports read; a store given in the options is the application's own
   return { app, store: memory, files, directory, events, executor, mapping, gate: parts.gate, open, create, get, download, newKey, stop };
