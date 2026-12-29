@@ -8,6 +8,7 @@ import { parseMapping } from '../mapping/load.js';
 import { DERIVED_RULE } from '../testing/derived-fixtures.js';
 import { baseSource, fileOf } from '../testing/mapping.js';
 import { changingPolicy, restrictingPolicy } from '../testing/hidden-types-fixtures.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { codeOf, DEFINITION, OTHER_IDENTITY, PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, patternApp, SHARED_PRESET, type PatternApp } from '../testing/saved-pattern-rig.js';
 
 const KEY = 'a-key-of-sixteen-characters';
@@ -406,6 +407,22 @@ describe('a repeated saved run by a person a type is hidden from', () => {
     expect([repeat.statusCode, codeOf(repeat)], repeat.body).toEqual([409, 'CONFLICT']);
     expect(reads(context)).toHaveLength(1);
     await free.app.close();
+    await context.app.close();
+  });
+});
+
+describe('a saved run replayed once the masking policy holds for the person', () => {
+  it('never hands back the answer stored without it, and reads nothing for the refusal', async () => {
+    const floor = { on: false };
+    const context = await started({ policy: maskingPolicy(() => floor.on) });
+    const id = await saved(context);
+    const asked = { anchor: ANCHOR, mask: true };
+    expect((await post(context, id, asked)).statusCode).toBe(200);
+    expect((await post(context, id, asked)).headers['idempotent-replay']).toBe('true');
+    floor.on = true;
+    const again = await post(context, id, asked);
+    expect({ status: again.statusCode, code: codeOf(again), replayed: again.headers['idempotent-replay'] }).toEqual({ status: 409, code: 'CONFLICT', replayed: undefined });
+    expect(reads(context)).toHaveLength(1);
     await context.app.close();
   });
 });

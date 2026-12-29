@@ -679,6 +679,22 @@ describe('a capture of a source found no longer readable once the pack is built'
   });
 });
 
+describe('a capture replayed once the masking policy holds for the person', () => {
+  it('never hands back the answer stored without it, and makes no second pack', async () => {
+    const floor = { on: false };
+    const { rig, store, capture } = await started({ rig: { policy: maskingPolicy(() => floor.on) } });
+    const investigation = await rig.open();
+    const asked = { ...view, mask: true };
+    expect((await capture(investigation.id, asked, 'capture-key-floor-00001')).statusCode).toBe(201);
+    expect((await capture(investigation.id, asked, 'capture-key-floor-00001')).headers['idempotent-replay']).toBe('true');
+    floor.on = true;
+    const again = await capture(investigation.id, asked, 'capture-key-floor-00001');
+    expect({ status: again.statusCode, code: errorOf(again).code, replayed: again.headers['idempotent-replay'] }).toEqual({ status: 409, code: 'CONFLICT', replayed: undefined });
+    expect((await store.list({ limit: 10 })).packs).toHaveLength(1);
+    await rig.stop();
+  });
+});
+
 describe('the capture handler on a cancel', () => {
   it('keeps no pack when the request is cancelled before the record is committed', async () => {
     const store = createStubEvidencePackStore();

@@ -1302,3 +1302,22 @@ describe('the routes of a run already started, under the access of now', () => {
     await rig.stop();
   });
 });
+
+describe('a start replayed once the masking policy holds for the person', () => {
+  it('never hands back the run stored without it, and starts no second run', async () => {
+    const floor = { on: false };
+    const rig = await agentRig({ policy: maskingPolicy(() => floor.on) });
+    const key = newKey();
+    const asked = { sourceId: SOURCE, selection: [W1], mask: true };
+    const first = await rig.start(asked, key);
+    expect(first.statusCode, first.body).toBe(200);
+    await rig.ended((first.json() as { runId: string }).runId);
+    expect((await rig.start(asked, key)).headers['idempotent-replay']).toBe('true');
+    floor.on = true;
+    const again = await rig.start(asked, key);
+    expectRefusal(again, 409, 'CONFLICT', false);
+    expect(again.headers['idempotent-replay']).toBeUndefined();
+    expect(rig.runCount()).toBe(1);
+    await rig.stop();
+  });
+});

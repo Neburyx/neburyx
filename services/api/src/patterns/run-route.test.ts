@@ -11,6 +11,7 @@ import type { AuditEvent, PolicyProvider, Principal, Seams } from '../seams/seam
 import { versionedPolicy } from '../testing/versioned-policy.js';
 import { DERIVED_RULE, hidingRedact } from '../testing/derived-fixtures.js';
 import { memoryAppStore } from '../testing/app-store.js';
+import { maskingPolicy } from '../testing/masking-policy.js';
 import { LOCAL_PRINCIPAL, TestExecutor } from '../testing/gate.js';
 import { linkedMappingOf } from '../testing/linked-entities-fixtures.js';
 import { PATTERN_ENTITIES, PATTERN_RELATIONSHIPS, noMatchRow, oneStepRow, patternMappingOf, plainMaker, plainRel } from '../testing/pattern-fixtures.js';
@@ -39,6 +40,8 @@ interface Options {
   readonly hide?: string;
   /** Who the application says the person is, decided on by the role policy. */
   readonly principals?: PrincipalResolver;
+  /** A policy in place of every other one. */
+  readonly policy?: PolicyProvider;
 }
 
 async function started(options: Options = {}) {
@@ -48,7 +51,7 @@ async function started(options: Options = {}) {
   const base = options.answer ?? ((call: ExecuteCall): Promise<ExecuteOutcome> => Promise.resolve({ status: 'rows', rows: call.templateId === 'pattern-count' ? [{ matches: 1, bounded: false, stopListed: false, supernodes: 0 }] : (options.rows ?? []) }));
   const executor = new TestExecutor(withSchema(() => schemaAnswer(onlineIndexesOf(source)), base));
   const defaults = communitySeams();
-  const policy: Seams['policy'] = options.principals !== undefined ? createRolePolicy() : options.grantsVersion !== undefined ? versionedPolicy(options.grantsVersion) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'withdrawn' }) };
+  const policy: Seams['policy'] = options.policy !== undefined ? options.policy : options.principals !== undefined ? createRolePolicy() : options.grantsVersion !== undefined ? versionedPolicy(options.grantsVersion) : options.deny === true ? { authorizeSource: () => Promise.resolve({ allowed: false, reason: 'no' }) } : options.authorize === undefined ? defaults.policy : { authorizeSource: () => Promise.resolve(options.authorize?.() === true ? { allowed: true } : { allowed: false, reason: 'withdrawn' }) };
   const audit = options.audit ?? defaults.audit;
   const readAudit = options.readAudit ?? audit;
   const seams = { ...defaults, policy, audit, readAudit, ...(options.principals === undefined ? {} : { principals: options.principals }) };
@@ -535,6 +538,21 @@ describe('an idempotent pattern run of a person a type is hidden from', () => {
     expect({ status: unrecorded.statusCode, code: codeOf(unrecorded) }).toEqual({ status: 503, code: 'AUDIT_UNAVAILABLE' });
     after.unrecorded = false;
     expect((await post(app, request())).headers['idempotent-replay']).toBe('true');
+    expect(reads(executor)).toHaveLength(1);
+    await app.close();
+  });
+});
+
+describe('a pattern run replayed once the masking policy holds for the person', () => {
+  it('never hands back the answer stored without it, and reads nothing for the refusal', async () => {
+    const floor = { on: false };
+    const { app, executor } = await started({ rows: [oneStepRow('W-1', 'W-2')], policy: maskingPolicy(() => floor.on) });
+    const asked = request({ mask: true });
+    expect((await post(app, asked)).statusCode).toBe(200);
+    expect((await post(app, asked)).headers['idempotent-replay']).toBe('true');
+    floor.on = true;
+    const again = await post(app, asked);
+    expect({ status: again.statusCode, code: codeOf(again), replayed: again.headers['idempotent-replay'] }).toEqual({ status: 409, code: 'CONFLICT', replayed: undefined });
     expect(reads(executor)).toHaveLength(1);
     await app.close();
   });
