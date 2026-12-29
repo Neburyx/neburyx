@@ -1971,7 +1971,7 @@ There is no command that changes a role. To change one, disable the account and 
 
 No page and no HTTP request of an administrator invites, disables or changes an account. A person changes only their own password and recovers their own account through a link.
 
-### Roles
+### What each role may do
 
 The three roles are `administrator`, `investigator` and `viewer` (`packages/contracts/src/me.ts`), shown as Administrator, Investigator and Viewer. A person with no role (`sso` only) is `null`.
 
@@ -2471,7 +2471,7 @@ There are 92 operations. `GET /healthz`, `GET /readyz`, `GET /v1/auth/sign-in`, 
 
 The tables match `packages/contracts/openapi.json` and the route registrations in `services/api/src/app.ts` and `ee/*/src`: 92 operations, none registered and missing from `openapi.json`, none in `openapi.json` and not registered. The purpose phrases are written from the route code.
 
-Columns. **Caller**: the `config: { permission }` the route declares in code. `public` means no signed-in person is needed; `principal` means the request resolves to a person first (see Permissions below). **Guards and notes**: what the code enforces beyond that. `If-Match` and `Idempotency-Key` are required where stated (missing or malformed: `INVALID_REQUEST`). `expectedVersion` is a body field. "Mounted when" says what turns a route on. Where people sign in, a source is read only with a grant for it ([grants](grants.md)), its `pii` values are masked, and a role hides the types a `hidden_types` rule names for it ([restricted types](#restricted-types)). What each role may do is the table under [Roles](#roles-1).
+Columns. **Caller**: the `config: { permission }` the route declares in code. `public` means no signed-in person is needed; `principal` means the request resolves to a person first (see Permissions below). **Guards and notes**: what the code enforces beyond that. `If-Match` and `Idempotency-Key` are required where stated (missing or malformed: `INVALID_REQUEST`). `expectedVersion` is a body field. "Mounted when" says what turns a route on. Where people sign in, a source is read only with a grant for it ([grants](grants.md)), its `pii` values are masked, and a role hides the types a `hidden_types` rule names for it ([restricted types](#restricted-types)). The role checks are the table under [What each role may do](#what-each-role-may-do).
 
 #### Health and session
 
@@ -2882,7 +2882,7 @@ Read limits (two reads per person, 32 per source, the wait for a slot) and the r
 
 #### Role limits in code
 
-The role checks are the table under [Roles](#roles-1). Nothing else in a route depends on the role; beyond the mask of `pii` values ([masking](#masking)) and the types a `hidden_types` rule hides ([restricted types](#restricted-types)), roles do not limit which data a person reads.
+The role checks are the table under [What each role may do](#what-each-role-may-do). Nothing else in a route depends on the role; beyond the mask of `pii` values ([masking](#masking)) and the types a `hidden_types` rule hides ([restricted types](#restricted-types)), roles do not limit which data a person reads.
 
 #### Streaming
 
