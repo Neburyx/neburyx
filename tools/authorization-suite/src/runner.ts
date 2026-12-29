@@ -317,8 +317,13 @@ export async function runMutants(mutants: readonly Mutant[], options: Options): 
       for (let mutant = waiting.shift(); mutant !== undefined; mutant = waiting.shift()) {
         log(`applying ${mutant.id}`);
         const started = performance.now();
-        const ran = await run(mutant.cases, mutant, options);
-        outcomes.set(mutant.id, judge(mutant, ran, (performance.now() - started) / 1000));
+        try {
+          const ran = await run(mutant.cases, mutant, options);
+          outcomes.set(mutant.id, judge(mutant, ran, (performance.now() - started) / 1000));
+        } catch (error) {
+          options.signal?.throwIfAborted();
+          outcomes.set(mutant.id, { id: mutant.id, status: 'error', notes: [error instanceof Error ? error.message : String(error)] });
+        }
       }
     };
     await Promise.all(Array.from({ length: Math.max(1, options.jobs ?? 1) }, takeInTurn));

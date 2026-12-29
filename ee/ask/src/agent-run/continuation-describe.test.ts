@@ -1,5 +1,5 @@
 import { AGENT_PATTERN_LABEL_MAX, ExtensionRefusal, agentRunContinuationResponseSchema, type AuditEvent, type AuditSink, type ExtensionRequest, type PackPatternList } from '@neburyx/contracts';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveRecordScope } from '../compose-agent.js';
 import { createAgentRunContinuationRoute, createAgentRunDecisionRoute } from './continuation.js';
 import { createAgentRuns, type AgentRunDeps, type ScopeResolution, type StartRequest } from './lifecycle.js';
@@ -90,7 +90,7 @@ async function refusalOf(promise: Promise<unknown>): Promise<{ code: string; rea
     if (error instanceof ExtensionRefusal) return { code: error.code, reason: error.reason, message: error.message };
     throw error;
   }
-  throw new Error('the route did not refuse');
+  return assert.fail('the route did not refuse');
 }
 
 /** Starts a run whose plan reads once and then waits on a heavy pattern call at position 1, and holds there until the test ends it. */

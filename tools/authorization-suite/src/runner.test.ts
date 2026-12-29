@@ -60,6 +60,12 @@ describe('a run of the mutants', () => {
     expect(outcomes.map((outcome) => outcome.status)).toEqual(['error', 'caught', 'caught']);
   });
 
+  it('answers a run that cannot be started as the error of its mutant, and runs the others', async () => {
+    const tooLong = guard(`if (!mayRead(grant)) return 404; /* ${'x'.repeat(2_000_000)} */`, { id: 'too-long' });
+    const outcomes = await runMutants([tooLong, grantMutant], { repository: fixture.repository });
+    expect(outcomes.map((outcome) => [outcome.id, outcome.status])).toEqual([['too-long', 'error'], [grantMutant.id, 'caught']]);
+  });
+
   it('runs a few at once where the machine has the cores for it, and one where it has not', () => {
     expect([4, 8, 18, 64].map((cores) => jobsOf(undefined, cores))).toEqual([1, 2, 4, 4]);
     expect(jobsOf('7', 4)).toBe(7);

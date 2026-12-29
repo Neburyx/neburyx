@@ -6932,10 +6932,10 @@ export const mutants: readonly Mutant[] = [
     }, {
       path: 'expand',
       file: 'services/api/src/identity/type-rules-reads.test.ts',
-      suite: 'a read or a listing of a restricted person',
-      title: 'holds nothing hidden in a filtered expansion and its count',
-      declared: 'holds nothing hidden in $name',
-      failure: '"pageSize":25,"nodes":[',
+      suite: 'a restricted person over a source that holds what the rule hides, and over one that holds nothing of it',
+      title: 'is answered a filtered expansion and its count alike, its counts and pages included',
+      declared: 'is answered $name alike, its counts and pages included',
+      failure: 'expected { status: 200, body: \'{"ref":{"sourceId":"demo","entityType":"person","stableId":"p1"},"pageSize":25',
     }, {
       path: 'entity-and-edge-reads',
       file: 'services/api/src/identity/type-rules-reads.test.ts',
@@ -6952,20 +6952,11 @@ export const mutants: readonly Mutant[] = [
       failure: '"derived":{"ruleId":"through-vault"',
     }, {
       path: 'listings',
-      concerns: ['derived links'],
       file: 'services/api/src/identity/type-rules-reads.test.ts',
       suite: 'a read or a listing of a restricted person',
       title: 'holds nothing hidden in the source profile',
       declared: 'holds nothing hidden in $name',
       failure: '"vocabulary":{"caseRef":null},"entityTypes":[',
-    }, {
-      path: 'listings',
-      concerns: ['counts'],
-      file: 'services/api/src/identity/type-rules-reads.test.ts',
-      suite: 'a read or a listing of a restricted person',
-      title: 'holds nothing hidden in the source list',
-      declared: 'holds nothing hidden in $name',
-      failure: 'expected \'{"items":[{"id":"demo","alias":"demo","state":"connected"',
     }, {
       path: 'signed-and-deep-links',
       file: 'services/api/src/identity/signed-links.integration.test.ts',
@@ -7216,6 +7207,13 @@ export const mutants: readonly Mutant[] = [
       title: 'refuses confirm under another role as no longer valid, with nothing read and the row left unused',
       declared: 'refuses %s under %s as no longer valid, with nothing read and the row left unused',
       failure: 'expected { status: \'answered\', route: \'ask\',',
+    }, {
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/assistant/follow-up.test.ts',
+      suite: 'choosing a candidate',
+      title: 'refuses a choice offered before a rule that hides a type it does not name, with nothing read or asked of the model',
+      declared: 'refuses a choice offered before a rule that hides %s, with nothing read or asked of the model',
+      failure: 'expected { status: \'answered\', route: \'ask\',',
     }],
   },
   {
@@ -7232,6 +7230,65 @@ export const mutants: readonly Mutant[] = [
       title: 'gives no model call any of its sentences, now under pv-2',
       declared: 'gives no model call any of its sentences, now under %s',
       failure: 'expected { status: \'answered\', route: \'view\',',
+    }, {
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/case-summary/copy-route.test.ts',
+      suite: 'copy to notes',
+      title: 'refuses a token that is from another policy version with ACCESS_DENIED and stores nothing',
+      declared: 'refuses a token that is %s with ACCESS_DENIED and stores nothing',
+      failure: 'expected { answered: { copied: 1, notCopied: 1, alreadyCopied: false,',
+    }, {
+      path: 'assistant-and-summary',
+      file: 'ee/ask/src/case-summary/export-render.test.ts',
+      suite: 'the summary section of an export',
+      title: 'answers the one refusal for a token of another person, another policy version, another investigation or no token at all',
+      failure: 'expected { status: \'ok\', section: { label: \'AI-drafted\'',
+    }],
+  },
+  {
+    id: 'the-status-of-a-run-gives-figures-under-other-access',
+    edits: [{
+      file: 'ee/ask/src/agent-run/status.ts',
+      find: 'current !== undefined && current.policyVersion === row.policyVersion && ',
+      replace: 'current !== undefined && ',
+    }, {
+      file: 'ee/ask/src/agent-run/status.ts',
+      find: 'const figures = current?.policyVersion === row.policyVersion && ',
+      replace: 'const figures = current !== undefined && ',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/run-status.test.ts',
+      suite: 'the status of a run when the access it was made under no longer holds',
+      title: 'answers no figure for a run made under another version of the access, one made with no sign-in among them',
+      failure: 'state: \'limit-reached\', cause: \'reads\', partial: true',
+    }, {
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/run-status.test.ts',
+      suite: 'the status of a run, for the person who started it and no other',
+      title: 'withholds the counts of a step, with no sign, when the policy, the mapping or the mask no longer matches',
+      failure: 'to not have property "count"',
+    }],
+  },
+  {
+    id: 'a-waiting-step-is-offered-under-other-access',
+    edits: [{
+      file: 'ee/ask/src/agent-run/continuation.ts',
+      find: 'scope.policyVersion !== row.policyVersion || ',
+      replace: '',
+    }],
+    cases: [{
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/continuation-describe.test.ts',
+      suite: 'the waiting step of a run, described to its owner (failure cases first)',
+      title: 'gives no description and no count when the source is no longer readable or a binding changed: SOURCE_UNAVAILABLE or CONTINUATION_UNAVAILABLE, one case per binding',
+      failure: 'the route did not refuse',
+    }, {
+      path: 'agent-runs-lists-and-notes',
+      file: 'ee/ask/src/agent-run/continuation-refuse.test.ts',
+      suite: 'a decision on a waiting step refused (failure cases first)',
+      title: 'refuses a confirm or a decline when one binding changed, without deciding or reading, records the refusal and ends the run access-lost on the copy that owns it',
+      failure: 'the route did not refuse',
     }],
   },
 ];

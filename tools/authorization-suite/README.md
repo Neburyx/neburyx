@@ -39,6 +39,9 @@ suite also fails on an operation of the contract that the list leaves out.
 Sharing an investigation with another person is not built, so what a share shows has no case yet. A test fails when a
 route or a table of shares appears.
 
+No concern is named for the record of a read, so a case that shows a read is recorded before it is answered is listed
+under the concern whose answer it records: oversight's are under `source grant`.
+
 ## The cases on a real Neo4j Enterprise server
 
 ```bash
@@ -74,12 +77,12 @@ pnpm test:authorization:mutants search
 A run can be split: `--shard=2/3` runs the second of three shares, in which the mutants are dealt in turn, so the shares
 together run each mutant once. CI runs six shards side by side.
 
-Within one run, mutants are applied several at a time where the machine has the cores for it: one for every four cores,
-at most four. `--jobs=1` runs them one after another. The last line says how long the run took and how many ran at once.
-
 ```bash
 pnpm test:authorization:mutants --shard=2/3
 ```
+
+Within one run, mutants are applied several at a time where the machine has the cores for it: one for every four cores,
+at most four. `--jobs=1` runs them one after another. The last line says how long the run took and how many ran at once.
 
 The command exits 0 only when every mutant that ran is caught.
 
@@ -184,7 +187,7 @@ that skips itself as it runs is listed, and is found by the run.
 | expand | counts | `services/api/src/graph/expand-hidden-types.test.ts` | refuses a hidden label on the anchor and on every neighbor of %s, before its order and limit |
 | expand | counts | `services/api/src/masking/counts.test.ts` | refuses an expansion %s by a masked property before any read, a count and a degree read included |
 | expand | counts | `services/api/src/graph/changing-view-reads.test.ts` | refuses %s as changed at every later decision, and mixes no statement of the two views |
-| expand | counts | `services/api/src/identity/type-rules-reads.test.ts` | holds nothing hidden in $name |
+| expand | counts | `services/api/src/identity/type-rules-reads.test.ts` | is answered $name alike, its counts and pages included |
 | expand | masked values | `services/api/src/masking/floor.test.ts` | reaches the handler of %s with the mask on, whether it was sent off, on or not at all |
 | expand | masked values | `services/api/src/graph/changing-view-reads.test.ts` | is answered an expansion and a degree preview, both masked |
 | expand | masked values | `services/api/src/gate/expand-keyed.test.ts` | does not refuse a masked request that pages keyed neighbors, and shows no raw value |
@@ -400,7 +403,6 @@ that skips itself as it runs is listed, and is found by the run.
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | leaves out every finding, verdict and count of what they may not see, and stores all of it |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | makes each degree verdict of the relationships they may see, and never calls nothing a pass |
 | listings | counts | `services/api/src/registry/hidden-source-list.test.ts` | writes the state reason again from the findings they may see, counting no other |
-| listings | counts | `services/api/src/identity/type-rules-reads.test.ts` | holds nothing hidden in $name |
 | listings | masked values | `services/api/src/registry/summary-demo-case.test.ts` | carries the token, never the value, for a keyed type, readable for that source and type only |
 | listings | access changed since | `services/api/src/registry/sources.test.ts` | follows the policy from one request to the next |
 | listings | access changed since | `services/api/src/registry/readable-descriptions.test.ts` | is answered 304 to a person who may read the source and sends it back, and not once they may not |
@@ -635,6 +637,9 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | access changed since | `services/api/src/profile/ee-thread-check.test.ts` | is CONFLICT where the access changes while the thread is checked |
 | assistant-and-summary | access changed since | `services/api/src/investigations/stored-check.test.ts` | is CONFLICT where the decision allows other things than the copies were judged under |
 | assistant-and-summary | access changed since | `services/api/src/investigations/stored-check.test.ts` | is CONFLICT where the decision changes to %s between its two decisions |
+| assistant-and-summary | access changed since | `ee/ask/src/assistant/follow-up.test.ts` | refuses a choice offered before a rule that hides %s, with nothing read or asked of the model |
+| assistant-and-summary | access changed since | `ee/ask/src/case-summary/copy-route.test.ts` | refuses a token that is %s with ACCESS_DENIED and stores nothing |
+| assistant-and-summary | access changed since | `ee/ask/src/case-summary/export-render.test.ts` | answers the one refusal for a token of another person, another policy version, another investigation or no token at all |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | starts no run |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/record-masking.test.ts` | is not available where %s |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing |
@@ -682,6 +687,10 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/saved-list-lifecycle.test.ts` | answers the same not found when access is lost while the references are read, after one read and with no part of the list |
 | agent-runs-lists-and-notes | access changed since | `services/api/src/profile/ee-notes.test.ts` | sends no sentence of a source since %s and reads nothing of what stands there now |
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/case-summary/notes-rebuild.test.ts` | shows no sentence of an entry %s |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/run-status.test.ts` | answers no figure for a run made under another version of the access, one made with no sign-in among them |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/run-status.test.ts` | withholds the counts of a step, with no sign, when the policy, the mapping or the mask no longer matches |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/continuation-describe.test.ts` | gives no description and no count when the source is no longer readable or a binding changed: SOURCE_UNAVAILABLE or CONTINUATION_UNAVAILABLE, one case per binding |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/continuation-refuse.test.ts` | refuses a confirm or a decline when one binding changed, without deciding or reading, records the refusal and ends the run access-lost on the copy that owns it |
 | saved-work | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what work saved before it was hidden now answers |
 | saved-work | source grant | `services/api/src/investigations/saved-work-grant.test.ts` | answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal |
 | saved-work | source grant | `services/api/src/investigations/investigation-list.test.ts` | leaves out the rows of a source the policy refuses, writes no audit event and reads no source |

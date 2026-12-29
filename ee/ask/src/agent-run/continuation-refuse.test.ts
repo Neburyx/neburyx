@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 describe('a decision on a waiting step refused (failure cases first)', () => {
-  it('refuses a confirm or a decline when one binding changed, without deciding or reading, records the refusal and ends the run access-lost on the owner\'s copy', async () => {
+  it('refuses a confirm or a decline when one binding changed, without deciding or reading, records the refusal and ends the run access-lost on the copy that owns it', async () => {
     for (const [name, scope] of CHANGED) {
       for (const decision of ['confirm', 'decline'] as const) {
         const r = await rigWith();

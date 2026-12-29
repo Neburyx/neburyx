@@ -28,12 +28,20 @@
       "the list of a run read by a person from whom a type is hidden > shows no source, finding or work figure where every key is read, and keeps the states, the read and the fixed figures"
     ]
   },
+  "ee/ask/src/agent-run/continuation-describe.test.ts": {
+    "gives no description and no count when the source is no longer readable or a binding changed: SOURCE_UNAVAILABLE or CONTINUATION_UNAVAILABLE, one case per binding": [
+      "the waiting step of a run, described to its owner (failure cases first) > gives no description and no count when the source is no longer readable or a binding changed: SOURCE_UNAVAILABLE or CONTINUATION_UNAVAILABLE, one case per binding"
+    ]
+  },
   "ee/ask/src/agent-run/continuation-refuse.test.ts": {
     "answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing": [
       "a decision on a waiting step refused (failure cases first) > answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing"
     ],
     "answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost": [
       "a decision on a waiting step refused (failure cases first) > answers SOURCE_UNAVAILABLE to a person who may no longer read the source, before anything about the wait, records the refusal and ends the run access-lost"
+    ],
+    "refuses a confirm or a decline when one binding changed, without deciding or reading, records the refusal and ends the run access-lost on the copy that owns it": [
+      "a decision on a waiting step refused (failure cases first) > refuses a confirm or a decline when one binding changed, without deciding or reading, records the refusal and ends the run access-lost on the copy that owns it"
     ]
   },
   "ee/ask/src/agent-run/hidden-patterns.test.ts": {
@@ -47,6 +55,12 @@
   "ee/ask/src/agent-run/run-status.test.ts": {
     "answers no figure for a person a type is hidden from, under the same version of the access": [
       "the status of a run when the access it was made under no longer holds > answers no figure for a person a type is hidden from, under the same version of the access"
+    ],
+    "answers no figure for a run made under another version of the access, one made with no sign-in among them": [
+      "the status of a run when the access it was made under no longer holds > answers no figure for a run made under another version of the access, one made with no sign-in among them"
+    ],
+    "withholds the counts of a step, with no sign, when the policy, the mapping or the mask no longer matches": [
+      "the status of a run, for the person who started it and no other > withholds the counts of a step, with no sign, when the policy, the mapping or the mask no longer matches"
     ]
   },
   "ee/ask/src/agent-run/save-stale.test.ts": {
@@ -151,6 +165,10 @@
     ],
     "offers no choice that names a type hidden from the person": [
       "the values a clarification sends back with each choice > offers no choice that names a type hidden from the person"
+    ],
+    "refuses a choice offered before a rule that hides %s, with nothing read or asked of the model": [
+      "choosing a candidate > refuses a choice offered before a rule that hides a type it does not name, with nothing read or asked of the model",
+      "choosing a candidate > refuses a choice offered before a rule that hides a type its intent names, with nothing read or asked of the model"
     ],
     "sends back no input the question type does not declare": [
       "the values a clarification sends back with each choice > sends back no input the question type does not declare"
@@ -329,6 +347,20 @@
   "ee/ask/src/case-summary/copy-route.test.ts": {
     "appends nothing for a viewer, by the role itself": [
       "copy to notes > appends nothing for a viewer, by the role itself"
+    ],
+    "refuses a token that is %s with ACCESS_DENIED and stores nothing": [
+      "copy to notes > refuses a token that is altered with ACCESS_DENIED and stores nothing",
+      "copy to notes > refuses a token that is another person's with ACCESS_DENIED and stores nothing",
+      "copy to notes > refuses a token that is expired with ACCESS_DENIED and stores nothing",
+      "copy to notes > refuses a token that is for another investigation with ACCESS_DENIED and stores nothing",
+      "copy to notes > refuses a token that is from another policy version with ACCESS_DENIED and stores nothing",
+      "copy to notes > refuses a token that is not a token with ACCESS_DENIED and stores nothing",
+      "copy to notes > refuses a token that is under another word list version with ACCESS_DENIED and stores nothing"
+    ]
+  },
+  "ee/ask/src/case-summary/export-render.test.ts": {
+    "answers the one refusal for a token of another person, another policy version, another investigation or no token at all": [
+      "the summary section of an export > answers the one refusal for a token of another person, another policy version, another investigation or no token at all"
     ]
   },
   "ee/ask/src/case-summary/load-instructions.test.ts": {
@@ -1348,6 +1380,26 @@
       "a read or a listing of a restricted person > holds nothing hidden in the source profile",
       "a read or a listing of a restricted person > holds nothing hidden in the source test",
       "a read or a listing of a restricted person > holds nothing hidden in the template catalog"
+    ],
+    "is answered $name alike, its counts and pages included": [
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a degree preview alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a derived relationship with a support t… alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a filtered expansion and its count alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a pattern run alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a run of a saved pattern alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a run of linked entities alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a search alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a search as the person types alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered a template run alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered an expansion alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered derived neighbors alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered shortest paths alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered the lookup destinations alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered the next page of a search alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered the source list alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered the source profile alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered the source test alike, its counts and pages included",
+      "a restricted person over a source that holds what the rule hides, and over one that holds nothing of it > is answered the template catalog alike, its counts and pages included"
     ],
     "leave the hidden relationships out of the degree preview of an entity": [
       "the counts of a restricted person > leave the hidden relationships out of the degree preview of an entity"

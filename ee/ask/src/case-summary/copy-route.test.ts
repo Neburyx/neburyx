@@ -243,7 +243,8 @@ describe('copy to notes', () => {
     ['not a token', () => 'nonsense'],
   ])('refuses a token that is %s with ACCESS_DENIED and stores nothing', async (_name, make) => {
     const h = rig();
-    await expect(call(h.request(make()))).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    const outcome = await call(h.request(make())).then((answered) => ({ answered }), (refused: unknown) => refused);
+    expect(outcome).toMatchObject({ code: 'ACCESS_DENIED' });
     expect(h.appended).toEqual([]);
   });
 
