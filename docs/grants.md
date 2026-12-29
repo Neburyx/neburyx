@@ -39,7 +39,7 @@ Each change is one audit event, `admin.grants.update`, written in the same datab
 
 Everyone sees the properties the mapping marks `pii` masked. `--sensitive` lets an Investigator turn masking off on that source, and an Administrator can do so on any source they are granted. A Viewer never can, whatever their grant holds.
 
-To see the values, the person turns off **Mask sensitive values**. Every reveal is recorded in the audit log before any value is read, and when it cannot be recorded nothing is shown ([`sensitive.access`](audit-events.md)). The switch is on again for every new session.
+To see the values, the person turns off **Mask sensitive values**. Every reveal is recorded in the audit log before any value is read, and when it cannot be recorded nothing is shown ([`sensitive.access`](audit-events.md)). The switch is on again after the page is reloaded.
 
 Giving or taking the grant is a change of the person's access, so [what was made under the earlier access](identity.md#limitations) is refused or made again. A thread, an export file, an evidence pack, a checked list or a drafted summary that was made with values is not handed to a person who can no longer see them.
 

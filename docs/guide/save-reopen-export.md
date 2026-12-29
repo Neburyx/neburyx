@@ -65,7 +65,7 @@ A JSON or CSV file begins with a short header, shown in the dialog before you do
 
 Two more choices:
 
-- **Mask critical fields**: off in the picture (`exports include all values`). Turn it on to hide the fields the mapping marks as personal. For the account in the picture that is `holderName` and `phone`; other kinds of entity have their own. It is locked on when the view is already masked, or when your policy requires masking.
+- **Mask critical fields**: off in the picture (`exports include all values`). Turn it on to hide the fields the mapping marks as personal. For the account in the picture that is `holderName` and `phone`; other kinds of entity have their own. It is locked on when the view is already masked, or when your policy requires masking. If you turned [Mask sensitive values](read-the-canvas.md#hide-sensitive-values) off, it starts off and the file holds the values, under a header that reads `masking: off`. Every download of such a file is recorded, and it is given only while you may still see the values.
 - **Include AI case summary**: locked unless the summary is set up. Even then you must first draft a summary of this investigation with **Summarize**, and it must be unedited and not expired. For PNG it stays visible but is disabled. See [Ask and the assistant](ask-and-the-assistant.md).
 
 The dialog ends with the point to remember: **Exports are partial views, not signed evidence.** A saved view and an export are working papers. If a review needs a record that others can check, make an evidence pack.

@@ -55,7 +55,7 @@ The Filters panel has a time window of its own, named after the time property of
 
 ## Masking
 
-While the read is masked (the request asks for it, or a sign-in mode is set, where everyone signed in is always masked), a condition or a rank on a `pii` property of an entity is refused: a condition would let the next answer say whether a guess was right, and a rank would show an order. The panel does not offer such properties while masking is on, and takes them off when masking is turned on.
+While the read is masked (the request asks for it, or a sign-in mode is set and the person has not [turned masking off](grants.md#the-sensitive-properties-grant), which only a person whose grant allows it can do), a condition or a rank on a `pii` property of an entity is refused: a condition would let the next answer say whether a guess was right, and a rank would show an order. The panel does not offer such properties while masking is on, and takes them off when masking is turned on.
 
 ## Cost
 
