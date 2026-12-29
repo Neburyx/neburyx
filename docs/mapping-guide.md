@@ -261,6 +261,60 @@ Cookies are not separated by port, so keep the host name of the public address f
 | `type` | yes | One of the source's entity types |
 | `id` | yes | The stable ID of an entity of that type |
 
+#### Hiding types from a role
+
+`hidden_types` names the types of this source that the people of a role do not see. The roles are `administrator`, `investigator` and `viewer`; a role the key does not name has nothing hidden from it. A role holds `entities`, `relationships` or both, each a list of `type` names of this source. A rule needs a sign-in mode.
+
+```yaml
+server:
+  public_url: "http://localhost:8080"
+auth:
+  mode: user_based
+  totp_key_env: NEBURYX_TOTP_KEY
+sources:
+  - id: my-graph
+    uri: "neo4j+s://graph.example.test:7687"
+    database: neo4j
+    auth: { kind: basic, username_env: GRAPH_USER, password_env: GRAPH_PASSWORD }
+    hidden_types:
+      viewer:
+        relationships: [HOLDS_ACCOUNT]
+      investigator:
+        entities: [account]
+    entities:
+      - type: customer
+        label: Customer
+        stable_id: customerId
+      - type: account
+        label: Account
+        stable_id: accountId
+    relationships:
+      - type: HOLDS_ACCOUNT
+        from: customer
+        to: account
+```
+
+A hidden entity type also hides every entity type that shares a label with it, and every relationship that touches it. A rule takes effect only once it is recorded: [Hide types from a role](grants.md#hide-types-from-a-role) gives the steps, and what a rule does not do.
+
+A wrong rule stops the start with one of these:
+
+| Message | What is wrong |
+|---|---|
+| `is not a role: use administrator, investigator or viewer` | The key names a role that does not exist |
+| `is not a key of a rule: use entities or relationships` | A role holds another key |
+| `must be a map of roles` | `hidden_types` is not a map, or is left empty |
+| `must be a map with entities or relationships` | A role is not a map |
+| `must be a list of type names` | `entities` or `relationships` is not a list of names |
+| `names a type this source's mapping does not declare` | A name is not a `type` of this source |
+| `is listed twice` | A name is in one list twice |
+| `leaves this role no entity type to see (a type that shares a label with a hidden one is hidden too); revoke the grant instead` | The rule hides every entity type from a role |
+| `needs a sign-in mode: set auth.mode, or remove the rule` | A rule in a file with no `auth.mode` |
+| `invalid configuration: the loaded policy cannot enforce hidden_types` | What runs cannot enforce a rule |
+| `the type rules of source <id> differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record and start every process with this file, or start with the file that is recorded` | The file's rules are not the recorded ones |
+| `the mapping file has type rules and the database schema is behind this version: run neburyx migrate first` | `migrate` has not run. With no rule in the file, the API starts and is not ready until it has |
+
+The first nine are faults of the file: each names the file, the key, the source and the line, and no value of your data.
+
 ### An entity type
 
 <!-- keys: entity -->

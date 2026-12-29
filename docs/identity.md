@@ -338,6 +338,16 @@ This makes a new account. The person's private work stays with the old, disabled
 
 If the person is the only active Administrator, the first step is refused. Invite a replacement Administrator under another sign-in name, have that person join, and then disable the old account. Signing in as them first checks that their authenticator works.
 
+## Hide types from a role
+
+A [grant](grants.md) gives a person a source; a `hidden_types` rule of the mapping file takes types of it away from a role. To add, change or take back a rule, edit the file, then run in the Compose folder:
+
+1. `docker compose run --rm --no-deps api type-rules` shows what the file hides and whether it is recorded.
+2. `docker compose run --rm --no-deps api type-rules record` records it. It runs in a one-off container, so no API needs to run. A read or an answer already past its check when it returns still goes through.
+3. `docker compose up --wait --force-recreate api` restarts with the new file.
+
+A first install with a rule migrates (`docker compose run --rm migrate`), records, then starts. If you forget to record, the API does not start with the new file and says why; if you forget to restart, the running API serves nothing from a source whose rules changed. [Hide types from a role](grants.md#hide-types-from-a-role) has the steps in full and what a rule does not do.
+
 ## Single sign-on
 
 With `auth.mode: sso` people sign in at an OpenID Connect provider and get a role from the provider's groups. The sign-in page has one button, **Continue with single sign-on**, which sends the browser to the provider and brings it back to the page of the application the person asked for, or to the start page; text typed into a filter and anything after `#` are not kept. A person whose groups give no role is signed in and sees a page marked "Access denied" and headed **Signed in · no role**: who they are, a line telling them to contact their organization administrator, **Sign out**, and nothing else. A person with a role who can read no source in the mapping file sees the same page headed **Signed in · no source access**; after a [grant](grants.md), a reload shows the application. A sign-in that does not complete says so, usually with a support reference to give an administrator. It needs no authenticator key, except for the [break-glass account](#break-glass-account), which you can keep for when the provider is down. Turn it on for an installation with a fresh application database. The mapping blocks above are for user-based sign-in: take from them only the `server` lines of your [arrangement](#choose-how-people-reach-it).

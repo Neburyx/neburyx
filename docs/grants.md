@@ -39,6 +39,82 @@ Each change is one audit event, `admin.grants.update`, written in the same datab
 
 `--sensitive` is stored, and listed by `grants`. It does not yet reveal anything: sensitive properties stay masked. Giving or taking it is still a change of the person's access, so [what was made under the earlier access](identity.md#limitations) is refused or made again.
 
+## Hide types from a role
+
+A grant says which sources a person reads. A `hidden_types` rule of the mapping file says which types of a source a role does not see: for the people of that role, those entity types and relationship types are not there ([restricted types](technical-architecture.md#restricted-types)). The key and the message each wrong rule gets are in [the mapping guide](mapping-guide.md#hiding-types-from-a-role).
+
+```yaml
+    hidden_types:
+      viewer:
+        relationships: [HOLDS_ACCOUNT]
+```
+
+What the file hides has to be recorded in the application database before a process runs with it. The commands below run in a one-off container, so they work when no API is running.
+
+### Add or change a rule
+
+1. Run a release that knows `hidden_types` in every process, and stop any older one: an older process cannot check a rule.
+2. Write `hidden_types` on the source's entry of the mapping file. Do not restart yet.
+3. See what the file hides from each role, and whether that is what is recorded. This changes nothing:
+
+```bash
+docker compose run --rm --no-deps api type-rules
+```
+
+4. Record it. The command prints what each role newly hides and newly sees, and writes one `source.type_rules.record` audit event for each source that changes:
+
+```bash
+docker compose run --rm --no-deps api type-rules record
+```
+
+From then on a running process that holds other rules for a source serves nothing from that source. A read or an answer that had already passed its check when the command returned still goes through.
+
+5. Restart every process with the new file:
+
+```bash
+docker compose up --wait --force-recreate api
+```
+
+To go back to an earlier file, do steps 2 to 5 with it. To take a rule back, remove the key, the role or the names (an empty list hides nothing), then do steps 3 to 5.
+
+### A first install whose file already has a rule
+
+Migrate, record, then start. The first command also starts the database:
+
+```bash
+docker compose run --rm migrate
+```
+
+```bash
+docker compose run --rm --no-deps api type-rules record
+```
+
+```bash
+docker compose up --wait
+```
+
+### If a step is forgotten
+
+| Forgotten | What you see |
+|---|---|
+| `record`, and a process restarts with the new file | It does not start and nothing listens. Each try says that the type rules of the source differ from the recorded ones and names the command. Record, then start |
+| `record` and the restart | Nothing has changed: the old rules are in force, and `type-rules` says the file is not what is recorded |
+| The restart, after `record` | People with a grant are told the source is unavailable and can try again; nothing of it is read or sent. An Administrator sees the reason and the command beside the source, and the log names the source (`source.type_rules_differ`) |
+
+With the database down, `record` says that nothing was recorded and exits `1`; `type-rules` prints what the file hides, says it cannot compare, and exits `1`.
+
+Run every process with the same mapping file. A process whose file does not have a source refuses a download of that source's export files and deletes the file.
+
+### What a rule does not do
+
+- **A copied value stays visible.** If the source copies a value of a hidden record onto a node that the person sees, they see it there.
+- **Your own text is shown as written.** This covers the descriptions of types that stay visible, the classification text of the Ask folder and the details of a watchlist. A description, a classification text or a typology that names something hidden from a role is not sent to an AI model for its people, and the API warns of it at start. Taking a name out does not catch a rewording, so do not put restricted details in these texts.
+- **A model's own words are checked for the names of hidden types, not of their properties,** which the model is never given.
+
+### What the people of a restricted role lose
+
+On a source that hides something from their role, your own query files of the Ask folder are refused, because what they read cannot be narrowed. These people are also given no precomputed degree property of a node, since it counts hidden relationships.
+
 ## Limits
 
 - The grants of a source are kept when the source is taken out of the mapping file, and apply again if it returns.

@@ -355,6 +355,14 @@ Upgrading from 0.2.2 or earlier, check two things before you start the new relea
 - **Old records are removed.** The history of saved patterns in every install and, where sign-in is on, whole months of the audit trail are removed once they are older than `NEBURYX_AUDIT_RETENTION_DAYS`, 365 days by default. To keep them longer, set it first ([retention](audit-storage.md#retention)).
 - **A `degree` entry may now be refused.** One whose `property` or `observed_at` is the `stable_id` of another entity type stops the start, and the message names the entry ([degree counts](../domain-packs/README.md#degree-counts-you-maintain-yourself)).
 
+### Rules that hide types from a role
+
+A [`hidden_types` rule](grants.md#hide-types-from-a-role) hides types of a source from a role.
+
+- **Before you add a rule, upgrade every process and stop any older one:** an older process cannot check it.
+- **While a rule is in use, do not go back to a release from before `hidden_types`:** such a release refuses a mapping file that holds the key, and checks nothing without it. See [Going back](audit-storage.md#going-back).
+- **A change to which properties a source marks `pii`** makes that source's earlier export files, evidence packs and chat answers unavailable to signed-in people. **Restart every process after one:** a process with the old file still serves the value unmarked.
+
 ## Roll back by one tag
 
 **Run in:** the Compose folder. Set `NEBURYX_TAG` back to the previous tag (on path A, put the `compose.yaml` of that release back too) and run `docker compose up --wait` again. The older image's migrate step accepts a database that has migrations it does not ship: it applies only what is pending, prints `nothing to apply` when nothing is, and never undoes a migration.

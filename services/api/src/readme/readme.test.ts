@@ -39,6 +39,7 @@ describe('the warning comes before any command that starts the app or opens a po
     expect(section).toContain('127.0.0.1');
     expect(section).toContain('as shipped, the app has **no sign-in**');
     expect(section).toContain('(docs/identity.md)');
+    expect(section).toContain('`hidden_types` rules');
     expect(section).toContain('does not limit what data');
     expect(section).toContain('do not change the published address');
     expect(section).toContain('do not put the app on a network');

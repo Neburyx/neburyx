@@ -77,6 +77,29 @@ neburyx admin enable jordan.example
 
 A local account is named by its sign-in name, any account by `--id <account id>`, and an SSO account by `--email <address>`. A sign-in name means the active account that has it where there is one. Where none has it, `disable` revokes the open invite of the name, if there is one. Where several accounts match otherwise, the command lists their IDs and changes nothing. Disabling ends every session of the person and any recovery link of the account, and revokes an open invite of the sign-in name, even where no account was made yet. It keeps everything the person saved. Enabling gives back the same account, not the sessions. The last active Administrator cannot be disabled, and the break-glass account counts as one; neither command acts on it. Both commands exit 0 when done, 1 when refused and 2 for wrong arguments. If the database does not confirm the change, the command says so and exits 1; run it again to find out.
 
+## Rules that hide types
+
+`hidden_types`, on a source of the mapping file, hides entity types and relationship types of that source from a role: `administrator`, `investigator` or `viewer`, each with `entities` and `relationships` lists. It needs `auth.mode`. [The mapping guide](mapping-guide.md#hiding-types-from-a-role) shows the key; [Hide types from a role](grants.md#hide-types-from-a-role) gives the steps: a rule is recorded with `neburyx type-rules record` before a process starts with it.
+
+A wrong rule stops the start with one of these:
+
+| Message | What is wrong |
+|---|---|
+| `is not a role: use administrator, investigator or viewer` | The key names a role that does not exist |
+| `is not a key of a rule: use entities or relationships` | A role holds another key |
+| `must be a map of roles` | `hidden_types` is not a map, or is left empty |
+| `must be a map with entities or relationships` | A role is not a map |
+| `must be a list of type names` | `entities` or `relationships` is not a list of names |
+| `names a type this source's mapping does not declare` | A name is not a `type` of this source |
+| `is listed twice` | A name is in one list twice |
+| `leaves this role no entity type to see (a type that shares a label with a hidden one is hidden too); revoke the grant instead` | The rule hides every entity type from a role |
+| `needs a sign-in mode: set auth.mode, or remove the rule` | A rule in a file with no `auth.mode` |
+| `invalid configuration: the loaded policy cannot enforce hidden_types` | What runs cannot enforce a rule |
+| `the type rules of source <id> differ from the recorded ones: run neburyx type-rules to compare, then neburyx type-rules record and start every process with this file, or start with the file that is recorded` | The file's rules are not the recorded ones |
+| `the mapping file has type rules and the database schema is behind this version: run neburyx migrate first` | `migrate` has not run. With no rule in the file, the API starts and is not ready until it has |
+
+The first nine are faults of the file: each names the file, the key, the source and the line, and no value of your data.
+
 ## Signed deep links
 
 `links.secret_env` names the environment variable that holds the secret another system signs deep links with: 32 random bytes or more in base64. `links.require_signature: true` refuses a link with no signature; it is `false` when left out. The block is allowed only where `auth.mode` is set. See [Signed deep links](signed-links.md).

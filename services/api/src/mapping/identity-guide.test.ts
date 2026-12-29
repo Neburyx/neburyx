@@ -9,6 +9,7 @@ import { createIdentityExtension } from '@neburyx/ee-auth';
 import { describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
+import { TYPE_RULES_USAGE } from '../commands.js';
 import { identityServerOf } from '../identity/start-settings.js';
 import { Doc, REPOSITORY_ROOT } from '../testing/doc.js';
 import { IDENTITY_BLOCKS, identityBlock, identityGuide, fencedBlocks } from '../testing/identity-guide.js';
@@ -55,6 +56,34 @@ function declaredDefaults(): Readonly<Record<string, string>> {
     'auth.session.absolute_hours': `${constant('ABSOLUTE_HOURS')} hours`,
   };
 }
+
+describe('the steps of a rule that hides types', () => {
+  const part = (path: string): string => {
+    const [, after = ''] = read(path).split('\n## Hide types from a role\n');
+    return after.split('\n## ')[0] ?? '';
+  };
+  const see = 'docker compose run --rm --no-deps api type-rules';
+  const record = `${see} record`;
+  const restart = 'docker compose up --wait --force-recreate api';
+  const migrate = 'docker compose run --rm migrate';
+
+  it('are given in order on the grants page: to change a rule, then for a first install that has one', () => {
+    const commands = [...part('docs/grants.md').matchAll(/```bash\n([\s\S]*?)\n```/g)].map((match) => match[1]);
+    expect(commands).toEqual([see, record, restart, migrate, record, 'docker compose up --wait']);
+  });
+
+  it('are given on the sign-in page too, with a link to the grants page', () => {
+    const text = part('docs/identity.md');
+    for (const command of [see, record, restart, migrate]) expect(text).toContain(`\`${command}\``);
+    expect(text).toContain('(grants.md#hide-types-from-a-role)');
+  });
+
+  it('use the command of the product and services the compose file holds', () => {
+    expect(TYPE_RULES_USAGE).toContain('type-rules [record]');
+    const compose = z.object({ services: z.record(z.string(), z.unknown()) }).parse(parse(read('deploy/compose/compose.yaml'), { logLevel: 'error' }));
+    expect(Object.keys(compose.services)).toEqual(expect.arrayContaining(['api', 'migrate']));
+  });
+});
 
 describe('the sign-in guide', () => {
   it('marks each block a person runs or saves once', () => {

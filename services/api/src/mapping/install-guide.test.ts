@@ -106,6 +106,13 @@ describe('the install guide', () => {
     }
   });
 
+  it('says what rules that hide types ask of an upgrade: stop older processes, do not go back, restart after a change of marks', () => {
+    const text = section('Upgrade');
+    expect(text).toContain('upgrade every process and stop any older one');
+    expect(text).toContain('do not go back to a release from before `hidden_types`');
+    expect(text).toContain('Restart every process after one');
+  });
+
   it('says what a roll back refuses, and that it applies nothing then', () => {
     const text = section('Roll back by one tag');
     expect(text).toContain('refused');

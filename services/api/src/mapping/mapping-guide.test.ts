@@ -2,8 +2,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { MAX_FILTER_VALUES, MAX_STYLE_LABEL, PII_CLASSES, STYLE_EFFECT_KINDS, STYLE_OPERATORS, STYLE_TONES } from '@neburyx/contracts';
 import { describe, expect, it } from 'vitest';
+import { parse, stringify } from 'yaml';
 import { z } from 'zod';
+import { TYPE_RULES_NOT_ENFORCED_MESSAGE } from '../profile/extension.js';
 import { DOCS_FOLDER, GUIDE_PATH, guideBlocks, guideTable, guideText, unticked } from '../testing/guide.js';
+import { whyNotServed } from '../type-rules/against-record.js';
 import { BUDGET_DEFAULTS, budgetsSchema, RANKED_READ_MAX_NEIGHBORS, VALUE_BYTES_CEILING, VALUE_BYTES_DEFAULT, VALUE_BYTES_MINIMUM } from './budgets.js';
 import { MappingError } from './diagnostics.js';
 import { parseMapping } from './load.js';
@@ -85,6 +88,61 @@ describe('the examples in the guide', () => {
     expect(message).not.toBe('');
     const quoted = guideBlocks().find((candidate) => candidate.marker === 'message: anchor');
     expect(quoted?.text.trim()).toBe(message);
+  });
+});
+
+describe('rules that hide types, in the guide and the configuration page', () => {
+  const pages = [guideText(), readFileSync(resolve(DOCS_FOLDER, 'configuration.md'), 'utf8')] as const;
+  const example = guideBlocks().find((block) => block.info === 'yaml' && block.text.includes('hidden_types'))?.text ?? '';
+  interface Example {
+    auth?: unknown;
+    server?: unknown;
+    sources: { hidden_types: unknown; entities: { type: string }[] }[];
+  }
+  const changed = (change: (file: Example, types: string[]) => void): string => {
+    const file = parse(example) as Example;
+    change(file, (file.sources[0]?.entities ?? []).map((entity) => entity.type));
+    return stringify(file);
+  };
+  const rule = (hidden: (types: string[]) => unknown): string =>
+    changed((file, types) => {
+      const [source] = file.sources;
+      if (source !== undefined) source.hidden_types = hidden(types);
+    });
+
+  const faults: readonly (readonly [string, string])[] = [
+    ['is not a role: use administrator, investigator or viewer', rule(() => ({ owner: { entities: [] } }))],
+    ['is not a key of a rule: use entities or relationships', rule(() => ({ viewer: { nodes: [] } }))],
+    ['must be a map of roles', rule(() => null)],
+    ['must be a map with entities or relationships', rule(() => ({ viewer: [] }))],
+    ['must be a list of type names', rule(() => ({ viewer: { entities: 'one' } }))],
+    ["names a type this source's mapping does not declare", rule(() => ({ viewer: { entities: ['not-declared'] } }))],
+    ['is listed twice', rule((types) => ({ viewer: { entities: [types[0], types[0]] } }))],
+    ['leaves this role no entity type to see (a type that shares a label with a hidden one is hidden too); revoke the grant instead', rule((types) => ({ viewer: { entities: types } }))],
+    ['needs a sign-in mode: set auth.mode, or remove the rule', changed((file) => {
+      delete file.auth;
+      delete file.server;
+    })],
+  ];
+
+  const documented = (message: string): void => {
+    for (const page of pages) expect(page).toContain(`| \`${message}\` |`);
+  };
+
+  it.each(faults)('give the message of a file the product refuses: %s', (message, text) => {
+    expect(() => parseMapping(text, 'neburyx.yaml')).toThrow(message);
+    documented(message);
+  });
+
+  it('give the message of a policy that cannot enforce a rule, and of a record that does not allow the start', () => {
+    documented(TYPE_RULES_NOT_ENFORCED_MESSAGE);
+    const mapping = parseMapping(example, 'neburyx.yaml');
+    documented((whyNotServed(mapping, {}) ?? '').replace('source my-graph ', 'source <id> '));
+    documented(whyNotServed(mapping, undefined) ?? '');
+  });
+
+  it('name the key and the roles', () => {
+    for (const page of pages) for (const word of ['hidden_types', 'administrator', 'investigator', 'viewer']) expect(page).toContain(`\`${word}\``);
   });
 });
 
