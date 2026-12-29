@@ -178,6 +178,13 @@ export function readAnalysisSettings(env: Env): { readonly ok: true; readonly se
   return problems.length > 0 ? { ok: false, problems } : { ok: true, settings: Object.freeze(settings) };
 }
 
+/** How long the record of an assistant turn is kept, read on its own: the removal runs with the assistant off too. Undefined for a value that cannot be read, so nothing is removed on a guess. */
+export function readAssistantRunRetentionDays(env: Env): number | undefined {
+  const problems: string[] = [];
+  const days = positiveWholeNumber(env, ASSISTANT_VARIABLES.runRetentionDays, DEFAULTS.runRetentionDays, problems);
+  return problems.length > 0 ? undefined : days;
+}
+
 /** Reads the assistant's settings from the environment; a problem names the variable and the accepted range, never the value. The result is frozen. */
 export function readAssistantSettings(env: Env): AssistantSettingsRead {
   const problems: string[] = [];

@@ -63,7 +63,7 @@ Neburyx ships as one container image, built from `deploy/docker/Dockerfile` (Nod
 
 The image holds no credentials, no mapping file and no `neburyx.yaml`: settings arrive as environment variables and the mapping file is mounted. It runs as the unprivileged `node` user, sets `NEBURYX_HOST=0.0.0.0`, `NEBURYX_CONTAINER=true` and `NEBURYX_WEB_ROOT=/app/web`, exposes port 8080 and stops cleanly on `SIGTERM` and `SIGINT` (in-flight requests get 2 seconds, the process exits by 4 seconds). It declares no `HEALTHCHECK`; the compose file runs one against `/readyz`.
 
-`entrypoint.mjs` registers two loaders with the API (`registerProfileExtension` in `services/api/src/profile/extension.ts`) and then runs `dist/cli.js` in the same process: one loader for the AI and evidence code (`ee/ask` and `ee/evidence`, composed into one extension), one for sign-in (`ee/auth`, the role policy of `ee/policy` and the audit sealing of `ee/audit`), kept apart so that sign-in switches on no AI or evidence feature. Nothing in `ee/` is imported until a loader decides to load it ([The seams, and how `ee/` plugs in](#the-seams-and-how-ee-plugs-in)).
+`entrypoint.mjs` registers three loaders with the API (`registerProfileExtension` in `services/api/src/profile/extension.ts`) and then runs `dist/cli.js` in the same process: one loader for the AI and evidence code (`ee/ask` and `ee/evidence`, composed into one extension), one for sign-in (`ee/auth`, the role policy of `ee/policy` and the audit sealing of `ee/audit`), kept apart so that sign-in switches on no AI or evidence feature, and one for the removal of old run records, kept apart so that it runs with every feature off ([Maintenance tasks](#maintenance-tasks)). Nothing in `ee/` is imported until a loader decides to load it ([The seams, and how `ee/` plugs in](#the-seams-and-how-ee-plugs-in)).
 
 ### Commands
 
@@ -1453,7 +1453,7 @@ Run state is in Postgres; the run outlives the request. One process owns a run a
 
 Where `auth.mode` is set the application is run as one API process; without sign-in several copies may run, each with its own read limits ([identity.md](identity.md), [concurrency.md](concurrency.md)). The run store is written so that any process can answer status, continuation and decisions.
 
-Retention: the record of a run with a result is kept 24 hours (`RETENTION_MS`); the shell of a run that ended without a result 10 minutes. A trigger deletes a run's rows when its investigation is closed, archived or deleted.
+Retention: the record of a run with a result is kept 24 hours (`RETENTION_MS`); the shell of a run that ended without a result 10 minutes. Records past their time are removed when a run is started or read, and at start and every hour whether or not the agent is on. A trigger deletes a run's rows when its investigation is closed, archived or deleted.
 
 ### Tables (`ee/migrations`)
 
@@ -1779,7 +1779,7 @@ No tool writes. Limits: `NEBURYX_ASSISTANT_MAX_CALLS` (default 7, at most 10 mod
 
 **Checks on replies.** The same grounded-answer checks as the summary (citation, number and count, verdict, key, name), plus the rules of scope and comparison the summary does not apply, and the table checks (`label`, `cell`, `row`). The assistant's tests that these checks fail when removed are in `tools/summary-suite` and `tools/ask-safety-suite`.
 
-**Thread and retention.** A thread is one per person per investigation. It is cleared when the investigation is closed, archived or deleted (a trigger in the same transaction, `ee/migrations/0008-assistant-threads.sql`), and when the person calls clear. `NEBURYX_ASSISTANT_THREAD_RETENTION` accepts only `close`. Run records are removed after `NEBURYX_ASSISTANT_RUN_RETENTION_DAYS` (default 30); the same applies to summary run records with `NEBURYX_SUMMARY_RUN_RETENTION_DAYS`. Removal runs at start and hourly.
+**Thread and retention.** A thread is one per person per investigation. It is cleared when the investigation is closed, archived or deleted (a trigger in the same transaction, `ee/migrations/0008-assistant-threads.sql`), and when the person calls clear. `NEBURYX_ASSISTANT_THREAD_RETENTION` accepts only `close`. Run records are removed after `NEBURYX_ASSISTANT_RUN_RETENTION_DAYS` (default 30); the same applies to summary run records with `NEBURYX_SUMMARY_RUN_RETENTION_DAYS`. Removal runs at start and hourly, whatever the AI settings and with or without a provider key ([Maintenance tasks](#maintenance-tasks)).
 
 ### What a model call carries
 
@@ -2150,7 +2150,7 @@ An investigation belongs to one source and one owner. Only its owner can change,
 - `retention.deleted_investigations_days` defaults to 30 (range 1 to 365, [configuration.md](configuration.md#retention)). At or after `purge_after` a restore is `NOT_FOUND`, whether or not the clean-up has run.
 - The task `purge-deleted-investigations` runs daily at 03:17. For each investigation past its purge date it deletes the row, its draft and its named views (`ON DELETE CASCADE`) and its export rows, in one transaction with the audit event `investigation.purge` (actor `system`). The same transaction writes the storage keys of its export files to the table `file_cleanup`; the task `remove-purged-files` (every 10 minutes) removes the files and each key only once its file is gone. Audit actions `investigation.delete`, `investigation.restore` and `investigation.purge` are privileged.
 - Evidence packs are not removed with their investigation. `evidence_packs` has no foreign key to `investigations`: a pack is kept on purpose and has its own retention ([Evidence packs](#evidence-packs)).
-- The other maintenance tasks of the application (the full list is the Maintenance tasks table under [Configuration and operations](#configuration-and-operations)): `purge-deleted-patterns` (03:29), `expire-exports` (03:41), `delete-dead-sessions` (03:23), the hourly removal of AI run records, and, when evidence packs are on and a period is set, `purge-expired-evidence-packs` (03:53) (`services/api/src/jobs/maintenance.ts`, `ee/evidence/src/extension.ts`).
+- The other maintenance tasks of the application (the full list is the Maintenance tasks table under [Configuration and operations](#configuration-and-operations)): `purge-deleted-patterns` (03:29), `expire-exports` (03:41), `delete-dead-sessions` (03:23), the hourly removal of old run records of the case summary, the assistant and the agent, and, when evidence packs are on and a period is set, `purge-expired-evidence-packs` (03:53) (`services/api/src/jobs/maintenance.ts`, `ee/evidence/src/extension.ts`).
 
 **Versioning.** Investigations use `expectedVersion` in the body (a mismatch is `CONFLICT`). Drafts and named views use `If-Match: "<version>"` (a mismatch is `CONFLICTED_VIEW_VERSION`, 409). A delete has no body, so its guard is `If-Match`. A missing guard is `INVALID_REQUEST`. See [api-conventions.md](api-conventions.md).
 
@@ -3069,9 +3069,9 @@ Tasks run in the API process through `graphile-worker` (concurrency 1, a pool of
 
 Times are the server's cron time. Other cleanup runs outside the queue:
 
-- An hourly timer in `ee/ask` (also once at open) deletes `summary_runs` and `assistant_runs` older than their retention.
+- An hourly timer in `ee/ask` (also once at start) deletes `summary_runs` and `assistant_runs` older than their retention, and expired `agent_runs`. The application registers it apart from the extension (`loadRunRecordRemoval`), so it runs in every install that has those tables, whatever the AI and evidence settings and with no provider key, under the application login. A failure is logged and never stops the start. Where a retention setting of a feature that is off cannot be read, none of that kind are removed.
 - `lookup_approvals` and `assistant_pending_confirmations` rows that are used or expired are deleted when the same person next prepares or decides one.
-- Expired agent runs are removed by the agent's own lifecycle, and tombstones after 30 days.
+- Expired agent runs are also removed by the agent's own lifecycle when a run is started or read; tombstones go after 30 days.
 - `source_checks` is cut to the newest 50 per source when a check is stored.
 
 ### Shutdown

@@ -116,6 +116,32 @@ describe('the maintenance tasks at start', () => {
     if ('app' in result) await result.app.close();
   });
 
+  it('stops the audit queues without waiting for a removal of old run records under way, and ends once it has', async () => {
+    let release: () => void = () => undefined;
+    let record: () => Promise<void> = () => Promise.resolve();
+    const lines: string[] = [];
+    const loader: ExtensionLoader = {
+      load: async () => ({ name: 'none', routeGroups: [] }),
+      loadRunRecordRemoval: async () => (context) => {
+        record = () => context.queued.record({ actorId: 'system', actorRole: 'system', action: 'agent.run.removal-failed', result: 'failed', traceId: 'run-expiry', detail: { run: { phase: 'removal-failed' } } });
+        return { close: () => new Promise<void>((resolve) => (release = resolve)) };
+      },
+    };
+    const run = io({ extensionLoader: loader, logger: pino({ level: 'info' }, { write: (line: string) => void lines.push(line) }) });
+    const result = await start(DATABASE_ENV, run.io);
+    if (!('app' in result)) throw new Error('the start was refused');
+    let ended = false;
+    const closing = result.app.close().then(() => (ended = true));
+    // a stopped queue drops what it is given, so a dropped event says the queues were stopped with the removal still open
+    await vi.waitFor(async () => {
+      await record();
+      expect(lines.some((line) => line.includes('audit.event_dropped'))).toBe(true);
+    });
+    expect(ended).toBe(false);
+    release();
+    await closing;
+  });
+
   it('adds the tasks of the loaded extension after the five shipped tasks, handing them the privileged audit writer', async () => {
     const { seen, startJobRunner } = runnerSeen();
     const handed: unknown[] = [];

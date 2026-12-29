@@ -42,6 +42,13 @@ function positiveWholeNumber(env: Env, name: string, fallback: number | undefine
   return parsed;
 }
 
+/** How long the record of a summary run is kept, read on its own: the removal runs with the summary off too. Undefined for a value that cannot be read, so nothing is removed on a guess. */
+export function readSummaryRetentionDays(env: Env): number | undefined {
+  const problems: string[] = [];
+  const days = positiveWholeNumber(env, SUMMARY_VARIABLES.retentionDays, SUMMARY_DEFAULTS.retentionDays, problems);
+  return problems.length > 0 ? undefined : days;
+}
+
 /** Reads the summary settings from the environment; a problem names the variable and the accepted form, never the value. */
 export function readSummarySettings(env: Env): SummarySettingsRead {
   const problems: string[] = [];

@@ -400,7 +400,7 @@ export function createAgentRuns(deps: AgentRunDeps) {
 
   /**
    * The removal of the rows past their expiry. A row goes only after its `agent.run.expired` event is stored on the durable writer (a run that ended with its record cleared stored it then; a kept record, reason `retention`, stores it here), a failed audit run also has its `agent.run.unconfirmed`
-   * stored first, and the removal and the hook's rows are one transaction. A row whose event could not be stored stays, and the next start, end or read of a run tries again; one failure event is queued for the pass. There is no timer.
+   * stored first, and the removal and the hook's rows are one transaction. A row whose event could not be stored stays, and the next pass tries again (a start, end or read of a run, or the hourly removal of old run records); one failure event is queued for the pass.
    * Answers how many runs it removed.
    */
   async function expire(): Promise<number> {

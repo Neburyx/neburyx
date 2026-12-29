@@ -128,10 +128,10 @@ Limits of the method: phrases are matched as lower-case text, so a paraphrase is
 | The counts of the closing event are those of the checked reply when the client cancels after it (existing) | `../../ee/ask/src/case-summary/summarizer.test.ts` | keeps the counts of the reply that was checked |
 | The run holds the exact instructions, text sent and reply of each call | `src/limits.test.ts` | holds, for each call, the exact instructions |
 | A run is removed after the retention period through the summarizer's store | `src/limits.test.ts` | removes a run after the retention period |
-| Removal runs at start-up with the default retention (existing) | `../../ee/ask/src/case-summary/retention.test.ts` | runs at start-up with a cutoff of the retention period |
-| The retention setting is the one used (existing) | `../../ee/ask/src/case-summary/retention.test.ts` | uses the retention days the setting names |
-| Removal repeats on a timer and stops with the sink (existing) | `../../ee/ask/src/case-summary/retention.test.ts` | runs again on the interval, and stops when the sink is closed |
-| A run that started at the cutoff is kept (existing) | `../../ee/ask/src/case-summary/retention.test.ts` | keeps a run that started exactly at the cutoff |
+| Removal runs at start-up with the default retention (existing) | `../../ee/ask/src/run-record-removal.test.ts` | runs at once with a cutoff of the retention period |
+| The retention setting is the one used (existing) | `../../ee/ask/src/run-record-removal.test.ts` | uses the retention days each setting names |
+| Removal repeats on a timer and stops when it is closed (existing) | `../../ee/ask/src/run-record-removal.test.ts` | runs again on the interval, and stops when it is closed |
+| A run that started at the cutoff is kept (existing) | `../../ee/ask/src/run-record-removal.test.ts` | keeps a run that started exactly at the cutoff |
 | The events hold the metadata, the run id and the hashes worked out here, and no text | `src/limits.test.ts` | is one per-call event for each request and one closing event |
 | No event holds the instructions, and the check fails on one that does | `src/limits.test.ts` | holds no text of the instructions in any event |
 | The reply the checks judged last is the last that fits the reply format, and an object answer is captured | `src/rig.test.ts` | is the last reply that fits the reply format |

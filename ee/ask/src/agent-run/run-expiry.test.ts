@@ -338,7 +338,7 @@ describe('a run whose investigation is closed, archived or deleted', () => {
   });
 });
 
-describe('no timer and no sweep process exist for the expiry', () => {
+describe('the agent itself holds no timer and no sweep process for the expiry', () => {
   it('leaves no timer pending after the agent is made, after a pass and after a run ended', async () => {
     const w = world();
     const a = agentOf(w);

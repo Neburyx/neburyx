@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localLoginResponseSchema, openedInviteSchema, type ExtensionCommandTerminal, type ProfileExtension } from '@neburyx/contracts';
+import { localLoginResponseSchema, openedInviteSchema, type ExtensionCommandTerminal, type ProfileExtension, type OpenRunRecordRemoval } from '@neburyx/contracts';
 import { createIdentityExtension } from './identity-build.js';
 import { createMemorySignInThrottle, totpCode, totpStepAt, type HashingQueue, type MemorySignInThrottle } from '@neburyx/ee-auth/testing';
 import { pino } from 'pino';
@@ -80,12 +80,12 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
     return path;
   }
 
-  async function running(file: string, { hashing, load, env: more = {}, io = {}, identity = (built) => built, beforeStart }: { readonly beforeStart?: (databaseUrl: string) => Promise<void>; readonly identity?: (built: ProfileExtension) => ProfileExtension; readonly hashing?: HashingQueue; readonly load?: () => Promise<ProfileExtension>; readonly env?: Readonly<Record<string, string>>; readonly io?: Partial<StartIo> } = {}) {
+  async function running(file: string, { hashing, load, env: more = {}, io = {}, identity = (built) => built, beforeStart, removal }: { /** The removal of old run records, as the image registers it; absent, none runs. */ readonly removal?: () => Promise<OpenRunRecordRemoval>; readonly beforeStart?: (databaseUrl: string) => Promise<void>; readonly identity?: (built: ProfileExtension) => ProfileExtension; readonly hashing?: HashingQueue; readonly load?: () => Promise<ProfileExtension>; readonly env?: Readonly<Record<string, string>>; readonly io?: Partial<StartIo> } = {}) {
     // what the application counts attempts in, and how far the test has moved the clock of those counts
     let throttle: MemorySignInThrottle | undefined;
     let movedMs = 0;
     const createThrottle: typeof createMemorySignInThrottle = (limits, report) => (throttle = createMemorySignInThrottle(limits, report, () => performance.now() + movedMs));
-    const BUILD = { extensionLoader: { load: load ?? (async () => ({ name: 'none', routeGroups: [] })), loadIdentity: async () => identity(createIdentityExtension({ createThrottle, ...(hashing === undefined ? {} : { hashing }) })) } };
+    const BUILD = { extensionLoader: { load: load ?? (async () => ({ name: 'none', routeGroups: [] })), loadIdentity: async () => identity(createIdentityExtension({ createThrottle, ...(hashing === undefined ? {} : { hashing }) })), ...(removal === undefined ? {} : { loadRunRecordRemoval: removal }) } };
     if (postgres === undefined) throw new Error('the rig is used inside a test');
     const database = await postgres.newDatabase();
     const migrated = await runInProcess({ DATABASE_MIGRATION_URL: database.ownerUrl, DATABASE_APP_ROLE: database.appRole, NEBURYX_CONFIG: file, ...more }, SHIPPED, BUILD);

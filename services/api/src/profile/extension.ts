@@ -1,10 +1,12 @@
 import { constants } from 'node:os';
-import type { ProfileExtension } from '@neburyx/contracts';
+import type { OpenRunRecordRemoval, ProfileExtension, RunRecordRemoval, RunRecordRemovalContext } from '@neburyx/contracts';
 
 export interface ExtensionLoader {
   readonly load: () => Promise<ProfileExtension>;
   /** The code of sign-in, loaded apart from the rest wherever a sign-in mode is set, so that it turns nothing else on. */
   readonly loadIdentity?: () => Promise<ProfileExtension>;
+  /** The removal of old run records, loaded apart from the rest so that it runs whatever the AI and evidence settings say, and turns nothing on. */
+  readonly loadRunRecordRemoval?: () => Promise<OpenRunRecordRemoval>;
 }
 
 export type ExtensionLoad = { readonly ok: true; readonly extension: ProfileExtension } | { readonly ok: false; readonly message: string; readonly cause?: string };
@@ -51,6 +53,17 @@ export function registeredExtensionLoader(): ExtensionLoader | undefined {
 
 export function clearRegisteredExtension(): void {
   registered = undefined;
+}
+
+export async function startRunRecordRemoval(loader: ExtensionLoader | undefined, context: RunRecordRemovalContext): Promise<RunRecordRemoval | undefined> {
+  if (loader?.loadRunRecordRemoval === undefined) return undefined;
+  try {
+    const open = await loader.loadRunRecordRemoval();
+    return open(context);
+  } catch (error) {
+    context.logger.warn({ event: 'run-records.removal_not_started', cause: causeOf(error) }, 'old run records are not being removed: the removal could not be started');
+    return undefined;
+  }
 }
 
 export async function loadProfileExtension(loader: ExtensionLoader | undefined): Promise<ExtensionLoad> {

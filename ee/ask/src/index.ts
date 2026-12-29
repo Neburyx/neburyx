@@ -75,6 +75,8 @@ export { createCaseSummarizer } from './case-summary/summarizer.js';
 export { createMemorySummaryRunStore, createPgSummaryRunStore } from './case-summary/run-store.js';
 /** @public Test hooks, as for the summary: the services/api tests build the assistant with the in-memory store, and the integration test runs the real store on a Postgres. */
 export { AssistantRunGuardError, createMemoryAssistantRunStore, createPgAssistantRunStore } from './assistant/run-store.js';
+/** @public The entry scripts of the image and of development register it apart from the extension. */
+export { openRunRecordRemoval } from './run-record-removal.js';
 /** @public Test hooks for the threads of the assistant: the services/api tests run the real store on a Postgres and build the assistant with the in-memory one. */
 export { createMemoryAssistantThreadStore, createPgAssistantThreadStore, type AssistantThreadStore } from './assistant/thread-store.js';
 /** @public Test hooks for a stored screening: the services/api suite reads one through the real route. */
@@ -103,10 +105,6 @@ export { promptRecordOf } from '@neburyx/ee-ai-runtime';
 export type { ModelAnswer, ModelProvider } from '@neburyx/ee-ai-runtime';
 /** @public The type of a request to the model: the audited-call integration test of `services/api` builds one, and the application of `services/api` is what gives it a real audit sink. */
 export type { ModelRequest } from '@neburyx/ee-ai-runtime';
-
-const MILLISECONDS_A_DAY = 24 * 60 * 60 * 1000;
-/** How often the removal of old case summary records runs (the retention is in days, so an hour is fine). */
-const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 
 const MIGRATIONS_DIRECTORY = fileURLToPath(new URL('../../migrations', import.meta.url));
 
@@ -142,7 +140,7 @@ export interface EnterpriseExtension extends ProfileExtension {
 interface EnterpriseExtensionOptions {
   /** Only a test sets this, to a stub on the loopback address; the model client otherwise calls the service. */
   readonly modelBaseUrl?: string;
-  /** Only a test sets this: the clock of the summary's time limit and of its retention. */
+  /** Only a test sets this: the clock of the summary's time limit. */
   readonly now?: () => number;
   /** Only a test sets this, to a store that opens no connection; the record of the case summary otherwise uses a pool of its own. */
   readonly summaryRunStore?: (context: StoreContext) => SummaryRunStore;
@@ -151,8 +149,6 @@ interface EnterpriseExtensionOptions {
   /** Only a test sets this: the store of the assistant's threads. */
   readonly assistantThreadStore?: (context: StoreContext) => AssistantThreadStore;
   readonly assistantPendingStore?: (context: StoreContext) => AssistantPendingStore;
-  /** Only a test sets this: how often the removal of old records runs, in milliseconds. */
-  readonly retentionIntervalMs?: number;
   /** Only a test sets this, to a folder that stands in for the summary files shipped with the product. */
   readonly shippedSummaryDirectory?: string;
   /** Only a test sets this, to a folder that stands in for the assistant file shipped with the product. */
@@ -208,7 +204,6 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
   let assistantPending: AssistantPendingStore | undefined;
   /** The finished screenings of this process: in memory only, so a restart ends them. */
   const screenings = createScreeningStore(options.now === undefined ? {} : { now: options.now });
-  let retentionTimer: ReturnType<typeof setInterval> | undefined;
   let runs: RunStore | undefined;
   let agentState: AgentState = { status: 'off' };
   /** The extension is loaded for the agent alone: the provider features' routes are not mounted. */
@@ -440,29 +435,6 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
           ? openAgentRuntime({ configuration: agentState.configuration, context, savedLists, durable: () => durableAudit, queued: () => queuedAudit, logger: () => logger, ...(options.agentStores === undefined ? {} : { stores: options.agentStores }), ...(options.now === undefined ? {} : { now: options.now }), ...(options.onAgentCompose === undefined ? {} : { onCompose: options.onAgentCompose }) })
           : undefined;
       const openedAgent = agentRuntime;
-      const removals: (() => void)[] = [];
-      if (summaryStore !== undefined) {
-        removals.push(() => {
-          if (summarySettings === undefined) return;
-          const cutoff = new Date((options.now ?? Date.now)() - summarySettings.retentionDays * MILLISECONDS_A_DAY);
-          summaryStore.removeStartedBefore(cutoff).catch(() => logger?.warn({ event: 'summary-runs.removal_failed' }, 'the removal of old case summary records failed'));
-        });
-      }
-      if (assistantStore !== undefined) {
-        removals.push(() => {
-          if (assistantSettings === undefined) return;
-          const cutoff = new Date((options.now ?? Date.now)() - assistantSettings.runRetentionDays * MILLISECONDS_A_DAY);
-          assistantStore.removeStartedBefore(cutoff).catch(() => logger?.warn({ event: 'assistant-runs.removal_failed' }, 'the removal of old assistant turn records failed'));
-        });
-      }
-      if (removals.length > 0) {
-        const removeOld = (): void => {
-          for (const remove of removals) remove();
-        };
-        removeOld();
-        retentionTimer = setInterval(removeOld, options.retentionIntervalMs ?? RETENTION_INTERVAL_MS);
-        retentionTimer.unref();
-      }
       // one close ends every pool, and a failure to end one does not leave the others open
       let closing: Promise<void> | undefined;
       return {
@@ -470,10 +442,10 @@ export function createEnterpriseExtension(options: EnterpriseExtensionOptions = 
           await openedAgent?.stop();
         },
         close: () =>
-          (closing ??= (retentionTimer === undefined ? undefined : clearInterval(retentionTimer), Promise.allSettled([store?.close(), summaryStore?.close(), assistantStore?.close(), assistantThreads?.close(), assistantPending?.close(), openedAgent?.stop(), savedLists.close()]).then((results) => {
+          (closing ??= Promise.allSettled([store?.close(), summaryStore?.close(), assistantStore?.close(), assistantThreads?.close(), assistantPending?.close(), openedAgent?.stop(), savedLists.close()]).then((results) => {
             const failed = results.find((result) => result.status === 'rejected');
             if (failed?.status === 'rejected') throw failed.reason;
-          }))),
+          })),
       };
     },
     // read when the application mounts the routes, after `configure` and `openStores`: an agent-only load mounts no route of the provider features, and the agent's routes only once its stores are open

@@ -15,7 +15,7 @@ export interface AgentRunStatusOptions {
   /** Reads the current policy, mask and mapping version host-side, with no gate call and no source read; undefined where one has no readable version. */
   /** Ends the runs of a person whose lease has lapsed (the reaper); a read of a lapsed run calls it before it answers. Absent, a lapsed run is shown as it is. */
   readonly reap?: (userId: string) => Promise<number>;
-  /** Removes the rows past their expiry (a read is one of the places it runs, there is no timer). Absent, an expired row is still never shown. */
+  /** Removes the rows past their expiry (a read is one of the places it runs, the hourly removal of old run records another). Absent, an expired row is still never shown. */
   readonly expire?: () => Promise<number>;
   /** Also given the mask the run was bound to, for a host whose current mask of a run is the one it started with. */
   readonly currentBinding: (request: ExtensionRequest, sourceId: string, boundMask: boolean) => CurrentBinding | undefined | Promise<CurrentBinding | undefined>;

@@ -54,7 +54,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The AI resources of an extension: the pools of the two run stores, the timer of the removal of old summary records and the model clients made. */
+/** The AI resources of an extension: the pools of the two run stores and the model clients made; the tests count its timers too. */
 function counted(features?: { ask?: boolean; summary?: boolean; assistant?: boolean }) {
   const pools = { ask: 0, summary: 0, assistant: 0 };
   const extension = createEnterpriseExtension({
@@ -97,15 +97,14 @@ describe('the AI code before and after it is asked to start', () => {
     expect(threads.made).toBe(0);
   });
 
-  it('opens both run stores and starts the removal of old summary records when both features are on', async () => {
+  it('opens both run stores and no timer when both features are on: old records are removed apart from the extension', async () => {
     const { extension, pools } = counted();
     await extension.configure?.({ preview: true }, ENV, CONTEXT);
     const mounted = extension.openStores?.(SINK_CONTEXT);
     extension.attachDurableAudit?.(sink);
     expect(pools).toEqual({ ask: 1, summary: 1, assistant: 1 });
-    expect(vi.getTimerCount()).toBe(1);
-    await mounted?.close();
     expect(vi.getTimerCount()).toBe(0);
+    await mounted?.close();
   });
 
   it('opens no Ask pool and loads no folder with Ask off, and its summary keeps its own provider settings', async () => {
@@ -115,14 +114,14 @@ describe('the AI code before and after it is asked to start', () => {
     extension.openStores?.(SINK_CONTEXT);
     extension.attachDurableAudit?.(sink);
     expect(pools).toEqual({ ask: 0, summary: 1, assistant: 1 });
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
     expect(extension.askFolder()).toBeUndefined();
     expect(extension.askClassifier()).toBeUndefined();
     expect(extension.summarySettings()).toBeDefined();
     expect(extension.caseSummarizer?.()).toBeDefined();
   });
 
-  it('opens no summary pool and starts no timer with the summary off, and Ask works as before', async () => {
+  it('opens no summary pool and no timer with the summary off, and Ask works as before', async () => {
     const { extension, pools } = counted({ summary: false, assistant: false });
     expect((await extension.configure?.({ preview: true }, ENV, CONTEXT))?.ok).toBe(true);
     extension.openStores?.(SINK_CONTEXT);

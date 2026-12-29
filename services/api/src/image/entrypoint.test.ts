@@ -19,6 +19,12 @@ describe('the entry point of the image', () => {
     expect(loaderBody('load')).not.toContain('ee/audit');
   });
 
+  it('removes old run records whatever the AI and evidence settings: apart from the other loads, with the code it takes them from', () => {
+    const removal = loaderBody('loadRunRecordRemoval');
+    expect(removal).toContain("import('./ee/ask/dist/index.js')");
+    expect(removal).toContain('return openRunRecordRemoval;');
+  });
+
   it('is given the code it imports: the sealing package is deployed and its files are copied into the image', () => {
     expect(DOCKERFILE).toContain('RUN pnpm --filter @neburyx/ee-audit deploy --prod /out/ee-audit');
     for (const part of ['package.json', 'node_modules', 'dist']) {

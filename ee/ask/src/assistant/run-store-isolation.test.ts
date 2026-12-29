@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const FOLDERS = ['ee', 'services', 'packages', 'apps', 'tools'];
-const ALLOWED = new Set(['ee/ask/src/assistant/run-store.ts', 'ee/ask/src/assistant/thread-store.ts', 'ee/migrations/0007-assistant-runs.sql', 'ee/migrations/0010-assistant-run-errors.sql', 'ee/migrations/0012-assistant-run-tools.sql', 'ee/migrations/0014-assistant-thread-person-epochs.sql', 'tools/ask-eval/src/thread/records.ts']);
-// the thread store names the tables once, in the statement that blanks the call text when a person clears their thread (checked below); and the one named exception beyond the store and the migration: the evaluation reader of tools/ask-eval, which only reads the records of a run it made, by trace id, with a read-only login; no route, query or export of the product reads them
+const ALLOWED = new Set(['ee/ask/src/assistant/run-store.ts', 'ee/ask/src/assistant/thread-store.ts', 'ee/ask/src/run-record-removal.ts', 'ee/migrations/0007-assistant-runs.sql', 'ee/migrations/0010-assistant-run-errors.sql', 'ee/migrations/0012-assistant-run-tools.sql', 'ee/migrations/0014-assistant-thread-person-epochs.sql', 'tools/ask-eval/src/thread/records.ts']);
+// the thread store names the tables once, in the statement that blanks the call text when a person clears their thread (checked below); and the one named exception beyond the store and the migration: the evaluation reader of tools/ask-eval, which only reads the records of a run it made, by trace id, with a read-only login; no route, query or export of the product reads them; the removal of old records names the table of the runs to ask whether the database has it (checked below)
 const SKIPPED = new Set(['node_modules', 'dist', 'coverage', '.turbo']);
 
 // the list of every place that keeps a result names each table, to say how it is checked: it reads none
@@ -42,6 +42,11 @@ describe('the stored assistant turn records', () => {
     const text = readFileSync(join(ROOT, 'ee/ask/src/assistant/run-store.ts'), 'utf8');
     expect(selectsOutsideGuard(text)).toEqual([]);
     expect(text.match(/\bSELECT\b/gi)?.length).toBe(2);
+  });
+
+  it('are named by the removal of old records only to ask whether the database has the table: it holds no statement on them', () => {
+    const text = readFileSync(join(ROOT, 'ee/ask/src/run-record-removal.ts'), 'utf8');
+    expect(text).not.toMatch(/\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+assistant_run/i);
   });
 
   it('canary: a SELECT of the text of a call is found', () => {

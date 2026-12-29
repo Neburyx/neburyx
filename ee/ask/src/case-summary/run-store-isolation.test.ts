@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const FOLDERS = ['ee', 'services', 'packages', 'apps', 'tools'];
-const ALLOWED = new Set(['ee/ask/src/case-summary/run-store.ts', 'ee/migrations/0006-summary-runs.sql', 'ee/migrations/0011-summary-run-removals.sql', 'tools/ask-eval/src/thread/records.ts']);
+// the removal of old records names the table of the runs to ask whether the database has it, and reads nothing of it (checked below)
+const ALLOWED = new Set(['ee/ask/src/case-summary/run-store.ts', 'ee/ask/src/run-record-removal.ts', 'ee/migrations/0006-summary-runs.sql', 'ee/migrations/0011-summary-run-removals.sql', 'tools/ask-eval/src/thread/records.ts']);
 const SKIPPED = new Set(['node_modules', 'dist', 'coverage', '.turbo']);
 
 // the list of every place that keeps a result names each table, to say how it is checked: it reads none
@@ -34,6 +35,11 @@ describe('the stored case summary records', () => {
   it('are only written and removed by the store: it holds no SELECT', () => {
     const text = readFileSync(join(ROOT, 'ee/ask/src/case-summary/run-store.ts'), 'utf8');
     expect(text).not.toMatch(/\bSELECT\b/i);
+  });
+
+  it('are named by the removal of old records only to ask whether the database has the table: it holds no statement on them', () => {
+    const text = readFileSync(join(ROOT, 'ee/ask/src/run-record-removal.ts'), 'utf8');
+    expect(text).not.toMatch(/\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+summary_run/i);
   });
 
   it('canary: the same check fails a new route, export or log module that names a table, and passes the store and the migration', () => {

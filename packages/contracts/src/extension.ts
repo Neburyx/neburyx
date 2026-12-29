@@ -679,6 +679,22 @@ export interface StoreContext {
   readonly auditWriteTimeoutMs?: number;
 }
 
+/** What the removal of old run records needs: the application's own database login and limits, its audit writers, its logger and the settings' environment. */
+export interface RunRecordRemovalContext extends StoreContext {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly durable: AuditSink;
+  readonly queued: AuditSink;
+  readonly logger: ExtensionLogger;
+}
+
+export interface RunRecordRemoval {
+  /** Ends the timer, waits for a pass under way and ends the connections. */
+  close(): Promise<void>;
+}
+
+/** Removes old run records at once and then on an interval, whatever the AI settings say. A failure is logged, never thrown from a pass. */
+export type OpenRunRecordRemoval = (context: RunRecordRemovalContext) => RunRecordRemoval;
+
 export interface MountedStores {
   /** Ends the stores' connections and timers; a second call does nothing. */
   close(): Promise<void>;

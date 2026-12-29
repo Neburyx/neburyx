@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, statSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAgentSettings } from '@neburyx/contracts';
-import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, PolicyProvider, PrincipalResolver, ProfileExtension, RecordJob, RequestGuard } from '@neburyx/contracts';
+import type { AuditSinkContext, ConfigureSourceBudgets, MountedStores, RunRecordRemoval, PolicyProvider, PrincipalResolver, ProfileExtension, RecordJob, RequestGuard } from '@neburyx/contracts';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import type { AuditQueue } from './audit/queue.js';
@@ -31,7 +31,7 @@ import { declaredTypesIn } from './identity/source-decision.js';
 import { retentionOf } from './mapping/retention.js';
 import { createSwitchableGate } from './gate/switchable-gate.js';
 import { createSchemaReadTally } from './gate/schema-read-tally.js';
-import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, IDENTITY_NO_POLICY_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, registeredExtensionLoader, TYPE_RULES_NOT_ENFORCED_MESSAGE, type ExtensionLoader, IDENTITY_NO_SECOND_LOOK_MESSAGE } from './profile/extension.js';
+import { causeOf, EXTENSION_CONFIGURE_FAILED_MESSAGE, EXTENSION_LOGGER_FAILED_MESSAGE, IDENTITY_CONFIGURE_FAILED_MESSAGE, IDENTITY_NO_CHECK_MESSAGE, IDENTITY_NO_PERSON_MESSAGE, IDENTITY_NO_POLICY_MESSAGE, identityCauseOf, loadIdentityExtension, loadProfileExtension, startRunRecordRemoval, registeredExtensionLoader, TYPE_RULES_NOT_ENFORCED_MESSAGE, type ExtensionLoader, IDENTITY_NO_SECOND_LOOK_MESSAGE } from './profile/extension.js';
 import { composeProfileExtensions } from './profile/compose.js';
 import { decidePreviewSwitch, previewInputsOf } from './profile/switch.js';
 import type { MappingModel } from './mapping/model.js';
@@ -439,6 +439,7 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
   let pingSchedule: PingSchedule | undefined;
   let firstContact: FirstContact | undefined;
   let openedStores: MountedStores | undefined;
+  let runRecords: RunRecordRemoval | undefined;
   let auditStore: AuditStore | undefined;
   let auditQueue: AuditQueue | undefined;
   let copyQueue: AuditQueue | undefined;
@@ -611,7 +612,10 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
         // the runs end first, each with its closing event, while the sources and the audit queues still take it
         await openedStores?.stopRuns?.();
         await gate.close();
+        // its timer stops now; a pass under way is waited for after the queues, so that a slow removal cannot take the time the queued events have at shutdown
+        const recordsClosed = runRecords?.close().catch(() => io.logger.warn({ event: 'run-records.removal_not_closed' }, 'the removal of old run records could not be closed'));
         await stopQueues([auditQueue, copyQueue, historyQueue, recordQueue], AUDIT_STOP_LIMIT_MS);
+        await recordsClosed;
         await openedStores?.close();
         await auditStore?.close(AUDIT_STOP_LIMIT_MS);
       },
@@ -665,6 +669,8 @@ export async function start(env: Readonly<Record<string, string | undefined>>, i
         io.logger.warn({ event: 'mapping.dev_reload_on' }, 'NEBURYX_DEV is 1: the mapping file is read again when it is saved; this is for development, not for production');
       }
     }
+    // whatever the AI settings say and in every start: a stored run record can hold values of the source
+    runRecords = await startRunRecordRemoval(loader, { ...auditContext, env, durable: audit.readAudit, queued: audit.audit, logger: io.logger });
     return { exitCode: 0, app, closeAdmission: () => auditStore?.closeAdmission() };
   } catch (error) {
     io.stderr.write(`${error instanceof IdentityStartError || error instanceof IdentityModeMismatchError || error instanceof SourceGateError || error instanceof StartupStop || error instanceof NotServedError ? error.message : describeStartFailure(error)}\n`);
