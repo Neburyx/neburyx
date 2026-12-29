@@ -122,7 +122,12 @@ export function createSummaryRoute(options: { readonly refusals?: RefusalRecorde
         throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' });
       }
       const confirm = async (): Promise<void> => {
-        if ((await request.sourceReadable?.(body.sourceId)) === false) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+        if ((await request.sourceReadable?.(body.sourceId)) !== false) return;
+        // the person look of the answer does not run for a refusal, so the route records this one
+        await request.audit
+          .record({ actorId: request.principalId, actorRole: role, action: SUMMARY_READ_AUDIT_ACTION, result: 'denied', sourceId: body.sourceId, ...auditInvestigationOf(body.investigationId), traceId: request.traceId })
+          .catch(() => undefined);
+        throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       };
       try {
         return await caseSummarizer.summarize({ actorId: request.principalId, actorRole: role, traceId: request.traceId, policyVersion, request: body, reading, hiddenNames: under.hiddenTypes?.names, confirmPerson: request.confirmPerson, confirm }, request.signal);

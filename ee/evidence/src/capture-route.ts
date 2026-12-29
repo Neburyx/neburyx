@@ -43,8 +43,8 @@ export interface CaptureDeps {
   readonly newId?: () => string;
 }
 
-/** The event of a capture refused for the person's role, through the queue: the refusal releases nothing, so it is never withheld for its event. */
-async function recordRoleRefusal(request: ExtensionRequest, deps: CaptureDeps): Promise<void> {
+/** The event of a capture refused for the person's role or access, through the queue: the refusal releases nothing, so it is never withheld for its event. */
+async function recordRefusal(request: ExtensionRequest, deps: CaptureDeps, cause: 'role' | 'grant'): Promise<void> {
   const { investigation } = request;
   const event: AuditEvent = {
     actorId: request.principalId,
@@ -53,7 +53,7 @@ async function recordRoleRefusal(request: ExtensionRequest, deps: CaptureDeps): 
     result: 'denied',
     traceId: request.traceId,
     ...(investigation === undefined ? {} : { sourceId: investigation.sourceId, resourceType: 'investigation', resourceRef: investigation.id }),
-    detail: { evidencePackAccess: { cause: 'role' } },
+    detail: { evidencePackAccess: { cause } },
   };
   const refusalAudit = request.audit;
   try {
@@ -104,7 +104,7 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
       },
       recheck: async (request) => {
         if (request.principalRole !== 'administrator' && request.principalRole !== 'investigator') {
-          await recordRoleRefusal(request, deps);
+          await recordRefusal(request, deps, 'role');
           return false;
         }
         if (!deps.current().ready || request.investigation === undefined || request.investigationReadable === undefined) return 'unavailable';
@@ -121,7 +121,7 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
     async handler(request): Promise<EvidencePackCreated> {
       const role = request.principalRole;
       if (role !== 'administrator' && role !== 'investigator') {
-        await recordRoleRefusal(request, deps);
+        await recordRefusal(request, deps, 'role');
         throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
       }
       const held = deps.current();
@@ -162,13 +162,17 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
       );
       const writer = deps.audit();
       if (writer === undefined) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
+      let sourceLost = false;
       try {
         const record = await held.store.append(
           { packId, investigationId: investigation.id, sourceId: investigation.sourceId, createdBy: request.principalId, createdAtUtc: createdAt.toISOString(), sha256: built.sha256, sourceIdentityHash: view.sourceIdentityHash, policyVersion: view.policyVersion },
           built.chunks,
           async (stored, transaction) => {
             // the rules of the source, or the person's grant of it, may have changed since it was read: the record is rolled back then
-            if ((await request.sourceReadable?.(investigation.sourceId)) === false) throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+            if ((await request.sourceReadable?.(investigation.sourceId)) === false) {
+              sourceLost = true;
+              throw new ExtensionRefusal({ code: 'ACCESS_DENIED' });
+            }
             // looked at with the file written and the row inserted, so that a refusal keeps neither and the answer which says no pack was kept is true
             await request.confirmBeforeKeeping?.('pack-binding-changed');
             // the event is written in the transaction of the record: it commits with it or the record is rolled back
@@ -195,6 +199,8 @@ export function createCaptureRoute(deps: CaptureDeps): ExtensionRoute {
         );
         return { packId: record.packId, sha256: record.sha256, sizeBytes: record.sizeBytes, createdAtUtc: record.createdAtUtc };
       } catch (error) {
+        // the person look of the answer does not run for a refusal, so the route records this one
+        if (sourceLost) await recordRefusal(request, deps, 'grant');
         if (error instanceof CaptureAuditFailed) throw new ExtensionRefusal({ code: 'AUDIT_UNAVAILABLE' });
         if (error instanceof EvidenceUnavailableError) throw new ExtensionRefusal({ code: 'EVIDENCE_UNAVAILABLE', reason: error.reason === 'not-in-this-edition' ? 'not-configured' : error.reason });
         if (error instanceof EvidencePackError && error.code === 'duplicate') throw new ExtensionRefusal({ code: 'CONFLICT', reason: 'pack-id-taken' });

@@ -201,3 +201,29 @@ describe('the references of a case summary from a person a type is hidden from',
     }
   });
 });
+
+describe('a case summary of a source found no longer readable once the model has answered', () => {
+  const readUnder = { policyVersion: 'investigator.g1.s0.m0', hiddenTypes: undefined, typeDescriptions: undefined } as ReadingDecision;
+
+  it.each([false, true])('refuses with one denied event under the action of the route, also when that write fails (%s)', async (down) => {
+    const events: unknown[] = [];
+    const held = click(
+      {
+        sourceReadable: () => Promise.resolve(false),
+        audit: { record: (event) => (events.push(event), down ? Promise.reject(new Error('the writer is down')) : Promise.resolve()) },
+        caseSummarizer: {
+          maxElements: 10,
+          availability: () => ({ available: true }),
+          summarize: async (input: CaseSummaryInput) => {
+            await input.confirm?.();
+            return { status: 'timeLimit', calls: 0 };
+          },
+        } as unknown as ExtensionRequest['caseSummarizer'],
+      },
+      () => Promise.resolve({ ...EMPTY_READING, readUnder }),
+    );
+
+    await expect(held.run()).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    expect(events.filter((event) => (event as { action: string }).action === 'ai.case-summary.read')).toEqual([{ actorId: '01939999-0000-7000-8000-0000000000aa', actorRole: 'investigator', action: 'ai.case-summary.read', result: 'denied', sourceId: 'demo', investigationId: INVESTIGATION, traceId: 'tr-1' }]);
+  });
+});

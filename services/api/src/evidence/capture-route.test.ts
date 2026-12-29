@@ -654,6 +654,31 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
   });
 });
 
+describe('a capture of a source found no longer readable once the pack is built', () => {
+  it.each([[false], [true]])('keeps no pack, answers ACCESS_DENIED and writes one denied event, also when that write fails (%s)', async (down) => {
+    let denied = false;
+    const store = createStubEvidencePackStore();
+    const append = store.append.bind(store);
+    store.append = (...call) => {
+      denied = true;
+      return append(...call);
+    };
+    const { rig, capture } = await started({ store, rig: { policy: refusingWhen(() => denied), gatePolicy: refusingWhen(() => false), failAudit: (action) => down && action === 'evidence.pack.create' } });
+    const investigation = await rig.open();
+
+    const response = await capture(investigation.id);
+
+    expect(response.statusCode).toBe(403);
+    expect(errorOf(response).code).toBe('ACCESS_DENIED');
+    expect((await store.list({ limit: 10 })).packs).toEqual([]);
+    if (!down) {
+      await vi.waitFor(() => expect(rig.events.filter((event) => event.action === 'evidence.pack.create')).toHaveLength(1));
+      expect(rig.events.find((event) => event.action === 'evidence.pack.create')).toMatchObject({ result: 'denied', sourceId: 'demo', resourceType: 'investigation', resourceRef: investigation.id, detail: { evidencePackAccess: { cause: 'grant' } } });
+    }
+    await rig.stop();
+  });
+});
+
 describe('the capture handler on a cancel', () => {
   it('keeps no pack when the request is cancelled before the record is committed', async () => {
     const store = createStubEvidencePackStore();
