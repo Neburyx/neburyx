@@ -1,9 +1,10 @@
 /**
  * An installation with sign-in on is upgraded from an earlier release to the build under test, and put back, by the
  * steps an operator is given. An Administrator, an Investigator and a Viewer join and save work on the earlier release.
- * After the upgrade nobody reads anything until a grant, each role then gets what its role allows, and a file made
- * before is refused. Going back runs the rollback script of `docs/audit-storage.md`, by the command
- * `docs/install.md` gives, and the earlier release starts again with the saved work and the audit events, and applies
+ * After the upgrade nobody reads anything until a grant, each role then gets what its role allows, with personal data
+ * masked unless a person who may turn masking off asks for the values, and a file made before is refused. Going back
+ * runs the rollback script of `docs/audit-storage.md`, by the command `docs/install.md` gives, and the earlier release
+ * starts again with the saved work and the audit events, and applies
  * no grant, role or hidden type. Upgrading a second time needs the hidden types back in the mapping file.
  *
  * It does nothing unless `NEBURYX_SIGN_IN_UPGRADE_FROM` names the previous published image with its tag (for example
@@ -164,15 +165,15 @@ async function saveView(member: Member, name: string): Promise<Reply> {
 
 const exportRequest = (member: Member) => ({ kind: 'view', format: 'json', entities: [member.anchor], mask: false });
 
-/** A file of the person's anchor, ready to download. */
+/** A file of the person's anchor, asked for with its values, ready to download as soon as it is answered. */
 async function makeExport(member: Member): Promise<string> {
   const made = expectStatus(await member.client.post(`/v1/investigations/${member.investigationId}/exports`, exportRequest(member)), 201);
-  const { id } = json<{ id: string }>(made);
-  await vi.waitFor(async () => expect(json<{ status: string }>(expectStatus(await member.client.get(`/v1/exports/${id}`), 200)).status).toBe('ready'), { timeout: 60_000, interval: 1_000 });
+  const { id, status } = json<{ id: string; status: string }>(made);
+  expect(status).toBe('ready');
   return id;
 }
 
-const download = (member: Member, id: string): Promise<Reply> => member.client.get(`/v1/exports/${id}/download`);
+const download = (member: Member, id: string, query = ''): Promise<Reply> => member.client.get(`/v1/exports/${id}/download${query}`);
 
 /** The code of a refusal, or the reason it gives. */
 const refusalOf = (reply: Reply): { code: string; details?: { reason?: string } } => json<{ error: { code: string; details?: { reason?: string } } }>(reply).error;
@@ -282,10 +283,10 @@ interface PersonalData {
   readonly searchable: string;
 }
 
-const searchFor = (member: Member, text: string): Promise<Reply> => member.client.post('/v1/search/entities', { sourceId: member.anchor.sourceId, text, mask: false });
+const searchFor = (member: Member, text: string, mask = false): Promise<Reply> => member.client.post('/v1/search/entities', { sourceId: member.anchor.sourceId, text, mask });
 
 /** The stable ids of the records a search gives as exact matches. */
-const exactMatches = async (member: Member, text: string): Promise<string[]> => json<{ exact: { ref: Ref }[] }>(expectStatus(await searchFor(member, text), 200)).exact.map((node) => node.ref.stableId);
+const exactMatches = async (member: Member, text: string, mask = false): Promise<string[]> => json<{ exact: { ref: Ref }[] }>(expectStatus(await searchFor(member, text, mask), 200)).exact.map((node) => node.ref.stableId);
 
 async function personalDataOf({ personalKeys }: Installation, member: Member): Promise<PersonalData> {
   const read = expectStatus(await member.client.get(entityPath(member.anchor)), 200);
@@ -321,6 +322,42 @@ function expectMasked({ personalKeys }: Installation, reply: Reply, data: Person
 function expectMaskedAnchor(installation: Installation, reply: Reply, anchor: Ref, data: PersonalData): void {
   expectMasked(installation, reply, data);
   expect(reply.body).toContain(anchor.stableId);
+}
+
+/** The answer holds the anchor's values of personal data, none of them masked. */
+function expectShown({ personalKeys }: Installation, reply: Reply, data: PersonalData): void {
+  expectStatus(reply, 200);
+  expect(propertiesOf(json<unknown>(reply), personalKeys).filter((property) => property.masked === true)).toEqual([]);
+  for (const value of data.values) expect(reply.body).toContain(value);
+}
+
+/** The roles of the people recorded as having been shown values with masking off. */
+const shownTo = (operator: Operator): Promise<string[]> => psql(operator, "SELECT DISTINCT actor_role FROM audit_events WHERE action = 'sensitive.access' AND result = 'success' ORDER BY 1");
+
+/** The events that record a person of a role being shown values. */
+const revealsBy = async (operator: Operator, role: Role): Promise<number> => Number((await psql(operator, `SELECT count(*) FROM audit_events WHERE action = 'sensitive.access' AND result = 'success' AND actor_role = '${role}'`))[0]);
+
+/** What a request that asks for values gets: the values, recorded, where the person may turn masking off, and masked data otherwise. */
+async function expectAsked(installation: Installation, member: Member, first: Ref, data: PersonalData, mayReveal: boolean): Promise<void> {
+  const before = await revealsBy(installation.operator, member.role);
+  const asked = await member.client.get(`${entityPath(first)}?mask=false`);
+  expect(await revealsBy(installation.operator, member.role), `the reveals recorded for the ${member.role}`).toBe(before + (mayReveal ? 1 : 0));
+  if (mayReveal) expectShown(installation, asked, data);
+  else expectMaskedAnchor(installation, asked, first, data);
+  const found = await exactMatches(member, data.searchable);
+  const what = `what the ${member.role} finds by a personal value`;
+  if (mayReveal) expect(found, what).toContain(first.stableId);
+  else expect(found, what).toEqual([]);
+}
+
+/** The sensitive-properties grant lets an Investigator turn masking off; a Viewer who holds it still cannot. */
+async function expectSensitiveGrant(installation: Installation, [first, data]: readonly [Ref, PersonalData], investigator: Member, viewer: Member): Promise<void> {
+  const { operator, sourceId } = installation;
+  for (const member of [investigator, viewer]) await operator.run(`docker compose run --rm --no-deps api grant --sensitive ${member.name} ${sourceId}`);
+  await expectAsked(installation, investigator, first, data, true);
+  await expectAsked(installation, viewer, first, data, false);
+  expectMaskedAnchor(installation, await investigator.client.get(entityPath(first)), first, data);
+  expect(await shownTo(operator)).toEqual(['administrator', 'investigator']);
 }
 
 /** The steps of an upgrade: what is set before, the api stopped, the new compose file, the tag, and the stack up. */
@@ -377,15 +414,15 @@ async function savePattern(member: Member): Promise<Reply> {
 
 const startAgentRun = (member: Member): Promise<Reply> => member.client.post(`/v1/agent/investigations/${member.investigationId}/runs`, { sourceId: member.anchor.sourceId, selection: [entityViewKey(member.anchor)], mask: true });
 
-/** What every role reads of a granted source: its own saved work as it was, the graph with the personal data masked, and a pattern run. */
+/** What every role reads of a granted source: its own saved work as it was, the graph with the personal data masked unless it may ask for values, and a pattern run. */
 async function expectReads(installation: Installation, member: Member, first: Ref, data: PersonalData): Promise<void> {
   expect(json<{ items: { id: string }[] }>(expectStatus(await member.client.get('/v1/sources'), 200)).items.map((item) => item.id), member.role).toEqual([installation.sourceId]);
   expect(compareSavedWork(member.saved, await readSavedWork(member)), member.role).toEqual([]);
   expectMaskedAnchor(installation, await member.client.get(entityPath(first)), first, data);
-  expectMaskedAnchor(installation, await member.client.get(`${entityPath(first)}?mask=false`), first, data);
   expectMasked(installation, await expandOf(member, first, installation.neighborTypes), data);
   expect(await exactMatches(member, first.stableId)).toContain(first.stableId);
-  expect(await exactMatches(member, data.searchable), 'a masked property is not searched').toEqual([]);
+  expect(await exactMatches(member, data.searchable, true), 'a masked property is not searched').toEqual([]);
+  await expectAsked(installation, member, first, data, member.role === 'administrator');
   expectMasked(installation, await runPreset(member, first), data);
 }
 
@@ -396,9 +433,15 @@ async function expectRoles(installation: Installation, [admin, adminData]: reado
     expectStatus(await saveView(member, 'After the upgrade'), 201);
     member.saved = await readSavedWork(member);
     expectStatus(await savePattern(member), 201);
-    const file = expectStatus(await download(member, await makeExport(member)), 200);
+    const made = await makeExport(member);
+    // of a file that holds values, the details are answered to no request, and the bytes only to a download that asks for the values
+    if (member.role === 'administrator') {
+      for (const reply of [await member.client.get(`/v1/exports/${made}`), await download(member, made)]) expect(refusalOf(expectStatus(reply, 403)).details?.reason).toBe('access-changed');
+    }
+    const file = expectStatus(await download(member, made, member.role === 'administrator' ? '?mask=false' : ''), 200);
     expect(file.body).toContain(member.anchor.stableId);
-    expectNoPersonalData(file, data);
+    if (member.role === 'administrator') expect(file.body, 'the Administrator asked for the values').toContain(data.searchable);
+    else expectNoPersonalData(file, data);
     const run = await startAgentRun(member);
     expect(run.status, run.body).toBeLessThan(300);
   }
@@ -410,6 +453,7 @@ async function expectRoles(installation: Installation, [admin, adminData]: reado
   expectStatus(await savePattern(viewer), 403);
   expectStatus(await viewer.client.post(`/v1/investigations/${viewer.investigationId}/exports`, exportRequest(viewer)), 403);
   expectStatus(await startAgentRun(viewer), 403);
+  expect(await shownTo(installation.operator), 'nobody else has been shown a value').toEqual(['administrator']);
 }
 
 /** A file the earlier release made is refused at its first download, which deletes it. */
@@ -538,6 +582,7 @@ describe.skipIf(FROM === undefined)('upgrading an installation that has sign-in 
     expect(refusalOf(expectStatus(await repeat(), 409)).code, 'a request key of the earlier release').toBe('CONFLICT');
     await expectRoles(installation, [admin, data], [investigator, investigatorData], viewer);
     await expectOldFileRefused(operator, admin, refusedLater);
+    await expectSensitiveGrant(installation, [admin.anchor, data], investigator, viewer);
 
     operator.write('config/signing-public.pem', publicKey);
     await vi.waitFor(() => operator.run('docker compose run --rm --no-deps api verify-audit'), { timeout: SEAL_WAIT_MS, interval: 30_000 });
