@@ -421,6 +421,43 @@ describe('the masking switch in the Properties tab', () => {
     expect(reads).toEqual([]);
   });
 
+  const failed = { ok: false as const, failure: { code: 'NETWORK_UNAVAILABLE' as const } };
+
+  it('does not offer to turn masking off where the record of the person could not be read', async () => {
+    const reads: Read[] = [];
+    const state = createClientState();
+    state.setMask(true);
+    const rig = inspectorRig({ state, nodes: [entity('n1', [property('holder', 'J••• L•••', 'name', true)])], client: { getMe: async () => failed, readRefs: (asked) => new Promise((resolve) => void reads.push({ request: asked, answer: resolve })) } });
+    await act(async () => select(rig.state, 'n1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    await waitFor(() => expect(rig.shell.getState().me.phase).not.toBe('loading'));
+    expect(theSwitch().getAttribute('aria-disabled')).toBe('true');
+    await userEvent.setup().click(theSwitch());
+    expect(rig.state.mask.getState()).toBe(true);
+    expect(reads).toEqual([]);
+  });
+
+  it('stays held on a source a policy masks where reading the record again fails', async () => {
+    let down = false;
+    const reads: Read[] = [];
+    const state = createClientState();
+    state.setMaskRules(new Map([['a', 'revealable']]));
+    const rig = inspectorRig({
+      state,
+      nodes: [entity('n1', [{ ...property('phone', '+1 ••••••45', 'phone', true), maskedBy: 'request' as const }])],
+      client: { getMe: async () => (down ? failed : { ok: true, value: governed }), readRefs: (asked) => new Promise((resolve) => void reads.push({ request: asked, answer: resolve })) },
+    });
+    await act(async () => select(rig.state, 'n1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Properties' }));
+    await waitFor(() => expect(theSwitch().getAttribute('aria-disabled')).toBeNull());
+    down = true;
+    await act(async () => rig.shell.getState().reloadMe());
+    await waitFor(() => expect(theSwitch().getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(theSwitch());
+    expect(rig.state.mask.getState()).toBe(true);
+    expect(reads).toEqual([]);
+  });
+
   it('stays locked when the read after a turn of the switch returns a property masked by a policy', async () => {
     const { reads, user } = await openSwitch();
     await user.click(screen.getByRole('switch', { name: 'Mask sensitive values' }));
