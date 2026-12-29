@@ -14,3 +14,11 @@ export function auditRollbackScript(): string {
   if (blocks.length !== 1) throw new Error('docs/audit-storage.md must hold exactly one SQL block');
   return blocks[0] ?? '';
 }
+
+/** The command the install guide gives for running that script in the Compose install, as it is written there. */
+export function auditRollbackCommand(): string {
+  const guide = readFileSync(fileURLToPath(new URL('../../../../docs/install.md', import.meta.url)), 'utf8');
+  const commands = [...guide.matchAll(/```bash\n\s*(.+< audit-rollback\.sql)\n\s*```/gu)].map((match) => match[1] ?? '');
+  if (commands.length !== 1) throw new Error('docs/install.md must give exactly one command that runs audit-rollback.sql');
+  return commands[0] ?? '';
+}

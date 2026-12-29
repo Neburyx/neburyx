@@ -2,9 +2,9 @@
  * An installation with sign-in on is upgraded from an earlier release to the build under test, and put back, by the
  * steps an operator is given. An Administrator, an Investigator and a Viewer join and save work on the earlier release.
  * After the upgrade nobody reads anything until a grant, each role then gets what its role allows, and a file made
- * before is refused. Going back runs the rollback script of `docs/audit-storage.md` and the earlier release starts
- * again with the saved work and the audit events, and applies no grant, role or hidden type. Upgrading a second time
- * needs the hidden types back in the mapping file.
+ * before is refused. Going back runs the rollback script of `docs/audit-storage.md`, by the command
+ * `docs/install.md` gives, and the earlier release starts again with the saved work and the audit events, and applies
+ * no grant, role or hidden type. Upgrading a second time needs the hidden types back in the mapping file.
  *
  * It does nothing unless `NEBURYX_SIGN_IN_UPGRADE_FROM` names the previous published image with its tag (for example
  * `ghcr.io/neburyx/neburyx:0.2.2`), whose compose file and demo mapping are read from the git tag of that version. The
@@ -20,7 +20,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { docker, dockerOk, dockerStream } from '../image/docker.js';
 import { loadMappingFile } from '../mapping/load.js';
-import { auditRollbackScript } from '../testing/audit-rollback.js';
+import { auditRollbackCommand, auditRollbackScript } from '../testing/audit-rollback.js';
 import { cookieOf, fromBase32, inviteLink, joinAndSignIn, Operator, sender, signIn, type Joined, type Person, type Reply, type Role, type Send } from '../testing/compose-operator.js';
 import { identityBlock } from '../testing/identity-guide.js';
 import { planImages } from './image-plan.js';
@@ -451,7 +451,9 @@ async function goBack(installation: Installation, version: string, keptOut: Memb
   operator.write('audit-rollback.sql', auditRollbackScript());
   const before = await eventRows(operator);
   expect(before.length).toBeGreaterThan(0);
-  await operator.run('docker compose exec -T db psql -U neburyx_migrate -d neburyx -v ON_ERROR_STOP=1 < audit-rollback.sql');
+  const command = auditRollbackCommand();
+  expect(await operator.answer(command), 'the output ends as the guide says').toMatch(/\nCOMMIT$/u);
+  await expect(operator.run(command), 'a second run stops, as the guide says').rejects.toThrow('there is nothing to roll back');
   expect(await eventRows(operator), 'the script keeps every event').toEqual(before);
   await expect(operator.run(`docker compose run --rm --no-deps api admin disable ${kept.name}`), 'this release records no disable once the script has run').rejects.toThrow();
   operator.write('compose.yaml', releasedFile(version, 'deploy/compose/compose.yaml'));
