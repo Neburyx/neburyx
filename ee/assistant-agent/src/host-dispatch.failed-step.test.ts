@@ -75,6 +75,20 @@ describe('a step that ends in an error', () => {
     expect(stepOf(timed.events[0])).toMatchObject({ outcome: 'deadline', codes: ['deadline'] });
   });
 
+  it('records a step that met a failure of the type rules as failed, not by the turn\'s reason, when the turn stopped during it', async () => {
+    const rules = () => Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+    const request = new AbortController();
+    const cancelled = hostRig({ signal: request.signal });
+    cancelled.dispatch.addTool(throwing(() => (request.abort(), rules())));
+    await expect(cancelled.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ rulesFailure: 'unread' });
+    expect(stepOf(cancelled.events[0])).toMatchObject({ outcome: 'failed', codes: ['unexpected-error'] });
+    const deadline = new AbortController();
+    const timed = hostRig({}, { deadline: deadline.signal });
+    timed.dispatch.addTool(throwing(() => (deadline.abort(), rules()), 'read'));
+    await expect(timed.dispatch.dispatch({ callId: 'c', name: 'breaks', args: {} }, control())).rejects.toMatchObject({ rulesFailure: 'unread' });
+    expect(stepOf(timed.events[0])).toMatchObject({ outcome: 'failed' });
+  });
+
   it('keeps the audit failure of the writer as the error, and writes no second event for an audit refusal the tool itself raised', async () => {
     const down = hostRig({}, {}, 'rejects');
     down.dispatch.addTool(throwing(() => new Error('boom')));

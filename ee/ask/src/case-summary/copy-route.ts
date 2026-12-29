@@ -1,4 +1,4 @@
-import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditEvent, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy, sourceVersionNow } from '@neburyx/contracts';
+import { ExtensionRefusal, copyToNotesParamsSchema, copyToNotesRequestSchema, copyToNotesResponseSchema, type AuditEvent, type AuditSink, type CopyToNotesResponse, type ExtensionRequest, type ExtensionRoute, withheldByPolicy, sourceVersionNow, rulesFailureOf } from '@neburyx/contracts';
 import { z } from 'zod';
 import { storeCopyAttempt } from './notes-delivery.js';
 import { NOTES_WORD_LIST_VERSION } from './notes-words.js';
@@ -57,7 +57,18 @@ export function createCopyToNotesRoute(options: { readonly tokenKeys: () => Toke
         throw fault;
       });
       // no version is a lost grant, unless the check of the source fails too: that is a fault and no decision about the person
-      if (policyVersion === undefined) return turnAway(await request.sourceReadable?.(investigation.sourceId).then(() => 'denied' as const, () => 'failed' as const));
+      if (policyVersion === undefined) {
+        return turnAway(
+          await request.sourceReadable?.(investigation.sourceId).then(
+            () => 'denied' as const,
+            async (fault: unknown) => {
+              if (rulesFailureOf(fault) === undefined) return 'failed' as const;
+              await recordTurnedAway('failed');
+              throw fault;
+            },
+          ),
+        );
+      }
       const opened = openToken(keys, body.summaryToken, { investigationId: investigation.id, actorId: request.principalId, policyVersion, now: Date.now() });
       if (!opened.ok || opened.payload.wordListVersion !== NOTES_WORD_LIST_VERSION) return turnAway();
       const { payload } = opened;

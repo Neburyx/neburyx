@@ -427,6 +427,19 @@ describe('the outcome of the view answer and the precedence of its stops', () =>
     expect(await bad.view({ ...bad.input, viewElementKeys: ['not a key'] })).toMatchObject({ status: 'invalid-keys', calls: 0, read: 0 });
   });
 
+  it('passes on a failure of the type rules met by the look before a call, and makes no answer of it', async () => {
+    const t = await rig({ view: good });
+    const rules = Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+    const { view, input } = inputOf(t);
+    let looks = 0;
+    const confirmPerson = async (): Promise<void> => {
+      looks += 1;
+      if (looks === 2) throw rules;
+    };
+    await expect(view({ ...input, confirmPerson })).rejects.toBe(rules);
+    expect(viewCalls(t)).toHaveLength(0);
+  });
+
   it('keeps the counts in the progress the caller owns when the call is stopped by the deadline', async () => {
     const started = latch();
     const t = await rig({ view: good, viewProvider: (_request, signal) => new Promise((_resolve, reject) => (started.resolve(), signal.addEventListener('abort', () => reject(new Error('aborted'))))) });

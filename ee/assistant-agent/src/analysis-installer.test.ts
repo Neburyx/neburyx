@@ -113,6 +113,22 @@ describe.each(SHAPES)('the analysis tools bound to a request, $name', (s) => {
     expect(events).toEqual(['admitted', 'released', 'admitted', 'released']);
   });
 
+  it('passes on a failure of the type rules from an input read that the turn stopped during', async () => {
+    const rules = Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+    let stopped: 'cancelled' | undefined;
+    const bound = install(
+      {
+        readInput: async () => {
+          stopped = 'cancelled';
+          throw rules;
+        },
+      },
+      { ...fake().dispatch, stopReason: () => stopped },
+    );
+    await expect(bound.tools.find_cycles.implementation.run({}, { stop: false, calls: 0, extra: 0, answerOnly: false, answered: false })).rejects.toBe(rules);
+    expect(stopped).toBe('cancelled');
+  });
+
   it('gives an input read no roles at all when the request carries none', async () => {
     const seen: AnalysisRoles[] = [];
     const bound = install({ analysisRoles: undefined, readInput: async (access) => (seen.push(access.roles), { status: 'failed', code: 'not-readable' }) }, fake().dispatch);

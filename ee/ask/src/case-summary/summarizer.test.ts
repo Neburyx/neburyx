@@ -176,6 +176,21 @@ describe('the closing event of a click that is interrupted', () => {
   });
 });
 
+describe('a click that meets a failure of the type rules as its time runs out', () => {
+  it('fails with that failure, and is neither answered nor recorded as the time limit', async () => {
+    const { summarizer, events, requests } = summarizerWith([GOOD]);
+    const deadline = new AbortController();
+    const rules = Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+    const confirmPerson = async (): Promise<void> => {
+      deadline.abort();
+      throw rules;
+    };
+    await expect(summarizer.summarize({ ...input(), confirmPerson, deadline: deadline.signal }, new AbortController().signal)).rejects.toMatchObject({ handled: rules });
+    expect(requests).toEqual([]);
+    expect(events.filter((event) => event.action === 'ai.case-summary.closed')).toMatchObject([{ result: 'failed', detail: { summary: { outcome: 'error' } } }]);
+  });
+});
+
 describe('the checks in the click', () => {
   const reply = (...sentences: { text: string; cites: string[] }[]) => JSON.stringify({ sentences });
   const closed = (events: readonly AuditEvent[]) => events.filter((event) => event.action === 'ai.case-summary.closed');

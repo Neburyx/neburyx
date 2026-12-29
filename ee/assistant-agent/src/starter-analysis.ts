@@ -1,4 +1,5 @@
 import './tracing-guard-load.js';
+import { rethrowRulesFailure } from '@neburyx/contracts';
 import { createFindCyclesTool, createFlowSummaryTool, createRankAndGroupTool, createSharedIdentifiersTool, createStarterAnalysisRunner, DEFAULT_LIMITS, DEFAULT_MAX_WORKERS, LIMIT_CEILINGS, type AgentControl, type AnalysisRunner, type Limits, type ToolImplementation } from '@neburyx-kit/agent-kit';
 import { isValidInstant, type CountLabel, type Coverage, type Projection, type ToolResult } from '@neburyx-kit/contracts';
 import { mergeRuns } from './analysis-merge.js';
@@ -418,6 +419,7 @@ export function starterAnalysisTools(options: StarterAnalysisOptions): StarterAn
     try {
       input = await options.readInput(control, tool);
     } catch (error) {
+      rethrowRulesFailure(error);
       if (gateCodeOf(error) === undefined && stoppedBy() !== undefined) throw new InputStopped(stopResult(), ['The turn stopped while the input was being read, so no analysis was started.']);
       throw error;
     }

@@ -1,4 +1,4 @@
-import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, STOP_LISTED_FLAG, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading, isAccessChanged } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, MAX_READ_REFS, STOP_LISTED_FLAG, combineCoverage, readViewKeys, type Count, type ElementRefs, type ExtensionRequest, type GraphEdge, type GraphNode, type SummaryReading, isAccessChanged, rethrowRulesFailure } from '@neburyx/contracts';
 import type { CountLabel } from '@neburyx-kit/contracts';
 import { authorizeStepElements, gateCodeOf, type AnalysisRetrieval, type AnalysisToolName } from '@neburyx/ee-assistant-agent';
 import { buildProjection, type ProjectionInput, type ProjectionOutcome } from './projection/build.js';
@@ -193,6 +193,7 @@ export async function readAnalysisInput(options: AnalysisInputOptions): Promise<
     try {
       reading = await reader(scope, chunk);
     } catch (error) {
+      rethrowRulesFailure(error);
       // an input read under two accesses is no input: the whole turn or run is refused, never answered from the calls before
       if (gateCodeOf(error) !== undefined || isAccessChanged(error)) throw error;
       failed += sizeOf(chunk);

@@ -1,6 +1,6 @@
 import { renderForExport } from './export-render.js';
 import { createHmac, randomUUID } from 'node:crypto';
-import { ExtensionRefusal, type AuditResult, type AuditSink, type CaseSummarizer, type CaseSummaryAuditDetail, type CaseSummaryInput, type CaseSummaryOutcome, type SummarySentence } from '@neburyx/contracts';
+import { ExtensionRefusal, type AuditResult, type AuditSink, type CaseSummarizer, type CaseSummaryAuditDetail, type CaseSummaryInput, type CaseSummaryOutcome, type SummarySentence, rulesFailureOf } from '@neburyx/contracts';
 import { createCheckRunner, type CheckRunner, type Judged, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { AuditUnavailableError, type AuditedModelCall } from '@neburyx/ee-ai-runtime';
 import { checkTurnAccess } from '../assistant/turn-audit.js';
@@ -272,7 +272,8 @@ export function createCaseSummarizer(options: SummarizerOptions): CaseSummarizer
         // a refusal is of the person's access, so the click ends as refused: no read failed, and the client has not given up
         const refused = error instanceof ExtensionRefusal || stoppedByRefusal();
         // a draft that ended with the caller's own time limit, while the client has not given up, ends as the time limit: the record and the event say so
-        if (!refused && !signal.aborted && input.deadline?.aborted === true) return record({ status: 'timeLimit', calls: callsMade }, lastChecked);
+        // nor is a failure of the type rules that came as the time ran out
+        if (!refused && !signal.aborted && input.deadline?.aborted === true && rulesFailureOf(error) === undefined) return record({ status: 'timeLimit', calls: callsMade }, lastChecked);
         const ended = refused ? 'access-changed' : signal.aborted ? 'cancelled' : 'error';
         // the record of the run must end, whatever the audit does; a failure of the event alone leaves the failure the click had
         await finalize(callsMade, ended);

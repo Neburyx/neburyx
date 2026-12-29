@@ -1,4 +1,4 @@
-import { ExtensionRefusal, agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStatusParamsSchema, type AgentRunCancelResponse, type AgentRunStatusParams, type ExtensionRequest, type ExtensionRoute, withheldByPolicy } from '@neburyx/contracts';
+import { ExtensionRefusal, agentRunCancelRequestSchema, agentRunCancelResponseSchema, agentRunStatusParamsSchema, type AgentRunCancelResponse, type AgentRunStatusParams, type ExtensionRequest, type ExtensionRoute, withheldByPolicy, rethrowRulesFailure } from '@neburyx/contracts';
 import type { RunRow } from './model.js';
 import type { AgentRunStore } from './run-store.js';
 import { answerable, narrowedSinceStart } from './status.js';
@@ -47,8 +47,14 @@ export function createAgentRunCancelRoute(options: AgentRunCancelOptions): Exten
         row = await read();
       }
       // a policy that cannot be asked does not hold up a cancel, and nothing of the run is told then
-      const withheld = (await withheldByPolicy(request, row.mask)) || (await narrowedSinceStart(request, row).catch(() => true));
+      let unchecked: unknown;
+      const withheld = (await withheldByPolicy(request, row.mask)) || (await narrowedSinceStart(request, row).catch((error: unknown) => {
+        unchecked = error;
+        return true;
+      }));
       const ended = (state: RunRow['state']): AgentRunCancelResponse => {
+        // with nothing left to stop, a failure of the type rules is the answer: it says nothing of the run
+        rethrowRulesFailure(unchecked);
         if (withheld) throw new ExtensionRefusal({ code: 'NOT_FOUND' });
         return { runId, outcome: 'already-ended', state };
       };

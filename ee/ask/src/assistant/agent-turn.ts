@@ -1,6 +1,6 @@
 import { questionsOf } from '../offered-questions.js';
 import { z } from 'zod';
-import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type AuditSink, type SummaryReading, type SummarySentence, sourceVersionNow } from '@neburyx/contracts';
+import { ASSISTANT_LAST_CALL_SENTENCE, ASSISTANT_POINTER_SENTENCES, ASSISTANT_POINTERS, RELATIONSHIP_COUNT_LABEL, type AskAnswer, type AssistantLimit, type AssistantPointer, type AssistantRead, type AuditSink, type SummaryReading, type SummarySentence, sourceVersionNow, rethrowRulesFailure } from '@neburyx/contracts';
 import { ACCEPTED_TEXT, AuditedModelFailure, createCheckedAnswer, createStepLedger, runAgent, type AgentChatModel, type AgentRun, type AgentControl, type AgentTool, type AnswerCheck, type ChatCallHook } from '@neburyx/ee-assistant-agent';
 import { removalNoteOf, type CheckRunner, type RejectedSentence } from '@neburyx-kit/grounded-answers';
 import { type AuditedCallContext } from '@neburyx/ee-ai-runtime';
@@ -638,8 +638,10 @@ export function createAgentTurn(options: AgentTurnOptions): (input: AgentTurnInp
       if (isAuditUnavailableError(error) || (error instanceof Error && 'code' in error && error.code === 'AUDIT_UNAVAILABLE')) throw error;
       else if (scope.request.signal.aborted) throw new Error('the request was cancelled');
       else if (input.deadline.aborted) {
+        rethrowRulesFailure(error);
         // the loop ends on its time without waiting for a look still being made, so the person is looked at again: a refusal of their access comes before the limit
         await scope.request.confirmPerson?.().catch((lost: unknown) => {
+          rethrowRulesFailure(lost);
           if (isAccessRefusal(lost)) throw lost;
         });
         return { kind: 'limit', limit: 'time', reads: entries };

@@ -1,4 +1,4 @@
-import { ExtensionRefusal, type SummaryFailureKind, type SummarySentence } from '@neburyx/contracts';
+import { ExtensionRefusal, rulesFailureOf, type SummaryFailureKind, type SummarySentence } from '@neburyx/contracts';
 import { plainSentences } from './judge.js';
 import type { AuditedCallContext, AuditedModelCall } from '@neburyx/ee-ai-runtime';
 import type { FailureCode, ModelAnswer } from '@neburyx/ee-ai-runtime';
@@ -216,8 +216,8 @@ export async function draftSummary(options: DraftOptions): Promise<DraftedOrAlte
         let refused = await ended(first);
         // a cancel that arrived while the record was written still marks the call
         if (first.status !== 'cancelled' && options.signal.aborted) refused = (await ended(endNow())) ?? refused;
-        // access that has changed is the answer, also where an event of the call could not be stored
-        throw refused?.error instanceof ExtensionRefusal ? refused.error : error;
+        // access that has changed, or rules that cannot be checked, is the answer, also where an event of the call could not be stored
+        throw refused !== undefined && (refused.error instanceof ExtensionRefusal || rulesFailureOf(refused.error) !== undefined) ? refused.error : error;
       }
       trace?.end({ aborted: options.signal.aborted });
       const clientGaveUp = options.signal.aborted;

@@ -1050,6 +1050,34 @@ describe('the limits of the agent turn', () => {
     r.expire();
     expect(await turn).toMatchObject({ status: 'limit', limit: 'time' });
   });
+
+  const rules = Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+
+  it('passes on a failure of the type rules met by the look the time limit makes, and does not answer it as the limit', async () => {
+    const model = fakeModel().respondWithTools([{ name: 'view', args: {} }]).respond(new AIMessage('never asked'));
+    const r = await rig({ reply: VIEW, agent: { model }, viewReadHangs: true });
+    let failing = false;
+    const confirmPerson = async (): Promise<void> => {
+      if (!failing) return;
+      failing = false;
+      throw rules;
+    };
+    const turn = answerOf(r.route.handler(r.request(VIEW_BODY, { confirmPerson })));
+    const settled = expect(turn).rejects.toBe(rules);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    failing = true;
+    r.expire();
+    await settled;
+  });
+
+  it('passes on a failure of the type rules that ends the loop as the time runs out, though the look after it succeeds', async () => {
+    const model = fakeModel().respondWithTools([{ name: 'view', args: {} }]).respond(new AIMessage('never asked'));
+    const r = await rig({ reply: VIEW, agent: { model } });
+    // the time runs out as the loop's failure is first looked at: a window no timer can be set to hit
+    const late = Object.defineProperty(Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' }), 'code', { get: () => void r.expire() });
+    const readElements = async (): Promise<never> => Promise.reject(late);
+    await expect(answerOf(r.route.handler(r.request(VIEW_BODY, { readElements })))).rejects.toBe(late);
+  });
 });
 
 describe('what an agent answer may say beyond the elements', () => {

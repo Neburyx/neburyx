@@ -17,6 +17,8 @@ interface Names {
 
 const NOTHING: Names = { entityTypes: [], relationshipTypes: [] };
 
+const rulesFailure = () => Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+
 const hiddenNow = (names: Names): HiddenTypes | undefined =>
   names.entityTypes.length + names.relationshipTypes.length === 0 ? undefined : { ...names, names: [...names.entityTypes, ...names.relationshipTypes], shown: { entityTypes: ['Item'], relationshipTypes: [], derivedRules: [] } };
 
@@ -164,6 +166,25 @@ describe.each(VOCABULARIES)('a cancel by a person who may no longer see $entityT
   });
 });
 
+describe('a cancel while the type rules cannot be checked', () => {
+  const route = (row: RunRow) => {
+    const asked: string[] = [];
+    const made = createAgentRunCancelRoute({ store: storeWith(row), cancel: async (runId) => (asked.push(runId), 'cancelling') });
+    const request = { ...requestOf(NOTHING), hiddenTypesNow: () => Promise.reject(rulesFailure()) } as ExtensionRequest;
+    return { answer: Promise.resolve(made.handler(request)), asked };
+  };
+
+  it('answers an ended run with that failure, and never as a run that is not there', async () => {
+    await expect(route(startedWith(NOTHING)).answer).rejects.toMatchObject({ rulesFailure: 'unread' });
+  });
+
+  it('still stops a running run', async () => {
+    const live = route(startedWith(NOTHING, { state: 'running', endedAtMs: undefined, expiresAtMs: undefined, leaseUntilMs: 2_000_000 }));
+    await expect(live.answer).resolves.toMatchObject({ outcome: 'cancelling' });
+    expect(live.asked).toEqual([RUN]);
+  });
+});
+
 describe('a waiting run whose hidden types cannot be read', () => {
   it('records a failed check and no denial, and the run is not ended', async () => {
     const events: AuditEvent[] = [];
@@ -190,7 +211,7 @@ describe('a run read by a person from whom nothing is hidden', () => {
 
 /** A run started by a person whose hidden types are `held.names` at whatever moment they are asked. */
 function working(start: Names) {
-  const held: { names: Names; unreadable: boolean } = { names: start, unreadable: false };
+  const held: { names: Names; unreadable: boolean; fault?: Error } = { names: start, unreadable: false };
   const store = createMemoryAgentRunStore();
   const events: AuditEvent[] = [];
   const sink = { record: async (event: AuditEvent) => void events.push(event) } as AuditSink;
@@ -215,7 +236,7 @@ function working(start: Names) {
     signText: (text: string) => text,
     hiddenTypes: () => hiddenNow(start),
     hiddenTypesNow: async () => {
-      if (held.unreadable) throw new Error('the policy cannot be asked');
+      if (held.unreadable) throw held.fault ?? new Error('the policy cannot be asked');
       return hiddenNow(held.names);
     },
   } as unknown as StartRequest;
@@ -279,5 +300,23 @@ describe('a run whose hidden types cannot be read', () => {
       r.held.unreadable = true;
     });
     expect(row).toMatchObject({ state: 'failed', cause: 'access-unchecked', recordCleared: true });
+  });
+});
+
+describe('a run whose type rules cannot be checked', () => {
+  it('starts nothing, records a failed start and passes the failure on', async () => {
+    const r = working(NOTHING);
+    Object.assign(r.held, { unreadable: true, fault: rulesFailure() });
+    await expect(r.run()).rejects.toMatchObject({ rulesFailure: 'unread' });
+    expect(r.events.map((event) => [event.result, event.detail])).toEqual([['failed', { run: { phase: 'refused', reason: 'not-available' } }]]);
+    expect(r.store.rows.size).toBe(0);
+  });
+
+  it('ends as a source that cannot be served while it works, not as access that was not checked', async () => {
+    const r = working(NOTHING);
+    const { row } = await r.run(() => {
+      Object.assign(r.held, { unreadable: true, fault: rulesFailure() });
+    });
+    expect(row).toMatchObject({ state: 'failed', cause: 'dispatch-error', recordCleared: true });
   });
 });

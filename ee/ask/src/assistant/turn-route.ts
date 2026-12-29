@@ -32,6 +32,7 @@ import {
   type RecordQueue,
   sourceVersionNow,
   rethrowRulesFailure,
+  rulesFailureOf,
 } from '@neburyx/contracts';
 import { tellableValues } from './permitted-folder.js';
 import { screeningNotesOf, type VariantOf } from './screening-notes.js';
@@ -146,9 +147,9 @@ function unavailableOf(error: unknown): AssistantTurnAnswer | undefined {
   }
 }
 
-/** What a turn whose time has run out answers, unless it ended on the refusal of the person's access, which comes first. */
+/** What a turn whose time has run out answers, unless it ended on the refusal of the person's access or on a failure of the type rules, which come first. */
 function timedOut(deadline: AbortSignal, error: unknown): AssistantTurnAnswer | undefined {
-  return deadline.aborted && !isAccessRefusal(error) ? { status: 'unavailable', kind: 'timeout', readStarted: true } : undefined;
+  return deadline.aborted && !isAccessRefusal(error) && rulesFailureOf(error) === undefined ? { status: 'unavailable', kind: 'timeout', readStarted: true } : undefined;
 }
 
 /** The text of the thread's earlier turns for the agent: the router's own lines, and the identifiers of the elements they name, which the agent's tools take as values. */

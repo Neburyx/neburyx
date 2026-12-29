@@ -147,6 +147,18 @@ describe.each(SHAPES)('the authorized input of an analysis, %s', (s) => {
     expect(await readAnalysisInput({ request: broken.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS })).toMatchObject({ status: 'failed', code: 'unexpected-error', retrieval: { reads: 1, unread: 0, failed: 1, nodes: 0 } });
   });
 
+  it('passes on a failure of the type rules, with the turn still running and when the turn has stopped during the read', async () => {
+    const rules = Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+    for (const stopsFirst of [false, true]) {
+      const live = new AbortController();
+      const rig = rigOf(() => {
+        if (stopsFirst) live.abort();
+        throw rules;
+      });
+      await expect(readAnalysisInput({ request: rig.request, scope: INVESTIGATION, viewKeys: entities(1), roles: rolesOf(s), limits: LIMITS, signal: live.signal })).rejects.toBe(rules);
+    }
+  });
+
   it('refuses the input, with nothing of its first call, when access changes between two of its calls, as the gate raises it and as the extension does', async () => {
     for (const make of [() => Object.assign(new AppError('CONFLICT'), { details: { reason: 'read-access-changed' } }), () => new ExtensionRefusal({ code: 'CONFLICT', reason: 'read-access-changed' })]) {
       const rig = rigOf((refs, call) => {

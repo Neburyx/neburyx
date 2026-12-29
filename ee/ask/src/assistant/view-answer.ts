@@ -1,4 +1,4 @@
-import { ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, readViewKeys, type AssistantFailureKind, type ElementRefs, type AssistantTurnAnswer, type ExtensionRequest, type SummaryReading, type TypeDescriptions } from '@neburyx/contracts';
+import { ASSISTANT_VIEW_KEYS_MAX, ExtensionRefusal, readViewKeys, type AssistantFailureKind, type ElementRefs, type AssistantTurnAnswer, type ExtensionRequest, type SummaryReading, type TypeDescriptions, rethrowRulesFailure } from '@neburyx/contracts';
 import { type CheckedText, type CheckRunner, type Judged } from '@neburyx-kit/grounded-answers';
 import { type AuditedModelCall, type FailureCode, type GateClient } from '@neburyx/ee-ai-runtime';
 import { isAuditUnavailableError } from '../audit-unavailable.js';
@@ -366,6 +366,7 @@ export function createViewAnswer(options: ViewAnswerOptions): (input: ViewInput)
         },
       });
     } catch (error) {
+      rethrowRulesFailure(error);
       // a refusal of the person's access is the turn's own answer, not a failure of the service
       if (isAuditUnavailableError(error) || error instanceof ExtensionRefusal) throw error;
       // the provider may throw when the deadline aborts it; that is the deadline, not a failure of the service

@@ -139,4 +139,22 @@ describe('the drafting loop', () => {
     expect(events).toHaveLength(2);
     for (const secret of ['SECRET-INSTRUCTIONS', 'SECRET-VALUES', 'SECRET-REPLY-TEXT']) expect(JSON.stringify(events)).not.toContain(secret);
   });
+
+  it('fails with a failure of the type rules met while the answer of a failed call is recorded, not with the call\'s own error', async () => {
+    const rules = Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+    let answered = false;
+    const call: ReturnType<typeof scripted>['call'] = {
+      ...scripted([ok(GOOD)]).call,
+      call: async (_input, context) => {
+        answered = true;
+        context.onProviderAnswer?.({ ...ok(GOOD), prompt: PROMPT });
+        throw new Error('the event of the call could not be stored');
+      },
+    };
+    const record = { beforeCall: async () => undefined, afterCall: async () => undefined };
+    const confirmPerson = async (): Promise<void> => {
+      if (answered) throw rules;
+    };
+    await expect(run(call, { record, confirmPerson })).rejects.toBe(rules);
+  });
 });

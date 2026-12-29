@@ -149,6 +149,13 @@ describe('copy to notes', () => {
     expect(h.events.map((event) => event.result)).toEqual([result]);
   });
 
+  it('passes on a failure of the type rules met by the check of the source, recorded as failed and never as a refusal of the person', async () => {
+    const h = rig();
+    const rules = Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+    await expect(callOn(h, h.request(sealed(), { policyVersion: () => Promise.reject(new Error('no decision')), sourceReadable: () => Promise.reject(rules) }))).rejects.toBe(rules);
+    expect(h.events.map((event) => event.result)).toEqual(['failed']);
+  });
+
   it('is a fault, recorded as failed and never as denied, where the policy could not answer for the version', async () => {
     const h = rig();
     const fault = Object.assign(new Error('the policy could not answer'), { code: 'INTERNAL_ERROR' });

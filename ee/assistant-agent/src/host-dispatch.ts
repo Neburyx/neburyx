@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createReadDispatch, createToolSet, createTurnBudget, READS, type AgentControl, type Budget, type ReadToolSpec, type StarterOptions, type ToolImplementation, type ToolOffer, type ToolRefusal, type ToolRequest } from '@neburyx-kit/agent-kit';
 import { parseToolResult, type Reader, type ToolResult } from '@neburyx-kit/contracts';
-import { AGENT_STEP_FINDINGS_MAX, ASSISTANT_STEP_CODES, ExtensionRefusal, agentStepFindingSchema, assistantStepAuditDetailSchema, type AgentStepFinding, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ElementRefs, type ExtensionRequest } from '@neburyx/contracts';
+import { AGENT_STEP_FINDINGS_MAX, ASSISTANT_STEP_CODES, ExtensionRefusal, agentStepFindingSchema, assistantStepAuditDetailSchema, rulesFailureOf, type AgentStepFinding, type AssistantStepAuditDetail, type AssistantStepOutcome, type AuditEvent, type AuditResult, type AuditSink, type ElementRefs, type ExtensionRequest } from '@neburyx/contracts';
 import { createGateReader, gateClientOf, type GateOperation } from '@neburyx/ee-ai-runtime';
 import { checkCeilings, type CeilingLimits, type HostCeilings } from './host-ceilings.js';
 import { resolveReferences, type ResolvedReference } from './host-references.js';
@@ -681,9 +681,11 @@ export function createHostDispatch(options: HostDispatchOptions) {
     const denied = gateCode === 'NOT_FOUND';
     if (!denied && !stopped) options.onFault?.({ tool: at.toolName, kind: tool.kind, error: error instanceof Error ? error.name : typeof error });
     const why = stopOf();
+    // a failure of the type rules is recorded as what it is, also where the turn has stopped as well
+    const stopReason = stopped && rulesFailureOf(error) === undefined;
     // a step the turn stopped after it began is recorded by the turn's reason, whatever its kind: it ran, so it is never a refusal before dispatch; an analysis stopped for no named reason is cancelled, as its code says
-    const outcome: AssistantStepOutcome = denied ? 'denied' : !stopped ? 'failed' : (why ?? (tool.kind === 'analysis' ? 'cancelled' : 'failed'));
-    const codes = tool.kind !== 'analysis' || denied ? [] : stopped ? [why ?? 'cancelled'] : ['unexpected-error'];
+    const outcome: AssistantStepOutcome = denied ? 'denied' : !stopReason ? 'failed' : (why ?? (tool.kind === 'analysis' ? 'cancelled' : 'failed'));
+    const codes = tool.kind !== 'analysis' || denied ? [] : stopReason ? [why ?? 'cancelled'] : ['unexpected-error'];
     const cost = denied || unread ? { reads: 0, pages: 0, rows: 0, timeMs: Math.max(0, now() - at.started) } : { reads: step.reads, pages: step.pages, rows: 0, timeMs: Math.max(0, now() - at.started) };
     try {
       await write({

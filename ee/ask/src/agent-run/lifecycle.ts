@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AGENT_COUNT_QUALITIES, AGENT_RUN_EXPIRY_REASONS, type AgentStepOutcomeCode, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, rulesFailureOf, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest, type SchemaReadsCost } from '@neburyx/contracts';
+import { AGENT_COUNT_QUALITIES, AGENT_RUN_EXPIRY_REASONS, type AgentStepOutcomeCode, AGENT_STEP_OUTCOMES_MAX, type AgentStepFinding, SYSTEM_ACTOR_ID, agentRunEntrySchema, agentRunStepOutcomeSchema, type AgentRunStepOutcome, agentRunLeadsSchema, AGENT_RUN_MAX_LEADS, ExtensionRefusal, rulesFailureOf, type AgentRunEntry, type AgentRunLead, type AuditEvent, type AuditResult, type AuditSink, type AuditTransaction, type ExtensionRequest, type SchemaReadsCost, rethrowRulesFailure } from '@neburyx/contracts';
 import type { createHostDispatch } from '@neburyx/ee-assistant-agent';
 import { z } from 'zod';
 import {
@@ -486,8 +486,9 @@ export function createAgentRuns(deps: AgentRunDeps) {
     let hidden;
     try {
       hidden = request.hiddenTypesNow === undefined ? request.hiddenTypes?.(binding.sourceId) : await request.hiddenTypesNow(binding.sourceId);
-    } catch {
+    } catch (error) {
       deps.queue(refusedEvent(request, 'not-available', binding, 'failed'));
+      rethrowRulesFailure(error);
       return { ok: false, code: 'NOT_AVAILABLE' };
     }
     const planned = request.hiddenTypes === undefined ? hidden : request.hiddenTypes(binding.sourceId);
@@ -786,8 +787,8 @@ export function createAgentRuns(deps: AgentRunDeps) {
       if (!holds) return 'lost';
       try {
         return narrowedFrom(hiddenTypes, await standing.hiddenTypesNow?.(binding.sourceId)) ? 'lost' : undefined;
-      } catch {
-        return 'unchecked';
+      } catch (error) {
+        return rulesFailureOf(error) === undefined ? 'unchecked' : 'unserved';
       }
     };
     let checking = false;
