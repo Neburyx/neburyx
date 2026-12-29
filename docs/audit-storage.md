@@ -172,6 +172,24 @@ A build that already writes into the partitioned table through `audit_append` ru
 
 Version 0.2.2 and earlier cannot write events once the application role has lost its right to insert, and do not know the partitioned table. They also fail on a run of the AI extension that ended because the access check could not be made. The migration is forward-only, so going back to one of them is done with the script below, run with the migration role on the stopped API, before the previous image starts. It is the one exception to the rule that a migration is only added to ([migrations README](../services/api/migrations/README.md)).
 
+**Read this before you go back: an earlier release lets people see and do more.** Going back removes rules, not only features. Where people sign in (`auth.mode` is set), release 0.2.2 and every release before it do not enforce these:
+
+- **Grants.** Every signed-in person with a role reads every source in the mapping file. [Grants](grants.md) are ignored, so a person you took a grant back from reads that source again.
+- **Hidden types.** `hidden_types` does not exist there: everyone who reads a source sees all of its types.
+- **Masking.** Properties marked `pii` are shown to signed-in people. They are masked only where a person turns masking on, and that holds for what the AI features send to the model provider too.
+- **Viewers.** A Viewer is refused only a table export, evidence packs, a case summary and the assistant's answers about what is on the screen. They can save investigations, views and patterns, export a view as a file, send an external lookup, ask the source questions with Ask and start an agent run.
+- **Saved work and files.** Investigations, saved views, notes, AI answers, checked lists, export files and evidence packs go to their owner whatever the owner may see now, including what was made while a grant they have since lost, or a type since hidden, still let them see it.
+
+An earlier release also refuses to start on a mapping file that holds a key it does not know, `hidden_types` and `links` among them. Taking `hidden_types` out so that it starts shows those types to everyone who signs in, and without `links` a [deep link](signed-links.md) with no signature opens.
+
+Do this before you start the earlier image:
+
+1. Keep out everyone who may not see all of every source in the mapping file, with every type and every `pii` value, and all they have saved. Stop them reaching the application at your proxy or network, or [disable their accounts](identity.md#disable-or-let-a-person-back-in). With single sign-on, a person who has never signed in has no account to disable yet: keep them out at the proxy or at the provider.
+2. Where `pii` values must not reach the model provider, switch the AI features off by taking the provider key out of `source.env`.
+3. Do not count on taking a source out of the mapping file: that stops new reads of it, but what people saved from it stays theirs to open.
+
+A build made between 0.2.2 and this one has some of these rules and not others: check which before you go back to it.
+
 The script, in one transaction:
 
 - refuses to run when the table is not partitioned;

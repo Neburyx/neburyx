@@ -352,6 +352,7 @@ Where the AI code is loaded (a provider key is set and Ask or the summary is on,
 
 **Run in:** the Compose folder. Set `NEBURYX_TAG` back to the previous tag (on path A, put the `compose.yaml` of that release back too) and run `docker compose up --wait` again. The older image's migrate step accepts a database that has migrations it does not ship: it applies only what is pending, prints `nothing to apply` when nothing is, and never undoes a migration.
 
+- **Going back to 0.2.2 or earlier from a later release is more than the tag, and the earlier release enforces less:** it ignores grants and hidden types, shows `pii` values to signed-in people unless they turn masking on, and lets a Viewer save and export. Read [Going back](audit-storage.md#going-back) before you change the tag: it says what to do first and gives the script the database needs.
 - Going back one tag is supported. Going back further is not: the command cannot tell how far back an image is, so it accepts any, but compatibility is promised for the previous tag only.
 - A migration file of the older image that is not applied yet but sorts before one that is applied is refused: the run stops, names the file and applies nothing, because it would run after migrations that on every other database run after it.
 - From 0.2.2 the previous tag is 0.2.1. 0.2.2 changes no migration (it changes the web app, two log levels, the role script of a new install and the documentation), so its database is the one 0.2.1 makes; going back to 0.2.1 was not run by hand for this release.
