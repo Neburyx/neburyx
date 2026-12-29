@@ -3970,6 +3970,21 @@ export const mutants: readonly Mutant[] = [
     }],
   },
   {
+    id: 'a-kept-success-is-replayed-with-no-second-read',
+    edits: [{
+      file: 'services/api/src/exports/idempotency.ts',
+      find: '(await call.shownUnderRestriction?.(started.response, { restriction, policyVersion })) !== true',
+      replace: 'call.shownUnderRestriction === undefined',
+    }],
+    cases: [{
+      path: 'assistant-and-summary',
+      file: 'services/api/src/exports/replayed-summary.test.ts',
+      suite: 'a repeated summary request of a person a type is hidden from',
+      title: 'is CONFLICT once something the request names is gone',
+      failure: "expected { status: 200, body: { status: 'unsupported'",
+    }],
+  },
+  {
     id: 'a-reply-made-with-values-is-sent-again',
     // the two things that hold a stored reply back from a person who no longer may reveal: the request's fingerprint, which counts that the policy masks them now, and the version of their access
     edits: [{

@@ -436,6 +436,7 @@ that skips itself as it runs is listed, and is found by the run.
 | outside-lookups | access changed since | `services/api/src/lookup/send.test.ts` | is expired once the access changed, with nothing read or sent, and is used up |
 | outside-lookups | access changed since | `services/api/src/lookup/send.test.ts` | sends nothing when the person becomes a Viewer while their send is under way |
 | outside-lookups | access changed since | `services/api/src/lookup/send.test.ts` | withholds a result that says the value back when the grant is withdrawn while %s |
+| outside-lookups | access changed since | `services/api/src/lookup/send.test.ts` | runs, follows and fetches nothing from the text of a result, and keeps nothing of it after the answer |
 | exports | source grant | `services/api/src/exports/export-png.test.ts` | answers NOT_FOUND and audits a denial when the policy denies the source, reading nothing |
 | exports | source grant | `services/api/src/exports/export-download.test.ts` | refuses with ACCESS_DENIED when the source is no longer authorized, deletes the file and expires the row, and a second download is NOT_FOUND |
 | exports | role | `services/api/src/identity/refusal-sweep.test.ts` | is refused by every route but their own facts, %s |
@@ -665,6 +666,9 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | access changed since | `ee/ask/src/case-summary/export-render.test.ts` | answers the one refusal for a token of another person, another policy version, another investigation or no token at all |
 | assistant-and-summary | access changed since | `ee/ask/src/assistant/thread-route.test.ts` | draws a turn for %s, or says that access changed and sends none of it |
 | assistant-and-summary | access changed since | `ee/ask/src/assistant/follow-up.test.ts` | refuses a choice offered before %s as no longer valid and reads nothing |
+| assistant-and-summary | access changed since | `services/api/src/exports/replayed-summary.test.ts` | is CONFLICT once something the request names is gone |
+| assistant-and-summary | access changed since | `services/api/src/profile/ee-ai-role-lock.test.ts` | does not replay a stored draft to a person whose role changed |
+| assistant-and-summary | access changed since | `services/api/src/profile/ee-ai-reveal.test.ts` | is not replayed to a person whose grant was withdrawn while the replay was put on record |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | starts no run |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/record-masking.test.ts` | is not available where %s |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing |
@@ -777,8 +781,6 @@ that skips itself as it runs is listed, and is found by the run.
 |---|---|---|
 | counts | hidden types | a recorded run on a Neo4j Enterprise server of the counts of a restricted person, `services/api/src/gate/hidden-reads.neo4j.test.ts` |
 | derived-links | hidden types | a recorded run on a Neo4j Enterprise server of the derived routes of a restricted person, `services/api/src/gate/derived-visibility.neo4j.test.ts` |
-| outside-lookups | access changed since | a named test of what is kept of a lookup once the access has changed; it comes later |
-| assistant-and-summary | access changed since | a named test of a replayed summary once a type is hidden or a right is lost since; it comes later |
 
 ## Not applicable
 
