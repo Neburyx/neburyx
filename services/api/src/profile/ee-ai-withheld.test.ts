@@ -182,6 +182,20 @@ describe('an element of a shown type that has become hidden since the view was m
     await rig.stop();
   });
 
+  it('takes a confirmation from a canvas that has since dropped what is of the hidden type, or come to hold it', async () => {
+    const rig = await startWithVault();
+    const held = [...VIEW, node('vault', 'V-1')];
+    for (const [asked, confirmed] of [[held, VIEW], [VIEW, held]] as const) {
+      rig.stub.script(ROUTE_TO_W1, '{"tool":"sharedGadget","values":{"id":"W-1"}}', DONE, ANSWER);
+      const question = await rig.turn(HEAVY_MESSAGE, { viewElementKeys: asked });
+      const { status, pendingId, plan } = question.json<{ status: string; pendingId?: string; plan?: unknown }>();
+      expect(status).toBe('confirmation');
+      const response = await rig.turn(HEAVY_MESSAGE, { viewElementKeys: confirmed, confirmation: { pendingId, plan, decision: 'confirm' } });
+      expect(response.json<{ status: string }>().status).toBe('answered');
+    }
+    await rig.stop();
+  });
+
   it('is left out of the view until a read returns it, by its own ID and by a relationship to it', async () => {
     const rig = await startWithVault({ tamper: gainedVault });
     const response = await turnOnTheView(rig, [sentences(SEEN)], LINKED);
