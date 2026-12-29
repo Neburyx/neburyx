@@ -53,6 +53,9 @@ async function keptWith(rig: DeliveryRig, before: number): Promise<string> {
   return rig.threadsKept();
 }
 
+/** The turn last stored, of all the threads as stored. */
+const lastTurn = (threads: string): string => JSON.stringify((JSON.parse(threads) as readonly { readonly turns: readonly unknown[] }[]).flatMap((thread) => thread.turns).at(-1));
+
 describe('the model requests of a turn of a person nothing is hidden from', () => {
   it('name the type the cases below hide, so that its absence there says something', async () => {
     const rig = await start();
@@ -527,10 +530,11 @@ describe('a request with references no read gives back', () => {
   });
 });
 
-describe('a name of a hidden type the model repeats from instructions that name it', () => {
+describe('instructions of the operator that name a type hidden from the person, and a draft that uses its name', () => {
   const folder = mkdtempSync(join(tmpdir(), 'nbx-hidden-prompts-'));
   const prompt = join(folder, 'prompt.md');
   writeFileSync(prompt, 'Say what is connected. A gadget is what widgets are made from.\n');
+  const WRITTEN = 'A gadget is what widgets are made from';
   let rig: DeliveryRig;
   beforeAll(async () => {
     rig = await startHiding({ instructions: 'Choose the intent that answers the question. A gadget is what widgets are made from.', env: { NEBURYX_SUMMARY_PROMPT_FILE: prompt, NEBURYX_ASSISTANT_VIEW_PROMPT_FILE: prompt } });
@@ -540,33 +544,43 @@ describe('a name of a hidden type the model repeats from instructions that name 
     rmSync(folder, { recursive: true, force: true });
   });
 
-  it.each([
-    ['a sentence', [sentences(SAID, SEEN)], 'answered'],
-    ['a list label', [{ kind: 'list', label: 'gadget', items: [SEEN] }], 'answered'],
-    ['a list item', [{ kind: 'list', label: 'Details', items: [{ text: 'gadget', cites: ['n1'] }, SEEN] }], 'answered'],
-    ['a table cell', [{ kind: 'table', columns: ['widget'], rows: [{ cells: ['gadget'], cites: ['n1'] }, { cells: ['W-1'], cites: ['n1'] }] }], 'not-answered'],
-    ['a table column', [{ kind: 'table', columns: ['gadget'], rows: [{ cells: ['W-1'], cites: ['n1'] }] }], 'not-answered'],
-  ])('keeps %s that uses it out of an answer from the view and of the stored turn', async (_field, blocks, status) => {
-    const before = rig.stub.bodies.length;
-    const turns = rig.turnsKept();
-    const response = await turnOnTheView(rig, blocks);
-    expect(rig.stub.bodies.slice(before).join('')).toContain('A gadget is what widgets are made from');
-    expect(response.statusCode).toBe(200);
-    expect(foundIn(response.body)).toBeUndefined();
-    expect(response.json<{ status: string }>().status).toBe(status);
-    const kept = await keptWith(rig, turns);
-    // a table that used it is dropped whole, so nothing of the answer is left to find
-    if (status === 'answered') expect([response.body, kept].filter((text) => text.includes(SEEN.text))).toHaveLength(2);
-    expect(foundIn(kept)).toBeUndefined();
+  /** A text with the ids and times of its request taken out and the name the draft used written as one word, so that what two names lead to can be compared. */
+  const alike = (text: string, name: string): string =>
+    text
+      .replaceAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu, '<id>')
+      .replaceAll(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/gu, '<at>')
+      .replaceAll(new RegExp(name, 'giu'), '<name>');
+
+  it.each<[string, (name: string) => readonly unknown[]]>([
+    ['a sentence', (name) => [sentences({ text: `W-1 is a ${name}.`, cites: ['n1'] }, SEEN)]],
+    ['a list label', (name) => [{ kind: 'list', label: name, items: [SEEN] }]],
+    ['a list item', (name) => [{ kind: 'list', label: 'Details', items: [{ text: name, cites: ['n1'] }, SEEN] }]],
+    ['a table cell', (name) => [{ kind: 'table', columns: ['widget'], rows: [{ cells: [name], cites: ['n1'] }, { cells: ['W-1'], cites: ['n1'] }] }]],
+    ['a table column', (name) => [{ kind: 'table', columns: [name], rows: [{ cells: ['W-1'], cites: ['n1'] }] }]],
+  ])('send no part of the instructions, and give for %s the answer and the stored turn of a name nothing declares', async (_field, blocksOf) => {
+    const drafted = async (name: string) => {
+      const before = rig.stub.bodies.length;
+      const turns = rig.turnsKept();
+      const response = await turnOnTheView(rig, blocksOf(name));
+      expect(rig.stub.bodies.slice(before).join('')).not.toContain(WRITTEN);
+      expect(response.statusCode).toBe(200);
+      // only the turn just made is compared: the thread holds the earlier ones too
+      return { answer: alike(response.body, name), kept: alike(lastTurn(await keptWith(rig, turns)), name) };
+    };
+    expect(await drafted('gadget')).toEqual(await drafted('doodad'));
   });
 
-  it('keeps a sentence that uses it out of a case summary', async () => {
-    rig.stub.script(JSON.stringify({ sentences: [SAID, SEEN] }));
-    const before = rig.stub.bodies.length;
-    const response = await rig.summary();
-    expect(rig.stub.bodies.slice(before).join('')).toContain('A gadget is what widgets are made from');
-    expect(response.body).toContain(SEEN.text);
-    expect(foundIn(response.body)).toBeUndefined();
+  it('send no part of the instructions for a case summary, and draft it as for a name nothing declares', async () => {
+    const drafted = async (name: string) => {
+      rig.stub.script(JSON.stringify({ sentences: [{ text: `W-1 is a ${name}.`, cites: ['n1'] }, SEEN] }));
+      const before = rig.stub.bodies.length;
+      const response = await rig.summary();
+      expect(rig.stub.bodies.slice(before).join('')).not.toContain(WRITTEN);
+      expect(response.statusCode).toBe(200);
+      const { summaryToken: _token, ...body } = response.json<Record<string, unknown>>();
+      return alike(JSON.stringify(body), name);
+    };
+    expect(await drafted('gadget')).toBe(await drafted('doodad'));
   });
 });
 
