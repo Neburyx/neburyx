@@ -27,8 +27,8 @@ export const askEntitiesSchema = z
     if (Object.values(entities).some((text) => codePoints(text) > ASK_ENTITY_TEXT_MAX_LENGTH)) context.addIssue({ code: 'custom', message: `an entity is at most ${ASK_ENTITY_TEXT_MAX_LENGTH} characters` });
   });
 
-/** A Continue token: when it expires (milliseconds since the epoch) and the 64 hex characters of the HMAC. */
-export const ASK_CONTINUE_TOKEN_PATTERN = /^[0-9]{1,16}\.[0-9a-f]{64}$/;
+/** A Continue token: when it expires (milliseconds since the epoch), the 64 hex characters that name the definition it was issued for, and those of the HMAC. */
+export const ASK_CONTINUE_TOKEN_PATTERN = /^[0-9]{1,16}\.[0-9a-f]{64}\.[0-9a-f]{64}$/;
 
 const questionText = z
   .string()

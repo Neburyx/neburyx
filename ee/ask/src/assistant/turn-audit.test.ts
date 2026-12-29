@@ -190,7 +190,7 @@ describe('the closing event of the other outcomes', () => {
     await run(large);
     expect(turnOf(large.events).turn).toEqual({ outcome: 'refused', cause: 'too-large', steps: 0, modelCalls: 0, runId: expect.stringMatching(UUID) });
     const bad = await rig();
-    await run(bad, { sourceId: 'demo', investigationId: 'inv-1', viewElementKeys: [], continue: { intent: 'shared', entities: { id: 'A-1' }, continueToken: `1.${'a'.repeat(64)}` } });
+    await run(bad, { sourceId: 'demo', investigationId: 'inv-1', viewElementKeys: [], continue: { intent: 'shared', entities: { id: 'A-1' }, continueToken: `1.${'c'.repeat(64)}.${'a'.repeat(64)}` } });
     expect(turnOf(bad.events).turn).toEqual({ outcome: 'refused', cause: 'continue-invalid', steps: 0, modelCalls: 0, runId: expect.stringMatching(UUID) });
     for (const r of [long, large, bad]) expect(r.events.filter((event) => event.action === ROUTER_AUDIT_ACTION)).toHaveLength(0);
   });

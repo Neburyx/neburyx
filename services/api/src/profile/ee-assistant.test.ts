@@ -584,6 +584,24 @@ describe('a heavy step of the loop through the real gate in the running applicat
     await rig.stop();
   });
 
+  it('reads no saved pattern for a decision whose plan does not hold, and every page of them for one that does', async () => {
+    const rig = await assistantRig({ threadStore: createMemoryAssistantThreadStore(), maxSteps: 4, reply: sequence(ROUTE, '{"tool":"sharedGadget","values":{"id":"W-1"}}', '{"done":true}', ANSWER), answer: source });
+    const waiting = assistantTurnAnswerSchema.parse((await rig.post({ ...rig.body, message: MESSAGE })).json());
+    if (waiting.status !== 'confirmation') throw new Error('not waiting');
+    // a catalog of three pages, so that a read that starts before the plan is checked is counted more than once
+    const position = { updatedKey: '2026-11-12T12:00:00.000000Z', id: '0192f000-0000-7000-8000-0000000000a1' };
+    let pagesRead = 0;
+    const list = vi.spyOn(rig.rig.store, 'listOwnPatterns').mockImplementation(() => Promise.resolve({ rows: [], next: (pagesRead += 1) < 3 ? position : undefined }));
+    const read = vi.spyOn(rig.rig.store, 'readPattern');
+    const decide = (plan: string) => rig.post({ ...rig.body, message: MESSAGE, confirmation: { pendingId: waiting.pendingId, plan, decision: 'confirm' } });
+    const altered = `${waiting.plan.slice(0, -1)}${waiting.plan.endsWith('0') ? '1' : '0'}`;
+    expect(assistantTurnAnswerSchema.parse((await decide(altered)).json())).toMatchObject({ status: 'confirmation-invalid' });
+    expect([list.mock.calls.length, read.mock.calls.length]).toEqual([0, 0]);
+    expect(assistantTurnAnswerSchema.parse((await decide(waiting.plan)).json())).toMatchObject({ status: 'answered' });
+    expect([list.mock.calls.length, read.mock.calls.length]).toEqual([3, 0]);
+    await rig.stop();
+  });
+
   it('reads nothing of the step after Skip, and answers over what was read', async () => {
     const rig = await assistantRig({ threadStore: createMemoryAssistantThreadStore(), maxSteps: 4, reply: sequence(ROUTE, '{"tool":"sharedGadget","values":{"id":"W-1"}}', '{"done":true}', ANSWER), answer: source });
     const waiting = assistantTurnAnswerSchema.parse((await rig.post({ ...rig.body, message: MESSAGE })).json());
@@ -696,7 +714,7 @@ describe('the view route and a continue in the running application', () => {
   it('answers continue-invalid for a token the application did not issue, with no model call and no read, and audits the refusal', async () => {
     const rig = await assistantRig();
     const before = rig.rig.executor.calls.length;
-    const token = `${'1'.repeat(13)}.${'a'.repeat(64)}`;
+    const token = `${'1'.repeat(13)}.${'c'.repeat(64)}.${'a'.repeat(64)}`;
     const answer = await rig.post({ sourceId: 'demo', investigationId: rig.body.investigationId, viewElementKeys: [], continue: { intent: 'widgetById', entities: { id: 'W-1' }, continueToken: token } });
     expect(assistantTurnAnswerSchema.parse(answer.json())).toMatchObject({ status: 'continue-invalid' });
     expect(rig.stub.bodies).toHaveLength(0);
@@ -786,7 +804,7 @@ describe('the closing event of a turn in the running application', () => {
     { name: 'unplaced', reply: `${REPLY_CANARY} is no route`, closing: { route: 'view', outcome: 'refused', cause: 'not-answered', modelCalls: 3 } },
     { name: 'view', reply: '{"route":"view"}', closing: { route: 'view', outcome: 'refused', cause: 'not-answered', modelCalls: 2 } },
     { name: 'too-long', reply: '{"route":"view"}', body: (rig) => ({ ...rig.body, message: Array.from({ length: 1001 }, () => CANARY).join(' ') }), closing: { outcome: 'refused', cause: 'too-long', modelCalls: 0 } },
-    { name: 'continue-invalid', reply: '{"route":"view"}', body: (rig) => ({ sourceId: 'demo', investigationId: rig.body.investigationId, viewElementKeys: [CANARY_KEY], continue: { intent: 'widgetById', entities: { id: 'W-1' }, continueToken: `${'1'.repeat(13)}.${'a'.repeat(64)}` } }), closing: { outcome: 'refused', cause: 'continue-invalid', modelCalls: 0 } },
+    { name: 'continue-invalid', reply: '{"route":"view"}', body: (rig) => ({ sourceId: 'demo', investigationId: rig.body.investigationId, viewElementKeys: [CANARY_KEY], continue: { intent: 'widgetById', entities: { id: 'W-1' }, continueToken: `${'1'.repeat(13)}.${'c'.repeat(64)}.${'a'.repeat(64)}` } }), closing: { outcome: 'refused', cause: 'continue-invalid', modelCalls: 0 } },
     { name: 'failed', reply: '{"route":"ask","intent":"widgetById","entities":{"id":"W-1"}}', options: { answer: timedOut }, closing: { route: 'ask', outcome: 'failed', intent: 'widgetById', steps: 1, modelCalls: 2 } },
   ];
 
@@ -1546,7 +1564,7 @@ describe('a follow-up about an attached summary, through the real application', 
   it('refuses a summary token on a continue as an invalid request', async () => {
     const rig = await assistantRig({ withSummary: true });
     const { message: _message, ...rest } = rig.body;
-    const answer = await rig.post({ ...rest, continue: { intent: 'widgetById', entities: { id: 'W-1' }, continueToken: `${'1'.repeat(10)}.${'a'.repeat(64)}` }, summaryToken: 'v1.x.y.z.w' });
+    const answer = await rig.post({ ...rest, continue: { intent: 'widgetById', entities: { id: 'W-1' }, continueToken: `${'1'.repeat(10)}.${'c'.repeat(64)}.${'a'.repeat(64)}` }, summaryToken: 'v1.x.y.z.w' });
     expect(answer.statusCode).toBe(400);
     expect(answer.json().error).toMatchObject({ code: 'INVALID_REQUEST' });
     await rig.stop();

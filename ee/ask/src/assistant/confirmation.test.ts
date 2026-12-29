@@ -359,6 +359,12 @@ describe('Skip, Cancel and a confirmation that is no longer valid', () => {
   });
 });
 
+/** The capabilities that read the person's saved patterns, counted. */
+const spiedPatterns = () => {
+  const read = { list: 0, find: 0 };
+  return { read, capabilities: { askPatterns: async () => ((read.list += 1), { offers: [], cut: false }), askPatternFind: async () => ((read.find += 1), undefined) } };
+};
+
 describe('a confirmation under other access than it was made under', () => {
   const made = { policyVersion: () => Promise.resolve('investigator.g1.s0.m0'), sourceIdentity: () => 'first-identity' };
   const changes = [
@@ -380,8 +386,10 @@ describe('a confirmation under other access than it was made under', () => {
   it.each(changes.flatMap(([name, over]) => (['confirm', 'skip', 'cancel'] as const).map((decision) => [decision, name, over] as const)))('refuses %s under %s as no longer valid, with nothing read and the row left unused', async (decision, _name, over) => {
     const { r, pending, body } = await waitingSignedIn();
     const reads = [r.runs.length, r.elementReads.length, agentCalls(r)];
-    expect(await answerOf(r.route.handler(r.request(body(decision), over)))).toMatchObject({ status: 'confirmation-invalid' });
+    const saved = spiedPatterns();
+    expect(await answerOf(r.route.handler(r.request(body(decision), { ...over, ...saved.capabilities })))).toMatchObject({ status: 'confirmation-invalid' });
     expect([r.runs.length, r.elementReads.length, agentCalls(r)]).toEqual(reads);
+    expect(saved.read).toEqual({ list: 0, find: 0 });
     expect([...pending.rows.values()].map((row) => row.status)).toEqual(['waiting']);
   });
 
@@ -399,7 +407,30 @@ describe('a confirmation under other access than it was made under', () => {
     ['only the count of their grants moved', { ...made, policyVersion: () => Promise.resolve('investigator.g2.s0.m0') }],
   ])('runs the step as before when %s', async (_name, over) => {
     const { r, body } = await waitingSignedIn();
-    expect(await answerOf(r.route.handler(r.request(body('confirm'), over)))).toMatchObject({ status: 'answered', route: 'ask' });
+    const saved = spiedPatterns();
+    expect(await answerOf(r.route.handler(r.request(body('confirm'), { ...over, ...saved.capabilities })))).toMatchObject({ status: 'answered', route: 'ask' });
+    expect(saved.read).toEqual({ list: 1, find: 0 });
+  });
+
+  it.each(['confirm', 'skip', 'cancel'] as const)('reads no saved pattern to refuse %s of another person’s plan, an altered one or an expired one', async (decision) => {
+    const { r, pending, body } = await waitingSignedIn();
+    const sent = body(decision);
+    const altered = { ...sent, confirmation: { ...sent.confirmation, plan: `${sent.confirmation.plan.slice(0, -1)}${sent.confirmation.plan.endsWith('0') ? '1' : '0'}` } };
+    const saved = spiedPatterns();
+    for (const [asked, over] of [[sent, { principalId: 'p-2' }], [altered, {}]] as const) {
+      expect(await answerOf(r.route.handler(r.request(asked, { ...made, ...over, ...saved.capabilities })))).toMatchObject({ status: 'confirmation-invalid' });
+    }
+    r.clock.now += 24 * 60 * 60_000;
+    expect(await answerOf(r.route.handler(r.request(sent, { ...made, ...saved.capabilities })))).toMatchObject({ status: 'confirmation-invalid' });
+    expect(saved.read).toEqual({ list: 0, find: 0 });
+    expect([...pending.rows.values()].map((row) => row.status)).toEqual(['waiting']);
+  });
+
+  it('reads no saved pattern to cancel', async () => {
+    const { r, body } = await waitingSignedIn();
+    const saved = spiedPatterns();
+    await answerOf(r.route.handler(r.request(body('cancel'), { ...made, ...saved.capabilities })));
+    expect(saved.read).toEqual({ list: 0, find: 0 });
   });
 });
 

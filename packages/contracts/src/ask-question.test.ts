@@ -5,7 +5,7 @@ import { ASK_REFUSAL_SENTENCES, valueNotFitSentence } from './ask-classify.js';
 import { askAnswerSchema, askContinueRequestSchema, askQuestionRequestSchema } from './ask-question.js';
 import { INVALID_REQUEST_ENTRIES } from './error-table.js';
 
-const TOKEN = `${Date.now() + 1000}.${'a'.repeat(64)}`;
+const TOKEN = `${Date.now() + 1000}.${'c'.repeat(64)}.${'a'.repeat(64)}`;
 const NODE = { ref: { sourceId: 'demo', entityType: 'widget', stableId: 'A-1' }, display: { title: 'Account A-1', type: 'widget' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
 
 describe('the request of a question', () => {
@@ -39,6 +39,7 @@ describe('the request to continue', () => {
     ['a token without an expiry', { continueToken: 'a'.repeat(64) }],
     ['a token with upper case', { continueToken: `1.${'A'.repeat(64)}` }],
     ['a short token', { continueToken: '1.abc' }],
+    ['a token that names no definition, the form of a choice', { continueToken: `1.${'a'.repeat(64)}` }],
     ['an intent with a space', { intent: 'by id' }],
     ['an extra field', { extra: true }],
   ])('refuses %s', (_name, over) => {

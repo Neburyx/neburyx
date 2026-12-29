@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { ASK_CONTINUE_LIFETIME_MS, ASK_CONTINUE_TOKEN_PATTERN, type AskEntities } from '@neburyx/contracts';
+import { ASK_CONTINUE_LIFETIME_MS, ASSISTANT_CHOICE_TOKEN_PATTERN, type AskEntities } from '@neburyx/contracts';
 import { canonicalText } from '../questions/canonical.js';
 import type { ItemAccess } from '../questions/item-access.js';
 
@@ -30,7 +30,7 @@ export function issueChoiceToken(sign: (text: string) => string, binding: Choice
 
 /** Whether a token is the signature of exactly this binding and has not expired; an expiry further ahead than the lifetime was not issued here. The signature is compared in constant time. */
 export function verifyChoiceToken(sign: (text: string) => string, token: string, binding: ChoiceBinding, now: number): boolean {
-  if (!ASK_CONTINUE_TOKEN_PATTERN.test(token)) return false;
+  if (!ASSISTANT_CHOICE_TOKEN_PATTERN.test(token)) return false;
   const [expiry = '', signature = ''] = token.split('.');
   const expiresAtMs = Number(expiry);
   if (!Number.isSafeInteger(expiresAtMs) || expiresAtMs <= now || expiresAtMs > now + ASK_CONTINUE_LIFETIME_MS) return false;

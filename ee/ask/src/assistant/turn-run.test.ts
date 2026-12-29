@@ -257,7 +257,7 @@ describe('the records of the other ends of a turn', () => {
     await run(large);
     expect(large.store.runs[0]).toMatchObject({ outcome: 'refused', calls: 0 });
     const bad = await turnRig();
-    await run(bad, { sourceId: 'demo', investigationId: 'inv-1', viewElementKeys: [], continue: { intent: 'shared', entities: { id: 'A-1' }, continueToken: `1.${'a'.repeat(64)}` } });
+    await run(bad, { sourceId: 'demo', investigationId: 'inv-1', viewElementKeys: [], continue: { intent: 'shared', entities: { id: 'A-1' }, continueToken: `1.${'c'.repeat(64)}.${'a'.repeat(64)}` } });
     expect(bad.store.runs[0]).toMatchObject({ outcome: 'refused', calls: 0 });
     const heavy = await turnRig({ reply: SHARED, run: (continuing) => ({ status: 'ok', result: continuing ? okResult() : askRunResultSchema.parse({ templateId: 'shared-attribute', result: { status: 'heavy', templateId: 'shared-attribute', templateVersion: '1', estimate: { quality: 'lowerBound', value: 1000, scope: 'test' }, threshold: 1000, continueLimit: 25, notices: [], warnings: [] } }) }) });
     const first = await answerOf(heavy.r.route.handler(heavy.r.request()));

@@ -118,7 +118,7 @@ describe('what a confirmation holds', () => {
     // the browser that holds the plan reads nothing of it
     expect(Buffer.from(payload, 'base64url').toString('utf8')).not.toMatch(/sharedGadget|counters/);
     const plan = openedPayload(createSigner(ASSISTANT_SIGNING_KEY), payload);
-    expect(Object.keys(JSON.parse(plan) as object).filter((key) => key !== 'runId').sort()).toEqual(['counters', 'fromView', 'messageHash', 'steps', 'viewHash', 'wait']);
+    expect(Object.keys(JSON.parse(plan) as object).filter((key) => key !== 'runId').sort()).toEqual(['counters', 'definition', 'fromView', 'messageHash', 'steps', 'viewHash', 'wait']);
     expect(plan).not.toContain(OWNER);
     expect(JSON.stringify(answer.body)).not.toContain(OWNER);
     // a plan made for a masked turn is no plan for an unmasked one

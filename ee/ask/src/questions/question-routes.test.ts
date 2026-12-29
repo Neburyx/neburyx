@@ -508,7 +508,7 @@ describe('a result that stops as heavy, and Continue', () => {
   it('stops with a token and no summary, partial, and writes an event but no row', async () => {
     const { rigged, first } = await heavyAnswer();
     expect(first.answered.outcome).toBe('partial');
-    expect(first.answered.continueToken).toMatch(/^[0-9]{13}\.[0-9a-f]{64}$/);
+    expect(first.answered.continueToken).toMatch(/^[0-9]{13}\.[0-9a-f]{64}\.[0-9a-f]{64}$/);
     expect(first.answered.summary).toBeUndefined();
     expect(rigged.events).toHaveLength(1);
     expect(rigged.events[0]).toMatchObject({ result: 'partial' });
@@ -730,7 +730,7 @@ describe('a question that names a saved pattern', () => {
 
     it('answers the stop with a token, no summary and no row, and Continue runs the pattern for a page without a model call, naming it', async () => {
       const { rigged, first } = await stopped();
-      expect(first.answered.continueToken).toMatch(/^[0-9]{13}\.[0-9a-f]{64}$/);
+      expect(first.answered.continueToken).toMatch(/^[0-9]{13}\.[0-9a-f]{64}\.[0-9a-f]{64}$/);
       expect(first.answered.summary).toBeUndefined();
       expect(rigged.rows).toEqual([]);
       const classifiedBefore = rigged.classified.length;
@@ -769,10 +769,13 @@ describe('a question that names a saved pattern', () => {
       let finds = 0;
       const counting = { askPatternFind: async (_sourceId: string, id: string) => ((finds += 1), id === PATTERN_HELD ? HELD : undefined) };
       const forged = `${token.slice(0, -1)}${token.endsWith('0') ? '1' : '0'}`;
-      expect(await refusalOf(rigged.continueRoute.handler(rigged.request(continueBody(forged), counting)))).toMatchObject({ reason: 'continue-invalid' });
-      expect(finds).toBe(1);
+      // a token that is not the person's own for this request reads no saved pattern: forged, sent under the other mask, or by someone whose access differs
+      for (const [body, over] of [[continueBody(forged), {}], [continueBody(token, { mask: true }), {}], [continueBody(token), { principalId: 'p-2' }], [continueBody(token), { policyVersion: () => Promise.resolve('changed') }], [continueBody(token), { sourceIdentity: () => 'another' }]] as const) {
+        expect(await refusalOf(rigged.continueRoute.handler(rigged.request(body, { ...counting, ...over })))).toMatchObject({ reason: 'continue-invalid' });
+      }
+      expect(finds).toBe(0);
       expect(await refusalOf(rigged.continueRoute.handler(rigged.request(continueBody(token, { entities: { pattern: 'pat_1' } }), counting)))).toMatchObject({ reason: 'continue-invalid' });
-      expect(finds).toBe(1);
+      expect(finds).toBe(0);
       expectNoLeak(rigged);
       expect(await refusalOf(rigged.continueRoute.handler(rigged.request(continueBody(token), { askPatternFind: undefined })))).toMatchObject({ code: 'ASK_UNSUPPORTED' });
     });
@@ -827,7 +830,7 @@ describe('a question of a path intent', () => {
     const { route, request, events, rows } = await rig({ ...ASKED, run: () => ({ status: 'ok', result: heavy() }) });
     const answer = (await route.handler(request(ASK))) as { answered: { outcome: string; continueToken?: string; summary?: unknown; result: { result: { status: string; continueLimit: number } } } };
     expect(answer.answered).toMatchObject({ outcome: 'partial', result: { templateId: 'shortest-paths', result: { status: 'heavy', continueLimit: 5 } } });
-    expect(answer.answered.continueToken).toMatch(/^[0-9]{13}\.[0-9a-f]{64}$/);
+    expect(answer.answered.continueToken).toMatch(/^[0-9]{13}\.[0-9a-f]{64}\.[0-9a-f]{64}$/);
     expect(answer.answered.summary).toBeUndefined();
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ result: 'partial' });

@@ -49,7 +49,7 @@ import { readOfAnswer } from './reads.js';
 import { choiceValues, holdElements, holdMessage, holdSentBack, keysReadBack, noteGiven, noteGivenUnknown, readBackView, toldValues } from './told.js';
 import { bookkeepEvent, capabilitiesOf, definitionOf, execute, patternDefinitionOf, patternOf, refusal, type Execution } from '../questions/question-routes.js';
 import { canonicalText } from '../questions/canonical.js';
-import { verifyContinueToken } from '../questions/continue-token.js';
+import { openContinueToken } from '../questions/continue-token.js';
 import { issuedAccessOf, itemAccessOf, type ItemAccess } from '../questions/item-access.js';
 import type { RouterInput, RouterOutcome } from './router.js';
 import type { AssistantRunStore } from './run-store.js';
@@ -438,19 +438,20 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
   async function continueTurn(request: ExtensionRequest, access: ItemAccess, body: AssistantTurnRequest, asked: Extract<AssistantTurnRequest, { continue: unknown }>['continue']): Promise<AssistantTurnAnswer> {
     const capabilities = capabilitiesOf(request);
     const mask = body.mask === true;
+    // as on Ask's own continue, the token is shown to be the person's own before any saved item is read for it
+    const issuedFor = openContinueToken(capabilities.signText, asked.continueToken, { principalId: request.principalId, sourceId: body.sourceId, intent: asked.intent, entities: asked.entities, mask, access, investigationId: body.investigationId }, (options.now ?? Date.now)());
     let offer: AskPatternOffer | undefined;
     let definition: string | undefined;
     if (asked.intent === ASK_SAVED_PATTERN_INTENT) {
       const { findPattern } = gateClientOf(request);
       if (findPattern === undefined) throw unsupported();
-      offer = await patternOf(findPattern, body.sourceId, asked.entities);
+      if (issuedFor !== undefined) offer = await patternOf(findPattern, body.sourceId, asked.entities);
       definition = offer === undefined ? undefined : patternDefinitionOf(offer);
     } else {
       const found = continueOptions.folder()?.intent(body.sourceId, asked.intent);
       definition = found === undefined ? undefined : definitionOf(found);
     }
-    const binding = { principalId: request.principalId, sourceId: body.sourceId, intent: asked.intent, definition: definition ?? '', entities: asked.entities, mask, access, investigationId: body.investigationId };
-    if (definition === undefined || !verifyContinueToken(capabilities.signText, asked.continueToken, binding, (options.now ?? Date.now)())) {
+    if (definition === undefined || issuedFor?.(definition) !== true) {
       await bookkeepEvent(continueOptions, request, CONTINUE_ACTION, body.sourceId, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
       return { status: 'continue-invalid', sentence: ASSISTANT_CONTINUE_INVALID_SENTENCE };
     }
@@ -534,11 +535,16 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
     const agent = options.agentTurn?.();
     if (agent === undefined) return { status: 'unavailable', kind: 'service', readStarted: false };
     const { patterns } = gateClientOf(request);
-    const listing = patterns === undefined ? undefined : await patterns(body.sourceId);
-    const built = listing === undefined ? undefined : buildPatternCatalog(listing);
-    const scope = { request, capabilities: capabilitiesOf(request), options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask, investigationId: body.investigationId, viewElementKeys: body.viewElementKeys, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
-    const registry = toolRegistryOf(scope, body.viewElementKeys.length > 0);
-    const decided = await openDecision({ request, sourceId: body.sourceId, investigationId: body.investigationId, mask, access, now, store, definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values), toolAvailable: (tool) => registry.find(tool)?.available === true }, body);
+    const catalogued = async () => {
+      const listing = patterns === undefined ? undefined : await patterns(body.sourceId);
+      const built = listing === undefined ? undefined : buildPatternCatalog(listing);
+      const scope = { request, capabilities: capabilitiesOf(request), options: runOptions, action: ASK_ACTION, sourceId: body.sourceId, mask, investigationId: body.investigationId, viewElementKeys: body.viewElementKeys, ...(built === undefined || listing === undefined ? {} : { patterns: { built, listing } }) };
+      return { scope, registry: toolRegistryOf(scope, body.viewElementKeys.length > 0) };
+    };
+    // the saved patterns are read once, and only for a plan that has been shown to be the person's own
+    let loaded: ReturnType<typeof catalogued> | undefined;
+    const saved = () => (loaded ??= catalogued());
+    const decided = await openDecision({ request, sourceId: body.sourceId, investigationId: body.investigationId, mask, access, now, store, definitionOf: (tool, values) => definitionOfTool(request, body.sourceId, tool, values), toolAvailable: async (tool) => (await saved()).registry.find(tool)?.available === true }, body);
     if (decided.kind === 'answer') return decided.answer;
     const { plan } = decided;
     holdMessage(request, body.message);
@@ -566,7 +572,7 @@ export function createAssistantTurnRoute(options: TurnRouteOptions): ExtensionRo
       const view = viewed.ok ? await readBackView(request, body.sourceId, viewed.refs, read).catch(unread) : undefined;
       holdElements(request, [view ?? {}, ...(context?.keys.values() ?? [])]);
       const viewElementKeys = keysReadBack(request, body.sourceId, body.viewElementKeys, view ?? { entities: [], edges: [], aggregates: [], derived: [] });
-      const resumeScope = { ...scope, viewElementKeys, ...(plan.form === undefined ? {} : { form: plan.form }) };
+      const resumeScope = { ...(await saved()).scope, viewElementKeys, ...(plan.form === undefined ? {} : { form: plan.form }) };
       const resumed = { scope: resumeScope, route, message: body.message, deadline: AbortSignal.any([deadline, signal]), startedAt, callsUsed: plan.counters.calls, resume: decided.resume };
       const looped = await agent(resumed);
       if (looped === undefined) return { status: 'unavailable', kind: 'service', readStarted: true };

@@ -447,6 +447,9 @@ describe('a follow-up that cannot be placed becomes a clarification', () => {
 });
 
 
+/** A continue token in the form of a choice token: its expiry and its signature, without the print of the definition. */
+const withoutPrint = (token: string): string => token.split('.').filter((_part, index) => index !== 1).join('.');
+
 describe('choosing a candidate', () => {
   const OTHER = 'a1b2c3d4-0000-4000-8000-0000000000bb';
   const asked_ = async (options: RigOptions = {}, access: Partial<ExtensionRequest> = {}) => {
@@ -530,7 +533,7 @@ describe('choosing a candidate', () => {
     ['a changed value', (choice: AssistantChoice) => ({ ...choice, entities: { id: 'A-7' } })],
     ['a changed role', (choice: AssistantChoice) => ({ ...choice, roles: ['other'] })],
     ['an altered token', (choice: AssistantChoice) => ({ ...choice, choiceToken: `${choice.choiceToken.slice(0, -1)}${choice.choiceToken.endsWith('0') ? '1' : '0'}` })],
-    ['a token of a heavy stop’s continue for the same intent and values', (choice: AssistantChoice) => ({ ...choice, choiceToken: issueContinueToken(sign, { principalId: PERSON, sourceId: 'demo', intent: choice.intent, definition: '', entities: choice.entities, mask: false, access: { policyVersion: 'none', sourceIdentity: 'source-identity' }, investigationId: INVESTIGATION }, 1_800_000_000_000) })],
+    ['the signature of a heavy stop’s continue for the same intent and values', (choice: AssistantChoice) => ({ ...choice, choiceToken: withoutPrint(issueContinueToken(sign, { principalId: PERSON, sourceId: 'demo', intent: choice.intent, definition: '', entities: choice.entities, mask: false, access: { policyVersion: 'none', sourceIdentity: 'source-identity' }, investigationId: INVESTIGATION }, 1_800_000_000_000)) })],
   ])('refuses a choice with %s as no longer valid and reads nothing', async (_name, tamper) => {
     const { t, choices } = await asked_();
     const reads = t.rig.elementReads.length;

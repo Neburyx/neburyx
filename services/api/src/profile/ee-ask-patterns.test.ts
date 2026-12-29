@@ -129,7 +129,7 @@ describe('a question that names a saved pattern, through the real mount and the 
     await ask('prime the catalog', '{"intent":null,"entities":{}}');
     const heldKey = /pat_\d+(?=, named \\"OWN-HELD-NAME)/.exec(sentCatalog())?.[0] ?? '';
     const stop = (await ask('Run my held pattern', JSON.stringify({ intent: 'saved-pattern', entities: { pattern: heldKey } }))).json() as { answered: { continueToken: string; summary?: unknown } };
-    expect(stop.answered.continueToken).toMatch(/^[0-9]{13}\.[0-9a-f]{64}$/);
+    expect(stop.answered.continueToken).toMatch(/^[0-9]{13}\.[0-9a-f]{64}\.[0-9a-f]{64}$/);
     expect(stop.answered.summary).toBeUndefined();
     const readsBefore = context.executor.calls.filter((call) => call.templateId === 'pattern').length;
     const modelCalls = received.length;
@@ -144,7 +144,7 @@ describe('a question that names a saved pattern, through the real mount and the 
 
   it('answers a Continue for a source that is not configured as continue-invalid, naming no source in any event', async () => {
     const { context, other, ownHeld } = await started();
-    const answer = await context.app.inject({ method: 'POST', url: '/v1/ask/continue', payload: { sourceId: 'nowhere', intent: 'saved-pattern', entities: { pattern: ownHeld }, continueToken: `${Date.now() + 60_000}.${'a'.repeat(64)}` }, headers: jsonHeaders });
+    const answer = await context.app.inject({ method: 'POST', url: '/v1/ask/continue', payload: { sourceId: 'nowhere', intent: 'saved-pattern', entities: { pattern: ownHeld }, continueToken: `${Date.now() + 60_000}.${'c'.repeat(64)}.${'a'.repeat(64)}` }, headers: jsonHeaders });
     expect([answer.statusCode, answer.json().error.details]).toEqual([400, { reason: 'continue-invalid' }]);
     expect(JSON.stringify(context.audit.events)).not.toContain('nowhere');
     expect(context.executor.calls.filter((call) => call.templateId === 'pattern')).toEqual([]);
@@ -152,15 +152,17 @@ describe('a question that names a saved pattern, through the real mount and the 
     await other.app.close();
   });
 
-  it('refuses a Continue for a pattern of the caller with a token that was not issued, or for another person’s pattern, as continue-invalid with no source in the event', async () => {
+  it('refuses a Continue for a pattern of the caller with a token that was not issued, or for another person’s pattern, as continue-invalid with no source in the event, reading no saved pattern', async () => {
     const { context, other, ownHeld, sharedId, stored } = await started();
+    const spies = [vi.spyOn(context.store, 'listOwnPatterns'), vi.spyOn(context.store, 'readPattern')];
     for (const id of [ownHeld, sharedId]) {
-      const answer = await context.app.inject({ method: 'POST', url: '/v1/ask/continue', payload: { sourceId: 'demo', intent: 'saved-pattern', entities: { pattern: id }, continueToken: `${Date.now() + 60_000}.${'a'.repeat(64)}` }, headers: jsonHeaders });
+      const answer = await context.app.inject({ method: 'POST', url: '/v1/ask/continue', payload: { sourceId: 'demo', intent: 'saved-pattern', entities: { pattern: id }, continueToken: `${Date.now() + 60_000}.${'c'.repeat(64)}.${'a'.repeat(64)}` }, headers: jsonHeaders });
       expect([answer.statusCode, answer.json().error.details]).toEqual([400, { reason: 'continue-invalid' }]);
     }
     const events = stored.filter((event) => event.action === 'ask.continue');
     expect(events).toHaveLength(2);
     expect(events.every((event) => event.sourceId === undefined)).toBe(true);
+    expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0]);
     expect(context.executor.calls.filter((call) => call.templateId === 'pattern')).toEqual([]);
     await context.app.close();
     await other.app.close();

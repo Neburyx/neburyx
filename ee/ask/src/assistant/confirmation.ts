@@ -3,7 +3,7 @@ import { screeningNotesOf, type VariantOf } from './screening-notes.js';
 import { ASK_CONTINUE_LIFETIME_MS } from '@neburyx/contracts';
 import type { LoopOutcome, ResumeState } from './turn-outcome.js';
 import { AssistantPendingStoreError, newPendingId, type AssistantPendingStore, type ClaimResult, type PendingUndo } from './pending-store.js';
-import { hashKeys, hashText, issuePlan, peekWait, readPlan, type Plan, type PlanBinding } from './plan-token.js';
+import { hashKeys, hashText, issuePlan, openPlan, peekWait, type Plan, type PlanBinding } from './plan-token.js';
 import { heavyOf, subjectOf } from './reads.js';
 import { currentRunId, noteUndo } from './turn-audit.js';
 import type { ItemAccess } from '../questions/item-access.js';
@@ -129,7 +129,7 @@ export interface DecideContext {
   readonly store: AssistantPendingStore;
   readonly definitionOf: (tool: string, values: Readonly<Record<string, string>>) => Promise<string | undefined>;
   /** Whether the tool the plan waits on is still one the turn may use (its template can run, its pattern is still there). */
-  readonly toolAvailable: (tool: string) => boolean;
+  readonly toolAvailable: (tool: string) => Promise<boolean>;
 }
 
 export type Decision =
@@ -151,17 +151,18 @@ export async function openDecision(ctx: DecideContext, body: { readonly message:
     return { kind: 'answer', answer: INVALID };
   };
   const sign = request.signText;
-  const wait = sign === undefined ? undefined : peekWait(sign, body.confirmation.plan);
-  if (sign === undefined || wait === undefined) return refuse('plan');
-  const { tool } = wait;
+  if (sign === undefined) return refuse('plan');
   const now = ctx.now();
-  // the values of a plan not verified yet are used only to name the definition; the signature is checked below
-  const definition = await ctx.definitionOf(tool, wait.values);
+  // the sender, the source, the investigation, the access, the masking and the expiry are checked before anything saved is read for the step
+  const opened = openPlan(sign, body.confirmation.plan, { principalId: request.principalId, sourceId: ctx.sourceId, investigationId: ctx.investigationId, mask: ctx.mask, access: ctx.access }, now);
+  if (opened === undefined) return refuse('plan', peekWait(sign, body.confirmation.plan)?.tool);
+  const { plan } = opened;
+  const { tool, values } = plan.wait;
+  const definition = await ctx.definitionOf(tool, values);
   if (definition === undefined) return refuse('plan');
-  const plan = readPlan(sign, body.confirmation.plan, { principalId: request.principalId, sourceId: ctx.sourceId, investigationId: ctx.investigationId, definition, mask: ctx.mask, access: ctx.access }, now);
-  if (plan === undefined) return refuse('plan', tool);
+  if (!opened.waitsOn(definition)) return refuse('plan', tool);
   // a cancel reads nothing, so it never needs the step: it is claimed and dropped as usual
-  if (body.confirmation.decision !== 'cancel' && !ctx.toolAvailable(tool)) return refuse('step', tool);
+  if (body.confirmation.decision !== 'cancel' && !(await ctx.toolAvailable(tool))) return refuse('step', tool);
   if (plan.messageHash !== hashText(body.message)) return refuse('message', tool);
   if (plan.viewHash !== hashKeys(body.viewElementKeys)) return refuse('view', tool);
   let claimed: ClaimResult;

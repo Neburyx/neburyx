@@ -2132,7 +2132,7 @@ export const mutants: readonly Mutant[] = [
   },
   {
     id: 'a-resumed-turn-offers-tools-by-the-view-as-it-was-sent',
-    edits: [{ file: 'ee/ask/src/assistant/turn-route.ts', find: 'const resumeScope = { ...scope, viewElementKeys, ', replace: 'const resumeScope = { ...scope, ' }],
+    edits: [{ file: 'ee/ask/src/assistant/turn-route.ts', find: 'const resumeScope = { ...(await saved()).scope, viewElementKeys, ', replace: 'const resumeScope = { ...(await saved()).scope, ' }],
     cases: [{
       path: 'assistant-and-summary',
       file: 'ee/ask/src/assistant/agent-turn.test.ts',

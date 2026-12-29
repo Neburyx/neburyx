@@ -267,7 +267,7 @@ describe('a turn kept in the thread as references and metadata', () => {
     const large = await turnRig({ maxInputTokens: 10 });
     await run(large);
     const bad = await turnRig();
-    await run(bad, { sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], continue: { intent: 'shared', entities: { id: 'A-1' }, continueToken: `1.${'a'.repeat(64)}` } });
+    await run(bad, { sourceId: 'demo', investigationId: INVESTIGATION, viewElementKeys: [], continue: { intent: 'shared', entities: { id: 'A-1' }, continueToken: `1.${'c'.repeat(64)}.${'a'.repeat(64)}` } });
     const denied = await turnRig({ readable: 'investigation' });
     await run(denied);
     const empty = await turnRig();

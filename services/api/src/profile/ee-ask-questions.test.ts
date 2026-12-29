@@ -79,7 +79,7 @@ describe('a question through the real mount of the enterprise extension', () => 
 
   it('refuses the continue of a token that was not issued, with the reason continue-invalid', async () => {
     const { app } = await started({ ok: false, cause: 'no-intent' });
-    const answer = await post(app, '/v1/ask/continue', { sourceId: 'demo', intent: 'widgetById', entities: { id: 'W-001' }, continueToken: `${Date.now() + 1000}.${'a'.repeat(64)}` });
+    const answer = await post(app, '/v1/ask/continue', { sourceId: 'demo', intent: 'widgetById', entities: { id: 'W-001' }, continueToken: `${Date.now() + 1000}.${'c'.repeat(64)}.${'a'.repeat(64)}` });
     expect([answer.statusCode, answer.json().error.code, answer.json().error.details]).toEqual([400, 'INVALID_REQUEST', { reason: 'continue-invalid' }]);
     await app.close();
   });

@@ -26,7 +26,7 @@ describe('the assistant turn request', () => {
 });
 
 describe('the assistant turn request: a message or a continue', () => {
-  const asked = { intent: 'shared-devices', entities: { id: 'A-1' }, continueToken: `${'1'.repeat(10)}.${'a'.repeat(64)}` };
+  const asked = { intent: 'shared-devices', entities: { id: 'A-1' }, continueToken: `${'1'.repeat(10)}.${'c'.repeat(64)}.${'a'.repeat(64)}` };
   const base = { sourceId: 'banking', investigationId: 'inv-1', viewElementKeys: [] };
 
   it('accepts a continue without a message and refuses both, neither and a continue with a bad token', () => {
@@ -170,7 +170,7 @@ describe('the selection a turn request may carry', () => {
     const token = `${'1'.repeat(10)}.${'a'.repeat(64)}`;
     const base = { sourceId: 'banking', investigationId: 'inv-1', viewElementKeys: ['n1'] };
     const forms = [
-      { ...base, continue: { intent: 'shared-devices', entities: { id: 'A-1' }, continueToken: token } },
+      { ...base, continue: { intent: 'shared-devices', entities: { id: 'A-1' }, continueToken: `${'1'.repeat(10)}.${'c'.repeat(64)}.${'a'.repeat(64)}` } },
       { ...base, choice: { intent: 'shared', roles: ['id'], entities: { id: 'A-1' }, choiceToken: token } },
       { ...base, message: 'who else?', confirmation: { pendingId: '0192f000-0000-7000-8000-0000000000a1', plan: `${'1'.repeat(10)}.${'a'.repeat(120)}.${'b'.repeat(64)}`, decision: 'confirm' } },
     ];
@@ -346,7 +346,7 @@ describe('the summary an assistant turn carries', () => {
   it('is carried by the message form only: the choice and continue forms refuse it', () => {
     expect(assistantTurnRequestSchema.safeParse({ ...base, message: 'x', summaryToken: TOKEN }).success).toBe(true);
     expect(assistantTurnRequestSchema.safeParse({ ...base, message: 'x', summaryToken: '' }).success).toBe(false);
-    expect(assistantTurnRequestSchema.safeParse({ ...base, continue: { intent: 'i', entities: {}, continueToken: `${'1'.repeat(10)}.${'a'.repeat(64)}` }, summaryToken: TOKEN }).success).toBe(false);
+    expect(assistantTurnRequestSchema.safeParse({ ...base, continue: { intent: 'i', entities: {}, continueToken: `${'1'.repeat(10)}.${'c'.repeat(64)}.${'a'.repeat(64)}` }, summaryToken: TOKEN }).success).toBe(false);
     expect(assistantTurnRequestSchema.safeParse({ ...base, choice: { intent: 'i', roles: ['id'], entities: { id: 'x' }, choiceToken: `${'1'.repeat(10)}.${'a'.repeat(64)}` }, summaryToken: TOKEN }).success).toBe(false);
   });
 

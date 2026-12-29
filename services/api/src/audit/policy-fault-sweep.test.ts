@@ -164,7 +164,7 @@ async function askAnswer(policy: Policy, asked: Asked) {
 
 const ASK: readonly (readonly [string, (sourceId: string) => Asked])[] = [
   ['a question', (id) => post('/v1/ask', { sourceId: id, question: 'Who is here?' })],
-  ['a continuation whose token is not one', (id) => post('/v1/ask/continue', { sourceId: id, intent: 'byId', entities: { id: 'A-1' }, continueToken: `${Date.now() + 60_000}.${'a'.repeat(64)}` })],
+  ['a continuation whose token is not one', (id) => post('/v1/ask/continue', { sourceId: id, intent: 'byId', entities: { id: 'A-1' }, continueToken: `${Date.now() + 60_000}.${'c'.repeat(64)}.${'a'.repeat(64)}` })],
 ];
 
 async function both(fault: Fault, ask: (sourceId: string) => Asked, run: typeof answer) {

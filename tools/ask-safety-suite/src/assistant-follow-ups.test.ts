@@ -193,9 +193,12 @@ describe('a changed choice, chip or token, through the real application', () => 
     const continueToken = ((heavy.body['answer'] as { answered?: { continueToken?: string } } | undefined)?.answered?.continueToken) ?? '';
     expect(continueToken).not.toBe('');
     const before = setup.rig.reads().length;
-    const asChoice = await choiceRequest(setup, { ...choice, choiceToken: continueToken });
+    // each token's signature is put in the other's form, so that it is the signature and not the form that is refused
+    const [expiry = '', print = '', signature = ''] = continueToken.split('.');
+    const [choiceExpiry = '', choiceSignature = ''] = String(choice['choiceToken']).split('.');
+    const asChoice = await choiceRequest(setup, { ...choice, choiceToken: `${expiry}.${signature}` });
     expect(asChoice.body).toMatchObject({ status: 'choice-invalid' });
-    const asContinue = await setup.rig.post({ sourceId: 'demo', investigationId: setup.rig.investigationId, viewElementKeys: VIEW, continue: { intent: 'sharedGadget', entities: { id: 'W-1' }, continueToken: String(choice['choiceToken']) } });
+    const asContinue = await setup.rig.post({ sourceId: 'demo', investigationId: setup.rig.investigationId, viewElementKeys: VIEW, continue: { intent: 'sharedGadget', entities: { id: 'W-1' }, continueToken: `${choiceExpiry}.${print}.${choiceSignature}` } });
     expect(asContinue.body).toMatchObject({ status: 'continue-invalid' });
     expectNoIntentRead(setup.rig.reads().slice(before));
     await setup.rig.close();

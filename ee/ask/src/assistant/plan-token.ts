@@ -29,14 +29,17 @@ export interface PlanBinding {
 export const hashText = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 export const hashKeys = (keys: readonly string[]): string => hashText(canonicalText([LABEL, 'view', [...keys].sort()]));
 
-const signedText = (binding: PlanBinding, expiresAtMs: number, payload: string): string =>
-  canonicalText([LABEL, 1, binding.principalId, binding.sourceId, binding.investigationId, binding.definition, binding.mask, binding.access.policyVersion, binding.access.sourceIdentity, expiresAtMs, payload]);
+/** Who a plan is for: everything it is bound to that is known without reading anything saved. The definition it waits on is held sealed, under the same signature. */
+export type PlanOwner = Omit<PlanBinding, 'definition'>;
+
+const signedText = (owner: PlanOwner, expiresAtMs: number, payload: string): string =>
+  canonicalText([LABEL, 2, owner.principalId, owner.sourceId, owner.investigationId, owner.mask, owner.access.policyVersion, owner.access.sourceIdentity, expiresAtMs, payload]);
 
 /** The plan holds values the model wrote, which the person may not have been told, so whoever holds it cannot read it. */
-function sealed(sign: (text: string) => string, plan: Plan): string {
+function sealed(sign: (text: string) => string, plan: Plan, definition: string): string {
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv('aes-256-gcm', Buffer.from(sign(KEY_TEXT), 'hex'), iv);
-  return Buffer.concat([iv, cipher.update(JSON.stringify(plan), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64url');
+  return Buffer.concat([iv, cipher.update(JSON.stringify({ ...plan, definition: hashText(definition) }), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64url');
 }
 
 /** The text a payload seals; throws for one that was not sealed under this key. */
@@ -50,12 +53,12 @@ export function openedPayload(sign: (text: string) => string, payload: string): 
 /** The plan as the panel holds it: when it expires, the plan encrypted, and the signature of both with what they are bound to. The label is its own, so it is never valid as a choice or a continue token. */
 export function issuePlan(sign: (text: string) => string, binding: PlanBinding, plan: Plan, now: number): string | undefined {
   const expiresAtMs = now + PLAN_LIFETIME_MS;
-  const payload = sealed(sign, assistantPlanSchema.parse(plan));
+  const payload = sealed(sign, assistantPlanSchema.parse(plan), binding.definition);
   const token = `${expiresAtMs}.${payload}.${sign(signedText(binding, expiresAtMs, payload))}`;
   return token.length <= ASSISTANT_PLAN_MAX_CHARACTERS && ASSISTANT_PLAN_PATTERN.test(token) ? token : undefined;
 }
 
-/** The step a plan says it waits on, before its signature is checked: only to find the definition the signature is bound to. */
+/** The step a plan says it waits on, its signature unchecked: only to name the tool in the record of a plan that is refused. */
 export function peekWait(sign: (text: string) => string, token: string): { readonly tool: string; readonly values: Readonly<Record<string, string>> } | undefined {
   try {
     const [, payload = ''] = token.split('.');
@@ -67,19 +70,29 @@ export function peekWait(sign: (text: string) => string, token: string): { reado
   }
 }
 
-/** The plan of a token that is the signature of exactly this binding and has not expired; an expiry further ahead than the lifetime was not issued here. Anything else is undefined. The signature is compared in constant time. */
-export function readPlan(sign: (text: string) => string, token: string, binding: PlanBinding, now: number): Plan | undefined {
+/**
+ * A plan shown to be the signature of this person, source, investigation, masking and access, and not expired; an expiry further ahead than the lifetime was not issued here. The signature is compared in constant time. Beside the plan it
+ * gives whether a definition is the one the plan waits on, so that the caller reads the definition only for a plan that holds; anything else is undefined.
+ */
+export function openPlan(sign: (text: string) => string, token: string, owner: PlanOwner, now: number): { readonly plan: Plan; readonly waitsOn: (definition: string) => boolean } | undefined {
   if (token.length > ASSISTANT_PLAN_MAX_CHARACTERS || !ASSISTANT_PLAN_PATTERN.test(token)) return undefined;
   const [expiry = '', payload = '', signature = ''] = token.split('.');
   const expiresAtMs = Number(expiry);
   if (!Number.isSafeInteger(expiresAtMs) || expiresAtMs <= now || expiresAtMs > now + PLAN_LIFETIME_MS || !SEGMENT.test(payload)) return undefined;
-  const expected = Buffer.from(sign(signedText(binding, expiresAtMs, payload)), 'utf8');
+  const expected = Buffer.from(sign(signedText(owner, expiresAtMs, payload)), 'utf8');
   const given = Buffer.from(signature, 'utf8');
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return undefined;
   try {
-    const parsed = assistantPlanSchema.safeParse(JSON.parse(openedPayload(sign, payload)));
-    return parsed.success ? parsed.data : undefined;
+    const { definition: print, ...held } = JSON.parse(openedPayload(sign, payload)) as Record<string, unknown>;
+    const parsed = assistantPlanSchema.safeParse(held);
+    return parsed.success ? { plan: parsed.data, waitsOn: (definition) => hashText(definition) === print } : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The plan of a token that is the signature of exactly this binding and has not expired; anything else is undefined. */
+export function readPlan(sign: (text: string) => string, token: string, binding: PlanBinding, now: number): Plan | undefined {
+  const opened = openPlan(sign, token, binding, now);
+  return opened?.waitsOn(binding.definition) === true ? opened.plan : undefined;
 }

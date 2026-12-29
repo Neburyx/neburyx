@@ -44,7 +44,7 @@ import { currentRunId, isReplaying, noteElements, noteEventLost, noteRun } from 
 import { summaryOfFileQuery, summaryOfRun } from '../summary/attach.js';
 import { canonicalText } from './canonical.js';
 import { refusalOfValues } from './written-values.js';
-import { issueContinueToken, verifyContinueToken } from './continue-token.js';
+import { issueContinueToken, openContinueToken } from './continue-token.js';
 import { issuedAccessOf, itemAccessOf, type ItemAccess } from './item-access.js';
 import type { RunStore } from './run-store.js';
 
@@ -563,19 +563,21 @@ export function createAskContinueRoute(options: QuestionRouteOptions): Extension
       if ((await request.sourceGranted?.(body.sourceId)) === false) await capabilities.askSourceReadable(body.sourceId);
       // read before anything else, so that a change while this request runs is met by the check of the source as one
       const access = await itemAccessOf(request, body.sourceId);
-      // what the token was issued for: the intent of the folder, or the saved pattern the application finds by its id (a pattern that is not one of the caller's, or an id that is not one, is as absent as an intent that is gone)
+      // a token that is not the person's own for this question, access and masking, or has expired, is turned away before any saved item is read for it
+      const issuedFor = openContinueToken(capabilities.signText, body.continueToken, { principalId: request.principalId, sourceId: body.sourceId, intent: body.intent, entities: body.entities, mask, access }, (options.now ?? Date.now)());
+      // what it was issued for: the intent of the folder, or the saved pattern the application finds by its id (a pattern that is not one of the caller's, or an id that is not one, is as absent as an intent that is gone)
       let offer: AskPatternOffer | undefined;
       let definition: string | undefined;
       if (body.intent === ASK_SAVED_PATTERN_INTENT) {
         const { findPattern } = gateClientOf(request);
         if (findPattern === undefined) throw unsupported();
-        offer = await beforeRun(options, request, ASK_CONTINUE_ACTION, body.sourceId, () => patternOf(findPattern, body.sourceId, body.entities));
+        if (issuedFor !== undefined) offer = await beforeRun(options, request, ASK_CONTINUE_ACTION, body.sourceId, () => patternOf(findPattern, body.sourceId, body.entities));
         definition = offer === undefined ? undefined : patternDefinitionOf(offer);
       } else {
         const found = options.folder()?.intent(body.sourceId, body.intent);
         definition = found === undefined ? undefined : definitionOf(found);
       }
-      if (definition === undefined || !verifyContinueToken(capabilities.signText, body.continueToken, { principalId: request.principalId, sourceId: body.sourceId, intent: body.intent, definition, entities: body.entities, mask, access }, (options.now ?? Date.now)())) {
+      if (definition === undefined || issuedFor?.(definition) !== true) {
         // the source is not named: nothing here says it is configured, and the body's text is the caller's
         await bookkeepEvent(options, request, ASK_CONTINUE_ACTION, undefined, { kind: 'template', outcome: 'refused', cause: 'continue-invalid' });
         throw new ExtensionRefusal({ code: 'INVALID_REQUEST', reason: 'continue-invalid' });

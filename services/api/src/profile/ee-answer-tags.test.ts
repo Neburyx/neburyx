@@ -16,7 +16,7 @@ type Row = { readonly answer: unknown; readonly body?: (investigationId: string)
 
 const ROUTES: Readonly<Record<string, Row>> = {
   'POST /v1/ask': { answer: REFUSED, body: () => ({ sourceId: 'demo', question: 'Which widgets are here?' }) },
-  'POST /v1/ask/continue': { answer: REFUSED, body: () => ({ sourceId: 'demo', intent: 'listed', entities: {}, continueToken: `1.${'a'.repeat(64)}` }) },
+  'POST /v1/ask/continue': { answer: REFUSED, body: () => ({ sourceId: 'demo', intent: 'listed', entities: {}, continueToken: `1.${'c'.repeat(64)}.${'a'.repeat(64)}` }) },
   'POST /v1/summary': { answer: { status: 'tooLarge', limit: 'elements', elements: 1, cap: 1 }, body: (investigationId) => ({ investigationId, sourceId: 'demo' }) },
   'POST /v1/assistant/turns': { answer: { status: 'cancelled' }, body: (investigationId) => ({ sourceId: 'demo', investigationId, message: 'What is here?', viewElementKeys: [] }) },
   'GET /v1/assistant/investigations/:id/thread': { answer: { turns: [], earlierTurns: 0, previousThreadClearedAt: null } },

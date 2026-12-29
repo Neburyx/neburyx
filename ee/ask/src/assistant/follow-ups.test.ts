@@ -78,7 +78,7 @@ describe('the follow-ups of an answer', () => {
   });
 
   it('gives none for a heavy stop and none for a refusal', () => {
-    expect(follow([entityIntent('widgetById', 'widget')], askAnswerSchema.parse({ answered: { intent: 'shared', entities: {}, outcome: 'partial', continueToken: `${'1'.repeat(10)}.${'a'.repeat(64)}`, result: heavyResult() } }))).toEqual([]);
+    expect(follow([entityIntent('widgetById', 'widget')], askAnswerSchema.parse({ answered: { intent: 'shared', entities: {}, outcome: 'partial', continueToken: `${'1'.repeat(10)}.${'c'.repeat(64)}.${'a'.repeat(64)}`, result: heavyResult() } }))).toEqual([]);
     expect(follow([entityIntent('widgetById', 'widget')], refusal('no-ask-for-source'))).toEqual([]);
   });
 });

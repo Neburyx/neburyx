@@ -21,12 +21,15 @@ export const assistantEpochHeaderSchema = z.string().regex(/^\d{1,15}$/u);
 /** The id the person's panel gives a request, so that the turn the server writes for it carries that id and the panel can tell the stored turn from the turns it sent itself. */
 const turnBase = { sourceId: text, investigationId: text, turnId: z.uuid().optional(), mask: z.boolean().optional(), viewElementKeys: z.array(text).max(ASSISTANT_VIEW_KEYS_MAX) };
 
+/** A choice token: when it expires (milliseconds since the epoch) and the 64 hex characters of the HMAC. */
+export const ASSISTANT_CHOICE_TOKEN_PATTERN = /^[0-9]{1,16}\.[0-9a-f]{64}$/;
+
 /** What a clarification or a follow-up gives the panel to send when it is chosen: the intent, the roles whose value is an element (each read again through the gate), the entities, and the token that binds them to this person and investigation. */
 export const assistantChoiceSchema = z.strictObject({
   intent: askContinueRequestSchema.shape.intent,
   roles: z.array(z.string().min(1).max(64)).min(1).max(20),
   entities: askContinueRequestSchema.shape.entities,
-  choiceToken: askContinueRequestSchema.shape.continueToken,
+  choiceToken: z.string().regex(ASSISTANT_CHOICE_TOKEN_PATTERN),
 });
 
 export type AssistantChoice = z.infer<typeof assistantChoiceSchema>;
