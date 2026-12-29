@@ -116,6 +116,25 @@
       "a heavy read of the agent waits for the analyst > offers, on a confirmation, no summary of a view none of which a read still gives back, where something of the source is hidden from the person"
     ]
   },
+  "ee/ask/src/assistant/confirmation.test.ts": {
+    "refuses %s under %s as no longer valid, with nothing read and the row left unused": [
+      "a confirmation under other access than it was made under > refuses cancel under a re-pointed source as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses cancel under a removed source as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses cancel under another grant of sensitive values as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses cancel under another masking by the policy as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses cancel under another role as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses confirm under a re-pointed source as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses confirm under a removed source as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses confirm under another grant of sensitive values as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses confirm under another masking by the policy as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses confirm under another role as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses skip under a re-pointed source as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses skip under a removed source as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses skip under another grant of sensitive values as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses skip under another masking by the policy as no longer valid, with nothing read and the row left unused",
+      "a confirmation under other access than it was made under > refuses skip under another role as no longer valid, with nothing read and the row left unused"
+    ]
+  },
   "ee/ask/src/assistant/follow-up.test.ts": {
     "does not look up a value the person does not hold": [
       "the values a clarification sends back with each choice > does not look up a value the person does not hold"
@@ -199,6 +218,14 @@
     ]
   },
   "ee/ask/src/assistant/screening-route.test.ts": {
+    "answers as an expired one, with no source read: %s": [
+      "a screening made under other access than the person has now > answers as an expired one, with no source read: another grant of sensitive values",
+      "a screening made under other access than the person has now > answers as an expired one, with no source read: another masking by the policy",
+      "a screening made under other access than the person has now > answers as an expired one, with no source read: another role",
+      "a screening made under other access than the person has now > answers as an expired one, with no source read: no recorded version",
+      "a screening made under other access than the person has now > answers as an expired one, with no source read: the version of no sign-in",
+      "a screening made under other access than the person has now > answers as an expired one, with no source read: values, where this read is masked"
+    ],
     "reads the screened elements again for this viewer with the mask of the request, in calls of at most the gate’s limit, and not the skipped ones": [
       "the route that reads a screening > reads the screened elements again for this viewer with the mask of the request, in calls of at most the gate’s limit, and not the skipped ones"
     ],
@@ -225,6 +252,31 @@
     ],
     "tells no such subject for the one read of a turn with no tool loop": [
       "the steps a streamed turn reports > tells no such subject for the one read of a turn with no tool loop"
+    ]
+  },
+  "ee/ask/src/assistant/summary-context.test.ts": {
+    "gives no model call any of its sentences, now under %s": [
+      "a summary attached under other access > gives no model call any of its sentences, now under investigator.g2.s1.m0",
+      "a summary attached under other access > gives no model call any of its sentences, now under pv-2"
+    ]
+  },
+  "ee/ask/src/assistant/thread-present.test.ts": {
+    "keeps the question, the time, the route and the outcome and says so, and sends nothing else, when %s": [
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when a part a type rule adds changed",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when a property was newly marked",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when a type rule was added",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when masking changed",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when no version was recorded",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when the personal marks changed",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when the role changed",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when the sensitive grant changed",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when the turn was made with no sign-in",
+      "a turn of a signed-in person made under other access to its source > keeps the question, the time, the route and the outcome and says so, and sends nothing else, when the version cannot be told now"
+    ]
+  },
+  "ee/ask/src/assistant/thread-route.test.ts": {
+    "asks about the turns of the same access only, with every element each one holds": [
+      "a stored answer that cannot be checked > asks about the turns of the same access only, with every element each one holds"
     ]
   },
   "ee/ask/src/assistant/told.test.ts": {
@@ -287,6 +339,10 @@
   "ee/ask/src/case-summary/notes-rebuild.test.ts": {
     "leaves out, silently, a sentence that states a member count, and sends no coverage line": [
       "rebuilding a stored sentence for a viewer something is hidden from > leaves out, silently, a sentence that states a member count, and sends no coverage line"
+    ],
+    "shows no sentence of an entry %s": [
+      "rebuilding a stored sentence for a viewer something is hidden from > shows no sentence of an entry made under other access",
+      "rebuilding a stored sentence for a viewer something is hidden from > shows no sentence of an entry that records no access"
     ]
   },
   "ee/ask/src/case-summary/summary-route.test.ts": {
@@ -315,6 +371,13 @@
     ],
     "refuses a source the person may not read before the classifier is asked": [
       "what comes before a question is classified > refuses a source the person may not read before the classifier is asked"
+    ],
+    "refuses a token issued before %s, runs nothing and writes an event with the refusal": [
+      "a result that stops as heavy, and Continue > refuses a token issued before a re-pointed source, runs nothing and writes an event with the refusal",
+      "a result that stops as heavy, and Continue > refuses a token issued before a removed source, runs nothing and writes an event with the refusal",
+      "a result that stops as heavy, and Continue > refuses a token issued before another grant of sensitive values, runs nothing and writes an event with the refusal",
+      "a result that stops as heavy, and Continue > refuses a token issued before another masking by the policy, runs nothing and writes an event with the refusal",
+      "a result that stops as heavy, and Continue > refuses a token issued before another role, runs nothing and writes an event with the refusal"
     ],
     "refuses before anything when the application gives no signing capability, and a source the person may not read after the token": [
       "a result that stops as heavy, and Continue > refuses before anything when the application gives no signing capability, and a source the person may not read after the token"
@@ -1525,6 +1588,15 @@
       "opening an entity of one source with another source configured > refuses a request that names one source and a value of the other, before any read or write"
     ]
   },
+  "services/api/src/investigations/stored-check.test.ts": {
+    "is CONFLICT where the decision allows other things than the copies were judged under": [
+      "whether copies kept of an investigation may still be served > is CONFLICT where the decision allows other things than the copies were judged under"
+    ],
+    "is CONFLICT where the decision changes to %s between its two decisions": [
+      "whether copies kept of an investigation may still be served > is CONFLICT where the decision changes to investigator.g2.s0.m1 between its two decisions",
+      "whether copies kept of an investigation may still be served > is CONFLICT where the decision changes to investigator.g2.s1.m0 between its two decisions"
+    ]
+  },
   "services/api/src/investigations/stored-references.test.ts": {
     "answers no stored filter value of a property that is personal data now": [
       "listing and reading an investigation stored before its type was keyed > answers no stored filter value of a property that is personal data now"
@@ -2179,6 +2251,11 @@
     ],
     "refuses a viewer with ACCESS_DENIED and does not call the summarizer": [
       "POST /v1/summary > refuses a viewer with ACCESS_DENIED and does not call the summarizer"
+    ]
+  },
+  "services/api/src/profile/ee-thread-check.test.ts": {
+    "is CONFLICT where the access changes while the thread is checked": [
+      "a stored answer of a person something is hidden from, through the real mount and gate > is CONFLICT where the access changes while the thread is checked"
     ]
   },
   "services/api/src/reference/lookup.test.ts": {

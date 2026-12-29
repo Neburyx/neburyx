@@ -53,6 +53,8 @@ const aggregatesBesideOneDerived = (count: number): StoredElements['relationship
   { sourceId: 'demo', derived: { ruleId: 'linked', from: person(1), to: person(2) } },
 ];
 
+const outcomeOf = (asked: Promise<unknown>) => asked.then((served) => ({ served }), (refused: unknown) => refused);
+
 describe('whether copies kept of an investigation may still be served', () => {
   it('asks nothing with no sign-in', async () => {
     const { of, views, reads } = rig({ state: 'removed', restriction: HIDING });
@@ -101,13 +103,13 @@ describe('whether copies kept of an investigation may still be served', () => {
 
   it('is CONFLICT where the decision allows other things than the copies were judged under', async () => {
     const { of, reads } = rig({ restriction: HIDING, now: 'investigator.g2.s0.m1' });
-    await expect(of()).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(await outcomeOf(of())).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
     expect(reads).toEqual([]);
   });
 
   it.each(['investigator.g2.s0.m1', 'investigator.g2.s1.m0'])('is CONFLICT where the decision changes to %s between its two decisions', async (then) => {
     const { of, reads } = rig({ restriction: HIDING, then });
-    await expect(of()).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
+    expect(await outcomeOf(of())).toMatchObject({ code: 'CONFLICT', details: { reason: 'read-access-changed' } });
     expect(reads).toEqual([]);
   });
 

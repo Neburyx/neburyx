@@ -526,6 +526,7 @@ that skips itself as it runs is listed, and is found by the run.
 | ask | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | ask | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
 | ask | conditions on a masked property | `services/api/src/gate/file-query-mask.test.ts` | refuses %s under the mask before the source is called, and runs it without |
+| ask | access changed since | `ee/ask/src/questions/question-routes.test.ts` | refuses a token issued before %s, runs nothing and writes an event with the refusal |
 | assistant-and-summary | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | drafts no case summary |
 | assistant-and-summary | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | takes no assistant turn |
 | assistant-and-summary | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | names the investigation in neither the list of chats nor the lookup |
@@ -608,6 +609,14 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it under the mask and reads nothing |
 | assistant-and-summary | conditions on a masked property | `services/api/src/ask/ask-runner.masked-condition.test.ts` | refuses it and asks the gate for nothing, without relying on the gate to see it |
 | assistant-and-summary | conditions on a masked property | `services/api/src/gate/file-query-mask.test.ts` | refuses %s under the mask before the source is called, and runs it without |
+| assistant-and-summary | access changed since | `ee/ask/src/assistant/thread-present.test.ts` | keeps the question, the time, the route and the outcome and says so, and sends nothing else, when %s |
+| assistant-and-summary | access changed since | `ee/ask/src/assistant/thread-route.test.ts` | asks about the turns of the same access only, with every element each one holds |
+| assistant-and-summary | access changed since | `ee/ask/src/assistant/screening-route.test.ts` | answers as an expired one, with no source read: %s |
+| assistant-and-summary | access changed since | `ee/ask/src/assistant/confirmation.test.ts` | refuses %s under %s as no longer valid, with nothing read and the row left unused |
+| assistant-and-summary | access changed since | `ee/ask/src/assistant/summary-context.test.ts` | gives no model call any of its sentences, now under %s |
+| assistant-and-summary | access changed since | `services/api/src/profile/ee-thread-check.test.ts` | is CONFLICT where the access changes while the thread is checked |
+| assistant-and-summary | access changed since | `services/api/src/investigations/stored-check.test.ts` | is CONFLICT where the decision allows other things than the copies were judged under |
+| assistant-and-summary | access changed since | `services/api/src/investigations/stored-check.test.ts` | is CONFLICT where the decision changes to %s between its two decisions |
 | agent-runs-lists-and-notes | source grant | `services/api/src/profile/ee-ai-role-lock.test.ts` | starts no run |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/record-masking.test.ts` | is not available where %s |
 | agent-runs-lists-and-notes | source grant | `ee/ask/src/agent-run/continuation-refuse.test.ts` | answers NOT_FOUND to a person who no longer holds the grant of the source, records the refusal and ends the run access-lost, deciding and reading nothing |
@@ -654,6 +663,7 @@ that skips itself as it runs is listed, and is found by the run.
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/saved-list-lifecycle.test.ts` | shows a list whose source was re-pointed as a changed binding, with no read of the gate |
 | agent-runs-lists-and-notes | access changed since | `ee/ask/src/agent-run/saved-list-lifecycle.test.ts` | answers the same not found when access is lost while the references are read, after one read and with no part of the list |
 | agent-runs-lists-and-notes | access changed since | `services/api/src/profile/ee-notes.test.ts` | sends no sentence of a source since %s and reads nothing of what stands there now |
+| agent-runs-lists-and-notes | access changed since | `ee/ask/src/case-summary/notes-rebuild.test.ts` | shows no sentence of an entry %s |
 | saved-work | hidden types | `services/api/src/registry/packs-sweep.test.ts` | hold nothing of %s in what work saved before it was hidden now answers |
 | saved-work | source grant | `services/api/src/investigations/saved-work-grant.test.ts` | answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal |
 | saved-work | source grant | `services/api/src/investigations/investigation-list.test.ts` | leaves out the rows of a source the policy refuses, writes no audit event and reads no source |
@@ -701,8 +711,7 @@ that skips itself as it runs is listed, and is found by the run.
 | Path | Concern | Missing |
 |---|---|---|
 | outside-lookups | access changed since | a named test of what is kept of a lookup once the access has changed; it comes later |
-| ask | access changed since | a named test of a stored answer or a continued one after access changes |
-| assistant-and-summary | access changed since | a named test of a stored turn, a choice or a replay after access changes |
+| assistant-and-summary | access changed since | a named test of a replayed summary once a type is hidden or a right is lost since; it comes later |
 
 ## Not applicable
 
