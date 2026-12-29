@@ -14,7 +14,7 @@ const A = ref('a', 'type-a', 'ent-1');
 const B = ref('a', 'type-a', 'ent-2');
 const C = ref('a', 'type-a', 'ent-3');
 const EDGE = edge('a', 'rel-1', 'ent-1', 'ent-2');
-const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}`;
+const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}.${'b'.repeat(64)}`;
 const choiceFor = (stableId: string) => ({ intent: 'shared', roles: ['id'], entities: { id: stableId }, choiceToken: TOKEN });
 const CLARIFICATION: AssistantTurnAnswer = { status: 'clarification', question: 'Which widget do you mean?', candidates: [{ title: 'W-884', type: 'widget', choice: choiceFor('W-884') }, { title: 'W-217', type: 'widget', choice: choiceFor('W-217') }] };
 

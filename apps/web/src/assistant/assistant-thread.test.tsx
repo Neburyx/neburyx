@@ -24,7 +24,7 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}`;
+const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}.${'b'.repeat(64)}`;
 const ENTITY = { ref: { sourceId: 'a', entityType: 'kind-a', stableId: 'acc-1' }, display: { title: 'acc-1', type: 'kind-a' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } };
 const inAnswer = (answer: unknown, extra: { reads?: AssistantRead[]; coverage?: string } = {}): AssistantTurnAnswer => ({ status: 'answered', route: 'ask', answer: askAnswerSchema.parse(answer), ...extra });
 const ANSWERED = inAnswer({ answered: { intent: 'accounts-paid-by', entities: { targetId: 'acc-1' }, outcome: 'complete', result: { templateId: 'entity', result: ENTITY }, summary: { sentences: [{ text: 'acc-1 is here.', cites: ['n1'] }], citations: [{ key: 'n1', element: ENTITY.ref, type: 'kind-a', title: 'acc-1' }], omissions: 'Not named in the answer: none.' } } });

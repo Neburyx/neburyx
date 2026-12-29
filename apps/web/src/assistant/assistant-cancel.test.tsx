@@ -136,7 +136,7 @@ describe('the Assistant panel: Cancel', () => {
   });
 });
 
-const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}`;
+const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}.${'b'.repeat(64)}`;
 const inAnswer = (answer: unknown): AssistantTurnAnswer => ({ status: 'answered', route: 'ask', answer: askAnswerSchema.parse(answer) });
 const HEAVY = inAnswer({ answered: { intent: 'shared-devices', entities: { account: 'acc-1' }, outcome: 'complete', continueToken: TOKEN, result: { templateId: 'shared-attribute', result: heavyRun() } } });
 const CONTINUED = inAnswer({ answered: { intent: 'shared-devices', entities: { account: 'acc-1' }, outcome: 'complete', result: { templateId: 'shared-attribute', result: okRun(['acc-2']) } } });

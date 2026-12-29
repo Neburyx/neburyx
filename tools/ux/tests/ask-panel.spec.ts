@@ -3,7 +3,7 @@ import { ASK_REFUSAL_SENTENCES, ERROR_TABLE, INVALID_REQUEST_ENTRIES, askAnswerS
 import { canvasOf } from './support/workspace.ts';
 
 const accountOf = (sourceId: string) => ({ ref: { sourceId, entityType: 'account', stableId: 'AC-2' }, display: { title: 'Account AC-2', type: 'account' }, properties: [], qualityFlags: [], provenanceRefs: [], authorization: { canInspect: true, canExport: true } });
-const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}`;
+const TOKEN = `${'1'.repeat(10)}.${'a'.repeat(64)}.${'b'.repeat(64)}`;
 
 const answeredFor = (sourceId: string): AskAnswer => askAnswerSchema.parse({ answered: { intent: 'find-account', entities: { account: 'AC-2' }, outcome: 'complete', result: { templateId: 'entity', result: accountOf(sourceId) } } });
 const REFUSED: AskAnswer = askAnswerSchema.parse({ refused: { cause: 'no-intent', sentence: ASK_REFUSAL_SENTENCES['no-intent'] } });
