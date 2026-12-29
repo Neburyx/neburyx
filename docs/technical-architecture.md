@@ -42,7 +42,7 @@ Six invariants hold in every part of the code; the sections below say where each
 Two scope statements the rest of the page relies on:
 
 - **One organization per deployment.** There is no tenant column anywhere in the schema.
-- **Access is per source, and marked values are masked.** A signed-in person reads a source only with a grant for it, and sees the values of its `pii` properties masked, whatever their role. No policy hides an entity type or a relationship inside a source ([Identity, roles and access](#identity-roles-and-access)).
+- **Access is per source, and marked values are masked.** A signed-in person reads a source only with a grant for it, and sees the values of its `pii` properties masked, whatever their role. Beyond that a role hides inside a source only the entity types and relationship types a `hidden_types` rule of the mapping file names ([restricted types](#restricted-types); [Identity, roles and access](#identity-roles-and-access)).
 
 ## The image and its processes
 
@@ -438,7 +438,7 @@ Tables that do hold values, titles or text:
 
 Outside Postgres: export files under `NEBURYX_EXPORT_DIR` hold what was exported (masked if the person asked for masking). Evidence packs under `NEBURYX_EVIDENCE_STORE_DIR` hold the evidence and its elements.
 
-Where an identity mode is configured, a person reads a source only with a grant for it ([grants](grants.md)); inside a source a role hides nothing but what [masking](#masking) covers. With no mode there is one local person, who reads every source.
+Where an identity mode is configured, a person reads a source only with a grant for it ([grants](grants.md)); inside a source a role hides what [masking](#masking) covers and the types a `hidden_types` rule names for it ([restricted types](#restricted-types)). With no mode there is one local person, who reads every source.
 
 ### Identifier encoding
 
@@ -879,7 +879,7 @@ Either kind may hold a starting entity (`anchor`) or ask for one when run. A pat
 
 The product never reads a neighborhood to learn its size, never pages with `SKIP`, and never lets a read pass its bound silently. Every read below goes through the gate (resolve context, validate, authorize, execute, normalize, redact, audit) and is one of the built-in templates in `services/api/src/gate/templates/` or a parameterised file query from the operator's own mapping folder. Counts carry a quality label: `exact`, `estimated`, `lowerBound` or `unknown`.
 
-No policy hides an entity or a relationship from a role ([identity](identity.md)), so every count includes every neighbor the mapping describes.
+A count includes every neighbor the mapping describes, as the reader may see it: what a `hidden_types` rule hides from their role is not counted ([restricted types](#restricted-types)).
 
 ### Degree probe and counts
 

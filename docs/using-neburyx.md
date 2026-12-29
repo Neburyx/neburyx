@@ -93,5 +93,5 @@ Ask, Summarize and the Assistant are off until the operator gives the API an AI 
 - It does not combine sources: an investigation reads one source.
 - It does not guess a number. Every count says whether it is exact, estimated, a lower bound or unknown.
 - It does not give a verdict. A summary or an answer states what the elements show with citations, and refuses to say that someone is guilty or what they intended.
-- It does not sign anyone in unless the operator turns [sign-in](identity.md) on, and a person then reads a source only with a grant for it ([grants](grants.md)); the properties the mapping marks `pii` are masked for every role, and a role hides nothing else in a source.
+- It does not sign anyone in unless the operator turns [sign-in](identity.md) on, and a person then reads a source only with a grant for it ([grants](grants.md)); the properties the mapping marks `pii` are masked for every role. A role hides nothing else in a source, unless a `hidden_types` rule of the mapping file names entity types or relationship types to hide from it.
 - A saved investigation or an export is not evidence. Only an evidence pack is signed, and it is a point-in-time record, not a legal archive.
