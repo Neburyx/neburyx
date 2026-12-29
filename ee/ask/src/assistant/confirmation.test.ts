@@ -179,6 +179,44 @@ describe('a heavy step of the loop waits for the analyst', () => {
   });
 });
 
+describe('a turn that fails for the type rules after it changed what waits', () => {
+  const rulesFailure = () => Object.assign(new Error('the rules could not be read'), { rulesFailure: 'unread' });
+  /** The source is readable when the turn starts and its rules cannot be read at its end. */
+  const failingAtTheEnd = () => {
+    let asked = 0;
+    return {
+      askSourceReadable: async () => {
+        asked += 1;
+        if (asked > 1) throw rulesFailure();
+      },
+    };
+  };
+  const twoHeavy = (continuing: boolean, asked: unknown) => (/A-8|A-9/.test(JSON.stringify(asked)) && !continuing ? { status: 'ok' as const, result: heavyResult() } : { status: 'ok' as const, result: okResult() });
+  const rowsOf = (pending: ReturnType<typeof createMemoryAssistantPendingStore>) => [...pending.rows.values()].map((row) => [row.id, row.status]);
+
+  it('lets the confirmed step wait again when the turn that confirmed it made another one wait and then failed', async () => {
+    const { r, first, pending } = await waiting({ step: sequence(byId('A-2'), byId('A-9'), byId('A-8'), DONE), run: twoHeavy });
+    await expect(r.route.handler(r.request({ ...BODY, confirmation: { pendingId: first.pendingId, plan: first.plan, decision: 'confirm' } }, failingAtTheEnd()))).rejects.toMatchObject({ rulesFailure: 'unread' });
+    expect(rowsOf(pending)).toEqual([[first.pendingId, 'waiting']]);
+    expect(events(r).map((event) => event.cause)).toEqual(['shown', 'confirm', 'shown', 'restored']);
+    expect(await decide(r, first, 'cancel')).toEqual({ status: 'cancelled' });
+  });
+
+  it('lets the dropped step wait again when the turn of a new message fails', async () => {
+    const { r, first, pending } = await waiting();
+    await expect(r.route.handler(r.request({ ...BODY, message: 'something else' }, failingAtTheEnd()))).rejects.toMatchObject({ rulesFailure: 'unread' });
+    expect(rowsOf(pending)).toEqual([[first.pendingId, 'waiting']]);
+    expect(events(r).map((event) => event.cause)).toEqual(['shown', 'replaced', 'restored']);
+  });
+
+  it('lets the dropped step wait again when the turn of a new message made another one wait and then failed', async () => {
+    const { r, first, pending } = await waiting({ step: sequence(byId('A-2'), byId('A-9'), byId('A-8'), DONE), run: twoHeavy });
+    await expect(r.route.handler(r.request({ ...BODY, message: 'something else' }, failingAtTheEnd()))).rejects.toMatchObject({ rulesFailure: 'unread' });
+    expect(rowsOf(pending)).toEqual([[first.pendingId, 'waiting']]);
+    expect(events(r).map((event) => event.cause)).toEqual(['shown', 'replaced', 'shown', 'restored']);
+  });
+});
+
 describe('Confirm runs the step', () => {
   it('reads the earlier steps again, reads the step as one bounded page and goes on to the answer, as a turn of its own naming the one it resumes', async () => {
     const { r, first } = await waiting({ step: sequence(byId('A-2'), byId('A-9'), DONE) });
