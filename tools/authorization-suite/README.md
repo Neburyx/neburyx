@@ -39,6 +39,21 @@ suite also fails on an operation of the contract that the list leaves out.
 Sharing an investigation with another person is not built, so what a share shows has no case yet. A test fails when a
 route or a table of shares appears.
 
+## The cases on a real Neo4j Enterprise server
+
+```bash
+pnpm test:authorization:neo4j
+```
+
+It runs the cases that no container of CI can: the statements of a person a type is hidden from, every case of the gate's
+register of reads and the counts among them; the derived routes and a saved derived link; and what an aggregate edge
+says of its members. It needs a Neo4j Enterprise server you own, found as `pnpm test:neo4j` finds it (see
+`packages/test-neo4j/README.md`). Each file makes and drops a database of its own, and reads with a login that can only
+read it. No CI job runs it.
+
+A run that passes is recorded below under "Run once per epic", one row for each cell it settles: the date, the commit and
+the image tag of the server, as `2026-01-31, commit abc1234, image neo4j:5.26.0-enterprise`.
+
 ## The mutants
 
 ```bash
@@ -710,6 +725,8 @@ that skips itself as it runs is listed, and is found by the run.
 
 | Path | Concern | Missing |
 |---|---|---|
+| counts | hidden types | a recorded run on a Neo4j Enterprise server of the counts of a restricted person, `services/api/src/gate/hidden-reads.neo4j.test.ts` |
+| derived-links | hidden types | a recorded run on a Neo4j Enterprise server of the derived routes of a restricted person, `services/api/src/gate/derived-visibility.neo4j.test.ts` |
 | outside-lookups | access changed since | a named test of what is kept of a lookup once the access has changed; it comes later |
 | assistant-and-summary | access changed since | a named test of a replayed summary once a type is hidden or a right is lost since; it comes later |
 

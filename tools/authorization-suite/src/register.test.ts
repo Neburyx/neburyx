@@ -32,6 +32,15 @@ describe('the register of the authorization promises', () => {
     expect(jobsOf(ROUTE_LIST_TEST)).toEqual(['unit']);
   });
 
+  it('has the command of the once-per-epic cases name test files that are there, each file of a recorded run among them', () => {
+    const { scripts } = JSON.parse(text('package.json')) as { readonly scripts: Readonly<Record<string, string>> };
+    const command = scripts['test:authorization:neo4j'] ?? '';
+    const named = [...command.matchAll(/src\/\S+\.neo4j\.test\.ts/g)].map(([file]) => `services/api/${file}`);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((file) => read(file) === undefined)).toEqual([]);
+    expect(register.oncePerEpic.map((row) => row.file).filter((file) => !named.includes(file))).toEqual([]);
+  });
+
   it('leaves no concern of search pending', () => {
     const open = [...register.pending, ...register.oncePerEpic].filter((entry) => entry.name.startsWith('search ·'));
     expect(open).toEqual([]);
@@ -67,6 +76,7 @@ describe('the check of the register', () => {
   it.each<[string, Partial<Register>, Partial<Surroundings>, string]>([
     ['a cell left out', { pending: whole.pending.slice(1) }, {}, `"${CELLS[2] ?? ''}" has no row`],
     ['a row for no cell', { pending: [...whole.pending, { name: 'search · taste', missing: 'x' }] }, {}, '"search · taste" is not a listed case'],
+    ['a once-per-epic row with no recorded run', { oncePerEpic: [{ name: CELLS[0] ?? '', file, title: 'does the thing', run: '' }] }, {}, 'has no recorded run'],
     ['a test that is gone with its file', {}, { read: () => undefined }, 'names a file that does not exist'],
     ['a test that was renamed', {}, { read: () => "  it('does another thing', () => {});\n" }, 'does not declare'],
     ['a skipped test', {}, { read: () => "  it.skip('does the thing', () => {});\n" }, 'does not declare'],

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { communityDecision, type PolicyDecision, type TypeRestriction } from '@neburyx/contracts';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
+import { parseMapping } from '../mapping/load.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Seams } from '../seams/seams.js';
 import { mappingOf } from './gate-fixtures.js';
-import { baseSource, type Json } from './mapping.js';
+import { baseSource, fileOf, type Json } from './mapping.js';
 
 /** A source where two entity types share a label, one relationship type joins two pairs, and a derived rule with a stop list passes through the types a test hides. */
 export function hiddenSource(overrides: Json = {}): Json {
@@ -48,7 +49,9 @@ export function markedEntities(marks: Readonly<Record<string, readonly unknown[]
   };
 }
 
-export const hiddenMapping = (overrides: Json = {}): MappingModel => mappingOf(hiddenSource(overrides));
+/** `signIn` is the file's `auth` block, which a rule that hides a type needs beside it. */
+export const hiddenMapping = (overrides: Json = {}, signIn?: Json): MappingModel =>
+  signIn === undefined ? mappingOf(hiddenSource(overrides)) : parseMapping(`auth: ${JSON.stringify(signIn)}\n${fileOf(hiddenSource(overrides))}`, 'neburyx.yaml');
 
 export const DECLARED: DeclaredTypesOf = () => ({ entityTypes: new Set(['person', 'member', 'item', 'vault']), relationshipTypes: new Set(['KNOWS', 'OWNS', 'KEPT_IN', 'OPENS']) });
 
