@@ -91,6 +91,9 @@ function io(overrides: Partial<StartIo> = {}): { readonly io: StartIo; readonly 
   };
 }
 
+/** A stand-in resolver that reads the person the same way at every look the start requires of one. */
+const everyLook = <T>(read: () => Promise<T>) => ({ resolve: read, current: read, again: read });
+
 describe('the maintenance tasks at start', () => {
   const runnerSeen = () => {
     const seen: { tasks: readonly { name: string; schedule?: string }[] }[] = [];
@@ -278,7 +281,7 @@ describe('a mode in a build with sign-in code', () => {
     writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [baseSource({ relationships, ...(rule === undefined ? {} : { hidden_types: rule }) })] }, { aliasDuplicateObjects: false }));
     const askFolder = makeAskFolder(['demo'], { listed: intent });
     writeFileSync(join(askFolder, 'demo', 'classification.md'), 'Quokka ledgers concern a node b and nothing else.');
-    const principals = { resolve: () => Promise.reject(new Error('no request is made')) };
+    const principals = everyLook(() => Promise.reject(new Error('no request is made')));
     const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
     const started = run('user_based', identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p', NEBURYX_ASK_API_KEY: 'not-a-real-key', NEBURYX_ASK_MAPPING_FOLDER: askFolder, NEBURYX_AGENT_ENABLED: 'off' });
     const loader: ExtensionLoader = { load: async () => createEnterpriseExtension({ runStore: () => ({ record: async () => undefined, close: async () => undefined }), summaryRunStore: () => createMemorySummaryRunStore() }), loadIdentity: identity };
@@ -350,7 +353,7 @@ describe('a mode in a build with sign-in code', () => {
     const ruled = baseSource({ relationships, hidden_types: { viewer: { entities: ['node_b'] }, investigator: { relationships: ['LINKS'] } } });
     writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [ruled, baseSource({ id: 'open', relationships })] }, { aliasDuplicateObjects: false }));
     let role: 'viewer' | 'investigator' | 'administrator' = 'viewer';
-    const principals = { resolve: () => Promise.resolve({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }, { sourceId: 'open', viewSensitive: false }] }) };
+    const principals = everyLook(() => Promise.resolve({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }, { sourceId: 'open', viewSensitive: false }] }));
     const started = run('user_based', identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider }), { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
     const [source] = loadMappingFile(file).sources;
     if (source === undefined) throw new Error('the file has a source');
@@ -398,7 +401,7 @@ describe('a mode in a build with sign-in code', () => {
     const file = join(folder, `running-${mode ?? 'none'}.yaml`);
     const source = baseSource(mode === undefined ? {} : { hidden_types: { viewer: { entities: ['node_b'] } } });
     writeFileSync(file, stringify({ ...(mode === undefined ? {} : { auth: USER_BASED, server: { public_url: 'http://localhost:8080' } }), sources: [source] }, { aliasDuplicateObjects: false }));
-    const principals = { resolve: () => Promise.resolve({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }) };
+    const principals = everyLook(() => Promise.resolve({ id: '0192f000-0000-7000-8000-0000000000a1', displayName: 'Person One', role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] }));
     const identity = mode === undefined ? undefined : identityWith({ configure: async () => ({ ok: true }), principalResolver: () => principals, requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
     const started = run(mode, identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
     let recorded = effectiveRulesOf(loadMappingFile(file));
@@ -421,7 +424,7 @@ describe('a mode in a build with sign-in code', () => {
   async function pinging(name: string, answer: (call: ExecuteCall) => ExecuteOutcome) {
     const file = join(folder, `${name}.yaml`);
     writeFileSync(file, stringify({ auth: USER_BASED, server: { public_url: 'http://localhost:8080' }, sources: [baseSource({ hidden_types: { viewer: { entities: ['node_b'] } } })] }, { aliasDuplicateObjects: false }));
-    const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')) }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
+    const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => everyLook(() => Promise.reject(new Error('no request is made'))), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
     const started = run('user_based', identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
     const record = { rules: effectiveRulesOf(loadMappingFile(file)) };
     const store = memoryAppStore();
@@ -515,7 +518,7 @@ describe('a mode in a build with sign-in code', () => {
       const syncSources = vi.fn(store.syncSources);
       const openSourceGate = vi.fn((_options: SourceGateOptions): SourceGate => ({ ...testSourceGate(loadMappingFile(file)), close: () => Promise.resolve() }));
       const startJobRunner = vi.fn(() => Promise.resolve(undefined));
-      const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => ({ resolve: () => Promise.reject(new Error('no request is made')) }), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
+      const identity = identityWith({ configure: async () => ({ ok: true }), principalResolver: () => everyLook(() => Promise.reject(new Error('no request is made'))), requestGuard: () => allowsAll, openStores: () => ({ close: async () => {} }), policyProvider: createPolicyExtension().policyProvider });
       const started = run('user_based', identity, { DEMO_USER: 'u', DEMO_PASSWORD: 'p' });
       const openStore = () => ({ ...store, initialize, syncSources, recordedTypeRules });
       const result = await start({ ...started.env, NEBURYX_CONFIG: file }, { ...started.io, openStore, openSourceGate, startJobRunner, tasks: [{ name: 'mine', run: () => Promise.resolve() }], startupProblem: () => undefined, pingIntervalMs: 3_600_000 });

@@ -12,6 +12,7 @@ import { LOCAL_IDENTITY, memoryAppStore } from '../testing/app-store.js';
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { AGGREGATE_SAMPLE_ID, AGGREGATE_SUMMARY_ID } from '../gate/templates/aggregate-evidence.js';
 import { aggregateRef, aggregateSampleRow, derivedRef, el, endIdsOf, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -461,7 +462,7 @@ describe('POST /v1/investigations/{id}/evidence-packs', () => {
         const at = { $type: 'dateTime', value: '2026-10-03T12:00:00Z' };
         return call.templateId === AGGREGATE_SUMMARY_ID ? { status: 'rows', rows: [{ members: 4, first: at, last: at }] } : undefined;
       };
-      const { rig, store, capture } = await started({ rig: { policy, answer, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) }) } });
+      const { rig, store, capture } = await started({ rig: { policy, answer, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: ruleDigestForTest }) } });
       const investigation = await rig.open();
       const response = await capture(investigation.id, { ...view, aggregates, viewImage: base64(png()) });
       expect(response.statusCode, response.body).toBe(201);

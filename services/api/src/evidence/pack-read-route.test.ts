@@ -10,6 +10,7 @@ import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../tes
 import { maskingPolicy } from '../testing/masking-policy.js';
 import { PROVED, sessionGuard, UNPROVED } from '../testing/session-guard.js';
 import type { ExecuteOutcome } from '../gate/executor.js';
+import { ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -547,7 +548,7 @@ describe('a downloaded pack, checked offline', () => {
 });
 
 describe('the pack of a person a type is hidden from, through the application', () => {
-  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) });
+  const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: ruleDigestForTest });
 
   /** A restriction comes only with a sign-in, whose decisions carry a version: with `none` nothing kept is judged again. */
   const signedIn: PolicyProvider = {

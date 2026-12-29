@@ -1,4 +1,5 @@
-import { communityDecision, type PolicyDecision } from '@neburyx/contracts';
+import { createHash } from 'node:crypto';
+import { communityDecision, type PolicyDecision, type TypeRestriction } from '@neburyx/contracts';
 import type { DeclaredTypesOf } from '../identity/source-decision.js';
 import type { MappingModel } from '../mapping/model.js';
 import type { Seams } from '../seams/seams.js';
@@ -50,6 +51,10 @@ export function markedEntities(marks: Readonly<Record<string, readonly unknown[]
 export const hiddenMapping = (overrides: Json = {}): MappingModel => mappingOf(hiddenSource(overrides));
 
 export const DECLARED: DeclaredTypesOf = () => ({ entityTypes: new Set(['person', 'member', 'item', 'vault']), relationshipTypes: new Set(['KNOWS', 'OWNS', 'KEPT_IN', 'OPENS']) });
+
+/** For declared types written by hand: names a restriction in a version, so that another restriction gives another version. */
+export const ruleDigestForTest = ({ entityTypes, relationshipTypes }: TypeRestriction): string =>
+  createHash('sha256').update(JSON.stringify([[...entityTypes].sort(), [...relationshipTypes].sort()])).digest('hex').slice(0, 16);
 
 export interface Hidden {
   readonly entityTypes?: readonly string[];

@@ -17,7 +17,7 @@ import { LOCAL_IDENTITY } from '../testing/app-store.js';
 import { createExportResponseSchema, errorDetailsSchema, errorResponseSchema, evidencePackCreatedSchema, investigationResponseSchema, type DegreePreview } from '@neburyx/contracts';
 import { derivedRef, el, endIdsOf, exportWebRoot, linkRef, SAME_GADGET_RULE, sameGadgetChain, startExportRig } from '../testing/export-rig.js';
 import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
-import { restrictingPolicy, type Hidden } from '../testing/hidden-types-fixtures.js';
+import { restrictingPolicy, type Hidden, ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import type { ReadLog } from '../gate/read-log.js';
@@ -30,7 +30,7 @@ import type { SourceAccess } from '../investigations/source-access.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
-const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']) });
+const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: ruleDigestForTest });
 
 const rigFor = (person: string, hidden: Hidden) => startExportRig({ policy: restrictingPolicy({ [person]: hidden }), declaredTypesOf, links: ['L-1'] });
 
@@ -440,7 +440,7 @@ describe('a file made before an element it names was labelled as a hidden type',
   });
 });
 
-/** The role policy with a rule of hidden types the test can change, which no version tells of. */
+/** The role policy with a rule of hidden types the test can change. */
 function ruledRolePolicy(hidden: () => readonly string[]): Seams['policy'] {
   const role = createRolePolicy();
   return {
@@ -456,7 +456,7 @@ function ruledRolePolicy(hidden: () => readonly string[]): Seams['policy'] {
 describe('a file after a grant on another source and a change of the hidden type rules', () => {
   it.each([
     ['is served where no type has come to be hidden', [], 200],
-    ['is served where the type that has come to be hidden is none it names', ['gadget'], 200],
+    ['is refused and deleted where the type that has come to be hidden is none it names', ['gadget'], 403],
     ['is refused and deleted where a type it names has come to be hidden', ['widget'], 403],
   ] as const)('%s', async (_name, hiddenSince, status) => {
     let hidden: readonly string[] = [];

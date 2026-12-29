@@ -124,7 +124,7 @@ export const MAPPING_READER_REGISTER: Readonly<Record<string, ReaderRow>> = {
   'services/api/src/registry/profile.ts': view(8, PROFILE, CATALOGS),
   'services/api/src/registry/readable-sources.ts': view(3, SWEEP),
   'services/api/src/registry/report-view.ts': view(3, SOURCE_TEST, HEALTH, api('registry/hidden-health.test.ts', 'lists the source as not checked where only a hidden failure leaves it untold whether the privileges could be read')),
-  'services/api/src/registry/route-catalogs.ts': view(14, CATALOGS),
+  'services/api/src/registry/route-catalogs.ts': view(15, CATALOGS),
   'services/api/src/registry/summary.ts': view(2, SOURCE_LIST),
   'services/api/src/search/context-group.ts': view(2, SEARCH),
   'services/api/src/search/evidence-group.ts': view(5, SEARCH),

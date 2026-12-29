@@ -59,9 +59,11 @@ describe('a stored answer made under another rule', () => {
     const rule = changingRule(hiddenMapping(), made);
     const stored = { outcome: 'replay' as const, statusCode: 200, response: { data: 1 }, policyVersion: await sourceVersionOf(rule.policy, { principal: person, sourceId: 'demo' }, rule.declaredTypesOf) };
     const held = { ...deps(stored), policy: rule.policy, declaredTypesOf: rule.declaredTypesOf };
-    await expect(runOnce(held, { ...call(), principal: person }, never, () => undefined)).resolves.toMatchObject({ replayed: true });
+    // what the stored success holds may be shown, so that only the version decides
+    const repeat = () => runOnce(held, { ...call(), principal: person, shownUnderRestriction: async () => true }, never, () => undefined);
+    await expect(repeat()).resolves.toMatchObject({ replayed: true });
     rule.change(asked);
-    await expect(runOnce(held, { ...call(), principal: person }, never, () => undefined)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(repeat()).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 });
 

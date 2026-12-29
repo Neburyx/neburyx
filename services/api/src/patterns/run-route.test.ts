@@ -18,6 +18,7 @@ import { idsOf } from '../testing/export-rig.js';
 import { onlineIndexesOf, schemaAnswer, withSchema } from '../testing/search-fixtures.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
+import { ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -465,7 +466,7 @@ describe('an idempotent pattern run of a person a type is hidden from', () => {
     const defaults = communitySeams();
     const sink: Seams['audit'] = { record: (event) => (after.unrecorded && event.action === 'graph.read_refs' ? Promise.reject(new Error('down')) : Promise.resolve()) };
     const seams = { ...defaults, policy: HIDING, audit: sink, readAudit: sink };
-    const declared = { entityTypes: new Set([...PATTERN_ENTITIES, 'vault'].map((entry) => (typeof entry === 'string' ? entry : entry.type))), relationshipTypes: new Set<string>() };
+    const declared = { entityTypes: new Set([...PATTERN_ENTITIES, 'vault'].map((entry) => (typeof entry === 'string' ? entry : entry.type))), relationshipTypes: new Set<string>(), ruleDigestOf: ruleDigestForTest };
     const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, gate: testSourceGate(mapping, { executor, declaredTypesOf: () => declared, seams: { policy: HIDING, coordinator: defaults.coordinator, audit: sink, readAudit: sink } }).gate, seams, declaredTypesOf: () => declared, templateRunClock: () => new Date('2026-03-10T12:00:00.000Z') });
     const loads = () => executor.calls.filter((call) => call.templateId === 'entity-load-many').length;
     return { app, executor, after, loads, mapping };

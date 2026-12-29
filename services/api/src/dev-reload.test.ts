@@ -103,6 +103,9 @@ async function sourcesOf(app: { inject: (options: { url: string }) => Promise<{ 
 
 const settled = (logs: { event?: string }[], event: string, count = 1) => vi.waitFor(() => expect(logs.filter((line) => line.event === event)).toHaveLength(count), { timeout: 3000, interval: 10 });
 
+/** A stand-in resolver that reads the person the same way at every look the start requires of one. */
+const everyLook = <T>(read: () => Promise<T>) => ({ resolve: read, current: read, again: read });
+
 describe('the dev reload', () => {
   it('opens no watcher without NEBURYX_DEV, and reads the file once', async () => {
     const r = rig(fileOf(baseSource()));
@@ -325,7 +328,7 @@ describe('the dev reload', () => {
       ...createIdentityExtension(),
       configure: async () => ({ ok: true }),
       openStores: () => ({ close: async () => {} }),
-      principalResolver: () => ({ resolve: () => Promise.resolve(viewer) }),
+      principalResolver: () => everyLook(() => Promise.resolve(viewer)),
       requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),
       policyProvider: createPolicyExtension().policyProvider,
     };
@@ -352,7 +355,7 @@ describe('the dev reload', () => {
       ...createIdentityExtension(),
       configure: async () => ({ ok: true }),
       openStores: () => ({ close: async () => {} }),
-      principalResolver: () => ({ resolve: () => Promise.resolve(viewer) }),
+      principalResolver: () => everyLook(() => Promise.resolve(viewer)),
       requestGuard: () => ({ allows: () => true, allowsNavigation: () => true, accepted: async () => {}, sessionProof: () => undefined, preSession: () => ({ cookie: undefined, proof: '' }) }),
       policyProvider: createPolicyExtension().policyProvider,
     };

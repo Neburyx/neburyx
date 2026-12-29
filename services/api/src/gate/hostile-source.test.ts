@@ -20,7 +20,7 @@ import type { ExecuteCall, ExecuteOutcome } from '../gate/executor.js';
 import { makeToken } from '../reference/token.js';
 import { TEST_REFERENCE_KEYS } from '../testing/gate.js';
 import { FUZZ_ENTITIES, FUZZ_MAPPING, FUZZ_RELATIONSHIPS, FUZZ_SOURCE, FUZZ_TEXT, FUZZ_TIGHT_SOURCE, respond, startFuzzRig } from '../testing/fuzz-rig.js';
-import { restrictingPolicy } from '../testing/hidden-types-fixtures.js';
+import { restrictingPolicy, ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 import { ANSWERINGS, hostileSource, knownBy, type Answering, type HiddenRecord } from '../testing/hostile-source.js';
 import { READ_CASES } from '../testing/masking-sweep.js';
 import { differing, given, holding, outcomes, recorder, stable, type Answer, type Drive } from '../testing/observed.js';
@@ -313,7 +313,7 @@ async function graphReads(record: HiddenRecord, answering: Answering): Promise<D
   const rig = await startFuzzRig({
     mapping: FUZZ_MAPPING,
     seams,
-    declaredTypesOf: () => ({ entityTypes: names(FUZZ_ENTITIES), relationshipTypes: names(FUZZ_RELATIONSHIPS) }),
+    declaredTypesOf: () => ({ entityTypes: names(FUZZ_ENTITIES), relationshipTypes: names(FUZZ_RELATIONSHIPS), ruleDigestOf: ruleDigestForTest }),
     logLines: logs,
     gateLogLines: logs,
     respond: async (call) => {
@@ -418,7 +418,7 @@ async function savedWork(record: HiddenRecord, answering: Answering): Promise<Dr
     gateLogLines: logs,
     directAudit: true,
     policy: savedWorkPolicy(),
-    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']) }),
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']), ruleDigestOf: ruleDigestForTest }),
     tamper: (outcome, call) => (armed ? source.answer(outcome, call) : outcome),
     extension: { name: 'evidence', routeGroups: [{ routes: [createCaptureRoute({ current: ready, audit: () => sink }), createPackReadRoute(packRoutes), createPackDownloadRoute(packRoutes)] }] },
   });
@@ -611,7 +611,7 @@ async function aiPath(record: HiddenRecord, path: AiPath, answering: Answering):
     gateLogLines: logs,
     principals: { resolve: () => Promise.resolve({ ...LOCAL_IDENTITY.principal, role: 'administrator', grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: true }] }) },
     policy: savedWorkPolicy(),
-    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']) }),
+    declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'gadget', 'vault']), relationshipTypes: new Set(['MADE_FROM', 'STORED_IN']), ruleDigestOf: ruleDigestForTest }),
     runWritten: () => onWrite(),
     tamper: (outcome, call) => (armed ? source.answer(outcome, call) : outcome),
   });

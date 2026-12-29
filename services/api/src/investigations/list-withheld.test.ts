@@ -16,6 +16,7 @@ import { baseSource, fileOf } from '../testing/mapping.js';
 import { testSourceGate } from '../testing/source-gate.js';
 import { makeWebRoot } from '../testing/web-root.js';
 import { initialDraftDocuments } from './draft.js';
+import { ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 
 const webRoot = makeWebRoot();
 afterAll(() => rmSync(webRoot, { recursive: true, force: true }));
@@ -65,7 +66,7 @@ function row(sourceId: string, title: string, overrides: Partial<InvestigationRo
 
 async function started(seams: Seams) {
   const store = memoryAppStore();
-  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { seams }).gate, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'vault']), relationshipTypes: new Set() }) });
+  const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { seams }).gate, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'vault']), relationshipTypes: new Set(), ruleDigestOf: ruleDigestForTest }) });
   const list = async (query = '') => {
     const response = await app.inject({ method: 'GET', url: `/v1/investigations${query}` });
     expect(response.statusCode, response.body).toBe(200);
@@ -171,7 +172,7 @@ describe('the other places that show the title of an investigation', () => {
     const extension: ProfileExtension = { name: 'probe', routeGroups: [{ routes: [{ method: 'GET', url: '/v1/probe', permission: 'principal', responseSchema: z.unknown(), handler: async (request) => ({ chat: await request.chatInvestigations?.(asked), labels: await request.investigationLabels?.(asked) }) }] }] };
     const seams = { ...communitySeams(), policy: restrictingNorth };
     const store = memoryAppStore();
-    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { seams }).gate, extension, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'vault']), relationshipTypes: new Set() }) });
+    const app = await buildApp({ webRoot, logger: createLogger({ write: () => undefined }), store, mapping, seams, gate: testSourceGate(mapping, { seams }).gate, extension, declaredTypesOf: () => ({ entityTypes: new Set(['widget', 'vault']), relationshipTypes: new Set(), ruleDigestOf: ruleDigestForTest }) });
     const made = rows();
     store.investigations.push(...made);
     asked = made.map((each) => each.id);

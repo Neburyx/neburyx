@@ -279,7 +279,7 @@ export function createExportService(deps: Deps): ExportService {
     if (!decision.allowed) return deletes('access-changed');
     // a person who has lost the Export capability since the file was made may not take it
     if (!person.allowed || !person.capabilities.includes('export')) return deletes('export-not-allowed');
-    // the version also counts the person's grants, which a grant on another source moves, so what is compared is what this source allows; a hidden type rule is judged by reading the file's elements again
+    // the version also counts the person's grants, which a grant on another source moves, so what is compared is what this source allows, what is hidden on it included: a file made before that changed may hold a count of it
     if (!sameAllowance(row.policyVersion, decision.policyVersion)) return deletes('access-changed');
     // a file that was not made masked is not handed to a person the policy masks, unless this request asked for its values and that is on record
     if (row.sha256 !== null && !row.masked && decision.maskSensitive && !isRevealPermitted(principal, investigation.sourceId, decision.policyVersion)) {

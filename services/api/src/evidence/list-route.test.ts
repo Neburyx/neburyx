@@ -5,6 +5,7 @@ import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/te
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -270,7 +271,7 @@ describe('the lists after an element of a pack stops being answered to a person 
 
   it('keep the same rows, each with the facts of the pack and nothing from an element', async () => {
     const gone = new Set<string>();
-    const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']) });
+    const declaredTypesOf = () => ({ entityTypes: new Set(['widget', 'gadget', 'secret']), relationshipTypes: new Set(['MADE_FROM']), ruleDigestOf: ruleDigestForTest });
     const { rig, capture, list } = await started({ retentionDays: 30, rig: { policy, declaredTypesOf, widgets: (id) => !gone.has(id) } });
     const one = await rig.open();
     await capture(one.id, [el('widget', 'W-1'), el('widget', 'W-2')]);
