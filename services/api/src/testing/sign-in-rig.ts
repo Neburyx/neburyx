@@ -164,8 +164,10 @@ export function useSignInRig({ forgetCodeStatement }: { readonly forgetCodeState
 
     const sessions = () => sql('SELECT user_id FROM sessions');
     const events = () => sql(`SELECT actor_id, actor_role, action, result FROM audit_events WHERE action = 'auth.signin' ORDER BY result, actor_id`);
-    const restart = async () => {
+    /** Stops the application and starts it again, on another mapping file when one is named. */
+    const restart = async (other?: string) => {
       await stopApi(server);
+      if (other !== undefined) env.NEBURYX_CONFIG = other;
       server = await start();
     };
 

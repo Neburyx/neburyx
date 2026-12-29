@@ -136,7 +136,8 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         ? { mode, sign_in_limits: { per_address: 1000 }, ...(breakGlass ? { totp_key_env: TOTP_KEY_ENV } : {}), sso: { issuer: idp().issuer, client_id: CLIENT_ID, client_secret_env: 'OIDC_CLIENT_SECRET', roles: { investigator: [TEST_GROUPS.investigator] } }, ...more }
         : { ...USER_BASED, sign_in_limits: { per_address: 1000 }, ...more };
     const declared = { ...SOURCE, entities: [...ENTITIES, ...moreEntities], ...declares };
-    const file = rig.mappingFile(name, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources], ...(links === undefined ? {} : { links }) });
+    const fileDeclaring = (label: string, source: Declared) => rig.mappingFile(label, { auth, server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [source, ...moreSources], ...(links === undefined ? {} : { links }) });
+    const file = fileDeclaring(name, declared);
     // read as the application reads it, with the sign-in block a rule needs
     const mapping = loadMappingFile(file);
     const [source] = mapping.sources;
@@ -148,10 +149,10 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
     });
     const openSourceGate = ({ env: _env, ...given }: SourceGateOptions): SourceGate => ({ ...assembleGate({ ...given, executor }), close: () => Promise.resolve() });
     // a first start of a file with type rules is refused until they are recorded
-    const recordRules = async (databaseUrl: string): Promise<void> => {
+    const recordRules = async (databaseUrl: string, recorded = file): Promise<void> => {
       let stderr = '';
       const io = { stdout: { write: () => true }, stderr: { write: (text: string) => (stderr += text) } };
-      expect([await runTypeRulesCommand(['record'], { DATABASE_URL: databaseUrl, NEBURYX_CONFIG: file }, io), stderr]).toEqual([0, '']);
+      expect([await runTypeRulesCommand(['record'], { DATABASE_URL: databaseUrl, NEBURYX_CONFIG: recorded }, io), stderr]).toEqual([0, '']);
     };
     const running = await rig.running(file, {
       ...('hidden_types' in declares ? { beforeStart: recordRules } : {}),
@@ -277,6 +278,16 @@ export function useInstallations(options: { readonly forgetCodeStatement: string
         running.startWith(rig.mappingFile(`${name}-links-${(variants += 1)}`, { ...(signIn ? { auth } : {}), server: { public_url: publicUrl, ...(onLoopback ? {} : { trusted_proxies: ['127.0.0.1'] }) }, sources: [declared, ...moreSources], links: block }), more),
       get app() {
         return live();
+      },
+      /**
+       * Writes the mapping file again with these declarations of the source, records its type rules with the command and starts the application again on it.
+       * `beforeRestart` runs in between, while the application that is running still has the old file.
+       */
+      restartDeclaring: async (more: Declared, beforeRestart: () => Promise<void> = () => Promise.resolve()): Promise<void> => {
+        const next = fileDeclaring(`${name}-declaring-${(variants += 1)}`, { ...declared, ...more });
+        await recordRules(running.database.appUrl, next);
+        await beforeRestart();
+        await running.restart(next);
       },
       call,
       issuer: provider?.issuer ?? '',
