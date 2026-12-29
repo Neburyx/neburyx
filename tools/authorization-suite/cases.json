@@ -233,8 +233,8 @@
     "is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED": [
       "a verdict refusal with no overview to show > is the plain refusal for a viewer, with no read and no overview call, and never ACCESS_DENIED"
     ],
-    "tells no name of a type hidden from the person that the model writes into the overview": [
-      "a verdict refusal with an overview > tells no name of a type hidden from the person that the model writes into the overview"
+    "hands the view path the names hidden from the person on the source of the turn": [
+      "the overview step when the view path stops it > hands the view path the names hidden from the person on the source of the turn"
     ]
   },
   "ee/ask/src/assistant/view-answer.test.ts": {

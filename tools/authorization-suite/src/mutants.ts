@@ -6028,9 +6028,9 @@ export const mutants: readonly Mutant[] = [
     cases: [{
       path: 'assistant-and-summary',
       file: 'ee/ask/src/assistant/verdict-overview.test.ts',
-      suite: 'a verdict refusal with an overview',
-      title: 'tells no name of a type hidden from the person that the model writes into the overview',
-      failure: 'through a gizmo.',
+      suite: 'the overview step when the view path stops it',
+      title: 'hands the view path the names hidden from the person on the source of the turn',
+      failure: "expected [ undefined ] to deeply equal [ [ 'sprocket' ] ]",
     }],
   },
   {

@@ -556,7 +556,7 @@ that skips itself as it runs is listed, and is found by the run.
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/told.test.ts` | tells no name of a type or of a rule for %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | tells no line a value the person does not hold (%s) |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/step-events.test.ts` | asks nobody to confirm a read whose subject they cannot be shown: the step ends as not read |
-| assistant-and-summary | hidden types | `ee/ask/src/assistant/verdict-overview.test.ts` | tells no name of a type hidden from the person that the model writes into the overview |
+| assistant-and-summary | hidden types | `ee/ask/src/assistant/verdict-overview.test.ts` | hands the view path the names hidden from the person on the source of the turn |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | ends as unplaced, with the text in no answer, when another value is one the person does not hold and %s |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | offers no choice that names a type hidden from the person |
 | assistant-and-summary | hidden types | `ee/ask/src/assistant/follow-up.test.ts` | sends back no input the question type does not declare |
