@@ -110,6 +110,7 @@ describe('the decision of a person on a source', () => {
     expect(await decide(roles(restricted), signedIn, declared)).toEqual({ ...restricted(), policyVersion: 'investigator.g3.s0.m1.r0123456789abcdef' });
     expect(await decide(roles(restricted))).toEqual(UNREADABLE);
     expect(await decide(roles(() => onSource({ restrictedEntityTypes: ['other'] })), signedIn, declared)).toEqual(UNREADABLE);
+    expect(await decide(roles(() => onSource({ restrictedRelationshipTypes: ['OTHER'] })), signedIn, declared)).toEqual(UNREADABLE);
   });
 
   it('is refused for a signed-in person when the rule that restricts it cannot be named, so that no version leaves a rule out', async () => {
