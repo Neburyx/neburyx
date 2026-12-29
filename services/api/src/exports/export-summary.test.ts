@@ -8,11 +8,12 @@ import { createRolePolicy } from '@neburyx/ee-policy';
 import { afterAll, describe, expect, it } from 'vitest';
 import { sourceVersionOf } from '../identity/source-decision.js';
 import { LOCAL_IDENTITY } from '../testing/app-store.js';
+import { changingRule } from '../testing/changing-rule.js';
 import { principalFixture } from '../testing/principal-fixture.js';
 import { wholeViewsOf } from '../testing/source-access.js';
 import { createExportService } from './export-service.js';
 import type { ShownReader } from './shown-reader.js';
-import { el, exportWebRoot, startExportRig, type ExportRig } from '../testing/export-rig.js';
+import { el, exportMapping, exportWebRoot, startExportRig, type ExportRig } from '../testing/export-rig.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
 
@@ -218,6 +219,21 @@ describe('the summary in a CSV export, the absence everywhere else, the audit an
     expect(rig.store.exports.rows).toHaveLength(1);
     const other = await rig.create(id, { ...two, summaryToken: tokenOf(id, { sentences: [{ text: 'Widget one is listed.', cites: ['n1'] }] }) }, key);
     expect(other.statusCode).toBe(409);
+    await rig.stop();
+  });
+
+  it('refuses a token sealed before a rule hid a type', async () => {
+    const rule = changingRule(exportMapping());
+    const person = { role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+    const rig = await startExportRig({ extension: { name: 'summary', routeGroups: [] }, previewOn: true, caseSummarizer: summarizer(), widgets: ['W-1', 'W-2'], policy: rule.policy, declaredTypesOf: rule.declaredTypesOf, principal: () => person });
+    const { id } = await rig.open();
+    const under = await sourceVersionOf(rule.policy, { principal: { ...LOCAL_IDENTITY.principal, ...person }, sourceId: 'demo' }, rule.declaredTypesOf);
+    const token = tokenOf(id, { policyVersion: under });
+    expect((await rig.create(id, { ...two, summaryToken: token })).statusCode).toBe(201);
+    // the elements of the file are widgets, which stay visible: only the access the draft was made under has changed
+    rule.change({ entityTypes: ['gadget'], relationshipTypes: [] });
+    const refused = await rig.create(id, { ...two, summaryToken: token });
+    expect(refused.statusCode, refused.body).toBe(403);
     await rig.stop();
   });
 

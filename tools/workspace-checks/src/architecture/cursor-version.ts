@@ -34,7 +34,7 @@ const SIGNERS: Readonly<Record<string, string>> = {
   'packages/contracts/src/extension.ts': 'declares the signer a route is given',
   'services/api/src/app.ts': 'gives the signer to the routes of the extension',
   'services/api/src/profile/mount.ts': 'passes the signer to a request',
-  'ee/ask/src/assistant/confirmation.ts': 'the plan of a waiting confirmation; refusing one made under another version is not done yet',
+  'ee/ask/src/assistant/confirmation.ts': 'the plan of a waiting confirmation, bound to the version it was made under',
   'ee/ask/src/agent-run/model.ts': 'the mapping version as an audit event holds it, marked with its own version 1; no one is given it back',
   'ee/evidence/src/capture-route.ts': 'a reference to a person inside a pack, which is not a token and grants nothing',
   'ee/ask/src/assistant/thread-list-route.ts': 'the cursor of the chat list, which holds the version of the person\'s list of sources',

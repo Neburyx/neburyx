@@ -17,7 +17,7 @@ const CACHE_REGISTER: Readonly<Record<string, string>> = {
   'services/api/src/gate/schema-read-reuse.ts memo': `${VERSIONED}: the version of the source is in the key`,
   'services/api/src/gate/source-view.ts views': `${VERSIONED}: the restriction of the decision is in the key, and a view holds the mapping only, nothing read`,
   'services/api/src/masking/reveal-marks.ts marks': `${VERSIONED}: the version of the source is in the key, and a mark only spares a second event`,
-  'ee/ask/src/assistant/screening-store.ts held': 'each result holds the version it was made under; refusing one made under another is not done yet',
+  'ee/ask/src/assistant/screening-store.ts held': 'each result holds the version it was made under, and one made under another is refused',
 
   'services/api/src/gate/schema-read-tally.ts counters': `${INFRASTRUCTURE}: counts of schema reads by trace`,
   'services/api/src/gate/catalog.ts templates': `${INFRASTRUCTURE}: the query templates of the product`,
@@ -162,3 +162,9 @@ export function checkCacheRegister(files: readonly SourceFile[], register: Reado
     .map((key) => ({ rule: 'cache-register', file: 'tools/workspace-checks/src/architecture/cache-register.ts', line: 1, specifier: key, reason: 'the cache register names a collection that does not exist' }));
   return [...unregistered, ...stale];
 }
+
+/** The collections said to hold more than one request's or the process's own things: each has a row in the register of stored results too. */
+export const keptAcrossDecisions = (register: Readonly<Record<string, string>> = CACHE_REGISTER): string[] =>
+  Object.entries(register)
+    .filter(([, how]) => ![INFRASTRUCTURE, PER_CALL, TESTS_ONLY].some((kind) => how.startsWith(kind)))
+    .map(([key]) => key);

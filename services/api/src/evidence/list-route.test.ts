@@ -4,7 +4,8 @@ import { createCaptureRoute, createListRoutes } from '@neburyx/ee-evidence';
 import { createStubEvidencePackStore, testSigner } from '@neburyx/ee-evidence/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { el, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
+import { changingRule } from '../testing/changing-rule.js';
+import { el, exportMapping, exportWebRoot, startExportRig, type ExportRigOptions } from '../testing/export-rig.js';
 import { ruleDigestForTest } from '../testing/hidden-types-fixtures.js';
 
 afterAll(() => rmSync(exportWebRoot, { recursive: true, force: true }));
@@ -213,6 +214,21 @@ describe('the lists of evidence packs', () => {
     const second = bodyOf(await list(`?limit=1&cursor=${encodeURIComponent(first.nextCursor ?? '')}`));
     expect(second.items.map((item) => item.packId)).toEqual([own]);
     expect(second.nextCursor).toBeNull();
+    await rig.stop();
+  });
+
+  it('names the investigation of a pack by the plain title once a rule hides a type, and by the made one before', async () => {
+    const rule = changingRule(exportMapping());
+    const person = { role: 'investigator' as const, grantsVersion: 1, grants: [{ sourceId: 'demo', viewSensitive: false }] };
+    const { rig, capture, list } = await started({ retentionDays: 30, rig: { policy: rule.policy, declaredTypesOf: rule.declaredTypesOf, principal: () => person } });
+    const one = await rig.open();
+    await capture(one.id);
+    const titles = async () => [...bodyOf(await list()).items, ...bodyOf(await list('', one.id)).items].map((item) => item.title);
+    const made = await titles();
+    expect(made).toHaveLength(2);
+    expect(made).not.toContain('Investigation');
+    rule.change({ entityTypes: ['gadget'], relationshipTypes: [] });
+    expect(await titles()).toEqual(['Investigation', 'Investigation']);
     await rig.stop();
   });
 

@@ -45,9 +45,9 @@ function withoutSync(text: string): string {
   return spans.sort((a, b) => b[0] - a[0]).reduce((kept, [start, end]) => kept.slice(0, start) + kept.slice(start, end).replace(/[^\n]/g, '') + kept.slice(end), text);
 }
 
-/** Test files and test support build rows to prove what a membership does, and this file names what it looks for. */
+/** Test files and test support build rows to prove what a membership does; this file names what it looks for, and the register of stored results names every table and reads none. */
 function isExempt(path: string): boolean {
-  return /\.test\.[cm]?[jt]sx?$/.test(path) || /-test-support\.[cm]?[jt]s$/.test(path) || path.startsWith('services/api/src/testing/') || path === 'tools/workspace-checks/src/architecture/team-tables.ts';
+  return /\.test\.[cm]?[jt]sx?$/.test(path) || /-test-support\.[cm]?[jt]s$/.test(path) || path.startsWith('services/api/src/testing/') || path === 'tools/workspace-checks/src/architecture/stored-results-register.ts' || path === 'tools/workspace-checks/src/architecture/team-tables.ts';
 }
 
 /** A team opens nothing: nothing that says who a person is, or what a read through the gate may do, reads who is in one. */

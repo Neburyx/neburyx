@@ -1,0 +1,447 @@
+import type { HeldBy, StoreRow, StoredResultsRegister, TableRow, TestRef } from './stored-results.js';
+
+const API = 'services/api/src';
+const ASK = 'ee/ask/src';
+const EVIDENCE = 'ee/evidence/src';
+
+const nothing = (why: string): { readonly nothing: string } => ({ nothing: why });
+const stores = (...names: string[]): { readonly stores: readonly string[] } => ({ stores: names });
+const only = (...readers: string[]): { readonly diagnostic: readonly string[] } => ({ diagnostic: readers });
+
+const PEOPLE = nothing('people, sign-in and access, nothing of a source');
+const OPERATING = nothing('the state of the application itself');
+
+const TABLES: Readonly<Record<string, TableRow>> = {
+  investigations: stores('saved investigations', 'investigation lists'),
+  saved_views: stores('saved views', 'AI notes'),
+  exports: stores('export files'),
+  export_idempotency: stores('replayed replies'),
+  saved_patterns: stores('saved patterns'),
+  source_checks: stores('source check reports'),
+  assistant_turns: stores('assistant threads'),
+  agent_runs: stores('agent runs'),
+  checked_lists: stores('checked lists'),
+  evidence_packs: stores('evidence packs', 'pack list'),
+  evidence_pack_findings: stores('pack list'),
+
+  // records for diagnosis and audit: no route answers from them, but for the one list rebuilt from audit events
+  audit_events: only(`${ASK}/agent-run/audit-reader.ts`, 'ee/audit/src/event-lines.ts', 'ee/audit/src/sealer.ts', 'ee/audit/src/verify-audit.ts'),
+  ask_runs: only(),
+  summary_runs: only(),
+  summary_run_calls: only(),
+  summary_run_removals: only(),
+  // the two reads are of whether a run is there, to guard a write and to empty the calls of a cleared thread
+  assistant_runs: only(`${ASK}/assistant/run-store.ts`, `${ASK}/assistant/thread-store.ts`),
+  assistant_run_calls: only(),
+  // nothing calls the read
+  pattern_events: only(`${API}/patterns/pattern-events.ts`),
+
+  users: PEOPLE,
+  user_preferences: nothing('which parts of the tour a person has seen'),
+  sessions: PEOPLE,
+  local_credentials: PEOPLE,
+  user_invites: PEOPLE,
+  sign_in_commits: PEOPLE,
+  teams: PEOPLE,
+  team_members: PEOPLE,
+  source_grants: PEOPLE,
+  deployment: OPERATING,
+  sources: nothing('the configured sources, from the mapping'),
+  recorded_type_rules: nothing('the rules that restrict types, from the mapping'),
+  file_cleanup: nothing('the storage keys of files to remove'),
+  lookup_approvals: stores('lookup approvals'),
+  assistant_threads: nothing('that a thread is there and how far it was cleared'),
+  assistant_investigation_epochs: nothing('counters'),
+  assistant_thread_clears: nothing('when a thread was cleared'),
+  assistant_thread_person_epochs: nothing('counters'),
+  assistant_pending_confirmations: stores('confirmation plans'),
+  agent_run_tombstones: nothing('the ids of runs that were removed'),
+  audit_seals: nothing('counts and digests of audit events'),
+  audit_retention_state: nothing('how far audit events were removed'),
+  pattern_history_purges: nothing('when pattern history was removed'),
+};
+
+const SIGNERS: Readonly<Record<string, HeldBy>> = {
+  'packages/contracts/src/extension.ts': nothing('declares the signer a route is given'),
+  [`${API}/app.ts`]: nothing('gives the signer to the routes of the extension'),
+  [`${API}/profile/mount.ts`]: nothing('passes the signer to a request'),
+  [`${API}/ask/signing-key.ts`]: nothing('derives the application\'s key'),
+  [`${API}/gate/cursor/codec.ts`]: stores('page cursors'),
+  [`${API}/gate/cursor/binding.ts`]: stores('page cursors'),
+  [`${API}/reference/token.ts`]: nothing('seals a key value so that it can stand in a reference; every read of the reference is judged as any read'),
+  [`${API}/investigations/draft-basis.ts`]: nothing('a keyed hash that says which read a save was made from; it holds no element'),
+  [`${API}/identity/access-tag.ts`]: nothing('a keyed mark of a person\'s access, compared and never trusted'),
+  [`${API}/mapping/sensitivity.ts`]: nothing('names the marks of a mapping in a version'),
+  [`${API}/mapping/type-rules.ts`]: nothing('names a rule of the mapping in a version'),
+  [`${ASK}/index.ts`]: nothing('hands the signer to the routes'),
+  [`${ASK}/assistant/thread-list-route.ts`]: stores('chat lists'),
+  [`${ASK}/assistant/plan-token.ts`]: stores('confirmation plans'),
+  [`${ASK}/assistant/confirmation.ts`]: stores('confirmation plans'),
+  [`${ASK}/assistant/turn-route.ts`]: nothing('a keyed hash of a question for the audit, which no one is given back'),
+  [`${ASK}/case-summary/summarizer.ts`]: stores('case summary tokens'),
+  [`${ASK}/case-summary/token.ts`]: stores('case summary tokens'),
+  [`${ASK}/agent-run/model.ts`]: nothing('the mapping version as an audit event holds it'),
+  [`${ASK}/questions/question-routes.ts`]: nothing('a keyed hash of the values of a run for the audit'),
+  'ee/assistant-agent/src/host-dispatch.ts': nothing('a keyed hash of a step\'s arguments for the audit'),
+  'ee/auth/src/sign-in-limits/throttle.ts': PEOPLE,
+  'ee/auth/src/request-proof/pre-session.ts': PEOPLE,
+  'ee/auth/src/request-proof/proof.ts': PEOPLE,
+  'ee/auth/src/local-sign-in/sign-in.ts': PEOPLE,
+  'ee/auth/src/authenticator/secret-box.ts': PEOPLE,
+  'ee/auth/src/authenticator/totp.ts': PEOPLE,
+  'ee/auth/src/links/signed-link.ts': stores('signed links'),
+  [`${EVIDENCE}/capture-route.ts`]: nothing('a reference to a person inside a pack, which is not a token and grants nothing'),
+};
+
+const CACHES: Readonly<Record<string, HeldBy>> = {
+  [`${API}/graph/degree-cache.ts entries`]: stores('degree counts'),
+  [`${API}/gate/schema-read-reuse.ts memo`]: stores('schema reads'),
+  [`${API}/gate/source-view.ts views`]: nothing('the mapping as a restriction leaves it, nothing read'),
+  [`${API}/masking/reveal-marks.ts marks`]: nothing('that a reveal was already recorded, so that a second event is spared'),
+  [`${ASK}/assistant/screening-store.ts held`]: stores('screening results'),
+};
+
+const test = (file: string, title: string): TestRef => ({ file, title });
+
+const STORES: Readonly<Record<string, StoreRow>> = {
+  'saved investigations': {
+    holds: 'the starting element, the title and what was drawn',
+    reads: ['readInvestigation', 'readDeletedInvestigation', 'readForOversight', 'readOversightTarget'],
+    home: [`${API}/db/investigations-repository.ts`, `${API}/app-store.ts`],
+    callers: {
+      [`${API}/investigations/investigation-service.ts`]: { checks: ['requireView', 'requireOwnGrant', 'restrictedViewFor', 'shown'] },
+      [`${API}/investigations/view-service.ts`]: { checks: ['requireGrant', 'restrictedViewFor'] },
+      [`${API}/investigations/oversight-open.ts`]: { checks: ['heldGrant', 'answerFor'] },
+      [`${API}/exports/export-service.ts`]: { checks: ['requireView'] },
+      [`${API}/lookup/prepare.ts`]: { checks: ['requireView'] },
+      [`${API}/lookup/send.ts`]: { checks: ['requireView'] },
+      [`${API}/masking/reveal.ts`]: { none: 'takes the source of the record only, to know what a reveal would be of' },
+      [`${API}/app.ts`]: { none: 'takes the source of the record only, to decide the request on it' },
+      [`${ASK}/agent-run/saved-list.ts`]: { none: 'the read of the same name is of the checked lists, which have their own row' },
+    },
+    access: test('services/api/src/investigations/resume-and-read.test.ts', 'answers it while the grant is held, and once it is removed answers as for an identifier that does not exist, with one denied event naming the source'),
+    restrictedTypes: test('services/api/src/investigations/hidden-types-reopen.test.ts', 'holds nothing of the type: no node, edge, group, expansion, filter, and no word that anything was left out'),
+  },
+  'investigation lists': {
+    holds: 'titles, references and counts of saved work',
+    reads: ['readNamedInvestigations', 'listInvestigations', 'listDeletedInvestigations'],
+    home: [`${API}/db/investigations-repository.ts`],
+    callers: {
+      [`${API}/investigations/investigation-service.ts`]: { checks: ['list', 'withheldOf', 'shown'] },
+      [`${API}/investigations/oversight-list.ts`]: { checks: ['list', 'withheldOf', 'shown'] },
+    },
+    access: test('services/api/src/identity/grant-parity.integration.test.ts', 'is left out of the list, cannot be read or exported, and reads nothing'),
+    restrictedTypes: test('services/api/src/investigations/list-withheld.test.ts', 'shows no generated title, starting entity or count of an %s investigation on that source, and all of the others'),
+  },
+  'saved views': {
+    holds: 'the layout, query and counts of a saved view',
+    reads: ['listNamedViews', 'readNamedViewDocuments', 'listOwnedViews'],
+    home: [`${API}/db/views-repository.ts`, `${API}/db/views-list-repository.ts`, `${API}/app-store.ts`],
+    callers: {
+      [`${API}/investigations/view-service.ts`]: { checks: ['requireOwn', 'restrictedViewFor', 'onlySeen'] },
+      [`${API}/investigations/owned-view-service.ts`]: { checks: ['list', 'withheldOf', 'viewNameFor'] },
+      [`${API}/investigations/investigation-service.ts`]: { checks: ['requireView', 'restrictedViewFor'] },
+    },
+    access: test('services/api/src/investigations/saved-work-grant.test.ts', 'answers a person who lost the grant as it answers an identifier that does not exist, changes nothing and records one refusal'),
+    restrictedTypes: test('services/api/src/investigations/view-names-withheld.test.ts', 'answers the made title as the plain one on every answer that carries a name, and keeps what a person wrote'),
+  },
+  'AI notes': {
+    holds: 'the sentences of saved case summaries and what they cite',
+    reads: ['readAiNotes', 'aiNotes'],
+    of: ['readAiNotes', 'aiNotesFor', 'createReadAiNotesRoute'],
+    home: [`${API}/db/investigations-repository.ts`, `${API}/app-store.ts`],
+    callers: {
+      [`${API}/investigations/investigation-service.ts`]: { passesOn: 'readAiNotes', checks: ['requireOwnGrant'] },
+      [`${API}/app.ts`]: { passesOn: 'aiNotes' },
+      [`${ASK}/case-summary/notes-read-route.ts`]: { checks: ['rebuildNotesFor'] },
+    },
+    access: test('services/api/src/profile/ee-ai-role-lock.test.ts', 'refuses a Viewer a draft, the copy to the notes and the notes, whatever the request holds'),
+    restrictedTypes: test('services/api/src/profile/ee-notes.test.ts', 'leaves out each sentence that cites an element of the type, and holds no name or value of it'),
+  },
+  'export files': {
+    holds: 'a file of elements and the references it holds',
+    reads: ['readExport'],
+    home: [`${API}/db/exports-repository.ts`],
+    callers: {
+      [`${API}/exports/export-service.ts`]: { checks: ['downloadRefusal', 'heldRefusal'] },
+      [`${API}/masking/reveal.ts`]: { none: 'takes the source of the record only, to know what a reveal would be of' },
+      [`${API}/app.ts`]: { none: 'takes the source of the record only, to decide the request on it' },
+    },
+    access: test('services/api/src/exports/export-download.test.ts', 'refuses with ACCESS_DENIED when what the source allows changed since the file was made'),
+    restrictedTypes: test('services/api/src/identity/type-rules-running-work.test.ts', 'gives neither the file nor the figure on any way back to them, under the rule recorded for the source'),
+  },
+  'replayed replies': {
+    holds: 'the reply of a request, to send again under the same key',
+    reads: ['startIdempotent', 'runOnce'],
+    home: [`${API}/db/exports-repository.ts`],
+    callers: {
+      [`${API}/exports/idempotency.ts`]: { passesOn: 'runOnce', checks: ['stillReadable', 'shownUnderRestriction'] },
+      [`${API}/app.ts`]: { checks: ['storedElementsShown', 'storedRunShown'] },
+      [`${API}/profile/mount.ts`]: { checks: ['stillShown'] },
+    },
+    access: test('services/api/src/exports/export-download.test.ts', 'answers NOT_FOUND to a replay once the source is no longer readable, and returns nothing stored'),
+    restrictedTypes: test('services/api/src/exports/idempotency.test.ts', 'does not send a stored success that %s: CONFLICT, recorded, and no event of a delivery'),
+  },
+  'saved patterns': {
+    holds: 'the values and the anchor of a saved pattern',
+    reads: ['listPatterns', 'listOwnPatterns', 'readPattern', 'readRunnablePattern'],
+    home: [`${API}/db/patterns-repository.ts`],
+    callers: {
+      [`${API}/patterns/saved-pattern-service.ts`]: { checks: ['requireView'] },
+      [`${API}/patterns/saved-run-service.ts`]: { checks: ['requireView'] },
+      [`${API}/ask/patterns-lister.ts`]: { checks: ['requireView'] },
+      [`${API}/masking/reveal.ts`]: { none: 'takes the source of the record only, to know what a reveal would be of' },
+      [`${API}/app.ts`]: { none: 'takes the source of the record only, to decide the request on it' },
+    },
+    access: test('services/api/src/patterns/saved-pattern-viewer.test.ts', 'is refused without the grant: the list, a fresh run and a next page read as not there, and a repeat of an earlier run releases nothing'),
+    restrictedTypes: test('services/api/src/patterns/saved-pattern-withheld.test.ts', 'answers a change or a copy of the person’s own withheld pattern as not found, a run as unavailable with no read, and deletes it'),
+  },
+  'source check reports': {
+    holds: 'what a check of a source found, with types and counts',
+    reads: ['latestChecksFor', 'latestQualifyingChecks'],
+    home: [`${API}/db/source-checks-repository.ts`, `${API}/app-store.ts`],
+    callers: {
+      [`${API}/app.ts`]: { checks: ['listableViews', 'summariesOf'] },
+      [`${API}/source-test/usability-refresh.ts`]: { none: 'keeps the report in the process for the gate\'s own verdicts; no answer holds it' },
+    },
+    access: test('services/api/src/registry/sources.test.ts', 'follows the policy from one request to the next'),
+    restrictedTypes: test('services/api/src/registry/hidden-source-list.test.ts', 'writes the state reason again from the findings they may see, counting no other'),
+  },
+  'assistant threads': {
+    holds: 'the questions, answers and references of earlier turns',
+    reads: ['read', 'readContext', 'listOwn', 'withThreads'],
+    of: ['AssistantThreadStore'],
+    home: [`${ASK}/assistant/thread-store.ts`],
+    callers: {
+      [`${ASK}/assistant/thread-route.ts`]: { checks: ['checkTurns', 'presentThread'] },
+      [`${ASK}/assistant/turn-thread.ts`]: { checks: ['checkTurns', 'presentThread'] },
+      [`${ASK}/assistant/thread-list-route.ts`]: { checks: ['chatInvestigations'] },
+      [`${ASK}/assistant/thread-lookup-route.ts`]: { checks: ['chatInvestigations'] },
+    },
+    access: test('ee/ask/src/assistant/thread-route.test.ts', 'draws a turn for %s, or says that access changed and sends none of it'),
+    restrictedTypes: test('services/api/src/profile/ee-thread-check.test.ts', 'is drawn when its elements read again, and not when one no longer does or is of a hidden type'),
+  },
+  'chat lists': {
+    holds: 'which investigations have a thread, in a page order',
+    reads: [],
+    home: [`${ASK}/assistant/thread-list-route.ts`],
+    callers: {},
+    access: test('services/api/src/profile/ee-ai-role-lock.test.ts', 'names the investigation in neither the list of chats nor the lookup'),
+    restrictedTypes: test('services/api/src/profile/ee-thread-check.test.ts', 'lists a chat by the plain title once a type is hidden from the person, and by the made one before'),
+  },
+  'agent runs': {
+    holds: 'the steps, leads and references of a run',
+    reads: ['get'],
+    of: ['AgentRunStore'],
+    home: [`${ASK}/agent-run/pg-run-store.ts`, `${ASK}/agent-run/run-store.ts`],
+    callers: {
+      [`${ASK}/agent-run/status.ts`]: { checks: ['requireRunGrant', 'hidesTypes', 'narrowedSinceStart'] },
+      [`${ASK}/agent-run/record.ts`]: { checks: ['resolveScope', 'narrowedSinceStart'] },
+      [`${ASK}/agent-run/checked-list.ts`]: { checks: ['requireRunGrant', 'narrowedSinceStart', 'seesRunPatterns'] },
+      [`${ASK}/agent-run/cancel.ts`]: { checks: ['requireRunGrant'] },
+      [`${ASK}/agent-run/continuation.ts`]: { checks: ['checkContinuation'] },
+      [`${ASK}/agent-run/lifecycle.ts`]: { none: 'drives the run of the person who started it and answers no reader with the record' },
+      [`${ASK}/agent-run/saved-list.ts`]: { checks: ['requireListGrant', 'listKeysNow'] },
+    },
+    access: test('ee/ask/src/agent-run/run-status.test.ts', 'is the one NOT_FOUND with one denied event once the grant of the source is gone, the event writer failing: %s'),
+    restrictedTypes: test('ee/ask/src/agent-run/run-narrowed.test.ts', 'is refused on every route where the run started with more in view'),
+  },
+  'run records': {
+    holds: 'the stored entries and leads of a run that ended',
+    reads: ['readRecord'],
+    home: [`${ASK}/agent-run/record.ts`],
+    callers: {
+      [`${ASK}/agent-run/result.ts`]: { checks: ['requireRunGrant', 'checkedKeys', 'readableKeys'] },
+      [`${ASK}/agent-run/saved-list.ts`]: { checks: ['requireListGrant', 'listKeysNow'] },
+      [`${EVIDENCE}/pack-routes.ts`]: { none: 'the read of the same name is of the evidence packs, which have their own row' },
+    },
+    access: test('ee/ask/src/agent-run/agent-result-route.test.ts', 'answers the one NOT_FOUND with one denied event once the grant of the source is gone, reading nothing, the event writer failing: %s'),
+    restrictedTypes: test('services/api/src/profile/agent-hidden-types.test.ts', 'answers the same whether the pack had that pattern or not, and lists of the saved checks what a run of theirs would'),
+  },
+  'run events': {
+    holds: 'the steps of a run as the audit holds them',
+    reads: ['runEvents'],
+    home: [`${ASK}/agent-run/audit-reader.ts`],
+    callers: {
+      [`${ASK}/agent-run/checked-list.ts`]: { checks: ['requireRunGrant', 'narrowedSinceStart', 'seesRunPatterns'] },
+      [`${ASK}/agent-run/lifecycle.ts`]: { none: 'takes what the events show to close the record of a run, and answers no reader with it' },
+    },
+    access: test('ee/ask/src/agent-run/checked-list-ended.test.ts', 'answers the one not found for a removed shell, another person\'s run and a closed investigation, and reads no event for them'),
+    restrictedTypes: test('ee/ask/src/agent-run/checked-list-ended.test.ts', 'shows the fixed figures alone, with no read: %s'),
+  },
+  'checked lists': {
+    holds: 'a saved list of what was checked and found',
+    reads: ['readShown', 'findOwn', 'hasShown'],
+    home: [`${ASK}/agent-run/saved-list-store.ts`],
+    callers: {
+      [`${ASK}/agent-run/saved-list.ts`]: { checks: ['requireListGrant', 'listKeysNow', 'requireHiddenAsBegan'] },
+      [`${ASK}/index.ts`]: { none: 'says only whether an investigation has a saved list, to a reader of the investigation' },
+    },
+    access: test('ee/ask/src/agent-run/saved-list-audience.test.ts', 'is NOT_FOUND with one denied event, told nothing of the list or of its saver'),
+    restrictedTypes: test('services/api/src/profile/agent-hidden-types.test.ts', 'gives no checked list of the run once a type its checks found is hidden, and on the saved one no work figure and no count over what may no longer be read'),
+  },
+  'evidence packs': {
+    holds: 'a signed file of elements and evidence, and its row in the list',
+    reads: ['readRecord', 'read'],
+    of: ['EvidencePackStore'],
+    home: [`${EVIDENCE}/local-store.ts`, 'packages/contracts/src/evidence-store.ts'],
+    callers: {
+      [`${EVIDENCE}/pack-routes.ts`]: { checks: ['openFor'] },
+      [`${EVIDENCE}/open-stored-pack.ts`]: { passesOn: 'openStoredPack' },
+    },
+    access: test('ee/evidence/src/pack-routes.test.ts', 'refuses the %s to a person who may not read the source any more, whatever version they are under'),
+    restrictedTypes: test('services/api/src/identity/type-rules-running-work.test.ts', 'is refused at its next download by the process started with the rule, an evidence pack too'),
+  },
+  'pack list': {
+    holds: 'the row of each pack and the title of its investigation',
+    reads: ['list', 'findings'],
+    of: ['EvidencePackStore'],
+    home: [`${EVIDENCE}/local-store.ts`, 'packages/contracts/src/evidence-store.ts'],
+    callers: {
+      [`${EVIDENCE}/list-route.ts`]: { checks: ['investigationLabels'] },
+      [`${EVIDENCE}/open-stored-pack.ts`]: { none: 'the findings it reads are those of the check of one pack, not of the store' },
+    },
+    access: test('services/api/src/evidence/list-route.test.ts', 'lists no pack of an own investigation whose source can no longer be read'),
+    restrictedTypes: test('services/api/src/evidence/list-route.test.ts', 'names the investigation of a pack by the plain title once a rule hides a type, and by the made one before'),
+  },
+  'lookup approvals': {
+    holds: 'the request a person was approved to send, in a signed token',
+    reads: ['openApproval'],
+    home: [`${API}/lookup/approval.ts`],
+    callers: {
+      [`${API}/lookup/send.ts`]: { checks: ['openApproval', 'requireView', 'confirmRules'] },
+      [`${API}/lookup/capability.ts`]: { none: 'takes the source and destination of the approval only, to decide the request on it' },
+      [`${API}/masking/reveal.ts`]: { none: 'takes the source of the approval only, to know what a reveal would be of' },
+      [`${API}/app.ts`]: { none: 'takes the source of the approval only, to decide the request on it' },
+    },
+    access: test('services/api/src/lookup/send.test.ts', 'is expired once the access changed, with nothing read or sent, and is used up'),
+    restrictedTypes: test('services/api/src/lookup/send.test.ts', 'has lapsed under a rule that hides %s, with nothing read or sent'),
+  },
+  'screening results': {
+    holds: 'the matches of a screening and what they are of',
+    reads: ['get'],
+    of: ['ScreeningStore'],
+    home: [`${ASK}/assistant/screening-store.ts`],
+    callers: {
+      [`${ASK}/assistant/screening-route.ts`]: { checks: ['requireThreadSource', 'madeUnderThisAccess', 'stillHeld'] },
+    },
+    access: test('ee/ask/src/assistant/screening-route.test.ts', 'answers as an expired one, with no source read: %s'),
+    restrictedTypes: test('ee/ask/src/assistant/screening-route.test.ts', 'is read again element by element, screened or not; what does not come back is left out and no figure is sent'),
+  },
+  'degree counts': {
+    holds: 'the counts of an element\'s neighbors',
+    reads: ['get'],
+    of: ['DegreeCache'],
+    home: [`${API}/graph/degree-cache.ts`],
+    callers: {
+      [`${API}/graph/degree-preview-service.ts`]: { checks: ['get'] },
+    },
+    access: test('services/api/src/graph/degree-cache.test.ts', 'does not serve an answer stored for %s'),
+    restrictedTypes: test('services/api/src/graph/degree-cache.test.ts', 'does not serve an answer stored under one rule to a request under another, or under none'),
+  },
+  'schema reads': {
+    holds: 'the labels and types a source declares, for a minute',
+    reads: [],
+    home: [`${API}/gate/schema-read-reuse.ts`],
+    callers: {},
+    access: test('services/api/src/gate/schema-read-reuse.test.ts', 'does not reuse the schema read of another trace, another source, or the same trace and source under another policy version'),
+    restrictedTypes: test('services/api/src/gate/hidden-types.test.ts', 'asks the schema for the indexes of what the person may see, and apart from the listing of another restriction'),
+  },
+  'page cursors': {
+    holds: 'the position of a next page, which may hold references',
+    reads: ['verify'],
+    of: ['cursors'],
+    home: [`${API}/gate/cursor/codec.ts`],
+    // a cursor is checked by reading it: it is bound to the person, the source and their access, and one made under other ones is not read
+    callers: {
+      [`${API}/app.ts`]: { checks: ['verify'] },
+      [`${API}/gate/validate.ts`]: { checks: ['verify'] },
+      [`${API}/investigations/investigation-service.ts`]: { checks: ['verify'] },
+      [`${API}/investigations/oversight-list.ts`]: { checks: ['verify'] },
+      [`${API}/investigations/owned-view-service.ts`]: { checks: ['verify'] },
+      [`${API}/investigations/view-service.ts`]: { checks: ['verify'] },
+      [`${API}/patterns/saved-pattern-service.ts`]: { checks: ['verify'] },
+      [`${EVIDENCE}/list-route.ts`]: { checks: ['verify'] },
+    },
+    access: test('services/api/src/investigations/list-cursor-version.test.ts', 'ends the pages of %s once %s'),
+    restrictedTypes: test('services/api/src/investigations/list-cursor-version.test.ts', 'ends the pages of %s once a rule hides something on a source'),
+  },
+  'case summary tokens': {
+    holds: 'the sentences of a drafted summary and what they cite',
+    reads: ['openToken'],
+    home: [`${ASK}/case-summary/token.ts`],
+    callers: {
+      [`${ASK}/case-summary/copy-route.ts`]: { checks: ['openToken'] },
+      [`${ASK}/case-summary/export-render.ts`]: { checks: ['openToken'] },
+      [`${ASK}/assistant/summary-attachment.ts`]: { checks: ['openToken'] },
+    },
+    access: test('services/api/src/exports/export-summary.test.ts', 'refuses a token sealed under the policy version of before a change'),
+    restrictedTypes: test('services/api/src/exports/export-summary.test.ts', 'refuses a token sealed before a rule hid a type'),
+  },
+  'choice tokens': {
+    holds: 'the elements offered as a choice',
+    reads: ['verifyChoiceToken'],
+    home: [`${ASK}/assistant/choice-token.ts`],
+    callers: {
+      [`${ASK}/assistant/turn-route.ts`]: { checks: ['verifyChoiceToken'] },
+    },
+    access: test('ee/ask/src/assistant/follow-up.test.ts', 'refuses a choice offered before %s as no longer valid and reads nothing'),
+    restrictedTypes: test('ee/ask/src/assistant/follow-up.test.ts', 'refuses a choice offered before a rule that hides %s, with nothing read or asked of the model'),
+  },
+  'continue tokens': {
+    holds: 'the question and values of a stopped run',
+    reads: ['openContinueToken', 'verifyContinueToken'],
+    home: [`${ASK}/questions/continue-token.ts`],
+    callers: {
+      [`${ASK}/questions/question-routes.ts`]: { checks: ['openContinueToken'] },
+      [`${ASK}/assistant/turn-route.ts`]: { checks: ['openContinueToken'] },
+    },
+    access: test('ee/ask/src/questions/question-routes.test.ts', 'refuses a token issued before %s, runs nothing and writes an event with the refusal'),
+    restrictedTypes: test('ee/ask/src/questions/question-routes.test.ts', 'refuses a continue token issued before a rule that hides %s, with nothing run and no model call'),
+  },
+  'confirmation plans': {
+    holds: 'the steps of a waiting confirmation',
+    reads: ['openPlan', 'readPlan'],
+    home: [`${ASK}/assistant/plan-token.ts`],
+    callers: {
+      [`${ASK}/assistant/confirmation.ts`]: { checks: ['openPlan'] },
+    },
+    access: test('ee/ask/src/assistant/confirmation.test.ts', 'refuses %s under %s as no longer valid, with nothing read and the row left unused'),
+    restrictedTypes: test('ee/ask/src/assistant/confirmation.test.ts', 'refuses to %s once a rule hides the intent of an earlier step, so its stored name reaches no read and no model call'),
+  },
+  'signed links': {
+    holds: 'the element a link opens',
+    reads: ['checkSignedLink'],
+    home: ['ee/auth/src/links/signed-link.ts'],
+    callers: {
+      'ee/auth/src/links/verify-route.ts': { checks: ['checkSignedLink'] },
+    },
+    access: test('services/api/src/identity/signed-links.integration.test.ts', 'gives no access: after an accepted link, a source with no grant or a revoked one answers as an unknown entity does'),
+    restrictedTypes: test('services/api/src/investigations/hidden-types-open.test.ts', 'answers the open of a type hidden since a link was accepted as an unknown entity, with no read and a denied event, for a signed link and a plain one'),
+  },
+};
+
+export const STORED_RESULTS_REGISTER: StoredResultsRegister = {
+  tables: TABLES,
+  signers: SIGNERS,
+  caches: CACHES,
+  stores: STORES,
+  webStorage: {
+    'apps/web/src/agent-run/agent-binder.tsx': 'hands the tab\'s storage to the sessions of runs',
+    'apps/web/src/agent-run/run-sessions.ts': 'the id of the run of an investigation, in this tab',
+    'apps/web/src/session/leave-page.ts': 'empties both storages when the person leaves',
+    'apps/web/src/sign-in/return-address.ts': 'the page a sign-in goes back to and that a session ended, in this tab',
+  },
+  recordedWrites: { file: `${API}/type-rules/guarded-store.ts`, writes: ['recordSourceCheck', 'markSourceUnchecked', 'applyPingState'], condition: 'heldAsRecorded' },
+  webHeld: test('apps/web/src/access/held-register.test.ts', 'is asked for only where the register says'),
+  auditRebuild: {
+    file: `${ASK}/agent-run/audit-reader.ts`,
+    selects: ['action, detail, floor(extract(epoch FROM at) * 1000) AS at_ms', 'action, detail'],
+    members: {
+      row: ['action', 'detail', 'at_ms'],
+      detail: ['run', 'step'],
+      parsed: ['runId', 'phase', 'planVersion', 'state', 'cause', 'steps', 'refusedSteps', 'unconfirmedSteps'],
+      step: ['stepId', 'tool', 'kind', 'outcome', 'codes'],
+    },
+  },
+};

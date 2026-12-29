@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { communityDecision, assistantThreadResponseSchema, type ElementRef } from '@neburyx/contracts';
+import { communityDecision, assistantThreadListResponseSchema, assistantThreadResponseSchema, type ElementRef } from '@neburyx/contracts';
 import { createEnterpriseExtension, createMemoryAssistantThreadStore } from '@neburyx/ee-ask';
 import { describe, expect, it } from 'vitest';
 import { communitySeams } from '../seams/community-seams.js';
@@ -68,6 +68,23 @@ describe('a stored answer of a person something is hidden from, through the real
     expect([gone?.answer, hidden?.answer, gone?.retry, hidden?.retry]).toEqual([undefined, undefined, undefined, undefined]);
     expect(answer.body).not.toMatch(/missing widget|gadget is listed|GDT-001|W-404/);
     expect(rig.events.filter((event) => event.action === 'graph.read_refs' && event.result === 'success')).toHaveLength(1);
+    await rig.app.close();
+  });
+
+  it('lists a chat by the plain title once a type is hidden from the person, and by the made one before', async () => {
+    const rig = await started();
+    rig.held.hidden = false;
+    await rig.append([widgetRef('W-001')], 'The widget is listed.');
+    const titles = async () => {
+      const answer = await rig.app.inject({ url: '/v1/assistant/threads' });
+      expect(answer.statusCode, answer.body).toBe(200);
+      return assistantThreadListResponseSchema.parse(answer.json()).items.map((item) => item.title);
+    };
+    const made = await titles();
+    expect(made).toHaveLength(1);
+    expect(made).not.toEqual(['Investigation']);
+    rig.held.hidden = true;
+    expect(await titles()).toEqual(['Investigation']);
     await rig.app.close();
   });
 
