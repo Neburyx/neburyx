@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { agentRunStartResponseSchema, aiNotesResponseSchema, askAnswerSchema, entityViewKey, summaryResponseSchema } from '@neburyx/contracts';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { FILE_QUERY_ID } from '../gate/file-query.js';
 import { SENSITIVE_ACCESS_ACTION } from '../masking/reveal.js';
 import type { AuditEvent, AuditSink, Principal } from '../seams/seams.js';
 import { DONE, ROUTE_TO_W1, SUMMARY } from '../testing/ai-delivery-paths.js';
-import { startDeliveryRig } from '../testing/ai-delivery-rig.js';
-import { el, exportWebRoot } from '../testing/export-rig.js';
+import { startDeliveryRig, type DeliveryRigOptions } from '../testing/ai-delivery-rig.js';
+import { el, exportWebRoot, widget as widgetRow } from '../testing/export-rig.js';
 import { LOCAL_PRINCIPAL } from '../testing/gate.js';
 import { grantedOn, revealingPolicy } from '../testing/masking-policy.js';
 
@@ -25,7 +26,7 @@ const WITHOUT = { ...LOCAL_PRINCIPAL, ...grantedOn(false) };
 const ELSEWHERE: Principal = { ...WITHOUT, grants: [{ sourceId: 'demo', viewSensitive: false }, { sourceId: 'second', viewSensitive: true }] };
 
 /** The application with the AI features, one investigation of `demo` in it, and one person the test can change while a request runs. */
-async function started(first: Principal = HOLDER, agent = false, secondSource = false) {
+async function started(first: Principal = HOLDER, agent = false, secondSource = false, more: Partial<DeliveryRigOptions> = {}) {
   const person = { now: first };
   const events: AuditEvent[] = [];
   const hooks: { fails: string | undefined; onStored: (event: AuditEvent) => void } = { fails: undefined, onStored: () => undefined };
@@ -39,7 +40,7 @@ async function started(first: Principal = HOLDER, agent = false, secondSource = 
   };
   const rig = await startDeliveryRig(
     { sink },
-    { policy: revealingPolicy(), principals: { resolve: () => Promise.resolve(person.now), current: () => Promise.resolve(person.now), again: () => Promise.resolve(person.now) }, auditMember: sink, name: (id) => `${VALUE} ${id}`, ...(agent ? { agent: true } : {}), ...(secondSource ? { secondSource: true } : {}) },
+    { policy: revealingPolicy(), principals: { resolve: () => Promise.resolve(person.now), current: () => Promise.resolve(person.now), again: () => Promise.resolve(person.now) }, auditMember: sink, name: (id) => `${VALUE} ${id}`, ...(agent ? { agent: true } : {}), ...(secondSource ? { secondSource: true } : {}), ...more },
   );
   const sentToModel = (): boolean => rig.stub.bodies.some((body) => body.includes(VALUE));
   const reveals = (): readonly string[] => events.filter((event) => event.action === SENSITIVE_ACCESS_ACTION).map((event) => event.result);
@@ -298,6 +299,50 @@ describe('two sources of one running application, to a person whose grant is on 
     expect(other.body).not.toContain(VALUE);
     expect(held.sentToModel()).toBe(false);
     expect(held.events.filter((event) => event.action === SENSITIVE_ACCESS_ACTION).map((event) => `${event.result} ${String(event.sourceId)}`)).toEqual(['success demo', 'denied second']);
+    await held.rig.stop();
+  });
+});
+
+describe('a query of the Ask folder that uses a masked property', () => {
+  const NAMED = { byName: { parameters: ['id'], query: 'MATCH (w:Widget) WHERE w.widgetId = $id AND w.ownerName IS NOT NULL RETURN w LIMIT 5' } };
+  const ROW_VALUE = 'Ana Silva';
+
+  async function asked(first: Principal) {
+    let reads = 0;
+    const held = await started(first, false, false, {
+      moreIntents: NAMED,
+      answer: (call) => {
+        if (call.templateId !== FILE_QUERY_ID) return undefined;
+        reads += 1;
+        return Promise.resolve({ status: 'rows', rows: [{ w: widgetRow('W-1', ROW_VALUE) }] });
+      },
+    });
+    held.events.length = 0;
+    held.rig.stub.script('{"intent":"byName","entities":{"id":"W-1"}}', ANSWER);
+    const send = (over: Record<string, unknown>) => held.rig.post('/v1/ask', { sourceId: 'demo', question: 'Which widget is W-1?', ...over });
+    return { held, send, reads: () => reads };
+  }
+
+  it('runs as written for a person who turned masking off, after the event of the reveal', async () => {
+    const { held, send, reads } = await asked(HOLDER);
+    const answer = await send({ mask: false });
+    expect(answer.statusCode, answer.body).toBe(200);
+    expect(reads()).toBe(1);
+    expect(held.rig.stub.bodies.join() + answer.body).toContain(ROW_VALUE);
+    expect(held.reveals()).toEqual(['success']);
+    await held.rig.stop();
+  });
+
+  it.each([
+    ['a holder of the grant who did not ask', HOLDER, {}],
+    ['a person without the grant who asks', WITHOUT, { mask: false }],
+  ])('is refused before the source is read for %s', async (_, person, over) => {
+    const { held, send, reads } = await asked(person);
+    const answer = await send(over);
+    expect(answer.body).toContain('file-query-masked');
+    expect(reads()).toBe(0);
+    expect(held.rig.stub.bodies.join() + answer.body).not.toContain(ROW_VALUE);
+    expect(held.reveals()).not.toContain('success');
     await held.rig.stop();
   });
 });
